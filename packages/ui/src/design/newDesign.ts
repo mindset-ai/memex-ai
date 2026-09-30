@@ -55,3 +55,17 @@ function subscribe(cb: () => void): () => void {
 export function useNewDesign(): boolean {
   return useSyncExternalStore(subscribe, isNewDesignOn, () => NEW_DESIGN_DEFAULT);
 }
+
+/**
+ * Keep `<html data-design="new">` in step with the switch — the attribute the new
+ * typography (index.css) is scoped under. Called once in main.tsx before the first
+ * render, so the page never paints in the wrong face. Returns an unsubscribe.
+ */
+export function syncRootWithNewDesign(): () => void {
+  const apply = () => {
+    if (isNewDesignOn()) document.documentElement.dataset.design = 'new';
+    else delete document.documentElement.dataset.design;
+  };
+  apply();
+  return subscribe(apply);
+}

@@ -777,6 +777,24 @@
   font-display: swap;
   src: url('./assets/fonts/geist-mono.woff2') format('woff2');
 }
+/* spec-578 t-2 (dec-10) — the new design's product typography, app-wide but ONLY under
+   the opt-in switch (<html data-design="new">, set by design/newDesign.ts). It reuses the
+   two self-hosted faces above, so no font is fetched from a third-party host. With the
+   switch off nothing here matches, and the body keeps the system stack exactly (ac-34).
+   --font-sans / --font-mono are what Tailwind's font-sans / font-mono read. */
+:root[data-design="new"] {
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+:root[data-design="new"] body {
+  font-family: var(--font-sans);
+}
+:root[data-design="new"] code,
+:root[data-design="new"] pre,
+:root[data-design="new"] kbd,
+:root[data-design="new"] samp {
+  font-family: var(--font-mono);
+}
 .font-onboarding {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   /* spec-372 dec-1 — onboarding-scoped accent #0482DC (rgb 4 130 220). */
