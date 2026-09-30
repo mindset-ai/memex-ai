@@ -13,6 +13,7 @@
 // account management, not an Enterprise capability.
 import { ProfileNameSection } from '../components/ProfileNameSection';
 import { ProfileAvatarSection } from '../components/ProfileAvatarSection';
+import { NewDesignSection } from '../components/NewDesignSection';
 
 export function SettingsProfile() {
   return (
@@ -24,7 +25,7 @@ export function SettingsProfile() {
               the two it doesn't — a user should never wonder whether renaming here
               renames their workspace. */}
           <p className="text-sm text-secondary">
-            Your name, your avatar, and the email you sign in with. Memex and org
+            Your name, your avatar, the email you sign in with, and how Memex looks for you. Memex and org
             settings live on their own pages.
           </p>
         </div>
@@ -32,6 +33,9 @@ export function SettingsProfile() {
         <ProfileNameSection />
         {/* spec-574: the letters and colour of the person's one avatar. */}
         <ProfileAvatarSection />
+        {/* spec-578 dec-12: the new-design opt-in lives here, not in Memex settings —
+            every user reaches this page, and the choice is this browser's. */}
+        <NewDesignSection />
       </div>
     </div>
   );
