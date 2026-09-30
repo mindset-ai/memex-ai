@@ -4,6 +4,10 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { UnsupportedBrowserBanner } from './components/UnsupportedBrowserBanner';
 import './index.css';
+import { syncRootWithNewDesign } from './design/newDesign';
+
+// spec-578 t-2: mark <html> before the first render so the new typography never flashes.
+syncRootWithNewDesign();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

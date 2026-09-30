@@ -9,6 +9,7 @@ import {
   isNewDesignOn,
   setNewDesignOn,
   useNewDesign,
+  syncRootWithNewDesign,
 } from './newDesign';
 
 // spec-578 t-1 — the new-design switch's store: browser-only (dec-9), one default
@@ -117,5 +118,23 @@ describe('spec-578: the default and the storage key have one home', () => {
       })
       .map((f) => relative(srcRoot, f));
     expect(offenders).toEqual(['design/newDesign.ts']);
+  });
+});
+
+// spec-578 t-2 — the switch reaches the document root, where the typography is scoped.
+describe('spec-578 t-2: the document root follows the switch', () => {
+  it('marks <html> when on, clears it when off, and follows later changes', () => {
+    setNewDesignOn(true);
+    const stop = syncRootWithNewDesign();
+    expect(document.documentElement.dataset.design).toBe('new');
+    setNewDesignOn(false);
+    expect(document.documentElement.dataset.design).toBeUndefined();
+    setNewDesignOn(true);
+    expect(document.documentElement.dataset.design).toBe('new');
+    stop();
+    setNewDesignOn(false);
+    // After stop() the root no longer follows.
+    expect(document.documentElement.dataset.design).toBe('new');
+    delete document.documentElement.dataset.design;
   });
 });
