@@ -73,6 +73,7 @@ versa.
 - `getting_started.call_row_dismissed` — The user dismissed the 'Book a 30-min call' row (×) in the Getting Started card (spec-460). Counts only.
 - `getting_started.card_dismissed` — The user dismissed the whole Getting Started card (card-level ×) (spec-460). Counts only.
 - `getting_started.app_row_retired` — The desktop-app row retired itself because the user's MCP is connected (spec-434 milestone observed, spec-460). Fires at most once per session. Counts only.
+- `new_design.toggled` — The user turned the new design on or off (spec-578 dec-11). props.state ('on' | 'off') is the NEW state; props.surface names where it was changed ('profile'). Nothing else — adoption and turn-back counts only.
 
 ## Back-end outcomes (whitelisted `mutate()` events, dec-8)
 
