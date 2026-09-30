@@ -32,7 +32,7 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { standardClauses } from "../db/schema.js";
-import { parseAcSupersessionBody } from "./ac-supersession.js";
+import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 import { parseProposedChangeBody } from "./standards.js";
 
 /**

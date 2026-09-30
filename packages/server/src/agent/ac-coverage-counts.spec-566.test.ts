@@ -47,6 +47,7 @@ function makeAc(
           ] as unknown as AcWithVerification["tests"]),
     verificationState: state,
     supersessionProposed: false,
+    supersession: null,
     daysSinceLastRun: state === "untested" ? null : 1,
     parents: [],
   };

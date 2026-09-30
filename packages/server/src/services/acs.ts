@@ -47,6 +47,7 @@ import { removeSummaryForPair } from "./test-event-latest.js";
 import { countGateOverridesForBriefs } from "./done-gate.js";
 import { countReopensForBriefs } from "./spec-reopen.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
+import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 
 export type Ac = InferSelectModel<typeof acs>;
 export type AcParentLink = InferSelectModel<typeof acParentLinks>;
@@ -459,6 +460,15 @@ export interface AcWithVerification {
    * service layer doesn't currently enforce a parent on create).
    */
   parents: Array<{ kind: ParentKind; id: string }>;
+  /**
+   * spec-578 dec-13: on a superseded AC, the decision that superseded it and the AC
+   * that replaced it — derived on read from the accepted proposal, never stored
+   * (spec-566 dec-2 keeps no successor pointer). `successorAcId` is null when the
+   * proposal retired the AC without a replacement, or when no single successor can
+   * be identified (the read refuses to guess). null on every live AC, and on a
+   * superseded AC with no readable accepted proposal.
+   */
+  supersession: { byDecisionId: string; successorAcId: string | null } | null;
 }
 
 interface BriefSlugs {
@@ -614,25 +624,33 @@ export async function listAcsForBriefWithVerification(
       ),
     );
 
-  // spec-566 t-2 (ac-7): which of these criteria hold an unaccepted supersession
-  // proposal. ONE query for the whole page, not one per AC [per std-39], served by
-  // the partial index 0150 added on (ac_id) WHERE ac_id IS NOT NULL AND
-  // resolved_at IS NULL. Queried here rather than through the supersession
-  // service: that module imports the comment writer, which would close an import
-  // cycle back onto this one.
+  // spec-566 t-2 (ac-7) + spec-578 dec-13: every supersession proposal on these
+  // criteria, open AND resolved, in ONE query for the whole page [per std-39]. The
+  // open ones say which criteria hold an unaccepted proposal (ac-7); the accepted
+  // ones pair a superseded criterion with its successor (derivation below). Bounded
+  // by the Spec's own ACs and served by the (ac_id) index 0150 added. Queried here
+  // rather than through the supersession service: that module imports the comment
+  // writer, which would close an import cycle back onto this one.
   const acIdsForProposals = acRows.map((a) => a.id);
-  const openProposalRows = await db
-    .select({ acId: docComments.acId })
+  const proposalRows = await db
+    .select({
+      acId: docComments.acId,
+      content: docComments.content,
+      resolution: docComments.resolution,
+      createdAt: docComments.createdAt,
+      resolvedAt: docComments.resolvedAt,
+    })
     .from(docComments)
     .where(
       and(
         eq(docComments.memexId, memexId),
         inArray(docComments.acId, acIdsForProposals),
         eq(docComments.commentType, "plan_revision"),
-        isNull(docComments.resolvedAt),
       ),
     );
-  const proposedAcIds = new Set(openProposalRows.map((r) => r.acId));
+  const proposedAcIds = new Set(
+    proposalRows.filter((r) => r.resolvedAt === null).map((r) => r.acId),
+  );
 
   // Pull every parent link for our AC set in one query. The Decisions tab
   // uses these to find "the ACs hanging off this resolved decision" without
@@ -653,6 +671,8 @@ export async function listAcsForBriefWithVerification(
     });
     parentsByAcId.set(link.acId, list);
   }
+
+  const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
   // pair already, so this is a straight push — no latest-wins reduction. '' maps
@@ -694,8 +714,68 @@ export async function listAcsForBriefWithVerification(
       supersessionProposed: proposedAcIds.has(ac.id),
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
+      supersession: supersessionByAcId.get(ac.id) ?? null,
     };
   });
+}
+
+// The accept creates the successor inside the same transaction that resolves the
+// proposal, but the successor's created_at comes from the database clock and the
+// proposal's resolved_at from the application clock. This tolerance absorbs skew
+// between the two; it does not widen the window enough to admit a later AC.
+const SUCCESSOR_CLOCK_TOLERANCE_MS = 5_000;
+
+/**
+ * spec-578 dec-13: pair each superseded AC with the decision that superseded it and
+ * the AC that replaced it, from its accepted proposal. The successor is the one AC,
+ * other than the superseded one, that hangs off the proposal's decision and was
+ * created while the proposal was open (filed → accepted). Several such ACs are
+ * narrowed by the proposal's replacement text; if that still leaves anything but
+ * exactly one, the successor is null. A wrong link would be worse than none.
+ */
+function deriveSupersessions(
+  acRows: Array<{ id: string; status: string; statement: string; createdAt: Date }>,
+  parentsByAcId: Map<string, Array<{ kind: ParentKind; id: string }>>,
+  proposalRows: Array<{
+    acId: string | null;
+    content: string;
+    resolution: string | null;
+    createdAt: Date;
+    resolvedAt: Date | null;
+  }>,
+): Map<string, { byDecisionId: string; successorAcId: string | null }> {
+  const out = new Map<string, { byDecisionId: string; successorAcId: string | null }>();
+  for (const ac of acRows) {
+    if (ac.status !== "superseded") continue;
+    const accepted = proposalRows
+      .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
+      .sort((a, b) => b.resolvedAt!.getTime() - a.resolvedAt!.getTime())[0];
+    if (!accepted) continue;
+    const proposal = parseAcSupersessionBody(accepted.content);
+    if (!proposal) {
+      console.warn("[acs] unreadable accepted supersession proposal", { acId: ac.id });
+      continue;
+    }
+    let successorAcId: string | null = null;
+    if (proposal.after !== null) {
+      const openedAt = accepted.createdAt.getTime();
+      const closedAt = accepted.resolvedAt!.getTime() + SUCCESSOR_CLOCK_TOLERANCE_MS;
+      const inWindow = acRows.filter(
+        (c) =>
+          c.id !== ac.id &&
+          c.createdAt.getTime() >= openedAt &&
+          c.createdAt.getTime() <= closedAt &&
+          (parentsByAcId.get(c.id) ?? []).some(
+            (p) => p.kind === "decision" && p.id === proposal.decisionId,
+          ),
+      );
+      const candidates =
+        inWindow.length > 1 ? inWindow.filter((c) => c.statement === proposal.after) : inWindow;
+      successorAcId = candidates.length === 1 ? candidates[0].id : null;
+    }
+    out.set(ac.id, { byDecisionId: proposal.decisionId, successorAcId });
+  }
+  return out;
 }
 
 // ══════════════════════════════════════════════════════════════════════

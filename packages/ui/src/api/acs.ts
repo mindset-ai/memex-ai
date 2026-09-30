@@ -53,6 +53,10 @@ export interface AcWithVerification {
   // Wire-format discriminator: the server sends the DB `parent_kind` value,
   // which stays 'brief' (see services/acs.ts ParentKind). Not the product noun.
   parents: Array<{ kind: 'brief' | 'decision'; id: string }>;
+  /** spec-578 dec-13: on a superseded AC, the decision that superseded it and its
+   *  successor (null when retired without replacement, or not identifiable). null
+   *  on live ACs. Derived on read by the server, never inferred here. */
+  supersession: { byDecisionId: string; successorAcId: string | null } | null;
 }
 
 export interface AcAlignmentDay {
