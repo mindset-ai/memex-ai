@@ -17,6 +17,7 @@ import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
 import { BylineSensitive } from '../components/BylineSensitive';
 import { CodeGroundedBadge } from '../components/CodeGroundedBadge';
+import { SpecTitleBanners } from '../components/SpecTitleBanners';
 import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { usePresence } from '../hooks/usePresence';
@@ -51,7 +52,9 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   const { doc } = model;
   const phase = doc.status;
   const [lens, setLens] = useState<Lens>(() => lensFor(phase));
-  // A phase move made elsewhere (board, agent) re-opens the page at the new phase's lens.
+  // When the Spec's phase changes in the loaded model, re-open at the new phase's lens.
+  // Today that only happens after this page's own reload(); moves made elsewhere (board,
+  // agent) reach the page with t-11's live updates.
   useEffect(() => setLens(lensFor(phase)), [phase]);
 
   const gate = phaseGate(
@@ -147,6 +150,9 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
         {docSeq(doc.handle) && <span className="text-muted font-normal mr-2">{docSeq(doc.handle)}.</span>}
         {doc.title}
       </h1>
+      <div className="mt-3">
+        <SpecTitleBanners doc={doc} />
+      </div>
       <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
         {items.map((item, i) => (
           <span key={i} className="flex items-center gap-3">

@@ -53,7 +53,6 @@ import { useHeaderSlot } from '../components/HeaderSlot';
 import { SpecMenu, type SpecMenuItem } from '../components/SpecMenu';
 import { RenameSpecDialog } from '../components/RenameSpecDialog';
 import { MoveSpecDialog } from '../components/MoveSpecDialog';
-import { SupersededByBanner, ReplacesBanner } from '../components/SupersessionBanner';
 import { specToMarkdown, downloadMarkdown, type MarkdownOptions } from '../utils/specMarkdown';
 import { renderSpecInitPrompt, type InitPromptMode } from '../utils/specInitPrompt';
 import { formatDate, docSeq } from '../utils/format';
@@ -62,7 +61,7 @@ import { PromptButton } from '../components/PromptButton';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { BylineSensitive } from '../components/BylineSensitive';
-import { SensitiveBanner } from '../components/SensitiveBanner';
+import { SpecTitleBanners } from '../components/SpecTitleBanners';
 import { useDocRole } from '../hooks/useDocRole';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
@@ -1189,24 +1188,9 @@ export function DocDocument() {
           act on it. There is no control here to set or clear this state; it is
           recorded exclusively over MCP (dec-4), and no copy suggests otherwise, so no
           std-34 Prompt Button obligation attaches. */}
-      {/* spec-535 dec-4 — the SIGNAL half. Sits with the other near-title banners
-          rather than on the byline: that row is neutral grey metadata, and a
-          danger signal there is camouflaged by it. Rendered for EVERY reader,
-          including read-only visitors — only the setter (BylineSensitive) is
-          gated on write access, never the warning. No std-34 Prompt Button
-          obligation: the flag is settable from this page, so no copy points at an
-          MCP-only step. */}
-      {doc.sensitive && <SensitiveBanner contactName={doc.sensitiveByName ?? null} />}
-      {doc.supersededByHandle && (
-        <SupersededByBanner
-          successorHandle={doc.supersededByHandle}
-          supersededAt={doc.supersededAt ?? null}
-          note={doc.supersessionNote ?? null}
-        />
-      )}
-      {(doc.replacesHandles?.length ?? 0) > 0 && (
-        <ReplacesBanner predecessorHandles={doc.replacesHandles ?? []} />
-      )}
+      {/* spec-535 dec-4 / spec-521 — the near-title warnings, shared with the new Spec
+          page (spec-578 issue-3) so the two cannot drift. Rationale beside the component. */}
+      <SpecTitleBanners doc={doc} />
 
       {/* spec-182 dec-1: ONE shared phase block for every posture — the
           spec-159 ac-19 reviewer fork is dissolved (a writable reviewer used to
