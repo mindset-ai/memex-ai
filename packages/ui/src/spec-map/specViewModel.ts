@@ -128,8 +128,11 @@ type Part = 'doc' | 'acs' | 'issues' | 'comments';
 const ALL_PARTS: readonly Part[] = ['doc', 'acs', 'issues', 'comments'];
 
 /** Which of the four reads a bus entity feeds (server/src/services/bus.ts ChangeEntity).
- *  A task carries the ACs it serves (spec-579), so it feeds the ACs too; a supersession
- *  proposal is a comment on an AC, so comments do as well. */
+ *  The AC→task link is read on BOTH sides — the AC read's servedByTaskIds and the doc
+ *  read's task.servesAcIds (active ACs only) — so a task change re-reads the ACs and an
+ *  AC change re-reads the doc: accepting a supersession emits only `ac` + `comment`
+ *  (ac-supersession.ts), and the retired AC's link must go (#760 review M1). A
+ *  supersession proposal is a comment on an AC, so comments feed the ACs as well. */
 const PARTS_BY_ENTITY: Record<string, readonly Part[]> = {
   document: ['doc'],
   section: ['doc'],
@@ -139,7 +142,7 @@ const PARTS_BY_ENTITY: Record<string, readonly Part[]> = {
   doc_member: ['doc'],
   doc_assignee: ['doc'],
   task: ['doc', 'acs'],
-  ac: ['acs'],
+  ac: ['acs', 'doc'],
   ac_parent_link: ['acs'],
   test_event: ['acs'],
   issue: ['issues'],

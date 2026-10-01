@@ -207,7 +207,7 @@ describe('spec-578 ac-9: the page follows changes made elsewhere, refetching onl
     [['section'], [2, 1, 1, 1]],
     [['decision', 'dependency'], [2, 1, 1, 1]],
     [['task'], [2, 2, 1, 1]],
-    [['ac'], [1, 2, 1, 1]],
+    [['ac'], [2, 2, 1, 1]],
     [['test_event', 'ac_parent_link'], [1, 2, 1, 1]],
     [['comment'], [1, 2, 1, 2]],
   ])('%j re-reads exactly the parts it feeds', async (entities, expected) => {
@@ -215,6 +215,28 @@ describe('spec-578 ac-9: the page follows changes made elsewhere, refetching onl
     await loaded();
     await play(entities.map((entity) => ({ entity })));
     await waitFor(() => expect(calls()).toEqual(expected));
+  });
+
+  it('a supersession accepted elsewhere drops the AC→task link it retired (#760 review M1)', async () => {
+    tagAc(`${AC}/ac-9`);
+    const { result } = await loaded();
+    const hasLink = () =>
+      result.current.status === 'ready' &&
+      result.current.model.links.some((l) => l.kind === 'ac-task' && l.from === 'a3' && l.to === 't3');
+    expect(hasLink()).toBe(true);
+    // The server's view after the accept: a3 superseded, and t3's served ACs (active
+    // only, read with the doc) no longer list it.
+    const f = fixture();
+    api.fetchDoc.mockResolvedValue({
+      ...f.doc,
+      tasks: f.doc.tasks.map((t) => (t.id === 't3' ? { ...t, servesAcIds: [] } : t)),
+    });
+    api.fetchAcsForBrief.mockResolvedValue(
+      f.acs.map((a) => (a.ac.id === 'a3' ? { ...a, ac: { ...a.ac, status: 'superseded' } } : a)),
+    );
+    // Exactly what accepting a supersession emits (ac-supersession.ts): ac + comment.
+    await play([{ entity: 'ac' }, { entity: 'comment' }]);
+    await waitFor(() => expect(hasLink()).toBe(false));
   });
 
   it('an unknown change, or a reconnect, re-reads everything', async () => {

@@ -211,6 +211,7 @@ export function useDocChangeStream(
     return () => {
       release(key, debouncedCallback);
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      pendingRef.current = [];
     };
   }, [docId, token, debouncedCallback]);
 }
