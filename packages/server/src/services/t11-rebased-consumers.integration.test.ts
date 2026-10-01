@@ -220,6 +220,10 @@ describe("spec-520 ac-25: the auto-resolve gate reads test_event_latest, not the
         .insert(issues)
         .values({ memexId, docId: doc.id, seq: 1, title: "awaiting green", body: "", type: "bug", severity: "high", status: "converted", source: "agent", satisfyingTaskId: task!.id, createdByUserId: userId } as typeof issues.$inferInsert)
         .returning();
+      // The parent link convertIssueToTask writes (review round 3): without it the gate
+      // refuses at "no verifying AC" before reading the verdict, and this test would stay
+      // green with a PASS — proving nothing about the FAIL it names.
+      await db.insert(acParentLinks).values({ acId: ac!.id, parentKind: "issue", parentId: issue!.id });
       return { handle: doc.handle, taskId: task!.id, issueId: issue!.id };
     });
 
