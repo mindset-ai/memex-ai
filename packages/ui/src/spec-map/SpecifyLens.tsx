@@ -7,12 +7,12 @@
 // edits). Reusing it is what keeps the two pages from drifting; the outline rail is left
 // out so the narrative takes the full reading width.
 //
-// While decisions are still open, a callout names them and opens each on the map. It
-// counts "open" exactly as the gate line does (countUnresolvedDecisions), so the two
-// never disagree. Comments on decisions and tasks live on the map's items; a line says
-// how many are open and takes the reader there.
+// While decisions are still open, a callout names them and opens each on the map. The
+// condition, the count and the list come from one filter — `open`, the predicate the
+// gate line counts with (countUnresolvedDecisions), and the tests pin that the two agree.
+// Comments on decisions and tasks are read in the map's item detail; each item that has
+// open ones is listed and opens the map at that item.
 import { useState } from 'react';
-import { countUnresolvedDecisions } from '@memex/shared';
 import { SectionCard } from '../components/SectionCard';
 import type { SpecViewModel } from './specViewModel';
 
@@ -29,14 +29,15 @@ interface Props {
 export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpenOnMap }: Props) {
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const openDecisions = model.decisions.filter((d) => d.status === 'open');
-  const sectionIds = new Set(model.sections.map((s) => s.id));
-  const otherOpenComments = [...model.commentsByItemId.entries()]
-    .filter(([id]) => !sectionIds.has(id))
-    .reduce((n, [, list]) => n + list.filter((c) => !c.resolvedAt).length, 0);
+  const openCount = (id: string) => (model.commentsByItemId.get(id) ?? []).filter((c) => !c.resolvedAt).length;
+  const commented = [
+    ...model.decisions.map((d) => ({ id: d.id, handle: `dec-${d.seq}`, n: openCount(d.id) })),
+    ...model.tasks.map((t) => ({ id: t.id, handle: `t-${t.seq}`, n: openCount(t.id) })),
+  ].filter((i) => i.n > 0);
 
   return (
     <div data-testid="specify-lens" className="mt-3 space-y-3">
-      {countUnresolvedDecisions(model.decisions) > 0 && (
+      {openDecisions.length > 0 && (
         <div
           data-testid="open-decisions-callout"
           className="rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm"
@@ -61,15 +62,20 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
         </div>
       )}
 
-      {otherOpenComments > 0 && (
-        <button
-          type="button"
-          data-testid="other-item-comments"
-          onClick={() => onOpenOnMap()}
-          className="text-xs text-secondary underline-offset-2 hover:text-heading hover:underline"
-        >
-          {otherOpenComments === 1 ? '1 open comment' : `${otherOpenComments} open comments`} on decisions and tasks — on the map
-        </button>
+      {commented.length > 0 && (
+        <p data-testid="other-item-comments" className="flex flex-wrap items-center gap-x-2 text-xs text-secondary">
+          <span>Open comments on the map:</span>
+          {commented.map((i) => (
+            <button
+              key={i.id}
+              type="button"
+              onClick={() => onOpenOnMap(i.id)}
+              className="underline-offset-2 hover:text-heading hover:underline"
+            >
+              <span className="font-mono">{i.handle}</span> ({i.n})
+            </button>
+          ))}
+        </p>
       )}
 
       {model.sections.map((section, index) => (

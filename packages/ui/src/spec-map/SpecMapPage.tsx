@@ -69,7 +69,10 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // When the Spec's phase changes in the loaded model, re-open at the new phase's lens.
   // Today that only happens after this page's own reload(); moves made elsewhere (board,
   // agent) reach the page with t-11's live updates.
-  useEffect(() => setLens(lensFor(phase)), [phase]);
+  useEffect(() => {
+    setLens(lensFor(phase));
+    setMapFocusId(null);
+  }, [phase]);
 
   // spec-182 dec-4 / spec-578 ac-41: item actions are editor calls, exactly as on the
   // tabbed page (DocDocument's canEdit).

@@ -9,7 +9,8 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // in reading order, each comment drawn BESIDE its own section — an anchored one level
 // with its passage, a section-level one at the section's top. Those are layout claims,
 // so they are measured here in a real browser, not in jsdom. While a decision is open
-// a callout names it, and it opens on the map with the decision selected.
+// a callout names it, and it opens on the map with the decision selected — where the
+// decision's own comment is read.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the specify lens reads the narrative with each comment beside its own section, and the open-decisions callout opens the map";
 
@@ -49,6 +50,7 @@ test(T1, async ({ page, resources }) => {
   const dec = await seedOpenDecision({
     memexId: tenant.memexId, docId: spec.docId, title: "Retention window", options: [{ label: "30 days" }, { label: "90 days" }],
   });
+  await seedComment({ memexId: tenant.memexId, target: "decision", targetId: dec.decisionId, content: "Legal wants ninety." });
 
   await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
@@ -87,7 +89,10 @@ test(T1, async ({ page, resources }) => {
   await expect(callout).toContainText(/1 decision is still open/);
   await callout.getByRole("button", { name: new RegExp(`dec-${dec.seq}`) }).click();
   await expect(page.getByTestId("lens-build")).toBeVisible();
-  await expect(page.getByRole("region", { name: `dec-${dec.seq}` })).toBeVisible();
+  const detail = page.getByRole("region", { name: `dec-${dec.seq}` });
+  await expect(detail).toBeVisible();
+  // The decision's comment is read in its detail, where the specify lens pointed to it.
+  await expect(detail.getByTestId("item-comments")).toContainText("Legal wants ninety.");
 
   await setSwitch(page, false);
 });
