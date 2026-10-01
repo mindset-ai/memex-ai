@@ -110,6 +110,7 @@ test(T3, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${old.handle}`));
   await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("superseded-by-banner")).toBeVisible();
+  await expect(page.getByTestId("superseded-by-banner")).toContainText(successor.handle);
   await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
 
   // Flag it sensitive from the new page's Spec bar: the warning appears under the title.
@@ -118,4 +119,5 @@ test(T3, async ({ page, resources }) => {
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${successor.handle}`));
   await expect(page.getByTestId("replaces-banner")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("replaces-banner")).toContainText(old.handle);
 });

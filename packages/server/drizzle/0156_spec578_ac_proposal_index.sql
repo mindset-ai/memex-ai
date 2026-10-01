@@ -16,8 +16,12 @@
 -- `ac_id = $1 AND resolved_at IS NULL` is served by it as well, so 0150's index is
 -- redundant and is dropped.
 --
--- In-band (not out-of-band CONCURRENTLY), as 0150 was for the same table: the index
--- covers only proposal rows, so the build is brief.
+-- In-band (not out-of-band CONCURRENTLY), as 0150 was for the same table. Being partial
+-- limits the index's SIZE, not its build: CREATE INDEX still reads every doc_comments
+-- row, under a SHARE lock that blocks comment writes while it runs. 0150 built the same
+-- shape in-band without incident, so the expected pause is seconds; if doc_comments has
+-- grown by an order of magnitude since, move this to drizzle/out-of-band/ with
+-- CONCURRENTLY instead (and verify it landed — out-of-band files are applied by hand).
 CREATE INDEX IF NOT EXISTS "doc_comments_ac_proposal_idx"
   ON "doc_comments" ("ac_id")
   WHERE "ac_id" IS NOT NULL;

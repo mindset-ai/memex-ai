@@ -150,7 +150,8 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
         {docSeq(doc.handle) && <span className="text-muted font-normal mr-2">{docSeq(doc.handle)}.</span>}
         {doc.title}
       </h1>
-      <div className="mt-3">
+      {/* empty:hidden — no stray spacing when the Spec carries no warning. */}
+      <div className="mt-3 empty:hidden">
         <SpecTitleBanners doc={doc} />
       </div>
       <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">

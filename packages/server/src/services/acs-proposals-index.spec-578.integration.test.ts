@@ -8,8 +8,11 @@
 // index and filtered ac_id row by row — every comment of the Memex, on an endpoint
 // AcPanel polls.
 //
-// The SQL below is the shape that function issues (services/acs.ts, "every supersession
-// proposal on these criteria"). Keep the two in step: the claim is about THAT query.
+// The SQL below is a hand copy of the shape that function issues (services/acs.ts,
+// "every supersession proposal on these criteria"). Accepted risk, chosen knowingly
+// (PR #754 review L2): if that query's predicates change, this probe keeps passing on
+// the old shape. Probing the builder's own SQL would mean exporting the query from
+// acs.ts only for this test, which std-51 forbids. Keep the two in step by hand.
 import { describe, it, expect } from "vitest";
 import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
