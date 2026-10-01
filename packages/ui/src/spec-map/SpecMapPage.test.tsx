@@ -201,5 +201,17 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
   });
+
+  it('a comment pointer opens the map at that item, where the comment is read (#757 review M1)', () => {
+    const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
+    const note = { id: 'c1', seq: 1, content: 'Why not Redis?', authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt: null, anchorSnippet: null };
+    state.current = {
+      status: 'ready',
+      model: model('specify', { decisions: [decision], commentsByItemId: new Map([['d1', [note]]]) } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    fireEvent.click(within(screen.getByTestId('other-item-comments')).getByRole('button', { name: /dec-1/ }));
+    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
+  });
 });
 

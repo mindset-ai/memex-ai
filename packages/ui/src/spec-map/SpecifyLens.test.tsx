@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
+import { countUnresolvedDecisions } from '@memex/shared';
 import type { Comment, Decision, DocSection } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
 
@@ -87,22 +88,35 @@ describe('spec-578 ac-24: the specify lens reads the narrative, with comments be
     fireEvent.click(buttons[1]);
     expect(onOpenOnMap).toHaveBeenCalledWith('d3');
   });
+
+  it("counts open decisions exactly as the gate line does, whatever the statuses", () => {
+    tagAc(`${AC}/ac-24`);
+    const decisions = [
+      decision('d1', 1, 'open'), decision('d2', 2, 'candidate'), decision('d3', 3, 'open'),
+      decision('d4', 4, 'rejected'), decision('d5', 5, 'resolved'),
+    ];
+    show(model({ decisions }));
+    const shown = within(screen.getByTestId('open-decisions-callout')).getAllByRole('button').length;
+    expect(shown).toBe(countUnresolvedDecisions(decisions.map((d) => ({ id: d.id, status: d.status, createdAt: '', resolvedAt: null }))));
+  });
 });
 
 describe('spec-578 t-7: comments on other items stay reachable', () => {
-  it('counts the open comments on decisions and tasks and opens the map', () => {
+  it('lists each decision and task with open comments, each opening the map at it', () => {
     const onOpenOnMap = show(model({
-      decisions: [decision('d1', 1, 'resolved')],
+      decisions: [decision('d1', 1, 'resolved'), decision('d2', 2, 'resolved')],
+      tasks: [{ id: 't1', seq: 4, title: 'Build it', status: 'in_progress' }] as unknown as SpecViewModel['tasks'],
       commentsByItemId: new Map([
         ['s1', [comment('c1', 1, 'section note')]],
         ['d1', [comment('c2', 2, 'decision note'), comment('c3', 3, 'done', { resolvedAt: '2026-09-30T11:00:00Z' })]],
+        ['d2', [comment('c5', 5, 'all done', { resolvedAt: '2026-09-30T11:00:00Z' })]],
         ['t1', [comment('c4', 4, 'task note')]],
       ]),
     }));
-    const link = screen.getByTestId('other-item-comments');
-    expect(link).toHaveTextContent(/2 open comments on decisions and tasks/i);
-    fireEvent.click(link);
-    expect(onOpenOnMap).toHaveBeenCalledWith();
+    const entries = within(screen.getByTestId('other-item-comments')).getAllByRole('button');
+    expect(entries.map((b) => b.textContent)).toEqual(['dec-1 (1)', 't-4 (1)']);
+    fireEvent.click(entries[1]);
+    expect(onOpenOnMap).toHaveBeenCalledWith('t1');
   });
 
   it('says nothing when there are none', () => {
