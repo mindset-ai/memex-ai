@@ -62,12 +62,17 @@ test(T2, async ({ page, resources }) => {
   await expect(level(/^Build/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
   await expect(page.getByTestId("lens-build")).toBeVisible();
 
-  // Record every write the level bar could cause; the presence heartbeat and
-  // telemetry are the page's own background traffic, not phase moves.
+  // Record every write the level bar could cause. The presence heartbeat and
+  // telemetry are the page's own background traffic, not phase moves. Only the
+  // app's own host counts: third-party analytics (GA's collect) is not Memex's server.
+  const appHost = new URL(bareUrl("/")).hostname;
   const writes: string[] = [];
+  let appRequests = 0;
   page.on("request", (req) => {
     const u = req.url();
-    if (req.method() !== "GET" && !/\/presence|\/telemetry/.test(u)) writes.push(`${req.method()} ${u}`);
+    if (new URL(u).hostname === appHost) appRequests += 1;
+    if (req.method() === "GET" || new URL(u).hostname !== appHost) return;
+    if (!/\/presence|\/telemetry/.test(u)) writes.push(`${req.method()} ${u}`);
   });
 
   for (const [name, lens] of [
@@ -83,7 +88,9 @@ test(T2, async ({ page, resources }) => {
   }
   expect(writes).toEqual([]);
 
-  // Read the phase back from the server: still build.
+  // Read the phase back from the server: still build. The reload's own reads also
+  // prove the listener sees the app's host, so the empty list above is an observation.
   await page.reload();
   await expect(level(/^Build/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+  expect(appRequests).toBeGreaterThan(0);
 });
