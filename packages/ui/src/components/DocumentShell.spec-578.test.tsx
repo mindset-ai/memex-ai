@@ -15,7 +15,20 @@ const AC = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-28';
 vi.mock('./ChatContext', () => ({ useChat: () => ({ isDriftMode: false }) }));
 vi.mock('./AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
-vi.mock('./ChatPanel', () => ({ ChatPanel: () => <div data-testid="chat-panel" /> }));
+// The panel's own collapse button, so a test can collapse an OPEN column.
+vi.mock('./ChatPanel', async () => {
+  const { useChatCollapse } = await import('./chat/ChatCollapseContext');
+  return {
+    ChatPanel: () => {
+      const { onCollapse } = useChatCollapse();
+      return (
+        <div data-testid="chat-panel">
+          <button type="button" onClick={() => onCollapse?.()}>collapse</button>
+        </div>
+      );
+    },
+  };
+});
 vi.mock('react-resizable-panels', () => ({
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -140,6 +153,25 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
     expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
+  });
+
+  it('open → Detail → collapse → expand opens on the Assistant, not an empty Detail (#762 review round 2)', () => {
+    tagAc(AC);
+    shell(<DetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
+    expect(screen.getByRole('tab', { name: 'Detail' })).toHaveAttribute('aria-selected', 'true');
+    // Today the collapse control sits in the (hidden) assistant pane, so the UI only
+    // collapses from the Assistant tab; the reset guards any other way in.
+    fireEvent.click(screen.getByText('collapse'));
+    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
+    expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('chat-panel')).toBeVisible();
+  });
+
+  it('without a detail, the detail host is no tabpanel', () => {
+    shell(<div>reading lens</div>);
+    expect(screen.getByTestId('left-detail')).not.toHaveAttribute('role');
   });
 });
 

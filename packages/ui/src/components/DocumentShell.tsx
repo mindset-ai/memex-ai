@@ -109,6 +109,11 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     if (detailOwners === 0) setTab('assistant');
   }, [detailOwners]);
   const columnOpen = !hideAgentForDesktop && !collapsed;
+  // Opening the column remounts the page (a different tree when collapsed), so any
+  // selection is gone: open on the Assistant, never on an empty Detail (#762 review).
+  useEffect(() => {
+    if (columnOpen) setTab('assistant');
+  }, [columnOpen]);
   // Collapsed or absent, there is no tab to bring forward: a selection made then must not
   // leave the column on Detail for the page that expanding remounts (#762 review L2).
   const noTab = useCallback(() => undefined, []);
@@ -197,8 +202,8 @@ export function DocumentShell({ children }: { children: ReactNode }) {
             <div
               ref={setDetailHost}
               id="left-panel-detail"
-              role="tabpanel"
-              aria-labelledby="left-tab-detail"
+              role={hasDetail ? 'tabpanel' : undefined}
+              aria-labelledby={hasDetail ? 'left-tab-detail' : undefined}
               data-testid="left-detail"
               hidden={!showingDetail}
               className="absolute inset-0 overflow-y-auto p-3"
