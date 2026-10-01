@@ -3,6 +3,7 @@
 // Exactly the tabbed page's web actions, under the tabbed page's conditions (ac-41):
 //   open decision    choose an option (persists on select, spec-247 dec-5)
 //   resolved one     pick another option to change the answer (the tabbed re-select)
+//   candidate        nothing — view-only on the web (spec-247 dec-6); rejected: nothing
 //   AC               Mark as accepted / Un-accept (spec-188) — the tabbed toggle itself
 //   open issue       Resolve, Won't fix, and Convert to Task in build only (spec-188 dec-4)
 //   task             nothing (spec-247)
@@ -66,7 +67,12 @@ export function ItemActions({ target, canEdit, phase, onChanged }: Props) {
 
   return (
     <div data-testid="item-actions" className="mt-4 space-y-3">
-      {target.kind === 'decision' && canEdit && (target.decision.options?.length ?? 0) > 0 && (
+      {/* Only open and resolved decisions take a pick, as in DecisionPanel: candidates are
+          view-only on the web (spec-247 dec-6) and a rejected one is history. */}
+      {target.kind === 'decision' &&
+        canEdit &&
+        (target.decision.status === 'open' || target.decision.status === 'resolved') &&
+        (target.decision.options?.length ?? 0) > 0 && (
         <DecisionOptions decision={target.decision} busy={busy} onPick={(idx) => run(() => resolveDecisionApi(target.decision.id, undefined, idx))} />
       )}
 

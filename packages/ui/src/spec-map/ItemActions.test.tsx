@@ -30,6 +30,8 @@ const openDec = {
   options: [{ label: 'Per invoice' }, { label: 'Per line item' }],
 } as unknown as Decision;
 const resolvedDec = { ...openDec, id: 'd2', seq: 2, status: 'resolved', chosenOptionIndex: 0 } as unknown as Decision;
+const candidateDec = { ...openDec, id: 'd3', seq: 3, status: 'candidate' } as unknown as Decision;
+const rejectedDec = { ...openDec, id: 'd4', seq: 4, status: 'rejected' } as unknown as Decision;
 const acRow = { ac: { id: 'a1', seq: 1, status: 'active', acceptedAt: null }, verificationState: 'untested' } as unknown as AcWithVerification;
 const acceptedRow = { ac: { id: 'a2', seq: 2, status: 'active', acceptedAt: '2026-10-01' }, verificationState: 'accepted' } as unknown as AcWithVerification;
 const openIssue = { id: 'i1', seq: 1, title: 'Crash', status: 'open' } as Issue;
@@ -61,7 +63,7 @@ beforeEach(() => {
   chat.sendMessage.mockClear();
 });
 
-describe('spec-578 ac-41: each item offers exactly the tabbed page\'s actions', () => {
+describe('spec-578 ac-41: every control on the map has a tabbed counterpart (testid guard)', () => {
   const cases: [string, Target, string, string[]][] = [
     ['open decision', { kind: 'decision', decision: openDec }, decisionPanelSource, ['open-option-0', 'open-option-1']],
     ['resolved decision', { kind: 'decision', decision: resolvedDec }, decisionPanelSource, ['resolved-option-0', 'resolved-option-1']],
@@ -99,6 +101,33 @@ describe('spec-578 ac-41: each item offers exactly the tabbed page\'s actions', 
       unmount();
     }
   });
+});
+
+// The testid guard above proves each control EXISTS on the tabbed page; this table pins
+// WHEN it is offered — the tabbed page's conditions, by item state and reader role.
+// (#756 review: candidates and rejected decisions passed the testid guard with live radios.)
+describe('spec-578 ac-41: each control is offered under the tabbed page\'s conditions', () => {
+  const rows: [string, Target, { canEdit: boolean; phase?: 'build' | 'verify' }, string[]][] = [
+    ['open decision, editor', { kind: 'decision', decision: openDec }, { canEdit: true }, ['open-option-0', 'open-option-1']],
+    ['open decision, reader', { kind: 'decision', decision: openDec }, { canEdit: false }, []],
+    ['resolved decision, editor', { kind: 'decision', decision: resolvedDec }, { canEdit: true }, ['resolved-option-0', 'resolved-option-1']],
+    ['resolved decision, reader', { kind: 'decision', decision: resolvedDec }, { canEdit: false }, []],
+    // spec-247 dec-6: candidates are view-only on the web; rejected ones are history.
+    ['candidate decision, editor', { kind: 'decision', decision: candidateDec }, { canEdit: true }, []],
+    ['rejected decision, editor', { kind: 'decision', decision: rejectedDec }, { canEdit: true }, []],
+    ['open issue, editor, build', { kind: 'issue', issue: openIssue }, { canEdit: true, phase: 'build' }, ['issue-convert', 'issue-resolve', 'issue-wontfix']],
+    ['open issue, editor, verify', { kind: 'issue', issue: openIssue }, { canEdit: true, phase: 'verify' }, ['issue-resolve', 'issue-wontfix']],
+    ['open issue, reader', { kind: 'issue', issue: openIssue }, { canEdit: false }, []],
+    ['dealt-with issue, editor', { kind: 'issue', issue: doneIssue }, { canEdit: true }, []],
+    ['task, editor', { kind: 'task', task: aTask }, { canEdit: true }, []],
+  ];
+  for (const [name, target, { canEdit, phase = 'build' }, expected] of rows) {
+    it(`${name}: ${expected.join(', ') || 'nothing'}`, () => {
+      tagAc(`${AC}/ac-41`);
+      render(<ItemActions target={target} canEdit={canEdit} phase={phase} onChanged={vi.fn()} />);
+      expect(controls().filter((c) => c !== 'focus-chat').sort()).toEqual([...expected].sort());
+    });
+  }
 });
 
 describe('spec-578 ac-20: every action calls the tabbed page\'s API, then refreshes', () => {
