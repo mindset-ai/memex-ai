@@ -1,6 +1,6 @@
 import { test, expect, tenantPath, bareUrl } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
-import { seedOrgTenant } from "./helpers/retained.js";
+import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-2 — the PR-gate journey (std-28) for the new typography.
@@ -11,7 +11,9 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //     on then off again leaves every sampled font as it was.
 //   * on: body text is Inter, code is Geist Mono, both actually loaded, and every font
 //     file comes from the app's own origin (no third-party font host).
-// The display face is t-4's (it lives in the Spec page HUD), so ac-33 is not tagged here.
+//   * the display face (t-4): only the Spec page's game layer — the level bar and the
+//     lens title — wears Chakra Petch; the Spec's own title and body text do not.
+// T2 + T3 together are ac-33.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
@@ -19,8 +21,12 @@ const T1 =
   "with the new design off every sampled page keeps today's fonts, and switching on then off leaves no trace";
 const T2 = "with the new design on, text is Inter and code is Geist Mono, served from the app's own origin";
 
+const T3 = "the display face appears only in the Spec page's game layer";
+
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-34`],
+  [T2]: [`${SPEC}/acs/ac-33`],
+  [T3]: [`${SPEC}/acs/ac-33`],
 });
 
 type Fonts = { body: string; code: string; mono: string };
@@ -101,4 +107,26 @@ test(T2, async ({ page, resources }) => {
   expect(fontRequests.length).toBeGreaterThan(0);
   const origin = new URL(bareUrl("/")).origin;
   expect(fontRequests.filter((u) => new URL(u).origin !== origin)).toEqual([]);
+});
+
+test(T3, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j80c") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Display face journey" });
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  const bar = page.getByRole("navigation", { name: /phase levels/i });
+  await expect(bar).toBeVisible({ timeout: 15_000 });
+
+  const family = (loc: ReturnType<Page["locator"]>) => loc.evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(await family(bar.getByRole("button").first())).toMatch(/^"Chakra Petch"/);
+  expect(await family(page.locator("#lens-title"))).toMatch(/^"Chakra Petch"/);
+  // Outside the game layer: the Spec's title and the body stay on the product face.
+  expect(await family(page.getByRole("heading", { level: 1 }))).toMatch(/^Inter/);
+  expect(await family(page.locator("body"))).toMatch(/^Inter/);
+
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.load('600 16px "Chakra Petch"');
+    return document.fonts.check('600 16px "Chakra Petch"');
+  });
+  expect(loaded).toBe(true);
 });

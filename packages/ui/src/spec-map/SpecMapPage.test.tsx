@@ -1,0 +1,113 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { tagAc } from '@memex-ai-ac/vitest';
+import type { SpecViewModel, SpecViewState } from './specViewModel';
+
+// spec-578 t-4 — the new Spec page shell: the level bar, the gate line and the Spec bar.
+const AC = 'mindset-prod/memex-building-itself/specs/spec-578/acs';
+
+const state = vi.hoisted(() => ({ current: null as unknown as SpecViewState, reload: vi.fn() }));
+vi.mock('./specViewModel', async (orig) => ({
+  ...(await orig<typeof import('./specViewModel')>()),
+  useSpecViewModel: () => ({ ...state.current, reload: state.reload }),
+}));
+// The byline pieces fetch on their own; their behaviour is pinned by their own tests.
+vi.mock('../components/BylineAssignees', () => ({ BylineAssignees: () => <span>+ Assign</span> }));
+vi.mock('../components/TagPicker', () => ({ TagPicker: () => <span>+ Tag</span> }));
+vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>Sensitive</span> }));
+vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
+vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
+vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
+
+import { SpecMapPage } from './SpecMapPage';
+
+function model(status: string, extra: Partial<SpecViewModel> = {}): SpecViewModel {
+  return {
+    doc: {
+      id: 'doc', handle: 'spec-7', title: 'A Spec', docType: 'spec', status,
+      createdAt: '2026-09-01T00:00:00Z', tags: [],
+    } as unknown as SpecViewModel['doc'],
+    sections: [], qaReports: [], decisions: [], acs: [], tasks: [], issues: [],
+    commentsByItemId: new Map(), links: [],
+    ...extra,
+  };
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+      <Routes>
+        <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const levelBar = () => screen.getByRole('navigation', { name: /phase levels/i });
+const level = (name: RegExp) => within(levelBar()).getByRole('button', { name });
+
+beforeEach(() => {
+  state.reload.mockReset();
+});
+
+describe('spec-578 ac-23: the level bar changes the view, never the phase', () => {
+  it('opens at the lens of the current phase and marks the real phase as "you are here"', () => {
+    tagAc(`${AC}/ac-23`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(level(/build/i)).toHaveAttribute('aria-current', 'step');
+    expect(level(/build/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+  });
+
+  it('a draft Spec opens at the specify lens', () => {
+    tagAc(`${AC}/ac-23`);
+    state.current = { status: 'ready', model: model('draft') };
+    renderPage();
+    expect(level(/draft/i)).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+
+  it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {
+    tagAc(`${AC}/ac-23`);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    fireEvent.click(level(/verify/i));
+    expect(screen.getByTestId('lens-verify')).toBeInTheDocument();
+    expect(level(/verify/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(level(/verify/i)).not.toHaveAttribute('aria-current');
+    expect(level(/build/i)).toHaveAttribute('aria-current', 'step');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
+
+describe('spec-578 t-4: the gate line and the Spec bar', () => {
+  it('shows what blocks the next phase, in the tabbed page\'s words', () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', { tasks: [{ id: 't1', status: 'in_progress' } as never] }),
+    };
+    renderPage();
+    expect(screen.getByTestId('phase-directive')).toHaveTextContent(
+      '1 Task must be completed (or kicked to Issues) before this spec can move to Verify.',
+    );
+  });
+
+  it('carries the Spec-level actions of today\'s byline', () => {
+    state.current = { status: 'ready', model: model('specify') };
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('A Spec');
+    expect(screen.getByText('+ Assign')).toBeInTheDocument();
+    expect(screen.getByText('+ Tag')).toBeInTheDocument();
+    expect(screen.getByText('Sensitive')).toBeInTheDocument();
+  });
+
+  it('says so when the Spec cannot be loaded, instead of rendering an empty page', () => {
+    state.current = { status: 'error', error: new Error('boom') };
+    renderPage();
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not load this spec/i);
+  });
+});

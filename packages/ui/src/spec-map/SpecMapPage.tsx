@@ -1,0 +1,160 @@
+// spec-578 t-4 — the new Spec page (behind the new-design switch): a level bar that
+// says where the Spec is, the gate line that says what blocks the next level, the Spec
+// bar with today's Spec-level actions, and one lens per phase (dec-6).
+//
+// The level bar changes the VIEW only (ac-23). "You are here" is the Spec's real phase;
+// the pressed level is the lens being read. Nothing on this bar moves the Spec — phase
+// moves stay where they are today (the board, the header, the agent).
+//
+// The lens bodies arrive with t-5 (build map), t-7 (specify), t-8 (verify), t-9 (done).
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation, useParams } from 'react-router-dom';
+import { SPEC_STATUSES } from '../api/types';
+import type { DocStatus, Tag } from '../api/types';
+import { useSpecViewModel, type SpecViewModel } from './specViewModel';
+import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
+import { BylineAssignees } from '../components/BylineAssignees';
+import { TagPicker } from '../components/TagPicker';
+import { BylineSensitive } from '../components/BylineSensitive';
+import { CodeGroundedBadge } from '../components/CodeGroundedBadge';
+import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator';
+import { useMemexAccess } from '../hooks/useMemexAccess';
+import { usePresence } from '../hooks/usePresence';
+import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
+import { phaseDisplayName } from '../utils/phaseDisplay';
+import { formatDate, docSeq } from '../utils/format';
+
+type Lens = 'specify' | 'build' | 'verify' | 'done';
+
+/** The lens a phase opens at: draft has no lens of its own and reads as specify. */
+function lensFor(phase: DocStatus): Lens {
+  return phase === 'build' || phase === 'verify' || phase === 'done' ? phase : 'specify';
+}
+
+export function SpecMapPage() {
+  const { id = '' } = useParams<{ id: string }>();
+  const view = useSpecViewModel(id);
+  if (view.status === 'loading') {
+    return <div className="px-6 py-4 text-sm text-muted">Loading…</div>;
+  }
+  if (view.status === 'error') {
+    return (
+      <div role="alert" className="px-6 py-4 text-sm text-status-danger-text">
+        Could not load this spec. Reload the page to try again.
+      </div>
+    );
+  }
+  return <LoadedSpec model={view.model} reload={view.reload} />;
+}
+
+function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+  const { doc } = model;
+  const phase = doc.status;
+  const [lens, setLens] = useState<Lens>(() => lensFor(phase));
+  // A phase move made elsewhere (board, agent) re-opens the page at the new phase's lens.
+  useEffect(() => setLens(lensFor(phase)), [phase]);
+
+  const gate = phaseGate(
+    phaseGateFacts({
+      phase,
+      narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
+      decisions: model.decisions,
+      acs: model.acs,
+      tasks: model.tasks,
+    }),
+  );
+
+  return (
+    <div className="px-6 py-4" data-testid="spec-map-page">
+      <SpecBar model={model} reload={reload} />
+      <LevelBar phase={phase} lens={lens} onChoose={setLens} />
+      <PhaseDirective gate={gate} />
+      <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
+        <h2 id="lens-title" className="font-game text-lg text-heading">
+          {phaseDisplayName(lens)}
+        </h2>
+        <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
+      </section>
+    </div>
+  );
+}
+
+function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onChoose: (l: Lens) => void }) {
+  return (
+    <nav aria-label="Phase levels" className="mt-4">
+      <ol className="flex flex-wrap items-center gap-1">
+        {SPEC_STATUSES.map((level, i) => {
+          const here = level === phase;
+          const viewed = lensFor(level) === lens && (level !== 'draft' || phase === 'draft');
+          return (
+            <li key={level} className="flex items-center gap-1">
+              {i > 0 && <span aria-hidden="true" className="text-muted">›</span>}
+              <button
+                type="button"
+                aria-current={here ? 'step' : undefined}
+                aria-pressed={viewed}
+                onClick={() => onChoose(lensFor(level))}
+                className={`font-game rounded-md border px-3 py-1 text-sm transition-colors ${
+                  viewed ? 'border-accent bg-accent text-on-accent' : 'border-border bg-surface text-secondary hover:text-heading'
+                }`}
+              >
+                {phaseDisplayName(level)}
+                {here && <span className="ml-1.5 text-xs opacity-80">· you are here</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+  const { doc } = model;
+  const location = useLocation();
+  const { canWrite } = useMemexAccess(location.pathname);
+  usePresenceHeartbeat(doc.handle);
+  const { rows: presentRows } = usePresence(doc.handle);
+  const [tags, setTags] = useState<Tag[]>(doc.tags ?? []);
+  useEffect(() => setTags(doc.tags ?? []), [doc.tags]);
+
+  const items: ReactNode[] = [
+    <span key="created">{formatDate(doc.createdAt)}</span>,
+    <BylineAssignees key="assign" docId={doc.id} />,
+    <TagPicker key="tags" docId={doc.id} tags={tags} onTagsChange={setTags} />,
+  ];
+  if (canWrite) {
+    items.push(<BylineSensitive key="sensitive" docId={doc.id} sensitive={doc.sensitive ?? false} onChange={reload} />);
+  }
+  if (doc.groundedInCode) {
+    items.push(
+      <CodeGroundedBadge
+        key="grounded"
+        groundedInCode={doc.groundedInCode}
+        groundedStale={doc.groundedStale ?? false}
+        groundedBy={doc.groundedByName ?? null}
+        groundedAt={doc.groundedAt ? new Date(doc.groundedAt).toLocaleDateString() : null}
+      />,
+    );
+  }
+  if (presentRows.length > 0) {
+    items.push(<SpecPresenceIndicator key="presence" present={presentRows} variant="spec" />);
+  }
+
+  return (
+    <header>
+      <h1 className="text-2xl font-bold text-heading">
+        {docSeq(doc.handle) && <span className="text-muted font-normal mr-2">{docSeq(doc.handle)}.</span>}
+        {doc.title}
+      </h1>
+      <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
+        {items.map((item, i) => (
+          <span key={i} className="flex items-center gap-3">
+            {i > 0 && <span className="opacity-40">&middot;</span>}
+            {item}
+          </span>
+        ))}
+      </div>
+    </header>
+  );
+}

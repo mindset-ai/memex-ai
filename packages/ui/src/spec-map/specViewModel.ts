@@ -14,7 +14,7 @@
 // Loading costs four reads whatever the Spec's size (std-39): the doc (sections,
 // decisions, tasks), then its ACs, issues and comments in parallel — the same four
 // DocDocument already makes.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { isQaReportSectionType } from '@memex/shared';
 import { fetchDoc } from '../api/docs';
 import { fetchAcsForBrief, type AcWithVerification } from '../api/acs';
@@ -113,12 +113,16 @@ export type SpecViewState =
   | { status: 'error'; error: Error }
   | { status: 'ready'; model: SpecViewModel };
 
-/** Load and assemble the view model for the Spec at `handle` (the URL's spec-N). */
-export function useSpecViewModel(handle: string): SpecViewState {
+/** Load and assemble the view model for the Spec at `handle` (the URL's spec-N). `reload`
+ *  re-reads it after a write the page made itself (live updates from elsewhere are t-11's). */
+export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void } {
   const [state, setState] = useState<SpecViewState>({ status: 'loading' });
+  const [generation, setGeneration] = useState(0);
+  const reload = useCallback(() => setGeneration((g) => g + 1), []);
+  // A different Spec starts from "loading"; a reload of the same one keeps showing it.
+  useEffect(() => setState({ status: 'loading' }), [handle]);
   useEffect(() => {
     let live = true;
-    setState({ status: 'loading' });
     (async () => {
       const doc = await fetchDoc(handle);
       const [acs, issues, comments] = await Promise.all([
@@ -137,6 +141,6 @@ export function useSpecViewModel(handle: string): SpecViewState {
     return () => {
       live = false;
     };
-  }, [handle]);
-  return state;
+  }, [handle, generation]);
+  return { ...state, reload };
 }
