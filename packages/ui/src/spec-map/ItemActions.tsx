@@ -21,6 +21,7 @@ import type { AcWithVerification } from '../api/acs';
 import type { Decision, DocStatus, Issue, Task } from '../api/types';
 import { AcAcceptToggle } from '../components/AcPanel';
 import { useChat } from '../components/ChatContext';
+import { useLeftColumn } from '../components/LeftColumn';
 import { decisionChip, issueChip, taskChip, toggleAcAcceptance } from '../components/specItemActions';
 
 export type ActionTarget =
@@ -41,6 +42,8 @@ interface Props {
 
 export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Props) {
   const chat = useChat();
+  // dec-7: from the Detail tab, focusing the chat brings the Assistant tab forward.
+  const { showTab } = useLeftColumn();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,7 +120,10 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
         <button
           type="button"
           data-testid="focus-chat"
-          onClick={() => chat.addContextChip(chip)}
+          onClick={() => {
+            chat.addContextChip(chip);
+            showTab('assistant');
+          }}
           className="text-xs text-secondary underline-offset-2 hover:underline"
         >
           Focus chat on this {target.kind === 'ac' ? 'criterion' : target.kind}

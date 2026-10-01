@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useMatch } from 'react-router-dom';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { isDesktopShell } from '../desktop/bridge';
@@ -13,6 +13,7 @@ import { CHAT_MIN_W } from './chat/chatPanelWidth';
 import { useChat } from './ChatContext';
 import { useAuth } from './AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
+import { LeftColumnProvider, type LeftTab } from './LeftColumn';
 
 function ResizeHandle() {
   return (
@@ -93,13 +94,39 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     }
   };
 
+  // spec-578 t-10b (ac-28): a page may hand this column its detail (LeftColumn.tsx).
+  // While one is registered the column shows Assistant | Detail tabs; the host for the
+  // Detail tab exists only when the column is open (collapsed or desktop → no host,
+  // and the page keeps its detail inline).
+  const [tab, setTab] = useState<LeftTab>('assistant');
+  const [detailOwners, setDetailOwners] = useState(0);
+  const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
+  const register = useCallback(() => {
+    setDetailOwners((n) => n + 1);
+    return () => setDetailOwners((n) => n - 1);
+  }, []);
+  useEffect(() => {
+    if (detailOwners === 0) setTab('assistant');
+  }, [detailOwners]);
+  const columnOpen = !hideAgentForDesktop && !collapsed;
+  const leftColumn = useMemo(
+    () => ({ host: columnOpen ? detailHost : null, showTab: setTab, register }),
+    [columnOpen, detailHost, register],
+  );
+  const hasDetail = detailOwners > 0;
+  const showingDetail = hasDetail && tab === 'detail';
+
   // Desktop-hosted Spec (spec-516 dec-10): no agent at all — not the panel, and
   // not the collapsed strip either. The strip would be a second narrow rail beside
   // the desktop's reserved column, which is the very thing this avoids, so the
   // whole rail is gone rather than merely narrowed. Checked BEFORE `collapsed` so a
   // stored collapse preference cannot resurrect it as a strip.
   if (hideAgentForDesktop) {
-    return <main className="flex-1 h-full overflow-y-auto">{children}</main>;
+    return (
+      <LeftColumnProvider value={leftColumn}>
+        <main className="flex-1 h-full overflow-y-auto">{children}</main>
+      </LeftColumnProvider>
+    );
   }
 
   // Collapsed: the agent shrinks to its strip and the canvas takes the full
@@ -112,7 +139,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
           label={label}
           testId="doc-chat-collapsed"
         />
-        <main className="flex-1 h-full overflow-y-auto">{children}</main>
+        <LeftColumnProvider value={leftColumn}>
+          <main className="flex-1 h-full overflow-y-auto">{children}</main>
+        </LeftColumnProvider>
       </div>
     );
   }
@@ -123,11 +152,39 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     // v10 ships the slimmer 24% chat default (was 32%).
     <Group id="memex-shell-v10" orientation="horizontal" className="h-full">
       <Panel id="chat" defaultSize="24%" minSize={`${CHAT_MIN_W}px`} maxSize="45%">
-        <aside className="h-full relative">
-          <div className="absolute inset-0">
-            <ChatCollapseProvider onCollapse={() => setCollapsedPersist(true)}>
-              <ChatPanel isAuthenticated={isAuthenticated} readOnly={readOnly} />
-            </ChatCollapseProvider>
+        <aside className="flex h-full flex-col">
+          {hasDetail && (
+            <div role="tablist" aria-label="Left column" className="flex shrink-0 border-b border-edge">
+              {(['assistant', 'detail'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t}
+                  onClick={() => setTab(t)}
+                  className={`px-3 py-2 text-xs font-medium ${
+                    tab === t ? 'border-b-2 border-accent text-heading' : 'text-secondary hover:text-heading'
+                  }`}
+                >
+                  {t === 'assistant' ? label : 'Detail'}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="relative min-h-0 flex-1">
+            {/* The assistant stays mounted behind the Detail tab, so a conversation
+                in progress survives a look at an item. */}
+            <div className="absolute inset-0" hidden={showingDetail}>
+              <ChatCollapseProvider onCollapse={() => setCollapsedPersist(true)}>
+                <ChatPanel isAuthenticated={isAuthenticated} readOnly={readOnly} />
+              </ChatCollapseProvider>
+            </div>
+            <div
+              ref={setDetailHost}
+              data-testid="left-detail"
+              hidden={!showingDetail}
+              className="absolute inset-0 overflow-y-auto p-3"
+            />
           </div>
         </aside>
       </Panel>
@@ -136,7 +193,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
 
       <Panel id="canvas" defaultSize="76%" minSize="55%" maxSize="84%">
         <main className="h-full overflow-y-auto">
-          {children}
+          <LeftColumnProvider value={leftColumn}>{children}</LeftColumnProvider>
         </main>
       </Panel>
     </Group>

@@ -20,6 +20,8 @@ import { acProgress, decisionProgress, issueProgress, taskProgress } from '../co
 import { CommentMarkdown } from '../components/CommentTray';
 import type { Comment } from '../api/types';
 import { formatDate } from '../utils/format';
+import { createPortal } from 'react-dom';
+import { useLeftColumnDetail } from '../components/LeftColumn';
 
 const COLUMN_TITLE: Record<ItemKind, string> = {
   decision: 'Decisions',
@@ -78,9 +80,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
   });
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
+  const left = useLeftColumnDetail();
   useEffect(() => {
     if (!focusId) return;
     setSelectedId(focusId);
+    left.showTab('detail');
     const kind = foldedKindOf(focusId);
     if (kind) setUnfolded((prev) => (prev.has(kind) ? prev : new Set([...prev, kind])));
     // foldedKindOf reads the layout of this render; re-run only when the focus moves.
@@ -132,6 +136,30 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     [model.links, visibleIds],
   );
   const selected = selectedId ? itemById.get(selectedId) : undefined;
+  // dec-7 (ac-28): in the shell's open column the detail is the left column's Detail
+  // tab, so the map keeps its width; without one (collapsed, desktop) it sits beside
+  // the map, from lg (c-10).
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    if (id) left.showTab('detail');
+  };
+  const detail = selected ? (
+    <ItemDetail
+      item={selected}
+      linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
+      comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}
+      docId={model.doc.id}
+      inColumn={!!left.host}
+    >
+      <ItemActions
+        target={actionTarget(model, selected)}
+        canEdit={canEdit}
+        canWrite={canWrite}
+        phase={model.doc.status}
+        onChanged={onChanged}
+      />
+    </ItemDetail>
+  ) : null;
 
   return (
     <div className="mt-2">
@@ -161,7 +189,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
               lit={lit}
               selectedId={selectedId}
               onActive={setActiveId}
-              onSelect={setSelectedId}
+              onSelect={select}
               onToggleFold={(kind) =>
                 setUnfolded((prev) => {
                   const next = new Set(prev);
@@ -173,22 +201,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
             />
           )}
         </div>
-        {selected && (
-          <ItemDetail
-            item={selected}
-            linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
-            comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}
-            docId={model.doc.id}
-          >
-            <ItemActions
-              target={actionTarget(model, selected)}
-              canEdit={canEdit}
-              canWrite={canWrite}
-              phase={model.doc.status}
-              onChanged={onChanged}
-            />
-          </ItemDetail>
-        )}
+        {left.host ? createPortal(detail ?? <p className="text-sm text-muted">Select an item on the map to see it here.</p>, left.host) : detail}
       </div>
     </div>
   );
@@ -363,19 +376,22 @@ function ItemDetail({
   linked,
   comments,
   docId,
+  inColumn,
   children,
 }: {
   item: MapItem;
   linked: MapItem[];
   comments: Comment[];
   docId: string;
+  /** Rendered in the shell's left column (full width there), not beside the map. */
+  inColumn: boolean;
   children?: ReactNode;
 }) {
   return (
     <aside
       role="region"
       aria-label={item.handle}
-      className="w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 lg:w-80"
+      className={`w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 ${inColumn ? '' : 'lg:w-80'}`}
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
       <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>

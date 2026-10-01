@@ -124,6 +124,9 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     chat.setNextStep(gate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gateKey]);
+  // Unbinding on leave clears the thread (setDocId goes id → null → id), which is fine
+  // today: switching designs happens on My profile, away from the Spec. An in-place
+  // toggle would need to keep the binding instead (#761 review).
   useEffect(
     () => () => {
       chat.setDocId(null);
