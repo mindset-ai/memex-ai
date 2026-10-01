@@ -244,4 +244,50 @@ describe('useDocChangeStream', () => {
     });
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });
+
+  // spec-578 t-11: a consumer can refetch what changed instead of everything (std-39).
+  describe('what changed reaches the consumer', () => {
+    it('passes the debounced batch of changes, entity by entity', async () => {
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream('doc-1', onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"ac","action":"updated"}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"issue","action":"created"}\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(onEvent).toHaveBeenCalledWith([
+        expect.objectContaining({ entity: 'ac', action: 'updated' }),
+        expect.objectContaining({ entity: 'issue', action: 'created' }),
+      ]);
+    });
+
+    it('passes null after a reconnect — events may have been missed, refetch everything', async () => {
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream('doc-1', onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].close();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      await waitFor(() => expect(streams.length).toBe(2));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith(null);
+    });
+
+    it('a payload it cannot read makes the whole batch null, never a partial list', async () => {
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream('doc-1', onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"ac"}\n\n');
+      streams[0].push('event: doc_change\ndata: not json\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith(null);
+    });
+  });
 });

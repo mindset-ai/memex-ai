@@ -8,7 +8,7 @@
 //
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
 // reads the QA reports and stats (t-8); done reads the Spec's record (t-9).
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, Tag } from '../api/types';
@@ -67,11 +67,15 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     setMapFocusId(itemId ?? null);
     setLens('build');
   };
-  // When the Spec's phase changes in the loaded model, re-open at the new phase's lens.
-  // Today that only happens after this page's own reload(); moves made elsewhere (board,
-  // agent) reach the page with t-11's live updates.
+  // When the Spec's phase moves — by this page (Reopen) or elsewhere, live (t-11) — a
+  // reader who was on the phase's own lens follows it to the new one; a reader browsing
+  // another level stays where they are (ac-9: an update never resets the lens).
+  const prevPhase = useRef(phase);
   useEffect(() => {
-    setLens(lensFor(phase));
+    if (prevPhase.current === phase) return;
+    const wasHere = lensFor(prevPhase.current);
+    prevPhase.current = phase;
+    setLens((l) => (l === wasHere ? lensFor(phase) : l));
     setMapFocusId(null);
   }, [phase]);
 

@@ -28,8 +28,12 @@ interface Props {
 
 export function VerifyLens({ model, onOpenOnMap }: Props) {
   const reports = selectQaReports(model.qaReports);
-  const [selected, setSelected] = useState(0);
-  const current = Math.min(selected, Math.max(reports.length - 1, 0));
+  // Selected by id, not position: a report arriving live (t-11) is prepended, and the
+  // reader keeps the one they were reading. No selection yet = the newest.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const found = reports.findIndex((r) => r.id === selectedId);
+  const current = found >= 0 ? found : 0;
+  const setSelected = (i: number) => setSelectedId(reports[i]?.id ?? null);
   const bySeq = <T extends { ac: { seq: number } }>(a: T, b: T) => a.ac.seq - b.ac.seq;
   const unverified = model.acs.filter(isUnverifiedAc).sort(bySeq);
   const proposed = model.acs.filter((r) => r.ac.status === 'active' && r.supersessionProposed).sort(bySeq);

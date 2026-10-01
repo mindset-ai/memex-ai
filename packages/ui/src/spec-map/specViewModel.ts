@@ -15,7 +15,14 @@
 // Loading costs four reads whatever the Spec's size (std-39): the doc (sections,
 // decisions, tasks), then its ACs, issues and comments in parallel — the same four
 // DocDocument already makes.
-import { useCallback, useEffect, useState } from 'react';
+//
+// Live (t-11, ac-9): once loaded, the hook follows the Spec's own change stream
+// (useDocChangeStream, std-8's bus) and re-reads only the parts a change feeds — an
+// issue change re-reads the issues, not the page. A reconnect or an unknown change
+// re-reads all four. The model is replaced in place, so the page keeps its lens,
+// selection and scroll; a refresh that fails leaves the last model on screen.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
 import { isQaReportSectionType } from '@memex/shared';
 import { fetchDoc } from '../api/docs';
 import { fetchAcsForBrief, type AcWithVerification } from '../api/acs';
@@ -117,16 +124,60 @@ export type SpecViewState =
   | { status: 'error'; error: Error }
   | { status: 'ready'; model: SpecViewModel };
 
-/** Load and assemble the view model for the Spec at `handle` (the URL's spec-N). `reload`
- *  re-reads it after a write the page made itself (live updates from elsewhere are t-11's). */
+type Part = 'doc' | 'acs' | 'issues' | 'comments';
+const ALL_PARTS: readonly Part[] = ['doc', 'acs', 'issues', 'comments'];
+
+/** Which of the four reads a bus entity feeds (server/src/services/bus.ts ChangeEntity).
+ *  The AC→task link is read on BOTH sides — the AC read's servedByTaskIds and the doc
+ *  read's task.servesAcIds (active ACs only) — so a task change re-reads the ACs and an
+ *  AC change re-reads the doc: accepting a supersession emits only `ac` + `comment`
+ *  (ac-supersession.ts), and the retired AC's link must go (#760 review M1). A
+ *  supersession proposal is a comment on an AC, so comments feed the ACs as well. */
+const PARTS_BY_ENTITY: Record<string, readonly Part[]> = {
+  document: ['doc'],
+  section: ['doc'],
+  decision: ['doc'],
+  dependency: ['doc'],
+  tag: ['doc'],
+  doc_member: ['doc'],
+  doc_assignee: ['doc'],
+  task: ['doc', 'acs'],
+  ac: ['acs', 'doc'],
+  ac_parent_link: ['acs'],
+  test_event: ['acs'],
+  issue: ['issues'],
+  comment: ['comments', 'acs'],
+  comment_mention: ['comments'],
+  comment_assignee: ['comments'],
+};
+/** Entities that change nothing this page shows (reads, the chat transcript). */
+const IGNORED = new Set(['query', 'tool_call', 'conversation_message']);
+
+function partsFor(changes: DocChange[] | null): Set<Part> {
+  if (changes === null) return new Set(ALL_PARTS);
+  const parts = new Set<Part>();
+  for (const { entity } of changes) {
+    if (IGNORED.has(entity)) continue;
+    const fed = PARTS_BY_ENTITY[entity];
+    if (!fed) return new Set(ALL_PARTS);
+    for (const p of fed) parts.add(p);
+  }
+  return parts;
+}
+
+/** Load and assemble the view model for the Spec at `handle` (the URL's spec-N), and keep
+ *  it current: `reload` re-reads it after a write the page made itself; changes made
+ *  elsewhere arrive through the Spec's change stream. */
 export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void } {
   const [state, setState] = useState<SpecViewState>({ status: 'loading' });
-  const [generation, setGeneration] = useState(0);
-  const reload = useCallback(() => setGeneration((g) => g + 1), []);
-  // A different Spec starts from "loading"; a reload of the same one keeps showing it.
-  useEffect(() => setState({ status: 'loading' }), [handle]);
+  const input = useRef<SpecViewInput | null>(null);
+  // Per-part request counter: a slower, older read never overwrites a newer one.
+  const latest = useRef<Record<Part, number>>({ doc: 0, acs: 0, issues: 0, comments: 0 });
+
   useEffect(() => {
     let live = true;
+    input.current = null;
+    setState({ status: 'loading' });
     (async () => {
       const doc = await fetchDoc(handle);
       const [acs, issues, comments] = await Promise.all([
@@ -134,9 +185,13 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
         fetchIssues(doc.id),
         fetchDocComments(doc.id),
       ]);
-      return buildSpecViewModel({ doc, acs, issues, comments });
+      return { doc, acs, issues, comments };
     })().then(
-      (model) => live && setState({ status: 'ready', model }),
+      (loaded) => {
+        if (!live) return;
+        input.current = loaded;
+        setState({ status: 'ready', model: buildSpecViewModel(loaded) });
+      },
       (err: unknown) => {
         console.error('[spec-map] could not load the Spec', err);
         if (live) setState({ status: 'error', error: err instanceof Error ? err : new Error(String(err)) });
@@ -145,6 +200,42 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
     return () => {
       live = false;
     };
-  }, [handle, generation]);
+  }, [handle]);
+
+  const refresh = useCallback(
+    async (parts: Set<Part>) => {
+      const current = input.current;
+      if (!current || parts.size === 0) return;
+      const docId = current.doc.id;
+      const ticket = Object.fromEntries([...parts].map((p) => [p, ++latest.current[p]])) as Partial<Record<Part, number>>;
+      const read = <T,>(part: Part, fetcher: () => Promise<T>) =>
+        parts.has(part) ? fetcher().then((v) => [part, v] as const) : Promise.resolve(null);
+      try {
+        const results = await Promise.all([
+          read('doc', () => fetchDoc(handle)),
+          read('acs', () => fetchAcsForBrief(docId)),
+          read('issues', () => fetchIssues(docId)),
+          read('comments', () => fetchDocComments(docId)),
+        ]);
+        const base = input.current;
+        if (!base || base.doc.id !== docId) return;
+        const next: SpecViewInput = { ...base };
+        for (const r of results) {
+          if (!r || ticket[r[0]] !== latest.current[r[0]]) continue;
+          Object.assign(next, { [r[0]]: r[1] });
+        }
+        input.current = next;
+        setState({ status: 'ready', model: buildSpecViewModel(next) });
+      } catch (err) {
+        // The Spec stays on screen as last read; the next change or reload tries again.
+        console.error('[spec-map] could not refresh the Spec', err);
+      }
+    },
+    [handle],
+  );
+
+  const reload = useCallback(() => void refresh(new Set(ALL_PARTS)), [refresh]);
+  const docId = state.status === 'ready' ? state.model.doc.id : undefined;
+  useDocChangeStream(docId, (changes) => void refresh(partsFor(changes)));
   return { ...state, reload };
 }

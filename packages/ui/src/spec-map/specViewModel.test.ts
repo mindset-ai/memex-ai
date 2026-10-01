@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
 import type { Decision, DocCommentsResult, DocSection, DocWithGraph, Issue, Task } from '../api/types';
@@ -18,6 +18,14 @@ vi.mock('../api/docs', () => ({ fetchDoc: api.fetchDoc }));
 vi.mock('../api/acs', () => ({ fetchAcsForBrief: api.fetchAcsForBrief }));
 vi.mock('../api/issues', () => ({ fetchIssues: api.fetchIssues }));
 vi.mock('../api/comments', () => ({ fetchDocComments: api.fetchDocComments }));
+// spec-578 t-11: the hook's live subscription, captured so a test can play the stream.
+const stream = vi.hoisted(() => ({ docId: null as string | null, onEvent: null as null | ((c: { entity: string }[] | null) => void) }));
+vi.mock('../hooks/useDocChangeStream', () => ({
+  useDocChangeStream: (docId: string | null, onEvent: (c: { entity: string }[] | null) => void) => {
+    stream.docId = docId;
+    stream.onEvent = onEvent;
+  },
+}));
 
 import { buildSpecViewModel, useSpecViewModel } from './specViewModel';
 
@@ -152,3 +160,101 @@ describe('spec-578 t-3: the hook loads a Spec in a bounded number of requests', 
     await waitFor(() => expect(result.current.status).toBe('error'));
   });
 });
+
+describe('spec-578 ac-9: the page follows changes made elsewhere, refetching only what changed', () => {
+  const calls = () => [api.fetchDoc, api.fetchAcsForBrief, api.fetchIssues, api.fetchDocComments].map((f) => f.mock.calls.length);
+  beforeEach(() => {
+    const f = fixture();
+    api.fetchDoc.mockReset().mockResolvedValue(f.doc);
+    api.fetchAcsForBrief.mockReset().mockResolvedValue(f.acs);
+    api.fetchIssues.mockReset().mockResolvedValue(f.issues);
+    api.fetchDocComments.mockReset().mockResolvedValue(f.comments);
+    stream.docId = null;
+    stream.onEvent = null;
+  });
+
+  async function loaded() {
+    const view = renderHook(() => useSpecViewModel('spec-1'));
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    return view;
+  }
+  async function play(changes: { entity: string }[] | null) {
+    await act(async () => {
+      stream.onEvent!(changes);
+    });
+  }
+
+  it("subscribes to the Spec's own change stream once it is loaded", async () => {
+    tagAc(`${AC}/ac-9`);
+    await loaded();
+    expect(stream.docId).toBe(fixture().doc.id);
+  });
+
+  it('an issue change re-reads the issues only, and the model shows the new one', async () => {
+    tagAc(`${AC}/ac-9`);
+    const { result } = await loaded();
+    const added = { id: 'i-new', seq: 99, title: 'From MCP', status: 'open' } as Issue;
+    api.fetchIssues.mockResolvedValue([...fixture().issues, added]);
+    await play([{ entity: 'issue' }]);
+    await waitFor(() => {
+      if (result.current.status !== 'ready') throw new Error('not ready');
+      expect(result.current.model.issues.map((i) => i.id)).toContain('i-new');
+    });
+    expect(calls()).toEqual([1, 1, 2, 1]);
+  });
+
+  it.each([
+    [['section'], [2, 1, 1, 1]],
+    [['decision', 'dependency'], [2, 1, 1, 1]],
+    [['task'], [2, 2, 1, 1]],
+    [['ac'], [2, 2, 1, 1]],
+    [['test_event', 'ac_parent_link'], [1, 2, 1, 1]],
+    [['comment'], [1, 2, 1, 2]],
+  ])('%j re-reads exactly the parts it feeds', async (entities, expected) => {
+    tagAc(`${AC}/ac-9`);
+    await loaded();
+    await play(entities.map((entity) => ({ entity })));
+    await waitFor(() => expect(calls()).toEqual(expected));
+  });
+
+  it('a supersession accepted elsewhere drops the AC→task link it retired (#760 review M1)', async () => {
+    tagAc(`${AC}/ac-9`);
+    const { result } = await loaded();
+    const hasLink = () =>
+      result.current.status === 'ready' &&
+      result.current.model.links.some((l) => l.kind === 'ac-task' && l.from === 'a3' && l.to === 't3');
+    expect(hasLink()).toBe(true);
+    // The server's view after the accept: a3 superseded, and t3's served ACs (active
+    // only, read with the doc) no longer list it.
+    const f = fixture();
+    api.fetchDoc.mockResolvedValue({
+      ...f.doc,
+      tasks: f.doc.tasks.map((t) => (t.id === 't3' ? { ...t, servesAcIds: [] } : t)),
+    });
+    api.fetchAcsForBrief.mockResolvedValue(
+      f.acs.map((a) => (a.ac.id === 'a3' ? { ...a, ac: { ...a.ac, status: 'superseded' } } : a)),
+    );
+    // Exactly what accepting a supersession emits (ac-supersession.ts): ac + comment.
+    await play([{ entity: 'ac' }, { entity: 'comment' }]);
+    await waitFor(() => expect(hasLink()).toBe(false));
+  });
+
+  it('an unknown change, or a reconnect, re-reads everything', async () => {
+    tagAc(`${AC}/ac-9`);
+    await loaded();
+    await play(null);
+    await waitFor(() => expect(calls()).toEqual([2, 2, 2, 2]));
+    await play([{ entity: 'something_new' }]);
+    await waitFor(() => expect(calls()).toEqual([3, 3, 3, 3]));
+  });
+
+  it('a failed refresh keeps the Spec on screen instead of an error', async () => {
+    tagAc(`${AC}/ac-9`);
+    const { result } = await loaded();
+    api.fetchIssues.mockRejectedValue(new Error('network'));
+    await play([{ entity: 'issue' }]);
+    await waitFor(() => expect(api.fetchIssues).toHaveBeenCalledTimes(2));
+    expect(result.current.status).toBe('ready');
+  });
+});
+
