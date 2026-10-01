@@ -470,8 +470,9 @@ export interface AcWithVerification {
    * superseded AC with no readable accepted proposal.
    */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
-  /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac). */
+  /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
   servedByTaskIds: string[];
+  servedByTaskSeqs: number[];
 }
 
 interface BriefSlugs {
@@ -719,7 +720,8 @@ export async function listAcsForBriefWithVerification(
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
-      servedByTaskIds: servingByAcId.get(ac.id) ?? [],
+      servedByTaskIds: servingByAcId.get(ac.id)?.ids ?? [],
+      servedByTaskSeqs: servingByAcId.get(ac.id)?.seqs ?? [],
     };
   });
 }

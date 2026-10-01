@@ -249,6 +249,7 @@ describe("spec-579 ac-7 / ac-2: both reads carry the link, in both directions", 
     const acRows = await listAcsForBriefWithVerification(memexId, specId);
     const byId = new Map(acRows.map((r) => [r.ac.id, r]));
     expect(byId.get(acIds[1])!.servedByTaskIds).toContain(t.id);
+    expect(byId.get(acIds[1])!.servedByTaskSeqs).toContain(seq);
     expect(byId.get(acIds[2])!.servedByTaskIds).toContain(t.id);
     expect(byId.get(acIds[4])!.servedByTaskIds).not.toContain(t.id);
   });

@@ -472,6 +472,8 @@ export async function seedTask(opts: {
   title: string;
   description?: string;
   status?: "not_started" | "in_progress" | "complete";
+  /** spec-579: AC ids the task serves, written through the real createTask path. */
+  servesAcIds?: string[];
 }): Promise<{ taskId: string; seq: number }> {
   return call("POST", "/seed-task", opts);
 }

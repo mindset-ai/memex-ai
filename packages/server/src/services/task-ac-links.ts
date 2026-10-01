@@ -13,7 +13,7 @@
 //   servedAcHandles    — the resulting set as ac-N handles, for the response echo.
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, taskSatisfiesAc } from "../db/schema.js";
+import { acs, taskSatisfiesAc, tasks } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -110,15 +110,24 @@ export async function servedAcsByTask(
   return out;
 }
 
-/** Each of `acIds` → the tasks serving it, in ONE query. ACs no task serves are absent. */
-export async function servingTasksByAc(acIds: string[]): Promise<Map<string, string[]>> {
+/** Each of `acIds` → the tasks serving it (ids + seqs, by seq), in ONE query. ACs no task serves are absent. */
+export async function servingTasksByAc(
+  acIds: string[],
+): Promise<Map<string, { ids: string[]; seqs: number[] }>> {
   if (acIds.length === 0) return new Map();
   const rows = await db
-    .select({ acId: taskSatisfiesAc.acId, taskId: taskSatisfiesAc.taskId })
+    .select({ acId: taskSatisfiesAc.acId, taskId: tasks.id, seq: tasks.seq })
     .from(taskSatisfiesAc)
-    .where(inArray(taskSatisfiesAc.acId, acIds));
-  const out = new Map<string, string[]>();
-  for (const r of rows) out.set(r.acId, [...(out.get(r.acId) ?? []), r.taskId]);
+    .innerJoin(tasks, eq(tasks.id, taskSatisfiesAc.taskId))
+    .where(inArray(taskSatisfiesAc.acId, acIds))
+    .orderBy(asc(tasks.seq));
+  const out = new Map<string, { ids: string[]; seqs: number[] }>();
+  for (const r of rows) {
+    const entry = out.get(r.acId) ?? { ids: [], seqs: [] };
+    entry.ids.push(r.taskId);
+    entry.seqs.push(r.seq);
+    out.set(r.acId, entry);
+  }
   return out;
 }
 

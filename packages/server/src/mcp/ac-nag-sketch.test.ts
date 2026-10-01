@@ -64,6 +64,7 @@ function makeAc(opts: {
     supersessionProposed: false,
     supersession: null,
     servedByTaskIds: [],
+    servedByTaskSeqs: [],
     daysSinceLastRun: null,
     parents: [],
   };
