@@ -479,6 +479,9 @@ export interface Task {
   /** spec-579: the Spec's ACs this task is recorded as serving (task_satisfies_ac), and their seqs. */
   servesAcIds: string[];
   servesAcSeqs: number[];
+  /** spec-578 t-5: EVERY task this one depends on, finished or not (blockedByTasks keeps
+   *  only the unfinished ones). */
+  dependsOnTaskIds: string[];
 }
 
 // ── Issues (spec-112) ──

@@ -4,11 +4,12 @@
 // Links are read from data, never from prose (ac-16, ac-40):
 //   decision → AC      an AC's `parents` (kind 'decision')
 //   AC → AC            a superseded AC's `supersession.successorAcId` (dec-13)
-//   task → task        a task's `blockedByTasks` (drawn blocker → blocked)
+//   task → task        a task's `dependsOnTaskIds` — every dependency, finished or not
+//                      (`blockedByTasks` drops finished blockers; c-8). Drawn from the
+//                      task depended on → the dependent.
 //   task → issue       an issue's `satisfyingTaskId`
-//   AC → task          the served ACs a task records (spec-579, dec-14). Not in the
-//                      read yet, so none are drawn; "Verifies: ac-N" in a task's
-//                      description is deliberately ignored.
+//   AC → task          the ACs a task records serving (`servesAcIds`, spec-579 /
+//                      dec-14). "Verifies: ac-N" in a description is never read.
 // A link whose other end is not on this Spec is dropped, not drawn to nowhere.
 //
 // Loading costs four reads whatever the Spec's size (std-39): the doc (sections,
@@ -98,8 +99,11 @@ function deriveLinks(doc: DocWithGraph, acs: AcWithVerification[], issues: Issue
     if (successor) links.push({ kind: 'ac-supersession', from: a.ac.id, to: successor });
   }
   for (const t of doc.tasks) {
-    for (const blocker of t.blockedByTasks) {
-      links.push({ kind: 'task-dependency', from: blocker.id, to: t.id });
+    for (const acId of t.servesAcIds ?? []) links.push({ kind: 'ac-task', from: acId, to: t.id });
+  }
+  for (const t of doc.tasks) {
+    for (const dep of t.dependsOnTaskIds ?? []) {
+      links.push({ kind: 'task-dependency', from: dep, to: t.id });
     }
   }
   for (const i of issues) {

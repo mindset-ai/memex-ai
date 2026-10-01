@@ -11,6 +11,7 @@ import {
 import { Badge } from './ui';
 import { FacetPills } from './FacetPills';
 import { LinkChips } from './LinkChips';
+import { taskProgress } from './progressMeters';
 import { Metric } from './MetricBar';
 import { MarkdownText } from './chat/MarkdownText';
 
@@ -118,7 +119,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
         >
           <Metric
             label="complete"
-            percent={Math.round((complete.length / tasks.length) * 100)}
+            percent={taskProgress(tasks).pctComplete}
             colourClass="green"
             caption={`${complete.length} of ${tasks.length} task${
               tasks.length === 1 ? '' : 's'

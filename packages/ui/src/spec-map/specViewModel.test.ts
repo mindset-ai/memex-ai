@@ -27,7 +27,8 @@ const decision = (id: string, seq: number): Decision =>
   ({ id, seq, docId: 'doc', title: id, status: 'resolved' } as Decision);
 const task = (id: string, seq: number, extra: Partial<Task> = {}): Task =>
   ({ id, seq, docId: 'doc', title: id, description: '', acceptanceCriteria: [], blockedByTasks: [],
-     blockedByDecisions: [], status: 'not_started', blocked: false, ...extra } as Task);
+     blockedByDecisions: [], status: 'not_started', blocked: false, servesAcIds: [], servesAcSeqs: [],
+     dependsOnTaskIds: [], ...extra } as Task);
 const ac = (
   id: string,
   seq: number,
@@ -48,7 +49,9 @@ function fixture() {
     // t2 depends on t1; t2's prose names ac-1 but no stored link exists.
     tasks: [
       task('t1', 1),
-      task('t2', 2, { description: 'Verifies: ac-1', blockedByTasks: [task('t1', 1)] }),
+      task('t2', 2, { description: 'Verifies: ac-1', blockedByTasks: [task('t1', 1)], dependsOnTaskIds: ['t1'] }),
+      // t3 depended on t1 and t1 is finished: blockedByTasks is empty, the dependency is not.
+      task('t3', 3, { blockedByTasks: [], dependsOnTaskIds: ['t1'], servesAcIds: ['a3'] }),
     ],
   } as unknown as DocWithGraph;
   const acs = [
@@ -85,20 +88,22 @@ describe('spec-578 ac-16: decision→AC links come from data', () => {
   });
 });
 
-describe('spec-578 ac-40: no AC→task link is ever read from task prose', () => {
-  it('a task whose description says "ac-1" but has no stored link gets no link', () => {
+describe('spec-578 ac-40: AC→task links come from the stored link, never from prose', () => {
+  it('only the recorded servesAcIds link is drawn; "Verifies: ac-1" in t2 is ignored', () => {
     tagAc(`${AC}/ac-40`);
     const vm = buildSpecViewModel(fixture());
-    expect(vm.links.filter((l) => l.kind === 'ac-task')).toEqual([]);
+    expect(vm.links.filter((l) => l.kind === 'ac-task')).toEqual([{ kind: 'ac-task', from: 'a3', to: 't3' }]);
   });
 });
 
 describe('spec-578 t-3: the other links the map draws', () => {
   it('draws supersession from the read field, dependency from blockers, issue→task from the issue', () => {
     const vm = buildSpecViewModel(fixture());
-    expect(vm.links.filter((l) => l.kind !== 'decision-ac')).toEqual([
+    expect(vm.links.filter((l) => l.kind !== 'decision-ac' && l.kind !== 'ac-task')).toEqual([
       { kind: 'ac-supersession', from: 'a2', to: 'a3' },
       { kind: 'task-dependency', from: 't1', to: 't2' },
+      // A finished dependency is still a relationship (spec-578 c-8).
+      { kind: 'task-dependency', from: 't1', to: 't3' },
       { kind: 'task-issue', from: 't2', to: 'i1' },
     ]);
   });
