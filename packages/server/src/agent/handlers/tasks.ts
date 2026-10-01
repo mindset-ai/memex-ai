@@ -10,7 +10,34 @@ import {
   buildChildRef,
   buildDocRef,
 } from "../../mcp/refs.js";
-import { resolveServedAcIds, servedAcHandles, servesLine } from "../../services/task-ac-links.js";
+import {
+  resolveServedAcIds,
+  servedAcHandles,
+  servesLine,
+  specHasActiveAcs,
+} from "../../services/task-ac-links.js";
+
+/**
+ * spec-579: the create_task response line about what the new task serves. Given
+ * servesAcs → echo the stored set (dec-2). Omitted on a Spec with active ACs → the
+ * dec-4 nudge. Omitted on a Spec with none → nothing. Post-commit and advisory, so a
+ * failed read yields no line (std-53).
+ */
+async function describeServedSet(
+  taskId: string,
+  given: boolean,
+  memexId: string,
+  docId: string,
+): Promise<string> {
+  if (given) {
+    const echoed = await afterCommit("create_task served-ACs echo", () => servedAcHandles(taskId));
+    return echoed.ok ? ` — ${servesLine(echoed.value)}` : "";
+  }
+  const hasAcs = await afterCommit("create_task servesAcs nudge", () => specHasActiveAcs(memexId, docId));
+  return hasAcs.ok && hasAcs.value
+    ? " — serves no acceptance criterion: name them with servesAcs (update_task can still add them)."
+    : "";
+}
 
 /** spec-579: " — serves ac-1, ac-2" on a linked task's list line; nothing otherwise. */
 function servesTag(seqs: number[]): string {
@@ -283,8 +310,9 @@ export const tasksTools: ToolSpec[] = [
         { servesAcIds },
       );
       const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: task.seq });
-      const servesSuffix =
-        servesAcIds !== undefined ? ` — ${servesLine(await servedAcHandles(task.id))}` : "";
+      // spec-579: the task is committed; what follows only describes it, so a failed read
+      // degrades to no line rather than reporting the create as failed (std-53).
+      const servesSuffix = await describeServedSet(task.id, servesAcIds !== undefined, memexId, doc.id);
       // Store + route the ballot only when one was provided (the top-K governing-standards
       // readout is its payoff); an absent ballot contributes no facet routing.
       const readout = hasBallot
@@ -458,8 +486,11 @@ export const tasksTools: ToolSpec[] = [
           servesAcIds,
         }, reqCtx(ctx));
         const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
-        const servesSuffix =
-          servesAcIds !== undefined ? ` Task ${servesLine(await servedAcHandles(taskUuid))}.` : "";
+        const echoed =
+          servesAcIds !== undefined
+            ? await afterCommit("update_task served-ACs echo", () => servedAcHandles(taskUuid))
+            : undefined;
+        const servesSuffix = echoed?.ok ? ` Task ${servesLine(echoed.value)}.` : "";
         messages.push(`Task ref: ${taskRef} fields updated.${servesSuffix}`);
       }
       // spec-445 dec-1 — edit the task's facet classification through this existing tool:

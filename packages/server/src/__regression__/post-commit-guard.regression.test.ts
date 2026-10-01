@@ -56,6 +56,8 @@ const ALLOWLIST: Record<string, string> = {
     "spec-560 t-1: non-fatal inside services/facet-consume.ts — a ballot-store failure returns a warning string and a routing failure returns \"\". Guarding it again at each call site would be redundant.",
   routeAndReadout:
     "spec-560 t-1: same seam — the readout is produced behind afterCommit inside facet-consume.ts and degrades to \"\".",
+  "agent/handlers/tasks.ts::describeServedSet":
+    "spec-579 t-3: both of its reads (the served-set echo and the dec-4 nudge's active-AC check) run behind afterCommit inside the helper and degrade to \"\" — it cannot throw. Costs a sentence: on a failed read the response omits the serves line, while the task and its links stay committed.",
   stampDocViewFromMcp:
     "spec-448 t-5: swallows its own failures by design (docs.ts) — \"a marker write must never break the tool's real response\". One of the five precedents this Spec generalises.",
   // ── Read-after-write ENRICHMENT — a JUDGEMENT, not a deferral (spec-560 issue-1,

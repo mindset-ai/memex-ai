@@ -121,3 +121,13 @@ export async function servingTasksByAc(acIds: string[]): Promise<Map<string, str
   for (const r of rows) out.set(r.acId, [...(out.get(r.acId) ?? []), r.taskId]);
   return out;
 }
+
+/** Whether the Spec has any active AC a task could serve (one bounded query). */
+export async function specHasActiveAcs(memexId: string, docId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: acs.id })
+    .from(acs)
+    .where(and(eq(acs.memexId, memexId), eq(acs.briefId, docId), eq(acs.status, "active")))
+    .limit(1);
+  return rows.length > 0;
+}

@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { BASE_SCAFFOLD, toHandoffEssence, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
 import {
   documents,
@@ -266,5 +267,43 @@ describe("spec-579 ac-7 / ac-2: both reads carry the link, in both directions", 
     expect(at).toBeGreaterThan(-1);
     const block = doc.slice(at);
     expect(block.split("\n").slice(0, 3).join("\n")).toMatch(/Serves: ac-1, ac-2/);
+  });
+});
+
+describe("spec-579 ac-9 / ac-3: an unlinked new task is nudged, and agents are asked for servesAcs", () => {
+  it("nudges only when the Spec has active ACs and servesAcs was omitted", async () => {
+    tagAc(`${AC}/ac-9`);
+    tagAc(`${AC}/ac-3`);
+    const nudged = await call("create_task", { ref: specRef, title: "Forgot the link", description: "d" });
+    expect(nudged).toMatch(/serves no acceptance criterion/);
+    expect(nudged).toMatch(/servesAcs/);
+
+    const linked = await call("create_task", {
+      ref: specRef,
+      title: "Remembered",
+      description: "d",
+      servesAcs: [acRef(1)],
+    });
+    expect(linked).not.toMatch(/name them with servesAcs/);
+
+    await db
+      .insert(documents)
+      .values({ memexId, handle: "spec-3", title: "No criteria yet", docType: "spec", status: "build" });
+    const bare = await call("create_task", {
+      ref: `${uniq}/main/specs/spec-3`,
+      title: "Nothing to serve",
+      description: "d",
+    });
+    expect(bare).not.toMatch(/serves no acceptance criterion/);
+  });
+
+  it("the build guidance and the tool contract ask for servesAcs", () => {
+    tagAc(`${AC}/ac-9`);
+    tagAc(`${AC}/ac-3`);
+    const build = toHandoffEssence(BASE_SCAFFOLD, "build") ?? "";
+    expect(build).toMatch(/servesAcs/);
+    const createTask = toolManifest.find((t) => t.name === "create_task")!;
+    expect(createTask.args).toMatch(/servesAcs\?/);
+    expect(createTask.summary).toMatch(/servesAcs/);
   });
 });
