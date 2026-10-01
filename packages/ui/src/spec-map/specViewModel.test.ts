@@ -80,7 +80,7 @@ describe('spec-578 ac-16: decision→AC links come from data', () => {
       { kind: 'decision-ac', from: 'd2', to: 'a2' },
       { kind: 'decision-ac', from: 'd2', to: 'a3' },
     ]);
-    // A Spec-level (brief) parent is not a decision link.
+    // A Spec-level parent is not a decision link.
     expect(decisionAc.some((l) => l.to === 'a4')).toBe(false);
   });
 });
