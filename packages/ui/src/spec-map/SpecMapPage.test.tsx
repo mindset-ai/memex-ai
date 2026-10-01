@@ -411,3 +411,51 @@ describe('spec-578 t-10c (ac-30): the assistant navigates the page to an item', 
   });
 });
 
+describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where it lives', () => {
+  const note = (id: string, seq: number, content: string) =>
+    ({ id, seq, content, authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt: null, anchorSnippet: null, source: 'human', type: 'discussion' });
+  function renderAt(query: string) {
+    return render(
+      <MemoryRouter initialEntries={[`/ns/mx/specs/spec-7${query}`]}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+  const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why we build it.' };
+  const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
+
+  it("a section's comment opens the specify lens with the comment pinned in its section", () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', {
+        sections: [section], decisions: [decision],
+        commentsByItemId: new Map([['s1', [note('c1', 3, 'Read this first')]]]),
+      } as unknown as Partial<SpecViewModel>),
+    };
+    renderAt('?comment=c-3');
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+  });
+
+  it("a decision's comment opens the map on the decision, where its comments are read", () => {
+    state.current = {
+      status: 'ready',
+      model: model('specify', {
+        sections: [section], decisions: [decision],
+        commentsByItemId: new Map([['d1', [note('c2', 4, 'Why not Redis?')]]]),
+      } as unknown as Partial<SpecViewModel>),
+    };
+    renderAt('?comment=c-4');
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
+  });
+
+  it('an unknown comment changes nothing', () => {
+    state.current = { status: 'ready', model: model('build', { sections: [section] } as unknown as Partial<SpecViewModel>) };
+    renderAt('?comment=c-99');
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+  });
+});
+

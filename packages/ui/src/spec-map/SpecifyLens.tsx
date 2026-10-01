@@ -24,9 +24,11 @@ interface Props {
   onCommentsChange: () => void;
   /** Open the build lens, with this item selected when an id is given. */
   onOpenOnMap: (itemId?: string) => void;
+  /** A ?comment=c-N link to a section comment: its SectionCard pins it (spec-325). */
+  deepLinkCommentSeq?: number | null;
 }
 
-export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpenOnMap }: Props) {
+export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpenOnMap, deepLinkCommentSeq = null }: Props) {
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const openDecisions = model.decisions.filter((d) => d.status === 'open');
   const openCount = (id: string) => (model.commentsByItemId.get(id) ?? []).filter((c) => !c.resolvedAt).length;
@@ -90,6 +92,7 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
           onSelect={setSelectedSectionId}
           canWrite={canWrite}
           canEdit={canEdit}
+          deepLinkCommentSeq={deepLinkCommentSeq}
         />
       ))}
     </div>

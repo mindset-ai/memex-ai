@@ -93,9 +93,10 @@ describe('spec-578 ac-11: every reader in the app agrees on the choice', () => {
   });
 });
 
-// ac-36's first half: the default is one value in one place. (Its journeys half is
-// t-12's, so this test is not tagged to ac-36 — tagging it would verify the AC early.)
-describe('spec-578: the default and the storage key have one home', () => {
+// ac-36's first half: the default is one value in one place, so moving from opt-in to
+// default-on changes that value and nothing else. (Its journeys half: the spec-578
+// journeys for the new design, and the whole existing suite for the old one.)
+describe('spec-578 ac-36: the default and the storage key have one home', () => {
   const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
   function sourceFiles(dir: string): string[] {
@@ -107,10 +108,12 @@ describe('spec-578: the default and the storage key have one home', () => {
   }
 
   it('the default is off during the beta (dec-11 step 1)', () => {
+    tagAc(`${AC}/ac-36`);
     expect(NEW_DESIGN_DEFAULT).toBe(false);
   });
 
   it('only the store module names the storage key or defines the default', () => {
+    tagAc(`${AC}/ac-36`);
     const offenders = sourceFiles(srcRoot)
       .filter((f) => {
         const src = readFileSync(f, 'utf8');
