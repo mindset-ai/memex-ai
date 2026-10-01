@@ -1,10 +1,11 @@
-// The three progress figures a Spec page shows: AC coverage + verification, tasks
-// complete, issues resolved. Extracted verbatim from AcPanel / TaskPanel / IssuePanel so
-// the new Spec map's column headers (spec-578 ac-27) cannot compute them differently.
+// The progress figures a Spec page shows: AC coverage + verification, tasks complete,
+// issues resolved (extracted verbatim from AcPanel / TaskPanel / IssuePanel), and
+// decisions open/resolved counted as the phase gate counts them — so the new Spec map's
+// column headers (spec-578 ac-27) cannot compute them differently.
 // The reasoning behind each definition stays here, beside the arithmetic.
-import { isLiveAcStatus } from '@memex/shared';
+import { countUnresolvedDecisions, isLiveAcStatus } from '@memex/shared';
 import type { AcWithVerification } from '../api/acs';
-import type { Issue, Task } from '../api/types';
+import type { Decision, Issue, Task } from '../api/types';
 
 const pct = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
 
@@ -65,4 +66,18 @@ export function taskProgress(tasks: Pick<Task, 'status'>[]) {
 export function issueProgress(issues: Pick<Issue, 'status'>[]) {
   const resolved = issues.filter((i) => i.status !== 'open').length;
   return { total: issues.length, resolved, pctResolved: pct(resolved, issues.length) };
+}
+
+/**
+ * Decisions open vs resolved, counted the way the phase gate counts them
+ * (countUnresolvedDecisions: only `open` blocks). A rejected or candidate decision is
+ * neither, so the header never shows something left to resolve that the gate ignores
+ * (spec-578, PR #755 review L1).
+ */
+export function decisionProgress(decisions: Pick<Decision, 'id' | 'status' | 'createdAt' | 'resolvedAt'>[]) {
+  const open = countUnresolvedDecisions(
+    decisions.map((d) => ({ id: d.id, status: d.status, createdAt: d.createdAt, resolvedAt: d.resolvedAt })),
+  );
+  const resolved = decisions.filter((d) => d.status === 'resolved').length;
+  return { open, resolved };
 }

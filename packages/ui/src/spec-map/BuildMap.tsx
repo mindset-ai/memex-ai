@@ -14,7 +14,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
-import { acProgress, issueProgress, taskProgress } from '../components/progressMeters';
+import { acProgress, decisionProgress, issueProgress, taskProgress } from '../components/progressMeters';
 
 const COLUMN_TITLE: Record<ItemKind, string> = {
   decision: 'Decisions',
@@ -70,16 +70,35 @@ export function BuildMap({ model }: { model: SpecViewModel }) {
     const a = acProgress(model.acs);
     const t = taskProgress(model.tasks);
     const i = issueProgress(model.issues);
+    const d = decisionProgress(model.decisions);
     return {
-      decision: `${model.decisions.filter((d) => d.status === 'resolved').length} of ${model.decisions.length} resolved`,
+      decision: `${d.open} open · ${d.resolved} resolved`,
       ac: `${a.pctCovered}% covered · ${a.pctVerified}% verified`,
       task: `${t.pctComplete}% complete`,
       issue: `${i.pctResolved}% resolved`,
     } as Record<ItemKind, string>;
   }, [model]);
 
-  const visible = layout.columns.map((c) => (unfolded.has(c.kind) ? [...c.items, ...c.folded] : c.items));
-  const visibleIds = new Set(visible.flat().map((i) => i.id));
+  // Memoised so hovering (which re-renders BuildMap) does not hand MapCanvas a new
+  // `columns` and make it re-measure every card (PR #755 review L2).
+  const canvasColumns = useMemo(
+    () =>
+      layout.columns.map((c) => ({
+        kind: c.kind,
+        items: unfolded.has(c.kind) ? [...c.items, ...c.folded] : c.items,
+        folded: c.folded.length,
+        open: unfolded.has(c.kind),
+      })),
+    [layout, unfolded],
+  );
+  const visibleIds = useMemo(
+    () => new Set(canvasColumns.flatMap((c) => c.items.map((i) => i.id))),
+    [canvasColumns],
+  );
+  const visibleLinks = useMemo(
+    () => model.links.filter((l) => visibleIds.has(l.from) && visibleIds.has(l.to)),
+    [model.links, visibleIds],
+  );
   const selected = selectedId ? itemById.get(selectedId) : undefined;
 
   return (
@@ -93,20 +112,18 @@ export function BuildMap({ model }: { model: SpecViewModel }) {
           {view === 'map' ? 'List view' : 'Map view'}
         </button>
       </div>
-      <div className="flex gap-6">
+      {/* Below md the columns stack and the detail drops under them; the link curves
+          are hidden there (they assume side-by-side columns) — the list view carries
+          the links at any width (PR #755 review L3). */}
+      <div className="flex flex-col gap-6 md:flex-row">
         <div className="min-w-0 flex-1">
           {view === 'list' ? (
             <ItemList items={[...itemById.values()]} neighbours={neighbours} itemById={itemById} />
           ) : (
             <MapCanvas
-              columns={layout.columns.map((c, ci) => ({
-                kind: c.kind,
-                items: visible[ci],
-                folded: c.folded.length,
-                open: unfolded.has(c.kind),
-              }))}
+              columns={canvasColumns}
               meters={meters}
-              links={model.links.filter((l) => visibleIds.has(l.from) && visibleIds.has(l.to))}
+              links={visibleLinks}
               activeId={activeId}
               lit={lit}
               selectedId={selectedId}
@@ -186,8 +203,11 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
   };
 
   return (
-    <div ref={box} className="relative grid grid-cols-4 gap-10">
-      <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+    <div ref={box} className="relative grid grid-cols-1 gap-6 md:grid-cols-4 md:gap-10">
+      <svg
+        className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible md:block"
+        aria-hidden="true"
+      >
         {links.map((l, i) => {
           const touches = activeId !== null && (l.from === activeId || l.to === activeId);
           return (
@@ -289,7 +309,7 @@ function ItemDetail({ item, linked }: { item: MapItem; linked: MapItem[] }) {
     <aside
       role="region"
       aria-label={item.handle}
-      className="w-80 shrink-0 self-start rounded-md border border-border bg-surface p-4"
+      className="w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 md:w-80"
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
       <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>

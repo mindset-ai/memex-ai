@@ -31,7 +31,7 @@ function model(): SpecViewModel {
     doc: {} as SpecViewModel['doc'],
     sections: [],
     qaReports: [],
-    decisions: [dec('d1', 1, 'open'), dec('d2', 2)],
+    decisions: [dec('d1', 1, 'open'), dec('d2', 2), dec('d3', 3, 'rejected')],
     acs,
     tasks,
     issues,
@@ -59,6 +59,9 @@ describe('spec-578 ac-27: each column header carries the panel figure, and only 
     expect(screen.getByTestId('meter-ac')).toHaveTextContent(`${a.pctCovered}% covered · ${a.pctVerified}% verified`);
     expect(screen.getByTestId('meter-task')).toHaveTextContent(`${t.pctComplete}% complete`);
     expect(screen.getByTestId('meter-issue')).toHaveTextContent(`${i.pctResolved}% resolved`);
+    // PR #755 review L1: decisions count the way the gate does — only `open` blocks;
+    // a rejected decision is neither open nor resolved.
+    expect(screen.getByTestId('meter-decision')).toHaveTextContent('1 open · 1 resolved');
     // "appear nowhere else": no item card repeats a percentage.
     for (const n of screen.getAllByTestId('map-node')) expect(n.textContent).not.toMatch(/%/);
   });
@@ -127,7 +130,7 @@ describe('spec-578 ac-5 / ac-2: reachable by keyboard, as a list, and opened in 
     expect(t1).toHaveTextContent(/ac-1/);
     expect(t1).toHaveTextContent(/issue-1/);
     expect(t1).toHaveTextContent(/t-2/);
-    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(11);
   });
 
   it('selecting an item opens it in full beside the map', () => {
