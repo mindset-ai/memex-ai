@@ -23,6 +23,7 @@
 // (ac-30) is an agent/MCP path keyed on a Task, surfaced from TaskPanel; here
 // we mark the converted/resolved lineage on the Issue card.
 
+import { issueProgress } from './progressMeters';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Issue, IssueType, IssueStatus } from '../api/types';
 import {
@@ -304,8 +305,8 @@ export function IssuePanel({
   // every non-open status (resolved / won't fix / converted) counts as dealt
   // with for the heading and the resolution metric below.
   const other = issues.filter((i) => i.status !== 'open');
-  const pctResolved =
-    issues.length === 0 ? 0 : Math.round((other.length / issues.length) * 100);
+  // spec-578 ac-27: the figure comes from the shared module the Spec map also reads.
+  const { pctResolved } = issueProgress(issues);
 
   return (
     <div ref={panelRef} data-testid="issue-panel" className="border rounded-lg p-5 border-edge bg-panel">

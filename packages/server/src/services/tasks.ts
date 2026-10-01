@@ -162,6 +162,9 @@ export async function updateAcceptanceCriteria(
 export interface ListedTask extends TaskWithBlockers {
   servesAcIds: string[];
   servesAcSeqs: number[];
+  /** spec-578 t-5: EVERY task this one depends on, finished or not. `blockedByTasks`
+   *  keeps only the unfinished ones (what blocks it now); the Spec map draws them all. */
+  dependsOnTaskIds: string[];
 }
 
 export async function listTasks(
@@ -189,6 +192,7 @@ export async function listTasks(
       ...attachBlockedStatus(item, blockers),
       servesAcIds: links?.ids ?? [],
       servesAcSeqs: links?.seqs ?? [],
+      dependsOnTaskIds: blockers.tasks.map((t) => t.id),
     };
   });
 }

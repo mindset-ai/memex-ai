@@ -6,12 +6,13 @@
 // the pressed level is the lens being read. Nothing on this bar moves the Spec — phase
 // moves stay where they are today (the board, the header, the agent).
 //
-// The lens bodies arrive with t-5 (build map), t-7 (specify), t-8 (verify), t-9 (done).
+// The build lens is the map (t-5); specify, verify and done arrive with t-7, t-8, t-9.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, Tag } from '../api/types';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
+import { BuildMap } from './BuildMap';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
@@ -76,7 +77,11 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         <h2 id="lens-title" className="font-game text-lg text-heading">
           {phaseDisplayName(lens)}
         </h2>
-        <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
+        {lens === 'build' ? (
+          <BuildMap model={model} />
+        ) : (
+          <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
+        )}
       </section>
     </div>
   );

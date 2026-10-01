@@ -372,6 +372,8 @@ export async function seedAc(opts: {
   docId: string;
   kind?: "scope" | "implementation";
   statement: string;
+  /** spec-578 t-5: parent the AC on a decision (real createAc parent link). */
+  parentDecisionId?: string;
 }): Promise<{ acId: string; seq: number; subjectRef: string | null }> {
   return call("POST", "/seed-ac", opts);
 }
