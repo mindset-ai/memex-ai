@@ -57,6 +57,9 @@ export interface AcWithVerification {
    *  successor (null when retired without replacement, or not identifiable). null
    *  on live ACs. Derived on read by the server, never inferred here. */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /** spec-579: the tasks recorded as serving this AC, and their seqs. */
+  servedByTaskIds: string[];
+  servedByTaskSeqs: number[];
 }
 
 export interface AcAlignmentDay {

@@ -1268,7 +1268,7 @@ function formatCommentBadge(counts?: { open: number; resolved: number }): string
 }
 
 function formatTask(
-  t: TaskWithBlockers & { facets?: string[] },
+  t: TaskWithBlockers & { facets?: string[]; servesAcSeqs?: number[] },
   commentCounts?: { open: number; resolved: number },
   slugs?: FormatterRefContext,
   parentDoc?: Pick<Doc, "docType" | "handle">,
@@ -1297,6 +1297,10 @@ function formatTask(
 
   const badge = formatCommentBadge(commentCounts);
   const lines = [`- t-${t.seq} [${statusLabel}]: "${t.title}"${badge}`];
+  // spec-579: what the task serves, kept under the header so it survives the budget.
+  if (t.servesAcSeqs && t.servesAcSeqs.length > 0) {
+    lines.push(`  Serves: ${t.servesAcSeqs.map((n) => `ac-${n}`).join(", ")}`);
+  }
   const budgeted = Number.isFinite(budgetChars);
   const criteria = (t.acceptanceCriteria ?? []) as AcceptanceCriterion[];
   const checked = criteria.filter((c) => c.done).length;

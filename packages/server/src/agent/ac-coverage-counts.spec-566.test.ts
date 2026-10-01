@@ -48,6 +48,8 @@ function makeAc(
     verificationState: state,
     supersessionProposed: false,
     supersession: null,
+    servedByTaskIds: [],
+    servedByTaskSeqs: [],
     daysSinceLastRun: state === "untested" ? null : 1,
     parents: [],
   };

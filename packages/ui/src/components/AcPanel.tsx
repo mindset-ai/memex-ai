@@ -27,6 +27,7 @@
 // don't burn cycles on inactive sessions. SSE-over-bus is the eventual
 // upgrade path; see services/acs.ts comments and the hypothesis doc.
 
+import { LinkChips } from './LinkChips';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchAcsForBrief,
@@ -515,6 +516,11 @@ function UnifiedAcList({
                 <KindBadge kind={r.ac.kind} />
               </div>
               <MarkdownText inline className="text-base text-body">{r.ac.statement}</MarkdownText>
+              <LinkChips
+                label="Served by"
+                handles={(r.servedByTaskSeqs ?? []).map((n) => `t-${n}`)}
+                testId={`ac-served-by-${r.ac.seq}`}
+              />
               <AcRowMeta row={r} onInvestigate={onInvestigate} />
               {/* spec-188 (ac-1): the accept action sits alongside the
                   test-history toggle. The collapsible keeps the full row
