@@ -7,7 +7,7 @@
 // moves stay where they are today (the board, the header, the agent).
 //
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
-// and done arrive with t-8 and t-9.
+// reads the QA reports and stats (t-8); done arrives with t-9.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
@@ -15,6 +15,7 @@ import type { DocStatus, Tag } from '../api/types';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
 import { SpecifyLens } from './SpecifyLens';
+import { VerifyLens } from './VerifyLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
@@ -58,8 +59,8 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   const { doc } = model;
   const phase = doc.status;
   const [lens, setLens] = useState<Lens>(() => lensFor(phase));
-  // The item the map opens on when another lens sends the reader there (the specify
-  // callout today; the assistant's navigation with t-10).
+  // The item the map opens on when another lens sends the reader there (the specify and
+  // verify callouts today; the assistant's navigation with t-10).
   const [mapFocusId, setMapFocusId] = useState<string | null>(null);
   const openOnMap = (itemId?: string) => {
     setMapFocusId(itemId ?? null);
@@ -111,6 +112,8 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />
         ) : lens === 'specify' ? (
           <SpecifyLens model={model} canWrite={canWrite} canEdit={canEdit} onCommentsChange={reload} onOpenOnMap={openOnMap} />
+        ) : lens === 'verify' ? (
+          <VerifyLens model={model} onOpenOnMap={openOnMap} />
         ) : (
           <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
         )}
