@@ -228,3 +228,7 @@ packages/ui/src/agent/graph.test.ts:Brief Era
 # | semantic) — the same technical usage already allowlisted for
 # services/memex-search.ts above, not the legacy product noun. Line-pinned.
 packages/server/src/db/handhold-demo.fixture.ts:vector-strategy
+
+# spec-578 t-3: the view-model test builds an AC whose parent is the Spec itself, which
+# needs the wire-format discriminator verbatim (same value as packages/ui/src/api/acs.ts).
+packages/ui/src/spec-map/specViewModel.test.ts:kind: 'brief'

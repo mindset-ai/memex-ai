@@ -789,6 +789,20 @@
 :root[data-design="new"] body {
   font-family: var(--font-sans);
 }
+/* spec-578 t-4 (dec-10) — the display face, for the Spec page's game layer ONLY (level
+   bar, column headers and their percentages, lens titles): elements opt in with
+   .font-game. Self-hosted (OFL notice beside the file); scoped under the switch. */
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/chakra-petch-600.woff2') format('woff2');
+}
+:root[data-design="new"] .font-game {
+  font-family: 'Chakra Petch', var(--font-sans);
+  font-weight: 600;
+}
 :root[data-design="new"] code,
 :root[data-design="new"] pre,
 :root[data-design="new"] kbd,

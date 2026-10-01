@@ -31,9 +31,14 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByText(/only for you, in this browser/i)).toBeVisible();
 
   // Record every write the toggle causes.
+  // Only requests to the app's own host count: the claim is about what reaches
+  // Memex's server, and third-party analytics (GA's collect) can fire at any time.
+  const appHost = new URL(bareUrl("/")).hostname;
   const writes: { url: string; body: string }[] = [];
   page.on("request", (req) => {
-    if (req.method() !== "GET") writes.push({ url: req.url(), body: req.postData() ?? "" });
+    if (req.method() !== "GET" && new URL(req.url()).hostname === appHost) {
+      writes.push({ url: req.url(), body: req.postData() ?? "" });
+    }
   });
 
   const telemetry = page.waitForRequest(
