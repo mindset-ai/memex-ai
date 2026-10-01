@@ -11,7 +11,7 @@
 //   ac-5   every item is a button (keyboard), the same content exists as a list, and a
 //          long column folds what is finished.
 // Selecting an item opens it beside the map; t-6 adds its actions there.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ItemActions, type ActionTarget } from './ItemActions';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
@@ -41,14 +41,17 @@ const DASHED = new Set<SpecLink['kind']>(['task-dependency', 'ac-supersession'])
 
 export interface BuildMapProps {
   model: SpecViewModel;
-  /** Editor with write access: the only reader item actions are offered to (ac-41). */
+  /** Write access AND the editor posture: decision and issue actions (ac-41). */
   canEdit?: boolean;
+  /** Write access in either posture: the AC accept toggle, as AcPanel offers it. */
   canWrite?: boolean;
+  /** Select this item when the map opens on it (another lens sent the reader here). */
+  focusId?: string | null;
   /** Re-read the Spec after an action wrote. */
   onChanged?: () => void;
 }
 
-export function BuildMap({ model, canEdit = false, canWrite = false, onChanged = () => undefined }: BuildMapProps) {
+export function BuildMap({ model, canEdit = false, canWrite = false, focusId = null, onChanged = () => undefined }: BuildMapProps) {
   const layout = useMemo(
     () =>
       layoutBuildMap({
@@ -63,7 +66,10 @@ export function BuildMap({ model, canEdit = false, canWrite = false, onChanged =
   const [view, setView] = useState<'map' | 'list'>('map');
   const [unfolded, setUnfolded] = useState<Set<ItemKind>>(new Set());
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(focusId);
+  useEffect(() => {
+    if (focusId) setSelectedId(focusId);
+  }, [focusId]);
 
   const itemById = useMemo(() => {
     const all = layout.columns.flatMap((c) => [...c.items, ...c.folded]);
