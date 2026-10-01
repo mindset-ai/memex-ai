@@ -11,6 +11,11 @@ import {
   buildDocRef,
 } from "../../mcp/refs.js";
 import { resolveServedAcIds, servedAcHandles, servesLine } from "../../services/task-ac-links.js";
+
+/** spec-579: " — serves ac-1, ac-2" on a linked task's list line; nothing otherwise. */
+function servesTag(seqs: number[]): string {
+  return seqs.length > 0 ? ` — serves ${seqs.map((n) => `ac-${n}`).join(", ")}` : "";
+}
 import {
   createTask,
   listTasks,
@@ -143,7 +148,7 @@ export const tasksTools: ToolSpec[] = [
         const vFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
         const lines = all.map((t) => {
           const f = vFacets.get(t.id) ?? [];
-          return `- t-${t.seq} [${t.status}] "${t.title}"${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+          return `- t-${t.seq} [${t.status}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
         });
         return `${formatDocStatusHeader(doc)}\n\n${lines.join("\n")}`;
       }
@@ -177,7 +182,7 @@ export const tasksTools: ToolSpec[] = [
               : "READY";
           const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
           const f = listFacets.get(t.id) ?? [];
-          return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+          return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
         })
         .join("\n");
     },

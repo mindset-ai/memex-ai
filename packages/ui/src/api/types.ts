@@ -476,6 +476,8 @@ export interface Task {
   /** spec-423 (dec-7): the facet keys this task's ballot marked true, rendered as
    *  pills. Optional — legacy / partial payloads omit it; defaults to []. */
   facetKeys?: string[];
+  /** spec-579: the Spec's ACs this task is recorded as serving (task_satisfies_ac). */
+  servesAcIds: string[];
 }
 
 // ── Issues (spec-112) ──

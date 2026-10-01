@@ -21,10 +21,12 @@ import {
   tasks,
   users,
 } from "../db/schema.js";
-import { createAc } from "./acs.js";
+import { createAc, listAcsForBriefWithVerification } from "./acs.js";
+import { listTasks } from "./tasks.js";
 import { createDecision } from "./decisions.js";
 import { acceptAcSupersession, proposeAcSupersession } from "./ac-supersession.js";
 import { executeServerTool } from "../agent/tools.js";
+import { formatState, fullDocState } from "../agent/handlers/doc-state.js";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-579/acs";
 const uniq = `x579-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
@@ -223,5 +225,46 @@ describe("spec-579 ac-4: nothing links a task silently", () => {
       .map((f) => relative(src, f))
       .sort();
     expect(writers).toEqual(["services/issues.ts", "services/task-ac-links.ts"]);
+  });
+});
+
+describe("spec-579 ac-7 / ac-2: both reads carry the link, in both directions", () => {
+  it("the task read lists served ACs and the AC read lists serving tasks", async () => {
+    tagAc(`${AC}/ac-7`);
+    tagAc(`${AC}/ac-2`);
+    const out = await call("create_task", {
+      ref: specRef,
+      title: "Read-back task",
+      description: "d",
+      servesAcs: [acRef(1), acRef(2)],
+    });
+    const seq = Number(out.match(/tasks\/t-(\d+)/)![1]);
+    const t = await taskBySeq(seq);
+
+    const listed = (await listTasks(memexId, specId)).find((x) => x.id === t.id)!;
+    expect([...listed.servesAcIds].sort()).toEqual([acIds[1], acIds[2]].sort());
+    expect(listed.servesAcSeqs).toEqual([1, 2]);
+
+    const acRows = await listAcsForBriefWithVerification(memexId, specId);
+    const byId = new Map(acRows.map((r) => [r.ac.id, r]));
+    expect(byId.get(acIds[1])!.servedByTaskIds).toContain(t.id);
+    expect(byId.get(acIds[2])!.servedByTaskIds).toContain(t.id);
+    expect(byId.get(acIds[4])!.servedByTaskIds).not.toContain(t.id);
+  });
+
+  it("the MCP reads print Serves on linked tasks and nothing on unlinked ones", async () => {
+    tagAc(`${AC}/ac-7`);
+    tagAc(`${AC}/ac-2`);
+    const listing = await call("list_tasks", { ref: specRef });
+    const line = (title: string) => listing.split("\n").find((l) => l.includes(`"${title}"`))!;
+    expect(line("Read-back task")).toMatch(/serves ac-1, ac-2/);
+    expect(line("Unlinked")).not.toMatch(/serves/);
+
+    // The full Spec state get_doc renders (verbose) — the shared formatter seam.
+    const doc = await formatState("https://memex.test", await fullDocState(memexId, specId));
+    const at = doc.indexOf('"Read-back task"');
+    expect(at).toBeGreaterThan(-1);
+    const block = doc.slice(at);
+    expect(block.split("\n").slice(0, 3).join("\n")).toMatch(/Serves: ac-1, ac-2/);
   });
 });

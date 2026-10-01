@@ -48,6 +48,7 @@ import { countGateOverridesForBriefs } from "./done-gate.js";
 import { countReopensForBriefs } from "./spec-reopen.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
 import { parseAcSupersessionBody } from "./ac-supersession-body.js";
+import { servingTasksByAc } from "./task-ac-links.js";
 
 export type Ac = InferSelectModel<typeof acs>;
 export type AcParentLink = InferSelectModel<typeof acParentLinks>;
@@ -469,6 +470,8 @@ export interface AcWithVerification {
    * superseded AC with no readable accepted proposal.
    */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac). */
+  servedByTaskIds: string[];
 }
 
 interface BriefSlugs {
@@ -673,6 +676,7 @@ export async function listAcsForBriefWithVerification(
   }
 
   const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
+  const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
   // pair already, so this is a straight push — no latest-wins reduction. '' maps
@@ -715,6 +719,7 @@ export async function listAcsForBriefWithVerification(
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
+      servedByTaskIds: servingByAcId.get(ac.id) ?? [],
     };
   });
 }

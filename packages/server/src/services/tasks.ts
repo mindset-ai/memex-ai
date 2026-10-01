@@ -6,7 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../types/errors.j
 import { TASK_STATUSES, isTaskStatus } from "../types/roles.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
-import { replaceServedAcs } from "./task-ac-links.js";
+import { replaceServedAcs, servedAcsByTask } from "./task-ac-links.js";
 import { getBlockersForTask, getBlockingGraphForDoc } from "./dependencies.js";
 import type { Blockers } from "./dependencies.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
@@ -158,10 +158,16 @@ export async function updateAcceptanceCriteria(
   );
 }
 
+/** spec-579: a listed task also carries the ACs it serves (ids for the web, seqs for text). */
+export interface ListedTask extends TaskWithBlockers {
+  servesAcIds: string[];
+  servesAcSeqs: number[];
+}
+
 export async function listTasks(
   memexId: string,
   docId: string
-): Promise<TaskWithBlockers[]> {
+): Promise<ListedTask[]> {
   // spec-448 (gap closure, ac-18): exclude tasks a version cut left behind
   // (retired_at_version stamped) from the live read — they still render when
   // viewing the version they were retired at (getVersionSnapshot).
@@ -171,11 +177,19 @@ export async function listTasks(
     .where(and(eq(tasks.docId, docId), eq(tasks.memexId, memexId), isNull(tasks.retiredAtVersion)))
     .orderBy(asc(tasks.seq));
 
-  const graph = await getBlockingGraphForDoc(memexId, docId);
+  const [graph, served] = await Promise.all([
+    getBlockingGraphForDoc(memexId, docId),
+    servedAcsByTask(memexId, docId),
+  ]);
 
   return items.map((item) => {
     const blockers = graph.get(item.id) ?? { decisions: [], tasks: [] };
-    return attachBlockedStatus(item, blockers);
+    const links = served.get(item.id);
+    return {
+      ...attachBlockedStatus(item, blockers),
+      servesAcIds: links?.ids ?? [],
+      servesAcSeqs: links?.seqs ?? [],
+    };
   });
 }
 

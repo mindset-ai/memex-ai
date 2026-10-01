@@ -85,3 +85,39 @@ export async function servedAcHandles(taskId: string): Promise<string[]> {
 export function servesLine(handles: string[]): string {
   return handles.length > 0 ? `serves ${handles.join(", ")}` : "serves no acceptance criterion";
 }
+
+/**
+ * Every task of the Spec at `docId` → the ACs it serves (ids + seqs, by seq), in ONE
+ * query for the whole Spec (std-39). Tasks with no link are absent from the map.
+ */
+export async function servedAcsByTask(
+  memexId: string,
+  docId: string,
+): Promise<Map<string, { ids: string[]; seqs: number[] }>> {
+  const rows = await db
+    .select({ taskId: taskSatisfiesAc.taskId, acId: acs.id, seq: acs.seq })
+    .from(taskSatisfiesAc)
+    .innerJoin(acs, eq(acs.id, taskSatisfiesAc.acId))
+    .where(and(eq(acs.memexId, memexId), eq(acs.briefId, docId)))
+    .orderBy(asc(acs.seq));
+  const out = new Map<string, { ids: string[]; seqs: number[] }>();
+  for (const r of rows) {
+    const entry = out.get(r.taskId) ?? { ids: [], seqs: [] };
+    entry.ids.push(r.acId);
+    entry.seqs.push(r.seq);
+    out.set(r.taskId, entry);
+  }
+  return out;
+}
+
+/** Each of `acIds` → the tasks serving it, in ONE query. ACs no task serves are absent. */
+export async function servingTasksByAc(acIds: string[]): Promise<Map<string, string[]>> {
+  if (acIds.length === 0) return new Map();
+  const rows = await db
+    .select({ acId: taskSatisfiesAc.acId, taskId: taskSatisfiesAc.taskId })
+    .from(taskSatisfiesAc)
+    .where(inArray(taskSatisfiesAc.acId, acIds));
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.acId, [...(out.get(r.acId) ?? []), r.taskId]);
+  return out;
+}

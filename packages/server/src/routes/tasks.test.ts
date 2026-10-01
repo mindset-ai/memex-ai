@@ -82,7 +82,7 @@ describe("GET /api/tasks/doc/:docId", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns list of tasks", async () => {
-    vi.mocked(listTasks).mockResolvedValue([makeTask()]);
+    vi.mocked(listTasks).mockResolvedValue([{ ...makeTask(), servesAcIds: [], servesAcSeqs: [] }]);
 
     const res = await app.request("/api/tasks/doc/doc-1");
     expect(res.status).toBe(200);

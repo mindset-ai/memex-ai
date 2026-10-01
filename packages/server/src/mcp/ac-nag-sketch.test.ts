@@ -63,6 +63,7 @@ function makeAc(opts: {
     verificationState: opts.state,
     supersessionProposed: false,
     supersession: null,
+    servedByTaskIds: [],
     daysSinceLastRun: null,
     parents: [],
   };
