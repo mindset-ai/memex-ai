@@ -13,7 +13,9 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { BASE_SCAFFOLD, toHandoffEssence, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
 import {
+  acs,
   documents,
+  issues,
   memexes,
   namespaces,
   orgMemberships,
@@ -26,6 +28,8 @@ import { createAc, listAcsForBriefWithVerification } from "./acs.js";
 import { listTasks } from "./tasks.js";
 import { createDecision } from "./decisions.js";
 import { acceptAcSupersession, proposeAcSupersession } from "./ac-supersession.js";
+import { convertIssueToTask, createIssue, maybeAutoResolveIssuesForAcUid } from "./issues.js";
+import { seedTestEvent } from "./test-helpers.js";
 import { executeServerTool } from "../agent/tools.js";
 import { formatState, fullDocState } from "../agent/handlers/doc-state.js";
 
@@ -306,5 +310,95 @@ describe("spec-579 ac-9 / ac-3: an unlinked new task is nudged, and agents are a
     const createTask = toolManifest.find((t) => t.name === "create_task")!;
     expect(createTask.args).toMatch(/servesAcs\?/);
     expect(createTask.summary).toMatch(/servesAcs/);
+  });
+});
+
+// ─── PR #753 review round 1 ────────────────────────────────────────────────
+describe("review H1/M1: a converted Issue resolves on ITS verifying AC, whatever servesAcs says", () => {
+  async function convertedTask(title: string) {
+    const issue = await createIssue({ memexId, docId: specId, title, body: "b", type: "bug" });
+    const { task, acId } = await convertIssueToTask(memexId, issue.id);
+    const ac = await db.query.acs.findFirst({ where: eq(acs.id, acId) });
+    return { issueId: issue.id, task, verifyingRef: acRef(ac!.seq) };
+  }
+  const issueStatus = async (id: string) =>
+    (await db.query.issues.findFirst({ where: eq(issues.id, id) }))!.status;
+
+  it("replacing the task's served set with another AC does not move the verdict", async () => {
+    tagAc(`${AC}/ac-6`);
+    const c = await convertedTask("Converted, relinked elsewhere");
+    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [acRef(1)] });
+    await seedTestEvent({ subjectRef: acRef(1), status: "fail", testIdentifier: "x::other" });
+    await seedTestEvent({ subjectRef: c.verifyingRef, status: "pass", testIdentifier: "x::verifying" });
+    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
+    expect(await issueStatus(c.issueId)).toBe("resolved");
+  });
+
+  it("clearing the served set does not strand the Issue, on either trigger", async () => {
+    tagAc(`${AC}/ac-6`);
+    const c = await convertedTask("Converted, links cleared");
+    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [] });
+    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
+    expect(await issueStatus(c.issueId)).toBe("converted"); // no pass yet: stays open-ish
+    await seedTestEvent({ subjectRef: c.verifyingRef, status: "pass", testIdentifier: "x::verifying2" });
+    // The ingestion trigger, which maps the AC back to its Issue.
+    expect(await maybeAutoResolveIssuesForAcUid(c.verifyingRef)).toContain(c.issueId);
+    expect(await issueStatus(c.issueId)).toBe("resolved");
+  });
+});
+
+describe("review M2: tasks a version cut retired are not listed as serving", () => {
+  it("the AC read leaves out retired tasks", async () => {
+    tagAc(`${AC}/ac-7`);
+    const out = await call("create_task", { ref: specRef, title: "Soon retired", description: "d", servesAcs: [acRef(2)] });
+    const seq = Number(out.match(/tasks\/t-(\d+)/)![1]);
+    const t = await taskBySeq(seq);
+    await db.update(tasks).set({ retiredAtVersion: 1 }).where(eq(tasks.id, t.id));
+    const row = (await listAcsForBriefWithVerification(memexId, specId)).find((r) => r.ac.id === acIds[2])!;
+    expect(row.servedByTaskIds).not.toContain(t.id);
+  });
+});
+
+describe("review L1: replacing the set keeps history links; Serves shows what is served now", () => {
+  it("a superseded AC's link survives a replace and is not listed as served", async () => {
+    tagAc(`${AC}/ac-8`);
+    const x = await createAc({ memexId, briefId: specId, kind: "implementation", statement: "To be reworded" });
+    const out = await call("create_task", {
+      ref: specRef,
+      title: "Serves one that changes",
+      description: "d",
+      servesAcs: [acRef(2), acRef(x.seq)],
+    });
+    const seq = Number(out.match(/tasks\/t-(\d+)/)![1]);
+    const t = await taskBySeq(seq);
+    const dec = await createDecision(memexId, specId, "Reword it");
+    const { comment } = await proposeAcSupersession({
+      memexId,
+      acId: x.id,
+      decisionId: dec.id,
+      proposedStatement: "Reworded",
+    });
+    await acceptAcSupersession(memexId, comment.id);
+
+    const echoed = await call("update_task", { ref: `${specRef}/tasks/t-${seq}`, servesAcs: [acRef(2)] });
+    expect(echoed).toMatch(/serves ac-2\./);
+    expect(await linkedAcIds(t.id)).toEqual([acIds[2], x.id].sort());
+    const listed = (await listTasks(memexId, specId)).find((r) => r.id === t.id)!;
+    expect(listed.servesAcSeqs).toEqual([2]);
+    const xRow = (await listAcsForBriefWithVerification(memexId, specId)).find((r) => r.ac.id === x.id)!;
+    expect(xRow.servedByTaskIds).toContain(t.id);
+  });
+});
+
+describe("review cosmetic: AC refs parse exactly", () => {
+  it("refuses ac-0x1 and a spaced handle", async () => {
+    tagAc(`${AC}/ac-8`);
+    const err = await call("create_task", {
+      ref: specRef,
+      title: "Odd refs",
+      description: "d",
+      servesAcs: [`${specRef}/acs/ac-0x1`, `${specRef}/acs/ac- 1`],
+    }).catch((e: Error) => e);
+    expect((err as Error).message.match(/not found on this spec/gi)?.length).toBe(2);
   });
 });

@@ -11,7 +11,7 @@
 //   replaceServedAcs   — inside the caller's transaction, make the task's set exactly
 //                        the given one (dec-2: the field replaces, [] clears).
 //   servedAcHandles    — the resulting set as ac-N handles, for the response echo.
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { acs, taskSatisfiesAc, tasks } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
@@ -33,8 +33,10 @@ export async function resolveServedAcIds(
   const seqByRef = new Map<string, number>();
   const problems: string[] = [];
   for (const ref of refs) {
-    const seq = ref.startsWith(prefix) ? Number(ref.slice(prefix.length)) : NaN;
-    if (Number.isInteger(seq) && seq > 0) seqByRef.set(ref, seq);
+    const tail = ref.startsWith(prefix) ? ref.slice(prefix.length) : "";
+    // Exact digits only: Number() would also take "0x1" or " 1" (PR #753 review).
+    const seq = /^\d+$/.test(tail) ? Number(tail) : NaN;
+    if (seq > 0) seqByRef.set(ref, seq);
     else problems.push(`${ref}: not found on this spec`);
   }
   const seqs = [...new Set(seqByRef.values())];
@@ -62,21 +64,29 @@ export async function resolveServedAcIds(
   return ids;
 }
 
-/** Make `taskId`'s served set exactly `acIds`, inside the caller's transaction. */
+/**
+ * Make `taskId`'s set of ACTIVE served ACs exactly `acIds`, inside the caller's
+ * transaction. Links to non-active ACs (superseded, rejected) are history and are left
+ * alone (dec-3): `acIds` can only name active ACs, so deleting those links would erase
+ * history a caller cannot send back (PR #753 review L1).
+ */
 export async function replaceServedAcs(tx: Tx, taskId: string, acIds: string[]): Promise<void> {
-  await tx.delete(taskSatisfiesAc).where(eq(taskSatisfiesAc.taskId, taskId));
+  const activeAcIds = tx.select({ id: acs.id }).from(acs).where(eq(acs.status, "active"));
+  await tx
+    .delete(taskSatisfiesAc)
+    .where(and(eq(taskSatisfiesAc.taskId, taskId), inArray(taskSatisfiesAc.acId, activeAcIds)));
   if (acIds.length > 0) {
     await tx.insert(taskSatisfiesAc).values(acIds.map((acId) => ({ taskId, acId })));
   }
 }
 
-/** The task's served set as `ac-N` handles, ordered by seq. */
+/** The ACs the task serves NOW (active ones) as `ac-N` handles, ordered by seq. */
 export async function servedAcHandles(taskId: string): Promise<string[]> {
   const rows = await db
     .select({ seq: acs.seq })
     .from(taskSatisfiesAc)
     .innerJoin(acs, eq(acs.id, taskSatisfiesAc.acId))
-    .where(eq(taskSatisfiesAc.taskId, taskId))
+    .where(and(eq(taskSatisfiesAc.taskId, taskId), eq(acs.status, "active")))
     .orderBy(asc(acs.seq));
   return rows.map((r) => `ac-${r.seq}`);
 }
@@ -87,8 +97,10 @@ export function servesLine(handles: string[]): string {
 }
 
 /**
- * Every task of the Spec at `docId` → the ACs it serves (ids + seqs, by seq), in ONE
- * query for the whole Spec (std-39). Tasks with no link are absent from the map.
+ * Every task of the Spec at `docId` → the ACs it serves NOW (active, not retired by a
+ * version cut; ids + seqs, by seq), in ONE query for the whole Spec (std-39). History
+ * links to superseded ACs stay visible from the AC side (servingTasksByAc). Tasks with
+ * no current link are absent from the map.
  */
 export async function servedAcsByTask(
   memexId: string,
@@ -98,7 +110,14 @@ export async function servedAcsByTask(
     .select({ taskId: taskSatisfiesAc.taskId, acId: acs.id, seq: acs.seq })
     .from(taskSatisfiesAc)
     .innerJoin(acs, eq(acs.id, taskSatisfiesAc.acId))
-    .where(and(eq(acs.memexId, memexId), eq(acs.briefId, docId)))
+    .where(
+      and(
+        eq(acs.memexId, memexId),
+        eq(acs.briefId, docId),
+        eq(acs.status, "active"),
+        isNull(acs.retiredAtVersion),
+      ),
+    )
     .orderBy(asc(acs.seq));
   const out = new Map<string, { ids: string[]; seqs: number[] }>();
   for (const r of rows) {
@@ -119,7 +138,9 @@ export async function servingTasksByAc(
     .select({ acId: taskSatisfiesAc.acId, taskId: tasks.id, seq: tasks.seq })
     .from(taskSatisfiesAc)
     .innerJoin(tasks, eq(tasks.id, taskSatisfiesAc.taskId))
-    .where(inArray(taskSatisfiesAc.acId, acIds))
+    // A task a version cut retired is hidden by listTasks; it is not listed here either
+    // (PR #753 review M2).
+    .where(and(inArray(taskSatisfiesAc.acId, acIds), isNull(tasks.retiredAtVersion)))
     .orderBy(asc(tasks.seq));
   const out = new Map<string, { ids: string[]; seqs: number[] }>();
   for (const r of rows) {
