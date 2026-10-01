@@ -265,3 +265,38 @@ describe('spec-578 t-9: the done lens', () => {
   });
 });
 
+describe('spec-578 t-11: a live update keeps what the reader is reading', () => {
+  it('a phase moved elsewhere carries a reader who was on the current phase along', () => {
+    tagAc(`${AC}/ac-9`);
+    state.current = { status: 'ready', model: model('build') };
+    const { rerender } = renderPage();
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    state.current = { status: 'ready', model: model('verify') };
+    rerender(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('lens-verify')).toBeInTheDocument();
+  });
+
+  it('a reader browsing another level stays on it when the phase moves elsewhere', () => {
+    tagAc(`${AC}/ac-9`);
+    state.current = { status: 'ready', model: model('build') };
+    const { rerender } = renderPage();
+    fireEvent.click(level(/specify/i));
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    state.current = { status: 'ready', model: model('verify') };
+    rerender(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+});
+

@@ -82,6 +82,17 @@ describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', (
     expect(screen.getByRole('button', { name: /newer/i })).toBeDisabled();
   });
 
+  it('a new report arriving keeps the one being read selected (spec-578 t-11, ac-9)', () => {
+    tagAc(`${AC}/ac-9`);
+    const { rerender } = render(<VerifyLens model={model({ qaReports: reports })} onOpenOnMap={vi.fn()} />);
+    fireEvent.click(options()[1]);
+    expect(screen.getByTestId('qa-report-content')).toHaveTextContent('The map now shows every link.');
+    const newer = report('r4', 4, 'QA Report — t-4 shell', 'Fourth session body.', '2026-10-01T10:00:00Z');
+    rerender(<VerifyLens model={model({ qaReports: [...reports, newer] })} onOpenOnMap={vi.fn()} />);
+    expect(options()).toHaveLength(4);
+    expect(screen.getByTestId('qa-report-content')).toHaveTextContent('The map now shows every link.');
+  });
+
   it('says so when no report exists yet, in the tabbed page\'s words', () => {
     tagAc(`${AC}/ac-25`);
     show(model());
