@@ -9,7 +9,7 @@
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
 // reads the QA reports and stats (t-8); done reads the Spec's record (t-9).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, Tag } from '../api/types';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
@@ -30,6 +30,7 @@ import { useSwitchPosture } from '../hooks/useSwitchPosture';
 import { PostureDropdown } from '../components/PostureDropdown';
 import { usePresence } from '../hooks/usePresence';
 import { useChat } from '../components/ChatContext';
+import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 import { formatDate, docSeq } from '../utils/format';
@@ -68,6 +69,35 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     setMapFocusId(itemId ?? null);
     setLens('build');
   };
+  // issue-4 (spec-325 on the new page): a ?comment=c-N link opens the comment where it
+  // lives — a section's in the specify lens, pinned by its SectionCard as on the tabbed
+  // page; a decision's or task's on the map, whose detail reads its comments. Followed
+  // once, on load; an unknown comment changes nothing.
+  // The link is read once, at mount, and then dropped from the URL (replace), so a
+  // remount (collapse/expand, a return) cannot follow it again (#764 review Q3).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [linkedCommentSeq] = useState(() => parseCommentParam(searchParams.get(COMMENT_PARAM)));
+  const sectionIds = new Set(model.sections.map((x) => x.id));
+  const linkedOwner =
+    linkedCommentSeq == null
+      ? null
+      : ([...model.commentsByItemId.entries()].find(([, list]) => list.some((c) => c.seq === linkedCommentSeq))?.[0] ?? null);
+  const followedLink = useRef<number | null>(null);
+  useEffect(() => {
+    if (linkedCommentSeq == null || !linkedOwner || followedLink.current === linkedCommentSeq) return;
+    followedLink.current = linkedCommentSeq;
+    if (sectionIds.has(linkedOwner)) setLens('specify');
+    else openOnMap(linkedOwner);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(COMMENT_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedCommentSeq, linkedOwner]);
   // When the Spec's phase moves — by this page (Reopen) or elsewhere, live (t-11) — a
   // reader who was on the phase's own lens follows it to the new one; a reader browsing
   // another level stays where they are (ac-9: an update never resets the lens).
@@ -183,7 +213,14 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         {lens === 'build' ? (
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />
         ) : lens === 'specify' ? (
-          <SpecifyLens model={model} canWrite={canWrite} canEdit={canEdit} onCommentsChange={reload} onOpenOnMap={openOnMap} />
+          <SpecifyLens
+            model={model}
+            canWrite={canWrite}
+            canEdit={canEdit}
+            onCommentsChange={reload}
+            onOpenOnMap={openOnMap}
+            deepLinkCommentSeq={linkedOwner && sectionIds.has(linkedOwner) ? linkedCommentSeq : null}
+          />
         ) : lens === 'verify' ? (
           <VerifyLens model={model} onOpenOnMap={openOnMap} />
         ) : (
