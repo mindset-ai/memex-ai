@@ -111,3 +111,36 @@ describe('spec-578 t-4: the gate line and the Spec bar', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/could not load this spec/i);
   });
 });
+
+// spec-578 issue-2/3 (PR #752 post-merge review): the warnings the tabbed page shows
+// under the title — sensitive, superseded, replaces — must show here too.
+describe('spec-578 issue-3: the title banners are not lost in the new design', () => {
+  it('a sensitive, superseded Spec that also replaces others shows all three warnings', () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', {
+        doc: {
+          ...model('build').doc,
+          sensitive: true,
+          sensitiveByName: 'A colleague',
+          supersededByHandle: 'spec-9',
+          supersededAt: '2026-09-30T00:00:00Z',
+          supersessionNote: null,
+          replacesHandles: ['spec-3'],
+        } as unknown as SpecViewModel['doc'],
+      }),
+    };
+    renderPage();
+    expect(screen.getByTestId('sensitive-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('superseded-by-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('replaces-banner')).toBeInTheDocument();
+  });
+
+  it('an ordinary Spec shows none of them', () => {
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(screen.queryByTestId('sensitive-banner')).toBeNull();
+    expect(screen.queryByTestId('superseded-by-banner')).toBeNull();
+    expect(screen.queryByTestId('replaces-banner')).toBeNull();
+  });
+});
