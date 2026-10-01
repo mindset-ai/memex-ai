@@ -109,9 +109,12 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     if (detailOwners === 0) setTab('assistant');
   }, [detailOwners]);
   const columnOpen = !hideAgentForDesktop && !collapsed;
+  // Collapsed or absent, there is no tab to bring forward: a selection made then must not
+  // leave the column on Detail for the page that expanding remounts (#762 review L2).
+  const noTab = useCallback(() => undefined, []);
   const leftColumn = useMemo(
-    () => ({ host: columnOpen ? detailHost : null, showTab: setTab, register }),
-    [columnOpen, detailHost, register],
+    () => ({ host: columnOpen ? detailHost : null, showTab: columnOpen ? setTab : noTab, register }),
+    [columnOpen, detailHost, register, noTab],
   );
   const hasDetail = detailOwners > 0;
   const showingDetail = hasDetail && tab === 'detail';
@@ -160,6 +163,8 @@ export function DocumentShell({ children }: { children: ReactNode }) {
                   key={t}
                   type="button"
                   role="tab"
+                  id={`left-tab-${t}`}
+                  aria-controls={`left-panel-${t}`}
                   aria-selected={tab === t}
                   onClick={() => setTab(t)}
                   className={`px-3 py-2 text-xs font-medium ${
@@ -174,13 +179,26 @@ export function DocumentShell({ children }: { children: ReactNode }) {
           <div className="relative min-h-0 flex-1">
             {/* The assistant stays mounted behind the Detail tab, so a conversation
                 in progress survives a look at an item. */}
-            <div className="absolute inset-0" hidden={showingDetail}>
+            {/* Hidden by visibility, not display: the panel keeps its layout, so a
+                reply streamed while Detail is shown still scrolls it to the bottom
+                (#762 review L1). */}
+            <div
+              id="left-panel-assistant"
+              role={hasDetail ? 'tabpanel' : undefined}
+              aria-labelledby={hasDetail ? 'left-tab-assistant' : undefined}
+              className="absolute inset-0"
+              aria-hidden={showingDetail || undefined}
+              style={showingDetail ? { visibility: 'hidden' } : undefined}
+            >
               <ChatCollapseProvider onCollapse={() => setCollapsedPersist(true)}>
                 <ChatPanel isAuthenticated={isAuthenticated} readOnly={readOnly} />
               </ChatCollapseProvider>
             </div>
             <div
               ref={setDetailHost}
+              id="left-panel-detail"
+              role="tabpanel"
+              aria-labelledby="left-tab-detail"
               data-testid="left-detail"
               hidden={!showingDetail}
               className="absolute inset-0 overflow-y-auto p-3"

@@ -121,4 +121,25 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });
+
+  it('the hidden assistant keeps its layout (visibility, not display), so its scroll follows a stream (#762 review L1)', () => {
+    tagAc(AC);
+    shell(<DetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
+    const chatPane = screen.getByTestId('chat-panel').parentElement!;
+    expect(chatPane).not.toHaveAttribute('hidden');
+    expect(chatPane).toHaveStyle({ visibility: 'hidden' });
+    expect(chatPane).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('collapsed, a selection does not switch the tab, so expanding opens on the Assistant (#762 review L2)', () => {
+    tagAc(AC);
+    window.localStorage.setItem(SPEC_KEY, '1');
+    shell(<DetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
+    fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
+    expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('chat-panel')).toBeVisible();
+  });
 });
+
