@@ -7,7 +7,8 @@
 //   AC               Mark as accepted / Un-accept (spec-188) — the tabbed toggle itself
 //   open issue       Resolve, Won't fix, and Convert to Task in build only (spec-188 dec-4)
 //   task             nothing (spec-247)
-// Only an editor with write access gets them (spec-182 dec-4), as on the tabbed page.
+// Decision and issue actions need an editor with write access (spec-182 dec-4); the AC
+// toggle needs write access alone, since AcPanel shows it in either posture.
 // Every control carries the tabbed control's data-testid, which is what the ac-41 guard
 // checks against the panel sources; every write is the panel's own API call (ac-20).
 //
@@ -30,12 +31,15 @@ export type ActionTarget =
 
 interface Props {
   target: ActionTarget;
+  /** Write access AND the editor posture — DocDocument's canEdit. */
   canEdit: boolean;
+  /** Write access to the Memex, whatever the posture. */
+  canWrite: boolean;
   phase: DocStatus;
   onChanged: () => void;
 }
 
-export function ItemActions({ target, canEdit, phase, onChanged }: Props) {
+export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Props) {
   const chat = useChat();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +85,7 @@ export function ItemActions({ target, canEdit, phase, onChanged }: Props) {
           {/* std-34 cl-5: the human action is labelled as one, beside the state the
               coding agent's tests set. */}
           <p className="text-xs text-muted">Verification state is set by tests from your coding agent.</p>
-          {canEdit && (
+          {canWrite && (
             <AcAcceptToggle
               row={target.row}
               onToggle={async (row) => {

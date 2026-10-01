@@ -154,4 +154,23 @@ describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed 
     renderPage();
     expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
   });
+
+  it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
+    tagAc(`${AC}/ac-41`);
+    const acRow = {
+      ac: { id: 'a1', seq: 1, status: 'active', statement: 'Criterion 1', acceptedAt: null },
+      verificationState: 'untested', tests: [], parents: [], supersession: null,
+    };
+    const decision = { id: 'd1', seq: 1, title: 'Pick one', status: 'open', options: [{ label: 'A' }, { label: 'B' }] };
+    state.current = {
+      status: 'ready',
+      model: model('build', { acs: [acRow], decisions: [decision] } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'ac-1')!);
+    expect(screen.getByTestId('ac-accept-button')).toBeInTheDocument();
+    // …while the decision pick stays an editor action.
+    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'dec-1')!);
+    expect(screen.queryByTestId('open-option-0')).toBeNull();
+  });
 });

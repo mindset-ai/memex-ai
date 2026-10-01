@@ -43,11 +43,12 @@ export interface BuildMapProps {
   model: SpecViewModel;
   /** Editor with write access: the only reader item actions are offered to (ac-41). */
   canEdit?: boolean;
+  canWrite?: boolean;
   /** Re-read the Spec after an action wrote. */
   onChanged?: () => void;
 }
 
-export function BuildMap({ model, canEdit = false, onChanged = () => undefined }: BuildMapProps) {
+export function BuildMap({ model, canEdit = false, canWrite = false, onChanged = () => undefined }: BuildMapProps) {
   const layout = useMemo(
     () =>
       layoutBuildMap({
@@ -158,6 +159,7 @@ export function BuildMap({ model, canEdit = false, onChanged = () => undefined }
             <ItemActions
               target={actionTarget(model, selected)}
               canEdit={canEdit}
+              canWrite={canWrite}
               phase={model.doc.status}
               onChanged={onChanged}
             />

@@ -39,9 +39,9 @@ const doneIssue = { ...openIssue, id: 'i2', seq: 2, status: 'resolved' } as Issu
 const aTask = { id: 't1', seq: 1, title: 'Build it', status: 'in_progress' } as Task;
 
 type Target = Parameters<typeof ItemActions>[0]['target'];
-function show(target: Target, { canEdit = true, phase = 'build' as const } = {}) {
+function show(target: Target, { canEdit = true, canWrite = true, phase = 'build' as const } = {}) {
   const onChanged = vi.fn();
-  render(<ItemActions target={target} canEdit={canEdit} phase={phase} onChanged={onChanged} />);
+  render(<ItemActions target={target} canEdit={canEdit} canWrite={canWrite} phase={phase} onChanged={onChanged} />);
   return onChanged;
 }
 
@@ -89,14 +89,14 @@ describe('spec-578 ac-41: every control on the map has a tabbed counterpart (tes
     expect(controls()).not.toContain('issue-convert');
   });
 
-  it('a reader without edit rights is offered no action', () => {
+  it('a read-only reader is offered no action', () => {
     tagAc(`${AC}/ac-41`);
     for (const target of [
       { kind: 'decision', decision: openDec },
       { kind: 'ac', row: acRow },
       { kind: 'issue', issue: openIssue },
     ] as Target[]) {
-      const { unmount } = render(<ItemActions target={target} canEdit={false} phase="build" onChanged={vi.fn()} />);
+      const { unmount } = render(<ItemActions target={target} canEdit={false} canWrite={false} phase="build" onChanged={vi.fn()} />);
       expect(controls().filter((c) => c !== 'focus-chat')).toEqual([]);
       unmount();
     }
@@ -107,7 +107,8 @@ describe('spec-578 ac-41: every control on the map has a tabbed counterpart (tes
 // WHEN it is offered — the tabbed page's conditions, by item state and reader role.
 // (#756 review: candidates and rejected decisions passed the testid guard with live radios.)
 describe('spec-578 ac-41: each control is offered under the tabbed page\'s conditions', () => {
-  const rows: [string, Target, { canEdit: boolean; phase?: 'build' | 'verify' }, string[]][] = [
+  // canEdit = write access AND the editor posture; canWrite = write access (any posture).
+  const rows: [string, Target, { canEdit: boolean; canWrite?: boolean; phase?: 'build' | 'verify' }, string[]][] = [
     ['open decision, editor', { kind: 'decision', decision: openDec }, { canEdit: true }, ['open-option-0', 'open-option-1']],
     ['open decision, reader', { kind: 'decision', decision: openDec }, { canEdit: false }, []],
     ['resolved decision, editor', { kind: 'decision', decision: resolvedDec }, { canEdit: true }, ['resolved-option-0', 'resolved-option-1']],
@@ -120,11 +121,17 @@ describe('spec-578 ac-41: each control is offered under the tabbed page\'s condi
     ['open issue, reader', { kind: 'issue', issue: openIssue }, { canEdit: false }, []],
     ['dealt-with issue, editor', { kind: 'issue', issue: doneIssue }, { canEdit: true }, []],
     ['task, editor', { kind: 'task', task: aTask }, { canEdit: true }, []],
+    // AcPanel shows the accept toggle whatever the posture (the server needs only a
+    // signed-in writer), so a reviewer accepts from the map too; read-only gets nothing.
+    ['AC, editor', { kind: 'ac', row: acRow }, { canEdit: true }, ['ac-accept-button']],
+    ['AC, reviewer with write access', { kind: 'ac', row: acRow }, { canEdit: false, canWrite: true }, ['ac-accept-button']],
+    ['accepted AC, reviewer with write access', { kind: 'ac', row: acceptedRow }, { canEdit: false, canWrite: true }, ['ac-unaccept-button']],
+    ['AC, read-only', { kind: 'ac', row: acRow }, { canEdit: false, canWrite: false }, []],
   ];
-  for (const [name, target, { canEdit, phase = 'build' }, expected] of rows) {
+  for (const [name, target, { canEdit, canWrite = canEdit, phase = 'build' }, expected] of rows) {
     it(`${name}: ${expected.join(', ') || 'nothing'}`, () => {
       tagAc(`${AC}/ac-41`);
-      render(<ItemActions target={target} canEdit={canEdit} phase={phase} onChanged={vi.fn()} />);
+      render(<ItemActions target={target} canEdit={canEdit} canWrite={canWrite} phase={phase} onChanged={vi.fn()} />);
       expect(controls().filter((c) => c !== 'focus-chat').sort()).toEqual([...expected].sort());
     });
   }
@@ -170,7 +177,7 @@ describe('spec-578 ac-21: focus chat, where the tabbed page offers it', () => {
       [{ kind: 'task', task: aTask }, taskChip(aTask)],
       [{ kind: 'issue', issue: openIssue }, issueChip(openIssue)],
     ] as [Target, ReturnType<typeof taskChip>][]) {
-      const { unmount } = render(<ItemActions target={target} canEdit phase="build" onChanged={vi.fn()} />);
+      const { unmount } = render(<ItemActions target={target} canEdit canWrite phase="build" onChanged={vi.fn()} />);
       fireEvent.click(screen.getByTestId('focus-chat'));
       expect(chat.addContextChip).toHaveBeenLastCalledWith(chip);
       unmount();

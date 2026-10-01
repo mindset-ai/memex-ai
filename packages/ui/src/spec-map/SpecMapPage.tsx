@@ -96,7 +96,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           {phaseDisplayName(lens)}
         </h2>
         {lens === 'build' ? (
-          <BuildMap model={model} canEdit={canEdit} onChanged={reload} />
+          <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} onChanged={reload} />
         ) : (
           <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
         )}
