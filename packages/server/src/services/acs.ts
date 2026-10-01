@@ -632,7 +632,9 @@ export async function listAcsForBriefWithVerification(
   // criteria, open AND resolved, in ONE query for the whole page [per std-39]. The
   // open ones say which criteria hold an unaccepted proposal (ac-7); the accepted
   // ones pair a superseded criterion with its successor (derivation below). Bounded
-  // by the Spec's own ACs and served by the (ac_id) index 0150 added. Queried here
+  // by the Spec's own ACs and served by doc_comments_ac_proposal_idx (0156 — the 0150
+  // index was partial on OPEN proposals and could not serve this query; spec-578
+  // issue-2, pinned by acs-proposals-index.spec-578). Queried here
   // rather than through the supersession service: that module imports the comment
   // writer, which would close an import cycle back onto this one.
   const acIdsForProposals = acRows.map((a) => a.id);

@@ -659,12 +659,13 @@ export const docComments = pgTable(
     index("doc_comments_drift_decision_idx")
       .on(table.memexId, table.driftDecisionId)
       .where(sql`${table.driftDecisionId} IS NOT NULL AND ${table.resolvedAt} IS NULL`),
-    // spec-566 t-2 (0150) — ac-20's done-gate read path: does this criterion hold
-    // an unaccepted supersession proposal. Partial on both predicates so the index
-    // carries only open proposals and costs nothing on the non-AC write path.
-    index("doc_comments_open_ac_proposal_idx")
+    // spec-566 (0150) → spec-578 issue-2 (0156): every supersession proposal by ac_id.
+    // Open proposals feed the done-gate; open AND resolved feed the Spec's AC read
+    // (dec-13's superseded→successor pairing). Partial on ac_id alone: only proposals
+    // carry one, so the index stays tiny and costs nothing on ordinary comment writes.
+    index("doc_comments_ac_proposal_idx")
       .on(table.acId)
-      .where(sql`${table.acId} IS NOT NULL AND ${table.resolvedAt} IS NULL`),
+      .where(sql`${table.acId} IS NOT NULL`),
   ]
 );
 
