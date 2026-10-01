@@ -32,12 +32,6 @@ export interface PhaseGateInput {
 }
 
 /**
- * The counts the gate reads, derived from the Spec's own data the same way on every
- * surface. Only active ACs count; narrative staleness is decisions-only (spec-569 t-7:
- * the empty criteria array is a statement, not a default — no criterion may reach the
- * "must be updated to reflect the resolved decisions" sentence).
- */
-/**
  * The ACs the gate line says "must be verified": active ones whose state is anything
  * but `verified` — so stale and manually accepted count too. One predicate, read by the
  * gate line and by the new page's verify callout, so the two never disagree
@@ -47,6 +41,12 @@ export function isUnverifiedAc(a: PhaseGateInput['acs'][number]): boolean {
   return a.ac.status === 'active' && a.verificationState !== 'verified';
 }
 
+/**
+ * The counts the gate reads, derived from the Spec's own data the same way on every
+ * surface. Only active ACs count; narrative staleness is decisions-only (spec-569 t-7:
+ * the empty criteria array is a statement, not a default — no criterion may reach the
+ * "must be updated to reflect the resolved decisions" sentence).
+ */
 export function phaseGateFacts(input: PhaseGateInput): PhaseGateFacts {
   const decisions = input.decisions.map((d) => ({
     id: d.id,
