@@ -382,6 +382,18 @@ describe('spec-578 t-10c (ac-30): the assistant navigates the page to an item', 
     expect(screen.getByRole('button', { name: /^dec-1\b/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('a navigation already pending when the page mounts is not replayed (#763 review M1)', () => {
+    tagAc(`${AC}/ac-30`);
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 4 };
+    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
+    const { rerender } = renderPage();
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    // A new navigation (a higher seq) is followed.
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 5 };
+    rerenderPage(rerender);
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+  });
+
   it('an s-N target opens the specify lens; an unknown handle or another surface changes nothing', () => {
     tagAc(`${AC}/ac-30`);
     const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why.' };

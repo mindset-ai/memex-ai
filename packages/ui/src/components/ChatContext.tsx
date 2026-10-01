@@ -232,6 +232,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     anthropicMessagesRef.current = [];
     openingTurnStartedForRef.current = null;
     creationLandingStartedForRef.current = null;
+    // spec-578 t-10c (#763 review M1): a navigation was for the Spec it was made on —
+    // never replay it on another. The seq counter stays monotonic, so a later
+    // navigation still reads as new to any surface that consumed an older one.
+    setScaffoldNav(null);
   }, []);
 
   // spec-143 t-4 (dec-6): enter / leave drift mode. Entering wipes any prior

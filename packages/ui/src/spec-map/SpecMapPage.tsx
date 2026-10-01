@@ -137,8 +137,13 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // forward with that node selected (a section opens the specify lens). Read once per
   // navigation (its seq); an unknown handle or another surface's target is ignored.
   const nav = chat.scaffoldNav;
+  // The navigation already in context when the page mounts was made before it (on
+  // this Spec before a remount, or on another one): follow only newer ones (#763 M1).
+  const consumedNavSeq = useRef(chat.scaffoldNav?.seq ?? null);
   useEffect(() => {
-    if (!nav || nav.target.surface !== 'spec' || !nav.target.ref) return;
+    if (!nav || nav.seq === consumedNavSeq.current) return;
+    consumedNavSeq.current = nav.seq;
+    if (nav.target.surface !== 'spec' || !nav.target.ref) return;
     const target = resolveSpecRef(model, nav.target.ref);
     if (target?.kind === 'section') {
       setLens('specify');
