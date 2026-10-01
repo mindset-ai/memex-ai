@@ -404,8 +404,8 @@ export const toolManifest: ToolManifestEntry[] = [
   {
     name: 'create_task',
     summary:
-      'Create a task (build-phase only); resolve open decisions first. Include acceptance criteria.',
-    args: 'create_task(ref, title, description, acceptanceCriteria?, sectionRef?, facetBallot?)',
+      "Create a task (build-phase only); resolve open decisions first. Name the Spec's ACs it serves (servesAcs) and give it a checklist (acceptanceCriteria).",
+    args: 'create_task(ref, title, description, acceptanceCriteria?, sectionRef?, servesAcs?, facetBallot?)',
     group: 'build',
     readOnlyHint: false,
     // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of
@@ -416,8 +416,8 @@ export const toolManifest: ToolManifestEntry[] = [
   {
     name: 'update_task',
     summary:
-      'Update a task: status, title, description, acceptanceCriteria, sectionRef, facetBallot (re-cast facets), add/removeBlockerRef.',
-    args: 'update_task(ref, status?, title?, description?, acceptanceCriteria?, sectionRef?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
+      'Update a task: status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served ACs), facetBallot (re-cast facets), add/removeBlockerRef.',
+    args: 'update_task(ref, status?, title?, description?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
     group: 'build',
     readOnlyHint: false,
     homePhase: 'build',

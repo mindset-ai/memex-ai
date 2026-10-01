@@ -1,0 +1,227 @@
+// spec-579 t-1 — create_task / update_task record the ACs a task serves.
+//
+// Driven through executeServerTool, the real MCP handler path: ref resolution at the
+// boundary, validation, the write, and the response. Every assertion reads state back
+// from task_satisfies_ac rather than trusting the response.
+
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tagAc } from "@memex-ai-ac/vitest";
+import { db } from "../db/connection.js";
+import {
+  documents,
+  memexes,
+  namespaces,
+  orgMemberships,
+  orgs,
+  taskSatisfiesAc,
+  tasks,
+  users,
+} from "../db/schema.js";
+import { createAc } from "./acs.js";
+import { createDecision } from "./decisions.js";
+import { acceptAcSupersession, proposeAcSupersession } from "./ac-supersession.js";
+import { executeServerTool } from "../agent/tools.js";
+
+const AC = "mindset-prod/memex-building-itself/specs/spec-579/acs";
+const uniq = `x579-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
+
+let userId: string;
+let memexId: string;
+let specId: string;
+let otherSpecId: string;
+const specRef = `${uniq}/main/specs/spec-1`;
+const acRef = (seq: number, spec = "spec-1") => `${uniq}/main/specs/${spec}/acs/ac-${seq}`;
+const acIds: Record<number, string> = {};
+let otherSpecAcSeq: number;
+
+async function linkedAcIds(taskId: string): Promise<string[]> {
+  const rows = await db
+    .select({ acId: taskSatisfiesAc.acId })
+    .from(taskSatisfiesAc)
+    .where(eq(taskSatisfiesAc.taskId, taskId));
+  return rows.map((r) => r.acId).sort();
+}
+
+async function taskBySeq(seq: number) {
+  const t = await db.query.tasks.findFirst({ where: and(eq(tasks.docId, specId), eq(tasks.seq, seq)) });
+  if (!t) throw new Error(`t-${seq} not found`);
+  return t;
+}
+
+const call = (name: string, input: Record<string, unknown>) =>
+  executeServerTool(memexId, name, input, userId);
+
+beforeAll(async () => {
+  const [u] = await db.insert(users).values({ email: `${uniq}@memex.ai` } as never).returning();
+  userId = u.id;
+  const [ns] = await db.insert(namespaces).values({ slug: uniq, kind: "org" }).returning();
+  const [org] = await db.insert(orgs).values({ namespaceId: ns.id, name: `Test ${uniq}` }).returning();
+  await db.update(namespaces).set({ ownerOrgId: org.id }).where(eq(namespaces.id, ns.id));
+  const [mx] = await db.insert(memexes).values({ namespaceId: ns.id, slug: "main", name: "Main" }).returning();
+  memexId = mx.id;
+  await db.insert(orgMemberships).values({ userId, orgId: org.id, role: "administrator" });
+
+  const [spec] = await db
+    .insert(documents)
+    .values({ memexId, handle: "spec-1", title: "Linked tasks", docType: "spec", status: "build" })
+    .returning();
+  specId = spec.id;
+  const [other] = await db
+    .insert(documents)
+    .values({ memexId, handle: "spec-2", title: "Another spec", docType: "spec", status: "build" })
+    .returning();
+  otherSpecId = other.id;
+
+  for (const statement of ["First criterion", "Second criterion", "Third criterion"]) {
+    const a = await createAc({ memexId, briefId: specId, kind: "implementation", statement });
+    acIds[a.seq] = a.id;
+  }
+  const proposed = await createAc({
+    memexId,
+    briefId: specId,
+    kind: "implementation",
+    statement: "Not yet agreed",
+    status: "proposed",
+  });
+  acIds[proposed.seq] = proposed.id;
+  const foreign = await createAc({ memexId, briefId: otherSpecId, kind: "implementation", statement: "Elsewhere" });
+  otherSpecAcSeq = foreign.seq;
+});
+
+afterAll(async () => {
+  await db.delete(documents).where(eq(documents.memexId, memexId)).catch(() => {});
+  const [row] = await db.select({ ns: memexes.namespaceId }).from(memexes).where(eq(memexes.id, memexId));
+  await db.delete(memexes).where(eq(memexes.id, memexId)).catch(() => {});
+  if (row) await db.delete(namespaces).where(eq(namespaces.id, row.ns)).catch(() => {});
+  await db.delete(users).where(eq(users.id, userId)).catch(() => {});
+});
+
+describe("spec-579 ac-6: servesAcs is stored, replaced, cleared or left alone", () => {
+  it("create_task stores one link per AC and echoes the set", async () => {
+    tagAc(`${AC}/ac-6`);
+    tagAc(`${AC}/ac-1`);
+    const out = await call("create_task", {
+      ref: specRef,
+      title: "Linked on create",
+      description: "d",
+      servesAcs: [acRef(1), acRef(2)],
+    });
+    expect(out).toMatch(/serves ac-1, ac-2/);
+    const t = await taskBySeq(1);
+    expect(await linkedAcIds(t.id)).toEqual([acIds[1], acIds[2]].sort());
+  });
+
+  it("update_task replaces the set exactly, [] clears it, and omitting it changes nothing", async () => {
+    tagAc(`${AC}/ac-6`);
+    const t = await taskBySeq(1);
+    const taskRef = `${specRef}/tasks/t-1`;
+
+    const replaced = await call("update_task", { ref: taskRef, servesAcs: [acRef(3)] });
+    expect(replaced).toMatch(/serves ac-3/);
+    expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
+
+    await call("update_task", { ref: taskRef, title: "Renamed" });
+    expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
+
+    const cleared = await call("update_task", { ref: taskRef, servesAcs: [] });
+    expect(cleared).toMatch(/serves no acceptance criterion/);
+    expect(await linkedAcIds(t.id)).toEqual([]);
+  });
+});
+
+describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", () => {
+  it("refuses unknown, foreign and non-active refs before writing anything, naming each", async () => {
+    tagAc(`${AC}/ac-8`);
+    tagAc(`${AC}/ac-1`);
+    const before = await db.select().from(tasks).where(eq(tasks.docId, specId));
+    const err = await call("create_task", {
+      ref: specRef,
+      title: "Should not exist",
+      description: "d",
+      servesAcs: [acRef(1), acRef(99), acRef(otherSpecAcSeq, "spec-2"), acRef(4)],
+    }).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = (err as Error).message;
+    expect(msg).toContain(acRef(99));
+    expect(msg).toContain(acRef(otherSpecAcSeq, "spec-2"));
+    expect(msg).toContain(acRef(4));
+    expect(msg).toMatch(/not active \(proposed\)/);
+    expect(msg).not.toContain(`${acRef(1)}:`);
+    // Unknown and foreign refs get the same wording: nothing is revealed about other Specs.
+    expect(msg.match(/not found on this spec/gi)?.length).toBe(2);
+    const after = await db.select().from(tasks).where(eq(tasks.docId, specId));
+    expect(after.length).toBe(before.length);
+  });
+
+  it("a refused update leaves the task and its links untouched", async () => {
+    tagAc(`${AC}/ac-8`);
+    await call("create_task", { ref: specRef, title: "Keeps its links", description: "d", servesAcs: [acRef(2)] });
+    const t = (await db.select().from(tasks).where(eq(tasks.docId, specId))).find(
+      (x) => x.title === "Keeps its links",
+    )!;
+    await expect(
+      call("update_task", { ref: `${specRef}/tasks/t-${t.seq}`, title: "Changed?", servesAcs: [acRef(99)] }),
+    ).rejects.toThrow(/not found on this spec/i);
+    const reread = await taskBySeq(t.seq);
+    expect(reread.title).toBe("Keeps its links");
+    expect(await linkedAcIds(t.id)).toEqual([acIds[2]]);
+  });
+
+  it("superseding a linked AC keeps its links and gives the successor none", async () => {
+    tagAc(`${AC}/ac-8`);
+    const created = await call("create_task", {
+      ref: specRef,
+      title: "Serves what gets superseded",
+      description: "d",
+      servesAcs: [acRef(3)],
+    });
+    expect(created).toMatch(/serves ac-3/);
+    const t = (await db.select().from(tasks).where(eq(tasks.docId, specId))).find(
+      (x) => x.title === "Serves what gets superseded",
+    )!;
+    const dec = await createDecision(memexId, specId, "Reword the third criterion");
+    const { comment } = await proposeAcSupersession({
+      memexId,
+      acId: acIds[3],
+      decisionId: dec.id,
+      proposedStatement: "Third criterion, reworded",
+    });
+    const { successor } = await acceptAcSupersession(memexId, comment.id);
+    expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
+    const successorLinks = await db
+      .select()
+      .from(taskSatisfiesAc)
+      .where(eq(taskSatisfiesAc.acId, successor!.id));
+    expect(successorLinks).toEqual([]);
+  });
+});
+
+describe("spec-579 ac-4: nothing links a task silently", () => {
+  it("a task created without servesAcs has no link", async () => {
+    tagAc(`${AC}/ac-4`);
+    await call("create_task", { ref: specRef, title: "Unlinked", description: "d" });
+    const t = (await db.select().from(tasks).where(eq(tasks.docId, specId))).find((x) => x.title === "Unlinked")!;
+    expect(await linkedAcIds(t.id)).toEqual([]);
+  });
+
+  it("only issue conversion and the explicit servesAcs write path insert links", () => {
+    tagAc(`${AC}/ac-4`);
+    const src = join(fileURLToPath(new URL(".", import.meta.url)), "..");
+    const files = (function walk(dir: string): string[] {
+      return readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n);
+        if (statSync(p).isDirectory()) return walk(p);
+        return /\.ts$/.test(n) && !/\.test\.ts$/.test(n) ? [p] : [];
+      });
+    })(src);
+    const writers = files
+      .filter((f) => /insert\(taskSatisfiesAc\)/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(src, f))
+      .sort();
+    expect(writers).toEqual(["services/issues.ts", "services/task-ac-links.ts"]);
+  });
+});
