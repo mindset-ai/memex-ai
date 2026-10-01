@@ -24,6 +24,10 @@ vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() })
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
 vi.mock('../components/insights/StatsView', () => ({ StatsView: () => <div data-testid="spec-stats-view" /> }));
+vi.mock('../api/client', async (orig) => ({
+  ...(await orig<typeof import('../api/client')>()),
+  fetchDocAssignees: vi.fn(async () => []),
+}));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -240,6 +244,24 @@ describe('spec-578 t-8: the verify lens, and its way to the map', () => {
     fireEvent.click(within(screen.getByTestId('before-done-callout')).getByRole('button', { name: /issue-1/ }));
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'issue-1' })).toBeInTheDocument();
+  });
+});
+
+describe('spec-578 t-9: the done lens', () => {
+  it('a done Spec opens on its record, with no map', () => {
+    tagAc(`${AC}/ac-26`);
+    state.current = { status: 'ready', model: model('done', { doc: { ...model('done').doc, statusChangedAt: '2026-09-20T00:00:00Z' } } as Partial<SpecViewModel>) };
+    renderPage();
+    expect(screen.getByTestId('done-lens')).toHaveTextContent(/This spec was completed on/);
+    expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
+  });
+
+  it('a build Spec read at the done level shows the preview', () => {
+    tagAc(`${AC}/ac-26`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    fireEvent.click(level(/done/i));
+    expect(screen.getByTestId('done-lens')).toHaveTextContent('This spec will be completed');
   });
 });
 

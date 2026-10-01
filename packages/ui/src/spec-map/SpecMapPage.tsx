@@ -7,7 +7,7 @@
 // moves stay where they are today (the board, the header, the agent).
 //
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
-// reads the QA reports and stats (t-8); done arrives with t-9.
+// reads the QA reports and stats (t-8); done reads the Spec's record (t-9).
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
@@ -16,6 +16,7 @@ import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
 import { SpecifyLens } from './SpecifyLens';
 import { VerifyLens } from './VerifyLens';
+import { DoneLens } from './DoneLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
@@ -115,7 +116,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         ) : lens === 'verify' ? (
           <VerifyLens model={model} onOpenOnMap={openOnMap} />
         ) : (
-          <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
+          <DoneLens model={model} canWrite={canWrite} onChanged={reload} />
         )}
       </section>
     </div>

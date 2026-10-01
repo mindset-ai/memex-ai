@@ -173,6 +173,9 @@ export function DoneSummary({
   //    in for it. Degrades gracefully: both numbers always sum to the total.
   const tasksCompleted = tasks.filter((t) => t.status === 'complete').length;
   const tasksKicked = tasks.length - tasksCompleted;
+  // spec-578 t-9: before the close nothing has been kicked yet — in preview the
+  // residual is just work not done, and reads so.
+  const tasksResidualLabel = preview ? 'not complete yet' : 'kicked to issue';
 
   // ── Acceptance: verified of total active ACs.
   // spec-566 dec-2 — the retrospective counts the LIVE set and names the
@@ -192,11 +195,15 @@ export function DoneSummary({
   });
   const acsSupersededLabel = acsAnnotations.length ? acsAnnotations.join(' · ') : null;
 
-  // ── Issues: raised (all) vs resolved-or-converted (wound down).
+  // ── Issues: raised (all) vs resolved-or-converted (wound down). spec-578 t-9:
+  //    IssuePanel's meter counts every non-open status as resolved, won't-fix
+  //    included; this row keeps the narrower definition and SAYS it, naming the
+  //    won't-fix ones apart, so the two numbers on one page can't be read as one.
   const issuesRaised = issues.length;
   const issuesResolved = issues.filter(
     (i) => i.status === 'resolved' || i.status === 'converted',
   ).length;
+  const issuesWontFix = issues.filter((i) => i.status === 'wont_fix').length;
 
   // ── People: assignees if the parent passed them, else the creator. Either
   //    way this is already-fetched data — DoneSummary fetches nothing.
@@ -251,7 +258,7 @@ export function DoneSummary({
         </ReportRow>
 
         <ReportRow label="Tasks">
-          {tasksCompleted} completed · {tasksKicked} kicked to issue
+          {tasksCompleted} completed · {tasksKicked} {tasksResidualLabel}
         </ReportRow>
 
         <ReportRow label="Acceptance">
@@ -264,7 +271,8 @@ export function DoneSummary({
         </ReportRow>
 
         <ReportRow label="Issues">
-          {issuesRaised} raised · {issuesResolved} resolved
+          {issuesRaised} raised · {issuesResolved} resolved or converted
+          {issuesWontFix > 0 && <> · {issuesWontFix} won&apos;t fix</>}
         </ReportRow>
 
         <ReportRow label="People">

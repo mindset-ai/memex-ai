@@ -327,3 +327,32 @@ describe('DoneSummary — Reopen (spec-164)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+// spec-578 t-9 — the two quirks the new done lens must not inherit silently.
+const SPEC578 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-578/acs/ac-${n}`;
+
+describe('spec-578 t-9: the Issues row names its definition, and the preview never says "kicked"', () => {
+  it('counts resolved + converted as "resolved or converted", and names won\'t-fix apart', () => {
+    tagAc(SPEC578(26));
+    const issues = [issue(1, 'resolved'), issue(2, 'converted'), issue(3, 'wont_fix'), issue(4, 'open')];
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={issues} />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Issues').parentElement!;
+    expect(row.textContent).toContain('4 raised · 2 resolved or converted · 1 won\'t fix');
+  });
+
+  it("omits the won't-fix count when there is none", () => {
+    tagAc(SPEC578(26));
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={[issue(1, 'resolved')]} />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Issues').parentElement!;
+    expect(row.textContent).not.toMatch(/won.t fix/);
+  });
+
+  it('in preview, unfinished tasks read "not complete yet", never "kicked to issue"', () => {
+    tagAc(SPEC578(26));
+    const tasks = [task(1, 'complete'), task(2, 'in_progress'), task(3, 'not_started')];
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={tasks} acs={[]} issues={[]} preview />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Tasks').parentElement!;
+    expect(row.textContent).toContain('1 completed · 2 not complete yet');
+    expect(row.textContent).not.toContain('kicked');
+  });
+});
