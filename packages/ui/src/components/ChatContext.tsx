@@ -41,6 +41,7 @@ export interface ScaffoldNav {
   seq: number;
 }
 import { executeToolRemote } from '../agent/tool-client';
+import type { PhaseGate } from './PhaseDirective';
 import type { AgentCallbacks } from '../agent/graph';
 
 interface ChatState {
@@ -58,6 +59,13 @@ interface ChatState {
    * correctly (ac-9).
    */
   openCommentCount: number;
+  /**
+   * spec-578 t-10a (ac-29): the open Spec's next step — the PhaseGate the new Spec
+   * page's gate line renders, handed over by that page so the assistant opens on the
+   * same words. `null` when nothing blocks, or on any other page (the tabbed page
+   * leaves it unset, so its chat is unchanged).
+   */
+  nextStep: PhaseGate | null;
   respondedToolIds: Set<string>;
   /**
    * spec-143 t-4 (dec-6): the agent mode. `'drift'` makes the agent the
@@ -137,6 +145,7 @@ interface ChatState {
   setDoc: (doc: DocWithGraph | null) => void;
   setDocId: (id: string | null) => void;
   setOpenCommentCount: (count: number) => void;
+  setNextStep: (gate: PhaseGate | null) => void;
 }
 
 const ChatContext = createContext<ChatState | null>(null);
@@ -163,6 +172,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [contextChips, setContextChips] = useState<ContextChip[]>([]);
   const [doc, setDoc] = useState<DocWithGraph | null>(null);
   const [openCommentCount, setOpenCommentCount] = useState(0);
+  const [nextStep, setNextStep] = useState<PhaseGate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [respondedToolIds, setRespondedToolIds] = useState<Set<string>>(new Set());
   const docIdRef = useRef<string | null>(null);
@@ -787,6 +797,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         doc,
         docId,
         openCommentCount,
+        nextStep,
         respondedToolIds,
         isDriftMode: agentMode === 'drift',
         enterDriftMode,
@@ -815,6 +826,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setDoc,
         setDocId,
         setOpenCommentCount,
+        setNextStep,
       }}
     >
       {children}

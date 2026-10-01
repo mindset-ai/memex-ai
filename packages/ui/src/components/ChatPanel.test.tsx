@@ -35,6 +35,8 @@ let mockChatState: {
   // spec-360: scaffold mode suppresses the panel's own heading + grounding line
   // (the Scaffold Inspect aside supplies them).
   isScaffoldMode?: boolean;
+  // spec-578 t-10a: the Spec page's next step (the gate line's own PhaseGate).
+  nextStep?: import('./PhaseDirective').PhaseGate | null;
 };
 
 vi.mock('./ChatContext', () => ({
@@ -621,3 +623,38 @@ describe('ChatPanel — post-creation landing (spec-482)', () => {
     expect(mockTrack).not.toHaveBeenCalled();
   });
 });
+
+// spec-578 t-10a (ac-29): the assistant opens on the Spec's next step, rendered from the
+// SAME PhaseGate the page's gate line renders — so the two read word for word alike.
+describe('spec-578 ac-29: the opening next step', () => {
+  const gate = { target: 'verify' as const, groups: [{ ems: ['2 Tasks'], rest: 'must be completed' }], tail: '' };
+  beforeEach(() => {
+    mockChatState = {
+      messages: [], isStreaming: false, error: null, docId: 'doc-1', doc: { status: 'build' },
+      openCommentCount: 0, contextChips: [], respondedToolIds: new Set(), isDriftMode: false,
+    };
+  });
+
+  it('an empty thread shows the next step in the gate line\'s own words', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-29');
+    mockChatState.nextStep = gate;
+    render(<ChatCollapseProvider onCollapse={vi.fn()}><ChatPanel isAuthenticated /></ChatCollapseProvider>);
+    const card = screen.getByTestId('assistant-next-step');
+    const { PhaseDirective } = await import('./PhaseDirective');
+    const { container } = rtlRender(<PhaseDirective gate={gate} />);
+    expect(within(card).getByTestId('phase-directive').textContent).toBe(container.textContent);
+  });
+
+  it('shows no next step once the conversation starts, or when nothing blocks', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-29');
+    mockChatState.nextStep = null;
+    const { unmount } = render(<ChatCollapseProvider onCollapse={vi.fn()}><ChatPanel isAuthenticated /></ChatCollapseProvider>);
+    expect(screen.queryByTestId('assistant-next-step')).toBeNull();
+    unmount();
+    mockChatState.nextStep = gate;
+    mockChatState.messages = [{ id: 'm1', role: 'user', content: 'hi' } as ChatMessage];
+    render(<ChatCollapseProvider onCollapse={vi.fn()}><ChatPanel isAuthenticated /></ChatCollapseProvider>);
+    expect(screen.queryByTestId('assistant-next-step')).toBeNull();
+  });
+});
+

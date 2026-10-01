@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SpecViewModel, SpecViewState } from './specViewModel';
+import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 
 // spec-578 t-4 — the new Spec page shell: the level bar, the gate line and the Spec bar.
 const AC = 'mindset-prod/memex-building-itself/specs/spec-578/acs';
@@ -21,7 +22,10 @@ vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
 vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
 vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
-vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
+const chat = vi.hoisted(() => ({
+  addContextChip: vi.fn(), setDocId: vi.fn(), setDoc: vi.fn(), setNextStep: vi.fn(), setOpenCommentCount: vi.fn(),
+}));
+vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
 vi.mock('../components/insights/StatsView', () => ({ StatsView: () => <div data-testid="spec-stats-view" /> }));
 vi.mock('../api/client', async (orig) => ({
@@ -297,6 +301,46 @@ describe('spec-578 t-11: a live update keeps what the reader is reading', () => 
       </MemoryRouter>,
     );
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+});
+
+describe('spec-578 t-10a: the Spec assistant works on the open Spec', () => {
+  beforeEach(() => Object.values(chat).forEach((f) => f.mockClear()));
+
+  it('binds the assistant to the Spec, as the tabbed page does, and unbinds on leave', () => {
+    tagAc(`${AC}/ac-28`);
+    state.current = { status: 'ready', model: model('build') };
+    const { unmount } = renderPage();
+    expect(chat.setDocId).toHaveBeenCalledWith('doc');
+    expect(chat.setDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc' }));
+    unmount();
+    expect(chat.setDocId).toHaveBeenLastCalledWith(null);
+    expect(chat.setDoc).toHaveBeenLastCalledWith(null);
+    expect(chat.setNextStep).toHaveBeenLastCalledWith(null);
+  });
+
+  it("hands the assistant the gate line's own PhaseGate, and both change together", () => {
+    tagAc(`${AC}/ac-29`);
+    const open = { id: 'd1', seq: 1, title: 'Pick', status: 'open', createdAt: '', resolvedAt: null, options: [] };
+    const first = model('specify', { decisions: [open] } as unknown as Partial<SpecViewModel>);
+    state.current = { status: 'ready', model: first };
+    const { rerender } = renderPage();
+    const gateOf = (m: SpecViewModel) =>
+      phaseGate(phaseGateFacts({ phase: m.doc.status, narrativeLastConsolidatedAt: null, decisions: m.decisions, acs: m.acs, tasks: m.tasks }));
+    expect(chat.setNextStep).toHaveBeenLastCalledWith(gateOf(first));
+    expect(screen.getByTestId('phase-directive')).toHaveTextContent(/1 Decision/);
+    // The blocker changes: the decision is resolved — both move together.
+    const second = model('specify', { decisions: [{ ...open, status: 'resolved' }] } as unknown as Partial<SpecViewModel>);
+    state.current = { status: 'ready', model: second };
+    rerender(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(chat.setNextStep).toHaveBeenLastCalledWith(gateOf(second));
+    expect(gateOf(second)).not.toEqual(gateOf(first));
   });
 });
 
