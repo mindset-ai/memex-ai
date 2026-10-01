@@ -111,6 +111,8 @@ describe('spec-167: on-accent foreground token', () => {
         'onboarding/NameStep.tsx',
         'pages/EmailPreview.tsx',
         'pages/OauthAuthorize.tsx',
+        // spec-578 t-6: the map detail panel's primary action (Resolve) is a bg-accent fill.
+        'spec-map/ItemActions.tsx',
         // spec-578 t-4: the viewed level in the Spec page's level bar sits on bg-accent.
         'spec-map/SpecMapPage.tsx',
       ].sort(),
