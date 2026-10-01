@@ -6,13 +6,16 @@
 // QaReportCard, the tabbed page's read-only renderer. The stats are today's Stats view,
 // fed by the insights API: every figure is an API field, none is derived here.
 //
-// The "before done" callout lists, while any is left, the live ACs that are untested or
-// failing (acProgress, AcPanel's own definitions) and the open issues; each opens the
-// map at that item.
+// The "before done" callout lists, while any is left, each opening the map at that item:
+//   - the ACs the gate line counts as unverified (isUnverifiedAc — the same predicate,
+//     so "N ACs must be verified" and this list never disagree), with their state;
+//   - the ACs holding an open supersession proposal — the one thing the server itself
+//     refuses done over (done-gate.ts; a gate override clears older ones);
+//   - the open issues, said not to block done (a soft warning in spec-readiness).
 import { useState } from 'react';
 import { QaReportCard, selectQaReports } from '../components/QaReportCard';
 import { StatsView } from '../components/insights/StatsView';
-import { acProgress } from '../components/progressMeters';
+import { isUnverifiedAc } from '../components/PhaseDirective';
 import type { DocSection } from '../api/types';
 import { formatDate } from '../utils/format';
 import type { SpecViewModel } from './specViewModel';
@@ -27,36 +30,46 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
   const reports = selectQaReports(model.qaReports);
   const [selected, setSelected] = useState(0);
   const current = Math.min(selected, Math.max(reports.length - 1, 0));
-  const { untested, failing } = acProgress(model.acs);
+  const bySeq = <T extends { ac: { seq: number } }>(a: T, b: T) => a.ac.seq - b.ac.seq;
+  const unverified = model.acs.filter(isUnverifiedAc).sort(bySeq);
+  const proposed = model.acs.filter((r) => r.ac.status === 'active' && r.supersessionProposed).sort(bySeq);
   const openIssues = model.issues.filter((i) => i.status === 'open');
-  const leftAcs = [...untested.map((r) => ({ r, state: 'untested' })), ...failing.map((r) => ({ r, state: 'failing' }))].sort(
-    (a, b) => a.r.ac.seq - b.r.ac.seq,
-  );
 
   return (
     <div data-testid="verify-lens" className="mt-3 space-y-4">
-      {(leftAcs.length > 0 || openIssues.length > 0) && (
+      {(unverified.length > 0 || proposed.length > 0 || openIssues.length > 0) && (
         <div
           data-testid="before-done-callout"
-          className="rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm"
+          className="space-y-1.5 rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm"
         >
           <p className="text-primary">Before done:</p>
-          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-            {leftAcs.map(({ r, state }) => (
-              <li key={r.ac.id}>
-                <CalloutItem onClick={() => onOpenOnMap(r.ac.id)}>
-                  <span className="font-mono text-xs">ac-{r.ac.seq}</span> is {state}
+          {unverified.length > 0 && (
+            <CalloutGroup testid="before-done-acs" label="ACs to verify">
+              {unverified.map((r) => (
+                <CalloutItem key={r.ac.id} onClick={() => onOpenOnMap(r.ac.id)}>
+                  <span className="font-mono text-xs">ac-{r.ac.seq}</span> is {r.verificationState}
                 </CalloutItem>
-              </li>
-            ))}
-            {openIssues.map((i) => (
-              <li key={i.id}>
-                <CalloutItem onClick={() => onOpenOnMap(i.id)}>
-                  <span className="font-mono text-xs">issue-{i.seq}</span> {i.title} is open
+              ))}
+            </CalloutGroup>
+          )}
+          {proposed.length > 0 && (
+            <CalloutGroup testid="before-done-proposals" label="Proposals to accept or reject">
+              {proposed.map((r) => (
+                <CalloutItem key={r.ac.id} onClick={() => onOpenOnMap(r.ac.id)}>
+                  <span className="font-mono text-xs">ac-{r.ac.seq}</span> has an open supersession proposal
                 </CalloutItem>
-              </li>
-            ))}
-          </ul>
+              ))}
+            </CalloutGroup>
+          )}
+          {openIssues.length > 0 && (
+            <CalloutGroup testid="before-done-issues" label="Open issues (they don't block done)">
+              {openIssues.map((i) => (
+                <CalloutItem key={i.id} onClick={() => onOpenOnMap(i.id)}>
+                  <span className="font-mono text-xs">issue-{i.seq}</span> {i.title}
+                </CalloutItem>
+              ))}
+            </CalloutGroup>
+          )}
         </div>
       )}
 
@@ -109,6 +122,15 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
   );
 }
 
+function CalloutGroup({ testid, label, children }: { testid: string; label: string; children: React.ReactNode }) {
+  return (
+    <div data-testid={testid} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <span className="text-xs text-muted">{label}:</span>
+      {children}
+    </div>
+  );
+}
+
 function CalloutItem({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" onClick={onClick} className="text-left text-secondary underline-offset-2 hover:text-heading hover:underline">
@@ -118,16 +140,27 @@ function CalloutItem({ onClick, children }: { onClick: () => void; children: Rea
 }
 
 /** A report's own title, or — for the "QA Report" default and untitled ones — its first
- *  prose sentence (headings skipped, markdown emphasis dropped). */
+ *  prose sentence: headings, rules, table rows and code fences are skipped (#758 review
+ *  L1), markdown emphasis dropped. No prose → its first heading; nothing → "QA report". */
 function qaReportLabel(r: DocSection): string {
   const title = r.title?.trim();
   if (title && title !== 'QA Report') return title;
-  const line = r.content
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l.length > 0 && !l.startsWith('#'));
-  if (!line) return 'QA report';
-  const plain = line.replace(/[*_`]/g, '').replace(/^[-+>]\s*/, '');
-  const sentence = /^.*?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain;
-  return sentence.length > 90 ? `${sentence.slice(0, 89).trimEnd()}…` : sentence;
+  const lines = r.content.split('\n').map((l) => l.trim());
+  let fenced = false;
+  let heading: string | null = null;
+  for (const l of lines) {
+    if (l.startsWith('```')) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || l.length === 0 || l.startsWith('|') || /^(-{3,}|\*{3,}|_{3,})$/.test(l) || l.startsWith('<!--')) continue;
+    if (l.startsWith('#')) {
+      heading ??= l.replace(/^#+\s*/, '');
+      continue;
+    }
+    const plain = l.replace(/[*_`]/g, '').replace(/^[-+>]\s*/, '');
+    const sentence = /^.*?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain;
+    return sentence.length > 90 ? `${sentence.slice(0, 89).trimEnd()}…` : sentence;
+  }
+  return heading || 'QA report';
 }

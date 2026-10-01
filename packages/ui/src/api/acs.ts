@@ -46,6 +46,10 @@ export interface AcWithVerification {
   canonicalRef: string;
   tests: AcTestSnapshot[];
   verificationState: AcVerificationState;
+  /** spec-566 t-2 (ac-7): the AC holds an unaccepted supersession proposal. A fact
+   *  apart from the verdict (the server keeps it out of VerificationState). Proposals
+   *  filed since the last gate override block the move to done (done-gate.ts). */
+  supersessionProposed: boolean;
   daysSinceLastRun: number | null;
   /** Polymorphic parent links — used by the Decisions tab strip to filter
    *  ACs whose parents include a given decisionId. Empty array means the AC

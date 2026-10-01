@@ -37,6 +37,16 @@ export interface PhaseGateInput {
  * the empty criteria array is a statement, not a default — no criterion may reach the
  * "must be updated to reflect the resolved decisions" sentence).
  */
+/**
+ * The ACs the gate line says "must be verified": active ones whose state is anything
+ * but `verified` — so stale and manually accepted count too. One predicate, read by the
+ * gate line and by the new page's verify callout, so the two never disagree
+ * (spec-578, PR #758 review M2).
+ */
+export function isUnverifiedAc(a: PhaseGateInput['acs'][number]): boolean {
+  return a.ac.status === 'active' && a.verificationState !== 'verified';
+}
+
 export function phaseGateFacts(input: PhaseGateInput): PhaseGateFacts {
   const decisions = input.decisions.map((d) => ({
     id: d.id,
@@ -51,7 +61,7 @@ export function phaseGateFacts(input: PhaseGateInput): PhaseGateFacts {
     openDecisionCount: countUnresolvedDecisions(decisions),
     narrativeStaleFromDecisions: isSpecNarrativeStale(input.narrativeLastConsolidatedAt, decisions, []),
     activeAcCount: activeAcs.length,
-    unverifiedAcCount: activeAcs.filter((a) => a.verificationState !== 'verified').length,
+    unverifiedAcCount: activeAcs.filter(isUnverifiedAc).length,
     taskCount: input.tasks.length,
     openTaskCount: input.tasks.filter((t) => t.status !== 'complete').length,
   };
