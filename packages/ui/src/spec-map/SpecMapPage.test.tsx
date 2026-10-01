@@ -19,6 +19,9 @@ vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>S
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
+vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
+vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
+vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -142,5 +145,32 @@ describe('spec-578 issue-3: the title banners are not lost in the new design', (
     expect(screen.queryByTestId('sensitive-banner')).toBeNull();
     expect(screen.queryByTestId('superseded-by-banner')).toBeNull();
     expect(screen.queryByTestId('replaces-banner')).toBeNull();
+  });
+});
+
+describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed page', () => {
+  it('a reader with write access can switch to editing from the new page', () => {
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
+  });
+
+  it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
+    tagAc(`${AC}/ac-41`);
+    const acRow = {
+      ac: { id: 'a1', seq: 1, status: 'active', statement: 'Criterion 1', acceptedAt: null },
+      verificationState: 'untested', tests: [], parents: [], supersession: null,
+    };
+    const decision = { id: 'd1', seq: 1, title: 'Pick one', status: 'open', options: [{ label: 'A' }, { label: 'B' }] };
+    state.current = {
+      status: 'ready',
+      model: model('build', { acs: [acRow], decisions: [decision] } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'ac-1')!);
+    expect(screen.getByTestId('ac-accept-button')).toBeInTheDocument();
+    // …while the decision pick stays an editor action.
+    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'dec-1')!);
+    expect(screen.queryByTestId('open-option-0')).toBeNull();
   });
 });

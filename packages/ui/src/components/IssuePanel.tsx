@@ -24,6 +24,7 @@
 // we mark the converted/resolved lineage on the Issue card.
 
 import { issueProgress } from './progressMeters';
+import { issueChip } from './specItemActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Issue, IssueType, IssueStatus } from '../api/types';
 import {
@@ -96,11 +97,6 @@ const STATUS_LABEL: Record<IssueStatus, string> = {
   wont_fix: "won't fix",
 };
 
-// `issue-N — title` is the chip label per c-1. Kept short; the agent calls
-// get_issue for the body.
-function chipLabel(issue: Issue): string {
-  return `issue-${issue.seq} — ${issue.title}`;
-}
 
 // spec-188 dec-3: the secondary affordance beside the primary Resolve button —
 // a small ⋯ menu carrying the less-common lifecycle exit (Won't fix). Closes
@@ -271,7 +267,7 @@ export function IssuePanel({
   const handleFocus = useCallback(
     (issue: Issue) => {
       // Minimal chip per c-1 — id + issue-N — title label, nothing more.
-      chat.addContextChip({ type: 'issue', id: issue.id, label: chipLabel(issue) });
+      chat.addContextChip(issueChip(issue));
     },
     [chat],
   );

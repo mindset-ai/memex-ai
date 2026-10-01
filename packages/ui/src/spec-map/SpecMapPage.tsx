@@ -21,6 +21,9 @@ import { CodeGroundedBadge } from '../components/CodeGroundedBadge';
 import { SpecTitleBanners } from '../components/SpecTitleBanners';
 import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator';
 import { useMemexAccess } from '../hooks/useMemexAccess';
+import { useDocRole } from '../hooks/useDocRole';
+import { useSwitchPosture } from '../hooks/useSwitchPosture';
+import { PostureDropdown } from '../components/PostureDropdown';
 import { usePresence } from '../hooks/usePresence';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { phaseDisplayName } from '../utils/phaseDisplay';
@@ -58,6 +61,16 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // agent) reach the page with t-11's live updates.
   useEffect(() => setLens(lensFor(phase)), [phase]);
 
+  // spec-182 dec-4 / spec-578 ac-41: item actions are editor calls, exactly as on the
+  // tabbed page (DocDocument's canEdit).
+  const location = useLocation();
+  const { canWrite } = useMemexAccess(location.pathname);
+  const { myRole, loading: roleLoading } = useDocRole(doc.id);
+  const canEdit = canWrite && myRole === 'editor';
+  // The posture switch (spec-118 / spec-182), as on the tabbed page: without it a
+  // reviewer could never become the editor the item actions are offered to.
+  const switchPosture = useSwitchPosture(doc.id);
+
   const gate = phaseGate(
     phaseGateFacts({
       phase,
@@ -71,14 +84,19 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   return (
     <div className="px-6 py-4" data-testid="spec-map-page">
       <SpecBar model={model} reload={reload} />
-      <LevelBar phase={phase} lens={lens} onChoose={setLens} />
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {canWrite && !roleLoading && (
+          <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
+        )}
+        <LevelBar phase={phase} lens={lens} onChoose={setLens} />
+      </div>
       <PhaseDirective gate={gate} />
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         <h2 id="lens-title" className="font-game text-lg text-heading">
           {phaseDisplayName(lens)}
         </h2>
         {lens === 'build' ? (
-          <BuildMap model={model} />
+          <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} onChanged={reload} />
         ) : (
           <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
         )}
@@ -89,7 +107,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
 
 function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onChoose: (l: Lens) => void }) {
   return (
-    <nav aria-label="Phase levels" className="mt-4">
+    <nav aria-label="Phase levels">
       <ol className="flex flex-wrap items-center gap-1">
         {SPEC_STATUSES.map((level, i) => {
           const here = level === phase;

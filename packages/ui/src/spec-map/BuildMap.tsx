@@ -11,7 +11,8 @@
 //   ac-5   every item is a button (keyboard), the same content exists as a list, and a
 //          long column folds what is finished.
 // Selecting an item opens it beside the map; t-6 adds its actions there.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ItemActions, type ActionTarget } from './ItemActions';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
 import { acProgress, decisionProgress, issueProgress, taskProgress } from '../components/progressMeters';
@@ -38,7 +39,16 @@ const STATE_TEXT: Record<ItemState, string> = {
 
 const DASHED = new Set<SpecLink['kind']>(['task-dependency', 'ac-supersession']);
 
-export function BuildMap({ model }: { model: SpecViewModel }) {
+export interface BuildMapProps {
+  model: SpecViewModel;
+  /** Editor with write access: the only reader item actions are offered to (ac-41). */
+  canEdit?: boolean;
+  canWrite?: boolean;
+  /** Re-read the Spec after an action wrote. */
+  onChanged?: () => void;
+}
+
+export function BuildMap({ model, canEdit = false, canWrite = false, onChanged = () => undefined }: BuildMapProps) {
   const layout = useMemo(
     () =>
       layoutBuildMap({
@@ -112,10 +122,11 @@ export function BuildMap({ model }: { model: SpecViewModel }) {
           {view === 'map' ? 'List view' : 'Map view'}
         </button>
       </div>
-      {/* Below md the columns stack and the detail drops under them; the link curves
-          are hidden there (they assume side-by-side columns) — the list view carries
-          the links at any width (PR #755 review L3). */}
-      <div className="flex flex-col gap-6 md:flex-row">
+      {/* Below md the columns stack and their link curves are hidden (they assume
+          side-by-side columns) — the list view carries the links at any width (PR #755
+          review L3). The detail sits beside the map only from lg: between md and lg it
+          would leave ~80px per column, so it drops under the map there (c-10). */}
+      <div className="flex flex-col gap-6 lg:flex-row">
         <div className="min-w-0 flex-1">
           {view === 'list' ? (
             <ItemList items={[...itemById.values()]} neighbours={neighbours} itemById={itemById} />
@@ -141,7 +152,18 @@ export function BuildMap({ model }: { model: SpecViewModel }) {
           )}
         </div>
         {selected && (
-          <ItemDetail item={selected} linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)} />
+          <ItemDetail
+            item={selected}
+            linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
+          >
+            <ItemActions
+              target={actionTarget(model, selected)}
+              canEdit={canEdit}
+              canWrite={canWrite}
+              phase={model.doc.status}
+              onChanged={onChanged}
+            />
+          </ItemDetail>
         )}
       </div>
     </div>
@@ -304,12 +326,20 @@ function MapNode({
   );
 }
 
-function ItemDetail({ item, linked }: { item: MapItem; linked: MapItem[] }) {
+/** The underlying record an action needs, found by the map item's kind and id. */
+function actionTarget(model: SpecViewModel, item: MapItem): ActionTarget {
+  if (item.kind === 'decision') return { kind: 'decision', decision: model.decisions.find((d) => d.id === item.id)! };
+  if (item.kind === 'ac') return { kind: 'ac', row: model.acs.find((a) => a.ac.id === item.id)! };
+  if (item.kind === 'task') return { kind: 'task', task: model.tasks.find((t) => t.id === item.id)! };
+  return { kind: 'issue', issue: model.issues.find((i) => i.id === item.id)! };
+}
+
+function ItemDetail({ item, linked, children }: { item: MapItem; linked: MapItem[]; children?: ReactNode }) {
   return (
     <aside
       role="region"
       aria-label={item.handle}
-      className="w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 md:w-80"
+      className="w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 lg:w-80"
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
       <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>
@@ -319,6 +349,8 @@ function ItemDetail({ item, linked }: { item: MapItem; linked: MapItem[] }) {
           Linked to: {linked.map((l) => l.handle).join(', ')}
         </p>
       )}
+      <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">What you can do here</h4>
+      {children}
     </aside>
   );
 }
