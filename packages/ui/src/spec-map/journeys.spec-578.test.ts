@@ -7,6 +7,11 @@
 // maps to its journey file, which must exist and carry the tag of the AC that flow is
 // verified by. Deleting a journey, or untagging it, makes this red. Offline: it reads
 // the e2e sources, it does not run them.
+//
+// What it cannot see: a NEW flow shipped with no journey adds no file, so FLOWS itself
+// (the list of flows) is checked by review against the Spec's Design & UX section, not
+// by code. The third test only keeps the list honest the other way: every spec-578
+// journey file is listed (#764 review L1).
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -53,7 +58,7 @@ describe('spec-578 ac-36: every flow of the new design has its journey', () => {
     expect(missing).toEqual([]);
   });
 
-  it('every spec-578 journey in the suite is in the inventory (a new flow is not forgotten)', () => {
+  it('every spec-578 journey file is listed in the inventory', () => {
     tagAc(AC36);
     const listed = new Set(FLOWS.map((f) => f.journey));
     const onDisk = readdirSync(E2E).filter((n) => /-spec-578-/.test(n));
