@@ -1,3 +1,4 @@
+import { PhaseDirective } from './PhaseDirective';
 import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
@@ -146,7 +147,7 @@ export function makesCodeShapedClaims(content: string): boolean {
 }
 
 export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPanelProps = {}) {
-  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
+  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
   // spec-389: the docking shell (ResizableChatRail / DocumentShell) injects a
   // collapse handler when the panel can close to its strip; absent → no control.
   const { onCollapse } = useChatCollapse();
@@ -372,6 +373,15 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             posture-specific copy (dec-2). Clicking one injects that review
             prompt straight into the chat; the block disappears the moment a
             conversation starts (messages.length > 0). */}
+        {/* spec-578 t-10a (ac-29): on the new Spec page, an empty thread opens on the
+            Spec's next step — the gate line's own PhaseGate, rendered by the same
+            component, so the two never disagree. Static: no LLM call. */}
+        {messages.length === 0 && !scopedMode && nextStep && (
+          <div data-testid="assistant-next-step" className="mx-2 mt-4 rounded-md border border-edge bg-surface px-3 pt-3">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
+            <PhaseDirective gate={nextStep} />
+          </div>
+        )}
         {messages.length === 0 && showReviewActions && (
           <div
             data-testid="agent-review-actions"

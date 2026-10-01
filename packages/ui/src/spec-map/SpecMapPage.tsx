@@ -29,6 +29,7 @@ import { useDocRole } from '../hooks/useDocRole';
 import { useSwitchPosture } from '../hooks/useSwitchPosture';
 import { PostureDropdown } from '../components/PostureDropdown';
 import { usePresence } from '../hooks/usePresence';
+import { useChat } from '../components/ChatContext';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 import { formatDate, docSeq } from '../utils/format';
@@ -97,6 +98,40 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
       acs: model.acs,
       tasks: model.tasks,
     }),
+  );
+
+  // spec-578 t-10a (ac-28): the Spec assistant works on THIS Spec — bound exactly as
+  // DocDocument binds it (setDocId / setDoc, unbound on leave). Without it the shell's
+  // panel would sit on "Open a Spec to start chatting".
+  const chat = useChat();
+  useEffect(() => {
+    chat.setDocId(doc.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id]);
+  useEffect(() => {
+    chat.setDoc(doc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc]);
+  const openComments = [...model.commentsByItemId.values()].reduce((n, l) => n + l.filter((c) => !c.resolvedAt).length, 0);
+  useEffect(() => {
+    chat.setOpenCommentCount(openComments);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openComments]);
+  // ac-29: the assistant opens on the gate line's own PhaseGate — one function, so a
+  // change in what blocks the phase changes both identically.
+  const gateKey = JSON.stringify(gate);
+  useEffect(() => {
+    chat.setNextStep(gate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gateKey]);
+  useEffect(
+    () => () => {
+      chat.setDocId(null);
+      chat.setDoc(null);
+      chat.setNextStep(null);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
 
   return (
