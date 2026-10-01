@@ -10,12 +10,16 @@
 //          the panels use (progressMeters) — and nowhere else on the map.
 //   ac-5   every item is a button (keyboard), the same content exists as a list, and a
 //          long column folds what is finished.
-// Selecting an item opens it beside the map; t-6 adds its actions there.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// Selecting an item opens it beside the map, with its open comments (read-only, the
+// comment trays' renderer) and t-6's actions.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ItemActions, type ActionTarget } from './ItemActions';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
 import { acProgress, decisionProgress, issueProgress, taskProgress } from '../components/progressMeters';
+import { CommentMarkdown } from '../components/CommentTray';
+import type { Comment } from '../api/types';
+import { formatDate } from '../utils/format';
 
 const COLUMN_TITLE: Record<ItemKind, string> = {
   decision: 'Decisions',
@@ -41,14 +45,17 @@ const DASHED = new Set<SpecLink['kind']>(['task-dependency', 'ac-supersession'])
 
 export interface BuildMapProps {
   model: SpecViewModel;
-  /** Editor with write access: the only reader item actions are offered to (ac-41). */
+  /** Write access AND the editor posture: decision and issue actions (ac-41). */
   canEdit?: boolean;
+  /** Write access in either posture: the AC accept toggle, as AcPanel offers it. */
   canWrite?: boolean;
+  /** Select this item when the map opens on it (another lens sent the reader here). */
+  focusId?: string | null;
   /** Re-read the Spec after an action wrote. */
   onChanged?: () => void;
 }
 
-export function BuildMap({ model, canEdit = false, canWrite = false, onChanged = () => undefined }: BuildMapProps) {
+export function BuildMap({ model, canEdit = false, canWrite = false, focusId = null, onChanged = () => undefined }: BuildMapProps) {
   const layout = useMemo(
     () =>
       layoutBuildMap({
@@ -61,9 +68,24 @@ export function BuildMap({ model, canEdit = false, canWrite = false, onChanged =
     [model],
   );
   const [view, setView] = useState<'map' | 'list'>('map');
-  const [unfolded, setUnfolded] = useState<Set<ItemKind>>(new Set());
+  // The column a focused item is folded into, if any: focusing it unfolds that column,
+  // so the reader sees the node and not only its detail (#757 review L2).
+  const foldedKindOf = (id: string | null) =>
+    id ? layout.columns.find((c) => c.folded.some((i) => i.id === id))?.kind : undefined;
+  const [unfolded, setUnfolded] = useState<Set<ItemKind>>(() => {
+    const kind = foldedKindOf(focusId);
+    return new Set(kind ? [kind] : []);
+  });
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(focusId);
+  useEffect(() => {
+    if (!focusId) return;
+    setSelectedId(focusId);
+    const kind = foldedKindOf(focusId);
+    if (kind) setUnfolded((prev) => (prev.has(kind) ? prev : new Set([...prev, kind])));
+    // foldedKindOf reads the layout of this render; re-run only when the focus moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId]);
 
   const itemById = useMemo(() => {
     const all = layout.columns.flatMap((c) => [...c.items, ...c.folded]);
@@ -155,6 +177,8 @@ export function BuildMap({ model, canEdit = false, canWrite = false, onChanged =
           <ItemDetail
             item={selected}
             linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
+            comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}
+            docId={model.doc.id}
           >
             <ItemActions
               target={actionTarget(model, selected)}
@@ -334,7 +358,19 @@ function actionTarget(model: SpecViewModel, item: MapItem): ActionTarget {
   return { kind: 'issue', issue: model.issues.find((i) => i.id === item.id)! };
 }
 
-function ItemDetail({ item, linked, children }: { item: MapItem; linked: MapItem[]; children?: ReactNode }) {
+function ItemDetail({
+  item,
+  linked,
+  comments,
+  docId,
+  children,
+}: {
+  item: MapItem;
+  linked: MapItem[];
+  comments: Comment[];
+  docId: string;
+  children?: ReactNode;
+}) {
   return (
     <aside
       role="region"
@@ -348,6 +384,21 @@ function ItemDetail({ item, linked, children }: { item: MapItem; linked: MapItem
         <p className="mt-3 text-xs text-secondary">
           Linked to: {linked.map((l) => l.handle).join(', ')}
         </p>
+      )}
+      {comments.length > 0 && (
+        <div data-testid="item-comments" className="mt-4">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Comments ({comments.length})</h4>
+          <ul className="mt-2 space-y-2">
+            {comments.map((c) => (
+              <li key={c.id} className="rounded-md border border-edge px-2.5 py-2 text-sm">
+                <p className="mb-1 text-[11px] text-muted">
+                  {c.authorName} · {formatDate(c.createdAt)}
+                </p>
+                <CommentMarkdown content={c.content} parentDocId={docId} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">What you can do here</h4>
       {children}

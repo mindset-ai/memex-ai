@@ -143,3 +143,34 @@ describe('spec-578 ac-5 / ac-2: reachable by keyboard, as a list, and opened in 
     expect(detail).toHaveTextContent(/dec-2/);
   });
 });
+
+describe('spec-578 t-7: an item\'s comments are read in its detail (#757 review M1)', () => {
+  const c = (id: string, seq: number, content: string, resolvedAt: string | null = null) =>
+    ({ id, seq, content, authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt, anchorSnippet: null }) as unknown as import('../api/types').Comment;
+
+  it('a selected decision shows its open comments, not its resolved ones', () => {
+    const m = { ...model(), commentsByItemId: new Map([['d2', [c('c1', 1, 'Why not Redis?'), c('c2', 2, 'Settled.', '2026-09-30T11:00:00Z')]]]) };
+    render(<BuildMap model={m} />);
+    fireEvent.click(node('dec-2'));
+    const detail = screen.getByRole('region', { name: 'dec-2' });
+    expect(within(detail).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
+    expect(detail).not.toHaveTextContent('Settled.');
+  });
+
+  it('an item without open comments shows no comment list', () => {
+    render(<BuildMap model={model()} />);
+    fireEvent.click(node('dec-2'));
+    expect(within(screen.getByRole('region', { name: 'dec-2' })).queryByTestId('item-comments')).toBeNull();
+  });
+});
+
+describe('spec-578 t-7: another lens can open the map at an item, even a folded one (#757 review L2)', () => {
+  it('a focused item in a folded column is unfolded and selected', () => {
+    const many = Array.from({ length: 14 }, (_, i) => task(`t${i + 1}`, i + 1, i === 0 ? 'complete' : 'in_progress'));
+    const m = { ...model(), tasks: many, links: [] };
+    render(<BuildMap model={m} focusId="t1" />);
+    expect(screen.getByRole('region', { name: 't-1' })).toBeInTheDocument();
+    expect(node('t-1')).toBeInTheDocument();
+  });
+});
+

@@ -22,6 +22,7 @@ vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {}
 vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
 vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
+vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -174,3 +175,43 @@ describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed 
     expect(screen.queryByTestId('open-option-0')).toBeNull();
   });
 });
+
+describe('spec-578 t-7: the specify lens, and its way to the map', () => {
+  it('a specify Spec opens on its narrative, with no map', () => {
+    tagAc(`${AC}/ac-24`);
+    state.current = {
+      status: 'ready',
+      model: model('specify', { sections: [{ id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why.' }] } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    expect(screen.getByTestId('specify-lens')).toBeInTheDocument();
+    expect(screen.getAllByTestId('section-card')).toHaveLength(1);
+    expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
+  });
+
+  it('an open decision in the callout opens the build lens with that decision selected', () => {
+    tagAc(`${AC}/ac-24`);
+    const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'open', options: [] };
+    state.current = {
+      status: 'ready',
+      model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    fireEvent.click(within(screen.getByTestId('open-decisions-callout')).getByRole('button', { name: /dec-1/ }));
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
+  });
+
+  it('a comment pointer opens the map at that item, where the comment is read (#757 review M1)', () => {
+    const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
+    const note = { id: 'c1', seq: 1, content: 'Why not Redis?', authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt: null, anchorSnippet: null };
+    state.current = {
+      status: 'ready',
+      model: model('specify', { decisions: [decision], commentsByItemId: new Map([['d1', [note]]]) } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    fireEvent.click(within(screen.getByTestId('other-item-comments')).getByRole('button', { name: /dec-1/ }));
+    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
+  });
+});
+

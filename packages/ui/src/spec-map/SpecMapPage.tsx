@@ -6,13 +6,15 @@
 // the pressed level is the lens being read. Nothing on this bar moves the Spec — phase
 // moves stay where they are today (the board, the header, the agent).
 //
-// The build lens is the map (t-5); specify, verify and done arrive with t-7, t-8, t-9.
+// The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
+// and done arrive with t-8 and t-9.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, Tag } from '../api/types';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
+import { SpecifyLens } from './SpecifyLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
@@ -56,10 +58,20 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   const { doc } = model;
   const phase = doc.status;
   const [lens, setLens] = useState<Lens>(() => lensFor(phase));
+  // The item the map opens on when another lens sends the reader there (the specify
+  // callout today; the assistant's navigation with t-10).
+  const [mapFocusId, setMapFocusId] = useState<string | null>(null);
+  const openOnMap = (itemId?: string) => {
+    setMapFocusId(itemId ?? null);
+    setLens('build');
+  };
   // When the Spec's phase changes in the loaded model, re-open at the new phase's lens.
   // Today that only happens after this page's own reload(); moves made elsewhere (board,
   // agent) reach the page with t-11's live updates.
-  useEffect(() => setLens(lensFor(phase)), [phase]);
+  useEffect(() => {
+    setLens(lensFor(phase));
+    setMapFocusId(null);
+  }, [phase]);
 
   // spec-182 dec-4 / spec-578 ac-41: item actions are editor calls, exactly as on the
   // tabbed page (DocDocument's canEdit).
@@ -88,7 +100,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         {canWrite && !roleLoading && (
           <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
         )}
-        <LevelBar phase={phase} lens={lens} onChoose={setLens} />
+        <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
       <PhaseDirective gate={gate} />
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
@@ -96,7 +108,9 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           {phaseDisplayName(lens)}
         </h2>
         {lens === 'build' ? (
-          <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} onChanged={reload} />
+          <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />
+        ) : lens === 'specify' ? (
+          <SpecifyLens model={model} canWrite={canWrite} canEdit={canEdit} onCommentsChange={reload} onOpenOnMap={openOnMap} />
         ) : (
           <p className="mt-2 text-sm text-muted">This view is still being built in the new design.</p>
         )}
