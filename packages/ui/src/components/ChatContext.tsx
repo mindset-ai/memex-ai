@@ -146,6 +146,11 @@ interface ChatState {
   setDocId: (id: string | null) => void;
   setOpenCommentCount: (count: number) => void;
   setNextStep: (gate: PhaseGate | null) => void;
+  /** spec-578 t-10c (ac-30): the open surface can bring a named Spec item forward
+   *  (the new Spec page). Sent with every Spec-agent turn; the server then tells the
+   *  agent to use render_navigate on items. Off by default, so the tabbed page's
+   *  agent is never told to navigate a surface that ignores it. */
+  setSpecMapNavigation: (on: boolean) => void;
 }
 
 const ChatContext = createContext<ChatState | null>(null);
@@ -173,6 +178,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [doc, setDoc] = useState<DocWithGraph | null>(null);
   const [openCommentCount, setOpenCommentCount] = useState(0);
   const [nextStep, setNextStep] = useState<PhaseGate | null>(null);
+  const specMapNavigationRef = useRef(false);
+  const setSpecMapNavigation = useCallback((on: boolean) => {
+    specMapNavigationRef.current = on;
+  }, []);
   const abortRef = useRef<AbortController | null>(null);
   const [respondedToolIds, setRespondedToolIds] = useState<Set<string>>(new Set());
   const docIdRef = useRef<string | null>(null);
@@ -522,6 +531,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           contextChips,
           existingMessages: anthropicMessagesRef.current,
           agentMode: agentModeRef.current,
+          specMapNavigation: specMapNavigationRef.current || undefined,
           callbacks: makeCallbacks(),
           signal: controller.signal,
         });
@@ -629,6 +639,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           existingMessages: anthropicMessagesRef.current,
           agentMode: 'spec',
           creationLanding: true,
+          specMapNavigation: specMapNavigationRef.current || undefined,
           callbacks: makeCallbacks(),
           signal: controller.signal,
         });
@@ -729,6 +740,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           docId: currentDocId,
           messages: messagesWithResult,
           agentMode: agentModeRef.current,
+          specMapNavigation: specMapNavigationRef.current || undefined,
           callbacks: makeCallbacks(),
           signal: controller.signal,
         });
@@ -827,6 +839,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setDocId,
         setOpenCommentCount,
         setNextStep,
+        setSpecMapNavigation,
       }}
     >
       {children}

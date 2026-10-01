@@ -104,6 +104,8 @@ const chatSchema = z.object({
    *  signals (t-8). The tier signals (mcpConnected, phaseWatermark) are computed
    *  SERVER-side from the authenticated user; the client sends only this flag. */
   creationLanding: z.boolean().optional(),
+  // spec-578 t-10c: the surface can navigate to Spec items (the new Spec page).
+  specMapNavigation: z.boolean().optional(),
 });
 
 llmRouter.post("/chat", async (c) => {
@@ -114,7 +116,7 @@ llmRouter.post("/chat", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
 
-  const { docId, messages, mode, creationLanding } = parsed.data;
+  const { docId, messages, mode, creationLanding, specMapNavigation } = parsed.data;
   const driftMode = mode === "drift";
   const scaffoldMode = mode === "scaffold";
   const standardsMode = mode === "standards";
@@ -257,6 +259,8 @@ llmRouter.post("/chat", async (c) => {
     // spec-482 (t-4 / t-5 / t-8): the primary Spec agent's opening posture (undefined
     // for scoped/scaffold/drift modes and the doc-less creation fallback).
     openingPosture,
+    // spec-578 t-10c: the new Spec page can bring a named item forward.
+    specMapNavigation === true,
   );
   // dec-3 definition filter: a reviewer's model never sees the blocked mutations.
   // spec-143 t-4 (dec-6): in drift mode the model sees only the focused drift

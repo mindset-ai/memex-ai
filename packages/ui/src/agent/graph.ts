@@ -103,6 +103,9 @@ export interface AgentConfig {
    * only by ChatContext's landing opening turn; undefined for every normal turn.
    */
   creationLanding?: boolean;
+  /** spec-578 t-10c (ac-30): the new Spec page can bring a named item forward; forwarded
+   *  on every turn so the server adds the navigation guidance. Undefined elsewhere. */
+  specMapNavigation?: boolean;
 }
 
 // ──────────────────────────────────────────────
@@ -447,7 +450,7 @@ async function agentNode(
   config: RunnableConfig,
   phaseLabel: string
 ): Promise<Partial<AgentStateType>> {
-  const { callbacks, signal, creationLanding } = (config.configurable ?? {}) as AgentConfig;
+  const { callbacks, signal, creationLanding, specMapNavigation } = (config.configurable ?? {}) as AgentConfig;
 
   console.log(
     `[LANGGRAPH] ${phaseLabel} node invoked — messages:`,
@@ -471,6 +474,7 @@ async function agentNode(
       // spec-482 (t-7): flag the creation→landing opening turn so the server
       // produces a landing recap. Only set on that single turn; undefined else.
       creationLanding,
+      specMapNavigation,
     },
     signal
   )) {

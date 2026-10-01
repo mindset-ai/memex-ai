@@ -142,6 +142,9 @@ export async function* callLlmProxy(
      * turns omit it. Rides the same POST /llm/chat body as `mode`.
      */
     creationLanding?: boolean;
+    /** spec-578 t-10c: the surface can bring a named Spec item forward (the new Spec
+     *  page) — the server then adds render_navigate guidance for Spec items. */
+    specMapNavigation?: boolean;
   },
   signal?: AbortSignal
 ): AsyncGenerator<LlmProxyEvent> {

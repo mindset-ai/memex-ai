@@ -86,6 +86,21 @@ export const BASE_READ_ONLY: PromptBlockNode = {
     'spec-111 dec-2: a signed-in non-member on a public Memex gets a read-only React agent. This block is injected only when the per-request readOnly flag is set, so it is intentionally NOT in any phase\'s promptBlockIds — buildSystemBlocks appends it conditionally. React-only: the MCP surface enforces read-only structurally via the readOnlyHint gate, not via prompt prose.',
 };
 
+// spec-578 t-10c (ac-30) — the new Spec page can bring any of its items forward. A
+// conditionally-injected react_only block like BASE_READ_ONLY: NOT in any phase's
+// promptBlockIds; buildSystemBlocks appends it only when the request says its surface
+// can navigate (the new Spec page sets `specMapNavigation`). The tabbed page ignores
+// render_navigate for Spec items, so its agent is never told to use it there.
+export const BASE_SPEC_MAP_NAVIGATION: PromptBlockNode = {
+  kind: 'prompt_block',
+  id: 'spec-map-navigation',
+  surface: 'react_only',
+  text:
+    "The Spec page in front of the user can bring any of this Spec's items forward and highlight it. When the conversation turns to a specific decision, acceptance criterion, task, issue or section, navigate the user to it with the render_navigate tool (surface 'spec', ref set to its handle: dec-N, ac-N, t-N, issue-N or s-N) rather than describing where to find it. Navigate to one item at a time, only to items of this Spec, and never claim you highlighted something you did not navigate to.",
+  rationale:
+    "spec-578 dec-7 / ac-30: std-38's render_navigate lands on the Spec map — when the assistant navigates to an item, the page brings the map forward and highlights the node. Only the new Spec page can do this, so the block rides a per-request flag rather than a phase's promptBlockIds; otherwise the agent would announce a highlight the tabbed page never shows. Portable per std-22: it names handles and the tool, no file, framework or path.",
+};
+
 // spec-126 dec-4 — reviewer-mode agent block (the prompt counterpart of the
 // review overlay). Like BASE_READ_ONLY it is a conditionally-injected react_only
 // block: NOT in any phase's promptBlockIds — buildSystemBlocks appends it only
@@ -2148,6 +2163,9 @@ const PROMPT_BLOCKS: PromptBlockNode[] = [
   // review: spec-126 dec-4 when the resolved role is reviewer).
   BASE_READ_ONLY,
   BASE_REVIEW,
+  // spec-578 t-10c: the Spec-map navigation block — injected when the request's
+  // surface can navigate to Spec items (specMapNavigation).
+  BASE_SPEC_MAP_NAVIGATION,
   // spec-143 t-4 (dec-6): drift-agent mode block — conditionally injected by
   // buildSystemBlocks when the per-request driftMode flag is set. Not in any
   // phase's promptBlockIds, same as BASE_READ_ONLY / BASE_REVIEW.

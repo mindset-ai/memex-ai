@@ -38,6 +38,8 @@ export interface InvokeParams {
    * config.configurable; undefined for every normal turn.
    */
   creationLanding?: boolean;
+  /** spec-578 t-10c: see AgentConfig.specMapNavigation. */
+  specMapNavigation?: boolean;
 }
 
 export interface ResumeParams {
@@ -52,6 +54,8 @@ export interface ResumeParams {
   signal?: AbortSignal;
   /** spec-473 hotfix: pin creation to a specific memex — see `InvokeParams`. */
   tenantBasePath?: string;
+  /** spec-578 t-10c: see AgentConfig.specMapNavigation. */
+  specMapNavigation?: boolean;
 }
 
 export interface InvokeResult {
@@ -104,6 +108,7 @@ export function useAgentGraph() {
       signal,
       tenantBasePath,
       creationLanding,
+      specMapNavigation,
     }: InvokeParams): Promise<InvokeResult> => {
       const threadId = `thread-${++threadCounterRef.current}`;
 
@@ -138,6 +143,7 @@ export function useAgentGraph() {
             signal,
             tenantBasePath,
             creationLanding,
+            specMapNavigation,
           },
           signal,
         }
@@ -157,6 +163,7 @@ export function useAgentGraph() {
       callbacks,
       signal,
       tenantBasePath,
+      specMapNavigation,
     }: ResumeParams): Promise<InvokeResult> => {
       const threadId = `thread-${++threadCounterRef.current}`;
 
@@ -169,6 +176,7 @@ export function useAgentGraph() {
             callbacks,
             signal,
             tenantBasePath,
+            specMapNavigation,
           },
           signal,
         }

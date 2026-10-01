@@ -1157,4 +1157,25 @@ describe('LangGraph agent graph', () => {
       expect(result.messages[result.messages.length - 1].role).toBe('assistant');
     });
   });
+
+  // spec-578 t-10c (ac-30): the new Spec page says it can bring an item forward; the flag
+  // rides every turn to the server, which only then adds the navigation guidance.
+  it('forwards specMapNavigation to the LLM proxy, and omits it otherwise', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-30');
+    const done = () =>
+      fakeStream([{ type: 'message_complete', content: [{ type: 'text', text: 'ok' }], stopReason: 'end_turn' }]);
+    vi.mocked(callLlmProxy).mockImplementation(done);
+    const graph = createAgentGraph();
+    await graph.invoke(
+      { messages: [{ role: 'user', content: 'Show dec-2' }], docId: 'doc-1' },
+      { configurable: { thread_id: 'nav-1', specMapNavigation: true } },
+    );
+    expect(vi.mocked(callLlmProxy).mock.calls[0][0]).toMatchObject({ specMapNavigation: true });
+    await graph.invoke(
+      { messages: [{ role: 'user', content: 'Hi' }], docId: 'doc-1' },
+      { configurable: { thread_id: 'nav-2' } },
+    );
+    expect(vi.mocked(callLlmProxy).mock.calls[1][0].specMapNavigation).toBeUndefined();
+  });
 });
+
