@@ -85,6 +85,10 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     if (!focusId) return;
     setSelectedId(focusId);
     left.showTab('detail');
+    // Bring the focused node into view (ac-30: the assistant navigated to it).
+    requestAnimationFrame(() =>
+      document.querySelector(`[data-testid="map-node"][data-node-id="${focusId}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }),
+    );
     const kind = foldedKindOf(focusId);
     if (kind) setUnfolded((prev) => (prev.has(kind) ? prev : new Set([...prev, kind])));
     // foldedKindOf reads the layout of this render; re-run only when the focus moves.

@@ -117,6 +117,9 @@ export { BASE_READ_ONLY } from './scaffold-data.js';
 // the per-request resolved role is reviewer. Lives in the scaffold model (one
 // home, std-15/std-16), not as a phases/*.md file.
 export { BASE_REVIEW } from './scaffold-data.js';
+// spec-578 t-10c — the Spec-map navigation block, injected by buildSystemBlocks when the
+// request's surface can navigate to Spec items (the new Spec page).
+export { BASE_SPEC_MAP_NAVIGATION } from './scaffold-data.js';
 // spec-150 dec-6: the clause-translator system prompt (std-15 — one home; shared by
 // the server migration and spec-142's admin standards agent).
 export { CLAUSE_TRANSLATOR_PROMPT } from './scaffold-data.js';

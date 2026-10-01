@@ -280,7 +280,7 @@ const uiTools: Tool[] = [
     // registers how it resolves + highlights its own target (UI side). Display-only.
     name: "render_navigate",
     description:
-      "Navigate the on-screen surface to the thing under discussion and highlight it — PREFER this over re-describing what's already on the page. Set `surface` to where you are: 'scaffold' (a phase/gate/tool/button — use the dims below), 'standard' (a clause or section — pass its ref in `ref`), 'spec' (a section — `ref`), or 'issue' (an issue — `ref`). For the scaffold, provide the most specific target you can; omit all fields to show the always-applies (org-global) guidance. Display-only.",
+      "Navigate the on-screen surface to the thing under discussion and highlight it — PREFER this over re-describing what's already on the page. Set `surface` to where you are: 'scaffold' (a phase/gate/tool/button — use the dims below), 'standard' (a clause or section — pass its ref in `ref`), 'spec' (an item of the Spec — `ref` is its handle: a section s-N, a decision dec-N, an acceptance criterion ac-N, a task t-N or an issue issue-N), or 'issue' (an issue — `ref`). For the scaffold, provide the most specific target you can; omit all fields to show the always-applies (org-global) guidance. Display-only.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -291,7 +291,7 @@ const uiTools: Tool[] = [
         },
         ref: {
           type: "string",
-          description: "For surface 'standard' / 'spec' / 'issue': the handle/ref of the clause, section, or issue to focus and highlight (e.g. a cl-N / s-N / i-N handle).",
+          description: "For surface 'standard' / 'spec' / 'issue': the handle/ref of the clause, Spec item, or issue to focus and highlight (e.g. a cl-N handle; for 'spec' an s-N, dec-N, ac-N, t-N or issue-N handle).",
         },
         phase: {
           type: "string",

@@ -127,11 +127,40 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // Unbinding on leave clears the thread (setDocId goes id → null → id), which is fine
   // today: switching designs happens on My profile, away from the Spec. An in-place
   // toggle would need to keep the binding instead (#761 review).
+  // ac-30: this surface can bring a named item forward — the assistant is told so
+  // (and only here: the tabbed page ignores render_navigate for Spec items).
+  useEffect(() => {
+    chat.setSpecMapNavigation(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // std-38 render_navigate (dec-7): the assistant navigates to an item — the map comes
+  // forward with that node selected (a section opens the specify lens). Read once per
+  // navigation (its seq); an unknown handle or another surface's target is ignored.
+  const nav = chat.scaffoldNav;
+  // The navigation already in context when the page mounts was made before it (on
+  // this Spec before a remount, or on another one): follow only newer ones (#763 M1).
+  const consumedNavSeq = useRef(chat.scaffoldNav?.seq ?? null);
+  useEffect(() => {
+    if (!nav || nav.seq === consumedNavSeq.current) return;
+    consumedNavSeq.current = nav.seq;
+    if (nav.target.surface !== 'spec' || !nav.target.ref) return;
+    const target = resolveSpecRef(model, nav.target.ref);
+    if (target?.kind === 'section') {
+      setLens('specify');
+      requestAnimationFrame(() =>
+        document.querySelector(`[data-section-id="${target.id}"]`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }),
+      );
+    } else if (target) {
+      openOnMap(target.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav?.seq]);
   useEffect(
     () => () => {
       chat.setDocId(null);
       chat.setDoc(null);
       chat.setNextStep(null);
+      chat.setSpecMapNavigation(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -248,3 +277,25 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
     </header>
   );
 }
+
+/** The Spec item a render_navigate `ref` names — s-N, dec-N, ac-N, t-N or issue-N (i-N
+ *  accepted, as the issue surface writes it) — or null when this Spec has none. */
+function resolveSpecRef(model: SpecViewModel, ref: string): { kind: 'section' | 'item'; id: string } | null {
+  const m = /^(s|dec|ac|t|issue|i)-(\d+)$/.exec(ref.trim().toLowerCase());
+  if (!m) return null;
+  const seq = Number(m[2]);
+  const hit = (id: string | undefined, kind: 'section' | 'item' = 'item') => (id ? { kind, id } : null);
+  switch (m[1]) {
+    case 's':
+      return hit(model.sections.find((x) => x.seq === seq)?.id, 'section');
+    case 'dec':
+      return hit(model.decisions.find((x) => x.seq === seq)?.id);
+    case 'ac':
+      return hit(model.acs.find((x) => x.ac.seq === seq)?.ac.id);
+    case 't':
+      return hit(model.tasks.find((x) => x.seq === seq)?.id);
+    default:
+      return hit(model.issues.find((x) => x.seq === seq)?.id);
+  }
+}
+

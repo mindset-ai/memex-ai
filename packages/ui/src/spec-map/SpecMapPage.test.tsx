@@ -24,6 +24,8 @@ vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer',
 vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
 const chat = vi.hoisted(() => ({
   addContextChip: vi.fn(), setDocId: vi.fn(), setDoc: vi.fn(), setNextStep: vi.fn(), setOpenCommentCount: vi.fn(),
+  setSpecMapNavigation: vi.fn(),
+  scaffoldNav: null as null | { target: { surface?: string; ref?: string }; seq: number },
 }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
@@ -305,7 +307,7 @@ describe('spec-578 t-11: a live update keeps what the reader is reading', () => 
 });
 
 describe('spec-578 t-10a: the Spec assistant works on the open Spec', () => {
-  beforeEach(() => Object.values(chat).forEach((f) => f.mockClear()));
+  beforeEach(() => Object.values(chat).forEach((f) => typeof f === 'function' && f.mockClear()));
 
   it('binds the assistant to the Spec, as the tabbed page does, and unbinds on leave', () => {
     tagAc(`${AC}/ac-28`);
@@ -341,6 +343,71 @@ describe('spec-578 t-10a: the Spec assistant works on the open Spec', () => {
     );
     expect(chat.setNextStep).toHaveBeenLastCalledWith(gateOf(second));
     expect(gateOf(second)).not.toEqual(gateOf(first));
+  });
+});
+
+describe('spec-578 t-10c (ac-30): the assistant navigates the page to an item', () => {
+  const rerenderPage = (rerender: (ui: React.ReactElement) => void) =>
+    rerender(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
+  beforeEach(() => {
+    chat.scaffoldNav = null;
+    chat.setSpecMapNavigation.mockClear();
+  });
+
+  it('tells the assistant this surface can navigate, and stops on leave', () => {
+    tagAc(`${AC}/ac-30`);
+    state.current = { status: 'ready', model: model('build') };
+    const { unmount } = renderPage();
+    expect(chat.setSpecMapNavigation).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(chat.setSpecMapNavigation).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a render_navigate to dec-N brings the map forward with the decision selected, from any lens', () => {
+    tagAc(`${AC}/ac-30`);
+    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
+    const { rerender } = renderPage();
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 1 };
+    rerenderPage(rerender);
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^dec-1\b/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a navigation already pending when the page mounts is not replayed (#763 review M1)', () => {
+    tagAc(`${AC}/ac-30`);
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 4 };
+    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
+    const { rerender } = renderPage();
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    // A new navigation (a higher seq) is followed.
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 5 };
+    rerenderPage(rerender);
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+  });
+
+  it('an s-N target opens the specify lens; an unknown handle or another surface changes nothing', () => {
+    tagAc(`${AC}/ac-30`);
+    const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why.' };
+    state.current = { status: 'ready', model: model('build', { sections: [section], decisions: [decision] } as unknown as Partial<SpecViewModel>) };
+    const { rerender } = renderPage();
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 'ac-99' }, seq: 1 };
+    rerenderPage(rerender);
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    chat.scaffoldNav = { target: { surface: 'scaffold', ref: 'dec-1' }, seq: 2 };
+    rerenderPage(rerender);
+    expect(screen.queryByRole('region', { name: 'dec-1' })).toBeNull();
+    chat.scaffoldNav = { target: { surface: 'spec', ref: 's-1' }, seq: 3 };
+    rerenderPage(rerender);
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
   });
 });
 
