@@ -23,6 +23,7 @@ vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer',
 vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
+vi.mock('../components/insights/StatsView', () => ({ StatsView: () => <div data-testid="spec-stats-view" /> }));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -200,6 +201,33 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
     fireEvent.click(within(screen.getByTestId('open-decisions-callout')).getByRole('button', { name: /dec-1/ }));
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
+  });
+});
+
+describe('spec-578 t-8: the verify lens, and its way to the map', () => {
+  it('a verify Spec opens on its QA reports and stats, with no map', () => {
+    tagAc(`${AC}/ac-25`);
+    state.current = {
+      status: 'ready',
+      model: model('verify', {
+        qaReports: [{ id: 'r1', seq: 9, sectionType: 'qa_report', title: 'QA Report — t-1', content: 'Body.', createdAt: '2026-09-30T10:00:00Z' }],
+      } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage();
+    expect(screen.getByTestId('verify-lens')).toBeInTheDocument();
+    expect(screen.getByTestId('qa-report-content')).toHaveTextContent('Body.');
+    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
+  });
+
+  it('an open issue in the before-done callout opens the build lens with that issue selected', () => {
+    tagAc(`${AC}/ac-25`);
+    const issue = { id: 'i1', seq: 1, title: 'Totals off', status: 'open' };
+    state.current = { status: 'ready', model: model('verify', { issues: [issue] } as unknown as Partial<SpecViewModel>) };
+    renderPage();
+    fireEvent.click(within(screen.getByTestId('before-done-callout')).getByRole('button', { name: /issue-1/ }));
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'issue-1' })).toBeInTheDocument();
   });
 });
 
