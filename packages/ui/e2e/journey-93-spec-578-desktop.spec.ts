@@ -9,10 +9,17 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // switch on there, the shell still hides the web agent (spec-516 dec-10), so the new
 // page has no left column: every kind of item is on the map, a node's detail opens
 // beside the map (no column to host it), and every lens is reachable.
+//
+// It runs at the desktop's narrowest Spec column: memex-clients' kSpecMinWidth (480px,
+// lib/tabs/spec_layout.dart on develop). There the map's columns stack and hide their
+// link curves, so the links are read from the list view (#764 review Q1).
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "in the desktop client, with the new design on, the Spec page still shows all of a Spec's information, with no agent";
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-17`] });
+
+/** memex-clients kSpecMinWidth: the Spec column never gets narrower than this. */
+const DESKTOP_SPEC_COLUMN = { width: 480, height: 900 };
 
 /** The same window.flutter_inappwebview shim journey-67 plants (isDesktopShell()). */
 async function poseAsDesktopShell(page: Page) {
@@ -25,7 +32,7 @@ test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j93a") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Desktop journey", purpose: "Seen from the desktop." });
   const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
-  const ac = await seedAc({ memexId: tenant.memexId, docId: spec.docId, statement: "Totals reconcile" });
+  const ac = await seedAc({ memexId: tenant.memexId, docId: spec.docId, statement: "Totals reconcile", parentDecisionId: dec.decisionId });
   const task = await seedTask({ memexId: tenant.memexId, docId: spec.docId, title: "Build the export", status: "in_progress" });
   const issue = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Rounding is off" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
@@ -36,6 +43,7 @@ test(T1, async ({ page, resources }) => {
   await expect(toggle).toHaveAttribute("aria-checked", "true");
 
   await poseAsDesktopShell(page);
+  await page.setViewportSize(DESKTOP_SPEC_COLUMN);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
 
@@ -47,6 +55,11 @@ test(T1, async ({ page, resources }) => {
   // Every kind of item is on the map.
   const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
   for (const h of [`dec-${dec.seq}`, `ac-${ac.seq}`, `t-${task.seq}`, `issue-${issue.seq}`]) await expect(node(h)).toBeVisible();
+
+  // The links, which the stacked map no longer draws, are carried by the list view.
+  await page.getByRole("button", { name: "List view" }).click();
+  await expect(page.getByRole("list", { name: "Spec items" }).getByRole("listitem").filter({ hasText: new RegExp(`^ac-${ac.seq}\\b`) })).toContainText(`linked to dec-${dec.seq}`);
+  await page.getByRole("button", { name: "Map view" }).click();
 
   // A node's detail opens beside the map — there is no column to host it.
   await node(`t-${task.seq}`).click();

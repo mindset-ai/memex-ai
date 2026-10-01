@@ -73,8 +73,10 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // lives — a section's in the specify lens, pinned by its SectionCard as on the tabbed
   // page; a decision's or task's on the map, whose detail reads its comments. Followed
   // once, on load; an unknown comment changes nothing.
-  const [searchParams] = useSearchParams();
-  const linkedCommentSeq = parseCommentParam(searchParams.get(COMMENT_PARAM));
+  // The link is read once, at mount, and then dropped from the URL (replace), so a
+  // remount (collapse/expand, a return) cannot follow it again (#764 review Q3).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [linkedCommentSeq] = useState(() => parseCommentParam(searchParams.get(COMMENT_PARAM)));
   const sectionIds = new Set(model.sections.map((x) => x.id));
   const linkedOwner =
     linkedCommentSeq == null
@@ -86,6 +88,14 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     followedLink.current = linkedCommentSeq;
     if (sectionIds.has(linkedOwner)) setLens('specify');
     else openOnMap(linkedOwner);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(COMMENT_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedCommentSeq, linkedOwner]);
   // When the Spec's phase moves — by this page (Reopen) or elsewhere, live (t-11) — a

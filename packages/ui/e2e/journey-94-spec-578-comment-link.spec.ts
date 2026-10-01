@@ -1,16 +1,14 @@
 import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedComment, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
-import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-12 (issue-4) — the PR-gate journey (std-28) for comment links on the new
 // Spec page. spec-325: a ?comment=c-N link opens the comment where it lives, never on a
 // divorced list. A section's comment opens the specify lens with it pinned in its
 // section; a decision's comment opens the map on the decision, whose detail reads it.
-const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
+// No spec-578 AC states this behaviour (it is spec-325's, on the new page), so the journey
+// carries no tag: a pass here must not verify an AC it does not test (#764 review M1).
 const T1 = "a comment link opens the comment where it lives on the new Spec page";
-
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-36`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));

@@ -7,12 +7,12 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //
 // On: the Spec opens in the new Spec view, and the root carries the new design. Off
 // again: the very same Spec opens on today's tabbed page, and the root carries nothing
-// (exactly as today — ac-10). The whole existing suite runs with the switch off, which
-// is the other half of "both designs are covered while both exist" (ac-36).
+// (exactly as today — ac-10). The whole existing suite runs with the switch off; the
+// journey inventory (spec-map/journeys.spec-578.test.ts) is what ac-36 is checked by.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "a Spec page follows the switch both ways: the new Spec view when on, today's tabbed page when off";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-10`, `${SPEC}/acs/ac-36`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-10`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));

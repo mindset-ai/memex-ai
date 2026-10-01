@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SpecViewModel, SpecViewState } from './specViewModel';
 import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
@@ -450,6 +450,30 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
     renderAt('?comment=c-4');
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
+  });
+
+  it('the link is followed once: the param leaves the URL, so a remount cannot replay it (#764 review Q3)', () => {
+    let search = '';
+    function Probe() {
+      search = useLocation().search;
+      return null;
+    }
+    state.current = {
+      status: 'ready',
+      model: model('build', {
+        sections: [section], decisions: [decision],
+        commentsByItemId: new Map([['s1', [note('c1', 3, 'Read this first')]]]),
+      } as unknown as Partial<SpecViewModel>),
+    };
+    render(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7?comment=c-3&tab=x']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<><SpecMapPage /><Probe /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+    expect(search).toBe('?tab=x');
   });
 
   it('an unknown comment changes nothing', () => {
