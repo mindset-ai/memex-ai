@@ -1,0 +1,191 @@
+// spec-578 t-6 — "What you can do here" for the item open in the map's detail panel.
+//
+// Exactly the tabbed page's web actions, under the tabbed page's conditions (ac-41):
+//   open decision    choose an option (persists on select, spec-247 dec-5)
+//   resolved one     pick another option to change the answer (the tabbed re-select)
+//   AC               Mark as accepted / Un-accept (spec-188) — the tabbed toggle itself
+//   open issue       Resolve, Won't fix, and Convert to Task in build only (spec-188 dec-4)
+//   task             nothing (spec-247)
+// Only an editor with write access gets them (spec-182 dec-4), as on the tabbed page.
+// Every control carries the tabbed control's data-testid, which is what the ac-41 guard
+// checks against the panel sources; every write is the panel's own API call (ac-20).
+//
+// Focus chat (ac-21) adds the panels' own context chip and sends nothing; like the
+// panels, it is offered on resolved decisions, tasks and issues — never on an AC or an
+// open decision.
+import { useEffect, useState } from 'react';
+import { convertIssueToTaskApi, resolveDecisionApi, updateIssueStatusApi } from '../api/client';
+import type { AcWithVerification } from '../api/acs';
+import type { Decision, DocStatus, Issue, Task } from '../api/types';
+import { AcAcceptToggle } from '../components/AcPanel';
+import { useChat } from '../components/ChatContext';
+import { decisionChip, issueChip, taskChip, toggleAcAcceptance } from '../components/specItemActions';
+
+export type ActionTarget =
+  | { kind: 'decision'; decision: Decision }
+  | { kind: 'ac'; row: AcWithVerification }
+  | { kind: 'task'; task: Task }
+  | { kind: 'issue'; issue: Issue };
+
+interface Props {
+  target: ActionTarget;
+  canEdit: boolean;
+  phase: DocStatus;
+  onChanged: () => void;
+}
+
+export function ItemActions({ target, canEdit, phase, onChanged }: Props) {
+  const chat = useChat();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (write: () => Promise<unknown>): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      await write();
+      onChanged();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chip =
+    target.kind === 'decision' && target.decision.status === 'resolved'
+      ? decisionChip(target.decision)
+      : target.kind === 'task'
+        ? taskChip(target.task)
+        : target.kind === 'issue'
+          ? issueChip(target.issue)
+          : null;
+
+  return (
+    <div data-testid="item-actions" className="mt-4 space-y-3">
+      {target.kind === 'decision' && canEdit && (target.decision.options?.length ?? 0) > 0 && (
+        <DecisionOptions decision={target.decision} busy={busy} onPick={(idx) => run(() => resolveDecisionApi(target.decision.id, undefined, idx))} />
+      )}
+
+      {target.kind === 'ac' && (
+        <div>
+          {/* std-34 cl-5: the human action is labelled as one, beside the state the
+              coding agent's tests set. */}
+          <p className="text-xs text-muted">Verification state is set by tests from your coding agent.</p>
+          {canEdit && (
+            <AcAcceptToggle
+              row={target.row}
+              onToggle={async (row) => {
+                await toggleAcAcceptance(row);
+                onChanged();
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {target.kind === 'issue' && canEdit && target.issue.status === 'open' && (
+        <div className="flex flex-wrap gap-2">
+          {phase === 'build' && (
+            <ActionButton testid="issue-convert" disabled={busy} onClick={() => run(() => convertIssueToTaskApi(target.issue.id))}>
+              Convert to Task
+            </ActionButton>
+          )}
+          <ActionButton testid="issue-resolve" primary disabled={busy} onClick={() => run(() => updateIssueStatusApi(target.issue.id, 'resolved'))}>
+            Resolve
+          </ActionButton>
+          <ActionButton testid="issue-wontfix" disabled={busy} onClick={() => run(() => updateIssueStatusApi(target.issue.id, 'wont_fix'))}>
+            Won&apos;t fix
+          </ActionButton>
+        </div>
+      )}
+
+      {chip && (
+        <button
+          type="button"
+          data-testid="focus-chat"
+          onClick={() => chat.addContextChip(chip)}
+          className="text-xs text-secondary underline-offset-2 hover:underline"
+        >
+          Focus chat on this {target.kind === 'ac' ? 'criterion' : target.kind}
+        </button>
+      )}
+
+      {error && <p className="text-xs text-status-danger-text">{error}</p>}
+    </div>
+  );
+}
+
+function DecisionOptions({
+  decision,
+  busy,
+  onPick,
+}: {
+  decision: Decision;
+  busy: boolean;
+  onPick: (idx: number) => Promise<boolean>;
+}) {
+  const open = decision.status === 'open';
+  const prefix = open ? 'open-option-' : 'resolved-option-';
+  // Optimistic pick, as DecisionPanel does: the radio answers the click at once, and
+  // the re-read Spec confirms it. Cleared when the decision's stored answer moves.
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => setPicked(null), [decision.chosenOptionIndex, decision.status]);
+  const shown = picked ?? decision.chosenOptionIndex;
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="mb-1 text-xs text-secondary">
+        {open ? 'Choose an option to answer this decision' : 'Options — pick another to change the answer'}
+      </legend>
+      {(decision.options ?? []).map((opt, idx) => (
+        <label key={idx} className="flex cursor-pointer items-start gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
+          <input
+            type="radio"
+            name={`map-decision-${decision.id}`}
+            data-testid={`${prefix}${idx}`}
+            checked={shown === idx}
+            disabled={busy}
+            onChange={() => {
+              setPicked(idx);
+              // A failed write rolls the optimistic pick back (the error shows below).
+              void onPick(idx).then((ok) => !ok && setPicked(null));
+            }}
+            className="mt-1"
+          />
+          <span className="text-primary">{opt.label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function ActionButton({
+  testid,
+  primary = false,
+  disabled,
+  onClick,
+  children,
+}: {
+  testid: string;
+  primary?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testid}
+      disabled={disabled}
+      onClick={onClick}
+      className={`rounded-md px-2.5 py-1 text-xs disabled:opacity-50 ${
+        primary ? 'bg-accent text-on-accent' : 'border border-border text-secondary hover:text-heading'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

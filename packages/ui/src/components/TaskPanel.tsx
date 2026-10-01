@@ -12,6 +12,7 @@ import { Badge } from './ui';
 import { FacetPills } from './FacetPills';
 import { LinkChips } from './LinkChips';
 import { taskProgress } from './progressMeters';
+import { taskChip } from './specItemActions';
 import { Metric } from './MetricBar';
 import { MarkdownText } from './chat/MarkdownText';
 
@@ -144,11 +145,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
               data-task-seq={`T-${t.seq}`}
               data-task-status={display}
               onClick={() =>
-                chat.addContextChip({
-                  type: 'task',
-                  id: t.id,
-                  label: `Task T-${t.seq}`,
-                })
+                chat.addContextChip(taskChip(t))
               }
               className="group/task px-3 py-2.5 rounded-md border cursor-pointer transition-colors bg-surface/50 border-edge-subtle hover:bg-card-hover"
             >
@@ -158,11 +155,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
                 </span>
                 <button
                   onClick={() =>
-                    chat.addContextChip({
-                      type: 'task',
-                      id: t.id,
-                      label: `Task T-${t.seq}`,
-                    })
+                    chat.addContextChip(taskChip(t))
                   }
                   className="flex-none opacity-0 group-hover/task:opacity-100 transition-opacity p-0.5 rounded-sm hover:bg-card-hover -ml-1"
                   title="Focus chat on this task"

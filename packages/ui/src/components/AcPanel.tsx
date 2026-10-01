@@ -29,12 +29,11 @@
 
 import { LinkChips } from './LinkChips';
 import { acProgress } from './progressMeters';
+import { toggleAcAcceptance } from './specItemActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchAcsForBrief,
   fetchAcAlignmentHistory,
-  acceptAc,
-  unacceptAc,
   type AcWithVerification,
   type AcAlignmentDay,
   type AcVerificationState,
@@ -530,7 +529,7 @@ function UnifiedAcList({
 // reflects whether an acceptance RECORD exists (ac.acceptedAt), not the
 // derived state — an accepted-but-suppressed AC (failing evidence) still
 // shows "Un-accept" so the override stays discoverable and revocable.
-function AcAcceptToggle({
+export function AcAcceptToggle({
   row,
   onToggle,
 }: {
@@ -781,11 +780,7 @@ export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, prompt
   // the next poll tick. Errors propagate to the toggle's inline error state.
   const handleAcceptToggle = useCallback(
     async (row: AcWithVerification) => {
-      if (row.ac.acceptedAt != null) {
-        await unacceptAc(row.ac.id);
-      } else {
-        await acceptAc(row.ac.id);
-      }
+      await toggleAcAcceptance(row);
       await load();
     },
     [load],

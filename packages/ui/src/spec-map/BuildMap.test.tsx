@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
 import type { Decision, Issue, Task } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
 import { acProgress, issueProgress, taskProgress } from '../components/progressMeters';
+vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 import { BuildMap } from './BuildMap';
 
 // spec-578 t-5 — the build lens map.

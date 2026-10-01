@@ -1,3 +1,4 @@
+import { decisionChip } from './specItemActions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -657,11 +658,7 @@ export function DecisionPanel({ docId, decisions, gateOverrides = 0, reopens = 0
                 data-decision-status="resolved"
                 data-highlighted={highlightedId === dec.id ? 'true' : undefined}
                 onClick={() =>
-                  chat.addContextChip({
-                    type: 'decision',
-                    id: dec.id,
-                    label: `Decision D-${dec.seq}`,
-                  })
+                  chat.addContextChip(decisionChip(dec))
                 }
                 className={`group/dec rounded-md border border-edge-subtle bg-surface/50 hover:bg-card-hover cursor-pointer transition-colors px-3 py-2 ${
                   highlightedId === dec.id ? 'ring-2 ring-accent ring-offset-1' : ''
@@ -678,11 +675,7 @@ export function DecisionPanel({ docId, decisions, gateOverrides = 0, reopens = 0
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      chat.addContextChip({
-                        type: 'decision',
-                        id: dec.id,
-                        label: `Decision D-${dec.seq}`,
-                      });
+                      chat.addContextChip(decisionChip(dec));
                     }}
                     className="flex-none opacity-0 group-hover/dec:opacity-100 transition-opacity p-0.5 rounded-sm hover:bg-card-hover"
                     title="Focus chat on this decision"

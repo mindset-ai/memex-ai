@@ -19,6 +19,9 @@ vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>S
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
+vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
+vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
+vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -142,5 +145,13 @@ describe('spec-578 issue-3: the title banners are not lost in the new design', (
     expect(screen.queryByTestId('sensitive-banner')).toBeNull();
     expect(screen.queryByTestId('superseded-by-banner')).toBeNull();
     expect(screen.queryByTestId('replaces-banner')).toBeNull();
+  });
+});
+
+describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed page', () => {
+  it('a reader with write access can switch to editing from the new page', () => {
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
   });
 });
