@@ -1,4 +1,4 @@
-// spec-511 t-3 (dec-5, ac-14): the brake on tool-surface growth.
+// spec-511 t-3 (dec-5, ac-14): the brake on tool-surface growth [per std-54].
 //
 // This surface has been consolidated at least four times — spec-7, spec-14
 // (62 → ~30), spec-24 (31 → 21) — and regrew to 75 each time without anyone
@@ -29,7 +29,7 @@ function ceilingViolation(names: readonly string[], ceiling: number): string | u
   if (names.length <= ceiling) return undefined;
   return [
     `The MCP tool surface declares ${names.length} tools; the ceiling is ${ceiling}.`,
-    'A new tool must be a deliberate decision, not a side effect (spec-511 dec-5):',
+    'A new tool must be a deliberate decision, not a side effect (std-54):',
     'prefer a new verb on an existing tool, or raise TOOL_CEILING in this same PR',
     'and say why in the PR description.',
     `Tools: ${[...names].sort().join(', ')}`,
@@ -52,6 +52,7 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
     expect(message).toContain('one_more_tool');
     expect(message).toContain('get_doc');
     expect(message).toContain('raise TOOL_CEILING in this same PR');
+    expect(message).toContain('std-54');
   });
 
   it('has no floor: a shrinking surface never fails', () => {

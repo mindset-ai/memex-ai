@@ -1,4 +1,4 @@
-// The tool-surface guards cannot be switched off quietly (spec-511 dec-5, ac-15).
+// The tool-surface guards cannot be switched off quietly (std-54 cl-8; spec-511 dec-5, ac-15).
 //
 //   node scripts/ci/check-guard-skips.mjs    # offline lane (`make check`)
 //
@@ -76,7 +76,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
   const findings = findGuardSkips(root);
   if (findings.length > 0) {
-    console.error("✗ a tool-surface guard is switched off (spec-511 dec-5):");
+    console.error("✗ a tool-surface guard is switched off (std-54 cl-8):");
     for (const finding of findings) console.error(`  - ${finding}`);
     console.error("Fix the guard or the code it guards; never silence it.");
     process.exit(1);
