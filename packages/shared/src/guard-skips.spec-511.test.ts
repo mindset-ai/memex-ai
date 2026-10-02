@@ -104,7 +104,12 @@ describe('tool-surface guards cannot be skipped (spec-511 ac-15)', () => {
     expect(makefile).toContain('node scripts/ci/check-guard-skips.mjs');
     // The plain CI step is what an it.skip in THIS file cannot silence.
     const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/test.yml'), 'utf8');
-    const sharedJob = workflow.slice(workflow.indexOf('\n  shared:'), workflow.indexOf('\n  extractor:'));
+    // Bound the slice at the NEXT job header, whatever it is called: a missing
+    // end index would run to end-of-file and accept a step moved to a later job.
+    const start = workflow.indexOf('\n  shared:');
+    expect(start, 'the shared job is missing from test.yml').toBeGreaterThan(-1);
+    const next = workflow.slice(start + 1).search(/\n  [a-z][\w-]*:\n/);
+    const sharedJob = next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
     expect(sharedJob).toContain('run: node scripts/ci/check-guard-skips.mjs');
   });
 });
