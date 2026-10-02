@@ -804,7 +804,8 @@
   font-family: var(--font-sans);
 }
 /* spec-578 t-4 (dec-10) — the display face, for the Spec page's game layer ONLY (level
-   bar, column headers and their percentages, lens titles): elements opt in with
+   bar, column headers and their percentages, lens titles, and — t-14, as in the
+   prototype — the Spec's title): elements opt in with
    .font-game. Self-hosted (OFL notice beside the file); scoped under the switch. */
 @font-face {
   font-family: 'Chakra Petch';

@@ -304,7 +304,7 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
 
   return (
     <header>
-      <h1 className="text-2xl font-bold text-heading">
+      <h1 className="font-game text-2xl text-heading">
         {docSeq(doc.handle) && <span className="text-muted font-normal mr-2">{docSeq(doc.handle)}.</span>}
         {doc.title}
       </h1>
