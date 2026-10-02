@@ -20,6 +20,7 @@ import { convertIssueToTaskApi, resolveDecisionApi, updateIssueStatusApi } from 
 import type { AcWithVerification } from '../api/acs';
 import type { Decision, DocStatus, Issue, Task } from '../api/types';
 import { AcAcceptToggle } from '../components/AcPanel';
+import { MarkdownText } from '../components/chat/MarkdownText';
 import { useChat } from '../components/ChatContext';
 import { useLeftColumn } from '../components/LeftColumn';
 import { decisionChip, issueChip, taskChip, toggleAcAcceptance } from '../components/specItemActions';
@@ -76,10 +77,7 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
     <div data-testid="item-actions" className="mt-4 space-y-3">
       {/* Only open and resolved decisions take a pick, as in DecisionPanel: candidates are
           view-only on the web (spec-247 dec-6) and a rejected one is history. */}
-      {target.kind === 'decision' &&
-        canEdit &&
-        (target.decision.status === 'open' || target.decision.status === 'resolved') &&
-        (target.decision.options?.length ?? 0) > 0 && (
+      {target.kind === 'decision' && decisionPickable(target.decision, canEdit) && (
         <DecisionOptions decision={target.decision} busy={busy} onPick={(idx) => run(() => resolveDecisionApi(target.decision.id, undefined, idx))} />
       )}
 
@@ -142,6 +140,14 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
   );
 }
 
+/** Whether this reader picks the decision's answer here: an editor, on an open or
+ *  resolved decision that has options (DecisionPanel's rule). When they do, the picker
+ *  carries the options and their trade-offs; otherwise the Detail lists them read-only
+ *  (ItemContent), so an option is never shown twice (spec-578 t-15). */
+export function decisionPickable(decision: Decision, canEdit: boolean): boolean {
+  return canEdit && (decision.status === 'open' || decision.status === 'resolved') && (decision.options?.length ?? 0) > 0;
+}
+
 function DecisionOptions({
   decision,
   busy,
@@ -178,7 +184,14 @@ function DecisionOptions({
             }}
             className="mt-1"
           />
-          <span className="text-primary">{opt.label}</span>
+          <span className="min-w-0">
+            <span className="block text-primary">{opt.label}</span>
+            {opt.trade_offs && (
+              <MarkdownText inline={false} className="item-md mt-0.5 text-xs text-muted">
+                {opt.trade_offs}
+              </MarkdownText>
+            )}
+          </span>
         </label>
       ))}
     </fieldset>

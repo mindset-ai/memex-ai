@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ItemActions, type ActionTarget } from './ItemActions';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
+import { ItemContent } from './ItemContent';
 import { MapGlyph, STATE_NAME } from './MapGlyph';
 import { acProgress, decisionProgress, issueProgress, taskProgress } from '../components/progressMeters';
 import { CommentMarkdown } from '../components/CommentTray';
@@ -200,12 +201,27 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     return () => document.removeEventListener('keydown', onKey);
   }, [selectedId]);
   const detail = selected ? (
+    // Keyed by item (#768 review M1): moving to another item remounts its content, so
+    // no state — an unfolded test history, an optimistic pick, a plan read — carries over.
     <ItemDetail
+      key={selected.id}
       item={selected}
       linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
       comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}
       docId={model.doc.id}
       inColumn={!!left.host}
+      content={
+        <ItemContent
+          target={actionTarget(model, selected)}
+          acs={model.acs}
+          gateOverrides={model.doc.gateOverrides}
+          reopens={model.doc.reopens}
+          canEdit={canEdit}
+          onOpenItem={select}
+          onChanged={onChanged}
+          handleOf={(id) => itemById.get(id)?.handle}
+        />
+      }
     >
       <ItemActions
         target={actionTarget(model, selected)}
@@ -502,6 +518,7 @@ function ItemDetail({
   comments,
   docId,
   inColumn,
+  content,
   children,
 }: {
   item: MapItem;
@@ -510,6 +527,8 @@ function ItemDetail({
   docId: string;
   /** Rendered in the shell's left column (full width there), not beside the map. */
   inColumn: boolean;
+  /** What the item IS (t-15): its kind's content, from ItemContent. */
+  content?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -519,11 +538,13 @@ function ItemDetail({
       className={`w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 ${inColumn ? '' : 'lg:w-80'}`}
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
-      <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>
+      {/* An AC's title IS its statement, which its content renders as markdown (t-18). */}
+      {item.kind !== 'ac' && <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>}
       <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-secondary">
         <MapGlyph kind={item.kind} state={item.state} size={16} />
         {item.stateLabel}
       </p>
+      {content}
       {linked.length > 0 && (
         <p className="mt-3 text-xs text-secondary">
           Linked to: {linked.map((l) => l.handle).join(', ')}
