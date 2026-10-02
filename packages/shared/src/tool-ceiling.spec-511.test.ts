@@ -1,0 +1,62 @@
+// spec-511 t-3 (dec-5, ac-14): the brake on tool-surface growth.
+//
+// This surface has been consolidated at least four times — spec-7, spec-14
+// (62 → ~30), spec-24 (31 → 21) — and regrew to 75 each time without anyone
+// deciding it should. Every other guard checks CONSISTENCY (manifest ↔ catalogue,
+// readOnlyHint ↔ mutate coverage); a correctly declared new tool passes all of
+// them in silence. Only a count catches growth.
+//
+// A count guard existed once: spec-14's two-sided 28–32 range. A REDUCTION
+// tripped its floor, it was `it.skip`-ed "until the tools are restored", and the
+// surface went 21 → 75 under a green suite. So this one is deliberately
+// ONE-SIDED: there is no floor, and shrinking the surface can never redden it.
+//
+// WHEN THIS GOES RED: adding a tool is allowed, silently is not. Either make the
+// new operation a verb on an existing tool, or raise TOOL_CEILING in the SAME PR
+// that adds the tool, saying why in the PR — a reviewed, deliberate edit.
+// When a PR removes tools, lower TOOL_CEILING to the new count (it ratchets).
+import { tagAc } from '@memex-ai-ac/vitest';
+import { describe, expect, it } from 'vitest';
+import { toolManifest } from './tool-manifest.js';
+
+const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14';
+
+/** The most tools the MCP surface may declare. Set to the measured count on
+ *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool. */
+const TOOL_CEILING = 75;
+
+function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
+  if (names.length <= ceiling) return undefined;
+  return [
+    `The MCP tool surface declares ${names.length} tools; the ceiling is ${ceiling}.`,
+    'A new tool must be a deliberate decision, not a side effect (spec-511 dec-5):',
+    'prefer a new verb on an existing tool, or raise TOOL_CEILING in this same PR',
+    'and say why in the PR description.',
+    `Tools: ${[...names].sort().join(', ')}`,
+  ].join('\n');
+}
+
+describe('tool-surface ceiling (spec-511 ac-14)', () => {
+  const names = toolManifest.map((e) => e.name);
+
+  it('the manifest stays within TOOL_CEILING', () => {
+    tagAc(AC_CEILING);
+    expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
+  });
+
+  it('one tool past the ceiling fails, naming every tool and the remedy', () => {
+    tagAc(AC_CEILING);
+    const message = ceilingViolation([...names, 'one_more_tool'], TOOL_CEILING);
+
+    expect(message).toContain(`declares ${names.length + 1} tools; the ceiling is ${TOOL_CEILING}`);
+    expect(message).toContain('one_more_tool');
+    expect(message).toContain('get_doc');
+    expect(message).toContain('raise TOOL_CEILING in this same PR');
+  });
+
+  it('has no floor: a shrinking surface never fails', () => {
+    tagAc(AC_CEILING);
+    expect(ceilingViolation(names.slice(0, 1), TOOL_CEILING)).toBeUndefined();
+    expect(ceilingViolation([], TOOL_CEILING)).toBeUndefined();
+  });
+});
