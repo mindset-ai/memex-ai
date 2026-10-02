@@ -22,7 +22,9 @@ export const COLLAPSE_THRESHOLD = 12;
 export type ItemKind = 'decision' | 'ac' | 'task' | 'issue';
 /** What the item asks of the reader: settled · active (in hand) · pending (not started
  *  / retired) · blocking (open decision, failing AC, blocked task, open issue). */
-export type ItemState = 'settled' | 'active' | 'pending' | 'blocking';
+/** spec-578 t-14 (ac-44): the prototype's five states. `ghost` is what no longer counts —
+ *  a superseded or rejected AC, a rejected decision, a won't-fix issue. */
+export type ItemState = 'settled' | 'active' | 'blocking' | 'pending' | 'ghost';
 
 export interface MapItem {
   id: string;
@@ -51,50 +53,51 @@ export interface BuildMapInput {
 
 const bySeq = <T extends { seq: number }>(a: T, b: T) => a.seq - b.seq;
 
+// spec-578 t-14 (ac-44): the validated prototype's state rules and state text (v9), so
+// colour, symbol and label say the same thing on the map as in the design readers saw.
+// Statuses the prototype never had are placed by the same logic: a candidate decision
+// is not settled yet (pending); a rejected one, like a superseded AC, no longer counts
+// (ghost); a manually accepted AC is settled.
+
 function decisionItem(d: Decision): MapItem {
-  const state: ItemState = d.status === 'open' ? 'blocking' : d.status === 'resolved' ? 'settled' : 'pending';
-  return { id: d.id, kind: 'decision', handle: `dec-${d.seq}`, title: d.title, state, stateLabel: d.status, finished: false };
+  const state: ItemState =
+    d.status === 'resolved' ? 'settled' : d.status === 'open' ? 'active' : d.status === 'rejected' ? 'ghost' : 'pending';
+  const stateLabel = d.status === 'resolved' ? 'Resolved' : d.status === 'open' ? 'Open' : d.status === 'rejected' ? 'Rejected' : 'Candidate';
+  return { id: d.id, kind: 'decision', handle: `dec-${d.seq}`, title: d.title, state, stateLabel, finished: false };
 }
+
+const AC_STATE: Record<string, ItemState> = { verified: 'settled', accepted: 'settled', failing: 'blocking', stale: 'active', untested: 'pending' };
+const AC_TEXT: Record<string, string> = { verified: 'Verified', accepted: 'Accepted', failing: 'Failing', stale: 'Stale', untested: 'Untested' };
 
 function acItem(r: AcWithVerification): MapItem {
   const retired = r.ac.status !== 'active';
   const v = r.verificationState;
-  const state: ItemState = retired
-    ? 'pending'
-    : v === 'verified' || v === 'accepted'
-      ? 'settled'
-      : v === 'failing'
-        ? 'blocking'
-        : 'active';
   return {
     id: r.ac.id,
     kind: 'ac',
     handle: `ac-${r.ac.seq}`,
     title: r.ac.statement,
-    state,
-    stateLabel: retired ? r.ac.status : v,
+    state: retired ? 'ghost' : (AC_STATE[v] ?? 'pending'),
+    stateLabel: retired ? r.ac.status[0].toUpperCase() + r.ac.status.slice(1) : (AC_TEXT[v] ?? v),
     finished: retired,
   };
 }
 
+const TASK_TEXT: Record<string, string> = { complete: 'Complete', in_progress: 'In progress', not_started: 'Not started' };
+
 function taskItem(t: Task): MapItem {
   const state: ItemState =
     t.status === 'complete' ? 'settled' : t.blocked ? 'blocking' : t.status === 'in_progress' ? 'active' : 'pending';
-  const stateLabel = t.status === 'complete' ? 'complete' : t.blocked ? 'blocked' : t.status.replace('_', ' ');
+  const stateLabel = t.status !== 'complete' && t.blocked ? 'Blocked' : (TASK_TEXT[t.status] ?? t.status);
   return { id: t.id, kind: 'task', handle: `t-${t.seq}`, title: t.title, state, stateLabel, finished: t.status === 'complete' };
 }
 
 function issueItem(i: Issue): MapItem {
   const open = i.status === 'open';
-  return {
-    id: i.id,
-    kind: 'issue',
-    handle: `issue-${i.seq}`,
-    title: i.title,
-    state: open ? 'blocking' : 'settled',
-    stateLabel: i.status.replace('_', ' '),
-    finished: !open,
-  };
+  const state: ItemState = open ? (i.severity === 'high' ? 'blocking' : 'active') : i.status === 'wont_fix' ? 'ghost' : 'settled';
+  const status = open ? 'Open' : i.status === 'wont_fix' ? "Won't fix" : i.status[0].toUpperCase() + i.status.slice(1);
+  const severity = i.severity ? ` · ${i.severity === 'medium' ? 'med' : i.severity}` : '';
+  return { id: i.id, kind: 'issue', handle: `issue-${i.seq}`, title: i.title, state, stateLabel: `${status}${severity}`, finished: !open };
 }
 
 /** Order `rows` by the earliest position of any `anchor` they link to; unlinked last, by seq. */

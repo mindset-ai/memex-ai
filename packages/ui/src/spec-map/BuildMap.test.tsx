@@ -76,14 +76,90 @@ describe('spec-578 ac-4: what blocks the Spec is visible without reading', () =>
       expect(node(handle)).toHaveAttribute('data-state', state);
       expect(node(handle)).toHaveTextContent(label);
     };
-    expectState('dec-1', 'blocking', /open/);
-    expectState('dec-2', 'settled', /resolved/);
-    expectState('ac-1', 'settled', /verified/);
-    expectState('ac-2', 'blocking', /failing/);
-    expectState('ac-3', 'active', /untested/);
-    expectState('t-1', 'settled', /complete/);
-    expectState('t-3', 'blocking', /blocked/);
-    expectState('issue-1', 'blocking', /open/);
+    // spec-578 t-14 (ac-44): the prototype's state rules.
+    expectState('dec-1', 'active', /Open/);
+    expectState('dec-2', 'settled', /Resolved/);
+    expectState('ac-1', 'settled', /Verified/);
+    expectState('ac-2', 'blocking', /Failing/);
+    expectState('ac-3', 'pending', /Untested/);
+    expectState('t-1', 'settled', /Complete/);
+    expectState('t-3', 'blocking', /Blocked/);
+    expectState('issue-1', 'active', /Open/);
+  });
+});
+
+// spec-578 t-14 — the node looks like the prototype's: kind by shape, state by colour,
+// symbol and label, the handle in the mono face (ac-44); hover lights a neighbourhood
+// and dims the rest (ac-46); a legend names the shapes and states.
+describe('spec-578 ac-44: each node is the prototype\'s node', () => {
+  const glyph = (handle: string) => node(handle).querySelector('[data-glyph]')!;
+
+  it('the glyph shape gives the kind, its colour and symbol the state', () => {
+    tagAc(`${AC}/ac-44`);
+    render(<BuildMap model={model()} />);
+    expect(glyph('dec-2')).toHaveAttribute('data-shape', 'diamond');
+    expect(glyph('ac-1')).toHaveAttribute('data-shape', 'circle');
+    expect(glyph('t-1')).toHaveAttribute('data-shape', 'square');
+    expect(glyph('issue-1')).toHaveAttribute('data-shape', 'triangle');
+    expect(glyph('dec-2')).toHaveTextContent('✓');
+    expect(glyph('dec-1')).toHaveTextContent('●');
+    expect(glyph('ac-2')).toHaveTextContent('!');
+    expect(glyph('ac-3')).toHaveTextContent('○');
+    expect(glyph('ac-2').querySelector('[data-fill]')).toHaveAttribute('data-fill', 'blocking');
+  });
+
+  it('the handle sits in the mono face beside its state text', () => {
+    tagAc(`${AC}/ac-44`);
+    render(<BuildMap model={model()} />);
+    const head = node('ac-2').querySelector('[data-node-head]')!;
+    expect(head).toHaveClass('font-mono');
+    expect(head).toHaveTextContent(/ac-2\s*·\s*Failing/);
+  });
+
+  it("a decision with no AC on record carries a '?'; one with an AC does not", () => {
+    tagAc(`${AC}/ac-44`);
+    render(<BuildMap model={model()} />);
+    expect(node('dec-1').querySelector('[data-no-ac]')).not.toBeNull();
+    expect(node('dec-2').querySelector('[data-no-ac]')).toBeNull();
+  });
+
+  it('a superseded AC is a ghost; a blocking item pulses', () => {
+    tagAc(`${AC}/ac-44`);
+    const m = model();
+    const retired = { ...m.acs[0], ac: { ...m.acs[0].ac, id: 'a9', seq: 9, status: 'superseded' } } as typeof m.acs[number];
+    render(<BuildMap model={{ ...m, acs: [...m.acs, retired] }} />);
+    expect(node('ac-9')).toHaveAttribute('data-state', 'ghost');
+    expect(glyph('ac-9')).toHaveTextContent('–');
+    expect(node('ac-2').querySelector('[data-pulse]')).not.toBeNull();
+    expect(node('ac-1').querySelector('[data-pulse]')).toBeNull();
+  });
+});
+
+describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => {
+  it('a focused item dims every other node and link, and its own links go hot', () => {
+    tagAc(`${AC}/ac-46`);
+    const { container } = render(<BuildMap model={model()} />);
+    fireEvent.focus(node('t-1'));
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+    expect(node('ac-1')).not.toHaveClass('map-node-dim');
+    const edges = [...container.querySelectorAll('path[data-link-kind]')];
+    const hot = edges.filter((e) => e.classList.contains('map-edge-hot'));
+    const dim = edges.filter((e) => e.classList.contains('map-edge-dim'));
+    expect(hot.length).toBeGreaterThan(0);
+    expect(dim.length).toBeGreaterThan(0);
+    expect(hot.every((e) => !e.classList.contains('map-edge-dim'))).toBe(true);
+    // Dependencies and supersessions keep their own dash.
+    const dep = edges.find((e) => e.getAttribute('data-link-kind') === 'task-dependency')!;
+    expect(dep).toHaveClass('map-edge-dep');
+  });
+
+  it('a legend names the four shapes and the states', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} />);
+    const legend = screen.getByRole('list', { name: 'Legend' });
+    for (const label of ['Decision', 'AC', 'Task', 'Issue', 'Settled', 'In progress', 'Blocking', 'Not verified yet', 'No AC on record']) {
+      expect(legend).toHaveTextContent(label);
+    }
   });
 });
 
@@ -111,7 +187,7 @@ describe('spec-578 ac-15 / ac-3: hovering or focusing an item highlights exactly
       'task-dependency',
       'task-issue',
     ]);
-    expect(container.querySelector('path[data-link-kind="task-dependency"]')).toHaveAttribute('stroke-dasharray');
+    expect(container.querySelector('path[data-link-kind="task-dependency"]')).toHaveClass('map-edge-dep');
   });
 });
 

@@ -2,8 +2,9 @@
 // columns joined by every recorded link (dec-2, ac-14, ac-15).
 //
 // Reading aids, each tied to a criterion:
-//   ac-4   colour = state, from the product's status tokens (std-49: read from what
-//          ships), always with a label beside it.
+//   ac-4   colour = state, always with a symbol and a label beside it; ac-44 (t-14):
+//          the validated prototype's node — kind by glyph shape, state by the map
+//          palette (dec-15, read from what ships), handle in the mono face.
 //   ac-15  hovering or focusing an item lights exactly the items it links to and dims
 //          the rest; dependencies and supersessions are dashed.
 //   ac-27  each column header carries its panel's figure, computed by the same module
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ItemActions, type ActionTarget } from './ItemActions';
 import type { SpecLink, SpecViewModel } from './specViewModel';
 import { layoutBuildMap, type ItemKind, type ItemState, type MapItem } from './buildMapLayout';
+import { MapGlyph, STATE_NAME } from './MapGlyph';
 import { acProgress, decisionProgress, issueProgress, taskProgress } from '../components/progressMeters';
 import { CommentMarkdown } from '../components/CommentTray';
 import type { Comment } from '../api/types';
@@ -30,20 +32,7 @@ const COLUMN_TITLE: Record<ItemKind, string> = {
   issue: 'Issues',
 };
 
-const STATE_CLASS: Record<ItemState, string> = {
-  settled: 'border-l-status-success-border',
-  active: 'border-l-status-warning-border',
-  pending: 'border-l-status-neutral-border',
-  blocking: 'border-l-status-danger-border',
-};
-const STATE_TEXT: Record<ItemState, string> = {
-  settled: 'text-status-success-text',
-  active: 'text-status-warning-text',
-  pending: 'text-status-neutral-text',
-  blocking: 'text-status-danger-text',
-};
 
-const DASHED = new Set<SpecLink['kind']>(['task-dependency', 'ac-supersession']);
 
 export interface BuildMapProps {
   model: SpecViewModel;
@@ -119,6 +108,12 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     } as Record<ItemKind, string>;
   }, [model]);
 
+  // ac-44: a decision with no AC on record carries the prototype's '?'.
+  const noAc = useMemo(() => {
+    const withAc = new Set(model.links.filter((l) => l.kind === 'decision-ac').map((l) => l.from));
+    return new Set(model.decisions.filter((d) => !withAc.has(d.id)).map((d) => d.id));
+  }, [model.links, model.decisions]);
+
   // Memoised so hovering (which re-renders BuildMap) does not hand MapCanvas a new
   // `columns` and make it re-measure every card (PR #755 review L2).
   const canvasColumns = useMemo(
@@ -167,7 +162,8 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
 
   return (
     <div className="mt-2">
-      <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <MapLegend />
         <button
           type="button"
           onClick={() => setView(view === 'map' ? 'list' : 'map')}
@@ -202,6 +198,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
                   return next;
                 })
               }
+              noAc={noAc}
             />
           )}
         </div>
@@ -221,9 +218,11 @@ interface CanvasProps {
   onActive: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleFold: (kind: ItemKind) => void;
+  /** Decisions with no AC on record (the '?'). */
+  noAc: Set<string>;
 }
 
-function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onSelect, onToggleFold }: CanvasProps) {
+function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onSelect, onToggleFold, noAc }: CanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const [anchors, setAnchors] = useState<Map<string, { left: number; right: number; y: number }>>(new Map());
 
@@ -272,19 +271,15 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
         aria-hidden="true"
       >
         {links.map((l, i) => {
+          // ac-46: an item's own links go hot; every other link dims (the prototype's
+          // neighbourhood highlight). Dependencies and supersessions keep their dash.
           const touches = activeId !== null && (l.from === activeId || l.to === activeId);
-          return (
-            <path
-              key={`${l.kind}-${l.from}-${l.to}-${i}`}
-              data-link-kind={l.kind}
-              d={path(l)}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={touches ? 2 : 1.5}
-              strokeDasharray={DASHED.has(l.kind) ? '4 3' : undefined}
-              className={activeId === null ? 'text-secondary opacity-70' : touches ? 'text-heading' : 'text-muted opacity-20'}
-            />
-          );
+          const cls = [
+            'map-edge',
+            l.kind === 'task-dependency' ? 'map-edge-dep' : l.kind === 'ac-supersession' ? 'map-edge-sup' : '',
+            touches ? 'map-edge-hot' : activeId !== null ? 'map-edge-dim' : '',
+          ].join(' ');
+          return <path key={`${l.kind}-${l.from}-${l.to}-${i}`} data-link-kind={l.kind} d={path(l)} className={cls} />;
         })}
       </svg>
       {columns.map((c) => (
@@ -305,6 +300,7 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
                   linked={lit?.has(item.id) ?? false}
                   dimmed={lit !== null && item.id !== activeId && !lit.has(item.id)}
                   selected={item.id === selectedId}
+                  noAc={noAc.has(item.id)}
                   onActive={onActive}
                   onSelect={onSelect}
                 />
@@ -331,6 +327,7 @@ function MapNode({
   linked,
   dimmed,
   selected,
+  noAc,
   onActive,
   onSelect,
 }: {
@@ -338,9 +335,13 @@ function MapNode({
   linked: boolean;
   dimmed: boolean;
   selected: boolean;
+  /** A decision with no AC on record: the prototype's '?'. */
+  noAc: boolean;
   onActive: (id: string | null) => void;
   onSelect: (id: string) => void;
 }) {
+  // ac-44: the prototype's node — glyph (kind by shape, state by colour and symbol),
+  // the handle and state text in the mono face, the title on one line.
   return (
     <button
       type="button"
@@ -351,19 +352,59 @@ function MapNode({
       data-linked={linked ? 'true' : undefined}
       data-dimmed={dimmed ? 'true' : undefined}
       aria-pressed={selected}
+      aria-label={`${item.handle} ${item.title}, ${item.stateLabel}${noAc ? ', no AC on record' : ''}`}
       onMouseEnter={() => onActive(item.id)}
       onMouseLeave={() => onActive(null)}
       onFocus={() => onActive(item.id)}
       onBlur={() => onActive(null)}
       onClick={() => onSelect(item.id)}
-      className={`w-full rounded-md border border-border border-l-4 bg-surface px-2.5 py-2 text-left transition-opacity ${
-        STATE_CLASS[item.state]
-      } ${dimmed ? 'opacity-30' : ''} ${linked || selected ? 'ring-1 ring-accent' : ''}`}
+      className={`map-node ${dimmed ? 'map-node-dim' : ''}`}
     >
-      <span className="font-mono text-[11px] text-muted">{item.handle}</span>{' '}
-      <span className="line-clamp-2 text-sm text-primary">{item.title}</span>
-      <span className={`mt-1 block text-[11px] ${STATE_TEXT[item.state]}`}>{item.stateLabel}</span>
+      {item.state === 'blocking' && <span data-pulse className="map-pulse" aria-hidden="true" />}
+      <MapGlyph kind={item.kind} state={item.state} />
+      <span className={`min-w-0 ${noAc ? 'pr-5' : ''}`}>
+        <span data-node-head className="map-node-head block font-mono">
+          {item.handle} <span className="map-node-state">· {item.stateLabel}</span>
+        </span>
+        <span className="map-node-title block">{item.title}</span>
+      </span>
+      {noAc && (
+        <span data-no-ac className="map-node-q" title="No AC on record for this decision" aria-hidden="true">
+          ?
+        </span>
+      )}
     </button>
+  );
+}
+
+/** ac-46 / ac-44: what the shapes and colours mean, from the same glyph the nodes draw. */
+function MapLegend() {
+  const kinds: [ItemKind, string][] = [
+    ['decision', 'Decision'],
+    ['ac', 'AC'],
+    ['task', 'Task'],
+    ['issue', 'Issue'],
+  ];
+  const states: ItemState[] = ['settled', 'active', 'blocking', 'pending'];
+  return (
+    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-secondary">
+      {kinds.map(([k, label]) => (
+        <li key={k} className="inline-flex items-center gap-1.5">
+          <MapGlyph kind={k} size={14} />
+          {label}
+        </li>
+      ))}
+      {states.map((st) => (
+        <li key={st} className="inline-flex items-center gap-1.5">
+          <MapGlyph kind="ac" state={st} size={16} />
+          {STATE_NAME[st]}
+        </li>
+      ))}
+      <li className="inline-flex items-center gap-1.5">
+        <span className="inline-grid h-4 w-4 place-items-center rounded-full border border-border text-[10px] font-semibold">?</span>
+        No AC on record
+      </li>
+    </ul>
   );
 }
 
@@ -399,7 +440,10 @@ function ItemDetail({
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
       <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>
-      <p className={`mt-1 text-xs ${STATE_TEXT[item.state]}`}>{item.stateLabel}</p>
+      <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-secondary">
+        <MapGlyph kind={item.kind} state={item.state} size={16} />
+        {item.stateLabel}
+      </p>
       {linked.length > 0 && (
         <p className="mt-3 text-xs text-secondary">
           Linked to: {linked.map((l) => l.handle).join(', ')}
@@ -442,7 +486,9 @@ function ItemList({
         return (
           <li key={item.id} className="text-sm">
             <span className="font-mono text-xs text-muted">{item.handle}</span> {item.title}{' '}
-            <span className={`text-xs ${STATE_TEXT[item.state]}`}>({item.stateLabel})</span>
+            <span className="inline-flex items-center gap-1 align-middle text-xs text-secondary">
+              <MapGlyph kind={item.kind} state={item.state} size={14} />({item.stateLabel})
+            </span>
             {linked.length > 0 && <span className="text-xs text-secondary"> · linked to {linked.join(', ')}</span>}
           </li>
         );
