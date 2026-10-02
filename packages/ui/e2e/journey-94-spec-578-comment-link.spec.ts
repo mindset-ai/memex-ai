@@ -4,8 +4,8 @@ import { seedComment, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/re
 
 // spec-578 t-12 (issue-4) — the PR-gate journey (std-28) for comment links on the new
 // Spec page. spec-325: a ?comment=c-N link opens the comment where it lives, never on a
-// divorced list. A section's comment opens the specify lens with it pinned in its
-// section; a decision's comment opens the map on the decision, whose detail reads it.
+// divorced list. A section's comment opens the specify lens on its card in that
+// section's rail; a decision's comment opens the map on the decision, whose detail reads it.
 // No spec-578 AC states this behaviour (it is spec-325's, on the new page), so the journey
 // carries no tag: a pass here must not verify an AC it does not test (#764 review M1).
 const T1 = "a comment link opens the comment where it lives on the new Spec page";
@@ -28,10 +28,13 @@ test(T1, async ({ page, resources }) => {
 
   await setSwitch(page, true);
 
-  // A section's comment: the specify lens, the comment pinned in its section.
+  // A section's comment: the specify lens, on that comment's card in its section's rail
+  // (t-14: the rail replaced the per-passage pop-up).
   await page.goto(`${specUrl}?comment=c-${onSection.seq}`);
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("comment-popover")).toContainText("Read the overview first.");
+  const card = page.getByRole("complementary", { name: "Comments on Overview" }).getByTestId("rail-comment");
+  await expect(card).toContainText("Read the overview first.");
+  await expect(card).toHaveAttribute("aria-current", "true");
 
   // A decision's comment: the map, on the decision, reading its comments.
   await page.goto(`${specUrl}?comment=c-${onDecision.seq}`);

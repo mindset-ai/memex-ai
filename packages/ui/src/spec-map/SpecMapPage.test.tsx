@@ -491,7 +491,7 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
   const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why we build it.' };
   const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
 
-  it("a section's comment opens the specify lens with the comment pinned in its section", () => {
+  it("a section's comment opens the specify lens on that comment's card in its section's rail (t-14)", () => {
     state.current = {
       status: 'ready',
       model: model('build', {
@@ -501,7 +501,9 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
     };
     renderAt('?comment=c-3');
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+    const card = screen.getByTestId('rail-comment');
+    expect(card).toHaveTextContent('Read this first');
+    expect(card).toHaveAttribute('aria-current', 'true');
   });
 
   it("a decision's comment opens the map on the decision, where its comments are read", () => {
@@ -537,7 +539,7 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+    expect(screen.getByTestId('rail-comment')).toHaveAttribute('aria-current', 'true');
     expect(search).toBe('?tab=x');
   });
 
