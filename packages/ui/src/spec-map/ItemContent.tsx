@@ -9,6 +9,11 @@
 //                     reads twice.
 //   issue (ac-49)     its body, its type badge (red only while open), status, severity,
 //                     and a meta line with when it was raised.
+//   ac (ac-50)        its kind, its statement as markdown, the tasks serving it, its test
+//                     meta and acceptance provenance (AcRowMeta, shared with AcPanel),
+//                     where it came from (its decision; on a superseded AC, the decision
+//                     that superseded it and its successor), and its test history,
+//                     fetched only when unfolded.
 //   task (ac-48)      its description in full, its checklist, its facet pills, its
 //                     section, the ACs it serves, what blocks it (decisions and tasks),
 //                     and its execution-plan badge when it has a plan.
@@ -23,6 +28,10 @@ import { ExecutionPlanModal, PLAN_STATE_CLASSES, derivePlanBadgeState, planState
 import { LinkChips } from '../components/LinkChips';
 import { TaskChecklist } from '../components/TaskChecklist';
 import { IssueBadges, IssueMeta } from '../components/IssueBadges';
+import { AcRowMeta, KindBadge } from '../components/AcRowMeta';
+import { AcMatrixCollapsible } from '../components/AcMatrixCollapsible';
+import { useChat } from '../components/ChatContext';
+import { useLeftColumn } from '../components/LeftColumn';
 import { Badge } from '../components/ui';
 import { DecisionAcStrip } from '../components/DecisionAcStrip';
 import { DecisionMarkdown } from '../components/DecisionMarkdown';
@@ -41,11 +50,14 @@ interface Props {
   onOpenItem: (id: string) => void;
   /** Something the item's content changed (a plan approved): re-read the Spec. */
   onChanged?: () => void;
+  /** The map's handle for an item id (`dec-3`, `ac-1`), for links to other items. */
+  handleOf: (id: string) => string | undefined;
 }
 
-export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem, onChanged }: Props) {
+export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem, onChanged, handleOf }: Props) {
   if (target.kind === 'task') return <TaskContent task={target.task} onOpenItem={onOpenItem} onChanged={onChanged} />;
   if (target.kind === 'issue') return <IssueContent issue={target.issue} />;
+  if (target.kind === 'ac') return <AcContent row={target.row} onOpenItem={onOpenItem} handleOf={handleOf} />;
   if (target.kind !== 'decision') return null;
   return (
     <DecisionContent
@@ -209,6 +221,51 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
   );
 }
 
+function AcContent({
+  row,
+  onOpenItem,
+  handleOf,
+}: {
+  row: AcWithVerification;
+  onOpenItem: (id: string) => void;
+  handleOf: (id: string) => string | undefined;
+}) {
+  const chat = useChat();
+  const { showTab } = useLeftColumn();
+  const fromDecisions = row.parents.filter((p) => p.kind === 'decision').map((p) => p.id);
+  return (
+    <div className="mt-3 space-y-3 text-sm">
+      <span data-testid="ac-kind" data-ac-kind={row.ac.kind} className="inline-flex">
+        <KindBadge kind={row.ac.kind} />
+      </span>
+      <Block label="Statement" testid="ac-statement">
+        <MarkdownText inline={false} className="item-md text-sm text-primary">
+          {row.ac.statement}
+        </MarkdownText>
+      </Block>
+      <LinkChips label="Served by" handles={(row.servedByTaskSeqs ?? []).map((n) => `t-${n}`)} testId="ac-served-by" />
+      <AcRowMeta
+        row={row}
+        onInvestigate={(r) => {
+          chat.addContextChip({ type: 'ac', id: r.ac.id, label: `ac-${r.ac.seq}` });
+          showTab('assistant');
+        }}
+      />
+      {(fromDecisions.length > 0 || row.supersession) && (
+        <Block label={row.supersession ? 'Superseded' : 'From'} testid="ac-origin">
+          <div className="flex flex-wrap gap-1.5">
+            {(row.supersession ? [row.supersession.byDecisionId] : fromDecisions).map((id) => (
+              <ItemLink key={id} id={id} handle={handleOf(id)} onOpenItem={onOpenItem} />
+            ))}
+            {row.supersession?.successorAcId && <ItemLink id={row.supersession.successorAcId} handle={handleOf(row.supersession.successorAcId)} onOpenItem={onOpenItem} />}
+          </div>
+        </Block>
+      )}
+      <AcMatrixCollapsible acId={row.ac.id} testCount={row.tests.length} canDelete={false} />
+    </div>
+  );
+}
+
 function IssueContent({ issue }: { issue: Issue }) {
   return (
     <div className="mt-3 space-y-3 text-sm">
@@ -224,6 +281,17 @@ function IssueContent({ issue }: { issue: Issue }) {
       )}
       <IssueMeta issue={issue} />
     </div>
+  );
+}
+
+/** A chip for another item, opening it on the map; labelled with its handle. */
+function ItemLink({ id, handle, onOpenItem }: { id: string; handle: string | undefined; onOpenItem: (id: string) => void }) {
+  // An item the map does not hold (another Spec's) has no handle here: no link.
+  if (!handle) return null;
+  return (
+    <button type="button" onClick={() => onOpenItem(id)} className="verify-chip">
+      {handle}
+    </button>
   );
 }
 

@@ -216,6 +216,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
           canEdit={canEdit}
           onOpenItem={select}
           onChanged={onChanged}
+          handleOf={(id) => itemById.get(id)?.handle}
         />
       }
     >
@@ -534,7 +535,8 @@ function ItemDetail({
       className={`w-full shrink-0 self-start rounded-md border border-border bg-surface p-4 ${inColumn ? '' : 'lg:w-80'}`}
     >
       <p className="font-mono text-xs text-muted">{item.handle}</p>
-      <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>
+      {/* An AC's title IS its statement, which its content renders as markdown (t-18). */}
+      {item.kind !== 'ac' && <h3 className="mt-1 text-sm font-semibold text-heading">{item.title}</h3>}
       <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-secondary">
         <MapGlyph kind={item.kind} state={item.state} size={16} />
         {item.stateLabel}

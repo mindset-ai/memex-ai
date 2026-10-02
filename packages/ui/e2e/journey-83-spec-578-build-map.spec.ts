@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
+import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask, seedTestEvent } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -18,6 +18,7 @@ const T2 = "the map's nodes wear the prototype's shapes and state colours, and h
 const T3 = "a decision opened in the Detail panel reads its context, its options with their trade-offs, and its resolution";
 const T4 = "a task opened in the Detail panel reads its description, its checklist, and what blocks it";
 const T5 = "an issue opened in the Detail panel reads its body, its type and when it was raised";
+const T6 = "an AC opened in the Detail panel reads its kind, its statement, its test evidence and the decision it came from";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
@@ -25,6 +26,7 @@ installAcEmission(test, import.meta.url, {
   [T3]: [`${SPEC}/acs/ac-47`],
   [T4]: [`${SPEC}/acs/ac-48`],
   [T5]: [`${SPEC}/acs/ac-49`],
+  [T6]: [`${SPEC}/acs/ac-50`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -276,4 +278,33 @@ test(T5, async ({ page, resources }) => {
   await expect(detail.getByTestId("issue-body").getByRole("listitem")).toHaveCount(2);
   await expect(detail.getByTestId("issue-type")).toHaveText("bug");
   await expect(detail.getByTestId("issue-meta")).toContainText(`issue-${i.seq} · bug · open · raised`);
+});
+
+// spec-578 t-18 (ac-50): the Detail panel shows what an AC IS, as the tabbed AcPanel
+// row does — kind, statement, test evidence, origin — with real test events.
+test(T6, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83f") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "AC detail journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const d = await seedOpenDecision({
+    memexId: tenant.memexId, docId: spec.docId, title: "Read path", options: [{ label: "Index" }, { label: "Scan" }],
+  });
+  const a = await seedAc({
+    memexId: tenant.memexId, docId: spec.docId, kind: "implementation",
+    statement: "Reads stay under **50 ms** at p95", parentDecisionId: d.decisionId,
+  });
+  if (!a.subjectRef) throw new Error("seeded AC has no subject ref");
+  await seedTestEvent({ subjectRef: a.subjectRef, status: "pass" });
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  await page.locator(`[data-testid="map-node"][data-handle="ac-${a.seq}"]`).click();
+  const detail = page.getByRole("region", { name: `ac-${a.seq}` });
+  await expect(detail.getByTestId("ac-kind")).toHaveAttribute("data-ac-kind", "implementation");
+  await expect(detail.getByTestId("ac-statement").locator("strong")).toHaveText("50 ms");
+  await expect(detail.getByTestId("ac-meta")).toContainText("1 test");
+  await expect(detail.getByTestId("ac-meta")).toContainText("1 passing");
+  await detail.getByTestId("ac-origin").getByRole("button", { name: `dec-${d.seq}` }).click();
+  await expect(page.getByRole("region", { name: `dec-${d.seq}` })).toBeVisible();
 });

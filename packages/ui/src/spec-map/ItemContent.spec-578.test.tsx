@@ -4,8 +4,10 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
 import type { Decision } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
-vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
+const chat = vi.hoisted(() => ({ addContextChip: vi.fn() }));
+vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 const api = vi.hoisted(() => ({
+  fetchAcTestMatrix: vi.fn(async () => []),
   fetchPlanReadiness: vi.fn(async (ids: string[] = []) =>
     ids.map((taskId) => ({ taskId, executionPlanDocId: 'plan-1', planStatus: 'approved', readinessContent: null }))),
 }));
@@ -242,5 +244,104 @@ describe('spec-578 ac-49: an issue opened in Detail shows its full content', () 
     expect(panel).not.toMatch(/const STATUS_LABEL\b/);
     expect(panel).not.toMatch(/const TYPE_LABEL\b/);
     expect(panel).toMatch(/from '\.\/IssueBadges'/);
+  });
+});
+
+// spec-578 t-18 (ac-50) — the Detail panel shows an AC's full content, as the tabbed
+// AcPanel row does: kind, statement (markdown), served by, test meta, acceptance
+// provenance, origin (parent decision, supersession), and its test history on demand.
+const AC50 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-50';
+
+function acModel(): SpecViewModel {
+  const m = model();
+  const row = (id: string, seq: number, extra: Record<string, unknown>) =>
+    ({
+      ac: { id, seq, kind: 'implementation', status: 'active', statement: `Reads stay **fast**, ac ${seq}.`, acceptedAt: null, acceptedBy: null },
+      verificationState: 'verified', tests: [], parents: [], supersession: null, supersessionProposed: false,
+      daysSinceLastRun: 0, servedByTaskIds: [], servedByTaskSeqs: [], ...extra,
+    }) as unknown as AcWithVerification;
+  const now = new Date().toISOString();
+  const acs = [
+    row('a1', 1, {
+      tests: [{ testIdentifier: 'a', latestStatus: 'pass', latestRunAt: now, runCount: 3 }, { testIdentifier: 'b', latestStatus: 'pass', latestRunAt: now, runCount: 1 }],
+      parents: [{ kind: 'decision', id: 'd2' }], servedByTaskIds: ['t1'], servedByTaskSeqs: [1],
+    }),
+    row('a2', 2, {
+      verificationState: 'failing', daysSinceLastRun: 9,
+      tests: [{ testIdentifier: 'c', latestStatus: 'fail', latestRunAt: '2026-09-01T00:00:00Z', runCount: 2 }],
+      ac: { id: 'a2', seq: 2, kind: 'scope', status: 'active', statement: 'Exports round-trip.', acceptedAt: '2026-09-02T00:00:00Z', acceptedBy: 'A reviewer' },
+    }),
+    row('a3', 3, {
+      ac: { id: 'a3', seq: 3, kind: 'implementation', status: 'superseded', statement: 'Old bound.', acceptedAt: null, acceptedBy: null },
+      supersession: { byDecisionId: 'd1', successorAcId: 'a1' }, verificationState: 'untested',
+    }),
+  ];
+  return { ...m, acs, links: [{ kind: 'decision-ac', from: 'd2', to: 'a1' }] };
+}
+
+const openAc = (handle: string) => {
+  render(<BuildMap model={acModel()} />);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  return screen.getByRole('region', { name: handle });
+};
+
+describe('spec-578 ac-50: an AC opened in Detail shows its full content', () => {
+  beforeEach(() => {
+    api.fetchAcTestMatrix.mockClear();
+    chat.addContextChip.mockClear();
+  });
+
+  it('kind, statement as markdown, served-by tasks, test meta, and where it came from', () => {
+    tagAc(AC50);
+    const detail = openAc('ac-1');
+    expect(within(detail).getByTestId('ac-kind')).toHaveAttribute('data-ac-kind', 'implementation');
+    const statement = within(detail).getByTestId('ac-statement');
+    expect(within(statement).getByText('fast').tagName).toBe('STRONG');
+    // The statement reads once: as markdown, not also as the panel's plain-text title.
+    expect(within(detail).queryByRole('heading', { level: 3 })).toBeNull();
+    expect(detail).toHaveTextContent(/Served by\s*t-1/);
+    const meta = within(detail).getByTestId('ac-meta');
+    expect(meta).toHaveTextContent(/2 tests/);
+    expect(meta).toHaveTextContent(/2 passing/);
+    expect(meta).toHaveTextContent(/last run/);
+    fireEvent.click(within(detail).getByTestId('ac-origin').querySelector('button')!);
+    expect(screen.getByRole('region', { name: 'dec-2' })).toBeInTheDocument();
+  });
+
+  it('a failing AC: its acceptance provenance says the tests suppress it, stale past 7 days, and investigate focuses the chat', () => {
+    tagAc(AC50);
+    const detail = openAc('ac-2');
+    expect(within(detail).getByTestId('ac-kind')).toHaveAttribute('data-ac-kind', 'scope');
+    expect(within(detail).getByTestId('ac-accepted-provenance')).toHaveTextContent(/accepted by A reviewer.*\(suppressed by failing tests\)/);
+    expect(within(detail).getByTestId('ac-meta')).toHaveTextContent(/stale: 9d since last run/);
+    fireEvent.click(within(detail).getByRole('button', { name: /investigate/ }));
+    expect(chat.addContextChip).toHaveBeenCalledWith({ type: 'ac', id: 'a2', label: 'ac-2' });
+  });
+
+  it('a superseded AC names the decision that superseded it and its successor', () => {
+    tagAc(AC50);
+    const detail = openAc('ac-3');
+    const origin = within(detail).getByTestId('ac-origin');
+    expect(within(origin).getAllByRole('button').map((b) => b.textContent)).toEqual(['dec-1', 'ac-1']);
+  });
+
+  it('the test history fetches only when unfolded', async () => {
+    tagAc(AC50);
+    const detail = openAc('ac-1');
+    expect(api.fetchAcTestMatrix).not.toHaveBeenCalled();
+    fireEvent.click(within(within(detail).getByTestId('ac-matrix-collapsible')).getByRole('button'));
+    await vi.waitFor(() => expect(api.fetchAcTestMatrix).toHaveBeenCalledWith('a1'));
+  });
+
+  it('the row meta and kind badge are one implementation, shared with the tabbed AcPanel', async () => {
+    tagAc(AC50);
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const panel = readFileSync(join(here, '..', 'components', 'AcPanel.tsx'), 'utf8');
+    expect(panel).not.toMatch(/function AcRowMeta\b/);
+    expect(panel).not.toMatch(/function KindBadge\b/);
+    expect(panel).toMatch(/from '\.\/AcRowMeta'/);
   });
 });
