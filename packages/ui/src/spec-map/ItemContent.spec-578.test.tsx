@@ -191,3 +191,56 @@ describe('spec-578 ac-48: a task opened in Detail shows its full content', () =>
     expect(panel).not.toMatch(/\{ac\.done \? '\[x\]' : '\[ \]'\}/);
   });
 });
+
+// spec-578 t-17 (ac-49) — the Detail panel shows an issue's full content, as the tabbed
+// IssuePanel does: body (markdown), type badge (red only while open), status, severity,
+// and when it was raised.
+const AC49 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-49';
+
+function issueModel(): SpecViewModel {
+  const m = model();
+  const issue = (id: string, seq: number, status: string, extra: Record<string, unknown> = {}) =>
+    ({
+      id, seq, status, type: 'bug', severity: 'high', title: `Issue ${seq}`, createdAt: '2026-09-20T10:00:00Z',
+      body: '**Steps**\n\n1. Export\n2. Delete a row\n\nThe row is still there.', ...extra,
+    }) as never;
+  return { ...m, issues: [issue('i1', 1, 'open'), issue('i2', 2, 'resolved', { type: 'todo', severity: null })] };
+}
+
+const openIssue = (handle: string) => {
+  render(<BuildMap model={issueModel()} />);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  return screen.getByRole('region', { name: handle });
+};
+
+describe('spec-578 ac-49: an issue opened in Detail shows its full content', () => {
+  it('an open bug: its body as markdown, a red type badge, status, severity, and when it was raised', () => {
+    tagAc(AC49);
+    const detail = openIssue('issue-1');
+    const body = within(detail).getByTestId('issue-body');
+    expect(within(body).getByText('Steps').tagName).toBe('STRONG');
+    expect(within(body).getByRole('list')).toBeInTheDocument();
+    expect(within(detail).getByTestId('issue-type')).toHaveAttribute('data-tone', 'blocked');
+    expect(within(detail).getByTestId('issue-type')).toHaveTextContent('bug');
+    expect(within(detail).getByTestId('issue-meta')).toHaveTextContent(/issue-1 · bug · open · severity high · raised/);
+  });
+
+  it('once resolved, the type badge recedes to neutral', () => {
+    tagAc(AC49);
+    const detail = openIssue('issue-2');
+    expect(within(detail).getByTestId('issue-type')).toHaveAttribute('data-tone', 'archived');
+    expect(within(detail).getByTestId('issue-meta')).toHaveTextContent(/issue-2 · todo · resolved · raised/);
+  });
+
+  it('the type and status labels live in one place, shared with the tabbed IssuePanel', async () => {
+    tagAc(AC49);
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const panel = readFileSync(join(here, '..', 'components', 'IssuePanel.tsx'), 'utf8');
+    expect(panel).not.toMatch(/const STATUS_LABEL\b/);
+    expect(panel).not.toMatch(/const TYPE_LABEL\b/);
+    expect(panel).toMatch(/from '\.\/IssueBadges'/);
+  });
+});

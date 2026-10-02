@@ -17,12 +17,14 @@ const T1 = "the build map shows the Spec's items in four columns, lights an item
 const T2 = "the map's nodes wear the prototype's shapes and state colours, and hovering one dims the rest and lights its links";
 const T3 = "a decision opened in the Detail panel reads its context, its options with their trade-offs, and its resolution";
 const T4 = "a task opened in the Detail panel reads its description, its checklist, and what blocks it";
+const T5 = "an issue opened in the Detail panel reads its body, its type and when it was raised";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
   [T2]: [`${SPEC}/acs/ac-44`, `${SPEC}/acs/ac-46`],
   [T3]: [`${SPEC}/acs/ac-47`],
   [T4]: [`${SPEC}/acs/ac-48`],
+  [T5]: [`${SPEC}/acs/ac-49`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -252,4 +254,26 @@ test(T4, async ({ page, resources }) => {
   await expect(detail.getByTestId("task-checklist-item")).toHaveText([/Parts are checksummed/, /Manifest lists row ranges/]);
   await detail.getByTestId("task-blockers").getByRole("button", { name: `dec-${gate.seq}` }).click();
   await expect(page.getByRole("region", { name: `dec-${gate.seq}` })).toBeVisible();
+});
+
+// spec-578 t-17 (ac-49): the Detail panel shows what an issue IS, as the tabbed
+// IssuePanel does — its body, its type, and the meta line.
+test(T5, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83e") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Issue detail journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const i = await seedIssue({
+    memexId: tenant.memexId, docId: spec.docId, title: "Export drops the last row",
+    body: "**Steps**\n\n1. Export a CSV with Windows line endings\n2. Open it\n\nThe last row is missing.",
+  });
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  await page.locator(`[data-testid="map-node"][data-handle="issue-${i.seq}"]`).click();
+  const detail = page.getByRole("region", { name: `issue-${i.seq}` });
+  await expect(detail.getByTestId("issue-body")).toContainText("The last row is missing.");
+  await expect(detail.getByTestId("issue-body").getByRole("listitem")).toHaveCount(2);
+  await expect(detail.getByTestId("issue-type")).toHaveText("bug");
+  await expect(detail.getByTestId("issue-meta")).toContainText(`issue-${i.seq} · bug · open · raised`);
 });

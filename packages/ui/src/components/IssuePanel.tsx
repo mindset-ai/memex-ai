@@ -35,11 +35,12 @@ import {
 } from '../api/client';
 import { useChat } from './ChatContext';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
-import { Badge, Button } from './ui';
+import { Button } from './ui';
 import { Input } from './ui/Input';
 import { TextArea } from './ui/TextArea';
 import { Metric } from './MetricBar';
 import { MarkdownText } from './chat/MarkdownText';
+import { IssueBadges, IssueMeta } from './IssueBadges';
 
 interface IssuePanelProps {
   docId: string;
@@ -70,32 +71,8 @@ interface IssuePanelProps {
   highlightIssueHandle?: string | null;
 }
 
-const TYPE_LABEL: Record<IssueType, string> = { bug: 'bug', todo: 'todo' };
-
-// Type → Badge status token, status-aware (spec-188 ac-5): the pronounced
-// type colour (bug = red/danger) is the call-to-action of an OPEN issue.
-// Once the issue leaves `open`, the type chip recedes to the neutral grey so
-// resolved issues stop shouting from the list.
-function typeBadgeStatus(issue: Issue): string {
-  if (issue.status !== 'open') return 'archived';
-  return issue.type === 'bug' ? 'blocked' : 'archived';
-}
-
-// Status → Badge status token. `open` reads as a live task; converted /
-// resolved / wont_fix wind down the visual weight.
-const STATUS_BADGE: Record<IssueStatus, string> = {
-  open: 'in_progress',
-  converted: 'archived',
-  resolved: 'complete',
-  wont_fix: 'archived',
-};
-
-const STATUS_LABEL: Record<IssueStatus, string> = {
-  open: 'open',
-  converted: 'converted',
-  resolved: 'resolved',
-  wont_fix: "won't fix",
-};
+// spec-578 t-17: the type/status labels and badges live in IssueBadges, shared with
+// the new Spec page's Detail panel.
 
 
 // spec-188 dec-3: the secondary affordance beside the primary Resolve button —
@@ -406,14 +383,7 @@ export function IssuePanel({
               </button>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <Badge
-                    status={typeBadgeStatus(issue)}
-                    label={TYPE_LABEL[issue.type]}
-                  />
-                  <Badge status={STATUS_BADGE[issue.status]} label={STATUS_LABEL[issue.status]} />
-                  {issue.severity && (
-                    <span className="text-[11px] text-muted">{issue.severity}</span>
-                  )}
+                  <IssueBadges issue={issue} />
                   <span className="text-sm truncate text-primary">{issue.title}</span>
                 </div>
                 {issue.body && !isExpanded && (
@@ -483,12 +453,7 @@ export function IssuePanel({
                 {issue.body && (
                   <MarkdownText inline={false} className="text-xs text-body">{issue.body}</MarkdownText>
                 )}
-                <p className="text-[11px] text-muted">
-                  issue-{issue.seq} · {TYPE_LABEL[issue.type]} ·{' '}
-                  {STATUS_LABEL[issue.status]}
-                  {issue.severity ? <> · severity {issue.severity}</> : null} · raised{' '}
-                  {new Date(issue.createdAt).toLocaleDateString()}
-                </p>
+                <IssueMeta issue={issue} />
               </div>
             )}
           </div>

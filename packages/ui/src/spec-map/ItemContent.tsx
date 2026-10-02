@@ -7,6 +7,8 @@
 //                     in "What you can do here" (ItemActions), which then carries them:
 //                     they are listed here only when that picker is absent, so no option
 //                     reads twice.
+//   issue (ac-49)     its body, its type badge (red only while open), status, severity,
+//                     and a meta line with when it was raised.
 //   task (ac-48)      its description in full, its checklist, its facet pills, its
 //                     section, the ACs it serves, what blocks it (decisions and tasks),
 //                     and its execution-plan badge when it has a plan.
@@ -16,10 +18,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AcWithVerification } from '../api/acs';
 import { fetchPlanReadiness } from '../api/client';
-import type { Decision, PlanReadinessEntry, Task } from '../api/types';
+import type { Decision, Issue, PlanReadinessEntry, Task } from '../api/types';
 import { ExecutionPlanModal, PLAN_STATE_CLASSES, derivePlanBadgeState, planStateLabel } from '../components/ExecutionPlanModal';
 import { LinkChips } from '../components/LinkChips';
 import { TaskChecklist } from '../components/TaskChecklist';
+import { IssueBadges, IssueMeta } from '../components/IssueBadges';
 import { Badge } from '../components/ui';
 import { DecisionAcStrip } from '../components/DecisionAcStrip';
 import { DecisionMarkdown } from '../components/DecisionMarkdown';
@@ -42,6 +45,7 @@ interface Props {
 
 export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem, onChanged }: Props) {
   if (target.kind === 'task') return <TaskContent task={target.task} onOpenItem={onOpenItem} onChanged={onChanged} />;
+  if (target.kind === 'issue') return <IssueContent issue={target.issue} />;
   if (target.kind !== 'decision') return null;
   return (
     <DecisionContent
@@ -202,6 +206,24 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
         />
       )}
     </>
+  );
+}
+
+function IssueContent({ issue }: { issue: Issue }) {
+  return (
+    <div className="mt-3 space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <IssueBadges issue={issue} />
+      </div>
+      {issue.body && (
+        <Block label="Description" testid="issue-body">
+          <MarkdownText inline={false} className="item-md text-sm text-primary">
+            {issue.body}
+          </MarkdownText>
+        </Block>
+      )}
+      <IssueMeta issue={issue} />
+    </div>
   );
 }
 
