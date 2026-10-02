@@ -85,6 +85,13 @@ interface DoneSummaryProps {
    * prototype's rows and act-style buttons. Defaults to 'panel', the tabbed Done tab.
    */
   variant?: 'panel' | 'reading';
+  /**
+   * spec-578 t-14: on the new Spec page the narrative and the QA reports have lenses
+   * of their own — given these, "Read the spec" and "QA report" open them instead of
+   * unfolding the record below. Without them (the Done tab) they unfold, as before.
+   */
+  onReadSpec?: () => void;
+  onQaReport?: () => void;
 }
 
 // One date, spelled the way the sketch shows it ("12 June 2026").
@@ -165,6 +172,8 @@ export function DoneSummary({
   onReopen,
   preview = false,
   variant = 'panel',
+  onReadSpec,
+  onQaReport,
 }: DoneSummaryProps) {
   const reading = variant === 'reading';
   // spec-164 dec-5: two-step confirm, inline (mirrors the transition
@@ -342,8 +351,8 @@ export function DoneSummary({
           <ActButton
             reading={reading}
             data-testid="done-read-spec"
-            aria-expanded={readOpen}
-            onClick={() => setReadOpen((v) => !v)}
+            aria-expanded={onReadSpec ? undefined : readOpen}
+            onClick={() => (onReadSpec ? onReadSpec() : setReadOpen((v) => !v))}
           >
             {readOpen ? 'Hide the spec' : 'Read the spec'}
           </ActButton>
@@ -354,8 +363,8 @@ export function DoneSummary({
             <ActButton
               reading={reading}
               data-testid="done-qa-report"
-              aria-expanded={qaOpen}
-              onClick={() => setQaOpen((v) => !v)}
+              aria-expanded={onQaReport ? undefined : qaOpen}
+              onClick={() => (onQaReport ? onQaReport() : setQaOpen((v) => !v))}
             >
               {qaOpen ? 'Hide the QA report' : 'QA report'}
             </ActButton>

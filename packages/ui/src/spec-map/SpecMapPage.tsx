@@ -243,7 +243,15 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
             <StatsView specRef={model.doc.handle} />
           </div>
         ) : (
-          <DoneLens model={model} canWrite={canWrite} onChanged={reload} />
+          <DoneLens
+            model={model}
+            canWrite={canWrite}
+            onChanged={reload}
+            onOpenLens={(l) => {
+              setMapFocusId(null);
+              setLens(l);
+            }}
+          />
         )}
       </section>
     </div>

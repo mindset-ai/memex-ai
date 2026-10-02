@@ -21,9 +21,11 @@ interface Props {
   canWrite: boolean;
   /** The Spec moved back to verify: re-read it. */
   onChanged: () => void;
+  /** t-14: "Read the spec" and "QA report" open the lens that reads them. */
+  onOpenLens: (lens: 'specify' | 'verify') => void;
 }
 
-export function DoneLens({ model, canWrite, onChanged }: Props) {
+export function DoneLens({ model, canWrite, onChanged, onOpenLens }: Props) {
   const { doc } = model;
   const [people, setPeople] = useState<DocAssigneeView[]>([]);
   useEffect(() => {
@@ -48,6 +50,8 @@ export function DoneLens({ model, canWrite, onChanged }: Props) {
         people={people}
         preview={!done}
         variant="reading"
+        onReadSpec={() => onOpenLens('specify')}
+        onQaReport={() => onOpenLens('verify')}
         canReopen={done && canWrite}
         onReopen={async (reason: string) => {
           await updateDocStatus(doc.id, 'verify', reason);

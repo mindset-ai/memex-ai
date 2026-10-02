@@ -112,6 +112,15 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
     expect(level(/^verify/i)).toHaveAttribute('aria-current', 'step');
   });
 
+  it('from the done lens, "Read the spec" opens Specify (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('done') };
+    renderPage();
+    fireEvent.click(screen.getByTestId('done-read-spec'));
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    expect(level(/^specify/i)).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {
     tagAc(`${AC}/ac-23`);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
