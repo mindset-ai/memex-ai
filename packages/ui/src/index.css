@@ -143,6 +143,7 @@
   --ch-map-blocking:   239 59 90;                   /* #ef3b5a */
   --ch-map-pending:    124 138 160;                 /* #7c8aa0 */
   --ch-map-glyph:      11 15 24;                    /* #0b0f18 */
+  --ch-map-bubble:     40 44 52;                    /* t-14: the prototype's surface-2 — chat cards */
   --ch-input:          40 44 52;                    /* #282c34 */
   --ch-card-hover:     40 44 52;                    /* #282c34 */
   --ch-selected:       40 44 52;                    /* #282c34 */
@@ -242,6 +243,7 @@
   --ch-map-blocking:   225 29 72;                   /* #e11d48 */
   --ch-map-pending:    100 116 139;                 /* #64748b */
   --ch-map-glyph:      255 255 255;                 /* white */
+  --ch-map-bubble:     238 241 245;                 /* #eef1f5 — the prototype's surface-2 */
   --ch-input:          255 255 255;                 /* white */
   --ch-card-hover:     248 250 252;                 /* slate-50 */
   --ch-selected:       248 250 252;                 /* slate-50 */
@@ -893,6 +895,17 @@
 .done-row-v { min-width: 0; color: rgb(var(--ch-text-primary)); }
 .done-row-v .text-muted { font-size: 13px; }
 .done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
+
+/* spec-578 t-14 (ac-45) — the in-app agent panel as in the prototype, under the new
+   design only (std-38: one shell for every agent, so all of them wear it): a titled
+   head, a boxed collapse, grey labelled cards, a grey composer. */
+:root[data-design="new"] .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
+:root[data-design="new"] .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
+:root[data-design="new"] .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
+:root[data-design="new"] .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
+:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
+:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
+:root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
 
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }

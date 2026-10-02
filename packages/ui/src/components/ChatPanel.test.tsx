@@ -645,6 +645,20 @@ describe('spec-578 ac-29: the opening next step', () => {
     expect(within(card).getByTestId('phase-directive').textContent).toBe(container.textContent);
   });
 
+  it('wears the prototype\'s chat: titled head, boxed collapse, a grey labelled card, a grey composer (t-14)', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-45');
+    mockChatState.nextStep = gate;
+    render(<ChatCollapseProvider onCollapse={vi.fn()}><ChatPanel isAuthenticated /></ChatCollapseProvider>);
+    expect(screen.getByRole('heading', { name: /Spec assistant/ })).toHaveClass('chat-heading');
+    expect(screen.getByTestId('chat-collapse')).toHaveClass('chat-iconbtn');
+    const card = screen.getByTestId('assistant-next-step');
+    expect(card).toHaveClass('chat-bubble');
+    expect(within(card).getByText('Next step')).toHaveClass('chat-bubble-who');
+    expect(screen.getByTestId('chat-input')).toHaveClass('chat-composer');
+    // The next step is the opening: no second, empty-thread line under it.
+    expect(screen.queryByText('Ask a question about this Spec...')).toBeNull();
+  });
+
   it('shows no next step once the conversation starts, or when nothing blocks', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-29');
     mockChatState.nextStep = null;
