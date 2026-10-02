@@ -929,6 +929,12 @@
 .left-tabs [role="tab"][aria-selected="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
 .left-tabs svg { width: 17px; height: 17px; flex-shrink: 0; }
 
+/* spec-578 t-15 — markdown in the item Detail (trade-offs, later a task's description
+   and an issue's body): lists keep their markers. */
+.item-md ul { list-style: disc; padding-left: 1.1rem; }
+.item-md ol { list-style: decimal; padding-left: 1.2rem; }
+.item-md li + li { margin-top: 2px; }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }

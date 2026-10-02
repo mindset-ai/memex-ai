@@ -88,7 +88,7 @@ function DecisionContent({
                   {idx === chosen && <span className="ml-1.5 text-xs text-muted">· chosen</span>}
                 </p>
                 {opt.trade_offs && (
-                  <MarkdownText inline={false} className="mt-0.5 text-xs text-muted">
+                  <MarkdownText inline={false} className="item-md mt-0.5 text-xs text-muted">
                     {opt.trade_offs}
                   </MarkdownText>
                 )}

@@ -187,7 +187,7 @@ function DecisionOptions({
           <span className="min-w-0">
             <span className="block text-primary">{opt.label}</span>
             {opt.trade_offs && (
-              <MarkdownText inline={false} className="mt-0.5 text-xs text-muted">
+              <MarkdownText inline={false} className="item-md mt-0.5 text-xs text-muted">
                 {opt.trade_offs}
               </MarkdownText>
             )}

@@ -14,7 +14,7 @@ const AC47 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-47';
 
 const options = [
   { label: 'Redis', trade_offs: 'Fast, but *extra* infrastructure.' },
-  { label: 'In-memory', trade_offs: 'Simple, lost on restart.' },
+  { label: 'In-memory', trade_offs: 'Simple, lost on restart.\n\n- no extra service\n- cold on deploy' },
 ];
 const dec = (id: string, seq: number, status: Decision['status'], extra: Partial<Decision> = {}) =>
   ({
@@ -60,6 +60,9 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
       expect.stringMatching(/Redis.*Fast, but extra infrastructure\./),
       expect.stringMatching(/In-memory.*Simple, lost on restart\./),
     ]);
+    // A trade-off's list reads as a list: its markdown styled with bullets (item-md).
+    const list = within(opts[1]).getByRole('list');
+    expect(list.closest('.item-md')).not.toBeNull();
     expect(within(detail).getByTestId('facet-pill')).toHaveTextContent('performance');
   });
 
@@ -87,6 +90,7 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
     tagAc(AC47);
     const detail = open('dec-1', true);
     expect(within(detail).getAllByRole('radio')).toHaveLength(2);
+    expect(within(detail).getByRole('list').closest('.item-md')).not.toBeNull();
     expect(within(detail).getAllByText(/Simple, lost on restart\./)).toHaveLength(1);
     expect(within(detail).getAllByText('Redis')).toHaveLength(1);
   });
