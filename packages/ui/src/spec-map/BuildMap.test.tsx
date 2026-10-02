@@ -57,14 +57,46 @@ describe('spec-578 ac-27: each column header carries the panel figure, and only 
     const a = acProgress(m.acs);
     const t = taskProgress(m.tasks);
     const i = issueProgress(m.issues);
-    expect(screen.getByTestId('meter-ac')).toHaveTextContent(`${a.pctCovered}% covered · ${a.pctVerified}% verified`);
+    const [covered, verified] = within(screen.getByTestId('meter-ac')).getAllByRole('img');
+    expect(covered).toHaveTextContent(`${a.pctCovered}% covered`);
+    expect(verified).toHaveTextContent(`${a.pctVerified}% verified`);
     expect(screen.getByTestId('meter-task')).toHaveTextContent(`${t.pctComplete}% complete`);
     expect(screen.getByTestId('meter-issue')).toHaveTextContent(`${i.pctResolved}% resolved`);
     // PR #755 review L1: decisions count the way the gate does — only `open` blocks;
-    // a rejected decision is neither open nor resolved.
-    expect(screen.getByTestId('meter-decision')).toHaveTextContent('1 open · 1 resolved');
+    // a rejected decision is neither open nor resolved, so 1 of (1 + 1) is resolved.
+    expect(screen.getByTestId('meter-decision')).toHaveTextContent('50% resolved');
     // "appear nowhere else": no item card repeats a percentage.
     for (const n of screen.getAllByTestId('map-node')) expect(n.textContent).not.toMatch(/%/);
+  });
+});
+
+describe('spec-578 ac-45: the column heads are the prototype\'s — count, line, meters with bars', () => {
+  it('each head names its column with its item count and the prototype\'s line', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<BuildMap model={model()} />);
+    const head = (kind: string) => screen.getByRole('heading', { name: new RegExp(`^${kind} · \\d+$`, 'i') });
+    expect(head('Decisions')).toHaveTextContent(/· 3$/);
+    expect(head('Acceptance criteria')).toHaveTextContent(/· 3$/);
+    expect(head('Tasks')).toHaveTextContent(/· 3$/);
+    expect(head('Issues')).toHaveTextContent(/· 2$/);
+    for (const line of ['how it will be built', 'what proves it', 'the work', 'what came up']) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
+  });
+
+  it('each figure is a meter whose bar is as wide as its percentage, and says the whole sentence', () => {
+    tagAc(`${AC}/ac-45`);
+    const m = model();
+    render(<BuildMap model={m} />);
+    const t = taskProgress(m.tasks);
+    const taskMeter = within(screen.getByTestId('meter-task')).getByRole('img');
+    expect(taskMeter).toHaveAccessibleName(`${t.complete} of ${t.total} tasks complete`);
+    expect(taskMeter.querySelector('[data-meter-fill]')).toHaveStyle({ width: `${t.pctComplete}%` });
+    // The AC column carries two meters side by side: covered, then verified.
+    const acMeters = within(screen.getByTestId('meter-ac')).getAllByRole('img');
+    expect(acMeters.map((e) => e.getAttribute('data-meter'))).toEqual(['covered', 'verified']);
+    expect(within(screen.getByTestId('meter-decision')).getByRole('img')).toHaveAccessibleName('1 of 2 decisions resolved');
+    expect(within(screen.getByTestId('meter-issue')).getByRole('img')).toHaveAccessibleName('1 of 2 issues resolved — 1 open');
   });
 });
 

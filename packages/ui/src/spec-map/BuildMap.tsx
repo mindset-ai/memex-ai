@@ -32,7 +32,21 @@ const COLUMN_TITLE: Record<ItemKind, string> = {
   issue: 'Issues',
 };
 
+/** The prototype's line under each column head (ac-45). */
+const COLUMN_LINE: Record<ItemKind, string> = {
+  decision: 'how it will be built',
+  ac: 'what proves it',
+  task: 'the work',
+  issue: 'what came up',
+};
 
+/** One column figure: the panel's percentage (ac-27), drawn as the prototype's meter. */
+interface Meter {
+  key: string;
+  pct: number;
+  /** The whole figure in words — the meter's accessible name and tooltip. */
+  said: string;
+}
 
 export interface BuildMapProps {
   model: SpecViewModel;
@@ -100,12 +114,16 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     const t = taskProgress(model.tasks);
     const i = issueProgress(model.issues);
     const d = decisionProgress(model.decisions);
+    const iOpen = i.total - i.resolved;
     return {
-      decision: `${d.open} open · ${d.resolved} resolved`,
-      ac: `${a.pctCovered}% covered · ${a.pctVerified}% verified`,
-      task: `${t.pctComplete}% complete`,
-      issue: `${i.pctResolved}% resolved`,
-    } as Record<ItemKind, string>;
+      decision: [{ key: 'resolved', pct: d.pctResolved, said: `${d.resolved} of ${d.open + d.resolved} decisions resolved` }],
+      ac: [
+        { key: 'covered', pct: a.pctCovered, said: `${a.covered.length} of ${a.total} active ACs have tests · ${a.total - a.covered.length} uncovered` },
+        { key: 'verified', pct: a.pctVerified, said: `${a.verified.length + a.accepted.length} of ${a.accountable} covered ACs pass` },
+      ],
+      task: [{ key: 'complete', pct: t.pctComplete, said: `${t.complete} of ${t.total} tasks complete` }],
+      issue: [{ key: 'resolved', pct: i.pctResolved, said: `${i.resolved} of ${i.total} issues resolved — ${iOpen} open` }],
+    } as Record<ItemKind, Meter[]>;
   }, [model]);
 
   // ac-44: a decision with no AC on record carries the prototype's '?'.
@@ -122,6 +140,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
         kind: c.kind,
         items: unfolded.has(c.kind) ? [...c.items, ...c.folded] : c.items,
         folded: c.folded.length,
+        total: c.items.length + c.folded.length,
         open: unfolded.has(c.kind),
       })),
     [layout, unfolded],
@@ -209,8 +228,8 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
 }
 
 interface CanvasProps {
-  columns: { kind: ItemKind; items: MapItem[]; folded: number; open: boolean }[];
-  meters: Record<ItemKind, string>;
+  columns: { kind: ItemKind; items: MapItem[]; folded: number; total: number; open: boolean }[];
+  meters: Record<ItemKind, Meter[]>;
   links: SpecLink[];
   activeId: string | null;
   lit: Set<string> | null;
@@ -285,12 +304,15 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
       {columns.map((c) => (
         <section key={c.kind} aria-labelledby={`col-${c.kind}`} className="relative min-w-0">
           <header className="mb-3">
-            <h3 id={`col-${c.kind}`} className="font-game text-sm text-heading">
-              {COLUMN_TITLE[c.kind]}
+            <h3 id={`col-${c.kind}`} className="map-colhead font-game">
+              {COLUMN_TITLE[c.kind]} · {c.total}
             </h3>
-            <p data-testid={`meter-${c.kind}`} className="font-game text-xs text-secondary">
-              {meters[c.kind]}
-            </p>
+            <p className="map-colsub">{COLUMN_LINE[c.kind]}</p>
+            <div data-testid={`meter-${c.kind}`} className="map-meters">
+              {meters[c.kind].map((m) => (
+                <MeterBar key={m.key} meter={m} />
+              ))}
+            </div>
           </header>
           <ul className="space-y-2">
             {c.items.map((item) => (
@@ -378,6 +400,20 @@ function MapNode({
 }
 
 /** ac-46 / ac-44: what the shapes and colours mean, from the same glyph the nodes draw. */
+/** ac-45: big percentage and its word, over a bar as wide as the percentage. */
+function MeterBar({ meter }: { meter: Meter }) {
+  return (
+    <div role="img" aria-label={meter.said} title={meter.said} data-meter={meter.key} className="map-meter">
+      <span className="map-meter-big font-game" aria-hidden="true">
+        {meter.pct}% <small>{meter.key}</small>
+      </span>
+      <span className="map-meter-bar" aria-hidden="true">
+        <i data-meter-fill style={{ width: `${meter.pct}%` }} />
+      </span>
+    </div>
+  );
+}
+
 function MapLegend() {
   const kinds: [ItemKind, string][] = [
     ['decision', 'Decision'],
