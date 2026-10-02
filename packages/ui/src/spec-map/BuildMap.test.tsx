@@ -185,6 +185,52 @@ describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => 
     expect(dep).toHaveClass('map-edge-dep');
   });
 
+  it('a selected item keeps its neighbourhood lit once the pointer leaves it (t-14)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} />);
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+    expect(node('ac-1')).not.toHaveClass('map-node-dim');
+    expect(node('ac-1')).toHaveAttribute('data-linked', 'true');
+  });
+
+  it('opened at an item from another lens, the map shows that item\'s neighbourhood lit (t-14)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    // issue-1 hangs off t-1: t-1 is lit, everything else dims.
+    expect(node('t-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
+    for (const h of ['dec-1', 'dec-2', 'ac-1', 'ac-2', 't-2']) expect(node(h)).toHaveClass('map-node-dim');
+  });
+
+  it('Escape, or clicking the selected item again, clears the selection and the dim', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(node('dec-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).not.toHaveClass('map-node-dim');
+  });
+
+  it('hovering another item while one is selected shows the hovered one\'s neighbourhood', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    fireEvent.mouseEnter(node('dec-2'));
+    expect(node('ac-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).toHaveClass('map-node-dim');
+    fireEvent.mouseLeave(node('dec-2'));
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
+  });
+
   it('a legend names the four shapes and the states', () => {
     tagAc(`${AC}/ac-46`);
     render(<BuildMap model={model()} />);

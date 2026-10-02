@@ -107,7 +107,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
       new Set(model.links.flatMap((l) => (l.from === id ? [l.to] : l.to === id ? [l.from] : []))),
     [model.links],
   );
-  const lit = activeId ? neighbours(activeId) : null;
+  // The prototype's focus: the hovered item, else the selected one — a selection keeps
+  // its neighbourhood lit after the pointer leaves, and an item opened from another
+  // lens arrives lit (t-14).
+  const focused = activeId ?? selectedId;
+  const lit = focused ? neighbours(focused) : null;
 
   const meters = useMemo(() => {
     const a = acProgress(model.acs);
@@ -161,6 +165,16 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     setSelectedId(id);
     if (id) left.showTab('detail');
   };
+  // As in the prototype, Escape clears the selection (and with it the dim); so does a
+  // second click on the selected node.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setSelectedId(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selectedId]);
   const detail = selected ? (
     <ItemDetail
       item={selected}
@@ -204,11 +218,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
               columns={canvasColumns}
               meters={meters}
               links={visibleLinks}
-              activeId={activeId}
+              activeId={focused}
               lit={lit}
               selectedId={selectedId}
               onActive={setActiveId}
-              onSelect={select}
+              onSelect={(id) => select(id === selectedId ? null : id)}
               onToggleFold={(kind) =>
                 setUnfolded((prev) => {
                   const next = new Set(prev);
