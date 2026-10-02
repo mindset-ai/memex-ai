@@ -151,11 +151,11 @@ function Shell({ reading, children }: { reading: boolean; children: React.ReactN
 /** A footer action: today's secondary button, or (t-14) the prototype's act button. */
 function ActButton({ reading, children, ...props }: { reading: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement> & { 'data-testid'?: string }) {
   return reading ? (
-    <button {...props} className="verify-chip">
+    <button type="button" {...props} className="verify-chip">
       {children}
     </button>
   ) : (
-    <Button {...props} variant="secondary" size="sm">
+    <Button type="button" {...props} variant="secondary" size="sm">
       {children}
     </Button>
   );

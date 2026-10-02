@@ -371,3 +371,10 @@ describe('spec-578 t-9: the Issues row names its definition, and the preview nev
     expect(row.textContent).not.toContain('kicked');
   });
 });
+
+describe('spec-578 t-14 (#766 review): the reading variant\'s act buttons are buttons, never submits', () => {
+  it('each footer action is type="button"', () => {
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={[]} variant="reading" canReopen onReopen={vi.fn()} />);
+    for (const id of ['done-read-spec', 'done-reopen']) expect(screen.getByTestId(id)).toHaveAttribute('type', 'button');
+  });
+});

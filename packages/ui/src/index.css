@@ -860,6 +860,9 @@
 .map-level:hover { color: rgb(var(--ch-text-heading)); }
 .map-level-now { box-shadow: inset 0 -2px 0 rgb(var(--ch-accent)); }
 .map-level[aria-pressed="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+/* The real phase, when it is also the viewed one: its underline in the on-accent ink,
+   so it still reads on the accent fill (#766 review). */
+.map-level-now[aria-pressed="true"] { box-shadow: inset 0 -2px 0 rgb(var(--ch-on-accent)); }
 .map-level-here { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: none; opacity: .85; }
 
 /* spec-578 t-14 (ac-45) — the verify lens as in the prototype: the "before done" box

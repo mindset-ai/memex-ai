@@ -48,6 +48,15 @@ test(T1, async ({ page, resources }) => {
   await seedComment({
     memexId: tenant.memexId, target: "section", targetId: spec.sectionId, content: "The overview reads well.",
   });
+  // #766 review M1: a third section after Design, so Design is not the last one — the
+  // case where another section used to wipe the linked passage's highlight.
+  const OPS = "The on-call rota covers exports.";
+  const ops = await seedSection({ memexId: tenant.memexId, docId: spec.docId, title: "Operations", content: `First. ${OPS} Last.`, sectionType: "operations" });
+  const opsAt = `First. ${OPS} Last.`.indexOf(OPS);
+  await seedComment({
+    memexId: tenant.memexId, target: "section", targetId: ops.sectionId,
+    content: "Who is on call?", anchorStartOffset: opsAt, anchorEndOffset: opsAt + OPS.length,
+  });
   const dec = await seedOpenDecision({
     memexId: tenant.memexId, docId: spec.docId, title: "Retention window", options: [{ label: "30 days" }, { label: "90 days" }],
   });
@@ -60,7 +69,7 @@ test(T1, async ({ page, resources }) => {
   await expect(page.locator('[data-testid="map-node"]')).toHaveCount(0);
 
   const cards = lens.getByTestId("section-card");
-  await expect(cards).toHaveCount(2);
+  await expect(cards).toHaveCount(3);
   const designCard = cards.nth(1);
 
   // Each comment sits in its own section's rail, at the right of that section's prose;
@@ -80,13 +89,25 @@ test(T1, async ({ page, resources }) => {
   // Hovering the anchored comment's card highlights its passage in the prose.
   await designRail.getByTestId("rail-comment").hover();
   await expect(designCard).toHaveAttribute("data-highlight-seq", String(anchored.seq));
-  const highlighted = await page.evaluate(() => {
-    const h = (CSS as unknown as { highlights?: Map<string, { forEach: (f: (r: Range) => void) => void }> }).highlights?.get("geo-anchor");
-    let text = "";
-    h?.forEach((r) => { text += r.toString(); });
-    return text;
-  });
-  expect(highlighted).toContain(PASSAGE);
+  const painted = () =>
+    page.evaluate(() => {
+      const h = (CSS as unknown as { highlights?: Map<string, { forEach: (f: (r: Range) => void) => void }> }).highlights?.get("geo-anchor");
+      let text = "";
+      h?.forEach((r) => { text += r.toString(); });
+      return text;
+    });
+  expect(await painted()).toContain(PASSAGE);
+
+  // #766 review M1: a comment link into Design (not the last section) keeps its passage
+  // painted, and hovering then leaving a card in another section hands it back.
+  await page.goto(`${tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)}?comment=c-${anchored.seq}`);
+  await expect(designRail.getByTestId("rail-comment")).toHaveAttribute("aria-current", "true", { timeout: 15_000 });
+  await expect.poll(painted).toContain(PASSAGE);
+  const opsCard = lens.getByRole("complementary", { name: "Comments on Operations" }).getByTestId("rail-comment");
+  await opsCard.hover();
+  await expect.poll(painted).toContain(OPS);
+  await page.mouse.move(0, 0);
+  await expect.poll(painted).toContain(PASSAGE);
 
   // The open decision is named, and opens on the map with it selected.
   const callout = page.getByTestId("open-decisions-callout");

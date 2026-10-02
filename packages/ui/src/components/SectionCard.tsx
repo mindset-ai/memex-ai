@@ -81,9 +81,9 @@ interface SectionCardProps {
    */
   variant?: 'card' | 'reading';
   /**
-   * 'reading' only: the comment whose anchored passage is highlighted, driven by the
-   * lens's comment rail (hover, or a comment link). The reading variant draws no
-   * indicator and no pop-up of its own — the rail is where its comments are read.
+   * 'reading' only: the comment of this section that the lens's rail marks (hover, or
+   * a comment link), exposed as data-highlight-seq. The lens paints the passage itself;
+   * the reading variant draws no indicator and no pop-up of its own.
    */
   highlightSeq?: number | null;
 }
@@ -232,14 +232,16 @@ export const SectionCard = memo(function SectionCard({
 
   // The highlight follows whatever popover is open (peek or pinned) and clears
   // when none is.
+  // The reading variant never touches the one global highlight: its lens owns it
+  // (#766 review M1 — a section clearing it on "not mine" wiped another's).
   const reading = variant === 'reading';
-  const highlighted = reading ? highlightSeq : (shown?.seq ?? null);
   useEffect(() => {
+    if (reading) return;
     const cssAny = CSS as unknown as { highlights?: Map<string, unknown> };
-    if (highlighted == null) { cssAny.highlights?.delete('geo-anchor'); return; }
-    highlightAnchored(highlighted);
+    if (!shown) { cssAny.highlights?.delete('geo-anchor'); return; }
+    highlightAnchored(shown.seq);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [highlighted]);
+  }, [shown, reading]);
 
   // Open the card to the RIGHT of the indicator (into the margin) so it never
   // covers the commented passage, clamped so it can't run off-screen.
@@ -308,8 +310,9 @@ export const SectionCard = memo(function SectionCard({
 
   // Clear the highlight (and any pending peek-close timer) when this section unmounts.
   useEffect(() => () => {
-    (CSS as unknown as { highlights?: Map<string, unknown> }).highlights?.delete('geo-anchor');
+    if (!reading) (CSS as unknown as { highlights?: Map<string, unknown> }).highlights?.delete('geo-anchor');
     if (peekCloseTimer.current != null) clearTimeout(peekCloseTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Collapsing comments doc-wide closes any open popover (and its highlight).

@@ -190,7 +190,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setSelectedId(null);
+      // Not while typing: Escape in the assistant's composer, or any field, is the
+      // field's own (#766 review L1).
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (e.key === 'Escape' && !e.defaultPrevented && !typing) setSelectedId(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

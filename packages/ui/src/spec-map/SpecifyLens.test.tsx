@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { countUnresolvedDecisions } from '@memex/shared';
@@ -230,5 +230,59 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
     expect(card.textContent).not.toContain(long);
     fireEvent.click(within(card).getByRole('button', { name: 'Show more' }));
     expect(card.textContent).toContain(long);
+  });
+});
+
+describe('spec-578 t-14 (#766 review M1): one highlight, owned by the lens, survives the other sections', () => {
+  // jsdom has no CSS Custom Highlights: a stand-in registry records what is painted.
+  class FakeHighlight { constructor(public range: Range) {} }
+  const registry = new Map<string, FakeHighlight>();
+  beforeEach(() => {
+    registry.clear();
+    vi.stubGlobal('CSS', { highlights: registry });
+    vi.stubGlobal('Highlight', FakeHighlight);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const anchored = (id: string, seq: number, extra: Partial<Comment> = {}) =>
+    comment(id, seq, `note ${seq}`, { anchorSnippet: 'x', ...extra } as Partial<Comment>);
+  const threeSections = () =>
+    model({
+      sections: [
+        section('s1', 1, 'Overview', 'Intro. [^c-1s]The first passage holds the answer.[^c-1e] Outro.'),
+        section('s2', 2, 'Design', 'Intro. [^c-2s]The second passage is a detail.[^c-2e] Outro.'),
+        section('s3', 3, 'Operations', 'Intro. [^c-3s]The third passage is a footnote.[^c-3e] Outro.'),
+      ],
+      commentsByItemId: new Map([
+        ['s1', [anchored('c1', 1)]],
+        ['s2', [anchored('c2', 2)]],
+        ['s3', [anchored('c3', 3)]],
+      ]),
+    });
+  const painted = () => registry.get('geo-anchor')?.range.toString() ?? '';
+
+  it('a comment link into the FIRST of three sections keeps its passage painted', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
+    expect(painted()).toContain('The first passage holds the answer.');
+  });
+
+  it('hovering then leaving a card in another section hands the highlight back to the linked passage', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
+    const cards = screen.getAllByTestId('rail-comment');
+    fireEvent.mouseEnter(cards[2]);
+    expect(painted()).toContain('The third passage is a footnote.');
+    fireEvent.mouseLeave(cards[2]);
+    expect(painted()).toContain('The first passage holds the answer.');
+  });
+
+  it('with no link and no hover, nothing is painted', () => {
+    tagAc(`${AC}/ac-45`);
+    show(threeSections());
+    const cards = screen.getAllByTestId('rail-comment');
+    fireEvent.mouseEnter(cards[1]);
+    fireEvent.mouseLeave(cards[1]);
+    expect(registry.has('geo-anchor')).toBe(false);
   });
 });

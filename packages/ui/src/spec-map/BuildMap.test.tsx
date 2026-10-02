@@ -231,6 +231,19 @@ describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => 
     expect(node('dec-2')).toHaveClass('map-node-dim');
   });
 
+  it('Escape typed in a text field (the assistant composer) leaves the selection alone (#766 review L1)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(
+      <>
+        <textarea aria-label="composer" />
+        <BuildMap model={model()} focusId="i1" />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'composer' }), { key: 'Escape' });
+    expect(node('issue-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+  });
+
   it('hovering another item while one is selected shows the hovered one\'s neighbourhood', () => {
     tagAc(`${AC}/ac-46`);
     render(<BuildMap model={model()} focusId="i1" />);

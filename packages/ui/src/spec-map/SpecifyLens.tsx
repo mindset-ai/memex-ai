@@ -19,6 +19,7 @@ import { useAuth } from '../components/AuthContext';
 import type { Comment } from '../api/types';
 import { deleteComment, resolveComment } from '../api/client';
 import { buildCommentLink } from '../utils/commentDeepLink';
+import { buildAnchorRange } from '../utils/anchorHighlight';
 import type { SpecViewModel } from './specViewModel';
 
 interface Props {
@@ -39,6 +40,23 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
   // highlights its passage; a comment link (?comment=c-N) lands on its card.
   const [hovered, setHovered] = useState<number | null>(null);
   const linked = deepLinkCommentSeq;
+  // The lens owns the one passage highlight (#766 review M1): the hovered card's
+  // comment, else the linked one. Painting it here — not per section — means a
+  // section that is not involved can never wipe it, and leaving a hovered card
+  // hands the highlight straight back to the linked passage.
+  const painted = hovered ?? linked ?? null;
+  useEffect(() => {
+    if (painted == null) return;
+    const registry = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+    if (!registry || typeof Highlight === 'undefined') return;
+    const end = document.getElementById(`marker-c-${painted}`);
+    const range = end ? buildAnchorRange(end, document.getElementById(`marker-c-${painted}-start`)) : null;
+    if (!range) return;
+    registry.set('geo-anchor', new Highlight(range));
+    return () => {
+      registry.delete('geo-anchor');
+    };
+  }, [painted, model.sections, model.commentsByItemId]);
   const openDecisions = model.decisions.filter((d) => d.status === 'open');
   const openCount = (id: string) => (model.commentsByItemId.get(id) ?? []).filter((c) => !c.resolvedAt).length;
   const commented = [
