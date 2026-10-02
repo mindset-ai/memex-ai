@@ -115,6 +115,18 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
 });
 
 describe('spec-578 t-4: the gate line and the Spec bar', () => {
+  it('the gate line shares the levels\' line: it on the left, the levels at the right (t-14)', () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', { tasks: [{ id: 't1', status: 'in_progress' } as never] }),
+    };
+    renderPage();
+    const row = screen.getByTestId('level-row');
+    expect(row).toContainElement(screen.getByTestId('phase-directive'));
+    expect(row).toContainElement(levelBar());
+    expect(row.firstElementChild).toContainElement(screen.getByTestId('phase-directive'));
+  });
+
   it('shows what blocks the next phase, in the tabbed page\'s words', () => {
     state.current = {
       status: 'ready',

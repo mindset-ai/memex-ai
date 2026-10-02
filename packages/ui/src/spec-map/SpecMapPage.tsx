@@ -205,10 +205,13 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           canWrite && !roleLoading ? <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} /> : null
         }
       />
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      {/* t-14: the gate line on the left, the levels at the right, on one line. */}
+      <div data-testid="level-row" className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 [&>p]:mb-0">
+          <PhaseDirective gate={gate} />
+        </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
-      <PhaseDirective gate={gate} />
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         <h2 id="lens-title" className="font-game text-lg text-heading">
           {phaseDisplayName(lens)}
