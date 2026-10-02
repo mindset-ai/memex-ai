@@ -350,6 +350,15 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     expect(missing, "append new tools to EVER_SHIPPED — never remove an entry").toEqual([]);
   });
 
+  it("EVER_SHIPPED is append-only: it never shrinks below its recorded size", () => {
+    tagAc(AC_PROSE_NAMES);
+    // A rename PR tidying an old name out would make it invisible here. Raise this
+    // floor when you append; lowering it is the deletion this guards against.
+    const RECORDED_SIZE = 85;
+    expect(new Set(EVER_SHIPPED).size, "EVER_SHIPPED lost an entry, or holds a duplicate").toBe(EVER_SHIPPED.length);
+    expect(EVER_SHIPPED.length).toBeGreaterThanOrEqual(RECORDED_SIZE);
+  });
+
   it("a removed tool with no MIGRATION_MAP entry is still caught", () => {
     tagAc(AC_PROSE_NAMES);
     const fixtures: Prose[] = [{ where: "fixture:doc-24", text: "Search with `code_search`.", surface: "mcp" }];
