@@ -8,7 +8,41 @@ import {
 } from "zod";
 import {
   buildChildRef,
+  buildDocRef,
 } from "../../mcp/refs.js";
+import {
+  resolveServedAcIds,
+  servedAcHandles,
+  servesLine,
+  specHasActiveAcs,
+} from "../../services/task-ac-links.js";
+
+/**
+ * spec-579: the create_task response line about what the new task serves. Given
+ * servesAcs → echo the stored set (dec-2). Omitted on a Spec with active ACs → the
+ * dec-4 nudge. Omitted on a Spec with none → nothing. Post-commit and advisory, so a
+ * failed read yields no line (std-53).
+ */
+async function describeServedSet(
+  taskId: string,
+  given: boolean,
+  memexId: string,
+  docId: string,
+): Promise<string> {
+  if (given) {
+    const echoed = await afterCommit("create_task served-ACs echo", () => servedAcHandles(taskId));
+    return echoed.ok ? ` — ${servesLine(echoed.value)}` : "";
+  }
+  const hasAcs = await afterCommit("create_task servesAcs nudge", () => specHasActiveAcs(memexId, docId));
+  return hasAcs.ok && hasAcs.value
+    ? " — serves no acceptance criterion: name them with servesAcs (update_task can still add them)."
+    : "";
+}
+
+/** spec-579: " — serves ac-1, ac-2" on a linked task's list line; nothing otherwise. */
+function servesTag(seqs: number[]): string {
+  return seqs.length > 0 ? ` — serves ${seqs.map((n) => `ac-${n}`).join(", ")}` : "";
+}
 import {
   createTask,
   listTasks,
@@ -141,7 +175,7 @@ export const tasksTools: ToolSpec[] = [
         const vFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
         const lines = all.map((t) => {
           const f = vFacets.get(t.id) ?? [];
-          return `- t-${t.seq} [${t.status}] "${t.title}"${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+          return `- t-${t.seq} [${t.status}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
         });
         return `${formatDocStatusHeader(doc)}\n\n${lines.join("\n")}`;
       }
@@ -175,7 +209,7 @@ export const tasksTools: ToolSpec[] = [
               : "READY";
           const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
           const f = listFacets.get(t.id) ?? [];
-          return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+          return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
         })
         .join("\n");
     },
@@ -198,6 +232,12 @@ export const tasksTools: ToolSpec[] = [
         .optional()
         .describe("Checklist items that gate completion. Each {description, done?:false}."),
       sectionRef: z.string().optional().describe("Section type this task delivers against."),
+      servesAcs: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The Spec's acceptance criteria this task makes true, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
+        ),
       // spec-423 dec-5 — the forced facet ballot. A COMPLETE verdict over the Memex's
       // facet vocabulary: an explicit true/false for each facet, or none:true for
       // honest no-facet work. REQUIRED where the Memex has a vocabulary (create_task
@@ -230,6 +270,13 @@ export const tasksTools: ToolSpec[] = [
         );
       }
       const { memexId, doc, slugs } = resolved;
+      // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53): a refused ref
+      // must leave no task behind.
+      const servesAcRefs = input.servesAcs as string[] | undefined;
+      const servesAcIds =
+        servesAcRefs !== undefined
+          ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
+          : undefined;
       // FACET BALLOT — REQUIRED where the Memex has a facet vocabulary (re-tightened from
       // the spec-423 dec-5 optional relaxation). ABSENT ballot + non-empty vocab → hard
       // fail with a re-handing remediation error (BEFORE creating, so no orphan task);
@@ -260,8 +307,12 @@ export const tasksTools: ToolSpec[] = [
         acceptanceCriteria,
         sectionRef,
         reqCtx(ctx),
+        { servesAcIds },
       );
       const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: task.seq });
+      // spec-579: the task is committed; what follows only describes it, so a failed read
+      // degrades to no line rather than reporting the create as failed (std-53).
+      const servesSuffix = await describeServedSet(task.id, servesAcIds !== undefined, memexId, doc.id);
       // Store + route the ballot only when one was provided (the top-K governing-standards
       // readout is its payoff); an absent ballot contributes no facet routing.
       const readout = hasBallot
@@ -284,7 +335,7 @@ export const tasksTools: ToolSpec[] = [
         const url = await ctx.workspaceUrl(memexId);
         return (await formatState(url, state, ctx)) + readout;
       }
-      return `Task created: ref: ${taskRef} "${task.title}"${readout}`;
+      return `Task created: ref: ${taskRef} "${task.title}"${servesSuffix}${readout}`;
     },
   },
   {
@@ -312,6 +363,12 @@ export const tasksTools: ToolSpec[] = [
         .optional()
         .describe("Replace the acceptance-criteria checklist (each item: {description, done?:false})."),
       sectionRef: z.string().nullable().optional().describe("Section type this task delivers against. Pass null to clear."),
+      servesAcs: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The Spec's acceptance criteria this task makes true — REPLACES the current set; [] clears it; omit to leave it unchanged —, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
+        ),
       addBlockerRef: z
         .string()
         .optional()
@@ -358,6 +415,12 @@ export const tasksTools: ToolSpec[] = [
       }
       const { memexId, doc, slugs, entity } = resolved;
       const taskUuid = entity.row.id;
+      // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53).
+      const servesAcRefs = input.servesAcs as string[] | undefined;
+      const servesAcIds =
+        servesAcRefs !== undefined
+          ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
+          : undefined;
 
       // Resolve a blocker ref → service-layer handle string. The blocker must
       // live in the same parent doc as the task; the service rejects cross-doc
@@ -412,16 +475,23 @@ export const tasksTools: ToolSpec[] = [
         title !== undefined ||
         description !== undefined ||
         acceptanceCriteria !== undefined ||
-        sectionRef !== undefined
+        sectionRef !== undefined ||
+        servesAcIds !== undefined
       ) {
         const updated = await updateTask(memexId, taskUuid, {
           title,
           description,
           acceptanceCriteria,
           sectionRef,
+          servesAcIds,
         }, reqCtx(ctx));
         const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
-        messages.push(`Task ref: ${taskRef} fields updated.`);
+        const echoed =
+          servesAcIds !== undefined
+            ? await afterCommit("update_task served-ACs echo", () => servedAcHandles(taskUuid))
+            : undefined;
+        const servesSuffix = echoed?.ok ? ` Task ${servesLine(echoed.value)}.` : "";
+        messages.push(`Task ref: ${taskRef} fields updated.${servesSuffix}`);
       }
       // spec-445 dec-1 — edit the task's facet classification through this existing tool:
       // a COMPLETE verdict REPLACES the stored ballot (task_facet_ballots upserts one per
@@ -568,7 +638,7 @@ export const tasksTools: ToolSpec[] = [
       }
 
       if (messages.length === 0) {
-        return "No-op: pass at least one of status, title, description, acceptanceCriteria, sectionRef, facetBallot, addBlockerRef, removeBlockerRef.";
+        return "No-op: pass at least one of status, title, description, acceptanceCriteria, sectionRef, servesAcs, facetBallot, addBlockerRef, removeBlockerRef.";
       }
       return messages.join(" ") + inProgressReadout + completedReadout + facetEditReadout;
     },

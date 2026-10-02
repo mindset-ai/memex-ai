@@ -349,6 +349,12 @@ export const USAGE_EVENT_REGISTRY = [
       "The desktop-app row retired itself because the user's MCP is connected (spec-434 milestone observed, spec-460). Fires at most once per session. Counts only.",
     source: "frontend",
   },
+  {
+    name: "new_design.toggled",
+    description:
+      "The user turned the new design on or off (spec-578 dec-11). props.state ('on' | 'off') is the NEW state; props.surface names where it was changed ('profile'). Nothing else — adoption and turn-back counts only.",
+    source: "frontend",
+  },
   // ── Back-end outcomes (whitelisted mutate() events, dec-8) ───────────────────
   // Name is EXACTLY `${entity}.${action}` so the t-3 whitelist maps 1:1.
   {

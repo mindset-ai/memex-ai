@@ -452,23 +452,25 @@ export async function convertIssueToTask(
 // the loop. Best-effort + idempotent: re-running on an already-resolved Issue is a
 // no-op; a Task with no converted Issue pointing at it is a no-op.
 
-// Has the verifying AC for this conversion gone green? Reads the AC linked via
-// task_satisfies_ac to the satisfying Task, rebuilds its canonical ref, and checks
-// the LATEST test_event by created_at is a 'pass'.
-async function verifyingAcIsGreen(satisfyingTaskId: string, docId: string): Promise<boolean> {
+// Has the verifying AC for this conversion gone green? Reads the AC the conversion
+// parented on the ISSUE (ac_parent_links, parent_kind='issue') — never the satisfying
+// Task's task_satisfies_ac set. spec-579 made that set agent-editable (servesAcs), so
+// reading it would let a relink move the verdict onto another AC, or a cleared set strand
+// the Issue forever (PR #753 review H1). The parent link is written once, by the
+// conversion, and nothing else touches it.
+async function verifyingAcIsGreen(issueId: string, docId: string): Promise<boolean> {
   const links = await db
-    .select({ acId: taskSatisfiesAc.acId, seq: acs.seq })
-    .from(taskSatisfiesAc)
-    .innerJoin(acs, eq(acs.id, taskSatisfiesAc.acId))
-    .where(eq(taskSatisfiesAc.taskId, satisfyingTaskId));
+    .select({ acId: acs.id, seq: acs.seq })
+    .from(acParentLinks)
+    .innerJoin(acs, eq(acs.id, acParentLinks.acId))
+    .where(and(eq(acParentLinks.parentKind, "issue"), eq(acParentLinks.parentId, issueId)));
   if (links.length === 0) return false;
 
   const slugs = await resolveSpecSlugs(docId);
   if (!slugs) return false;
 
-  // ALL verifying ACs for the Task must be green (any failing/absent latest event
-  // blocks resolution). For the conversion path there's exactly one, but we treat
-  // the general case so multi-AC tasks don't resolve prematurely.
+  // ALL verifying ACs of the Issue must be green (any failing/absent latest event
+  // blocks resolution). A conversion parents exactly one, but the general case is kept.
   for (const link of links) {
     const subjectRef = buildAcRef(slugs, link.seq);
     // spec-520 t-11 (ac-25): read the verdict from the SUMMARY, not by scanning the raw
@@ -515,11 +517,10 @@ export async function maybeAutoResolveIssuesForTask(
   });
   if (candidates.length === 0) return [];
 
-  const green = await verifyingAcIsGreen(taskId, task.docId);
-  if (!green) return [];
-
   const resolved: string[] = [];
   for (const issue of candidates) {
+    // Each Issue on its OWN verifying AC (review H1).
+    if (!(await verifyingAcIsGreen(issue.id, task.docId))) continue;
     await mutate(
       {},
       { memexId, docId: issue.docId, entity: "issue", action: "updated" },
@@ -586,13 +587,25 @@ export async function maybeAutoResolveIssuesForAcUid(subjectRef: string): Promis
   // The scoping conjuncts are the part to guard when touching this. `documents.handle`
   // (e.g. `spec-1`) is per-memex, NOT globally unique, so namespace AND memex must both
   // match or a bare handle resolves across tenants [per std-7].
-  const satisfying = await db
-    .select({ taskId: taskSatisfiesAc.taskId, memexId: documents.memexId })
+  // PR #753 review M1/H1: reach the Issue through the AC's OWN parent link and only a
+  // still-`converted` Issue, inside this one statement. Joining task_satisfies_ac instead
+  // returned a row for EVERY task serving the AC once spec-579 let agents link tasks
+  // freely — each costing two more reads on a ~31 ev/s path — and missed a converted
+  // task whose served set had been relinked.
+  const rows = await db
+    .select({ taskId: issues.satisfyingTaskId, memexId: documents.memexId })
     .from(documents)
     .innerJoin(memexes, eq(documents.memexId, memexes.id))
     .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
     .innerJoin(acs, and(eq(acs.briefId, documents.id), eq(acs.seq, acSeq)))
-    .innerJoin(taskSatisfiesAc, eq(taskSatisfiesAc.acId, acs.id))
+    .innerJoin(
+      acParentLinks,
+      and(eq(acParentLinks.acId, acs.id), eq(acParentLinks.parentKind, "issue")),
+    )
+    .innerJoin(
+      issues,
+      and(eq(issues.id, acParentLinks.parentId), eq(issues.status, "converted")),
+    )
     .where(
       and(
         eq(documents.handle, specHandle),
@@ -605,7 +618,10 @@ export async function maybeAutoResolveIssuesForAcUid(subjectRef: string): Promis
   // no such doc, no such AC, or no task satisfying it. All three meant `[]` before and mean
   // `[]` now, so the behaviour is unchanged — only the round trips are gone.
   const resolved: string[] = [];
+  // One task can carry several converted Issues; run its gate once.
+  const satisfying = [...new Map(rows.map((r) => [r.taskId, r])).values()];
   for (const s of satisfying) {
+    if (!s.taskId) continue;
     const ids = await maybeAutoResolveIssuesForTask(s.memexId, s.taskId);
     resolved.push(...ids);
   }

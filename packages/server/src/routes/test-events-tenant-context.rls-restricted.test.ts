@@ -28,6 +28,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, runWithMemexId } from "../db/connection.js";
 import {
+  acParentLinks,
   acs,
   documents,
   issues,
@@ -144,6 +145,9 @@ beforeAll(async () => {
         createdByUserId: userId,
       } as typeof issues.$inferInsert)
       .returning();
+    // spec-579 (PR #753 review H1): auto-resolve finds the verifying AC through its parent
+    // link to the Issue, which convertIssueToTask writes alongside the task link.
+    await db.insert(acParentLinks).values({ acId, parentKind: "issue", parentId: issue!.id });
     issueId = issue!.id;
   });
 

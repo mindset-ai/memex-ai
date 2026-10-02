@@ -24,6 +24,7 @@ import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, runWithMemexId } from "../db/connection.js";
 import {
+  acParentLinks,
   acs,
   documents,
   issues,
@@ -165,10 +166,14 @@ describe("spec-520 ac-25: the auto-resolve gate reads test_event_latest, not the
         .values({ memexId, docId: doc.id, seq: 1, title: "satisfying", description: "", status: "complete" } as typeof tasks.$inferInsert)
         .returning();
       await db.insert(taskSatisfiesAc).values({ taskId: task!.id, acId: ac!.id } as typeof taskSatisfiesAc.$inferInsert);
+      // spec-579 (PR #753 review H1): auto-resolve reads the verifying AC through its
+      // parent link to the Issue — the link convertIssueToTask always writes alongside
+      // the task link — so the fixture builds both, as production does.
       const [issue] = await db
         .insert(issues)
         .values({ memexId, docId: doc.id, seq: 1, title: "awaiting green", body: "", type: "bug", severity: "high", status: "converted", source: "agent", satisfyingTaskId: task!.id, createdByUserId: userId } as typeof issues.$inferInsert)
         .returning();
+      await db.insert(acParentLinks).values({ acId: ac!.id, parentKind: "issue", parentId: issue!.id });
       return { handle: doc.handle, taskId: task!.id, issueId: issue!.id };
     });
 
@@ -215,6 +220,10 @@ describe("spec-520 ac-25: the auto-resolve gate reads test_event_latest, not the
         .insert(issues)
         .values({ memexId, docId: doc.id, seq: 1, title: "awaiting green", body: "", type: "bug", severity: "high", status: "converted", source: "agent", satisfyingTaskId: task!.id, createdByUserId: userId } as typeof issues.$inferInsert)
         .returning();
+      // The parent link convertIssueToTask writes (review round 3): without it the gate
+      // refuses at "no verifying AC" before reading the verdict, and this test would stay
+      // green with a PASS — proving nothing about the FAIL it names.
+      await db.insert(acParentLinks).values({ acId: ac!.id, parentKind: "issue", parentId: issue!.id });
       return { handle: doc.handle, taskId: task!.id, issueId: issue!.id };
     });
 

@@ -290,7 +290,21 @@ describe("POST /llm/chat", () => {
     // { context: "Mock document context", phase: "specify" }.
     // spec-143 t-4 (dec-6) adds a 5th `driftMode` arg — false here (not drift).
     // spec-180 adds a 6th `integrationState` arg — the resolved integration status.
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }));
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
+  });
+
+  it("spec-578 t-10c: a specMapNavigation request reaches buildSystemBlocks as its 10th arg (ac-30)", async () => {
+    const res = await app.request("/llm/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        docId: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        messages: [{ role: "user", content: "Show me dec-2" }],
+        specMapNavigation: true,
+      }),
+    });
+    await res.text();
+    expect(vi.mocked(buildSystemBlocks).mock.lastCall?.[9]).toBe(true);
   });
 
   it("uses fallback context when no docId", async () => {
@@ -320,6 +334,8 @@ describe("POST /llm/chat", () => {
       undefined,
       // spec-482: 9th openingPosture arg — undefined (no docId → no opening posture).
       undefined,
+      // spec-578 t-10c: the 10th specMapNavigation arg — false (no flag sent).
+      false,
     );
   });
 
@@ -340,7 +356,7 @@ describe("POST /llm/chat", () => {
     await res.text();
 
     expect(canWriteMemex).toHaveBeenCalledWith("test-user-id", "test-account-id");
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", true, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }));
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", true, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
   });
 
   it("passes readOnly=false to buildSystemBlocks for a writing member (ac-13)", async () => {
@@ -355,7 +371,7 @@ describe("POST /llm/chat", () => {
     });
     await res.text();
 
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }));
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
   });
 
   // spec-143 t-4 (dec-6): drift mode — the in-UI drift agent runs against the
@@ -395,6 +411,8 @@ describe("POST /llm/chat", () => {
       undefined,
       // spec-482: 9th openingPosture arg — undefined (drift mode → no opening posture).
       undefined,
+      // spec-578 t-10c: the 10th specMapNavigation arg — false (no flag sent).
+      false,
     );
     expect(getToolDefinitions).toHaveBeenCalledWith({ reviewer: false, mode: "drift" });
   });
@@ -736,7 +754,7 @@ describe("spec-126 review overlay", () => {
     // ac-1: the overlay threads reviewer into the server-built prompt + tool list.
     // spec-143 t-4 (dec-6): the 5th driftMode arg is false here; getToolDefinitions
     // now also receives `mode` (undefined when not in drift mode).
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, true, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }));
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, true, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
     expect(getToolDefinitions).toHaveBeenCalledWith({ reviewer: true, mode: undefined });
   });
 

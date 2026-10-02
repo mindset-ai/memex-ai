@@ -372,6 +372,8 @@ export async function seedAc(opts: {
   docId: string;
   kind?: "scope" | "implementation";
   statement: string;
+  /** spec-578 t-5: parent the AC on a decision (real createAc parent link). */
+  parentDecisionId?: string;
 }): Promise<{ acId: string; seq: number; subjectRef: string | null }> {
   return call("POST", "/seed-ac", opts);
 }
@@ -472,6 +474,8 @@ export async function seedTask(opts: {
   title: string;
   description?: string;
   status?: "not_started" | "in_progress" | "complete";
+  /** spec-579: AC ids the task serves, written through the real createTask path. */
+  servesAcIds?: string[];
 }): Promise<{ taskId: string; seq: number }> {
   return call("POST", "/seed-task", opts);
 }

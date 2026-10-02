@@ -100,15 +100,22 @@ const SHARED_HELPER =
  *   SpecList               — same; names `acHealth` when asking for it.
  *   DocDocument / Pulse    — pages that fetch and distribute; no figure of
  *                            their own.
+ *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
+ *                            DocDocument): counts UNVERIFIED ACs for "N ACs must
+ *                            be verified"; shows no coverage figure.
+ *   ItemActions            — the map's actions on one item (spec-578 t-6): one
+ *                            AC's accept toggle; a state, never a ratio.
  */
 const PASS_THROUGH = [
   'components/AcPill.tsx',
   'components/DecisionPanel.tsx',
+  'components/PhaseDirective.tsx',
   'components/pulse/HotSpecs.tsx',
   'components/spec-board/KanbanColumn.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
   'pages/DocDocument.tsx',
   'pages/Pulse.tsx',
+  'spec-map/ItemActions.tsx',
   'pages/SpecList.tsx',
 ];
 

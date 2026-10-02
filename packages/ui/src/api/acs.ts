@@ -46,6 +46,10 @@ export interface AcWithVerification {
   canonicalRef: string;
   tests: AcTestSnapshot[];
   verificationState: AcVerificationState;
+  /** spec-566 t-2 (ac-7): the AC holds an unaccepted supersession proposal. A fact
+   *  apart from the verdict (the server keeps it out of VerificationState). Proposals
+   *  filed since the last gate override block the move to done (done-gate.ts). */
+  supersessionProposed: boolean;
   daysSinceLastRun: number | null;
   /** Polymorphic parent links — used by the Decisions tab strip to filter
    *  ACs whose parents include a given decisionId. Empty array means the AC
@@ -53,6 +57,13 @@ export interface AcWithVerification {
   // Wire-format discriminator: the server sends the DB `parent_kind` value,
   // which stays 'brief' (see services/acs.ts ParentKind). Not the product noun.
   parents: Array<{ kind: 'brief' | 'decision'; id: string }>;
+  /** spec-578 dec-13: on a superseded AC, the decision that superseded it and its
+   *  successor (null when retired without replacement, or not identifiable). null
+   *  on live ACs. Derived on read by the server, never inferred here. */
+  supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /** spec-579: the tasks recorded as serving this AC, and their seqs. */
+  servedByTaskIds: string[];
+  servedByTaskSeqs: number[];
 }
 
 export interface AcAlignmentDay {

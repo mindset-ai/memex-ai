@@ -1,3 +1,4 @@
+import { useNewDesign } from './design/newDesign';
 import {
   Fragment,
   Suspense,
@@ -67,6 +68,15 @@ const DocumentList = lazy(() =>
 const DocDocument = lazy(() =>
   import('./pages/DocDocument').then((m) => ({ default: m.DocDocument })),
 );
+// spec-578 t-4 (ac-13): with the new design on, a Spec URL opens the phase-lens page;
+// with it off, the tabbed page exactly as before. Deep links (…/decisions/dec-N and
+// the like) stay on the tabbed page until the map can open an item (t-5/t-6).
+const SpecMapPage = lazy(() =>
+  import('./spec-map/SpecMapPage').then((m) => ({ default: m.SpecMapPage })),
+);
+function SpecPageForDesign() {
+  return useNewDesign() ? <SpecMapPage /> : <DocDocument />;
+}
 const InstallAuth = lazy(() => import('./pages/InstallAuth').then((m) => ({ default: m.InstallAuth })));
 const OauthAuthorize = lazy(() =>
   import('./pages/OauthAuthorize').then((m) => ({ default: m.OauthAuthorize })),
@@ -667,7 +677,7 @@ export function PostLoginRouter() {
           path="specs/:id"
           element={
             <DocumentShell>
-              <DocDocument />
+              <SpecPageForDesign />
             </DocumentShell>
           }
         />

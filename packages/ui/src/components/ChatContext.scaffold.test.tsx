@@ -197,4 +197,17 @@ describe('ChatContext scaffoldNav from render_navigate (issue-6, ac-9)', () => {
     await act(async () => { ctx.enterScaffoldMode(); });
     expect(screen.getByTestId('nav-seq').textContent).toBe('null');
   });
+
+  // spec-578 t-10c, #763 review M1: a Spec navigation must not outlive the Spec it was for.
+  it('a change of the open Spec clears a pending navigation', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-30');
+    renderProvider();
+    await act(async () => { ctx.setDocId('spec-a'); });
+    navigateTo({ surface: 'spec', ref: 'dec-3' });
+    await act(async () => { ctx.sendMessage('show dec-3'); });
+    await waitFor(() => expect(screen.getByTestId('nav-seq').textContent).toBe('1'));
+    await act(async () => { ctx.setDocId('spec-b'); });
+    expect(screen.getByTestId('nav-seq').textContent).toBe('null');
+  });
 });
+

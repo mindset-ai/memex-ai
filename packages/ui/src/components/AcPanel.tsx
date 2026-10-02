@@ -27,12 +27,13 @@
 // don't burn cycles on inactive sessions. SSE-over-bus is the eventual
 // upgrade path; see services/acs.ts comments and the hypothesis doc.
 
+import { LinkChips } from './LinkChips';
+import { acProgress } from './progressMeters';
+import { toggleAcAcceptance } from './specItemActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchAcsForBrief,
   fetchAcAlignmentHistory,
-  acceptAc,
-  unacceptAc,
   type AcWithVerification,
   type AcAlignmentDay,
   type AcVerificationState,
@@ -48,7 +49,7 @@ import { Metric, type BarSegment } from './MetricBar';
 import type { GuidanceBlock } from '@memex/shared';
 // spec-566 dec-2 — one rendering decision for the superseded count, shared with
 // the MCP coverage header and the other seven coverage surfaces.
-import { isLiveAcStatus, coverageAnnotationLabels } from '@memex/shared';
+import { coverageAnnotationLabels } from '@memex/shared';
 
 interface AcPanelProps {
   docId: string;
@@ -207,8 +208,22 @@ function UnifiedAcHeader({
   // expected to satisfy; leaving it out silently would let a Spec reach 100% by
   // retiring what it could not satisfy. It leaves the maths and is counted
   // beside it. `isLiveAcStatus` is the same rule the MCP coverage header uses.
-  const live = rows.filter((r) => isLiveAcStatus(r.ac.status));
-  const supersededCount = rows.filter((r) => r.ac.status === 'superseded').length;
+  // The figures are computed by the shared progressMeters module (spec-578 ac-27), so the
+  // new Spec map's column header shows the same numbers. The reasoning lives there.
+  const {
+    live,
+    supersededCount,
+    verified,
+    failing,
+    untested,
+    stale,
+    accepted,
+    covered,
+    total,
+    testDerivedCount,
+    pctCovered,
+    pctVerified,
+  } = acProgress(rows);
   const annotations = coverageAnnotationLabels({
     superseded: supersededCount,
     overrides: gateOverrides,
@@ -216,35 +231,6 @@ function UnifiedAcHeader({
   });
   const supersededLabel = annotations.length ? annotations.join(' · ') : null;
 
-  const verified = live.filter((r) => r.verificationState === 'verified');
-  const failing = live.filter((r) => r.verificationState === 'failing');
-  const untested = live.filter((r) => r.verificationState === 'untested');
-  const stale = live.filter((r) => r.verificationState === 'stale');
-  const accepted = live.filter((r) => r.verificationState === 'accepted');
-  const total = live.length;
-
-  // Two metrics, both load-bearing:
-  //   coverage    = ACs with at least one test / total. Drives the
-  //                 "ask the agent to add tests or drop frivolous ACs"
-  //                 conversation. Upstream of verification — you can't
-  //                 verify what isn't covered.
-  //   verification = ACs that pass / ACs that have tests. The classic
-  //                 "are we honouring our claims" headline. Denominator is
-  //                 covered ACs, not total — otherwise an untested-heavy
-  //                 spec reads as a failing spec, which it isn't.
-  //
-  // spec-188 dec-1: manually-accepted ACs count toward the verified headline —
-  // they join both the numerator and the denominator (an accepted AC usually
-  // has no tests, so it wouldn't otherwise appear in either). The four states
-  // verified / failing / stale / accepted partition that denominator exactly.
-  const covered = live.filter((r) => r.tests.length > 0);
-  const pctCovered = total === 0 ? 0 : Math.round((covered.length / total) * 100);
-  const testDerivedCount = verified.length + failing.length + stale.length;
-  const accountable = testDerivedCount + accepted.length;
-  const pctVerified =
-    accountable === 0
-      ? 0
-      : Math.round(((verified.length + accepted.length) / accountable) * 100);
   const lastVerified = lastVerifiedAt(live);
   // The encouraging "ACs written, no tests yet" framing, unchanged — EXCEPT for
   // a Spec whose criteria were ALL superseded. That one has no live criteria at
@@ -515,6 +501,11 @@ function UnifiedAcList({
                 <KindBadge kind={r.ac.kind} />
               </div>
               <MarkdownText inline className="text-base text-body">{r.ac.statement}</MarkdownText>
+              <LinkChips
+                label="Served by"
+                handles={(r.servedByTaskSeqs ?? []).map((n) => `t-${n}`)}
+                testId={`ac-served-by-${r.ac.seq}`}
+              />
               <AcRowMeta row={r} onInvestigate={onInvestigate} />
               {/* spec-188 (ac-1): the accept action sits alongside the
                   test-history toggle. The collapsible keeps the full row
@@ -538,7 +529,7 @@ function UnifiedAcList({
 // reflects whether an acceptance RECORD exists (ac.acceptedAt), not the
 // derived state — an accepted-but-suppressed AC (failing evidence) still
 // shows "Un-accept" so the override stays discoverable and revocable.
-function AcAcceptToggle({
+export function AcAcceptToggle({
   row,
   onToggle,
 }: {
@@ -789,11 +780,7 @@ export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, prompt
   // the next poll tick. Errors propagate to the toggle's inline error state.
   const handleAcceptToggle = useCallback(
     async (row: AcWithVerification) => {
-      if (row.ac.acceptedAt != null) {
-        await unacceptAc(row.ac.id);
-      } else {
-        await acceptAc(row.ac.id);
-      }
+      await toggleAcAcceptance(row);
       await load();
     },
     [load],

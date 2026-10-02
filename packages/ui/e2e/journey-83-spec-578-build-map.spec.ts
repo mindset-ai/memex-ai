@@ -1,0 +1,173 @@
+import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
+import type { Page } from "@playwright/test";
+import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
+import { installAcEmission } from "./helpers/emit-ac.js";
+
+// spec-578 t-5 — the PR-gate journey (std-28) for the build map.
+//
+// Seeded through the real services (decision → AC parent link, task → AC link via
+// servesAcs), then read through the real page with the new design on:
+//   * the four columns, each with its header figure (ac-14, ac-27),
+//   * focusing a task lights exactly what it links to (ac-15, ac-3),
+//   * the list view carries the same items and links, and an item opens in full
+//     beside the map (ac-5, ac-2),
+//   * browsing the map writes nothing.
+const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
+const T1 = "the build map shows the Spec's items in four columns, lights an item's links, and opens one in full";
+const T2 = "the map's nodes wear the prototype's shapes and state colours, and hovering one dims the rest and lights its links";
+
+installAcEmission(test, import.meta.url, {
+  [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
+  [T2]: [`${SPEC}/acs/ac-44`, `${SPEC}/acs/ac-46`],
+});
+
+async function setSwitch(page: Page, on: boolean) {
+  await page.goto(bareUrl("/settings/profile"));
+  const toggle = page.getByRole("switch", { name: /new design/i });
+  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", String(on));
+}
+
+test(T1, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83a") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Build map journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const d = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Export granularity",
+    options: [{ label: "Per invoice" }, { label: "Per line item" }],
+  });
+  const a1 = await seedAc({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    kind: "implementation",
+    statement: "Exports reconcile to the ledger",
+    parentDecisionId: d.decisionId,
+  });
+  const a2 = await seedAc({ memexId: tenant.memexId, docId: spec.docId, statement: "Exports are fast" });
+  const t = await seedTask({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Build the exporter",
+    status: "in_progress",
+    servesAcIds: [a1.acId],
+  });
+  const i = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Export crashes on empty set" });
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+
+  // ac-14 / ac-27: four columns, each carrying its figure.
+  for (const kind of ["decision", "ac", "task", "issue"]) {
+    await expect(page.getByTestId(`meter-${kind}`)).toBeVisible();
+  }
+  await expect(page.getByTestId("meter-task")).toHaveText("0% complete");
+  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
+  for (const h of [`dec-${d.seq}`, `ac-${a1.seq}`, `ac-${a2.seq}`, `t-${t.seq}`, `issue-${i.seq}`]) {
+    await expect(node(h)).toBeVisible();
+  }
+
+  const writes: string[] = [];
+  const appHost = new URL(bareUrl("/")).hostname;
+  page.on("request", (req) => {
+    const u = req.url();
+    if (req.method() !== "GET" && new URL(u).hostname === appHost && !/\/presence|\/telemetry/.test(u)) {
+      writes.push(`${req.method()} ${u}`);
+    }
+  });
+
+  // ac-15 / ac-3: focusing the task lights the AC it serves, and only that.
+  await node(`t-${t.seq}`).focus();
+  await expect(node(`ac-${a1.seq}`)).toHaveAttribute("data-linked", "true");
+  await expect(node(`ac-${a2.seq}`)).toHaveAttribute("data-dimmed", "true");
+  await expect(node(`issue-${i.seq}`)).toHaveAttribute("data-dimmed", "true");
+  // The decision→AC and AC→task links are drawn.
+  await expect(page.locator('path[data-link-kind="decision-ac"]')).toHaveCount(1);
+  await expect(page.locator('path[data-link-kind="ac-task"]')).toHaveCount(1);
+
+  // ac-2: an item opens in full beside the map.
+  await node(`ac-${a1.seq}`).click();
+  const detail = page.getByRole("region", { name: `ac-${a1.seq}` });
+  await expect(detail).toContainText("Exports reconcile to the ledger");
+  await expect(detail).toContainText(`dec-${d.seq}`);
+  await expect(detail).toContainText(`t-${t.seq}`);
+
+  // ac-5: the list view carries the same items.
+  await page.getByRole("button", { name: /list view/i }).click();
+  const list = page.getByRole("list", { name: /spec items/i });
+  await expect(list.getByRole("listitem")).toHaveCount(5);
+
+  expect(writes).toEqual([]);
+});
+
+// spec-578 t-14 (ac-44, ac-46) — what jsdom cannot show: the styles actually applied.
+// The shape per kind, the state colour taken from the map tokens (dec-15), the "?" on
+// a decision with no AC, and, on hover, the computed dim of the rest and the lit link.
+test(T2, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83b") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Map nodes journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const linked = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Export granularity",
+    options: [{ label: "Per invoice" }, { label: "Per line item" }],
+  });
+  const bare = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Retention window",
+    options: [{ label: "30 days" }, { label: "90 days" }],
+  });
+  const a = await seedAc({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    statement: "Exports reconcile to the ledger",
+    parentDecisionId: linked.decisionId,
+  });
+  const t = await seedTask({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Build the exporter",
+    status: "in_progress",
+    servesAcIds: [a.acId],
+  });
+  const i = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Export crashes on empty set" });
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
+
+  // ac-44: shape gives the kind, state gives the colour and the symbol.
+  const shapes: [string, string, string][] = [
+    [`dec-${linked.seq}`, "diamond", "active"],
+    [`ac-${a.seq}`, "circle", "pending"],
+    [`t-${t.seq}`, "square", "active"],
+    [`issue-${i.seq}`, "triangle", "active"],
+  ];
+  for (const [h, shape, state] of shapes) {
+    await expect(node(h)).toHaveAttribute("data-state", state);
+    await expect(node(h).locator("svg[data-glyph]")).toHaveAttribute("data-shape", shape);
+  }
+  await expect(node(`ac-${a.seq}`).locator("[data-node-head]")).toHaveText(`ac-${a.seq} · Untested`);
+  // The fill is the map token, not a status colour: read both from the live page.
+  const fill = await node(`t-${t.seq}`).locator("svg [class^='map-fill-']").evaluate((el) => getComputedStyle(el).fill);
+  const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ch-map-active").trim());
+  expect(fill).toBe(`rgb(${token.split(/\s+/).join(", ")})`);
+  // The decision with no AC on record carries the "?"; the linked one does not.
+  await expect(node(`dec-${bare.seq}`).locator("[data-no-ac]")).toBeVisible();
+  await expect(node(`dec-${linked.seq}`).locator("[data-no-ac]")).toHaveCount(0);
+
+  // ac-46: hovering the task dims what it does not touch and lights its link.
+  await node(`t-${t.seq}`).hover();
+  await expect(node(`issue-${i.seq}`)).toHaveCSS("opacity", "0.14");
+  await expect(node(`ac-${a.seq}`)).toHaveCSS("opacity", "1");
+  await expect(page.locator('path[data-link-kind="ac-task"]')).toHaveCSS("stroke-width", "2.2px");
+  await expect(page.locator('path[data-link-kind="decision-ac"]')).toHaveCSS("opacity", "0.14");
+  // Leaving the map restores everything.
+  await page.mouse.move(0, 0);
+  await expect(node(`issue-${i.seq}`)).toHaveCSS("opacity", "1");
+});

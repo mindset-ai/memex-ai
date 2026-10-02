@@ -1,3 +1,4 @@
+import { PhaseDirective } from './PhaseDirective';
 import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
@@ -58,7 +59,7 @@ export interface ChatPanelProps {
 // the "private chat" qualifier keeps the old name's privacy connotation.
 function AssistantHeading() {
   return (
-    <h3 className="text-sm font-medium text-secondary">
+    <h3 className="chat-heading text-sm font-medium text-secondary">
       Spec assistant{' '}
       <span className="text-xs font-normal text-muted">· private chat</span>
     </h3>
@@ -96,7 +97,7 @@ function HeaderControls({
           data-testid="chat-collapse"
           aria-label="Collapse agent panel"
           title="Collapse panel"
-          className="flex-none text-muted hover:text-primary transition-colors"
+          className="chat-iconbtn flex-none text-muted hover:text-primary transition-colors"
         >
           {/* Double chevron-left — collapse toward the left edge it lives on. */}
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -146,7 +147,7 @@ export function makesCodeShapedClaims(content: string): boolean {
 }
 
 export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPanelProps = {}) {
-  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
+  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
   // spec-389: the docking shell (ResizableChatRail / DocumentShell) injects a
   // collapse handler when the panel can close to its strip; absent → no control.
   const { onCollapse } = useChatCollapse();
@@ -372,6 +373,15 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             posture-specific copy (dec-2). Clicking one injects that review
             prompt straight into the chat; the block disappears the moment a
             conversation starts (messages.length > 0). */}
+        {/* spec-578 t-10a (ac-29): on the new Spec page, an empty thread opens on the
+            Spec's next step — the gate line's own PhaseGate, rendered by the same
+            component, so the two never disagree. Static: no LLM call. */}
+        {messages.length === 0 && !scopedMode && nextStep && (
+          <div data-testid="assistant-next-step" className="chat-bubble mx-2 mt-4 rounded-md border border-edge bg-surface px-3 pt-3">
+            <p className="chat-bubble-who mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
+            <PhaseDirective gate={nextStep} />
+          </div>
+        )}
         {messages.length === 0 && showReviewActions && (
           <div
             data-testid="agent-review-actions"
@@ -395,7 +405,8 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             </div>
           </div>
         )}
-        {messages.length === 0 && !showReviewActions && !scopedMode && (
+        {/* t-14: when the thread opens on the next step, that IS the opening line. */}
+        {messages.length === 0 && !showReviewActions && !scopedMode && !nextStep && (
           <div className="text-sm text-muted text-center py-8">
             {canChat ? 'Ask a question about this Spec...' : 'Open a Spec to start chatting'}
           </div>
@@ -504,7 +515,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
                       : 'Open a Spec first'
             }
             rows={3}
-            className="pb-11"
+            className="chat-composer pb-11"
           />
           <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
             {isStreaming && (

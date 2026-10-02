@@ -35,7 +35,9 @@ import { ValidationError } from "../types/errors.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-565/acs/ac-${n}`;
 
-/** The content-bearing optionals create_task declares (handlers/tasks.ts). `verbose` is
+/** The content-bearing optionals create_task declared at the 2026-09-13 incident — the
+ *  replay set these mechanism tests pass explicitly. The LIVE schema has since grown
+ *  (spec-579 added servesAcs); the ac-4 anchor below tracks it. `verbose` is
  *  NOT among them — it is the universal VERBOSE_FIELD, and naming it in a diagnosis
  *  about missing content would misdescribe the fault (dec-1). */
 const CREATE_TASK_OPTIONALS = ["acceptanceCriteria", "sectionRef", "facetBallot"] as const;
@@ -399,7 +401,8 @@ describe("spec-565 ac-4 — the optionals are derived from the schema, not hand-
       // an optional, this reds and forces a conscious look rather than a silent drift.
       expect(derived, name).toEqual(
         name === "create_task"
-          ? ["acceptanceCriteria", "sectionRef", "facetBallot"]
+          ? // spec-579 added servesAcs: content-bearing, so the refusal names it too.
+            ["acceptanceCriteria", "sectionRef", "servesAcs", "facetBallot"]
           : ["context", "status", "options", "facetBallot"],
       );
 

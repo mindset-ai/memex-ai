@@ -10,6 +10,9 @@ import {
 } from './ExecutionPlanModal';
 import { Badge } from './ui';
 import { FacetPills } from './FacetPills';
+import { LinkChips } from './LinkChips';
+import { taskProgress } from './progressMeters';
+import { taskChip } from './specItemActions';
 import { Metric } from './MetricBar';
 import { MarkdownText } from './chat/MarkdownText';
 
@@ -117,7 +120,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
         >
           <Metric
             label="complete"
-            percent={Math.round((complete.length / tasks.length) * 100)}
+            percent={taskProgress(tasks).pctComplete}
             colourClass="green"
             caption={`${complete.length} of ${tasks.length} task${
               tasks.length === 1 ? '' : 's'
@@ -142,11 +145,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
               data-task-seq={`T-${t.seq}`}
               data-task-status={display}
               onClick={() =>
-                chat.addContextChip({
-                  type: 'task',
-                  id: t.id,
-                  label: `Task T-${t.seq}`,
-                })
+                chat.addContextChip(taskChip(t))
               }
               className="group/task px-3 py-2.5 rounded-md border cursor-pointer transition-colors bg-surface/50 border-edge-subtle hover:bg-card-hover"
             >
@@ -156,11 +155,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
                 </span>
                 <button
                   onClick={() =>
-                    chat.addContextChip({
-                      type: 'task',
-                      id: t.id,
-                      label: `Task T-${t.seq}`,
-                    })
+                    chat.addContextChip(taskChip(t))
                   }
                   className="flex-none opacity-0 group-hover/task:opacity-100 transition-opacity p-0.5 rounded-sm hover:bg-card-hover -ml-1"
                   title="Focus chat on this task"
@@ -179,6 +174,13 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
                     <Badge status="archived" label={t.sectionRef} className="mt-1" />
                   )}
                   <FacetPills facetKeys={t.facetKeys} className="mt-1.5" />
+                  <div className="mt-1.5">
+                    <LinkChips
+                      label="Serves"
+                      handles={(t.servesAcSeqs ?? []).map((n) => `ac-${n}`)}
+                      testId={`task-serves-${t.seq}`}
+                    />
+                  </div>
                   {t.acceptanceCriteria && t.acceptanceCriteria.length > 0 && (
                     <div className="mt-1.5 space-y-0.5">
                       {t.acceptanceCriteria.map((ac, i) => (

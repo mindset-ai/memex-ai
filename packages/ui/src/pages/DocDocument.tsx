@@ -39,23 +39,20 @@ import { useChat } from '../components/ChatContext';
 import { useSwitchPosture } from '../hooks/useSwitchPosture';
 import { PostureDropdown, HEADER_PILL_CLASS } from '../components/PostureDropdown';
 import {
-  countUnresolvedDecisions,
   countStaleAcs,
-  isSpecNarrativeStale,
   HANDOFF_BUTTON_BY_PHASE,
   isQaReportSectionType,
 } from '@memex/shared';
 import { QaReportCard, selectQaReports } from '../components/QaReportCard';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
 import { COMMENT_PARAM, commentHandle, parseCommentParam } from '../utils/commentDeepLink';
-import { phaseDisplayName } from '../utils/phaseDisplay';
+import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { ShareModal } from '../components/ShareModal';
 import { ShareSpecDialog } from '../components/ShareSpecDialog';
 import { useHeaderSlot } from '../components/HeaderSlot';
 import { SpecMenu, type SpecMenuItem } from '../components/SpecMenu';
 import { RenameSpecDialog } from '../components/RenameSpecDialog';
 import { MoveSpecDialog } from '../components/MoveSpecDialog';
-import { SupersededByBanner, ReplacesBanner } from '../components/SupersessionBanner';
 import { specToMarkdown, downloadMarkdown, type MarkdownOptions } from '../utils/specMarkdown';
 import { renderSpecInitPrompt, type InitPromptMode } from '../utils/specInitPrompt';
 import { formatDate, docSeq } from '../utils/format';
@@ -64,7 +61,7 @@ import { PromptButton } from '../components/PromptButton';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { BylineSensitive } from '../components/BylineSensitive';
-import { SensitiveBanner } from '../components/SensitiveBanner';
+import { SpecTitleBanners } from '../components/SpecTitleBanners';
 import { useDocRole } from '../hooks/useDocRole';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
@@ -727,44 +724,19 @@ export function DocDocument() {
   // already-fetched AC / task sets plus the shared open-decision count.
   // `hasAcceptanceCriteria` informs specify→build; `openTaskCount` build→verify;
   // `unverifiedAcCount` verify→done. Only active ACs count toward verification.
+  // spec-578 t-4 (ac-29): derived by the shared gate module, so every surface that
+  // shows "what blocks this phase" counts from the same data in the same way.
+  // (The spec-196 / spec-569 reasoning behind each count lives beside phaseGateFacts.)
+  const gateFacts = phaseGateFacts({
+    phase,
+    narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
+    decisions: decs,
+    acs,
+    tasks: ts,
+  });
   const activeAcs = acs.filter((a) => a.ac.status === 'active');
-  const hasAcceptanceCriteria = activeAcs.length > 0;
-  const unverifiedAcCount = activeAcs.filter((a) => a.verificationState !== 'verified').length;
-  const openTaskCount = ts.filter((t) => t.status !== 'complete').length;
-  const openDecisionCount = countUnresolvedDecisions(
-    decs.map((d) => ({
-      id: d.id,
-      createdAt: d.createdAt,
-      resolvedAt: d.resolvedAt,
-      status: d.status,
-    })),
-  );
-  // spec-196 dec-2: the specify→build rubric also gates on narrative freshness.
-  // Same shared signal the refresh affordances key on — any decision modified
-  // after `narrativeLastConsolidatedAt` means the prose hasn't caught up with
-  // the decisions graph yet.
-  // spec-569 t-7: DECISIONS ONLY, deliberately. This value feeds the fragment
-  // whose copy spec-196 ac-10 pins verbatim — "must be updated to reflect the
-  // resolved decisions". t-2 widened the shared predicate to count
-  // meaning-changed criteria, and passing that mixed boolean here made the
-  // sentence name an input that had not moved, which spec-569 ac-4 forbids.
-  //
-  // The answer is not to rewrite spec-196's approved copy: that would make its
-  // ac-10 false, and editing its test to match would turn a criterion green
-  // while its statement lied — this Spec's own defect, committed by this Spec.
-  // So the decision path keeps its decisions-only input and its exact wording,
-  // and criteria get their OWN fragment (dec-2 option b, t-8). The empty array
-  // is a statement, not a default: no criterion may reach this sentence.
-  const narrativeStaleFromDecisions = isSpecNarrativeStale(
-    doc.narrativeLastConsolidatedAt ?? null,
-    decs.map((d) => ({
-      id: d.id,
-      createdAt: d.createdAt,
-      resolvedAt: d.resolvedAt,
-      status: d.status,
-    })),
-    [],
-  );
+  const hasAcceptanceCriteria = gateFacts.activeAcCount > 0;
+  const { unverifiedAcCount, openTaskCount, openDecisionCount, narrativeStaleFromDecisions } = gateFacts;
 
   // spec-569 dec-2 (b) — the criterion path. Separate from the value above by
   // design: this one crosses every phase, because a superseded criterion will
@@ -790,109 +762,12 @@ export function DocDocument() {
   // ("Decisions and ACs must be created…"). Each phase's line renders only on
   // that phase's own layout — a directive about specify→build is noise while
   // browsing the build tab from verify.
-  const pluralise = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-  type DirectivePart = { em: string; rest: string };
-  const directiveLine = (parts: DirectivePart[], target: string, tail = '') => {
-    if (parts.length === 0) return null;
-    // Merge consecutive same-requirement fragments: their entities join with
-    // "and" ahead of one shared verb phrase. Distinct requirements also join
-    // with "and" ("4 Decisions must be resolved and ACs must be created").
-    const groups: { ems: string[]; rest: string }[] = [];
-    for (const p of parts) {
-      const last = groups[groups.length - 1];
-      if (last && last.rest === p.rest) last.ems.push(p.em);
-      else groups.push({ ems: [p.em], rest: p.rest });
-    }
-    return (
-      <p
-        data-testid="phase-directive"
-        className="mb-3 text-sm text-status-warning-text flex items-start gap-1.5"
-      >
-        <span aria-hidden="true">⚠</span>
-        <span>
-          {groups.map((g, gi) => (
-            <span key={gi}>
-              {gi > 0 && ' and '}
-              {g.ems.map((em, ei) => (
-                <span key={ei}>
-                  {ei > 0 && ' and '}
-                  <strong className="font-semibold">{em}</strong>
-                </span>
-              ))}{' '}
-              {g.rest}
-            </span>
-          ))}{' '}
-          before this spec can move to {phaseDisplayName(target)}
-          {tail}.
-        </span>
-      </p>
-    );
-  };
-  // spec-196 dec-2: the narrative-staleness condition joins the specify→build
-  // axis — but only once every decision is resolved (consolidating while
-  // decisions are still open would be premature; the prose chases a moving
-  // target). Mirrors the Rubicon line's fragment + how-to tail (dec-3 copy).
-  const planNarrativeStale =
-    decs.length > 0 && openDecisionCount === 0 && narrativeStaleFromDecisions;
-  const planDirective = directiveLine(
-    phase === 'specify'
-      ? [
-          ...(decs.length === 0
-            ? [{ em: 'Decisions', rest: 'must be created' }]
-            : openDecisionCount > 0
-              ? [{ em: pluralise(openDecisionCount, 'Decision'), rest: 'must be resolved' }]
-              : []),
-          ...(planNarrativeStale
-            ? [
-                {
-                  em: 'The spec narrative',
-                  rest: 'must be updated to reflect the resolved decisions',
-                },
-              ]
-            : []),
-          ...(!hasAcceptanceCriteria
-            ? [{ em: 'Acceptance Criteria (ACs)', rest: 'must be created' }]
-            : []),
-        ]
-      : [],
-    'build',
-    planNarrativeStale ? ' — use the refresh action to generate the update prompt' : '',
-  );
-  const buildDirective = directiveLine(
-    phase === 'build'
-      ? ts.length === 0
-        ? // The zero-task hole: a build with no tasks hasn't built anything.
-          [{ em: 'Tasks', rest: 'must be created and completed' }]
-        : openTaskCount > 0
-          ? [
-              {
-                em: pluralise(openTaskCount, 'Task'),
-                rest: 'must be completed (or kicked to Issues)',
-              },
-            ]
-          : []
-      : [],
-    'verify',
-  );
-  const verifyDirective = directiveLine(
-    phase === 'verify'
-      ? !hasAcceptanceCriteria
-        ? // Same hole: nothing to verify against.
-          [{ em: 'Acceptance Criteria (ACs)', rest: 'must be created and verified' }]
-        : unverifiedAcCount > 0
-          ? [
-              {
-                em:
-                  unverifiedAcCount === 1
-                    ? '1 Acceptance Criterion (AC)'
-                    : `${unverifiedAcCount} Acceptance Criteria (ACs)`,
-                rest: 'must be verified',
-              },
-            ]
-          : []
-      : [],
-    'done',
-  );
+  // spec-578 t-4 (ac-29): the gate is computed by ONE shared function, so this page,
+  // the new Spec page's level bar and the assistant's opening step agree word for word.
+  const gate = phaseGate(gateFacts);
+  const planDirective = phase === 'specify' ? <PhaseDirective gate={gate} /> : null;
+  const buildDirective = phase === 'build' ? <PhaseDirective gate={gate} /> : null;
+  const verifyDirective = phase === 'verify' ? <PhaseDirective gate={gate} /> : null;
 
   // spec-282 (dec-2): the ONE ordered sub-tab inventory the unified control
   // carries in every phase — Narrative · Comments · Decisions & ACs · Agent
@@ -1313,24 +1188,9 @@ export function DocDocument() {
           act on it. There is no control here to set or clear this state; it is
           recorded exclusively over MCP (dec-4), and no copy suggests otherwise, so no
           std-34 Prompt Button obligation attaches. */}
-      {/* spec-535 dec-4 — the SIGNAL half. Sits with the other near-title banners
-          rather than on the byline: that row is neutral grey metadata, and a
-          danger signal there is camouflaged by it. Rendered for EVERY reader,
-          including read-only visitors — only the setter (BylineSensitive) is
-          gated on write access, never the warning. No std-34 Prompt Button
-          obligation: the flag is settable from this page, so no copy points at an
-          MCP-only step. */}
-      {doc.sensitive && <SensitiveBanner contactName={doc.sensitiveByName ?? null} />}
-      {doc.supersededByHandle && (
-        <SupersededByBanner
-          successorHandle={doc.supersededByHandle}
-          supersededAt={doc.supersededAt ?? null}
-          note={doc.supersessionNote ?? null}
-        />
-      )}
-      {(doc.replacesHandles?.length ?? 0) > 0 && (
-        <ReplacesBanner predecessorHandles={doc.replacesHandles ?? []} />
-      )}
+      {/* spec-535 dec-4 / spec-521 — the near-title warnings, shared with the new Spec
+          page (spec-578 issue-3) so the two cannot drift. Rationale beside the component. */}
+      <SpecTitleBanners doc={doc} />
 
       {/* spec-182 dec-1: ONE shared phase block for every posture — the
           spec-159 ac-19 reviewer fork is dissolved (a writable reviewer used to

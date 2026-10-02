@@ -86,6 +86,21 @@ export const BASE_READ_ONLY: PromptBlockNode = {
     'spec-111 dec-2: a signed-in non-member on a public Memex gets a read-only React agent. This block is injected only when the per-request readOnly flag is set, so it is intentionally NOT in any phase\'s promptBlockIds — buildSystemBlocks appends it conditionally. React-only: the MCP surface enforces read-only structurally via the readOnlyHint gate, not via prompt prose.',
 };
 
+// spec-578 t-10c (ac-30) — the new Spec page can bring any of its items forward. A
+// conditionally-injected react_only block like BASE_READ_ONLY: NOT in any phase's
+// promptBlockIds; buildSystemBlocks appends it only when the request says its surface
+// can navigate (the new Spec page sets `specMapNavigation`). The tabbed page ignores
+// render_navigate for Spec items, so its agent is never told to use it there.
+export const BASE_SPEC_MAP_NAVIGATION: PromptBlockNode = {
+  kind: 'prompt_block',
+  id: 'spec-map-navigation',
+  surface: 'react_only',
+  text:
+    "The Spec page in front of the user can bring any of this Spec's items forward and highlight it. When the conversation turns to a specific decision, acceptance criterion, task, issue or section, navigate the user to it with the render_navigate tool (surface 'spec', ref set to its handle: dec-N, ac-N, t-N, issue-N or s-N) rather than describing where to find it. Navigate to one item at a time, only to items of this Spec, and never claim you highlighted something you did not navigate to.",
+  rationale:
+    "spec-578 dec-7 / ac-30: std-38's render_navigate lands on the Spec map — when the assistant navigates to an item, the page brings the map forward and highlights the node. Only the new Spec page can do this, so the block rides a per-request flag rather than a phase's promptBlockIds; otherwise the agent would announce a highlight the tabbed page never shows. Portable per std-22: it names handles and the tool, no file, framework or path.",
+};
+
 // spec-126 dec-4 — reviewer-mode agent block (the prompt counterpart of the
 // review overlay). Like BASE_READ_ONLY it is a conditionally-injected react_only
 // block: NOT in any phase's promptBlockIds — buildSystemBlocks appends it only
@@ -1196,9 +1211,9 @@ const TOOL_RATIONALES: Record<string, string> = {
   supersede_spec:
     'spec-521: record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only.',
   create_task:
-    'Create a build-phase task. Refuses tasks in draft/specify. Acceptance criteria are part of the contract for `complete`.',
+    'Create a build-phase task. Refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`.',
   update_task:
-    'The omnibus task mutator: status, title, description, acceptanceCriteria, sectionRef, add/removeBlockerRef. One field or several per call.',
+    'The omnibus task mutator: status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   delete_task:
     'Hard-delete a task. Cascades blockers and dependencies; prefer marking out-of-scope where the work was considered but dropped.',
   write_qa_report:
@@ -2148,6 +2163,9 @@ const PROMPT_BLOCKS: PromptBlockNode[] = [
   // review: spec-126 dec-4 when the resolved role is reviewer).
   BASE_READ_ONLY,
   BASE_REVIEW,
+  // spec-578 t-10c: the Spec-map navigation block — injected when the request's
+  // surface can navigate to Spec items (specMapNavigation).
+  BASE_SPEC_MAP_NAVIGATION,
   // spec-143 t-4 (dec-6): drift-agent mode block — conditionally injected by
   // buildSystemBlocks when the per-request driftMode flag is set. Not in any
   // phase's promptBlockIds, same as BASE_READ_ONLY / BASE_REVIEW.
@@ -2328,6 +2346,7 @@ STANDARDS. For every load-bearing concern the Spec touches (data, auth, tenancy,
 From the NARRATIVE (not the bare decision list), decompose the work into concrete, outcome-shaped tasks and create them (create_task — build only):
   • Title each by its outcome, not "investigate/decide X" — a decide-task is an unresolved decision (→ create_decision), not work.
   • Cover EVERYTHING: every scope AC and every resolved decision honoured by ≥1 task.
+  • Name the acceptance criteria each task makes true with servesAcs (their canonical refs) on create_task — the Spec records the link from there; an "ac-N" mentioned in a description is not read.
   • Every resolved decision needs ≥1 acceptance criterion that pins down how it will be proven. For a decision yielding a testable mechanism, author an implementation AC (create_ac({ kind: 'implementation', parent_decision_ref: '...' })) — and if you introduce a new primitive, author an AC for THAT primitive specifically. For a decision yielding a non-mechanical outcome (prose, policy, copy, config), author an AC stating the observable property and mark it for reviewed verification rather than a tagged test.
   • Where the narrative promises behaviour the codebase has no primitive for yet (a new mode, type member, or surface), make INTRODUCING that primitive an explicit task.
   • Establish order, dependencies, and where independent tasks can run in parallel.
@@ -2362,7 +2381,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     // spec-219 comb-through: de-jargoned + active. Orients the agent to the build
     // phase (its main home is now the doc_transition footer, on entry); the agent
     // MOVES the spec forward (update_doc), it doesn't just recommend. Token-free.
-    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (create_task). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with update_doc({status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with create_decision rather than inventing the answer.`,
+    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (create_task), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with update_doc({status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with create_decision rather than inventing the answer.`,
     rationale:
       'Hand a build-phase Spec to a coding agent to build it end-to-end: ground the resolved decisions against current source, derive the task graph from the narrative, implement and verify in the shape of each task, persist the closing summary as the Spec\'s QA Report (write_qa_report, spec-260 — versioned per session, grounded in the session\'s real changes), and recommend `verify` (never close — that is the human\'s call). Portable per std-22 — every tooling-specific step gated on "if the project has it"; the QA-report instruction is VCS-agnostic ("the changes you made this session"). Authored and hardened via spec-149 across four read-only dry-runs; STEP 6 added by spec-260. Rendered as the build "Build handoff" action on the opening turn.',
   },

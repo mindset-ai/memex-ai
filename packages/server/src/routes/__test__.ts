@@ -1195,6 +1195,8 @@ const seedAcSchema = z.object({
   docId: z.string().uuid(),
   kind: z.enum(["scope", "implementation"]).default("scope"),
   statement: z.string().min(1),
+  // spec-578 t-5: hang the AC off a decision, through the real createAc parent link.
+  parentDecisionId: z.string().uuid().optional(),
 });
 testOnlyRouter.post("/seed-ac", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -1202,8 +1204,14 @@ testOnlyRouter.post("/seed-ac", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { memexId, docId, kind, statement } = parsed.data;
-  const ac = await createAc({ memexId, briefId: docId, kind, statement });
+  const { memexId, docId, kind, statement, parentDecisionId } = parsed.data;
+  const ac = await createAc({
+    memexId,
+    briefId: docId,
+    kind,
+    statement,
+    ...(parentDecisionId ? { parent: { kind: "decision" as const, id: parentDecisionId } } : {}),
+  });
   const [slugRow] = await db
     .select({
       namespace: namespaces.slug,
@@ -1337,6 +1345,8 @@ const seedTaskSchema = z.object({
   title: z.string().min(1),
   description: z.string().default("Seeded task."),
   status: z.enum(["not_started", "in_progress", "complete"]).default("not_started"),
+  // spec-579 t-4: link the seeded task to ACs through the real createTask path.
+  servesAcIds: z.array(z.string().uuid()).optional(),
 });
 testOnlyRouter.post("/seed-task", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -1344,8 +1354,8 @@ testOnlyRouter.post("/seed-task", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { memexId, docId, title, description, status } = parsed.data;
-  const task = await createTask(memexId, docId, title, description);
+  const { memexId, docId, title, description, status, servesAcIds } = parsed.data;
+  const task = await createTask(memexId, docId, title, description, undefined, undefined, {}, { servesAcIds });
   if (status !== "not_started") {
     const { updateTaskStatus } = await import("../services/tasks.js");
     await updateTaskStatus(memexId, task.id, status);

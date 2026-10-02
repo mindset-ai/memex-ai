@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   BASE_SCAFFOLD,
   BASE_READ_ONLY,
+  BASE_SPEC_MAP_NAVIGATION,
   BASE_REVIEW,
   DRIFT_AGENT_GUIDANCE,
   SCAFFOLD_AGENT_GUIDANCE,
@@ -238,6 +239,9 @@ export function buildSystemBlocks(
   // it is composed from the entry framing + the tier the two per-user signals select
   // and appended after the skills block, so it is the freshest first-turn instruction.
   openingPosture?: OpeningPosture,
+  // spec-578 t-10c (ac-30): the request's surface can navigate to Spec items (the new
+  // Spec page). Only then is the primary agent told to use render_navigate on them.
+  specMapNavigation = false,
 ): SystemBlock[] {
   const projectedPhase: SpecPhase = phase === "draft" ? "specify" : phase;
   // spec-360: scaffold mode leads with its OWN identity — the doc-bound base
@@ -301,9 +305,15 @@ export function buildSystemBlocks(
   // and the scaffold assistant have narrow, non-skills jobs and already hand off
   // code, so they don't carry it. The block is inert when the Memex has no skills.
   const isPrimaryAgent = !scaffoldMode && !driftMode && !scopedMode;
-  const withSkills = isPrimaryAgent
+  const withSkillsOnly = isPrimaryAgent
     ? `${withScoped}\n\n${SKILLS_BLOCK}`
     : withScoped;
+  // spec-578 t-10c (ac-30): only the primary Spec agent drives the Spec page, and only
+  // the new page can bring an item forward — so the navigation guidance rides both.
+  const withSkills =
+    isPrimaryAgent && specMapNavigation
+      ? `${withSkillsOnly}\n\n${BASE_SPEC_MAP_NAVIGATION.text}`
+      : withSkillsOnly;
   // spec-482 (t-4 / t-5 / t-8): the primary Spec agent's opening posture — the entry
   // framing (landing recap vs return-visit reorientation) composed with the tier the
   // two per-user signals select. Appended LAST so it is the freshest first-turn

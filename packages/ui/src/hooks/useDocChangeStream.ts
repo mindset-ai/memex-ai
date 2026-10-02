@@ -29,7 +29,19 @@ import { tenantBase, BASE_URL } from '../api/http';
 // shares one underlying streaming fetch. Ref-counted: the connection opens with
 // the first subscriber and aborts when the last one leaves.
 
-type Subscriber = () => void;
+/**
+ * One change the stream announced: the bus event's entity and action (std-8's
+ * ChangeEvent, server/src/services/bus.ts). spec-578 t-11: a consumer that knows which
+ * of its reads an entity feeds can refetch only those (std-39).
+ */
+export interface DocChange {
+  entity: string;
+  action?: string;
+}
+
+/** `null` = "something changed, but what is unknown" (a reconnect, or a payload that
+ *  could not be read): the consumer must refetch everything. */
+type Subscriber = (change: DocChange | null) => void;
 
 interface SharedConn {
   subscribers: Set<Subscriber>;
@@ -39,12 +51,25 @@ interface SharedConn {
 
 const connections = new Map<string, SharedConn>();
 
-function notify(conn: SharedConn): void {
+function notify(conn: SharedConn, change: DocChange | null): void {
   // Snapshot so a subscriber that unsubscribes during dispatch can't mutate the
   // set mid-iteration.
   for (const sub of Array.from(conn.subscribers)) {
-    sub();
+    sub(change);
   }
+}
+
+function parseChange(data: string): DocChange | null {
+  try {
+    const parsed: unknown = JSON.parse(data);
+    if (parsed && typeof parsed === 'object' && typeof (parsed as DocChange).entity === 'string') {
+      const { entity, action } = parsed as DocChange;
+      return { entity, action };
+    }
+  } catch {
+    // Unreadable payload: fall through to "unknown".
+  }
+  return null;
 }
 
 function runConnection(key: string, url: string, headers: Record<string, string>): void {
@@ -70,7 +95,7 @@ function runConnection(key: string, url: string, headers: Record<string, string>
 
       retryDelay = 1000; // Reset on successful connection
 
-      if (hasConnectedBefore) notify(conn!);
+      if (hasConnectedBefore) notify(conn!, null);
       hasConnectedBefore = true;
 
       while (true) {
@@ -84,10 +109,12 @@ function runConnection(key: string, url: string, headers: Record<string, string>
         for (const part of parts) {
           if (!part.trim()) continue;
           let eventType = '';
+          let data = '';
           for (const line of part.split('\n')) {
             if (line.startsWith('event:')) eventType = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
           }
-          if (eventType === 'doc_change' && !conn!.closed) notify(conn!);
+          if (eventType === 'doc_change' && !conn!.closed) notify(conn!, parseChange(data));
         }
       }
     } catch (err) {
@@ -133,17 +160,32 @@ function release(key: string, sub: Subscriber): void {
   }
 }
 
-export function useDocChangeStream(docId: string | null, onEvent: () => void) {
+/**
+ * `onEvent` receives the changes batched in the debounce window, or `null` when what
+ * changed is unknown (a reconnect, an unreadable payload) and everything must be
+ * refetched. Callers that refetch everything anyway can ignore the argument.
+ */
+export function useDocChangeStream(
+  /** A doc id, `null` for every doc of the Memex, or `undefined` for no subscription yet
+   *  (a consumer whose doc id is still loading — `null` would subscribe to everything). */
+  docId: string | null | undefined,
+  onEvent: (changes: DocChange[] | null) => void,
+) {
   const { token } = useAuth();
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The batch for the current debounce window; `null` once any part of it is unknown.
+  const pendingRef = useRef<DocChange[] | null>([]);
 
-  const debouncedCallback = useCallback(() => {
+  const debouncedCallback = useCallback((change: DocChange | null) => {
+    pendingRef.current = change && pendingRef.current ? [...pendingRef.current, change] : null;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      onEventRef.current();
+      const batch = pendingRef.current;
+      pendingRef.current = [];
+      onEventRef.current(batch);
     }, 200);
   }, []);
 
@@ -169,6 +211,7 @@ export function useDocChangeStream(docId: string | null, onEvent: () => void) {
     return () => {
       release(key, debouncedCallback);
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      pendingRef.current = [];
     };
   }, [docId, token, debouncedCallback]);
 }

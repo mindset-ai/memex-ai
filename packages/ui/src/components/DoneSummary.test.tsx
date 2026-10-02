@@ -201,6 +201,21 @@ describe('DoneSummary', () => {
     expect(report.textContent).not.toMatch(/completed on .*2026/);
   });
 
+  it('in preview, the Timeline says the Spec is not done yet, never a "(done)" date (spec-578 t-14)', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-26');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(CREATED_AT).getTime() + 10 * 86_400_000);
+    try {
+      render(<DoneSummary doc={makeDoc({ status: 'build' })} decisions={[]} tasks={[]} acs={[]} issues={[]} preview />);
+      const timeline = within(screen.getByTestId('done-summary')).getByText('Timeline').parentElement!;
+      expect(timeline.textContent).toContain('(created) → not done yet');
+      expect(timeline.textContent).toContain('(10 days so far)');
+      expect(timeline.textContent).not.toContain('(done)');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows assignees in the People row when passed (still no fetch)', () => {
     tagAc(AC(8));
     const people: DocAssigneeView[] = [
@@ -325,5 +340,41 @@ describe('DoneSummary — Reopen (spec-164)', () => {
     expect(onReopen).toHaveBeenCalledWith('the ledger criterion certified the wrong version');
     // Still no fetch from inside the component (ac-9 preserved).
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+// spec-578 t-9 — the two quirks the new done lens must not inherit silently.
+const SPEC578 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-578/acs/ac-${n}`;
+
+describe('spec-578 t-9: the Issues row names its definition, and the preview never says "kicked"', () => {
+  it('counts resolved + converted as "resolved or converted", and names won\'t-fix apart', () => {
+    tagAc(SPEC578(26));
+    const issues = [issue(1, 'resolved'), issue(2, 'converted'), issue(3, 'wont_fix'), issue(4, 'open')];
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={issues} />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Issues').parentElement!;
+    expect(row.textContent).toContain('4 raised · 2 resolved or converted · 1 won\'t fix');
+  });
+
+  it("omits the won't-fix count when there is none", () => {
+    tagAc(SPEC578(26));
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={[issue(1, 'resolved')]} />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Issues').parentElement!;
+    expect(row.textContent).not.toMatch(/won.t fix/);
+  });
+
+  it('in preview, unfinished tasks read "not complete yet", never "kicked to issue"', () => {
+    tagAc(SPEC578(26));
+    const tasks = [task(1, 'complete'), task(2, 'in_progress'), task(3, 'not_started')];
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={tasks} acs={[]} issues={[]} preview />);
+    const row = within(screen.getByTestId('done-summary')).getByText('Tasks').parentElement!;
+    expect(row.textContent).toContain('1 completed · 2 not complete yet');
+    expect(row.textContent).not.toContain('kicked');
+  });
+});
+
+describe('spec-578 t-14 (#766 review): the reading variant\'s act buttons are buttons, never submits', () => {
+  it('each footer action is type="button"', () => {
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={[]} variant="reading" canReopen onReopen={vi.fn()} />);
+    for (const id of ['done-read-spec', 'done-reopen']) expect(screen.getByTestId(id)).toHaveAttribute('type', 'button');
   });
 });

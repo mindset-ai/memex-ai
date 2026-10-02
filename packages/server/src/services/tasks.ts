@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../types/errors.j
 import { TASK_STATUSES, isTaskStatus } from "../types/roles.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
+import { replaceServedAcs, servedAcsByTask } from "./task-ac-links.js";
 import { getBlockersForTask, getBlockingGraphForDoc } from "./dependencies.js";
 import type { Blockers } from "./dependencies.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
@@ -82,7 +83,11 @@ export async function createTask(
   description: string,
   acceptanceCriteria?: AcceptanceCriterion[],
   sectionRef?: string,
-  ctx: RequestCtx = {}
+  ctx: RequestCtx = {},
+  // spec-579 dec-2: the ACs this task serves, already validated by resolveServedAcIds
+  // (validation is the caller's, ahead of this write — std-53). Written in the SAME
+  // transaction as the task, so a task never exists without the links it was created with.
+  opts: { servesAcIds?: string[] } = {},
 ): Promise<Mutated<Task>> {
   const { docType } = await assertDocInAccount(memexId, docId);
   // spec-464 dec-9: the create_task phase guard (spec-327) is REMOVED — the
@@ -101,22 +106,26 @@ export async function createTask(
       withSeqRetry(
         async () => {
           const seq = await nextSeq(tasks, tasks.seq, tasks.docId, docId);
-          const [item] = await db
-            .insert(tasks)
-            .values({
-              memexId,
-              docId,
-              seq,
-              title,
-              description,
-              acceptanceCriteria: acceptanceCriteria ?? [],
-              sectionRef: sectionRef ?? null,
-              status: "not_started",
-              // spec-122 dec-2/dec-5 — stamp WHO + HOW at write time (ac-20).
-              ...(await resolveActorColumns(ctx)),
-            })
-            .returning();
-          return item;
+          const actor = await resolveActorColumns(ctx);
+          return db.transaction(async (tx) => {
+            const [item] = await tx
+              .insert(tasks)
+              .values({
+                memexId,
+                docId,
+                seq,
+                title,
+                description,
+                acceptanceCriteria: acceptanceCriteria ?? [],
+                sectionRef: sectionRef ?? null,
+                status: "not_started",
+                // spec-122 dec-2/dec-5 — stamp WHO + HOW at write time (ac-20).
+                ...actor,
+              })
+              .returning();
+            if (opts.servesAcIds !== undefined) await replaceServedAcs(tx, item.id, opts.servesAcIds);
+            return item;
+          });
         },
         "tasks_doc_id_seq_unique",
       ),
@@ -149,10 +158,19 @@ export async function updateAcceptanceCriteria(
   );
 }
 
+/** spec-579: a listed task also carries the ACs it serves (ids for the web, seqs for text). */
+export interface ListedTask extends TaskWithBlockers {
+  servesAcIds: string[];
+  servesAcSeqs: number[];
+  /** spec-578 t-5: EVERY task this one depends on, finished or not. `blockedByTasks`
+   *  keeps only the unfinished ones (what blocks it now); the Spec map draws them all. */
+  dependsOnTaskIds: string[];
+}
+
 export async function listTasks(
   memexId: string,
   docId: string
-): Promise<TaskWithBlockers[]> {
+): Promise<ListedTask[]> {
   // spec-448 (gap closure, ac-18): exclude tasks a version cut left behind
   // (retired_at_version stamped) from the live read — they still render when
   // viewing the version they were retired at (getVersionSnapshot).
@@ -162,11 +180,20 @@ export async function listTasks(
     .where(and(eq(tasks.docId, docId), eq(tasks.memexId, memexId), isNull(tasks.retiredAtVersion)))
     .orderBy(asc(tasks.seq));
 
-  const graph = await getBlockingGraphForDoc(memexId, docId);
+  const [graph, served] = await Promise.all([
+    getBlockingGraphForDoc(memexId, docId),
+    servedAcsByTask(memexId, docId),
+  ]);
 
   return items.map((item) => {
     const blockers = graph.get(item.id) ?? { decisions: [], tasks: [] };
-    return attachBlockedStatus(item, blockers);
+    const links = served.get(item.id);
+    return {
+      ...attachBlockedStatus(item, blockers),
+      servesAcIds: links?.ids ?? [],
+      servesAcSeqs: links?.seqs ?? [],
+      dependsOnTaskIds: blockers.tasks.map((t) => t.id),
+    };
   });
 }
 
@@ -334,6 +361,8 @@ export async function updateTask(
     description?: string;
     acceptanceCriteria?: AcceptanceCriterion[];
     sectionRef?: string | null;
+    /** spec-579 dec-2: REPLACES the served set ([] clears); undefined leaves it. Pre-validated. */
+    servesAcIds?: string[];
   },
   ctx: RequestCtx = {}
 ): Promise<Mutated<Task>> {
@@ -350,7 +379,7 @@ export async function updateTask(
   if (updates.acceptanceCriteria !== undefined) setValues.acceptanceCriteria = updates.acceptanceCriteria;
   if (updates.sectionRef !== undefined) setValues.sectionRef = updates.sectionRef;
 
-  if (Object.keys(setValues).length === 0) {
+  if (Object.keys(setValues).length === 0 && updates.servesAcIds === undefined) {
     // silent: no caller-supplied fields means no DB write; brand the return so
     // the type contract still says this went through mutate().
     return mutate(
@@ -367,14 +396,16 @@ export async function updateTask(
   return mutate(
     ctx,
     { memexId, docId: item.docId, entity: "task", action: "updated" },
-    async () => {
-      const [updated] = await db
-        .update(tasks)
-        .set(setValues)
-        .where(and(eq(tasks.id, id), eq(tasks.memexId, memexId)))
-        .returning();
-      return updated;
-    },
+    async () =>
+      db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(tasks)
+          .set(setValues)
+          .where(and(eq(tasks.id, id), eq(tasks.memexId, memexId)))
+          .returning();
+        if (updates.servesAcIds !== undefined) await replaceServedAcs(tx, id, updates.servesAcIds);
+        return updated;
+      }),
   );
 }
 

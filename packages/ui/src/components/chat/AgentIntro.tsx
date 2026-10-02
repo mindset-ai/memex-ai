@@ -16,7 +16,7 @@ export function AgentIntro({ mode }: AgentIntroProps) {
   return (
     <div
       data-testid={`agent-intro-${mode}`}
-      className="space-y-3 rounded-xl border border-edge bg-card/60 p-4 shadow-sm"
+      className="chat-bubble space-y-3 rounded-xl border border-edge bg-card/60 p-4 shadow-sm"
     >
       <p className="text-sm text-primary">{intro.lead}</p>
       <ul className="space-y-2 text-sm text-secondary">
