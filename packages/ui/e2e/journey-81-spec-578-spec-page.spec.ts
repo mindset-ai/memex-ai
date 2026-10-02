@@ -77,7 +77,6 @@ test(T2, async ({ page, resources }) => {
   });
 
   for (const [name, lens] of [
-    [/^Draft/, "specify"],
     [/^Specify/, "specify"],
     [/^Verify/, "verify"],
     [/^Done/, "done"],

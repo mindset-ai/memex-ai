@@ -846,6 +846,19 @@
 .map-node[data-state="ghost"] { border-style: dashed; opacity: .5; }
 .map-node-dim { opacity: .14; }
 
+/* spec-578 t-14 (ac-45) — the prototype's phase levels: slanted chips, the viewed one
+   filled with the accent, the real phase underlined and marked "you are here". */
+.map-level {
+  position: relative; display: block; min-height: 34px; padding: 7px 14px;
+  font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: .08em; text-transform: uppercase;
+  color: rgb(var(--ch-text-muted)); background: rgb(var(--ch-surface)); border: 0; cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.map-level:hover { color: rgb(var(--ch-text-heading)); }
+.map-level-now { box-shadow: inset 0 -2px 0 rgb(var(--ch-accent)); }
+.map-level[aria-pressed="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.map-level-here { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: none; opacity: .85; }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }

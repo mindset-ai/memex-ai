@@ -76,12 +76,27 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
   });
 
-  it('a draft Spec opens at the specify lens', () => {
+  it('a draft Spec opens at the specify lens, marked on Specify as "draft"', () => {
     tagAc(`${AC}/ac-23`);
     state.current = { status: 'ready', model: model('draft') };
     renderPage();
-    expect(level(/draft/i)).toHaveAttribute('aria-current', 'step');
+    // There is no Draft level: a draft Spec is shown on Specify, and says it is a draft
+    // rather than claiming it is already in specify.
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done']);
+    expect(level(/^specify/i)).toHaveAttribute('aria-current', 'step');
+    expect(level(/^specify/i)).toHaveTextContent(/draft/i);
+    expect(level(/^specify/i)).not.toHaveTextContent(/you are here/i);
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+
+  it('the levels are the prototype\'s: four, at the right of the page, "you are here" under the real one', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done']);
+    for (const b of within(levelBar()).getAllByRole('button')) expect(b).toHaveClass('map-level');
+    expect(level(/^build/i)).toHaveTextContent(/you are here/i);
+    expect(levelBar()).toHaveClass('ml-auto');
   });
 
   it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {

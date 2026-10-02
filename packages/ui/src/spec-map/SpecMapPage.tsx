@@ -231,27 +231,32 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   );
 }
 
+/** The levels a reader can view. Draft is not one (t-14): a draft Spec sits on Specify. */
+const LEVELS = SPEC_STATUSES.filter((l) => l !== 'draft');
+
 function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onChoose: (l: Lens) => void }) {
   return (
-    <nav aria-label="Phase levels">
-      <ol className="flex flex-wrap items-center gap-1">
-        {SPEC_STATUSES.map((level, i) => {
-          const here = level === phase;
-          const viewed = lensFor(level) === lens && (level !== 'draft' || phase === 'draft');
+    <nav aria-label="Phase levels" className="ml-auto">
+      <ol className="flex items-center gap-[3px]">
+        {LEVELS.map((level) => {
+          // A draft Spec is marked on Specify as "draft", never "you are here" — it is
+          // not in specify yet (ac-23, ac-45).
+          const draftHere = phase === 'draft' && level === 'specify';
+          const here = level === phase || draftHere;
+          const viewed = lensFor(level) === lens;
           return (
-            <li key={level} className="flex items-center gap-1">
-              {i > 0 && <span aria-hidden="true" className="text-muted">›</span>}
+            <li key={level}>
               <button
                 type="button"
+                data-level={level}
                 aria-current={here ? 'step' : undefined}
                 aria-pressed={viewed}
+                title={here ? 'The Spec is in this phase' : `View the ${phaseDisplayName(level)} lens (does not move the Spec)`}
                 onClick={() => onChoose(lensFor(level))}
-                className={`font-game rounded-md border px-3 py-1 text-sm transition-colors ${
-                  viewed ? 'border-accent bg-accent text-on-accent' : 'border-border bg-surface text-secondary hover:text-heading'
-                }`}
+                className={`map-level font-game ${here ? 'map-level-now' : ''}`}
               >
                 {phaseDisplayName(level)}
-                {here && <span className="ml-1.5 text-xs opacity-80">· you are here</span>}
+                {here && <span className="map-level-here">{draftHere ? 'draft' : 'you are here'}</span>}
               </button>
             </li>
           );
