@@ -111,10 +111,9 @@ describe('spec-167: on-accent foreground token', () => {
         'onboarding/NameStep.tsx',
         'pages/EmailPreview.tsx',
         'pages/OauthAuthorize.tsx',
-        // spec-578 t-6: the map detail panel's primary action (Resolve) is a bg-accent fill.
-        'spec-map/ItemActions.tsx',
-        // spec-578 t-4: the viewed level in the Spec page's level bar sits on bg-accent.
-        'spec-map/SpecMapPage.tsx',
+        // spec-578 t-14: the map detail's Resolve and the level bar's viewed level left
+        // this list — they now read --ch-on-accent from index.css (.verify-chip-primary,
+        // .map-level[aria-pressed]), not the text-on-accent utility.
       ].sort(),
     );
   });
