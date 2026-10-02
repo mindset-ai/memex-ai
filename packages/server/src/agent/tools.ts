@@ -39,6 +39,7 @@ import {
   type EntityKind,
 } from "./tool-specs.js";
 import { toolManifest } from "@memex/shared";
+import { toolNameSet } from "./handlers/tool-contract.js";
 import { parseRef } from "../services/refs.js";
 import { listMemberships } from "../services/users.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
@@ -390,7 +391,7 @@ const uiTools: Tool[] = [
 // it extends spec-111's binary readOnly gate to a capability-scoped allowance
 // rather than forking a parallel rail. [per std-16] the tool contract is single-
 // sourced — this reads the same `toolSpecs` annotations, it does not restate them.
-const REVIEWER_WRITE_ALLOWLIST = new Set<string>([
+const REVIEWER_WRITE_ALLOWLIST = toolNameSet([
   "add_comment",
   "update_comment",
   // Raise an Issue (spec-112) — a reviewer's sanctioned way to flag a problem
@@ -452,7 +453,7 @@ export function isReadOnlyTool(name: string): boolean {
 // update_section and update_comment both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
-const DRIFT_SERVER_TOOLS = new Set<string>([
+const DRIFT_SERVER_TOOLS = toolNameSet([
   "flag_drift",
   "propose_standard_change",
   // spec-530 t-4 (dec-4/ac-13): the apply verb. The drift agent is the surface a
@@ -482,7 +483,7 @@ const DRIFT_SERVER_TOOLS = new Set<string>([
 // own org-admin gate (ac-3). search_memex / get_doc let the assistant read
 // supporting standards/specs when explaining. The actual write on approval goes
 // through the existing admin-gated scaffold-additions routes, NOT a tool here.
-const SCAFFOLD_SERVER_TOOLS = new Set<string>([
+const SCAFFOLD_SERVER_TOOLS = toolNameSet([
   "propose_scaffold_change",
   "search_memex",
   "get_doc",
@@ -496,7 +497,7 @@ const SCAFFOLD_SERVER_TOOLS = new Set<string>([
 // and the propose/flag governance verbs. It never reaches the doc / decision /
 // task / issue mutation surface. render_confirmation (a UI tool) still gates
 // every write.
-const STANDARDS_SERVER_TOOLS = new Set<string>([
+const STANDARDS_SERVER_TOOLS = toolNameSet([
   "search_memex",
   "get_doc",
   "list_comments",
@@ -526,7 +527,7 @@ const STANDARDS_SERVER_TOOLS = new Set<string>([
 // owns, by design). Read/grounding (search_memex / get_doc) lets it ground an
 // issue in the surrounding Specs/Standards before acting. It never reaches the
 // Spec-body / decision / standard-authoring surface.
-const ISSUES_SERVER_TOOLS = new Set<string>([
+const ISSUES_SERVER_TOOLS = toolNameSet([
   "search_memex",
   "get_doc",
   "register_issue",
@@ -547,7 +548,7 @@ const ISSUES_SERVER_TOOLS = new Set<string>([
 // mutation surface — for anything outside skill authoring it hands off
 // (render_handoff, a UI tool always included). No new tool is introduced: all five
 // already exist on the in-app surface.
-const SKILLS_SERVER_TOOLS = new Set<string>([
+const SKILLS_SERVER_TOOLS = toolNameSet([
   "list_skills",
   "get_skill",
   "update_skill",
@@ -643,7 +644,7 @@ export function isScaffoldModeTool(name: string): boolean {
 // (read a related Spec / Standard body the Overview should honour). These are
 // manifest `group: 'read'`, so they're added to the spec-authoring surface
 // explicitly rather than via the planning/specify predicate below.
-const CREATION_READ_TOOLS = new Set<string>(["search_memex", "get_doc"]);
+const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 
 /** spec-230 t-1 (ac-7): the set of server-tool NAMES the in-app creation path
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never

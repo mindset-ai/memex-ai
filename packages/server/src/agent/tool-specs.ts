@@ -123,7 +123,7 @@ import { scaffoldTools } from "./handlers/scaffold.js";
 // MCP catalogue and from the manifest the way `list_memexes` is MCP-only. This
 // is the single source the MCP registration loop (`mcp/tools.ts`) and the
 // manifest parity check (`manifestVsSpecsDiff`) both consult.
-export const AGENT_ONLY_SERVER_TOOLS: ReadonlySet<string> = new Set([
+const AGENT_ONLY_TOOL_NAMES = [
   "propose_scaffold_change",
   // spec-416 dec-1: the standards agent's dedicated standard-creation verb.
   // Like propose_scaffold_change, it only makes sense inside an in-app agent
@@ -134,7 +134,12 @@ export const AGENT_ONLY_SERVER_TOOLS: ReadonlySet<string> = new Set([
   // this tool enforces is specifically about the constrained in-app standards
   // agent.)
   "create_standard",
-]);
+] as const;
+
+/** spec-511 t-1 (ac-17): the in-app-only tool names, as a literal union. */
+export type AgentOnlyToolName = (typeof AGENT_ONLY_TOOL_NAMES)[number];
+
+export const AGENT_ONLY_SERVER_TOOLS: ReadonlySet<string> = new Set(AGENT_ONLY_TOOL_NAMES);
 
 export const toolSpecs: ToolSpec[] = [
   ...docsTools,
@@ -613,7 +618,7 @@ export function manifestVsSpecsDiff(): {
   // spec-360: AGENT_ONLY_SERVER_TOOLS (propose_scaffold_change) live on the
   // in-app agent only — never registered on MCP and intentionally absent from
   // the manifest, so they're excluded from this catalogue cross-check.
-  const specNames = new Set(
+  const specNames = new Set<string>(
     toolSpecs.map((s) => s.name).filter((name) => !AGENT_ONLY_SERVER_TOOLS.has(name)),
   );
   // `list_memexes` is the MCP-only inline tool — present in the manifest but

@@ -18,10 +18,11 @@
 //     not touch the bus via mutate(), so it can't double-emit.
 // Anything else returns null and the caller stays silent.
 
+import type { ToolName } from "@memex/shared";
 import type { ChangeAction, ChangeEntity } from "../services/bus.js";
 import type { ToolSpec } from "./tool-specs.js";
 
-export const SLACK_TOOL = "memex__send_slack_message";
+export const SLACK_TOOL = "memex__send_slack_message" satisfies ToolName;
 
 /** Extract a trailing `b-N`/`std-N`/`doc-N`/`dec-N`/`t-N`/`s-N`/`c-N`-style
  *  handle from a canonical ref or a bare handle. Best-effort: returns the last
