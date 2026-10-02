@@ -11,7 +11,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the assistant on the new Spec page works on the open Spec and opens on the gate line's next step";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, `${SPEC}/acs/ac-29`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, `${SPEC}/acs/ac-29`, `${SPEC}/acs/ac-45`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
@@ -42,6 +42,19 @@ test(T1, async ({ page, resources }) => {
   const pageGate = page.getByTestId("spec-map-page").getByTestId("phase-directive");
   await expect(pageGate).toContainText("1 Decision");
   await expect(next.getByTestId("phase-directive")).toHaveText((await pageGate.textContent()) ?? "");
+
+  // t-14 (ac-45): the prototype's chat — the card is a grey bubble, set apart from the
+  // panel behind it; its label wears the display face; the composer is grey too.
+  const bg = (l: ReturnType<typeof page.getByTestId>) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const panelBg = await page.getByTestId("chat-grounding-line").evaluate((el) => {
+    let n: Element | null = el;
+    while (n && getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)") n = n.parentElement;
+    return n ? getComputedStyle(n).backgroundColor : "";
+  });
+  const bubbleBg = await bg(next);
+  expect(bubbleBg).not.toBe(panelBg);
+  expect(await bg(page.getByTestId("chat-input"))).toBe(bubbleBg);
+  expect(await next.getByText("Next step").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Chakra Petch"/);
 
   await setSwitch(page, false);
 });

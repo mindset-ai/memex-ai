@@ -73,6 +73,19 @@ interface SectionCardProps {
    * section; only the owning one acts on it.
    */
   deepLinkCommentSeq?: number | null;
+  /**
+   * spec-578 t-14: 'reading' is the new Spec page's specify lens — the prototype's
+   * titled passage: the title in the display face, no number, a visible "Focus chat"
+   * link, no card chrome (its comments are listed in the lens's rail beside it).
+   * Defaults to 'card', today's tabbed Narrative.
+   */
+  variant?: 'card' | 'reading';
+  /**
+   * 'reading' only: the comment of this section that the lens's rail marks (hover, or
+   * a comment link), exposed as data-highlight-seq. The lens paints the passage itself;
+   * the reading variant draws no indicator and no pop-up of its own.
+   */
+  highlightSeq?: number | null;
 }
 
 export const SectionCard = memo(function SectionCard({
@@ -87,6 +100,8 @@ export const SectionCard = memo(function SectionCard({
   canWrite = true,
   commentsCollapsed = false,
   deepLinkCommentSeq,
+  variant = 'card',
+  highlightSeq = null,
 }: SectionCardProps) {
   const [revealed, setRevealed] = useState(!isNew);
 
@@ -217,12 +232,16 @@ export const SectionCard = memo(function SectionCard({
 
   // The highlight follows whatever popover is open (peek or pinned) and clears
   // when none is.
+  // The reading variant never touches the one global highlight: its lens owns it
+  // (#766 review M1 — a section clearing it on "not mine" wiped another's).
+  const reading = variant === 'reading';
   useEffect(() => {
+    if (reading) return;
     const cssAny = CSS as unknown as { highlights?: Map<string, unknown> };
     if (!shown) { cssAny.highlights?.delete('geo-anchor'); return; }
     highlightAnchored(shown.seq);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown]);
+  }, [shown, reading]);
 
   // Open the card to the RIGHT of the indicator (into the margin) so it never
   // covers the commented passage, clamped so it can't run off-screen.
@@ -291,8 +310,9 @@ export const SectionCard = memo(function SectionCard({
 
   // Clear the highlight (and any pending peek-close timer) when this section unmounts.
   useEffect(() => () => {
-    (CSS as unknown as { highlights?: Map<string, unknown> }).highlights?.delete('geo-anchor');
+    if (!reading) (CSS as unknown as { highlights?: Map<string, unknown> }).highlights?.delete('geo-anchor');
     if (peekCloseTimer.current != null) clearTimeout(peekCloseTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Collapsing comments doc-wide closes any open popover (and its highlight).
@@ -363,7 +383,8 @@ export const SectionCard = memo(function SectionCard({
   // (correct and inherent). Runs once; re-armed only if the target seq changes.
   const deepLinkPinnedSeq = useRef<number | null>(null);
   useEffect(() => {
-    if (deepLinkCommentSeq == null || commentsCollapsed) return;
+    // The reading variant's comment links land in the lens's rail, not here.
+    if (deepLinkCommentSeq == null || commentsCollapsed || reading) return;
     if (deepLinkPinnedSeq.current === deepLinkCommentSeq) return;
     if (!openComments.some((c) => c.seq === deepLinkCommentSeq)) return;
     const el = document.getElementById(`indicator-c-${deepLinkCommentSeq}`);
@@ -441,6 +462,7 @@ export const SectionCard = memo(function SectionCard({
       id={slug}
       data-testid="section-card"
       data-section-id={section.id}
+      data-highlight-seq={reading && highlightSeq != null ? highlightSeq : undefined}
       className={`relative scroll-mt-4 transition-all duration-500 ease-out ${
         isNew && !revealed
           ? 'max-h-0 opacity-0 overflow-hidden'
@@ -456,7 +478,7 @@ export const SectionCard = memo(function SectionCard({
             label: `Section ${sectionNumber} — ${title}`,
           });
         }}
-        className={`
+        className={variant === 'reading' ? 'group relative py-2' : `
           group relative rounded-lg px-5 py-4 cursor-pointer
           border transition-all duration-200
           bg-page
@@ -466,6 +488,22 @@ export const SectionCard = memo(function SectionCard({
           }
         `}
       >
+        {variant === 'reading' ? (
+          <h2 className="font-game mb-3 text-2xl leading-tight text-heading">
+            {title}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                chat.addContextChip({ type: 'section', id: section.id, label: `Section ${sectionNumber} — ${title}` });
+              }}
+              title="Focus chat on this section"
+              className="ml-2.5 align-middle font-sans text-xs font-normal text-accent hover:underline"
+            >
+              Focus chat
+            </button>
+          </h2>
+        ) : (
         <div className="flex items-center gap-2 mb-3 pb-2 border-b border-edge">
           <h2 className="text-xl font-semibold flex-1 text-heading">
             <span className="text-muted mr-3 font-normal tabular-nums">{sectionNumber}</span>
@@ -500,6 +538,7 @@ export const SectionCard = memo(function SectionCard({
             </span>
           )}
         </div>
+        )}
 
         {/* spec-100 (redesign): full-width body. Comments are light indicators
             at the right edge (no reserved gutter); hover peeks, click pins. */}
@@ -507,7 +546,7 @@ export const SectionCard = memo(function SectionCard({
           <div
             ref={bodyRef}
             data-testid="section-body"
-            className="min-w-0 pr-8"
+            className={reading ? 'min-w-0' : 'min-w-0 pr-8'}
           >
             <MemoizedMarkdown content={withRenderedMarkers(section.content, visibleSeqs)} />
           </div>
@@ -516,7 +555,7 @@ export const SectionCard = memo(function SectionCard({
               aligns to its measured anchored line; a section-level comment (spec-325)
               sits at the top of the body (stacked on collision). Generic comment
               icon for now; per-author avatars later. */}
-          {!commentsCollapsed && openComments.map((c) => {
+          {!commentsCollapsed && !reading && openComments.map((c) => {
             const top = indicatorTop(c);
             return c.seq != null && top != null ? (
               <button
@@ -546,7 +585,7 @@ export const SectionCard = memo(function SectionCard({
 
         {/* peek (hover) / pinned (click) comment popover. Actions only show
             when pinned, so a peek stays read-only. */}
-        {shown && (() => {
+        {shown && !reading && (() => {
           const c = openComments.find((x) => x.seq === shown.seq);
           if (!c) return null;
           const long = c.content.length > COMMENT_PREVIEW;

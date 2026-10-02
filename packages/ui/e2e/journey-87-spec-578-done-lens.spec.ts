@@ -13,7 +13,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "a build Spec previews its record at the done level, and a done Spec is reopened from its record";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-26`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-26`, `${SPEC}/acs/ac-45`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
@@ -55,6 +55,10 @@ test(T1, async ({ page, resources }) => {
   await expect(row(page, "Tasks")).not.toContainText("kicked");
   await expect(row(page, "Issues")).toContainText("2 raised · 0 resolved or converted");
   await expect(page.getByTestId("done-reopen")).toHaveCount(0);
+  // t-14: "Read the spec" opens the specify lens rather than unfolding the narrative here.
+  await page.getByTestId("done-read-spec").click();
+  await expect(page.getByTestId("lens-specify")).toBeVisible();
+  await expect(page.getByTestId("done-read-spec-body")).toHaveCount(0);
 
   // The done Spec: its record, and Reopen with a reason sends it back to verify.
   await page.goto(specPath(closed.handle));

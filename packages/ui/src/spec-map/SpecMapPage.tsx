@@ -34,8 +34,16 @@ import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 import { formatDate, docSeq } from '../utils/format';
+import { StatsView } from '../components/insights/StatsView';
 
-type Lens = 'specify' | 'build' | 'verify' | 'done';
+/** A phase's lens, or Stats — a view of the Spec's figures that is never a phase (t-14). */
+type Lens = 'specify' | 'build' | 'verify' | 'done' | 'stats';
+
+/** The prototype's titles for its reading lenses (t-14). */
+const READING_TITLE: Partial<Record<Lens, string>> = {
+  specify: 'Specify · reading the Spec',
+  verify: 'Verify · reading the QA reports',
+};
 
 /** The lens a phase opens at: draft has no lens of its own and reads as specify. */
 function lensFor(phase: DocStatus): Lens {
@@ -198,17 +206,24 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
 
   return (
     <div className="px-6 py-4" data-testid="spec-map-page">
-      <SpecBar model={model} reload={reload} />
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        {canWrite && !roleLoading && (
-          <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
-        )}
+      <SpecBar
+        model={model}
+        reload={reload}
+        end={
+          canWrite && !roleLoading ? <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} /> : null
+        }
+      />
+      {/* t-14: the gate line on the left, the levels at the right, on one line. */}
+      <div data-testid="level-row" className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 [&>p]:mb-0">
+          <PhaseDirective gate={gate} />
+        </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
-      <PhaseDirective gate={gate} />
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
-        <h2 id="lens-title" className="font-game text-lg text-heading">
-          {phaseDisplayName(lens)}
+        {/* t-14: the reading lenses are titled as the prototype titles them. */}
+        <h2 id="lens-title" className={READING_TITLE[lens] ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
+          {READING_TITLE[lens] ?? (lens === 'stats' ? 'Stats' : phaseDisplayName(lens))}
         </h2>
         {lens === 'build' ? (
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />
@@ -223,45 +238,75 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           />
         ) : lens === 'verify' ? (
           <VerifyLens model={model} onOpenOnMap={openOnMap} />
+        ) : lens === 'stats' ? (
+          <div className="mt-3">
+            <StatsView specRef={model.doc.handle} />
+          </div>
         ) : (
-          <DoneLens model={model} canWrite={canWrite} onChanged={reload} />
+          <DoneLens
+            model={model}
+            canWrite={canWrite}
+            onChanged={reload}
+            onOpenLens={(l) => {
+              setMapFocusId(null);
+              setLens(l);
+            }}
+          />
         )}
       </section>
     </div>
   );
 }
 
+/** The levels a reader can view. Draft is not one (t-14): a draft Spec sits on Specify. */
+const LEVELS = SPEC_STATUSES.filter((l) => l !== 'draft');
+
 function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onChoose: (l: Lens) => void }) {
   return (
-    <nav aria-label="Phase levels">
-      <ol className="flex flex-wrap items-center gap-1">
-        {SPEC_STATUSES.map((level, i) => {
-          const here = level === phase;
-          const viewed = lensFor(level) === lens && (level !== 'draft' || phase === 'draft');
+    <nav aria-label="Phase levels" className="ml-auto">
+      <ol className="flex items-center gap-[3px]">
+        {LEVELS.map((level) => {
+          // A draft Spec is marked on Specify as "draft", never "you are here" — it is
+          // not in specify yet (ac-23, ac-45).
+          const draftHere = phase === 'draft' && level === 'specify';
+          const here = level === phase || draftHere;
+          const viewed = lensFor(level) === lens;
           return (
-            <li key={level} className="flex items-center gap-1">
-              {i > 0 && <span aria-hidden="true" className="text-muted">›</span>}
+            <li key={level}>
               <button
                 type="button"
+                data-level={level}
                 aria-current={here ? 'step' : undefined}
                 aria-pressed={viewed}
+                title={here ? 'The Spec is in this phase' : `View the ${phaseDisplayName(level)} lens (does not move the Spec)`}
                 onClick={() => onChoose(lensFor(level))}
-                className={`font-game rounded-md border px-3 py-1 text-sm transition-colors ${
-                  viewed ? 'border-accent bg-accent text-on-accent' : 'border-border bg-surface text-secondary hover:text-heading'
-                }`}
+                className={`map-level font-game ${here ? 'map-level-now' : ''}`}
               >
                 {phaseDisplayName(level)}
-                {here && <span className="ml-1.5 text-xs opacity-80">· you are here</span>}
+                {here && <span className="map-level-here">{draftHere ? 'draft' : 'you are here'}</span>}
               </button>
             </li>
           );
         })}
+        <li>
+          <button
+            type="button"
+            data-level="stats"
+            aria-pressed={lens === 'stats'}
+            title="View the Spec's stats (a view, not a phase)"
+            onClick={() => onChoose('stats')}
+            className="map-level font-game"
+          >
+            Stats
+          </button>
+        </li>
       </ol>
     </nav>
   );
 }
 
-function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+/** `end` sits at the right end of the byline line (t-14: the posture switch). */
+function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => void; end?: ReactNode }) {
   const { doc } = model;
   const location = useLocation();
   const { canWrite } = useMemexAccess(location.pathname);
@@ -295,7 +340,7 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
 
   return (
     <header>
-      <h1 className="text-2xl font-bold text-heading">
+      <h1 className="font-game text-2xl text-heading">
         {docSeq(doc.handle) && <span className="text-muted font-normal mr-2">{docSeq(doc.handle)}.</span>}
         {doc.title}
       </h1>
@@ -303,13 +348,18 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
       <div className="mt-3 empty:hidden">
         <SpecTitleBanners doc={doc} />
       </div>
-      <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
+      <div data-testid="spec-byline" className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
         {items.map((item, i) => (
           <span key={i} className="flex items-center gap-3">
             {i > 0 && <span className="opacity-40">&middot;</span>}
             {item}
           </span>
         ))}
+        {end && (
+          <span data-byline-end className="ml-auto">
+            {end}
+          </span>
+        )}
       </div>
     </header>
   );

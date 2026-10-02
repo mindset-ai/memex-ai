@@ -33,8 +33,8 @@ function model(status: string): SpecViewModel {
   };
 }
 
-function show(status: string, canWrite = true, onChanged = vi.fn()) {
-  render(<DoneLens model={model(status)} canWrite={canWrite} onChanged={onChanged} />);
+function show(status: string, canWrite = true, onChanged = vi.fn(), onOpenLens = vi.fn()) {
+  render(<DoneLens model={model(status)} canWrite={canWrite} onChanged={onChanged} onOpenLens={onOpenLens} />);
   return onChanged;
 }
 
@@ -86,5 +86,45 @@ describe('spec-578 ac-26: the done lens is the Spec\'s record, as DoneSummary sh
     tagAc(`${AC}/ac-26`);
     show('done', false);
     expect(screen.queryByTestId('done-reopen')).toBeNull();
+  });
+});
+
+describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', () => {
+  it('a centred headline in the display face, the preview\'s line, the summary, and act-style buttons', () => {
+    tagAc(`${AC}/ac-45`);
+    show('verify');
+    const summary = screen.getByTestId('done-summary');
+    expect(summary).toHaveClass('done-reading');
+    expect(within(summary).getByText(/This spec will be completed/)).toHaveClass('font-game');
+    expect(summary).toHaveTextContent('A preview — spec-7 is still in Verify. The record below fills in as it closes.');
+    expect(within(summary).getByRole('heading', { name: 'Summary' })).toHaveClass('map-colhead');
+    expect(screen.getByTestId('done-read-spec')).toHaveClass('verify-chip');
+    expect(summary).toHaveTextContent('Reopen appears once the Spec is done.');
+  });
+
+  it('once done, no preview line and no Reopen note; Reopen is an act-style button', () => {
+    tagAc(`${AC}/ac-45`);
+    show('done');
+    const summary = screen.getByTestId('done-summary');
+    expect(summary).not.toHaveTextContent('A preview');
+    expect(summary).not.toHaveTextContent('Reopen appears once');
+    expect(screen.getByTestId('done-reopen')).toHaveClass('verify-chip');
+  });
+});
+
+describe('spec-578 t-14: the done lens\'s buttons open the lens that reads it', () => {
+  it('"Read the spec" opens Specify and "QA report" opens Verify, unfolding nothing below', () => {
+    tagAc(`${AC}/ac-45`);
+    const onOpenLens = vi.fn();
+    const m = model('verify');
+    m.doc = { ...m.doc, sections: [{ id: 'q1', seq: 9, sectionType: 'qa_report', title: 'QA Report', content: 'Body.', createdAt: '2026-09-30T10:00:00Z' }] } as never;
+    render(<DoneLens model={m} canWrite onChanged={vi.fn()} onOpenLens={onOpenLens} />);
+    fireEvent.click(screen.getByTestId('done-read-spec'));
+    expect(onOpenLens).toHaveBeenLastCalledWith('specify');
+    fireEvent.click(screen.getByTestId('done-qa-report'));
+    expect(onOpenLens).toHaveBeenLastCalledWith('verify');
+    expect(screen.queryByTestId('done-read-spec-body')).toBeNull();
+    expect(screen.queryByTestId('done-qa-report-body')).toBeNull();
+    expect(screen.getByTestId('done-read-spec')).not.toHaveAttribute('aria-expanded');
   });
 });

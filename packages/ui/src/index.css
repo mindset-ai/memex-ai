@@ -143,6 +143,7 @@
   --ch-map-blocking:   239 59 90;                   /* #ef3b5a */
   --ch-map-pending:    124 138 160;                 /* #7c8aa0 */
   --ch-map-glyph:      11 15 24;                    /* #0b0f18 */
+  --ch-map-bubble:     40 44 52;                    /* t-14: the prototype's surface-2 — chat cards */
   --ch-input:          40 44 52;                    /* #282c34 */
   --ch-card-hover:     40 44 52;                    /* #282c34 */
   --ch-selected:       40 44 52;                    /* #282c34 */
@@ -242,6 +243,7 @@
   --ch-map-blocking:   225 29 72;                   /* #e11d48 */
   --ch-map-pending:    100 116 139;                 /* #64748b */
   --ch-map-glyph:      255 255 255;                 /* white */
+  --ch-map-bubble:     238 241 245;                 /* #eef1f5 — the prototype's surface-2 */
   --ch-input:          255 255 255;                 /* white */
   --ch-card-hover:     248 250 252;                 /* slate-50 */
   --ch-selected:       248 250 252;                 /* slate-50 */
@@ -804,7 +806,8 @@
   font-family: var(--font-sans);
 }
 /* spec-578 t-4 (dec-10) — the display face, for the Spec page's game layer ONLY (level
-   bar, column headers and their percentages, lens titles): elements opt in with
+   bar, column headers and their percentages, lens titles, and — t-14, as in the
+   prototype — the Spec's title): elements opt in with
    .font-game. Self-hosted (OFL notice beside the file); scoped under the switch. */
 @font-face {
   font-family: 'Chakra Petch';
@@ -845,6 +848,96 @@
 .map-node[data-state="blocking"] { border-color: rgb(var(--ch-map-blocking)); }
 .map-node[data-state="ghost"] { border-style: dashed; opacity: .5; }
 .map-node-dim { opacity: .14; }
+
+/* spec-578 t-14 (ac-45) — the prototype's phase levels: slanted chips, the viewed one
+   filled with the accent, the real phase underlined and marked "you are here". */
+.map-level {
+  position: relative; display: block; min-height: 34px; padding: 7px 14px;
+  font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: .08em; text-transform: uppercase;
+  color: rgb(var(--ch-text-muted)); background: rgb(var(--ch-surface)); border: 0; cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.map-level:hover { color: rgb(var(--ch-text-heading)); }
+.map-level-now { box-shadow: inset 0 -2px 0 rgb(var(--ch-accent)); }
+.map-level[aria-pressed="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+/* The real phase, when it is also the viewed one: its underline in the on-accent ink,
+   so it still reads on the accent fill (#766 review). */
+.map-level-now[aria-pressed="true"] { box-shadow: inset 0 -2px 0 rgb(var(--ch-on-accent)); }
+.map-level-here { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: none; opacity: .85; }
+
+/* spec-578 t-14 (ac-45) — the verify lens as in the prototype: the "before done" box
+   framed in the in-progress colour, chips that open the map, the QA report list. */
+.verify-before-done { display: grid; gap: 8px; max-width: 1200px; padding: 12px 14px; font-size: 14px;
+  color: rgb(var(--ch-text-primary)); background: rgb(var(--ch-surface)); border: 1px solid rgb(var(--ch-map-active)); border-radius: 10px; }
+.verify-before-done b { color: rgb(var(--ch-map-active)); }
+.verify-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; font-size: 13.5px; font-weight: 600;
+  color: rgb(var(--ch-accent)); background: rgb(var(--ch-page)); border: 1.5px solid rgb(var(--ch-accent)); border-radius: 9px; cursor: pointer; }
+.verify-chip:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.verify-qa-grid { display: grid; gap: 34px; margin-top: 22px; padding-top: 22px; border-top: 1px solid rgb(var(--ch-edge)); }
+@media (min-width: 1024px) { .verify-qa-grid { grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); } }
+.verify-qa-list { display: grid; gap: 4px; align-content: start; }
+.verify-qa-list h4 { margin-bottom: 6px; }
+.verify-qa-list button { display: grid; gap: 2px; padding: 8px 10px; text-align: left; border-left: 3px solid transparent; border-radius: 0 8px 8px 0; }
+.verify-qa-list button:hover { background: rgb(var(--ch-surface)); }
+.verify-qa-list button[aria-pressed="true"] { background: rgb(var(--ch-surface)); border-left-color: rgb(var(--ch-accent)); }
+
+/* spec-578 t-14 (ac-45) — the specify lens as in the prototype: each passage with its
+   comments in a rail beside it. */
+.specify-row { display: grid; gap: 32px; margin-top: 22px; padding-top: 22px; border-top: 1px solid rgb(var(--ch-edge)); }
+@media (min-width: 1024px) { .specify-row { grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); } }
+.specify-row > [data-testid="section-card"] { max-width: 80ch; font-size: 15px; }
+.specify-rail { display: grid; gap: 10px; align-self: start; }
+.specify-rail-card { padding: 10px 12px; background: rgb(var(--ch-surface)); border-left: 3px solid rgb(var(--ch-accent)); border-radius: 10px; }
+
+/* spec-578 t-14 (ac-45) — the done lens as in the prototype: an open, centred record. */
+.done-reading { max-width: 760px; margin: 0 auto; padding-block: 8px 12px; }
+.done-headline { padding: 18px 0 6px; text-align: center; font-size: 20px; line-height: 1.35; color: rgb(var(--ch-map-settled)); }
+.done-h3 { margin: 18px 0 10px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
+.done-row { display: flex; gap: 14px; padding: 6px 0; font-size: 14px; }
+.done-row-k { width: 112px; flex-shrink: 0; font-weight: 500; color: rgb(var(--ch-text-muted)); }
+.done-row-v { min-width: 0; color: rgb(var(--ch-text-primary)); }
+.done-row-v .text-muted { font-size: 13px; }
+.done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
+
+/* spec-578 t-14 (ac-45) — the in-app agent panel as in the prototype, under the new
+   design only (std-38: one shell for every agent, so all of them wear it): a titled
+   head, a boxed collapse, grey labelled cards, a grey composer. */
+:root[data-design="new"] .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
+:root[data-design="new"] .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
+:root[data-design="new"] .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
+:root[data-design="new"] .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
+:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
+:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
+:root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
+
+/* spec-578 t-14 (ac-45) — the item detail's "What you can do here" as in the prototype:
+   a grey box, act buttons (Resolve filled), and a dashed Focus chat. */
+.item-actions-box { margin-top: 14px; padding: 14px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
+.item-actions-box > h4 { font-size: 11px; font-weight: 600; letter-spacing: .1em; line-height: 1; text-transform: uppercase; color: rgb(var(--ch-text-secondary)); }
+.item-actions-box [data-testid="item-actions"] { margin-top: 10px; }
+.verify-chip-primary { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.verify-chip-primary:hover { filter: brightness(1.08); }
+.act-focus { border-style: dashed; }
+
+/* spec-578 t-14 (ac-45) — the left column's tabs as in the prototype: a grey segmented
+   pair, an icon in each, the selected one filled with the accent. */
+.left-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px; padding: 4px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
+.left-tabs [role="tab"] { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px;
+  font-size: 14px; font-weight: 600; line-height: 1.2; color: rgb(var(--ch-text-secondary)); border-radius: 9px; }
+.left-tabs [role="tab"]:hover { color: rgb(var(--ch-text-heading)); background: rgb(var(--ch-page)); }
+.left-tabs .left-tab-assistant { color: rgb(var(--ch-accent)); }
+.left-tabs [role="tab"][aria-selected="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
+.left-tabs svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+/* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
+.map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
+.map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
+.map-meters { display: flex; gap: 12px; margin-top: 10px; }
+.map-meter { display: grid; gap: 5px; flex: 1 1 0; min-width: 0; }
+.map-meter-big { font-size: 17px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(var(--ch-text-heading)); }
+.map-meter-big small { margin-left: 2px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; color: rgb(var(--ch-text-secondary)); }
+.map-meter-bar { display: block; height: 5px; border-radius: 2.5px; background: rgb(var(--ch-surface)); overflow: hidden; }
+.map-meter-bar i { display: block; height: 100%; border-radius: 2.5px; background: rgb(var(--ch-map-settled)); }
 .map-node-head { font-size: 11.5px; line-height: 1.3; color: rgb(var(--ch-text-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-node-head .map-node-state { color: rgb(var(--ch-text-muted)); }
 .map-node-title { font-size: 13px; line-height: 1.35; color: rgb(var(--ch-text-primary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

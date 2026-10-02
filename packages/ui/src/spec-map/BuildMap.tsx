@@ -32,7 +32,21 @@ const COLUMN_TITLE: Record<ItemKind, string> = {
   issue: 'Issues',
 };
 
+/** The prototype's line under each column head (ac-45). */
+const COLUMN_LINE: Record<ItemKind, string> = {
+  decision: 'how it will be built',
+  ac: 'what proves it',
+  task: 'the work',
+  issue: 'what came up',
+};
 
+/** One column figure: the panel's percentage (ac-27), drawn as the prototype's meter. */
+interface Meter {
+  key: string;
+  pct: number;
+  /** The whole figure in words — the meter's accessible name and tooltip. */
+  said: string;
+}
 
 export interface BuildMapProps {
   model: SpecViewModel;
@@ -68,11 +82,31 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     return new Set(kind ? [kind] : []);
   });
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Arriving at an item scrolls the map under a pointer that has not moved; the browser
+  // then fires mouseenter on whatever node slid beneath it. Hover counts again only once
+  // the pointer really moves (t-14), so the arrival's highlight is not stolen.
+  const [hoverArmed, setHoverArmed] = useState(!focusId);
+  useEffect(() => {
+    if (hoverArmed) return;
+    const onMove = (e: MouseEvent) => {
+      if (e.movementX || e.movementY) setHoverArmed(true);
+    };
+    document.addEventListener('mousemove', onMove);
+    return () => document.removeEventListener('mousemove', onMove);
+  }, [hoverArmed]);
+  const onActive = useCallback((id: string | null) => setActiveId(id), []);
+  const onHover = useCallback(
+    (id: string | null) => {
+      if (hoverArmed || id === null) setActiveId(id);
+    },
+    [hoverArmed],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
   const left = useLeftColumnDetail();
   useEffect(() => {
     if (!focusId) return;
     setSelectedId(focusId);
+    setHoverArmed(false);
     left.showTab('detail');
     // Bring the focused node into view (ac-30: the assistant navigated to it).
     requestAnimationFrame(() =>
@@ -93,19 +127,27 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
       new Set(model.links.flatMap((l) => (l.from === id ? [l.to] : l.to === id ? [l.from] : []))),
     [model.links],
   );
-  const lit = activeId ? neighbours(activeId) : null;
+  // The prototype's focus: the hovered item, else the selected one — a selection keeps
+  // its neighbourhood lit after the pointer leaves, and an item opened from another
+  // lens arrives lit (t-14).
+  const focused = activeId ?? selectedId;
+  const lit = focused ? neighbours(focused) : null;
 
   const meters = useMemo(() => {
     const a = acProgress(model.acs);
     const t = taskProgress(model.tasks);
     const i = issueProgress(model.issues);
     const d = decisionProgress(model.decisions);
+    const iOpen = i.total - i.resolved;
     return {
-      decision: `${d.open} open · ${d.resolved} resolved`,
-      ac: `${a.pctCovered}% covered · ${a.pctVerified}% verified`,
-      task: `${t.pctComplete}% complete`,
-      issue: `${i.pctResolved}% resolved`,
-    } as Record<ItemKind, string>;
+      decision: [{ key: 'resolved', pct: d.pctResolved, said: `${d.resolved} of ${d.open + d.resolved} decisions resolved` }],
+      ac: [
+        { key: 'covered', pct: a.pctCovered, said: `${a.covered.length} of ${a.total} active ACs have tests · ${a.total - a.covered.length} uncovered` },
+        { key: 'verified', pct: a.pctVerified, said: `${a.verified.length + a.accepted.length} of ${a.accountable} covered ACs pass` },
+      ],
+      task: [{ key: 'complete', pct: t.pctComplete, said: `${t.complete} of ${t.total} tasks complete` }],
+      issue: [{ key: 'resolved', pct: i.pctResolved, said: `${i.resolved} of ${i.total} issues resolved — ${iOpen} open` }],
+    } as Record<ItemKind, Meter[]>;
   }, [model]);
 
   // ac-44: a decision with no AC on record carries the prototype's '?'.
@@ -122,6 +164,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
         kind: c.kind,
         items: unfolded.has(c.kind) ? [...c.items, ...c.folded] : c.items,
         folded: c.folded.length,
+        total: c.items.length + c.folded.length,
         open: unfolded.has(c.kind),
       })),
     [layout, unfolded],
@@ -142,6 +185,20 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     setSelectedId(id);
     if (id) left.showTab('detail');
   };
+  // As in the prototype, Escape clears the selection (and with it the dim); so does a
+  // second click on the selected node.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Not while typing: Escape in the assistant's composer, or any field, is the
+      // field's own (#766 review L1).
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (e.key === 'Escape' && !e.defaultPrevented && !typing) setSelectedId(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selectedId]);
   const detail = selected ? (
     <ItemDetail
       item={selected}
@@ -185,11 +242,12 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
               columns={canvasColumns}
               meters={meters}
               links={visibleLinks}
-              activeId={activeId}
+              activeId={focused}
               lit={lit}
               selectedId={selectedId}
-              onActive={setActiveId}
-              onSelect={select}
+              onActive={onActive}
+              onHover={onHover}
+              onSelect={(id) => select(id === selectedId ? null : id)}
               onToggleFold={(kind) =>
                 setUnfolded((prev) => {
                   const next = new Set(prev);
@@ -209,20 +267,22 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
 }
 
 interface CanvasProps {
-  columns: { kind: ItemKind; items: MapItem[]; folded: number; open: boolean }[];
-  meters: Record<ItemKind, string>;
+  columns: { kind: ItemKind; items: MapItem[]; folded: number; total: number; open: boolean }[];
+  meters: Record<ItemKind, Meter[]>;
   links: SpecLink[];
   activeId: string | null;
   lit: Set<string> | null;
   selectedId: string | null;
   onActive: (id: string | null) => void;
+  /** The pointer's hover — gated after an arrival until the pointer moves. */
+  onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleFold: (kind: ItemKind) => void;
   /** Decisions with no AC on record (the '?'). */
   noAc: Set<string>;
 }
 
-function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onSelect, onToggleFold, noAc }: CanvasProps) {
+function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onHover, onSelect, onToggleFold, noAc }: CanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const [anchors, setAnchors] = useState<Map<string, { left: number; right: number; y: number }>>(new Map());
 
@@ -285,12 +345,15 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
       {columns.map((c) => (
         <section key={c.kind} aria-labelledby={`col-${c.kind}`} className="relative min-w-0">
           <header className="mb-3">
-            <h3 id={`col-${c.kind}`} className="font-game text-sm text-heading">
-              {COLUMN_TITLE[c.kind]}
+            <h3 id={`col-${c.kind}`} className="map-colhead font-game">
+              {COLUMN_TITLE[c.kind]} · {c.total}
             </h3>
-            <p data-testid={`meter-${c.kind}`} className="font-game text-xs text-secondary">
-              {meters[c.kind]}
-            </p>
+            <p className="map-colsub">{COLUMN_LINE[c.kind]}</p>
+            <div data-testid={`meter-${c.kind}`} className="map-meters">
+              {meters[c.kind].map((m) => (
+                <MeterBar key={m.key} meter={m} />
+              ))}
+            </div>
           </header>
           <ul className="space-y-2">
             {c.items.map((item) => (
@@ -302,6 +365,7 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
                   selected={item.id === selectedId}
                   noAc={noAc.has(item.id)}
                   onActive={onActive}
+                  onHover={onHover}
                   onSelect={onSelect}
                 />
               </li>
@@ -329,6 +393,7 @@ function MapNode({
   selected,
   noAc,
   onActive,
+  onHover,
   onSelect,
 }: {
   item: MapItem;
@@ -338,6 +403,7 @@ function MapNode({
   /** A decision with no AC on record: the prototype's '?'. */
   noAc: boolean;
   onActive: (id: string | null) => void;
+  onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
 }) {
   // ac-44: the prototype's node — glyph (kind by shape, state by colour and symbol),
@@ -353,8 +419,8 @@ function MapNode({
       data-dimmed={dimmed ? 'true' : undefined}
       aria-pressed={selected}
       aria-label={`${item.handle} ${item.title}, ${item.stateLabel}${noAc ? ', no AC on record' : ''}`}
-      onMouseEnter={() => onActive(item.id)}
-      onMouseLeave={() => onActive(null)}
+      onMouseEnter={() => onHover(item.id)}
+      onMouseLeave={() => onHover(null)}
       onFocus={() => onActive(item.id)}
       onBlur={() => onActive(null)}
       onClick={() => onSelect(item.id)}
@@ -378,6 +444,20 @@ function MapNode({
 }
 
 /** ac-46 / ac-44: what the shapes and colours mean, from the same glyph the nodes draw. */
+/** ac-45: big percentage and its word, over a bar as wide as the percentage. */
+function MeterBar({ meter }: { meter: Meter }) {
+  return (
+    <div role="img" aria-label={meter.said} title={meter.said} data-meter={meter.key} className="map-meter">
+      <span className="map-meter-big font-game" aria-hidden="true">
+        {meter.pct}% <small>{meter.key}</small>
+      </span>
+      <span className="map-meter-bar" aria-hidden="true">
+        <i data-meter-fill style={{ width: `${meter.pct}%` }} />
+      </span>
+    </div>
+  );
+}
+
 function MapLegend() {
   const kinds: [ItemKind, string][] = [
     ['decision', 'Decision'],
@@ -464,8 +544,11 @@ function ItemDetail({
           </ul>
         </div>
       )}
-      <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">What you can do here</h4>
-      {children}
+      {/* t-14: the prototype's actions box. */}
+      <section aria-labelledby={`actions-${item.id}`} className="item-actions-box">
+        <h4 id={`actions-${item.id}`} className="font-game">What you can do here</h4>
+        {children}
+      </section>
     </aside>
   );
 }

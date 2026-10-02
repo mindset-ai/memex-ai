@@ -117,17 +117,24 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
       )}
 
       {chip && (
-        <button
-          type="button"
-          data-testid="focus-chat"
-          onClick={() => {
-            chat.addContextChip(chip);
-            showTab('assistant');
-          }}
-          className="text-xs text-secondary underline-offset-2 hover:underline"
-        >
-          Focus chat on this {target.kind === 'ac' ? 'criterion' : target.kind}
-        </button>
+        <div>
+          <button
+            type="button"
+            data-testid="focus-chat"
+            onClick={() => {
+              chat.addContextChip(chip);
+              showTab('assistant');
+            }}
+            className="verify-chip act-focus"
+          >
+            {/* t-14: the prototype's chat-bubble icon. */}
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H9l-5 4z" />
+            </svg>
+            Focus chat on this {target.kind === 'ac' ? 'criterion' : target.kind}
+          </button>
+          <p className="mt-1.5 text-xs text-muted">Adds this item to the assistant as context. It sends nothing.</p>
+        </div>
       )}
 
       {error && <p className="text-xs text-status-danger-text">{error}</p>}
@@ -197,9 +204,7 @@ function ActionButton({
       data-testid={testid}
       disabled={disabled}
       onClick={onClick}
-      className={`rounded-md px-2.5 py-1 text-xs disabled:opacity-50 ${
-        primary ? 'bg-accent text-on-accent' : 'border border-border text-secondary hover:text-heading'
-      }`}
+      className={`verify-chip disabled:opacity-50 ${primary ? 'verify-chip-primary' : ''}`}
     >
       {children}
     </button>

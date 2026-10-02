@@ -49,6 +49,8 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const agent = isDriftMode ? 'drift' : 'spec';
   const collapseKey = `${COLLAPSE_KEY_BASE}:${agent}`;
   const label = isDriftMode ? 'Drift' : 'Assistant';
+  // t-14: the new page's tab names the job, as the prototype and the panel's own head do.
+  const tabLabel = isDriftMode ? 'Drift' : 'Spec assistant';
 
   // spec-516 dec-10: a Spec page hosted in the DESKTOP shell hides the web agent
   // entirely and gives the Spec the full width.
@@ -162,7 +164,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
       <Panel id="chat" defaultSize="24%" minSize={`${CHAT_MIN_W}px`} maxSize="45%">
         <aside className="flex h-full flex-col">
           {hasDetail && (
-            <div role="tablist" aria-label="Left column" className="flex shrink-0 border-b border-edge">
+            // t-14: the prototype's segmented pair — each tab with its icon, the
+            // selected one filled with the accent.
+            <div role="tablist" aria-label="Left column" className="left-tabs">
               {(['assistant', 'detail'] as const).map((t) => (
                 <button
                   key={t}
@@ -172,11 +176,16 @@ export function DocumentShell({ children }: { children: ReactNode }) {
                   aria-controls={`left-panel-${t}`}
                   aria-selected={tab === t}
                   onClick={() => setTab(t)}
-                  className={`px-3 py-2 text-xs font-medium ${
-                    tab === t ? 'border-b-2 border-accent text-heading' : 'text-secondary hover:text-heading'
-                  }`}
+                  className={t === 'assistant' ? 'left-tab-assistant' : undefined}
                 >
-                  {t === 'assistant' ? label : 'Detail'}
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                    {t === 'assistant' ? (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H9l-5 4z" />
+                    ) : (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v13H7zM10 12h6M10 16h6" />
+                    )}
+                  </svg>
+                  {t === 'assistant' ? tabLabel : 'Detail'}
                 </button>
               ))}
             </div>

@@ -201,6 +201,21 @@ describe('DoneSummary', () => {
     expect(report.textContent).not.toMatch(/completed on .*2026/);
   });
 
+  it('in preview, the Timeline says the Spec is not done yet, never a "(done)" date (spec-578 t-14)', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-26');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(CREATED_AT).getTime() + 10 * 86_400_000);
+    try {
+      render(<DoneSummary doc={makeDoc({ status: 'build' })} decisions={[]} tasks={[]} acs={[]} issues={[]} preview />);
+      const timeline = within(screen.getByTestId('done-summary')).getByText('Timeline').parentElement!;
+      expect(timeline.textContent).toContain('(created) → not done yet');
+      expect(timeline.textContent).toContain('(10 days so far)');
+      expect(timeline.textContent).not.toContain('(done)');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows assignees in the People row when passed (still no fetch)', () => {
     tagAc(AC(8));
     const people: DocAssigneeView[] = [
@@ -354,5 +369,12 @@ describe('spec-578 t-9: the Issues row names its definition, and the preview nev
     const row = within(screen.getByTestId('done-summary')).getByText('Tasks').parentElement!;
     expect(row.textContent).toContain('1 completed · 2 not complete yet');
     expect(row.textContent).not.toContain('kicked');
+  });
+});
+
+describe('spec-578 t-14 (#766 review): the reading variant\'s act buttons are buttons, never submits', () => {
+  it('each footer action is type="button"', () => {
+    render(<DoneSummary doc={makeDoc()} decisions={[]} tasks={[]} acs={[]} issues={[]} variant="reading" canReopen onReopen={vi.fn()} />);
+    for (const id of ['done-read-spec', 'done-reopen']) expect(screen.getByTestId(id)).toHaveAttribute('type', 'button');
   });
 });

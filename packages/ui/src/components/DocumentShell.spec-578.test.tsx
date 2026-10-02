@@ -74,9 +74,16 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     tagAc(AC);
     shell(<DetailPage />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Assistant', 'Detail']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Spec assistant', 'Detail']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
+  });
+
+  it('the tabs are the prototype\'s segmented pair, each with its icon (t-14)', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-45');
+    shell(<DetailPage />);
+    expect(screen.getByRole('tablist', { name: 'Left column' })).toHaveClass('left-tabs');
+    for (const t of screen.getAllByRole('tab')) expect(t.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
 
   it('the Detail tab shows the page\'s detail; the assistant stays mounted, hidden', () => {
@@ -151,7 +158,7 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     shell(<DetailPage />);
     fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
     fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
-    expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });
 
@@ -165,7 +172,7 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     fireEvent.click(screen.getByText('collapse'));
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
-    expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });
 

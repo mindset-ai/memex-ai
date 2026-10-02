@@ -6,9 +6,10 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // spec-578 t-7 — the PR-gate journey (std-28) for the specify lens.
 //
 // A Spec in specify opens, with the switch on, on its narrative: no map, every section
-// in reading order, each comment drawn BESIDE its own section — an anchored one level
-// with its passage, a section-level one at the section's top. Those are layout claims,
-// so they are measured here in a real browser, not in jsdom. While a decision is open
+// in reading order, each comment BESIDE its own section — in that section's rail, at the
+// right of its prose (t-14: the rail replaced the per-passage icon and pop-up). Hovering
+// an anchored comment's card highlights its passage. Those are layout and rendering
+// claims, so they are measured here in a real browser, not in jsdom. While a decision is open
 // a callout names it, and it opens on the map with the decision selected — where the
 // decision's own comment is read.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
@@ -44,8 +45,17 @@ test(T1, async ({ page, resources }) => {
     memexId: tenant.memexId, target: "section", targetId: design.sectionId,
     content: "Is ninety days enough?", anchorStartOffset: atStart, anchorEndOffset: atStart + PASSAGE.length,
   });
-  const sectionLevel = await seedComment({
+  await seedComment({
     memexId: tenant.memexId, target: "section", targetId: spec.sectionId, content: "The overview reads well.",
+  });
+  // #766 review M1: a third section after Design, so Design is not the last one — the
+  // case where another section used to wipe the linked passage's highlight.
+  const OPS = "The on-call rota covers exports.";
+  const ops = await seedSection({ memexId: tenant.memexId, docId: spec.docId, title: "Operations", content: `First. ${OPS} Last.`, sectionType: "operations" });
+  const opsAt = `First. ${OPS} Last.`.indexOf(OPS);
+  await seedComment({
+    memexId: tenant.memexId, target: "section", targetId: ops.sectionId,
+    content: "Who is on call?", anchorStartOffset: opsAt, anchorEndOffset: opsAt + OPS.length,
   });
   const dec = await seedOpenDecision({
     memexId: tenant.memexId, docId: spec.docId, title: "Retention window", options: [{ label: "30 days" }, { label: "90 days" }],
@@ -59,34 +69,49 @@ test(T1, async ({ page, resources }) => {
   await expect(page.locator('[data-testid="map-node"]')).toHaveCount(0);
 
   const cards = lens.getByTestId("section-card");
-  await expect(cards).toHaveCount(2);
-  const [overview, designCard] = [cards.nth(0), cards.nth(1)];
+  await expect(cards).toHaveCount(3);
+  const designCard = cards.nth(1);
 
-  // Each comment's indicator is inside its own section, at the right of the prose.
-  const anchoredDot = designCard.locator(`[data-indicator-seq="${anchored.seq}"]`);
-  const sectionDot = overview.locator(`[data-indicator-seq="${sectionLevel.seq}"]`);
-  await expect(anchoredDot).toBeVisible();
-  await expect(sectionDot).toBeVisible();
-  const designBox = await box(designCard);
-  const dotBox = await box(anchoredDot);
-  expect(dotBox.y).toBeGreaterThanOrEqual(designBox.y);
-  expect(dotBox.y + dotBox.height).toBeLessThanOrEqual(designBox.y + designBox.height);
+  // Each comment sits in its own section's rail, at the right of that section's prose;
+  // no icon is drawn in the passage.
+  const designRail = lens.getByRole("complementary", { name: "Comments on Design" });
+  const overviewRail = lens.getByRole("complementary", { name: "Comments on Overview" });
+  await expect(designRail.getByTestId("rail-comment")).toHaveText(/Is ninety days enough\?/);
+  await expect(overviewRail.getByTestId("rail-comment")).toHaveText(/The overview reads well\./);
+  await expect(lens.locator("[data-indicator-seq]")).toHaveCount(0);
   const bodyBox = await box(designCard.getByTestId("section-body"));
-  expect(dotBox.x).toBeGreaterThan(bodyBox.x + bodyBox.width / 2);
+  const railBox = await box(designRail);
+  expect(railBox.x).toBeGreaterThanOrEqual(bodyBox.x + bodyBox.width);
+  const designBox = await box(designCard);
+  expect(railBox.y).toBeGreaterThanOrEqual(designBox.y - 40);
+  expect(railBox.y).toBeLessThan(designBox.y + designBox.height);
 
-  // The anchored one sits level with its passage, well below the section's top; the
-  // section-level one sits at its section's top.
-  const passage = designCard.getByText(PASSAGE, { exact: false });
-  const passageBox = await box(passage);
-  expect(Math.abs(dotBox.y + dotBox.height / 2 - (passageBox.y + passageBox.height / 2))).toBeLessThan(40);
-  expect(dotBox.y - designBox.y).toBeGreaterThan(100);
-  const overviewBox = await box(overview);
-  const sectionDotBox = await box(sectionDot);
-  expect(sectionDotBox.y - overviewBox.y).toBeLessThan(120);
+  // Hovering the anchored comment's card highlights its passage in the prose.
+  await designRail.getByTestId("rail-comment").hover();
+  await expect(designCard).toHaveAttribute("data-highlight-seq", String(anchored.seq));
+  const painted = () =>
+    page.evaluate(() => {
+      const h = (CSS as unknown as { highlights?: Map<string, { forEach: (f: (r: Range) => void) => void }> }).highlights?.get("geo-anchor");
+      let text = "";
+      h?.forEach((r) => { text += r.toString(); });
+      return text;
+    });
+  expect(await painted()).toContain(PASSAGE);
+
+  // #766 review M1: a comment link into Design (not the last section) keeps its passage
+  // painted, and hovering then leaving a card in another section hands it back.
+  await page.goto(`${tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)}?comment=c-${anchored.seq}`);
+  await expect(designRail.getByTestId("rail-comment")).toHaveAttribute("aria-current", "true", { timeout: 15_000 });
+  await expect.poll(painted).toContain(PASSAGE);
+  const opsCard = lens.getByRole("complementary", { name: "Comments on Operations" }).getByTestId("rail-comment");
+  await opsCard.hover();
+  await expect.poll(painted).toContain(OPS);
+  await page.mouse.move(0, 0);
+  await expect.poll(painted).toContain(PASSAGE);
 
   // The open decision is named, and opens on the map with it selected.
   const callout = page.getByTestId("open-decisions-callout");
-  await expect(callout).toContainText(/1 decision is still open/);
+  await expect(callout).toContainText(/1 decision to settle — resolving it is what closes this phase\./);
   await callout.getByRole("button", { name: new RegExp(`dec-${dec.seq}`) }).click();
   await expect(page.getByTestId("lens-build")).toBeVisible();
   const detail = page.getByRole("region", { name: `dec-${dec.seq}` });

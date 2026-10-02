@@ -79,5 +79,5 @@ export function decisionProgress(decisions: Pick<Decision, 'id' | 'status' | 'cr
     decisions.map((d) => ({ id: d.id, status: d.status, createdAt: d.createdAt, resolvedAt: d.resolvedAt })),
   );
   const resolved = decisions.filter((d) => d.status === 'resolved').length;
-  return { open, resolved };
+  return { open, resolved, pctResolved: pct(resolved, open + resolved) };
 }

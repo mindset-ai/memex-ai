@@ -57,14 +57,46 @@ describe('spec-578 ac-27: each column header carries the panel figure, and only 
     const a = acProgress(m.acs);
     const t = taskProgress(m.tasks);
     const i = issueProgress(m.issues);
-    expect(screen.getByTestId('meter-ac')).toHaveTextContent(`${a.pctCovered}% covered · ${a.pctVerified}% verified`);
+    const [covered, verified] = within(screen.getByTestId('meter-ac')).getAllByRole('img');
+    expect(covered).toHaveTextContent(`${a.pctCovered}% covered`);
+    expect(verified).toHaveTextContent(`${a.pctVerified}% verified`);
     expect(screen.getByTestId('meter-task')).toHaveTextContent(`${t.pctComplete}% complete`);
     expect(screen.getByTestId('meter-issue')).toHaveTextContent(`${i.pctResolved}% resolved`);
     // PR #755 review L1: decisions count the way the gate does — only `open` blocks;
-    // a rejected decision is neither open nor resolved.
-    expect(screen.getByTestId('meter-decision')).toHaveTextContent('1 open · 1 resolved');
+    // a rejected decision is neither open nor resolved, so 1 of (1 + 1) is resolved.
+    expect(screen.getByTestId('meter-decision')).toHaveTextContent('50% resolved');
     // "appear nowhere else": no item card repeats a percentage.
     for (const n of screen.getAllByTestId('map-node')) expect(n.textContent).not.toMatch(/%/);
+  });
+});
+
+describe('spec-578 ac-45: the column heads are the prototype\'s — count, line, meters with bars', () => {
+  it('each head names its column with its item count and the prototype\'s line', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<BuildMap model={model()} />);
+    const head = (kind: string) => screen.getByRole('heading', { name: new RegExp(`^${kind} · \\d+$`, 'i') });
+    expect(head('Decisions')).toHaveTextContent(/· 3$/);
+    expect(head('Acceptance criteria')).toHaveTextContent(/· 3$/);
+    expect(head('Tasks')).toHaveTextContent(/· 3$/);
+    expect(head('Issues')).toHaveTextContent(/· 2$/);
+    for (const line of ['how it will be built', 'what proves it', 'the work', 'what came up']) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
+  });
+
+  it('each figure is a meter whose bar is as wide as its percentage, and says the whole sentence', () => {
+    tagAc(`${AC}/ac-45`);
+    const m = model();
+    render(<BuildMap model={m} />);
+    const t = taskProgress(m.tasks);
+    const taskMeter = within(screen.getByTestId('meter-task')).getByRole('img');
+    expect(taskMeter).toHaveAccessibleName(`${t.complete} of ${t.total} tasks complete`);
+    expect(taskMeter.querySelector('[data-meter-fill]')).toHaveStyle({ width: `${t.pctComplete}%` });
+    // The AC column carries two meters side by side: covered, then verified.
+    const acMeters = within(screen.getByTestId('meter-ac')).getAllByRole('img');
+    expect(acMeters.map((e) => e.getAttribute('data-meter'))).toEqual(['covered', 'verified']);
+    expect(within(screen.getByTestId('meter-decision')).getByRole('img')).toHaveAccessibleName('1 of 2 decisions resolved');
+    expect(within(screen.getByTestId('meter-issue')).getByRole('img')).toHaveAccessibleName('1 of 2 issues resolved — 1 open');
   });
 });
 
@@ -151,6 +183,76 @@ describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => 
     // Dependencies and supersessions keep their own dash.
     const dep = edges.find((e) => e.getAttribute('data-link-kind') === 'task-dependency')!;
     expect(dep).toHaveClass('map-edge-dep');
+  });
+
+  it('a selected item keeps its neighbourhood lit once the pointer leaves it (t-14)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} />);
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+    expect(node('ac-1')).not.toHaveClass('map-node-dim');
+    expect(node('ac-1')).toHaveAttribute('data-linked', 'true');
+  });
+
+  it('opened at an item from another lens, the map shows that item\'s neighbourhood lit (t-14)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    // issue-1 hangs off t-1: t-1 is lit, everything else dims.
+    expect(node('t-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
+    for (const h of ['dec-1', 'dec-2', 'ac-1', 'ac-2', 't-2']) expect(node(h)).toHaveClass('map-node-dim');
+  });
+
+  it('Escape, or clicking the selected item again, clears the selection and the dim', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(node('dec-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+    fireEvent.click(node('t-1'));
+    fireEvent.mouseLeave(node('t-1'));
+    fireEvent.blur(node('t-1'));
+    expect(node('dec-1')).not.toHaveClass('map-node-dim');
+  });
+
+  it('arriving at an item, a node that slides under a still pointer does not steal the highlight', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    // The page scrolled to issue-1 under a pointer that has not moved: the browser fires
+    // mouseenter on whatever node is now beneath it. That is not the reader hovering.
+    fireEvent.mouseEnter(node('dec-2'));
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
+    expect(node('dec-2')).toHaveClass('map-node-dim');
+  });
+
+  it('Escape typed in a text field (the assistant composer) leaves the selection alone (#766 review L1)', () => {
+    tagAc(`${AC}/ac-46`);
+    render(
+      <>
+        <textarea aria-label="composer" />
+        <BuildMap model={model()} focusId="i1" />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'composer' }), { key: 'Escape' });
+    expect(node('issue-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(node('dec-1')).toHaveClass('map-node-dim');
+  });
+
+  it('hovering another item while one is selected shows the hovered one\'s neighbourhood', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    fireEvent.mouseMove(document, { movementX: 4, movementY: 1 });
+    fireEvent.mouseEnter(node('dec-2'));
+    expect(node('ac-1')).not.toHaveClass('map-node-dim');
+    expect(node('issue-1')).toHaveClass('map-node-dim');
+    fireEvent.mouseLeave(node('dec-2'));
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
   });
 
   it('a legend names the four shapes and the states', () => {
@@ -250,3 +352,15 @@ describe('spec-578 t-7: another lens can open the map at an item, even a folded 
   });
 });
 
+
+describe('spec-578 ac-45: the item detail\'s actions sit in the prototype\'s grey box (t-14)', () => {
+  it('"What you can do here" heads a boxed section in the display face', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<BuildMap model={model()} />);
+    fireEvent.click(node('t-1'));
+    const box = screen.getByRole('region', { name: 'What you can do here' });
+    expect(box).toHaveClass('item-actions-box');
+    expect(within(box).getByRole('heading', { name: 'What you can do here' })).toHaveClass('font-game');
+    expect(box).toContainElement(screen.getByTestId('item-actions'));
+  });
+});

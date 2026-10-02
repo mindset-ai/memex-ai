@@ -76,12 +76,49 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
   });
 
-  it('a draft Spec opens at the specify lens', () => {
+  it('a draft Spec opens at the specify lens, marked on Specify as "draft"', () => {
     tagAc(`${AC}/ac-23`);
     state.current = { status: 'ready', model: model('draft') };
     renderPage();
-    expect(level(/draft/i)).toHaveAttribute('aria-current', 'step');
+    // There is no Draft level: a draft Spec is shown on Specify, and says it is a draft
+    // rather than claiming it is already in specify.
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
+    expect(level(/^specify/i)).toHaveAttribute('aria-current', 'step');
+    expect(level(/^specify/i)).toHaveTextContent(/draft/i);
+    expect(level(/^specify/i)).not.toHaveTextContent(/you are here/i);
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+
+  it('the levels are the prototype\'s: four phases then Stats, at the right of the page, "you are here" under the real one', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
+    for (const b of within(levelBar()).getAllByRole('button')) expect(b).toHaveClass('map-level');
+    expect(level(/^build/i)).toHaveTextContent(/you are here/i);
+    expect(levelBar()).toHaveClass('ml-auto');
+  });
+
+  it('Stats, the last level, shows the Spec\'s stats; it is a view, never a phase (t-14)', () => {
+    tagAc(`${AC}/ac-23`);
+    state.current = { status: 'ready', model: model('verify') };
+    renderPage();
+    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
+    fireEvent.click(level(/^stats/i));
+    expect(screen.getByTestId('lens-stats')).toBeInTheDocument();
+    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(level(/^stats/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(level(/^stats/i)).not.toHaveAttribute('aria-current');
+    expect(level(/^verify/i)).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('from the done lens, "Read the spec" opens Specify (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('done') };
+    renderPage();
+    fireEvent.click(screen.getByTestId('done-read-spec'));
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    expect(level(/^specify/i)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {
@@ -100,6 +137,33 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
 });
 
 describe('spec-578 t-4: the gate line and the Spec bar', () => {
+  it('the verify lens is titled as in the prototype (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('verify') };
+    renderPage();
+    const title = screen.getByRole('heading', { level: 2, name: 'Verify · reading the QA reports' });
+    expect(title).toHaveClass('map-colhead');
+  });
+
+  it('the specify lens is titled as in the prototype (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('specify') };
+    renderPage();
+    expect(screen.getByRole('heading', { level: 2, name: 'Specify · reading the Spec' })).toHaveClass('map-colhead');
+  });
+
+  it('the gate line shares the levels\' line: it on the left, the levels at the right (t-14)', () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', { tasks: [{ id: 't1', status: 'in_progress' } as never] }),
+    };
+    renderPage();
+    const row = screen.getByTestId('level-row');
+    expect(row).toContainElement(screen.getByTestId('phase-directive'));
+    expect(row).toContainElement(levelBar());
+    expect(row.firstElementChild).toContainElement(screen.getByTestId('phase-directive'));
+  });
+
   it('shows what blocks the next phase, in the tabbed page\'s words', () => {
     state.current = {
       status: 'ready',
@@ -167,6 +231,16 @@ describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed 
     expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
   });
 
+  it('sits on the Spec bar\'s line, at its right end (t-14)', () => {
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    const posture = screen.getByRole('button', { name: /you are reviewing/i });
+    const byline = screen.getByTestId('spec-byline');
+    expect(byline).toContainElement(posture);
+    expect(posture.closest('[data-byline-end]')).toHaveClass('ml-auto');
+    expect(levelBar()).not.toContainElement(posture);
+  });
+
   it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
     tagAc(`${AC}/ac-41`);
     const acRow = {
@@ -227,7 +301,7 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
 });
 
 describe('spec-578 t-8: the verify lens, and its way to the map', () => {
-  it('a verify Spec opens on its QA reports and stats, with no map', () => {
+  it('a verify Spec opens on its QA reports, with no map; the stats are under Stats (t-14)', () => {
     tagAc(`${AC}/ac-25`);
     state.current = {
       status: 'ready',
@@ -238,7 +312,7 @@ describe('spec-578 t-8: the verify lens, and its way to the map', () => {
     renderPage();
     expect(screen.getByTestId('verify-lens')).toBeInTheDocument();
     expect(screen.getByTestId('qa-report-content')).toHaveTextContent('Body.');
-    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
     expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
   });
 
@@ -426,7 +500,7 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
   const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why we build it.' };
   const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
 
-  it("a section's comment opens the specify lens with the comment pinned in its section", () => {
+  it("a section's comment opens the specify lens on that comment's card in its section's rail (t-14)", () => {
     state.current = {
       status: 'ready',
       model: model('build', {
@@ -436,7 +510,9 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
     };
     renderAt('?comment=c-3');
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+    const card = screen.getByTestId('rail-comment');
+    expect(card).toHaveTextContent('Read this first');
+    expect(card).toHaveAttribute('aria-current', 'true');
   });
 
   it("a decision's comment opens the map on the decision, where its comments are read", () => {
@@ -472,7 +548,7 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('comment-popover')).toHaveTextContent('Read this first');
+    expect(screen.getByTestId('rail-comment')).toHaveAttribute('aria-current', 'true');
     expect(search).toBe('?tab=x');
   });
 

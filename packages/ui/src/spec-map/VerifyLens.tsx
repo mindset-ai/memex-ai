@@ -1,10 +1,9 @@
-// spec-578 t-8 — the verify lens: the QA reports, the Spec's stats, and what is left
-// before done. No map.
+// spec-578 t-8 — the verify lens: the QA reports and what is left before done. No map.
+// (t-14: the Spec's stats moved to their own level, Stats, after Done.)
 //
 // The reports are ordered with selectQaReports, so "newest" means here what it means in
 // every other seat (the newest build session first); the selected one is read through
-// QaReportCard, the tabbed page's read-only renderer. The stats are today's Stats view,
-// fed by the insights API: every figure is an API field, none is derived here.
+// QaReportCard, the tabbed page's read-only renderer.
 //
 // The "before done" callout lists, while any is left, each opening the map at that item:
 //   - the ACs the gate line counts as unverified (isUnverifiedAc — the same predicate,
@@ -12,13 +11,14 @@
 //   - the ACs holding an open supersession proposal — the one thing the server itself
 //     refuses done over (done-gate.ts; a gate override clears older ones);
 //   - the open issues, said not to block done (a soft warning in spec-readiness).
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { QaReportCard, selectQaReports } from '../components/QaReportCard';
-import { StatsView } from '../components/insights/StatsView';
 import { isUnverifiedAc } from '../components/PhaseDirective';
 import type { DocSection } from '../api/types';
 import { formatDate } from '../utils/format';
 import type { SpecViewModel } from './specViewModel';
+import { layoutBuildMap, type ItemKind, type ItemState } from './buildMapLayout';
+import { MapGlyph } from './MapGlyph';
 
 interface Props {
   model: SpecViewModel;
@@ -39,106 +39,115 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
   const proposed = model.acs.filter((r) => r.ac.status === 'active' && r.supersessionProposed).sort(bySeq);
   const openIssues = model.issues.filter((i) => i.status === 'open');
 
+  // Each chip wears its item's glyph as the map draws it: the state comes from the
+  // same layout the map uses, so the two never disagree.
+  const stateOf = useMemo(() => {
+    const { columns } = layoutBuildMap(model);
+    return new Map(columns.flatMap((c) => [...c.items, ...c.folded]).map((i) => [i.id, i.state]));
+  }, [model]);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const byState = (v: string) => unverified.filter((r) => r.verificationState === v).length;
+  const summary = [
+    ...['untested', 'failing', 'stale', 'accepted'].map((v) => (byState(v) ? plural(byState(v), `${v} AC`, `${v} ACs`) : '')),
+    proposed.length ? plural(proposed.length, 'AC with an open proposal', 'ACs with an open proposal') : '',
+    openIssues.length ? `${plural(openIssues.length, 'open issue', 'open issues')} (issues don't block done)` : '',
+  ].filter(Boolean);
+
   return (
-    <div data-testid="verify-lens" className="mt-3 space-y-4">
-      {(unverified.length > 0 || proposed.length > 0 || openIssues.length > 0) && (
-        <div
-          data-testid="before-done-callout"
-          className="space-y-1.5 rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm"
-        >
-          <p className="text-primary">Before done:</p>
-          {unverified.length > 0 && (
-            <CalloutGroup testid="before-done-acs" label="ACs to verify">
+    <div data-testid="verify-lens" className="mt-1 space-y-4">
+      <p className="max-w-xl text-[13px] text-muted">
+        Each build session leaves a QA report. Pick one on the left; the newest is open. The map is under the Build
+        level.
+      </p>
+      {summary.length > 0 && (
+        <div data-testid="before-done-callout" className="verify-before-done">
+          <p>
+            <b>Before done:</b> {summary.join(' · ')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <CalloutGroup testid="before-done-acs">
               {unverified.map((r) => (
-                <CalloutItem key={r.ac.id} onClick={() => onOpenOnMap(r.ac.id)}>
-                  <span className="font-mono text-xs">ac-{r.ac.seq}</span> is {r.verificationState}
-                </CalloutItem>
+                <Chip key={r.ac.id} kind="ac" state={stateOf.get(r.ac.id)} handle={`ac-${r.ac.seq}`} said={r.verificationState} onClick={() => onOpenOnMap(r.ac.id)} />
               ))}
             </CalloutGroup>
-          )}
-          {proposed.length > 0 && (
-            <CalloutGroup testid="before-done-proposals" label="Proposals to accept or reject">
+            <CalloutGroup testid="before-done-proposals">
               {proposed.map((r) => (
-                <CalloutItem key={r.ac.id} onClick={() => onOpenOnMap(r.ac.id)}>
-                  <span className="font-mono text-xs">ac-{r.ac.seq}</span> has an open supersession proposal
-                </CalloutItem>
+                <Chip key={r.ac.id} kind="ac" state={stateOf.get(r.ac.id)} handle={`ac-${r.ac.seq}`} said="open supersession proposal" onClick={() => onOpenOnMap(r.ac.id)} />
               ))}
             </CalloutGroup>
-          )}
-          {openIssues.length > 0 && (
-            <CalloutGroup testid="before-done-issues" label="Open issues (they don't block done)">
+            <CalloutGroup testid="before-done-issues">
               {openIssues.map((i) => (
-                <CalloutItem key={i.id} onClick={() => onOpenOnMap(i.id)}>
-                  <span className="font-mono text-xs">issue-{i.seq}</span> {i.title}
-                </CalloutItem>
+                <Chip key={i.id} kind="issue" state={stateOf.get(i.id)} handle={`issue-${i.seq}`} said={i.title} onClick={() => onOpenOnMap(i.id)} />
               ))}
             </CalloutGroup>
-          )}
+          </div>
         </div>
       )}
 
       {reports.length === 0 ? (
         <QaReportCard reports={[]} emptyState="No QA report yet — generated when build hands off to verify" />
       ) : (
-        <div className="flex flex-col gap-4 lg:flex-row">
-          <nav aria-label="QA reports" data-testid="qa-report-selector" className="flex shrink-0 flex-col gap-1 lg:w-64">
+        <div className="verify-qa-grid">
+          <nav aria-label="QA reports" data-testid="qa-report-selector" className="verify-qa-list">
+            <h4 className="map-colhead font-game">QA reports · {reports.length}</h4>
             {reports.map((r, i) => (
-              <button
-                key={r.id}
-                type="button"
-                aria-pressed={i === current}
-                onClick={() => setSelected(i)}
-                className={`rounded-md border px-2.5 py-1.5 text-left text-sm ${
-                  i === current ? 'border-edge-strong bg-selected text-heading' : 'border-edge text-secondary hover:text-heading'
-                }`}
-              >
-                <span data-label className="block">{qaReportLabel(r)}</span>
-                <span className="font-mono text-[11px] text-muted">{formatDate(r.createdAt)}</span>
+              <button key={r.id} type="button" aria-pressed={i === current} onClick={() => setSelected(i)}>
+                <span data-date className="font-mono text-[11.5px] text-muted">{formatDate(r.createdAt)}</span>
+                <span data-label className="text-[13px] leading-snug text-primary">{qaReportLabel(r)}</span>
               </button>
             ))}
           </nav>
-          <article className="min-w-0 flex-1 rounded-md border border-edge p-4">
-            <div className="mb-3 flex items-center justify-between gap-2 text-xs">
+          <article data-testid="qa-report-reading" className="min-w-0 max-w-[82ch]">
+            <h3 className="font-game text-2xl leading-tight text-heading">{qaReportLabel(reports[current])}</h3>
+            <p data-testid="qa-report-meta" className="mt-2 mb-4 flex flex-wrap gap-2.5 font-mono text-xs text-muted">
+              <span>{formatDate(reports[current].createdAt)}</span>
+              <span>s-{reports[current].seq}</span>
+              <span>
+                report {reports.length - current} of {reports.length}
+              </span>
+            </p>
+            <QaReportCard reports={[reports[current]]} bare />
+            <div className="mt-6 flex justify-between gap-2 border-t border-edge pt-3.5">
               <button
                 type="button"
                 disabled={current >= reports.length - 1}
                 onClick={() => setSelected(current + 1)}
-                className="text-secondary hover:text-heading disabled:opacity-40"
+                className="verify-chip disabled:invisible"
               >
-                ← Older
+                ← Older report
               </button>
               <button
                 type="button"
                 disabled={current === 0}
                 onClick={() => setSelected(current - 1)}
-                className="text-secondary hover:text-heading disabled:opacity-40"
+                className="verify-chip disabled:invisible"
               >
-                Newer →
+                Newer report →
               </button>
             </div>
-            <QaReportCard reports={[reports[current]]} bare />
           </article>
         </div>
       )}
-
-      <StatsView specRef={model.doc.handle} />
     </div>
   );
 }
 
-function CalloutGroup({ testid, label, children }: { testid: string; label: string; children: React.ReactNode }) {
+/** A group of chips; renders nothing of its own (its chips sit in the callout's row). */
+function CalloutGroup({ testid, children }: { testid: string; children: React.ReactNode[] }) {
+  if (children.length === 0) return null;
   return (
-    <div data-testid={testid} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <span className="text-xs text-muted">{label}:</span>
+    <span data-testid={testid} className="contents">
       {children}
-    </div>
+    </span>
   );
 }
 
-function CalloutItem({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+/** One item left before done: its glyph and handle, opening the map at it. */
+function Chip({ kind, state, handle, said, onClick }: { kind: ItemKind; state?: ItemState; handle: string; said: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="text-left text-secondary underline-offset-2 hover:text-heading hover:underline">
-      {children}
+    <button type="button" aria-label={`${handle} · ${said}`} title={`${handle} · ${said} — open on the map`} onClick={onClick} className="verify-chip">
+      <MapGlyph kind={kind} state={state ?? 'pending'} size={16} />
+      {handle}
     </button>
   );
 }
