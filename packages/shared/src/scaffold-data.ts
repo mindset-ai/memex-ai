@@ -858,7 +858,7 @@ const PHASE_BUILD_DISCIPLINE: PromptBlockNode = {
     '- **Before you start a task:**\n' +
     '  1. Re-read the Spec narrative with `get_doc(specHandle)` — resolved decisions are constraints on how you implement.\n' +
     '  2. `search_memex({ query, kind: \'standard\' })` for the area you\'re touching. Zero results isn\'t a skip-signal; it\'s a cold-start signal — note the gap and consider creating the standard once a pattern stabilises.\n' +
-    '  3. Read existing code before writing new code (`list_symbols`, `code_search`, `get_symbol` with include:[\'dependencies\']).\n' +
+    '  3. Read the existing code before writing new code.\n' +
     '- **Standards discipline applies in build:** search before you write, **stay watchful as you implement** (drift often surfaces mid-change, not at the start), flag drift when you see it, propose changes when a rule is wrong. If `search_memex({ query, kind: \'standard\' })` returns nothing for the area you\'re working in, note the gap — once the pattern stabilises, create the standard with `create_doc(title, sections, docType: \'standard\')` so the next agent inherits the rule.',
   rationale:
     'Build-phase rules of engagement: tasks first-class, "plausibility is the failure mode", pre-task ritual (re-read narrative, search standards, read code), standards discipline. Mirrors the "## Phase discipline" block of `build/system.md`.',

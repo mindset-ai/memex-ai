@@ -355,7 +355,7 @@ async function main() {
       .values({
         memexId: orgMemex.id,
         handle: "doc-1",
-        title: "Sample execution plan — exercises submit_execution_plan/get_execution_plan flow",
+        title: "Sample execution plan — exercises the execution-plan flow",
         docType: "execution_plan",
         status: "draft",
         createdByUserId: user.id,
@@ -365,7 +365,7 @@ async function main() {
       docId: plan.id,
       sectionType: "plan",
       title: "Plan",
-      content: "Step-by-step plan body. Reviewers can fetch this via get_execution_plan(t-2).",
+      content: "Step-by-step plan body. Reviewers can fetch this with get_doc on the plan's ref.",
       seq: 1,
       position: 1,
     });
