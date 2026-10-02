@@ -186,19 +186,23 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
   const [entry, setEntry] = useState<PlanReadinessEntry | null>(null);
   const [open, setOpen] = useState(false);
   // Only the answer for the task on screen, and only while it is: a read still in flight
-  // when the reader moves on must not paint the next task's badge (#768 review L1).
-  const current = useRef(task.id);
-  current.current = task.id;
-  const load = (taskId: string) =>
+  // when the reader moves on must not paint the next task's badge (#768 review L1). Each
+  // effect run owns its own `cancelled` flag, as TaskPanel does, so StrictMode's
+  // effect → cleanup → effect leaves the second run live (#768 review round 2).
+  const mounted = useRef(false);
+  const read = (taskId: string, isLive: () => boolean) =>
     fetchPlanReadiness([taskId])
       .then((entries) => {
-        if (current.current === taskId) setEntry(entries.find((e) => e.taskId === taskId) ?? null);
+        if (isLive()) setEntry(entries.find((e) => e.taskId === taskId) ?? null);
       })
       .catch((err) => console.warn('Failed to load plan readiness:', err));
   useEffect(() => {
-    void load(task.id);
+    let cancelled = false;
+    mounted.current = true;
+    void read(task.id, () => !cancelled);
     return () => {
-      current.current = '';
+      cancelled = true;
+      mounted.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
@@ -221,7 +225,7 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
           planDocId={planDocId}
           onClose={() => setOpen(false)}
           onUpdate={() => {
-            void load(task.id);
+            void read(task.id, () => mounted.current);
             onChanged?.();
           }}
         />

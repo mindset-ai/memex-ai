@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { StrictMode } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
@@ -11,6 +12,11 @@ const api = vi.hoisted(() => ({
   fetchPlanReadiness: vi.fn(async (ids: string[] = []) =>
     ids.map((taskId) => ({ taskId, executionPlanDocId: 'plan-1', planStatus: 'approved', readinessContent: null }))),
 }));
+const left = vi.hoisted(() => ({ showTab: vi.fn() }));
+vi.mock('../components/LeftColumn', async (orig) => {
+  const real = await orig<typeof import('../components/LeftColumn')>();
+  return { ...real, useLeftColumn: () => ({ ...real.useLeftColumn(), showTab: left.showTab }) };
+});
 vi.mock('../api/client', async (orig) => ({ ...(await orig<typeof import('../api/client')>()), ...api }));
 import { BuildMap } from './BuildMap';
 import type { Task } from '../api/types';
@@ -178,8 +184,21 @@ describe('spec-578 ac-48: a task opened in Detail shows its full content', () =>
   it('a task with an execution plan shows its plan badge, reading readiness for that task only', async () => {
     tagAc(AC48);
     const detail = openTask('t-2');
-    await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveTextContent(/Plan:/));
+    // The readiness read is APPLIED: the default before any answer is a different state.
+    await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveAttribute('data-plan-state', 'approved'));
     expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']);
+  });
+
+  it('under React StrictMode (every dev session) the plan badge still shows its readiness (#768 review round 2)', async () => {
+    tagAc(AC48);
+    render(
+      <StrictMode>
+        <BuildMap model={taskModel()} />
+      </StrictMode>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^t-2\b/ }));
+    const detail = screen.getByRole('region', { name: 't-2' });
+    await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveAttribute('data-plan-state', 'approved'));
   });
 });
 
@@ -293,6 +312,8 @@ describe('spec-578 ac-50: an AC opened in Detail shows its full content', () => 
     expect(within(detail).getByTestId('ac-meta')).toHaveTextContent(/stale: 9d since last run/);
     fireEvent.click(within(detail).getByRole('button', { name: /investigate/ }));
     expect(chat.addContextChip).toHaveBeenCalledWith({ type: 'ac', id: 'a2', label: 'ac-2' });
+    // …and brings the assistant forward, as Focus chat does (#768 review round 2).
+    expect(left.showTab).toHaveBeenCalledWith('assistant');
   });
 
   it('a superseded AC names the decision that superseded it and its successor', () => {
