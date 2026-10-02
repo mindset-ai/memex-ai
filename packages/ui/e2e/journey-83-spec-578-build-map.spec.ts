@@ -15,10 +15,12 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the build map shows the Spec's items in four columns, lights an item's links, and opens one in full";
 const T2 = "the map's nodes wear the prototype's shapes and state colours, and hovering one dims the rest and lights its links";
+const T3 = "a decision opened in the Detail panel reads its context, its options with their trade-offs, and its resolution";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
   [T2]: [`${SPEC}/acs/ac-44`, `${SPEC}/acs/ac-46`],
+  [T3]: [`${SPEC}/acs/ac-47`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -170,4 +172,48 @@ test(T2, async ({ page, resources }) => {
   // Leaving the map restores everything.
   await page.mouse.move(0, 0);
   await expect(node(`issue-${i.seq}`)).toHaveCSS("opacity", "1");
+});
+
+// spec-578 t-15 (ac-47): the Detail panel shows what a decision IS, as the tabbed
+// DecisionPanel does — read here as a reviewer (no picker), through the real page.
+test(T3, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83c") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Decision detail journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const open = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Cache layer",
+    context: "Reads are slow because **every** request hits the database.",
+    options: [
+      { label: "Redis", trade_offs: "Fast, but extra infrastructure to run." },
+      { label: "In-memory", trade_offs: "Simple, but lost on restart." },
+    ],
+  });
+  const settled = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Export format",
+    options: [{ label: "CSV" }, { label: "Parquet" }],
+  });
+  const base = `${bareUrl("/").replace(/\/$/, "")}/api/${tenant.namespaceSlug}/${tenant.memexSlug}`;
+  const res = await page.request.post(`${base}/decisions/${settled.decisionId}/resolve`, {
+    data: { resolution: "CSV first; Parquet behind a flag.", chosenOptionIndex: 0 },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
+
+  await node(`dec-${open.seq}`).click();
+  let detail = page.getByRole("region", { name: `dec-${open.seq}` });
+  await expect(detail.getByTestId("decision-context")).toContainText("Reads are slow because every request hits the database.");
+  await expect(detail.getByTestId("decision-option")).toHaveText([/Redis.*Fast, but extra infrastructure to run\./, /In-memory.*Simple, but lost on restart\./]);
+
+  await node(`dec-${settled.seq}`).click();
+  detail = page.getByRole("region", { name: `dec-${settled.seq}` });
+  await expect(detail.getByTestId("decision-resolution")).toContainText("CSV first; Parquet behind a flag.");
+  await expect(detail.locator('[data-testid="decision-option"][data-chosen="true"]')).toContainText("CSV");
 });
