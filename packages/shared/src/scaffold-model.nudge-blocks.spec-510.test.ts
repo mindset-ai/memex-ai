@@ -60,8 +60,12 @@ function orgBlock(over: Partial<GuidanceBlock> = {}): GuidanceBlock {
  *  (tool × phase × grounding) combination the Scaffold can produce. */
 const PRE_REFACTOR = {
   combinations: 1520,
-  totalChars: 14_241_767,
-  sha256: '5df6bfb18300cf06d80b41ac53957d16e8438d664a4dcf945e999f9897356af4',
+  // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
+  // the phase-build-discipline block stopped naming the removed codebase tools
+  // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
+  // −21,888 chars are that one 72-char line across every build-phase combination.
+  totalChars: 14_219_879,
+  sha256: '6c61662a59fcc304f7ac0c03ed5c14d9ce6fa6efc168246e0eb929850049533c',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {
