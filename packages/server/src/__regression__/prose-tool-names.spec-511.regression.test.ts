@@ -22,13 +22,14 @@
 //
 // A MENTION is a snake_case token that is backticked or call-shaped and either is
 // a name from any era of the surface or starts with one of their verbs (and is not
-// a tool argument name). The verb
-// set comes from live AND retired names, so a mention of a tool renamed away still
+// a tool argument name). The verb set comes from every name ever shipped
+// (EVER_SHIPPED) and the retired map, so a mention of a tool renamed away still
 // counts after the rename — the case this test exists for, proven below.
 //
 // WHICH NAMES RESOLVE depends on the surface the prose reaches: MCP responses
-// (tool contracts of MCP tools, get_information topics, `mcp/` and `formatting/`
-// code) may name manifest tools only; in-app prose may also name the in-app-only
+// (tool contracts of MCP tools, get_information topics, and `mcp/`, `formatting/`
+// and `agent/handlers/` code — handler replies are what an MCP caller receives)
+// may name manifest tools only; in-app prose may also name the in-app-only
 // tools. Known gap: the scaffold module serves both surfaces and is checked
 // against the in-app set, so a shared_nudge block naming an in-app-only tool is
 // not caught here.
@@ -71,9 +72,105 @@ const EXCLUDED_FILES: Record<string, string> = {
     "no importer since doc-24 removed the codebase tools; slated for deletion (spec-511 issue)",
 };
 
-const MCP_CODE_DIRS = ["mcp/", "formatting/"];
+const MCP_CODE_DIRS = ["mcp/", "formatting/", "agent/handlers/"];
 
 // ── the names ────────────────────────────────────────────────────────────────
+
+// EVERY tool name this surface has ever shipped. Append-only: a name stays here
+// after its tool is renamed or removed, so prose naming it is still recognised as
+// a tool mention — and flagged. MIGRATION_MAP alone is not enough: doc-24 removed
+// the codebase tools without map entries for most of them, and a rename PR that
+// forgot its map entry would otherwise make the old name invisible to this test
+// (#773 review: `code_search` passed for exactly that reason). The last test below
+// fails when a live tool is missing from this list.
+const EVER_SHIPPED: readonly string[] = [
+  "accept_ac_supersession",
+  "accept_standard_change",
+  "add_clause",
+  "add_comment",
+  "add_section",
+  "approve_candidate",
+  "assess_spec",
+  "assign_spec",
+  "claim_spec",
+  "convert_issue_to_task",
+  "create_ac",
+  "create_decision",
+  "create_doc",
+  "create_standard",
+  "create_tag",
+  "create_task",
+  "delete_ac",
+  "delete_clause",
+  "delete_decision",
+  "delete_section",
+  "delete_tag",
+  "delete_task",
+  "discontinue_test_events",
+  "edit_clause",
+  "edit_section",
+  "export_doc",
+  "facets",
+  "flag_drift",
+  "get_ac",
+  "get_doc",
+  "get_information",
+  "get_issue",
+  "get_prompt",
+  "get_skill",
+  "get_spec_roles",
+  "get_test_matrix",
+  "ground_spec",
+  "kick_task_to_issue",
+  "link_ac_to_decision",
+  "list_acs",
+  "list_comments",
+  "list_docs",
+  "list_issues",
+  "list_memexes",
+  "list_skills",
+  "list_tasks",
+  "memex__send_discord_message",
+  "memex__send_slack_message",
+  "override_done_gate",
+  "propose_ac_supersession",
+  "propose_scaffold_change",
+  "propose_standard_change",
+  "provision_ac_emission",
+  "publish_spec",
+  "register_issue",
+  "reject_ac_supersession",
+  "reject_candidate",
+  "rename_tag",
+  "resolve_decision",
+  "resolve_issue",
+  "retitle_section",
+  "search_issues",
+  "search_memex",
+  "set_sensitive",
+  "set_spec_role",
+  "supersede_spec",
+  "unassign_spec",
+  "unclaim_spec",
+  "update_ac",
+  "update_comment",
+  "update_decision",
+  "update_doc",
+  "update_issue",
+  "update_section",
+  "update_skill",
+  "update_task",
+  "write_qa_report",
+  // Removed by doc-24 (codebase intelligence + standards search), no map entry.
+  "list_repos",
+  "get_repo",
+  "update_repo",
+  "list_symbols",
+  "get_symbol",
+  "get_file",
+  "code_search",
+  "search_standards",
+];
 
 const liveMcp = new Set(toolManifest.map((e) => e.name));
 const agentOnly = new Set(AGENT_ONLY_SERVER_TOOLS);
@@ -98,7 +195,7 @@ interface Resolver {
 
 function resolverFor(live: ReadonlySet<string>, retiredNames: ReadonlySet<string>): Resolver {
   const inApp = new Set([...live, ...agentOnly]);
-  const everyName = new Set([...inApp, ...retiredNames]);
+  const everyName = new Set([...inApp, ...retiredNames, ...EVER_SHIPPED]);
   return { mcp: live, inApp, verbs: new Set([...everyName].map(verbOf)), everyName };
 }
 
@@ -245,6 +342,18 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
       "create_acc — fixture:typo (mcp)",
       "create_standard — fixture:mcp (mcp)",
     ]);
+  });
+
+  it("every live tool is recorded in EVER_SHIPPED, so its name outlives a rename", () => {
+    tagAc(AC_PROSE_NAMES);
+    const missing = [...liveMcp, ...agentOnly].filter((name) => !EVER_SHIPPED.includes(name));
+    expect(missing, "append new tools to EVER_SHIPPED — never remove an entry").toEqual([]);
+  });
+
+  it("a removed tool with no MIGRATION_MAP entry is still caught", () => {
+    tagAc(AC_PROSE_NAMES);
+    const fixtures: Prose[] = [{ where: "fixture:doc-24", text: "Search with `code_search`.", surface: "mcp" }];
+    expect(staleMentions(fixtures, live)).toEqual(["code_search — fixture:doc-24 (mcp)"]);
   });
 
   it("every exemption is still needed", () => {
