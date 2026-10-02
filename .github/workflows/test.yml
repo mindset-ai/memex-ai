@@ -481,6 +481,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # spec-511 / std-54 cl-8: no tool-surface guard may be skipped. Run as its
+      # own step, not only through the vitest twin: an it.skip on the twin's
+      # real-tree test would silence a vitest-only lane, but cannot silence this
+      # line without deleting it in a reviewed workflow diff.
+      - name: Tool-surface guards carry no skip marker
+        run: node scripts/ci/check-guard-skips.mjs
       - name: Shared package tests
         run: pnpm --filter @memex/shared test
 

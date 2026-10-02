@@ -58,7 +58,7 @@ SHELL := /bin/bash
 ## The sub-minute guard battery: no database, no network. This is what replaces
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
-check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage lint standards-check
+check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips lint standards-check
 	@node scripts/ci/workspace-alloc.mjs --all > /dev/null || \
 		{ echo "✗ workspace allocator failed — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
@@ -120,6 +120,12 @@ check-no-detector:
 ## bypassing the hook.
 check-package-coverage:
 	node scripts/ci/package-test-coverage.mjs
+
+## spec-511 t-4 (dec-5, ac-15) — no tool-surface guard carries a skip/todo/only
+## marker. spec-14's count guard died as an `it.skip`; the twin runs in the
+## @memex/shared suite, because `make check` runs in no CI job.
+check-guard-skips:
+	node scripts/ci/check-guard-skips.mjs
 
 ## Server: unit tests only (mocked, no DB required)
 test-unit:

@@ -175,12 +175,10 @@ describe("regression: agent ↔ MCP tool coverage parity (doc-14 dec-4)", () => 
     ).toEqual([]);
   });
 
-  // SKIP: doc-24 — 10 tools commented out (7 codebase + 3 standards) lowers active count below the doc-14 range. Restore alongside the tools.
-  it.skip("MCP tool count is in the doc-14 target range (28-32)", () => {
-    const mcp = listMcpToolNames();
-    expect(mcp.size, `Got ${mcp.size} tools: ${[...mcp].sort().join(", ")}`).toBeGreaterThanOrEqual(28);
-    expect(mcp.size, `Got ${mcp.size} tools: ${[...mcp].sort().join(", ")}`).toBeLessThanOrEqual(32);
-  });
+  // spec-511 dec-5: the doc-14 two-sided count range (28-32) that lived here was
+  // it.skip-ed after a REDUCTION tripped its floor, and the surface grew 21 → 75
+  // under it. Replaced by the one-sided ceiling in
+  // packages/shared/src/tool-ceiling.spec-511.test.ts — no floor, offline.
 });
 
 // ──────────────────────────────────────────────────────────────────────────
