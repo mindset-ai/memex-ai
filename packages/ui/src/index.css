@@ -916,6 +916,16 @@
 .verify-chip-primary:hover { filter: brightness(1.08); }
 .act-focus { border-style: dashed; }
 
+/* spec-578 t-14 (ac-45) — the left column's tabs as in the prototype: a grey segmented
+   pair, an icon in each, the selected one filled with the accent. */
+.left-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px; padding: 4px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
+.left-tabs [role="tab"] { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px;
+  font-size: 14px; font-weight: 600; line-height: 1.2; color: rgb(var(--ch-text-secondary)); border-radius: 9px; }
+.left-tabs [role="tab"]:hover { color: rgb(var(--ch-text-heading)); background: rgb(var(--ch-page)); }
+.left-tabs .left-tab-assistant { color: rgb(var(--ch-accent)); }
+.left-tabs [role="tab"][aria-selected="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
+.left-tabs svg { width: 17px; height: 17px; flex-shrink: 0; }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }

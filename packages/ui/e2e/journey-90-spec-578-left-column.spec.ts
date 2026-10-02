@@ -30,7 +30,7 @@ test(T1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
   const tabs = page.getByRole("tablist", { name: "Left column" });
-  await expect(tabs.getByRole("tab")).toHaveText(["Assistant", "Detail"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["Spec assistant", "Detail"]);
 
   // A node's detail opens in the Detail tab, and the map keeps the main column.
   await page.locator(`[data-testid="map-node"][data-handle="dec-${dec.seq}"]`).click();
@@ -40,7 +40,7 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("chat-input")).toBeHidden();
 
   // The Assistant tab brings the conversation back; the Detail tab the item.
-  await tabs.getByRole("tab", { name: "Assistant" }).click();
+  await tabs.getByRole("tab", { name: "Spec assistant" }).click();
   await expect(page.getByTestId("chat-input")).toBeVisible();
   await tabs.getByRole("tab", { name: "Detail" }).click();
   await expect(detail).toBeVisible();

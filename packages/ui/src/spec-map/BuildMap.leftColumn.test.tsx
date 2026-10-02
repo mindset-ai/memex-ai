@@ -52,7 +52,7 @@ describe('spec-578 ac-28: the build map hands its detail to the left column', ()
   it('the column shows Assistant | Detail, and Detail invites a selection before one is made', () => {
     tagAc(AC);
     inShell();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Assistant', 'Detail']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Spec assistant', 'Detail']);
     fireEvent.click(screen.getByRole('tab', { name: 'Detail' }));
     expect(within(screen.getByTestId('left-detail')).getByText(/select an item on the map/i)).toBeVisible();
   });
@@ -73,7 +73,7 @@ describe('spec-578 ac-28: the build map hands its detail to the left column', ()
     fireEvent.click(node('dec-1'));
     fireEvent.click(screen.getByTestId('focus-chat'));
     expect(chat.addContextChip).toHaveBeenCalledWith(expect.objectContaining({ type: 'decision', id: 'd1' }));
-    expect(screen.getByRole('tab', { name: 'Assistant' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });
 });
