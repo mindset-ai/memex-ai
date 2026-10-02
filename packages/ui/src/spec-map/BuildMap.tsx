@@ -540,8 +540,11 @@ function ItemDetail({
           </ul>
         </div>
       )}
-      <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">What you can do here</h4>
-      {children}
+      {/* t-14: the prototype's actions box. */}
+      <section aria-labelledby={`actions-${item.id}`} className="item-actions-box">
+        <h4 id={`actions-${item.id}`} className="font-game">What you can do here</h4>
+        {children}
+      </section>
     </aside>
   );
 }

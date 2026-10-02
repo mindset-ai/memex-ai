@@ -339,3 +339,15 @@ describe('spec-578 t-7: another lens can open the map at an item, even a folded 
   });
 });
 
+
+describe('spec-578 ac-45: the item detail\'s actions sit in the prototype\'s grey box (t-14)', () => {
+  it('"What you can do here" heads a boxed section in the display face', () => {
+    tagAc(`${AC}/ac-45`);
+    render(<BuildMap model={model()} />);
+    fireEvent.click(node('t-1'));
+    const box = screen.getByRole('region', { name: 'What you can do here' });
+    expect(box).toHaveClass('item-actions-box');
+    expect(within(box).getByRole('heading', { name: 'What you can do here' })).toHaveClass('font-game');
+    expect(box).toContainElement(screen.getByTestId('item-actions'));
+  });
+});

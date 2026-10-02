@@ -907,6 +907,15 @@
 :root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
 :root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
 
+/* spec-578 t-14 (ac-45) — the item detail's "What you can do here" as in the prototype:
+   a grey box, act buttons (Resolve filled), and a dashed Focus chat. */
+.item-actions-box { margin-top: 14px; padding: 14px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
+.item-actions-box > h4 { font-size: 11px; font-weight: 600; letter-spacing: .1em; line-height: 1; text-transform: uppercase; color: rgb(var(--ch-text-secondary)); }
+.item-actions-box [data-testid="item-actions"] { margin-top: 10px; }
+.verify-chip-primary { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.verify-chip-primary:hover { filter: brightness(1.08); }
+.act-focus { border-style: dashed; }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
