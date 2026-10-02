@@ -82,11 +82,31 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     return new Set(kind ? [kind] : []);
   });
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Arriving at an item scrolls the map under a pointer that has not moved; the browser
+  // then fires mouseenter on whatever node slid beneath it. Hover counts again only once
+  // the pointer really moves (t-14), so the arrival's highlight is not stolen.
+  const [hoverArmed, setHoverArmed] = useState(!focusId);
+  useEffect(() => {
+    if (hoverArmed) return;
+    const onMove = (e: MouseEvent) => {
+      if (e.movementX || e.movementY) setHoverArmed(true);
+    };
+    document.addEventListener('mousemove', onMove);
+    return () => document.removeEventListener('mousemove', onMove);
+  }, [hoverArmed]);
+  const onActive = useCallback((id: string | null) => setActiveId(id), []);
+  const onHover = useCallback(
+    (id: string | null) => {
+      if (hoverArmed || id === null) setActiveId(id);
+    },
+    [hoverArmed],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
   const left = useLeftColumnDetail();
   useEffect(() => {
     if (!focusId) return;
     setSelectedId(focusId);
+    setHoverArmed(false);
     left.showTab('detail');
     // Bring the focused node into view (ac-30: the assistant navigated to it).
     requestAnimationFrame(() =>
@@ -221,7 +241,8 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
               activeId={focused}
               lit={lit}
               selectedId={selectedId}
-              onActive={setActiveId}
+              onActive={onActive}
+              onHover={onHover}
               onSelect={(id) => select(id === selectedId ? null : id)}
               onToggleFold={(kind) =>
                 setUnfolded((prev) => {
@@ -249,13 +270,15 @@ interface CanvasProps {
   lit: Set<string> | null;
   selectedId: string | null;
   onActive: (id: string | null) => void;
+  /** The pointer's hover — gated after an arrival until the pointer moves. */
+  onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleFold: (kind: ItemKind) => void;
   /** Decisions with no AC on record (the '?'). */
   noAc: Set<string>;
 }
 
-function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onSelect, onToggleFold, noAc }: CanvasProps) {
+function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive, onHover, onSelect, onToggleFold, noAc }: CanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const [anchors, setAnchors] = useState<Map<string, { left: number; right: number; y: number }>>(new Map());
 
@@ -338,6 +361,7 @@ function MapCanvas({ columns, meters, links, activeId, lit, selectedId, onActive
                   selected={item.id === selectedId}
                   noAc={noAc.has(item.id)}
                   onActive={onActive}
+                  onHover={onHover}
                   onSelect={onSelect}
                 />
               </li>
@@ -365,6 +389,7 @@ function MapNode({
   selected,
   noAc,
   onActive,
+  onHover,
   onSelect,
 }: {
   item: MapItem;
@@ -374,6 +399,7 @@ function MapNode({
   /** A decision with no AC on record: the prototype's '?'. */
   noAc: boolean;
   onActive: (id: string | null) => void;
+  onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
 }) {
   // ac-44: the prototype's node — glyph (kind by shape, state by colour and symbol),
@@ -389,8 +415,8 @@ function MapNode({
       data-dimmed={dimmed ? 'true' : undefined}
       aria-pressed={selected}
       aria-label={`${item.handle} ${item.title}, ${item.stateLabel}${noAc ? ', no AC on record' : ''}`}
-      onMouseEnter={() => onActive(item.id)}
-      onMouseLeave={() => onActive(null)}
+      onMouseEnter={() => onHover(item.id)}
+      onMouseLeave={() => onHover(null)}
       onFocus={() => onActive(item.id)}
       onBlur={() => onActive(null)}
       onClick={() => onSelect(item.id)}

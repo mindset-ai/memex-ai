@@ -213,8 +213,9 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
-        <h2 id="lens-title" className="font-game text-lg text-heading">
-          {phaseDisplayName(lens)}
+        {/* t-14: the verify lens is a reading layout, titled as the prototype titles it. */}
+        <h2 id="lens-title" className={lens === 'verify' ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
+          {lens === 'verify' ? 'Verify · reading the QA reports' : phaseDisplayName(lens)}
         </h2>
         {lens === 'build' ? (
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />

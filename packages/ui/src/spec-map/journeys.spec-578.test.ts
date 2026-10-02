@@ -30,7 +30,7 @@ const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
   { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46] },
   { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
   { flow: 'the specify lens', journey: 'journey-85-spec-578-specify-lens.spec.ts', acs: [24] },
-  { flow: 'the verify lens', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [25] },
+  { flow: 'the verify lens, and its chips opening the map at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [25, 45, 46] },
   { flow: 'the done lens, and reopening', journey: 'journey-87-spec-578-done-lens.spec.ts', acs: [26] },
   { flow: 'live updates', journey: 'journey-88-spec-578-live-updates.spec.ts', acs: [9] },
   { flow: 'the assistant on the open Spec, opening on the next step', journey: 'journey-89-spec-578-assistant.spec.ts', acs: [28, 29] },

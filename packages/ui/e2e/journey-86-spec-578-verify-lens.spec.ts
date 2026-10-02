@@ -9,10 +9,13 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // the untitled one labelled by its first sentence — with the selected report in full,
 // today's Stats view read from the real insights API, and a "before done" callout that
 // lists the untested AC and the open issue, each opening the map at that item.
+// t-14 (ac-45, ac-46): the callout is the prototype's — a summary, then one chip per item —
+// and a chip opens the map with that item selected, its neighbourhood lit and the rest
+// dimmed, even though the page scrolls under a pointer that has not moved.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the verify lens reads the QA reports newest first with the Spec's stats, and the before-done callout opens the map at each item";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-25`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-25`, `${SPEC}/acs/ac-45`, `${SPEC}/acs/ac-46`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
@@ -50,11 +53,19 @@ test(T1, async ({ page, resources }) => {
 
   // What is left before done, each opening the map at that item.
   const callout = page.getByTestId("before-done-callout");
-  await expect(callout).toContainText(`ac-${ac.seq} is untested`);
-  await expect(callout).toContainText(`issue-${issue.seq}`);
-  await callout.getByRole("button", { name: new RegExp(`ac-${ac.seq}`) }).click();
+  await expect(callout).toContainText("Before done: 1 untested AC · 1 open issue");
+  await expect(callout.getByRole("button", { name: `issue-${issue.seq} · Rounding is off by a cent` })).toBeVisible();
+  await callout.getByRole("button", { name: `ac-${ac.seq} · untested` }).click();
   await expect(page.getByTestId("lens-build")).toBeVisible();
   await expect(page.getByRole("region", { name: `ac-${ac.seq}` })).toBeVisible();
+  // The map arrives at the AC: selected and lit, the unrelated issue dimmed.
+  const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
+  await expect(node(`ac-${ac.seq}`)).toHaveAttribute("aria-pressed", "true");
+  await expect(node(`ac-${ac.seq}`)).toHaveCSS("opacity", "1");
+  await expect(node(`issue-${issue.seq}`)).toHaveCSS("opacity", "0.14");
+  // Escape clears the selection, and the dim with it.
+  await page.keyboard.press("Escape");
+  await expect(node(`issue-${issue.seq}`)).toHaveCSS("opacity", "1");
 
   await setSwitch(page, false);
 });

@@ -221,9 +221,20 @@ describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => 
     expect(node('dec-1')).not.toHaveClass('map-node-dim');
   });
 
+  it('arriving at an item, a node that slides under a still pointer does not steal the highlight', () => {
+    tagAc(`${AC}/ac-46`);
+    render(<BuildMap model={model()} focusId="i1" />);
+    // The page scrolled to issue-1 under a pointer that has not moved: the browser fires
+    // mouseenter on whatever node is now beneath it. That is not the reader hovering.
+    fireEvent.mouseEnter(node('dec-2'));
+    expect(node('issue-1')).not.toHaveClass('map-node-dim');
+    expect(node('dec-2')).toHaveClass('map-node-dim');
+  });
+
   it('hovering another item while one is selected shows the hovered one\'s neighbourhood', () => {
     tagAc(`${AC}/ac-46`);
     render(<BuildMap model={model()} focusId="i1" />);
+    fireEvent.mouseMove(document, { movementX: 4, movementY: 1 });
     fireEvent.mouseEnter(node('dec-2'));
     expect(node('ac-1')).not.toHaveClass('map-node-dim');
     expect(node('issue-1')).toHaveClass('map-node-dim');

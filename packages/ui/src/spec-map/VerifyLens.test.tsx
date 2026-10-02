@@ -61,9 +61,9 @@ describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', (
     expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
     const labels = options().map((b) => b.textContent);
     expect(labels).toEqual([
-      expect.stringMatching(/QA Report — t-3 view model.*30 Sep/),
-      expect.stringMatching(/The map now shows every link\..*29 Sep/),
-      expect.stringMatching(/QA Report — t-1 design switch.*28 Sep/),
+      expect.stringMatching(/30 Sep.*QA Report — t-3 view model/),
+      expect.stringMatching(/29 Sep.*The map now shows every link\./),
+      expect.stringMatching(/28 Sep.*QA Report — t-1 design switch/),
     ]);
     expect(options()[0]).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('qa-report-content')).toHaveTextContent('Third session body.');
@@ -127,11 +127,8 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
     const onOpenOnMap = show(model({ acs }));
     const items = within(screen.getByTestId('before-done-acs')).getAllByRole('button');
     expect(items).toHaveLength(phaseGateFacts({ phase: 'verify', narrativeLastConsolidatedAt: null, decisions: [], acs, tasks: [] }).unverifiedAcCount);
-    expect(items.map((b) => b.textContent)).toEqual([
-      expect.stringMatching(/ac-2.*untested/),
-      expect.stringMatching(/ac-3.*failing/),
-      expect.stringMatching(/ac-5.*stale/),
-      expect.stringMatching(/ac-6.*accepted/),
+    expect(items.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'ac-2 · untested', 'ac-3 · failing', 'ac-5 · stale', 'ac-6 · accepted',
     ]);
     fireEvent.click(items[1]);
     expect(onOpenOnMap).toHaveBeenCalledWith('a3');
@@ -142,8 +139,9 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
     const onOpenOnMap = show(model({ acs: [ac('a1', 1, 'verified', 'active', true), ac('a2', 2, 'verified')] }));
     const callout = screen.getByTestId('before-done-callout');
     const items = within(screen.getByTestId('before-done-proposals')).getAllByRole('button');
-    expect(items.map((b) => b.textContent)).toEqual([expect.stringMatching(/ac-1.*supersession proposal/)]);
+    expect(items.map((b) => b.getAttribute('aria-label'))).toEqual(['ac-1 · open supersession proposal']);
     expect(callout).not.toHaveTextContent(/ac-2/);
+    expect(callout).toHaveTextContent('1 AC with an open proposal');
     fireEvent.click(items[0]);
     expect(onOpenOnMap).toHaveBeenCalledWith('a1');
   });
@@ -151,12 +149,38 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
   it("lists the open issues apart, as not blocking done", () => {
     tagAc(`${AC}/ac-25`);
     const onOpenOnMap = show(model({ acs: [ac('a1', 1, 'verified')], issues: [issue('i1', 1, 'open'), issue('i2', 2, 'resolved')] }));
-    const group = screen.getByTestId('before-done-issues');
-    expect(group).toHaveTextContent(/don.t block done/i);
-    const items = within(group).getAllByRole('button');
-    expect(items.map((b) => b.textContent)).toEqual([expect.stringMatching(/issue-1.*Issue 1/)]);
+    expect(screen.getByTestId('before-done-callout')).toHaveTextContent(/1 open issue \(issues don.t block done\)/);
+    const items = within(screen.getByTestId('before-done-issues')).getAllByRole('button');
+    expect(items.map((b) => b.getAttribute('aria-label'))).toEqual(['issue-1 · Issue 1']);
     fireEvent.click(items[0]);
     expect(onOpenOnMap).toHaveBeenCalledWith('i1');
+  });
+});
+
+describe('spec-578 ac-45: the verify lens wears the prototype\'s design (t-14)', () => {
+  it('the callout sums what is left, then one chip per item, wearing the map\'s glyph', () => {
+    tagAc(`${AC}/ac-45`);
+    show(model({
+      acs: [ac('a2', 2, 'untested'), ac('a3', 3, 'untested'), ac('a4', 4, 'failing')],
+      issues: [issue('i1', 1, 'open'), issue('i2', 2, 'open')],
+    }));
+    const callout = screen.getByTestId('before-done-callout');
+    expect(callout).toHaveTextContent(/Before done:\s*2 untested ACs · 1 failing AC · 2 open issues/);
+    const chip = within(callout).getByRole('button', { name: 'ac-4 · failing' });
+    expect(chip).toHaveClass('verify-chip');
+    expect(chip.querySelector('svg[data-glyph]')).toHaveAttribute('data-shape', 'circle');
+    expect(chip.querySelector('[data-fill]')).toHaveAttribute('data-fill', 'blocking');
+    expect(within(callout).getByRole('button', { name: /^issue-1/ }).querySelector('svg[data-glyph]')).toHaveAttribute('data-shape', 'triangle');
+  });
+
+  it('the report list is headed with its count; each entry is dated above its label', () => {
+    tagAc(`${AC}/ac-45`);
+    show(model({ qaReports: reports }));
+    expect(screen.getByRole('heading', { name: 'QA reports · 3' })).toBeInTheDocument();
+    const first = options()[0];
+    expect(first.firstElementChild).toHaveAttribute('data-date');
+    expect(within(screen.getByTestId('qa-report-reading')).getByRole('heading', { level: 3 })).toHaveTextContent('QA Report — t-3 view model');
+    expect(screen.getByTestId('qa-report-meta')).toHaveTextContent('report 3 of 3');
   });
 });
 

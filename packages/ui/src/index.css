@@ -860,6 +860,22 @@
 .map-level[aria-pressed="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
 .map-level-here { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: none; opacity: .85; }
 
+/* spec-578 t-14 (ac-45) — the verify lens as in the prototype: the "before done" box
+   framed in the in-progress colour, chips that open the map, the QA report list. */
+.verify-before-done { display: grid; gap: 8px; max-width: 1200px; padding: 12px 14px; font-size: 14px;
+  color: rgb(var(--ch-text-primary)); background: rgb(var(--ch-surface)); border: 1px solid rgb(var(--ch-map-active)); border-radius: 10px; }
+.verify-before-done b { color: rgb(var(--ch-map-active)); }
+.verify-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; font-size: 13.5px; font-weight: 600;
+  color: rgb(var(--ch-accent)); background: rgb(var(--ch-page)); border: 1.5px solid rgb(var(--ch-accent)); border-radius: 9px; cursor: pointer; }
+.verify-chip:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.verify-qa-grid { display: grid; gap: 34px; margin-top: 22px; padding-top: 22px; border-top: 1px solid rgb(var(--ch-edge)); }
+@media (min-width: 1024px) { .verify-qa-grid { grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); } }
+.verify-qa-list { display: grid; gap: 4px; align-content: start; }
+.verify-qa-list h4 { margin-bottom: 6px; }
+.verify-qa-list button { display: grid; gap: 2px; padding: 8px 10px; text-align: left; border-left: 3px solid transparent; border-radius: 0 8px 8px 0; }
+.verify-qa-list button:hover { background: rgb(var(--ch-surface)); }
+.verify-qa-list button[aria-pressed="true"] { background: rgb(var(--ch-surface)); border-left-color: rgb(var(--ch-accent)); }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }

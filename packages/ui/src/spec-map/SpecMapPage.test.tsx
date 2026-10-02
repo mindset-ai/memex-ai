@@ -115,6 +115,14 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
 });
 
 describe('spec-578 t-4: the gate line and the Spec bar', () => {
+  it('the verify lens is titled as in the prototype (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('verify') };
+    renderPage();
+    const title = screen.getByRole('heading', { level: 2, name: 'Verify · reading the QA reports' });
+    expect(title).toHaveClass('map-colhead');
+  });
+
   it('the gate line shares the levels\' line: it on the left, the levels at the right (t-14)', () => {
     state.current = {
       status: 'ready',
