@@ -230,6 +230,10 @@ export const lifecycleTools: ToolSpec[] = [
         // asked for. Asking for a DIFFERENT phase is a phase move, which stays
         // update_doc's job (it carries the readiness discipline).
         if (status === undefined || status === doc.status) {
+          if (ctx.verbose) {
+            const state = await fullDocState(memexId, doc.id);
+            return await formatState(await ctx.workspaceUrl(memexId), state, ctx);
+          }
           const phaseLine = formatTerseSpecPhase(doc.status) ?? "";
           return `Spec ref: ${buildDocRef(slugs, doc)} is already published to "${doc.status}" — nothing changed. ${phaseLine}`.trim();
         }

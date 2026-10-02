@@ -287,8 +287,9 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     await callTool(actor.user.id, "publish_spec", { ref });
     const before = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
 
-    const again = await callTool(actor.user.id, "publish_spec", { ref });
-    const sameStatus = await callTool(actor.user.id, "publish_spec", { ref, status: "specify" });
+    // callTool opts into verbose by default; the terse no-op line is the default MCP shape.
+    const again = await callTool(actor.user.id, "publish_spec", { ref, verbose: false });
+    const sameStatus = await callTool(actor.user.id, "publish_spec", { ref, status: "specify", verbose: false });
 
     for (const result of [again, sameStatus]) {
       expect(result.isError).toBeFalsy();
@@ -315,13 +316,33 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(after!.status).toBe("specify");
   });
 
-  it("publish_spec pointed at a standard fails plainly", async () => {
+  it("publish_spec on an already-published Spec honours verbose", async () => {
     tagAc(AC_REPUBLISH);
-    const doc = await createDocDraft(actor.account.id, "NotASpec", "P", "standard");
+    const doc = await createDocDraft(actor.account.id, "VerboseRepublish", "P", "spec");
+    created.docs.push(doc.id);
+    const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
+    await callTool(actor.user.id, "publish_spec", { ref });
+
+    const verbose = await callTool(actor.user.id, "publish_spec", { ref, verbose: true });
+
+    expect(verbose.isError).toBeFalsy();
+    expect(verbose.content[0].text).toContain("VerboseRepublish");
+    expect(verbose.content[0].text).not.toMatch(/nothing changed/);
+  });
+
+  // ac-6's second half is about spec operations in general, not publish alone:
+  // pin the ones that load a Spec through the same guard.
+  it.each([
+    ["publish_spec", {}],
+    ["assess_spec", { mode: "phase", target: "build" }],
+  ])("%s pointed at a standard fails plainly", async (tool, extra) => {
+    tagAc(AC_REPUBLISH);
+    const doc = await createDocDraft(actor.account.id, `NotASpec ${tool}`, "P", "standard");
     created.docs.push(doc.id);
 
-    const result = await callTool(actor.user.id, "publish_spec", {
+    const result = await callTool(actor.user.id, tool, {
       ref: `${actor.account.slug}/main/standards/${doc.handle}`,
+      ...extra,
     });
 
     expect(result.isError).toBe(true);
