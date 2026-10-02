@@ -80,3 +80,22 @@ describe('spec-578 ac-5: a large Spec stays readable', () => {
     expect(COLLAPSE_THRESHOLD).toBeGreaterThan(2);
   });
 });
+
+describe('spec-578 ac-44: an open issue blocks when its severity is high or worse (#765 review M1)', () => {
+  // Severity is free text on the record ("low/medium/high/critical"), so the rule reads
+  // it case-insensitively and ranks it: critical is never painted milder than high.
+  const stateOf = (severity: string | null) => {
+    const issues = [{ ...issue('i1', 1), severity } as Issue];
+    return layoutBuildMap({ decisions: [], acs: [], tasks: [], issues, links: [] }).columns[3].items[0].state;
+  };
+
+  it('high and critical block, whatever their case or padding', () => {
+    tagAc(`${AC}/ac-44`);
+    for (const s of ['high', 'critical', 'High', ' CRITICAL ']) expect(stateOf(s), s).toBe('blocking');
+  });
+
+  it('medium, low, an unknown word and no severity stay in progress', () => {
+    tagAc(`${AC}/ac-44`);
+    for (const s of ['medium', 'low', 'Low', 'whatever', null]) expect(stateOf(s), String(s)).toBe('active');
+  });
+});

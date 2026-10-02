@@ -57,13 +57,13 @@ describe('spec-578 ac-43: the map state palette', () => {
       for (const s of STATES) expect(channels(body, `ch-map-${s}`)).toEqual(PROTOTYPE[theme][s]);
     });
 
-    it(`${theme}: every state fill reads against the surface, and the glyph against every fill (3:1, WCAG 1.4.11)`, () => {
+    it(`${theme}: every state fill reads against the node's background (--ch-page, what .map-node paints; #765 review L1), and the glyph against every fill (3:1, WCAG 1.4.11)`, () => {
       tagAc(AC);
-      const surface = channels(body, 'ch-surface');
+      const page = channels(body, 'ch-page');
       const glyph = channels(body, 'ch-map-glyph');
       for (const s of STATES) {
         const fill = channels(body, `ch-map-${s}`);
-        expect(ratio(fill, surface), `${s} on surface`).toBeGreaterThanOrEqual(3);
+        expect(ratio(fill, page), `${s} on page`).toBeGreaterThanOrEqual(3);
         expect(ratio(glyph, fill), `glyph on ${s}`).toBeGreaterThanOrEqual(3);
       }
     });

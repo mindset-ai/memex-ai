@@ -92,9 +92,14 @@ function taskItem(t: Task): MapItem {
   return { id: t.id, kind: 'task', handle: `t-${t.seq}`, title: t.title, state, stateLabel, finished: t.status === 'complete' };
 }
 
+/** Severity is free text ("low/medium/high/critical"), so it is read case-insensitively
+ *  and ranked: an open issue at high or worse blocks (#765 review M1). */
+const BLOCKING_SEVERITY = new Set(['high', 'critical']);
+
 function issueItem(i: Issue): MapItem {
   const open = i.status === 'open';
-  const state: ItemState = open ? (i.severity === 'high' ? 'blocking' : 'active') : i.status === 'wont_fix' ? 'ghost' : 'settled';
+  const blocks = BLOCKING_SEVERITY.has((i.severity ?? '').trim().toLowerCase());
+  const state: ItemState = open ? (blocks ? 'blocking' : 'active') : i.status === 'wont_fix' ? 'ghost' : 'settled';
   const status = open ? 'Open' : i.status === 'wont_fix' ? "Won't fix" : i.status[0].toUpperCase() + i.status.slice(1);
   const severity = i.severity ? ` · ${i.severity === 'medium' ? 'med' : i.severity}` : '';
   return { id: i.id, kind: 'issue', handle: `issue-${i.seq}`, title: i.title, state, stateLabel: `${status}${severity}`, finished: !open };
