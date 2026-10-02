@@ -9,8 +9,16 @@
 // one in every summary anyone looks at.
 //
 // So every guard that keeps the tool surface honest is listed here, and none of
-// them may carry a skip, todo or only marker. A listed file that no longer exists
-// also fails: a renamed guard must be re-listed, not silently dropped.
+// them may carry a marker that disables a test. A listed file that no longer
+// exists also fails: a renamed guard must be re-listed, not silently dropped.
+//
+// It reads the SYNTAX TREE, not the text. A text scan has to strip comments, and a
+// comment stripper that does not understand string literals is fooled by the
+// first `"/*"` inside a string — which is exactly how this script's first version
+// missed an `it.skip` in mutate-coverage.static-scan (spec-511 #771 review), the
+// same bug spec-347 fixed in that file's own stripper. On the tree a comment is
+// not a node, and a marker written inside a string (as this script's own fixtures
+// are) is not a call.
 //
 // TWIN-GUARD [per std-2]: `findGuardSkips` is the whole check, exported so the
 // `@memex/shared` vitest suite (offline, a required CI job) asserts the same
@@ -18,14 +26,23 @@
 // CI job, so a guard living only here would see neither a push nor a PR.
 
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// TypeScript is not a root dependency; @memex/shared carries it (devDependency,
+// pinned by the root override per std-24), and both lanes run after an install.
+const ts = createRequire(fileURLToPath(new URL("../../packages/shared/package.json", import.meta.url)))(
+  "typescript",
+);
 
 /** The guards that keep the tool surface honest, repo-relative. Add a guard
  *  here in the PR that creates it; a skipped guard is the failure this prevents. */
 export const GUARD_FILES = [
-  // The count: the one-sided ceiling (spec-511 dec-5).
+  // The count: the one-sided ceiling (spec-511 dec-5, std-54).
   "packages/shared/src/tool-ceiling.spec-511.test.ts",
+  // This check's own twin — the only lane CI runs. It must not be silenceable either.
+  "packages/shared/src/guard-skips.spec-511.test.ts",
   // Manifest shape + catalogue parity (b-67, std-16).
   "packages/shared/src/tool-manifest.test.ts",
   "packages/shared/src/tool-manifest.spec-503.test.ts",
@@ -44,13 +61,63 @@ export const GUARD_FILES = [
   "packages/server/src/__regression__/scaffold-drift-guard.regression.test.ts",
 ];
 
-// `.skip`/`.todo` disable a test; `.only` disables every OTHER test in the file;
-// `skipIf`/`runIf` disable one conditionally. All four read as green.
-const MARKER = /\b(?:it|test|describe|suite)\.(?:skip|todo|only|skipIf|runIf)\b|\bx(?:it|test|describe)\s*\(/;
+/** Test APIs whose modifiers can switch a test off. */
+const TEST_ROOTS = new Set(["it", "test", "describe", "suite", "bench"]);
+/** Modifiers that make a test read as green without running it: skip / todo /
+ *  skipIf / runIf disable it, only disables every OTHER test, fails inverts it. */
+const MODIFIERS = new Set(["skip", "todo", "only", "fails", "skipIf", "runIf"]);
+const OPTION_KEYS = new Set(["skip", "todo", "only", "fails"]);
+const X_ALIASES = new Set(["xit", "xtest", "xdescribe"]);
 
-/** Remove comments so a sentence ABOUT a skip is not mistaken for one. */
-function stripComments(source) {
-  return source.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " ")).replace(/\/\/[^\n]*/g, "");
+/** The identifier a `a.b.c(...)`-style chain starts from, through calls and members. */
+function rootIdentifier(node) {
+  let current = node;
+  while (ts.isPropertyAccessExpression(current) || ts.isCallExpression(current)) {
+    current = current.expression;
+  }
+  return ts.isIdentifier(current) ? current.text : undefined;
+}
+
+/** Every switch-off marker in one source file, as `{ line, marker }`. */
+function markersIn(fileName, text) {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+  const found = [];
+  const report = (node, marker) =>
+    found.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, marker });
+
+  const visit = (node) => {
+    if (ts.isPropertyAccessExpression(node) && MODIFIERS.has(node.name.text)) {
+      const root = rootIdentifier(node.expression);
+      const isCallee = ts.isCallExpression(node.parent) && node.parent.expression === node;
+      // `it.skip`, `test.concurrent.skip`, `describe.skipIf(…)`; and a runtime
+      // `ctx.skip()` / `context.skip()` from any test-context parameter.
+      if ((root && TEST_ROOTS.has(root)) || (node.name.text === "skip" && isCallee)) {
+        report(node, node.getText(source));
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      if (ts.isIdentifier(node.expression) && X_ALIASES.has(node.expression.text)) {
+        report(node, `${node.expression.text}(`);
+      }
+      // `it('x', { skip: true }, fn)` — the options-object form.
+      const root = rootIdentifier(node.expression);
+      if (root && TEST_ROOTS.has(root)) {
+        for (const arg of node.arguments) {
+          if (!ts.isObjectLiteralExpression(arg)) continue;
+          for (const prop of arg.properties) {
+            const key = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : undefined;
+            const disabled =
+              ts.isShorthandPropertyAssignment(prop) ||
+              (ts.isPropertyAssignment(prop) && prop.initializer.kind !== ts.SyntaxKind.FalseKeyword);
+            if (key && OPTION_KEYS.has(key) && disabled) report(prop, `{ ${key} }`);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
 }
 
 /** Every marker or missing guard under `root`, as human-readable findings. */
@@ -62,12 +129,9 @@ export function findGuardSkips(root, files = GUARD_FILES) {
       findings.push(`${file}: guard file is missing — re-list it under its new name in scripts/ci/check-guard-skips.mjs`);
       continue;
     }
-    stripComments(readFileSync(path, "utf8"))
-      .split("\n")
-      .forEach((line, index) => {
-        const hit = MARKER.exec(line);
-        if (hit) findings.push(`${file}:${index + 1}: \`${hit[0]}\` disables a tool-surface guard`);
-      });
+    for (const { line, marker } of markersIn(path, readFileSync(path, "utf8"))) {
+      findings.push(`${file}:${line}: \`${marker}\` disables a tool-surface guard`);
+    }
   }
   return findings;
 }
@@ -81,5 +145,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Fix the guard or the code it guards; never silence it.");
     process.exit(1);
   }
-  console.log(`✓ ${GUARD_FILES.length} tool-surface guards carry no skip/todo/only marker`);
+  console.log(`✓ ${GUARD_FILES.length} tool-surface guards carry no switch-off marker`);
 }

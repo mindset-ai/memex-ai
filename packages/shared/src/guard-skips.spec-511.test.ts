@@ -34,12 +34,28 @@ afterEach(() => {
 });
 
 describe('tool-surface guards cannot be skipped (spec-511 ac-15)', () => {
-  it('a clean guard passes, including a comment that talks about it.skip', () => {
+  it('a clean guard passes: a skip named in a comment or a string is not a call', () => {
     tagAc(AC_GUARD_SKIPS);
     const root = fixture({
-      'g.test.ts': "// the old guard was it.skip-ed\nit('counts', () => {});\n/* describe.skip( */\n",
+      'g.test.ts': [
+        '// the old guard was it.skip-ed',
+        "it('counts', () => {});",
+        '/* describe.skip( */',
+        "const text = 'it.skip(\\'x\\')';",
+        "it('options off', { skip: false }, () => {});",
+      ].join('\n'),
     });
     expect(findGuardSkips(root, ['g.test.ts'])).toEqual([]);
+  });
+
+  it('a "/*" inside a string does not hide the real skip after it', () => {
+    tagAc(AC_GUARD_SKIPS);
+    // #771 review: a regex comment-stripper read this string as an opening block
+    // comment and swallowed every test below it.
+    const root = fixture({
+      'g.test.ts': ['const OPEN = "/*";', "it('a', () => {});", "it.skip('b', () => {});"].join('\n'),
+    });
+    expect(findGuardSkips(root, ['g.test.ts'])).toEqual([expect.stringContaining('g.test.ts:3: `it.skip`')]);
   });
 
   it.each([
@@ -50,6 +66,11 @@ describe('tool-surface guards cannot be skipped (spec-511 ac-15)', () => {
     ["describe.skipIf(!db)('x', () => {})", 'describe.skipIf'],
     ["xit('x', () => {})", 'xit('],
     ["xdescribe('x', () => {})", 'xdescribe('],
+    ["it.fails('x', () => {})", 'it.fails'],
+    ["test.concurrent.skip('x', () => {})", 'test.concurrent.skip'],
+    ["it('x', { skip: true }, () => {})", '{ skip }'],
+    ["it('x', { only: true }, () => {})", '{ only }'],
+    ["it('x', (ctx) => { ctx.skip(); })", 'ctx.skip'],
   ])('flags %s, naming the file and line', (code, marker) => {
     tagAc(AC_GUARD_SKIPS);
     const root = fixture({ 'g.test.ts': `import x from 'y';\n${code}\n` });
@@ -71,6 +92,8 @@ describe('tool-surface guards cannot be skipped (spec-511 ac-15)', () => {
   it('the real guards carry no marker, and the count guard is among them', () => {
     tagAc(AC_GUARD_SKIPS);
     expect(GUARD_FILES).toContain('packages/shared/src/tool-ceiling.spec-511.test.ts');
+    // This file is the only lane CI runs, so it guards itself too.
+    expect(GUARD_FILES).toContain('packages/shared/src/guard-skips.spec-511.test.ts');
     expect(findGuardSkips(REPO_ROOT)).toEqual([]);
   });
 

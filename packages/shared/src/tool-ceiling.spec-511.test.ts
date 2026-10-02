@@ -14,7 +14,11 @@
 // WHEN THIS GOES RED: adding a tool is allowed, silently is not. Either make the
 // new operation a verb on an existing tool, or raise TOOL_CEILING in the SAME PR
 // that adds the tool, saying why in the PR — a reviewed, deliberate edit.
-// When a PR removes tools, lower TOOL_CEILING to the new count (it ratchets).
+// When a PR removes tools, lower TOOL_CEILING to the new count (std-54 cl-6).
+// Nothing ENFORCES that half: a ceiling left above the count passes silently, so
+// the ratchet is a review obligation, not a check. The no-floor rule (cl-7) is
+// the deliberate trade-off — enforcing equality would redden every reduction,
+// which is exactly how spec-14's guard died.
 import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, expect, it } from 'vitest';
 import { toolManifest } from './tool-manifest.js';
