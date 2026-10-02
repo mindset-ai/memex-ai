@@ -7,11 +7,20 @@
 //                     in "What you can do here" (ItemActions), which then carries them:
 //                     they are listed here only when that picker is absent, so no option
 //                     reads twice.
+//   task (ac-48)      its description in full, its checklist, its facet pills, its
+//                     section, the ACs it serves, what blocks it (decisions and tasks),
+//                     and its execution-plan badge when it has a plan.
 //
-// Every field is already in the view model; nothing is fetched here.
-import type { ReactNode } from 'react';
+// Every field is already in the view model. The one fetch is a task's plan readiness,
+// read only when a task that HAS a plan is opened (TaskPanel batches it for its list).
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AcWithVerification } from '../api/acs';
-import type { Decision } from '../api/types';
+import { fetchPlanReadiness } from '../api/client';
+import type { Decision, PlanReadinessEntry, Task } from '../api/types';
+import { ExecutionPlanModal, PLAN_STATE_CLASSES, derivePlanBadgeState, planStateLabel } from '../components/ExecutionPlanModal';
+import { LinkChips } from '../components/LinkChips';
+import { TaskChecklist } from '../components/TaskChecklist';
+import { Badge } from '../components/ui';
 import { DecisionAcStrip } from '../components/DecisionAcStrip';
 import { DecisionMarkdown } from '../components/DecisionMarkdown';
 import { FacetPills } from '../components/FacetPills';
@@ -25,11 +34,14 @@ interface Props {
   gateOverrides?: number;
   reopens?: number;
   canEdit: boolean;
-  /** Open another item (a spawned AC) on the map. */
+  /** Open another item (a spawned AC, a blocker) on the map. */
   onOpenItem: (id: string) => void;
+  /** Something the item's content changed (a plan approved): re-read the Spec. */
+  onChanged?: () => void;
 }
 
-export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem }: Props) {
+export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem, onChanged }: Props) {
+  if (target.kind === 'task') return <TaskContent task={target.task} onOpenItem={onOpenItem} onChanged={onChanged} />;
   if (target.kind !== 'decision') return null;
   return (
     <DecisionContent
@@ -105,6 +117,91 @@ function DecisionContent({
         onJumpToAc={onOpenItem}
       />
     </div>
+  );
+}
+
+function TaskContent({ task, onOpenItem, onChanged }: { task: Task; onOpenItem: (id: string) => void; onChanged?: () => void }) {
+  const blockers = task.blocked
+    ? [
+        ...(task.blockedByDecisions ?? []).map((d) => ({ id: d.id, handle: `dec-${d.seq}` })),
+        ...(task.blockedByTasks ?? []).map((t) => ({ id: t.id, handle: `t-${t.seq}` })),
+      ]
+    : [];
+  return (
+    <div className="mt-3 space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {task.sectionRef && <Badge status="archived" label={task.sectionRef} />}
+        <FacetPills facetKeys={task.facetKeys} />
+        {task.executionPlanDocId && <PlanBadge task={task} planDocId={task.executionPlanDocId} onChanged={onChanged} />}
+      </div>
+      {task.description && (
+        <Block label="Description" testid="task-description">
+          <MarkdownText inline={false} className="item-md text-sm text-primary">
+            {task.description}
+          </MarkdownText>
+        </Block>
+      )}
+      {(task.acceptanceCriteria?.length ?? 0) > 0 && (
+        <Block label="Checklist">
+          <TaskChecklist items={task.acceptanceCriteria} />
+        </Block>
+      )}
+      <div data-testid="task-serves">
+        <LinkChips label="Serves" handles={(task.servesAcSeqs ?? []).map((n) => `ac-${n}`)} testId="task-serves-chips" />
+      </div>
+      {blockers.length > 0 && (
+        <Block label="Blocked by" testid="task-blockers">
+          <div className="flex flex-wrap gap-1.5">
+            {blockers.map((b) => (
+              <button key={b.id} type="button" onClick={() => onOpenItem(b.id)} className="verify-chip">
+                {b.handle}
+              </button>
+            ))}
+          </div>
+        </Block>
+      )}
+    </div>
+  );
+}
+
+/** The task's execution-plan badge, as TaskPanel shows it, opening the plan. Readiness
+ *  is read for this one task when it is opened. */
+function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: string; onChanged?: () => void }) {
+  const [entry, setEntry] = useState<PlanReadinessEntry | null>(null);
+  const [open, setOpen] = useState(false);
+  const load = () =>
+    fetchPlanReadiness([task.id])
+      .then((entries) => setEntry(entries.find((e) => e.taskId === task.id) ?? null))
+      .catch((err) => console.warn('Failed to load plan readiness:', err));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
+  const state = derivePlanBadgeState(entry?.planStatus ? { status: entry.planStatus } : null, entry?.readinessContent ?? null);
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="plan-trigger"
+        data-plan-state={state}
+        onClick={() => setOpen(true)}
+        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium transition-colors ${PLAN_STATE_CLASSES[state]}`}
+        title="Open execution plan"
+      >
+        Plan: {planStateLabel(state)}
+      </button>
+      {open && (
+        <ExecutionPlanModal
+          task={task}
+          planDocId={planDocId}
+          onClose={() => setOpen(false)}
+          onUpdate={() => {
+            void load();
+            onChanged?.();
+          }}
+        />
+      )}
+    </>
   );
 }
 

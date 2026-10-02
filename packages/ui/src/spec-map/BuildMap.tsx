@@ -215,6 +215,7 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
           reopens={model.doc.reopens}
           canEdit={canEdit}
           onOpenItem={select}
+          onChanged={onChanged}
         />
       }
     >

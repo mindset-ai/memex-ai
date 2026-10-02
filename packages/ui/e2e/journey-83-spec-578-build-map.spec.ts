@@ -16,11 +16,13 @@ const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the build map shows the Spec's items in four columns, lights an item's links, and opens one in full";
 const T2 = "the map's nodes wear the prototype's shapes and state colours, and hovering one dims the rest and lights its links";
 const T3 = "a decision opened in the Detail panel reads its context, its options with their trade-offs, and its resolution";
+const T4 = "a task opened in the Detail panel reads its description, its checklist, and what blocks it";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
   [T2]: [`${SPEC}/acs/ac-44`, `${SPEC}/acs/ac-46`],
   [T3]: [`${SPEC}/acs/ac-47`],
+  [T4]: [`${SPEC}/acs/ac-48`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -216,4 +218,38 @@ test(T3, async ({ page, resources }) => {
   detail = page.getByRole("region", { name: `dec-${settled.seq}` });
   await expect(detail.getByTestId("decision-resolution")).toContainText("CSV first; Parquet behind a flag.");
   await expect(detail.locator('[data-testid="decision-option"][data-chosen="true"]')).toContainText("CSV");
+});
+
+// spec-578 t-16 (ac-48): the Detail panel shows what a task IS, as the tabbed TaskPanel
+// does. The task is created through the app's own API (description + checklist), and
+// blocked by an open decision through the blockers endpoint.
+test(T4, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j83d") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Task detail journey" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  const gate = await seedOpenDecision({
+    memexId: tenant.memexId, docId: spec.docId, title: "Export format", options: [{ label: "CSV" }, { label: "Parquet" }],
+  });
+  const base = `${bareUrl("/").replace(/\/$/, "")}/api/${tenant.namespaceSlug}/${tenant.memexSlug}`;
+  const created = await page.request.post(`${base}/tasks/doc/${spec.docId}`, {
+    data: {
+      title: "Split large exports",
+      description: "Split exports over 1 GB into **numbered parts** with a manifest.",
+      acceptanceCriteria: [{ description: "Parts are checksummed", done: false }, { description: "Manifest lists row ranges", done: false }],
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const t = (await created.json()) as { id: string; seq: number };
+  const blocked = await page.request.post(`${base}/tasks/${t.id}/blockers`, { data: { blockedBy: `D-${gate.seq}` } });
+  expect(blocked.ok(), await blocked.text()).toBe(true);
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  await page.locator(`[data-testid="map-node"][data-handle="t-${t.seq}"]`).click();
+  const detail = page.getByRole("region", { name: `t-${t.seq}` });
+  await expect(detail.getByTestId("task-description")).toContainText("Split exports over 1 GB into numbered parts with a manifest.");
+  await expect(detail.getByTestId("task-checklist-item")).toHaveText([/Parts are checksummed/, /Manifest lists row ranges/]);
+  await detail.getByTestId("task-blockers").getByRole("button", { name: `dec-${gate.seq}` }).click();
+  await expect(page.getByRole("region", { name: `dec-${gate.seq}` })).toBeVisible();
 });

@@ -27,7 +27,7 @@ const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
   { flow: 'turn the new design on and off from My profile', journey: 'journey-79-spec-578-design-switch.spec.ts', acs: [38, 32] },
   { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [33, 34] },
   { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [23] },
-  { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours; a decision\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46, 47] },
+  { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours; a decision\'s and a task\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46, 47, 48] },
   { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
   { flow: 'the specify lens', journey: 'journey-85-spec-578-specify-lens.spec.ts', acs: [24] },
   { flow: 'the verify lens, and its chips opening the map at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [25, 45, 46] },

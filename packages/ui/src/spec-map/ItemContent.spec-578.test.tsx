@@ -1,11 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
 import type { Decision } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
+const api = vi.hoisted(() => ({
+  fetchPlanReadiness: vi.fn(async (ids: string[] = []) =>
+    ids.map((taskId) => ({ taskId, executionPlanDocId: 'plan-1', planStatus: 'approved', readinessContent: null }))),
+}));
+vi.mock('../api/client', async (orig) => ({ ...(await orig<typeof import('../api/client')>()), ...api }));
 import { BuildMap } from './BuildMap';
+import type { Task } from '../api/types';
 
 // spec-578 t-15 (ac-47) — the Detail panel shows a decision's full content, as the tabbed
 // DecisionPanel does: context, options with trade-offs (the chosen one marked), the
@@ -100,5 +106,88 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
     const detail = open('dec-2');
     fireEvent.click(within(detail).getByRole('button', { name: /ac-1/ }));
     expect(screen.getByRole('region', { name: 'ac-1' })).toBeInTheDocument();
+  });
+});
+
+// spec-578 t-16 (ac-48) — the Detail panel shows a task's full content, as the tabbed
+// TaskPanel does: description (in full), checklist, facets, served ACs, blockers,
+// section ref, and the execution-plan badge when a plan exists.
+const AC48 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-48';
+
+const task = (id: string, seq: number, extra: Partial<Task> = {}) =>
+  ({
+    id, seq, title: `Task ${seq}`, status: 'not_started', blocked: false,
+    description: `Move the memory **into the seat**.\n\n1. Build the seen-set\n2. Pass it to toNudge\n\nLong tail that a clamp would hide: ${'detail '.repeat(30)}end.`,
+    acceptanceCriteria: [{ description: 'Seen-set passed', done: true }, { description: 'Pointer names the block', done: false }],
+    facetKeys: ['architecture', 'test-coverage'], sectionRef: 'design-ux', servesAcIds: ['a1'], servesAcSeqs: [1],
+    blockedByDecisions: [], blockedByTasks: [], dependsOnTaskIds: [], executionPlanDocId: null,
+    ...extra,
+  }) as unknown as Task;
+
+function taskModel(): SpecViewModel {
+  const m = model();
+  const t1 = task('t1', 1);
+  const t2 = task('t2', 2, {
+    blocked: true,
+    blockedByDecisions: [m.decisions[0]],
+    blockedByTasks: [t1],
+    dependsOnTaskIds: ['t1'],
+    executionPlanDocId: 'plan-1',
+  });
+  return { ...m, tasks: [t1, t2], links: [...m.links, { kind: 'ac-task', from: 'a1', to: 't1' }, { kind: 'task-dependency', from: 't1', to: 't2' }] };
+}
+
+const openTask = (handle: string) => {
+  render(<BuildMap model={taskModel()} />);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  return screen.getByRole('region', { name: handle });
+};
+
+describe('spec-578 ac-48: a task opened in Detail shows its full content', () => {
+  beforeEach(() => api.fetchPlanReadiness.mockClear());
+
+  it('description in full (markdown), the checklist with done items marked, facets, section, served ACs', () => {
+    tagAc(AC48);
+    const detail = openTask('t-1');
+    const description = within(detail).getByTestId('task-description');
+    expect(within(description).getByText('into the seat').tagName).toBe('STRONG');
+    expect(description).toHaveTextContent('end.');
+    expect(description.className).not.toMatch(/line-clamp/);
+    const items = within(detail).getAllByTestId('task-checklist-item');
+    expect(items.map((i) => [i.textContent, i.getAttribute('data-done')])).toEqual([
+      [expect.stringContaining('Seen-set passed'), 'true'],
+      [expect.stringContaining('Pointer names the block'), 'false'],
+    ]);
+    expect(within(detail).getAllByTestId('facet-pill').map((p) => p.textContent)).toEqual(['architecture', 'test-coverage']);
+    expect(detail).toHaveTextContent('design-ux');
+    expect(within(detail).getByTestId('task-serves')).toHaveTextContent('ac-1');
+    expect(api.fetchPlanReadiness).not.toHaveBeenCalled();
+  });
+
+  it('what blocks it — decisions and tasks — each opening on the map', () => {
+    tagAc(AC48);
+    const detail = openTask('t-2');
+    const blockers = within(detail).getByTestId('task-blockers');
+    expect(within(blockers).getAllByRole('button').map((b) => b.textContent)).toEqual(['dec-1', 't-1']);
+    fireEvent.click(within(blockers).getByRole('button', { name: 'dec-1' }));
+    expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
+  });
+
+  it('a task with an execution plan shows its plan badge, reading readiness for that task only', async () => {
+    tagAc(AC48);
+    const detail = openTask('t-2');
+    await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveTextContent(/Plan:/));
+    expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']);
+  });
+
+  it('the checklist is one component, shared with the tabbed TaskPanel', async () => {
+    tagAc(AC48);
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const panel = readFileSync(join(here, '..', 'components', 'TaskPanel.tsx'), 'utf8');
+    expect(panel).toMatch(/<TaskChecklist\b/);
+    expect(panel).not.toMatch(/\{ac\.done \? '\[x\]' : '\[ \]'\}/);
   });
 });
