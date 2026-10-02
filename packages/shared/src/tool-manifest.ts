@@ -364,7 +364,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'publish_spec',
     summary:
-      "Transition a Spec out of draft (defaults to 'specify'); refuses already-published Specs.",
+      "Transition a Spec out of draft (defaults to 'specify'); re-publishing is a no-op, other phase moves use update_doc.",
     args: 'publish_spec(ref, status?)',
     group: 'planning',
     readOnlyHint: false,

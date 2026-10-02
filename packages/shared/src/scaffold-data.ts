@@ -1208,7 +1208,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   assess_spec:
     'Deterministic Spec assessment — phase rubric, narrative freshness, comments survey, or consolidate. Called before any forward phase move.',
   publish_spec:
-    'Transition a Spec out of draft. Refuses already-published Specs; the user owns the phase transition in both directions.',
+    'Transition a Spec out of draft. Re-publishing is a no-op; moving a published Spec to another phase is update_doc; the user owns the phase transition in both directions.',
   ground_spec:
     'Mark a Spec code-grounded after verifying its resolved decisions against current source. MCP-only, requires codebase_present; stamps who/when as a verification badge.',
   set_sensitive:
