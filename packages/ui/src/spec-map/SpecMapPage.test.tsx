@@ -182,6 +182,16 @@ describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed 
     expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
   });
 
+  it('sits on the Spec bar\'s line, at its right end (t-14)', () => {
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    const posture = screen.getByRole('button', { name: /you are reviewing/i });
+    const byline = screen.getByTestId('spec-byline');
+    expect(byline).toContainElement(posture);
+    expect(posture.closest('[data-byline-end]')).toHaveClass('ml-auto');
+    expect(levelBar()).not.toContainElement(posture);
+  });
+
   it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
     tagAc(`${AC}/ac-41`);
     const acRow = {

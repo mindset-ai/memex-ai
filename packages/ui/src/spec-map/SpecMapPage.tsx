@@ -198,11 +198,14 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
 
   return (
     <div className="px-6 py-4" data-testid="spec-map-page">
-      <SpecBar model={model} reload={reload} />
+      <SpecBar
+        model={model}
+        reload={reload}
+        end={
+          canWrite && !roleLoading ? <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} /> : null
+        }
+      />
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {canWrite && !roleLoading && (
-          <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
-        )}
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
       <PhaseDirective gate={gate} />
@@ -266,7 +269,8 @@ function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onC
   );
 }
 
-function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+/** `end` sits at the right end of the byline line (t-14: the posture switch). */
+function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => void; end?: ReactNode }) {
   const { doc } = model;
   const location = useLocation();
   const { canWrite } = useMemexAccess(location.pathname);
@@ -308,13 +312,18 @@ function SpecBar({ model, reload }: { model: SpecViewModel; reload: () => void }
       <div className="mt-3 empty:hidden">
         <SpecTitleBanners doc={doc} />
       </div>
-      <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
+      <div data-testid="spec-byline" className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
         {items.map((item, i) => (
           <span key={i} className="flex items-center gap-3">
             {i > 0 && <span className="opacity-40">&middot;</span>}
             {item}
           </span>
         ))}
+        {end && (
+          <span data-byline-end className="ml-auto">
+            {end}
+          </span>
+        )}
       </div>
     </header>
   );
