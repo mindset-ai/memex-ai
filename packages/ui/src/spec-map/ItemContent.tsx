@@ -20,7 +20,7 @@
 //
 // Every field is already in the view model. The one fetch is a task's plan readiness,
 // read only when a task that HAS a plan is opened (TaskPanel batches it for its list).
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AcWithVerification } from '../api/acs';
 import { fetchPlanReadiness } from '../api/client';
 import type { Decision, Issue, PlanReadinessEntry, Task } from '../api/types';
@@ -185,12 +185,21 @@ function TaskContent({ task, onOpenItem, onChanged }: { task: Task; onOpenItem: 
 function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: string; onChanged?: () => void }) {
   const [entry, setEntry] = useState<PlanReadinessEntry | null>(null);
   const [open, setOpen] = useState(false);
-  const load = () =>
-    fetchPlanReadiness([task.id])
-      .then((entries) => setEntry(entries.find((e) => e.taskId === task.id) ?? null))
+  // Only the answer for the task on screen, and only while it is: a read still in flight
+  // when the reader moves on must not paint the next task's badge (#768 review L1).
+  const current = useRef(task.id);
+  current.current = task.id;
+  const load = (taskId: string) =>
+    fetchPlanReadiness([taskId])
+      .then((entries) => {
+        if (current.current === taskId) setEntry(entries.find((e) => e.taskId === taskId) ?? null);
+      })
       .catch((err) => console.warn('Failed to load plan readiness:', err));
   useEffect(() => {
-    void load();
+    void load(task.id);
+    return () => {
+      current.current = '';
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
   const state = derivePlanBadgeState(entry?.planStatus ? { status: entry.planStatus } : null, entry?.readinessContent ?? null);
@@ -212,7 +221,7 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
           planDocId={planDocId}
           onClose={() => setOpen(false)}
           onUpdate={() => {
-            void load();
+            void load(task.id);
             onChanged?.();
           }}
         />
@@ -232,7 +241,15 @@ function AcContent({
 }) {
   const chat = useChat();
   const { showTab } = useLeftColumn();
-  const fromDecisions = row.parents.filter((p) => p.kind === 'decision').map((p) => p.id);
+  // Where it came from: its decision, or — superseded — the decision that superseded it
+  // and its successor. Only items the map holds are linked; with none, no block (#768).
+  const originIds = row.supersession
+    ? [row.supersession.byDecisionId, row.supersession.successorAcId]
+    : row.parents.filter((p) => p.kind === 'decision').map((p) => p.id);
+  const origin = originIds.flatMap((id) => {
+    const handle = id ? handleOf(id) : undefined;
+    return id && handle ? [{ id, handle }] : [];
+  });
   return (
     <div className="mt-3 space-y-3 text-sm">
       <span data-testid="ac-kind" data-ac-kind={row.ac.kind} className="inline-flex">
@@ -251,13 +268,14 @@ function AcContent({
           showTab('assistant');
         }}
       />
-      {(fromDecisions.length > 0 || row.supersession) && (
+      {origin.length > 0 && (
         <Block label={row.supersession ? 'Superseded' : 'From'} testid="ac-origin">
           <div className="flex flex-wrap gap-1.5">
-            {(row.supersession ? [row.supersession.byDecisionId] : fromDecisions).map((id) => (
-              <ItemLink key={id} id={id} handle={handleOf(id)} onOpenItem={onOpenItem} />
+            {origin.map((o) => (
+              <button key={o.id} type="button" onClick={() => onOpenItem(o.id)} className="verify-chip">
+                {o.handle}
+              </button>
             ))}
-            {row.supersession?.successorAcId && <ItemLink id={row.supersession.successorAcId} handle={handleOf(row.supersession.successorAcId)} onOpenItem={onOpenItem} />}
           </div>
         </Block>
       )}
@@ -281,17 +299,6 @@ function IssueContent({ issue }: { issue: Issue }) {
       )}
       <IssueMeta issue={issue} />
     </div>
-  );
-}
-
-/** A chip for another item, opening it on the map; labelled with its handle. */
-function ItemLink({ id, handle, onOpenItem }: { id: string; handle: string | undefined; onOpenItem: (id: string) => void }) {
-  // An item the map does not hold (another Spec's) has no handle here: no link.
-  if (!handle) return null;
-  return (
-    <button type="button" onClick={() => onOpenItem(id)} className="verify-chip">
-      {handle}
-    </button>
   );
 }
 

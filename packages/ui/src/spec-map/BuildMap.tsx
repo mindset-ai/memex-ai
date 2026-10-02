@@ -201,7 +201,10 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
     return () => document.removeEventListener('keydown', onKey);
   }, [selectedId]);
   const detail = selected ? (
+    // Keyed by item (#768 review M1): moving to another item remounts its content, so
+    // no state — an unfolded test history, an optimistic pick, a plan read — carries over.
     <ItemDetail
+      key={selected.id}
       item={selected}
       linked={[...neighbours(selected.id)].map((id) => itemById.get(id)!).filter(Boolean)}
       comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}

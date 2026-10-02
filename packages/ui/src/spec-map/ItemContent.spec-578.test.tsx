@@ -181,17 +181,6 @@ describe('spec-578 ac-48: a task opened in Detail shows its full content', () =>
     await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveTextContent(/Plan:/));
     expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']);
   });
-
-  it('the checklist is one component, shared with the tabbed TaskPanel', async () => {
-    tagAc(AC48);
-    const { readFileSync } = await import('node:fs');
-    const { dirname, join } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const here = dirname(fileURLToPath(import.meta.url));
-    const panel = readFileSync(join(here, '..', 'components', 'TaskPanel.tsx'), 'utf8');
-    expect(panel).toMatch(/<TaskChecklist\b/);
-    expect(panel).not.toMatch(/\{ac\.done \? '\[x\]' : '\[ \]'\}/);
-  });
 });
 
 // spec-578 t-17 (ac-49) — the Detail panel shows an issue's full content, as the tabbed
@@ -232,18 +221,6 @@ describe('spec-578 ac-49: an issue opened in Detail shows its full content', () 
     const detail = openIssue('issue-2');
     expect(within(detail).getByTestId('issue-type')).toHaveAttribute('data-tone', 'archived');
     expect(within(detail).getByTestId('issue-meta')).toHaveTextContent(/issue-2 · todo · resolved · raised/);
-  });
-
-  it('the type and status labels live in one place, shared with the tabbed IssuePanel', async () => {
-    tagAc(AC49);
-    const { readFileSync } = await import('node:fs');
-    const { dirname, join } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const here = dirname(fileURLToPath(import.meta.url));
-    const panel = readFileSync(join(here, '..', 'components', 'IssuePanel.tsx'), 'utf8');
-    expect(panel).not.toMatch(/const STATUS_LABEL\b/);
-    expect(panel).not.toMatch(/const TYPE_LABEL\b/);
-    expect(panel).toMatch(/from '\.\/IssueBadges'/);
   });
 });
 
@@ -332,16 +309,72 @@ describe('spec-578 ac-50: an AC opened in Detail shows its full content', () => 
     fireEvent.click(within(within(detail).getByTestId('ac-matrix-collapsible')).getByRole('button'));
     await vi.waitFor(() => expect(api.fetchAcTestMatrix).toHaveBeenCalledWith('a1'));
   });
+});
 
-  it('the row meta and kind badge are one implementation, shared with the tabbed AcPanel', async () => {
+describe('spec-578 t-15…t-18 (#768 review): moving from one item to another never shows the previous one\'s data', () => {
+  beforeEach(() => {
+    api.fetchAcTestMatrix.mockClear();
+    api.fetchPlanReadiness.mockClear();
+  });
+
+  it('AC → AC with the history open: the next AC starts folded, never with the previous AC\'s tests (M1)', async () => {
     tagAc(AC50);
+    render(<BuildMap model={acModel()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^ac-1\b/ }));
+    const first = screen.getByRole('region', { name: 'ac-1' });
+    fireEvent.click(within(within(first).getByTestId('ac-matrix-collapsible')).getByRole('button'));
+    await vi.waitFor(() => expect(api.fetchAcTestMatrix).toHaveBeenCalledWith('a1'));
+    fireEvent.click(screen.getByRole('button', { name: /^ac-2\b/ }));
+    const second = screen.getByRole('region', { name: 'ac-2' });
+    expect(within(second).getByTestId('ac-matrix-collapsible')).toHaveAttribute('data-open', 'false');
+  });
+
+  it('task → task with a plan read in flight: the late answer for the first never paints the second (L1)', async () => {
+    tagAc(AC48);
+    let resolveFirst: (v: unknown) => void = () => undefined;
+    api.fetchPlanReadiness
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockImplementationOnce(async (ids: string[] = []) =>
+        ids.map((taskId) => ({ taskId, executionPlanDocId: 'plan-2', planStatus: null, readinessContent: null })));
+    const m = taskModel();
+    m.tasks = m.tasks.map((t) => ({ ...t, executionPlanDocId: `plan-${t.seq}` }));
+    render(<BuildMap model={m} />);
+    fireEvent.click(screen.getByRole('button', { name: /^t-1\b/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^t-2\b/ }));
+    const second = screen.getByRole('region', { name: 't-2' });
+    await vi.waitFor(() => expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']));
+    const before = within(second).getByTestId('plan-trigger').getAttribute('data-plan-state');
+    resolveFirst([{ taskId: 't1', executionPlanDocId: 'plan-1', planStatus: 'approved', readinessContent: null }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(screen.getByRole('region', { name: 't-2' })).getByTestId('plan-trigger')).toHaveAttribute('data-plan-state', before!);
+  });
+
+  it('a superseded AC whose superseding decision is not on the map shows no empty "Superseded" block', () => {
+    tagAc(AC50);
+    const m = acModel();
+    m.acs = m.acs.map((r) => (r.ac.id === 'a3' ? { ...r, supersession: { byDecisionId: 'elsewhere', successorAcId: null } } : r));
+    render(<BuildMap model={m} />);
+    fireEvent.click(screen.getByRole('button', { name: /^ac-3\b/ }));
+    expect(within(screen.getByRole('region', { name: 'ac-3' })).queryByTestId('ac-origin')).toBeNull();
+  });
+});
+
+// The tabbed panels and the Detail render these pieces through ONE component each
+// (std-51). Not tagged to an AC: they pin where code lives, not what the Detail shows
+// (#768 review L2) — a positive check that each tabbed panel imports the shared piece.
+describe('spec-578 t-15…t-18: the tabbed panels use the shared pieces', () => {
+  const read = async (file: string) => {
     const { readFileSync } = await import('node:fs');
     const { dirname, join } = await import('node:path');
     const { fileURLToPath } = await import('node:url');
-    const here = dirname(fileURLToPath(import.meta.url));
-    const panel = readFileSync(join(here, '..', 'components', 'AcPanel.tsx'), 'utf8');
-    expect(panel).not.toMatch(/function AcRowMeta\b/);
-    expect(panel).not.toMatch(/function KindBadge\b/);
-    expect(panel).toMatch(/from '\.\/AcRowMeta'/);
+    return readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'components', file), 'utf8');
+  };
+  it.each([
+    ['DecisionPanel.tsx', /from '\.\/DecisionMarkdown'/],
+    ['TaskPanel.tsx', /from '\.\/TaskChecklist'/],
+    ['IssuePanel.tsx', /from '\.\/IssueBadges'/],
+    ['AcPanel.tsx', /from '\.\/AcRowMeta'/],
+  ])('%s imports its shared piece', async (file, pattern) => {
+    expect(await read(file)).toMatch(pattern);
   });
 });
