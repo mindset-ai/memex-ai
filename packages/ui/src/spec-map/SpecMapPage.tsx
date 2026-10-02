@@ -39,6 +39,12 @@ import { StatsView } from '../components/insights/StatsView';
 /** A phase's lens, or Stats — a view of the Spec's figures that is never a phase (t-14). */
 type Lens = 'specify' | 'build' | 'verify' | 'done' | 'stats';
 
+/** The prototype's titles for its reading lenses (t-14). */
+const READING_TITLE: Partial<Record<Lens, string>> = {
+  specify: 'Specify · reading the Spec',
+  verify: 'Verify · reading the QA reports',
+};
+
 /** The lens a phase opens at: draft has no lens of its own and reads as specify. */
 function lensFor(phase: DocStatus): Lens {
   return phase === 'build' || phase === 'verify' || phase === 'done' ? phase : 'specify';
@@ -215,9 +221,9 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
-        {/* t-14: the verify lens is a reading layout, titled as the prototype titles it. */}
-        <h2 id="lens-title" className={lens === 'verify' ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
-          {lens === 'verify' ? 'Verify · reading the QA reports' : lens === 'stats' ? 'Stats' : phaseDisplayName(lens)}
+        {/* t-14: the reading lenses are titled as the prototype titles them. */}
+        <h2 id="lens-title" className={READING_TITLE[lens] ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
+          {READING_TITLE[lens] ?? (lens === 'stats' ? 'Stats' : phaseDisplayName(lens))}
         </h2>
         {lens === 'build' ? (
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />

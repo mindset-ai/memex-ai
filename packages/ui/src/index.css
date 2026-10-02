@@ -876,6 +876,14 @@
 .verify-qa-list button:hover { background: rgb(var(--ch-surface)); }
 .verify-qa-list button[aria-pressed="true"] { background: rgb(var(--ch-surface)); border-left-color: rgb(var(--ch-accent)); }
 
+/* spec-578 t-14 (ac-45) — the specify lens as in the prototype: each passage with its
+   comments in a rail beside it. */
+.specify-row { display: grid; gap: 32px; margin-top: 22px; padding-top: 22px; border-top: 1px solid rgb(var(--ch-edge)); }
+@media (min-width: 1024px) { .specify-row { grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); } }
+.specify-row > [data-testid="section-card"] { max-width: 80ch; font-size: 15px; }
+.specify-rail { display: grid; gap: 10px; align-self: start; }
+.specify-rail-card { padding: 10px 12px; background: rgb(var(--ch-surface)); border-left: 3px solid rgb(var(--ch-accent)); border-radius: 10px; }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }

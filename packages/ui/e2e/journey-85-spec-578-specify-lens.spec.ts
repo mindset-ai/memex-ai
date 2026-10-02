@@ -86,7 +86,7 @@ test(T1, async ({ page, resources }) => {
 
   // The open decision is named, and opens on the map with it selected.
   const callout = page.getByTestId("open-decisions-callout");
-  await expect(callout).toContainText(/1 decision is still open/);
+  await expect(callout).toContainText(/1 decision to settle — resolving it is what closes this phase\./);
   await callout.getByRole("button", { name: new RegExp(`dec-${dec.seq}`) }).click();
   await expect(page.getByTestId("lens-build")).toBeVisible();
   const detail = page.getByRole("region", { name: `dec-${dec.seq}` });

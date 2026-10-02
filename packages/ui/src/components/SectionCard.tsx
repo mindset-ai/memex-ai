@@ -73,6 +73,13 @@ interface SectionCardProps {
    * section; only the owning one acts on it.
    */
   deepLinkCommentSeq?: number | null;
+  /**
+   * spec-578 t-14: 'reading' is the new Spec page's specify lens — the prototype's
+   * titled passage: the title in the display face, no number, a visible "Focus chat"
+   * link, no card chrome (its comments are listed in the lens's rail beside it).
+   * Defaults to 'card', today's tabbed Narrative.
+   */
+  variant?: 'card' | 'reading';
 }
 
 export const SectionCard = memo(function SectionCard({
@@ -87,6 +94,7 @@ export const SectionCard = memo(function SectionCard({
   canWrite = true,
   commentsCollapsed = false,
   deepLinkCommentSeq,
+  variant = 'card',
 }: SectionCardProps) {
   const [revealed, setRevealed] = useState(!isNew);
 
@@ -456,7 +464,7 @@ export const SectionCard = memo(function SectionCard({
             label: `Section ${sectionNumber} — ${title}`,
           });
         }}
-        className={`
+        className={variant === 'reading' ? 'group relative py-2' : `
           group relative rounded-lg px-5 py-4 cursor-pointer
           border transition-all duration-200
           bg-page
@@ -466,6 +474,22 @@ export const SectionCard = memo(function SectionCard({
           }
         `}
       >
+        {variant === 'reading' ? (
+          <h2 className="font-game mb-3 text-2xl leading-tight text-heading">
+            {title}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                chat.addContextChip({ type: 'section', id: section.id, label: `Section ${sectionNumber} — ${title}` });
+              }}
+              title="Focus chat on this section"
+              className="ml-2.5 align-middle font-sans text-xs font-normal text-accent hover:underline"
+            >
+              Focus chat
+            </button>
+          </h2>
+        ) : (
         <div className="flex items-center gap-2 mb-3 pb-2 border-b border-edge">
           <h2 className="text-xl font-semibold flex-1 text-heading">
             <span className="text-muted mr-3 font-normal tabular-nums">{sectionNumber}</span>
@@ -500,6 +524,7 @@ export const SectionCard = memo(function SectionCard({
             </span>
           )}
         </div>
+        )}
 
         {/* spec-100 (redesign): full-width body. Comments are light indicators
             at the right edge (no reserved gutter); hover peeks, click pins. */}

@@ -76,15 +76,22 @@ describe('spec-578 ac-24: the specify lens reads the narrative, with comments be
     expect(screen.queryByTestId('open-decisions-callout')).toBeNull();
   });
 
+  it('a single open decision is named in the singular', () => {
+    tagAc(`${AC}/ac-24`);
+    show(model({ decisions: [decision('d1', 1, 'open', 'Cache layer')] }));
+    expect(screen.getByTestId('open-decisions-callout')).toHaveTextContent('1 decision to settle — resolving it is what closes this phase.');
+  });
+
   it('names each open decision in a callout, and each opens on the map', () => {
     tagAc(`${AC}/ac-24`);
     const onOpenOnMap = show(model({
       decisions: [decision('d1', 1, 'open', 'Cache layer'), decision('d2', 2, 'resolved'), decision('d3', 3, 'open', 'Retention')],
     }));
     const callout = screen.getByTestId('open-decisions-callout');
-    expect(callout).toHaveTextContent(/2 decisions are still open/i);
+    expect(callout).toHaveTextContent('2 decisions to settle — resolving them is what closes this phase.');
     const buttons = within(callout).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent)).toEqual([expect.stringMatching(/dec-1.*Cache layer/), expect.stringMatching(/dec-3.*Retention/)]);
+    expect(buttons.map((b) => b.textContent)).toEqual(['dec-1 · Cache layer', 'dec-3 · Retention']);
+    for (const b of buttons) expect(b).toHaveClass('verify-chip');
     fireEvent.click(buttons[1]);
     expect(onOpenOnMap).toHaveBeenCalledWith('d3');
   });
@@ -122,5 +129,34 @@ describe('spec-578 t-7: comments on other items stay reachable', () => {
   it('says nothing when there are none', () => {
     show(model({ commentsByItemId: new Map([['s1', [comment('c1', 1, 'section note')]]]) }));
     expect(screen.queryByTestId('other-item-comments')).toBeNull();
+  });
+});
+
+describe('spec-578 ac-45: the specify lens wears the prototype\'s reading layout (t-14)', () => {
+  it('each section sits beside a rail of its open comments, counted', () => {
+    tagAc(`${AC}/ac-45`);
+    show(model({
+      commentsByItemId: new Map([
+        ['s1', [comment('c1', 1, 'On the overview'), comment('c9', 9, 'Settled', { resolvedAt: '2026-09-30T11:00:00Z' })]],
+      ]),
+    }));
+    const rail = screen.getByRole('complementary', { name: 'Comments on Overview' });
+    expect(within(rail).getByRole('heading', { name: 'Comments · 1' })).toBeInTheDocument();
+    const cards = within(rail).getAllByTestId('rail-comment');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent('On the overview');
+    expect(cards[0]).toHaveTextContent(/A reviewer/);
+    const empty = screen.getByRole('complementary', { name: 'Comments on Design' });
+    expect(empty).toHaveTextContent('No comments on this section.');
+  });
+
+  it('a section reads as a titled passage: its title in the display face, a "Focus chat" link, no number', () => {
+    tagAc(`${AC}/ac-45`);
+    show(model());
+    const [s1] = screen.getAllByTestId('section-card');
+    const title = within(s1).getByRole('heading', { level: 2 });
+    expect(title).toHaveTextContent(/^Overview/);
+    expect(title).toHaveClass('font-game');
+    expect(within(s1).getByRole('button', { name: 'Focus chat' })).toBeVisible();
   });
 });

@@ -136,6 +136,13 @@ describe('spec-578 t-4: the gate line and the Spec bar', () => {
     expect(title).toHaveClass('map-colhead');
   });
 
+  it('the specify lens is titled as in the prototype (t-14)', () => {
+    tagAc(`${AC}/ac-45`);
+    state.current = { status: 'ready', model: model('specify') };
+    renderPage();
+    expect(screen.getByRole('heading', { level: 2, name: 'Specify · reading the Spec' })).toHaveClass('map-colhead');
+  });
+
   it('the gate line shares the levels\' line: it on the left, the levels at the right (t-14)', () => {
     state.current = {
       status: 'ready',
