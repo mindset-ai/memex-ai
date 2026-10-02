@@ -15,6 +15,7 @@ import { taskProgress } from './progressMeters';
 import { taskChip } from './specItemActions';
 import { Metric } from './MetricBar';
 import { MarkdownText } from './chat/MarkdownText';
+import { TaskChecklist } from './TaskChecklist';
 
 interface TaskPanelProps {
   /** Retained for call-site compatibility — was only consumed by the removed
@@ -181,16 +182,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
                       testId={`task-serves-${t.seq}`}
                     />
                   </div>
-                  {t.acceptanceCriteria && t.acceptanceCriteria.length > 0 && (
-                    <div className="mt-1.5 space-y-0.5">
-                      {t.acceptanceCriteria.map((ac, i) => (
-                        <div key={i} className="flex items-center gap-1.5 text-[11px]">
-                          <span className={ac.done ? 'text-status-success-text' : 'text-muted'}>{ac.done ? '[x]' : '[ ]'}</span>
-                          <MarkdownText inline className={ac.done ? 'text-muted line-through' : 'text-secondary'}>{ac.description}</MarkdownText>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <TaskChecklist items={t.acceptanceCriteria} className="mt-1.5" />
 
                   {t.blocked && (
                     <div className="mt-1.5 flex flex-wrap gap-1">

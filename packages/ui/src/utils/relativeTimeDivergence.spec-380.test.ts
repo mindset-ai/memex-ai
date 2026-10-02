@@ -1,5 +1,6 @@
 // spec-380 dec-2 (ac-6, ac-3): the two named local relative-time formatters
-// (McpTokensSection.formatRelative, AcPanel.relativeTime) are deliberately NOT
+// (McpTokensSection.formatRelative, AcPanel's relativeTime — which spec-578 t-18 moved,
+// unchanged, into AcRowMeta, shared with the new Spec page) are deliberately NOT
 // swapped for the shared `timeAgo`, because each diverges from it in rendered
 // output. This guard fails if a future change either (a) wires shared `timeAgo`
 // into those files, or (b) makes the divergence vanish (at which point the swap
@@ -40,12 +41,16 @@ describe('spec-380 dec-2 — local relative-time formatters left unchanged (dive
     tagAc(AC1);
     const mcp = read('McpTokensSection.tsx');
     const acPanel = read('AcPanel.tsx');
-    // The local formatters still exist…
+    const acRowMeta = read('AcRowMeta.tsx');
+    // The local formatters still exist — AcPanel's now lives in AcRowMeta, and AcPanel
+    // takes it from there rather than from the shared helper…
     expect(mcp).toContain('function formatRelative');
-    expect(acPanel).toContain('function relativeTime');
-    // …and neither file pulls in timeAgo from anywhere.
+    expect(acRowMeta).toContain('function relativeTime');
+    expect(acPanel).toMatch(/import \{[^}]*\brelativeTime\b[^}]*\} from '\.\/AcRowMeta'/);
+    // …and none of them pulls in timeAgo from anywhere.
     expect(mcp).not.toMatch(/timeAgo/);
     expect(acPanel).not.toMatch(/timeAgo/);
+    expect(acRowMeta).not.toMatch(/timeAgo/);
   });
 
   it('McpTokensSection.formatRelative diverges from shared timeAgo (null wording + no week/absolute coarsening)', () => {
