@@ -18,6 +18,7 @@ import {
   PHASE_DESCRIPTIONS,
 } from "./phase-descriptions.js";
 import { toolSpecs, type ToolSpec } from "../agent/tool-specs.js";
+import type { ServerToolName } from "../agent/handlers/tool-contract.js";
 import { toolManifest } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
@@ -29,7 +30,8 @@ const PHASES_DIR = resolve(__dirname, "..", "agent", "phases");
 // unused for these tests.
 function fakeSpec(name: string, description: string): ToolSpec {
   return {
-    name,
+    // Fictional tool names ("alpha"…) — mergeDescriptions is name-agnostic.
+    name: name as ServerToolName,
     description,
     schema: { x: z.string().optional() },
     annotations: { title: name, readOnlyHint: true, destructiveHint: false },

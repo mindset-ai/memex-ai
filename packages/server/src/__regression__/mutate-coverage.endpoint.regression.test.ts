@@ -347,7 +347,7 @@ describe("doc-16 t-11 / spec-156 ac-25: endpoint coverage — every mutation ent
     // The manifest is the single source, but the server catalogue (tool-specs.ts)
     // also carries annotations.readOnlyHint for the MCP wire. They must agree, or
     // the manifest-derived mutating set would diverge from what the server exposes.
-    const specByName = new Map(toolSpecs.map((s) => [s.name, s]));
+    const specByName = new Map<string, (typeof toolSpecs)[number]>(toolSpecs.map((s) => [s.name, s]));
     const mismatches: string[] = [];
     for (const entry of toolManifest) {
       const spec = specByName.get(entry.name);

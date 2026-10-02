@@ -19,8 +19,9 @@ import {
   stampCheckout,
   describeCollision,
 } from "./checkout.js";
-import type {
-  ToolCtx,
+import {
+  toolNameSet,
+  type ToolCtx,
 } from "../agent/handlers/tool-contract.js";
 
 // The spec-mutating tools subject to the gate. The checkout VERBS themselves
@@ -39,7 +40,7 @@ import type {
 // it is a meta-operation about the work (is this dangerous, who to ask), not an
 // edit OF the work. It changes no Spec content, it is idempotent, and anyone with
 // write access can reverse it.
-export const GATED_SPEC_TOOLS = new Set<string>([
+export const GATED_SPEC_TOOLS = toolNameSet([
   "update_doc", // phase move + title/tags
   "update_section",
   "add_section",

@@ -104,7 +104,9 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     );
     expect(src).toMatch(new RegExp(TOOL));
     // The mention must sit in prose explaining the absence, not in the Set.
-    const setStart = src.indexOf("GATED_SPEC_TOOLS = new Set");
+    const setStart = src.indexOf("GATED_SPEC_TOOLS = toolNameSet(");
+    // A moved anchor would make the slice below empty and this test vacuous.
+    expect(setStart, "could not locate the GATED_SPEC_TOOLS allow-list").toBeGreaterThan(-1);
     const setEnd = src.indexOf("]);", setStart);
     const insideTheSet = src.slice(setStart, setEnd);
     expect(insideTheSet, `${TOOL} must NOT be inside the allow-list`).not.toMatch(

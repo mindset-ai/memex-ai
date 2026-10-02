@@ -29,6 +29,7 @@ import {
   assertRefNotUuid,
 } from "../../mcp/refs.js";
 import type { ResolvedEntity } from "../../services/resolver.js";
+import type { AgentOnlyToolName } from "../tool-specs.js";
 import {
   type AcKind,
 } from "../../services/acs.js";
@@ -41,6 +42,7 @@ import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-addition
 import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
   type GuidanceBlock,
+  type ToolName,
 } from "@memex/shared";
 import type { MemexSearchHit } from "../../services/memex-search.js";
 // Codebase-intelligence service + formatter imports removed per doc-24 dec-1
@@ -425,8 +427,20 @@ interface ToolAnnotations {
   destructiveHint: boolean;
 }
 
+/** spec-511 t-1 (ac-17): every name a server tool can carry — the MCP manifest's
+ *  names plus the in-app-only tools that are deliberately absent from it. */
+export type ServerToolName = ToolName | AgentOnlyToolName;
+
+/** spec-511 t-1 (ac-17): build a tool-name allow-list whose members are checked
+ *  against the real catalogue at compile time. A renamed or misspelled tool fails
+ *  `tsc` here instead of silently dropping out of the set. The result is typed
+ *  `ReadonlySet<string>` so callers keep testing arbitrary incoming names. */
+export function toolNameSet(names: readonly ServerToolName[]): ReadonlySet<string> {
+  return new Set(names);
+}
+
 export interface ToolSpec {
-  name: string;
+  name: ServerToolName;
   description: string;
   schema: ZodRawShape;
   /** MCP tool annotations (b-31 W2). */

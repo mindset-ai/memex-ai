@@ -69,7 +69,10 @@ export interface ToolManifestEntry {
   autoAssignExempt?: boolean;
 }
 
-export const toolManifest: ToolManifestEntry[] = [
+// spec-511 t-1 (ac-17): the entries are declared `as const` so their names stay
+// literal — `ToolName` below is derived from them. `satisfies` still checks every
+// entry against ToolManifestEntry, so the shape guard is unchanged.
+const TOOL_MANIFEST_ENTRIES = [
   // ── On-demand operating guidance ──────────────────────────
   {
     name: 'get_information',
@@ -812,4 +815,12 @@ export const toolManifest: ToolManifestEntry[] = [
     homePhase: null,
     autoAssignExempt: true,
   },
-];
+] as const satisfies readonly ToolManifestEntry[];
+
+/** spec-511 t-1 (ac-17): every tool name the MCP surface declares, as a closed
+ *  literal union. Type every set, map or constant that quotes a tool name with
+ *  it, so a rename or a typo fails `tsc` instead of silently narrowing a gate or
+ *  dropping a tool from an allow-list. Derived — never hand-maintained [per std-16]. */
+export type ToolName = (typeof TOOL_MANIFEST_ENTRIES)[number]['name'];
+
+export const toolManifest: ToolManifestEntry[] = [...TOOL_MANIFEST_ENTRIES];

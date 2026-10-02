@@ -35,8 +35,9 @@ import {
   type PhaseGateGroup,
 } from "@memex/shared";
 import { isSpecStatus } from "../types/roles.js";
-import type {
-  ToolCtx,
+import {
+  toolNameSet,
+  type ToolCtx,
 } from "../agent/handlers/tool-contract.js";
 
 const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
@@ -46,7 +47,7 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 // dec-18: narrative section tools are NEVER ahead-gated (they run in every
 // working phase), but the done-reopen rule (dec-22) DOES apply to them — so
 // they count as spec primitives for the done check even though homePhase=null.
-const NARRATIVE_SECTION_TOOLS = new Set<string>([
+const NARRATIVE_SECTION_TOOLS = toolNameSet([
   "add_section",
   "update_section",
   "retitle_section",
@@ -55,7 +56,7 @@ const NARRATIVE_SECTION_TOOLS = new Set<string>([
 
 // The task/bridge tools (home 'build'). convert_issue_to_task / kick_task_to_issue
 // mint or destroy a TASK, so they follow the task rules, not the issue rules (dec-19).
-const TASK_TOOLS = new Set<string>([
+const TASK_TOOLS = toolNameSet([
   "create_task",
   "update_task",
   "delete_task",

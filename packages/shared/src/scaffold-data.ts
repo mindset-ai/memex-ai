@@ -35,7 +35,7 @@ import type {
   ToolNode,
   TransitionRubric,
 } from './scaffold-model.js';
-import { toolManifest, type ToolManifestEntry } from './tool-manifest.js';
+import { toolManifest, type ToolManifestEntry, type ToolName } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1027,6 +1027,11 @@ const REACT_ONLY_BLOCK_IDS = [
   'context-awareness',
 ] as const;
 
+// spec-511 t-1 (ac-17): what a phase allowance may name — a real tool, or one of
+// the two pseudo-entries the allowance prose has always carried. A renamed tool
+// fails the typecheck here rather than leaving a phase allowing a ghost.
+type AllowanceName = ToolName | 'execution_plans' | 'update_doc(status=done)';
+
 const PHASE_DRAFT: PhaseNode = {
   kind: 'phase',
   phase: 'draft',
@@ -1039,8 +1044,8 @@ const PHASE_DRAFT: PhaseNode = {
       'resolve_decision',
       'search_memex',
       'get_doc',
-    ],
-    blocked: ['create_task', 'execution_plans'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['create_task', 'execution_plans'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:
@@ -1059,8 +1064,8 @@ const PHASE_PLAN: PhaseNode = {
       'resolve_decision',
       'search_memex',
       'get_doc',
-    ],
-    blocked: ['create_task', 'execution_plans'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['create_task', 'execution_plans'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc', 'grounding-handoff'],
   rationale:
@@ -1084,8 +1089,8 @@ const PHASE_BUILD: PhaseNode = {
       'update_section',
       'create_decision',
       'resolve_decision',
-    ],
-    blocked: [],
+    ] satisfies readonly AllowanceName[],
+    blocked: [] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
@@ -1107,8 +1112,8 @@ const PHASE_VERIFY: PhaseNode = {
       'add_comment',
       'update_comment',
       'resolve_decision',
-    ],
-    blocked: ['update_doc(status=done)'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['update_doc(status=done)'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
@@ -1120,7 +1125,7 @@ const PHASE_DONE: PhaseNode = {
   phase: 'done',
   intent: 'read-only retrospective.',
   allowance: {
-    allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'],
+    allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
       'update_section',
       'add_section',
@@ -1131,7 +1136,7 @@ const PHASE_DONE: PhaseNode = {
       'update_task',
       'delete_task',
       'add_comment',
-    ],
+    ] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:

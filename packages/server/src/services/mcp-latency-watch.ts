@@ -65,11 +65,12 @@
 // (tool_name, created_at). A watcher that degrades the database it watches is its own
 // incident.
 
+import type { ToolName } from "@memex/shared";
 import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 
 /** Tools whose tail is worth watching. Each one is a separate index-backed read. */
-export const WATCHED_TOOLS = ["get_doc"] as const;
+export const WATCHED_TOOLS = ["get_doc"] as const satisfies readonly ToolName[];
 
 export type TailBreach = {
   toolName: string;

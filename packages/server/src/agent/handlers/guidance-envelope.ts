@@ -50,7 +50,7 @@ import {
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
 import { composeCadencedGuidance } from "../../services/guidance-cadence.js";
-import type { ToolCtx, FooterSignal } from "./tool-contract.js";
+import { toolNameSet, type ServerToolName, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
 import { afterCommit } from "../../services/after-commit.js";
@@ -107,7 +107,8 @@ interface GuidanceEnvelope {
  * per-tool steers (create_doc's scope-AC push, resolve_decision's impl-AC push,
  * …) into this one map; this is the seam they land on.
  */
-const STEER_BY_TOOL: Partial<Record<string, (phase: Phase) => string | undefined>> = {
+type ToolSteer = (phase: Phase) => string | undefined;
+const STEER_BY_TOOL: Partial<Record<ServerToolName, ToolSteer>> = {
   // After editing a section while shaping the plan, the surgical next move is to
   // keep the narrative honest against the decisions. No other surface says this
   // per-tool, and update_section parks no slot nugget — so no echo.
@@ -125,7 +126,9 @@ const STEER_BY_TOOL: Partial<Record<string, (phase: Phase) => string | undefined
  */
 function composeToolSteer(toolName: string | undefined, phase: Phase): string | undefined {
   if (!toolName) return undefined;
-  return STEER_BY_TOOL[toolName]?.(phase);
+  // Keys are checked as ServerToolName above; lookup takes any incoming name.
+  const registry: Partial<Record<string, ToolSteer>> = STEER_BY_TOOL;
+  return registry[toolName]?.(phase);
 }
 
 /**
@@ -775,7 +778,7 @@ async function craftUntestedAcNag(
  *  point — the overview just needs to be emitted for them, on terse AND verbose.
  *  A named set so the surface is one edit to widen. Mutations are deliberately
  *  excluded: the overview is read-path only and never touches a mutation footer. */
-const ORIENT_READ_TOOLS: ReadonlySet<string> = new Set([
+const ORIENT_READ_TOOLS = toolNameSet([
   "get_doc",
   "list_acs",
   "assess_spec",
