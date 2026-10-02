@@ -105,6 +105,12 @@ const SHARED_HELPER =
  *                            be verified"; shows no coverage figure.
  *   ItemActions            — the map's actions on one item (spec-578 t-6): one
  *                            AC's accept toggle; a state, never a ratio.
+ *   AcRowMeta              — one AC's test meta (spec-578 t-18, extracted from
+ *                            AcPanel): its own tests passing / failing, never a
+ *                            coverage ratio over a set of ACs.
+ *   ItemContent            — one item's content in the map's Detail (spec-578
+ *                            t-15/t-18): hands a decision's rows to DecisionAcStrip,
+ *                            which renders the count; one AC's meta via AcRowMeta.
  */
 const PASS_THROUGH = [
   'components/AcPill.tsx',
@@ -116,6 +122,8 @@ const PASS_THROUGH = [
   'pages/DocDocument.tsx',
   'pages/Pulse.tsx',
   'spec-map/ItemActions.tsx',
+  'components/AcRowMeta.tsx',
+  'spec-map/ItemContent.tsx',
   'pages/SpecList.tsx',
 ];
 
