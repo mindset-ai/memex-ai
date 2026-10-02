@@ -82,21 +82,34 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
     renderPage();
     // There is no Draft level: a draft Spec is shown on Specify, and says it is a draft
     // rather than claiming it is already in specify.
-    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done']);
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
     expect(level(/^specify/i)).toHaveAttribute('aria-current', 'step');
     expect(level(/^specify/i)).toHaveTextContent(/draft/i);
     expect(level(/^specify/i)).not.toHaveTextContent(/you are here/i);
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
   });
 
-  it('the levels are the prototype\'s: four, at the right of the page, "you are here" under the real one', () => {
+  it('the levels are the prototype\'s: four phases then Stats, at the right of the page, "you are here" under the real one', () => {
     tagAc(`${AC}/ac-45`);
     state.current = { status: 'ready', model: model('build') };
     renderPage();
-    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done']);
+    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
     for (const b of within(levelBar()).getAllByRole('button')) expect(b).toHaveClass('map-level');
     expect(level(/^build/i)).toHaveTextContent(/you are here/i);
     expect(levelBar()).toHaveClass('ml-auto');
+  });
+
+  it('Stats, the last level, shows the Spec\'s stats; it is a view, never a phase (t-14)', () => {
+    tagAc(`${AC}/ac-23`);
+    state.current = { status: 'ready', model: model('verify') };
+    renderPage();
+    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
+    fireEvent.click(level(/^stats/i));
+    expect(screen.getByTestId('lens-stats')).toBeInTheDocument();
+    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(level(/^stats/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(level(/^stats/i)).not.toHaveAttribute('aria-current');
+    expect(level(/^verify/i)).toHaveAttribute('aria-current', 'step');
   });
 
   it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {
@@ -272,7 +285,7 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
 });
 
 describe('spec-578 t-8: the verify lens, and its way to the map', () => {
-  it('a verify Spec opens on its QA reports and stats, with no map', () => {
+  it('a verify Spec opens on its QA reports, with no map; the stats are under Stats (t-14)', () => {
     tagAc(`${AC}/ac-25`);
     state.current = {
       status: 'ready',
@@ -283,7 +296,7 @@ describe('spec-578 t-8: the verify lens, and its way to the map', () => {
     renderPage();
     expect(screen.getByTestId('verify-lens')).toBeInTheDocument();
     expect(screen.getByTestId('qa-report-content')).toHaveTextContent('Body.');
-    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
     expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
   });
 

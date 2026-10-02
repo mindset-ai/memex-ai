@@ -1,10 +1,9 @@
-// spec-578 t-8 — the verify lens: the QA reports, the Spec's stats, and what is left
-// before done. No map.
+// spec-578 t-8 — the verify lens: the QA reports and what is left before done. No map.
+// (t-14: the Spec's stats moved to their own level, Stats, after Done.)
 //
 // The reports are ordered with selectQaReports, so "newest" means here what it means in
 // every other seat (the newest build session first); the selected one is read through
-// QaReportCard, the tabbed page's read-only renderer. The stats are today's Stats view,
-// fed by the insights API: every figure is an API field, none is derived here.
+// QaReportCard, the tabbed page's read-only renderer.
 //
 // The "before done" callout lists, while any is left, each opening the map at that item:
 //   - the ACs the gate line counts as unverified (isUnverifiedAc — the same predicate,
@@ -14,7 +13,6 @@
 //   - the open issues, said not to block done (a soft warning in spec-readiness).
 import { useMemo, useState } from 'react';
 import { QaReportCard, selectQaReports } from '../components/QaReportCard';
-import { StatsView } from '../components/insights/StatsView';
 import { isUnverifiedAc } from '../components/PhaseDirective';
 import type { DocSection } from '../api/types';
 import { formatDate } from '../utils/format';
@@ -130,8 +128,6 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
           </article>
         </div>
       )}
-
-      <StatsView specRef={model.doc.handle} />
     </div>
   );
 }

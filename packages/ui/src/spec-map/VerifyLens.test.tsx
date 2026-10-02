@@ -100,11 +100,11 @@ describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', (
     expect(screen.queryByTestId('qa-report-selector')).toBeNull();
   });
 
-  it("shows the Spec's stats from today's Stats view — every figure is an API field", () => {
+  it("leaves the Spec's stats to the Stats level (t-14)", () => {
     tagAc(`${AC}/ac-25`);
-    show(model());
-    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
-    expect(stats.props).toContainEqual({ specRef: 'spec-7' });
+    show(model({ qaReports: reports }));
+    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
+    expect(stats.props).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //
 // A Spec in verify opens, with the switch on, on its QA reports — newest session first,
 // the untitled one labelled by its first sentence — with the selected report in full,
-// today's Stats view read from the real insights API, and a "before done" callout that
+// today's Stats view under the Stats level (t-14), and a "before done" callout that
 // lists the untested AC and the open issue, each opening the map at that item.
 // t-14 (ac-45, ac-46): the callout is the prototype's — a summary, then one chip per item —
 // and a chip opens the map with that item selected, its neighbourhood lit and the rest
@@ -48,8 +48,15 @@ test(T1, async ({ page, resources }) => {
   await options.nth(1).click();
   await expect(page.getByTestId("qa-report-content")).toContainText("The first session shipped the switch.");
 
-  // Today's Stats view, from the real insights API.
+  // t-14: the stats are not in the verify lens; they are the last level, Stats — today's
+  // Stats view, from the real insights API. Back to verify for the callout.
+  await expect(page.getByTestId("spec-summary-strip")).toHaveCount(0);
+  const levels = page.getByRole("navigation", { name: /phase levels/i });
+  await levels.getByRole("button", { name: /^Stats/ }).click();
+  await expect(page.getByTestId("lens-stats")).toBeVisible();
   await expect(page.getByTestId("spec-summary-strip")).toBeVisible({ timeout: 15_000 });
+  await levels.getByRole("button", { name: /^Verify/ }).click();
+  await expect(lens).toBeVisible();
 
   // What is left before done, each opening the map at that item.
   const callout = page.getByTestId("before-done-callout");

@@ -34,8 +34,10 @@ import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 import { formatDate, docSeq } from '../utils/format';
+import { StatsView } from '../components/insights/StatsView';
 
-type Lens = 'specify' | 'build' | 'verify' | 'done';
+/** A phase's lens, or Stats — a view of the Spec's figures that is never a phase (t-14). */
+type Lens = 'specify' | 'build' | 'verify' | 'done' | 'stats';
 
 /** The lens a phase opens at: draft has no lens of its own and reads as specify. */
 function lensFor(phase: DocStatus): Lens {
@@ -215,7 +217,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         {/* t-14: the verify lens is a reading layout, titled as the prototype titles it. */}
         <h2 id="lens-title" className={lens === 'verify' ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
-          {lens === 'verify' ? 'Verify · reading the QA reports' : phaseDisplayName(lens)}
+          {lens === 'verify' ? 'Verify · reading the QA reports' : lens === 'stats' ? 'Stats' : phaseDisplayName(lens)}
         </h2>
         {lens === 'build' ? (
           <BuildMap model={model} canEdit={canEdit} canWrite={canWrite} focusId={mapFocusId} onChanged={reload} />
@@ -230,6 +232,10 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           />
         ) : lens === 'verify' ? (
           <VerifyLens model={model} onOpenOnMap={openOnMap} />
+        ) : lens === 'stats' ? (
+          <div className="mt-3">
+            <StatsView specRef={model.doc.handle} />
+          </div>
         ) : (
           <DoneLens model={model} canWrite={canWrite} onChanged={reload} />
         )}
@@ -268,6 +274,18 @@ function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onC
             </li>
           );
         })}
+        <li>
+          <button
+            type="button"
+            data-level="stats"
+            aria-pressed={lens === 'stats'}
+            title="View the Spec's stats (a view, not a phase)"
+            onClick={() => onChoose('stats')}
+            className="map-level font-game"
+          >
+            Stats
+          </button>
+        </li>
       </ol>
     </nav>
   );
