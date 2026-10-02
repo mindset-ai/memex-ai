@@ -79,6 +79,12 @@ interface DoneSummaryProps {
    * false.
    */
   preview?: boolean;
+  /**
+   * spec-578 t-14: 'reading' is the new Spec page's done lens — the prototype's
+   * record: headline in the display face, the preview's one-line explanation, the
+   * prototype's rows and act-style buttons. Defaults to 'panel', the tabbed Done tab.
+   */
+  variant?: 'panel' | 'reading';
 }
 
 // One date, spelled the way the sketch shows it ("12 June 2026").
@@ -113,12 +119,38 @@ function personLabel(p: { name: string | null; email: string | null }): string {
 
 // A single label + value line in the report body. Keeps the column alignment
 // (fixed-width label, value flows) consistent across every count row.
-function ReportRow({ label, children }: { label: string; children: React.ReactNode }) {
+function ReportRow({ label, children, reading = false }: { label: string; children: React.ReactNode; reading?: boolean }) {
   return (
-    <div className="flex gap-4 text-sm">
-      <span className="w-28 shrink-0 font-medium text-muted">{label}</span>
-      <span className="text-primary">{children}</span>
+    <div className={reading ? 'done-row' : 'flex gap-4 text-sm'}>
+      <span className={reading ? 'done-row-k' : 'w-28 shrink-0 font-medium text-muted'}>{label}</span>
+      <span className={reading ? 'done-row-v' : 'text-primary'}>{children}</span>
     </div>
+  );
+}
+
+/** The record's frame: today's panel card, or (t-14) the prototype's open, centred record. */
+function Shell({ reading, children }: { reading: boolean; children: React.ReactNode }) {
+  return reading ? (
+    <div data-testid="done-summary" className="done-reading">
+      {children}
+    </div>
+  ) : (
+    <Card variant="panel" data-testid="done-summary" className="max-w-3xl mx-auto">
+      {children}
+    </Card>
+  );
+}
+
+/** A footer action: today's secondary button, or (t-14) the prototype's act button. */
+function ActButton({ reading, children, ...props }: { reading: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement> & { 'data-testid'?: string }) {
+  return reading ? (
+    <button {...props} className="verify-chip">
+      {children}
+    </button>
+  ) : (
+    <Button {...props} variant="secondary" size="sm">
+      {children}
+    </Button>
   );
 }
 
@@ -132,7 +164,9 @@ export function DoneSummary({
   canReopen = false,
   onReopen,
   preview = false,
+  variant = 'panel',
 }: DoneSummaryProps) {
+  const reading = variant === 'reading';
   // spec-164 dec-5: two-step confirm, inline (mirrors the transition
   // sentence's no-modal posture). 'idle' → button; 'confirming' → question +
   // Yes/Cancel; 'submitting' while the parent's status write is in flight.
@@ -216,6 +250,7 @@ export function DoneSummary({
 
   const completedAt = doc.statusChangedAt;
   const totalDays = daysBetween(doc.createdAt, completedAt);
+  const daysSoFar = daysBetween(doc.createdAt, new Date().toISOString());
 
   // spec-196 dec-4: the full record, from data already in hand.
   // spec-260 ac-12: qa_report sections are build output, not plan prose — they
@@ -227,12 +262,12 @@ export function DoneSummary({
   const recordHeading = 'text-sm font-semibold text-muted tracking-wide mb-3';
 
   return (
-    <Card variant="panel" data-testid="done-summary" className="max-w-3xl mx-auto">
+    <Shell reading={reading}>
       {/* Headline — the conclusion. As the post-close report: ✓ + completion
           date + how long ago. As the Done-tab PREVIEW (spec-258/dec-3, not yet
           closed): forward tense, no date — nothing has happened yet. */}
-      <div className="text-center py-4">
-        <p className="text-lg text-status-success-text">
+      <div className={reading ? 'done-headline' : 'text-center py-4'}>
+        <p className={reading ? 'font-game' : 'text-lg text-status-success-text'}>
           <span aria-hidden="true">✓ </span>
           {preview
             ? 'This spec will be completed'
@@ -240,28 +275,43 @@ export function DoneSummary({
         </p>
       </div>
 
-      <hr className="border-edge-subtle my-2" />
+      {reading && preview && (
+        <p className="mb-4 text-center text-[13px] text-muted">
+          A preview — {doc.handle} is still in {phaseDisplayName(doc.status)}. The record below fills in as it closes.
+        </p>
+      )}
+      {!reading && <hr className="border-edge-subtle my-2" />}
 
-      <h3 className="text-sm font-semibold text-muted tracking-wide mt-4 mb-3">Summary</h3>
+      <h3 className={reading ? 'map-colhead font-game done-h3' : 'text-sm font-semibold text-muted tracking-wide mt-4 mb-3'}>Summary</h3>
 
-      <div className="space-y-3">
+      <div className={reading ? '' : 'space-y-3'}>
         {/* Timeline — start → done with the total span. Intermediate phase
             dates aren't on the doc today, so we render what's known. */}
-        <ReportRow label="Timeline">
-          {formatDate(doc.createdAt)} (created) → {formatDate(completedAt)} (done)
-          {'  '}
-          <span className="text-muted">({totalDays} day{totalDays === 1 ? '' : 's'} total)</span>
+        <ReportRow reading={reading} label="Timeline">
+          {/* spec-578 t-14: a preview is not done — it never shows a "(done)" date. */}
+          {preview ? (
+            <>
+              {formatDate(doc.createdAt)} (created) → not done yet{'  '}
+              <span className="text-muted">({daysSoFar} day{daysSoFar === 1 ? '' : 's'} so far)</span>
+            </>
+          ) : (
+            <>
+              {formatDate(doc.createdAt)} (created) → {formatDate(completedAt)} (done)
+              {'  '}
+              <span className="text-muted">({totalDays} day{totalDays === 1 ? '' : 's'} total)</span>
+            </>
+          )}
         </ReportRow>
 
-        <ReportRow label="Decisions">
+        <ReportRow reading={reading} label="Decisions">
           {decisionsResolved} resolved · 0 reopened
         </ReportRow>
 
-        <ReportRow label="Tasks">
+        <ReportRow reading={reading} label="Tasks">
           {tasksCompleted} completed · {tasksKicked} {tasksResidualLabel}
         </ReportRow>
 
-        <ReportRow label="Acceptance">
+        <ReportRow reading={reading} label="Acceptance">
           {acsTotal} AC{acsTotal === 1 ? '' : 's'} · {acsVerified} verified
           {acsSupersededLabel && (
             <span data-testid="done-superseded-count" className="text-muted">
@@ -270,12 +320,12 @@ export function DoneSummary({
           )}
         </ReportRow>
 
-        <ReportRow label="Issues">
+        <ReportRow reading={reading} label="Issues">
           {issuesRaised} raised · {issuesResolved} resolved or converted
           {issuesWontFix > 0 && <> · {issuesWontFix} won&apos;t fix</>}
         </ReportRow>
 
-        <ReportRow label="People">
+        <ReportRow reading={reading} label="People">
           {peopleLabels.length > 0 ? peopleLabels.join(' · ') : 'Unknown'}
         </ReportRow>
       </div>
@@ -287,45 +337,39 @@ export function DoneSummary({
             access (canReopen) but NOT an editor posture — the reviewer/editor
             distinction is meaningless on a closed spec. An explicit two-step
             confirm; the parent performs the verify status write. */}
-      <div className="mt-6 pt-4 border-t border-edge-subtle">
+      <div className={reading ? 'done-footer' : 'mt-6 pt-4 border-t border-edge-subtle'}>
         <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-secondary">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
+          <ActButton
+            reading={reading}
             data-testid="done-read-spec"
             aria-expanded={readOpen}
             onClick={() => setReadOpen((v) => !v)}
           >
             {readOpen ? 'Hide the spec' : 'Read the spec'}
-          </Button>
+          </ActButton>
 
           {/* spec-260: the QA report behind its own gated toggle — only offered
               when a build session actually wrote one. */}
           {qaReports.length > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
+            <ActButton
+              reading={reading}
               data-testid="done-qa-report"
               aria-expanded={qaOpen}
               onClick={() => setQaOpen((v) => !v)}
             >
               {qaOpen ? 'Hide the QA report' : 'QA report'}
-            </Button>
+            </ActButton>
           )}
 
           {canReopen &&
             (reopenState === 'idle' ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
+              <ActButton
+                reading={reading}
                 data-testid="done-reopen"
                 onClick={() => setReopenState('confirming')}
               >
                 Reopen
-              </Button>
+              </ActButton>
             ) : (
               <span
                 data-testid="done-reopen-confirm"
@@ -367,6 +411,10 @@ export function DoneSummary({
               </span>
             ))}
         </div>
+
+        {reading && preview && (
+          <p className="mt-2.5 text-center text-xs text-muted">Reopen appears once the Spec is done.</p>
+        )}
 
         {qaOpen && (
           <div data-testid="done-qa-report-body" className="mt-6 text-left">
@@ -455,6 +503,6 @@ export function DoneSummary({
           </div>
         )}
       </div>
-    </Card>
+    </Shell>
   );
 }

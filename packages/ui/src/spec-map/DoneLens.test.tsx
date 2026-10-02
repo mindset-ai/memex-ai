@@ -88,3 +88,26 @@ describe('spec-578 ac-26: the done lens is the Spec\'s record, as DoneSummary sh
     expect(screen.queryByTestId('done-reopen')).toBeNull();
   });
 });
+
+describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', () => {
+  it('a centred headline in the display face, the preview\'s line, the summary, and act-style buttons', () => {
+    tagAc(`${AC}/ac-45`);
+    show('verify');
+    const summary = screen.getByTestId('done-summary');
+    expect(summary).toHaveClass('done-reading');
+    expect(within(summary).getByText(/This spec will be completed/)).toHaveClass('font-game');
+    expect(summary).toHaveTextContent('A preview — spec-7 is still in Verify. The record below fills in as it closes.');
+    expect(within(summary).getByRole('heading', { name: 'Summary' })).toHaveClass('map-colhead');
+    expect(screen.getByTestId('done-read-spec')).toHaveClass('verify-chip');
+    expect(summary).toHaveTextContent('Reopen appears once the Spec is done.');
+  });
+
+  it('once done, no preview line and no Reopen note; Reopen is an act-style button', () => {
+    tagAc(`${AC}/ac-45`);
+    show('done');
+    const summary = screen.getByTestId('done-summary');
+    expect(summary).not.toHaveTextContent('A preview');
+    expect(summary).not.toHaveTextContent('Reopen appears once');
+    expect(screen.getByTestId('done-reopen')).toHaveClass('verify-chip');
+  });
+});

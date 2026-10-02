@@ -47,6 +47,7 @@ export function DoneLens({ model, canWrite, onChanged }: Props) {
         issues={model.issues}
         people={people}
         preview={!done}
+        variant="reading"
         canReopen={done && canWrite}
         onReopen={async (reason: string) => {
           await updateDocStatus(doc.id, 'verify', reason);

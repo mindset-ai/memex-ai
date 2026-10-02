@@ -884,6 +884,16 @@
 .specify-rail { display: grid; gap: 10px; align-self: start; }
 .specify-rail-card { padding: 10px 12px; background: rgb(var(--ch-surface)); border-left: 3px solid rgb(var(--ch-accent)); border-radius: 10px; }
 
+/* spec-578 t-14 (ac-45) — the done lens as in the prototype: an open, centred record. */
+.done-reading { max-width: 760px; margin: 0 auto; padding-block: 8px 12px; }
+.done-headline { padding: 18px 0 6px; text-align: center; font-size: 20px; line-height: 1.35; color: rgb(var(--ch-map-settled)); }
+.done-h3 { margin: 18px 0 10px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
+.done-row { display: flex; gap: 14px; padding: 6px 0; font-size: 14px; }
+.done-row-k { width: 112px; flex-shrink: 0; font-weight: 500; color: rgb(var(--ch-text-muted)); }
+.done-row-v { min-width: 0; color: rgb(var(--ch-text-primary)); }
+.done-row-v .text-muted { font-size: 13px; }
+.done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
+
 /* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
