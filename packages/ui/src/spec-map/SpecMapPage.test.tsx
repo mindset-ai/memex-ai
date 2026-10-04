@@ -97,6 +97,9 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
     expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
     for (const b of within(levelBar()).getAllByRole('button')) expect(b).toHaveClass('map-level');
     expect(level(/^build/i)).toHaveTextContent(/you are here/i);
+    // The real phase is the one underlined (map-level-now), whatever level is viewed.
+    expect(level(/^build/i)).toHaveClass('map-level-now');
+    for (const other of [/^specify/i, /^verify/i, /^done/i, /^stats/i]) expect(level(other)).not.toHaveClass('map-level-now');
     expect(levelBar()).toHaveClass('ml-auto');
   });
 

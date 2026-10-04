@@ -188,7 +188,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('a writer resolves, copies a link to, and deletes their own comment from the rail', async () => {
-    tagAc(`${AC}/ac-24`);
+    tagAc(`${AC}/ac-42`);
     const onCommentsChange = vi.fn();
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
@@ -206,7 +206,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('a reader without write access reads the rail, with no actions', () => {
-    tagAc(`${AC}/ac-24`);
+    tagAc(`${AC}/ac-42`);
     render(<SpecifyLens model={withComments()} canWrite={false} canEdit={false} onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} />);
     for (const card of screen.getAllByTestId('rail-comment')) expect(within(card).queryAllByRole('button')).toHaveLength(0);
   });

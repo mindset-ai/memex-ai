@@ -1,6 +1,6 @@
 import { test, expect, tenantPath, bareUrl } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
-import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
+import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-2 — the PR-gate journey (std-28) for the new typography.
@@ -113,6 +113,8 @@ test(T2, async ({ page, resources }) => {
 test(T3, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j80c") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Display face journey" });
+  // In build, so a real phase is marked (a draft Spec underlines no level).
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
   await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   const bar = page.getByRole("navigation", { name: /phase levels/i });
@@ -126,6 +128,11 @@ test(T3, async ({ page, resources }) => {
   expect(await viewed.evaluate((el) => getComputedStyle(el).clipPath)).toMatch(/^polygon\(/);
   const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ch-accent").trim());
   expect(await viewed.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(`rgb(${accent.split(/\s+/).join(", ")})`);
+  // …and the real phase is underlined: an inset bottom stroke, also on another level.
+  await bar.getByRole("button", { name: /^Verify/ }).click();
+  const now = bar.locator("button.map-level-now");
+  await expect(now).toHaveAttribute("data-level", "build");
+  expect(await now.evaluate((el) => getComputedStyle(el).boxShadow)).toMatch(/inset/);
   // t-14: the Spec's title wears it too, as in the prototype; the body stays on the product face.
   expect(await family(page.getByRole("heading", { level: 1 }))).toMatch(/^"Chakra Petch"/);
   expect(await family(page.locator("body"))).toMatch(/^Inter/);
