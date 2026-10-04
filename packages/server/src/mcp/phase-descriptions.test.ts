@@ -234,14 +234,27 @@ describe("b-68 t-7 ac-23: mcp-descriptions.md files are retired", () => {
     // (spec-156 ac-25 added the phase-agnostic `readOnlyHint`; spec-464
     // dec-24 renamed the equally phase-agnostic `homePhase` (was
     // `trafficClass`) — the CLASSIFICATION is static per tool; the phase gate
-    // reads it at the tool seam, not from a manifest branch.)
+    // reads it at the tool seam, not from a manifest branch. spec-511 t-7 added
+    // the operation identity — `resource`, a `verbs` map whose per-verb
+    // homePhase is the same static classification, and the rolled-up
+    // `destructiveHint` — none of which branch on phase either.)
+    const phase = (p: unknown) =>
+      p === null ? null : expect.stringMatching(/^(specify|build|verify)$/);
     for (const entry of toolManifest) {
       expect(entry).toEqual({
         name: expect.any(String),
         summary: expect.any(String),
         args: expect.any(String),
         group: expect.any(String),
+        resource: expect.any(String),
+        verbs: Object.fromEntries(
+          Object.entries(entry.verbs).map(([verb, spec]) => [
+            verb,
+            { homePhase: phase(spec.homePhase), readOnly: expect.any(Boolean), destructive: expect.any(Boolean) },
+          ]),
+        ),
         readOnlyHint: expect.any(Boolean),
+        destructiveHint: expect.any(Boolean),
         homePhase:
           entry.homePhase === null
             ? null

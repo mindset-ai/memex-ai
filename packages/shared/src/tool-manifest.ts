@@ -26,23 +26,17 @@
 
 import type { HomePhase } from './spec-readiness.js';
 
-export interface ToolManifestEntry {
-  name: string;
-  summary: string;
-  args: string;
-  group: 'read' | 'planning' | 'build' | 'comments';
-  // std-16 / spec-156 ac-25: the MCP `readOnlyHint` annotation, carried HERE so
-  // the manifest is the single source of the read-vs-mutating split. The server
-  // catalogue (tool-specs.ts `annotations.readOnlyHint`) is asserted equal to
-  // this in the b-67 cross-check; the mutate-coverage endpoint gate derives the
-  // mutating tool set from `!readOnlyHint`.
-  readOnlyHint: boolean;
-  // spec-464 dec-24: the phase in which this tool is IN-PHASE — its "home".
-  // Single source of the tool→phase mapping (std-16); the phase gate at the
-  // tool seam (runToolWithSpecTraffic) refuses an ahead-of-phase agent call
-  // (homePhase strictly later than the Spec's current phase). REQUIRED so
-  // adding a tool forces a classification here — no standalone map can drift.
-  // Values per the Spec's Design Table 2:
+/** spec-511 t-7 (dec-4): one operation a tool performs. A tool is a resource plus
+ *  the verbs it dispatches; today every tool except `update_skill` has exactly
+ *  one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
+ *  phase gate, and they are declared PER VERB because folding (t-11…t-15) puts
+ *  several operations behind one tool — std-54 cl-2/cl-3 then forbid a tool whose
+ *  verbs disagree on `readOnly` or `destructive`. */
+export interface VerbSpec {
+  // spec-464 dec-24: the phase in which this operation is IN-PHASE — its "home".
+  // The phase gate at the tool seam (runToolWithSpecTraffic) refuses an
+  // ahead-of-phase agent call (homePhase strictly later than the Spec's current
+  // phase). Values per spec-464's Design Table 2:
   //   'specify' — decision authoring/resolution + scope-AC authoring. Allowed
   //               (with a publish nudge) one step early in draft; never a hard
   //               refuse — draft and specify share the planning toolset.
@@ -62,6 +56,28 @@ export interface ToolManifestEntry {
   // build, so refusing them ahead of build would make that gate unsatisfiable.
   // They are never ahead-refused; only tasks + write_qa_report are build-home.
   homePhase: HomePhase;
+  // The operation only reads. Rolls up to the tool's MCP `readOnlyHint`.
+  readOnly: boolean;
+  // The operation can irreversibly remove user data (a hard delete — the row is
+  // gone and no tool brings it back). Rolls up to the tool's MCP
+  // `destructiveHint`. dec-3: soft deletes with a restore path are NOT destructive.
+  destructive: boolean;
+}
+
+/** What an entry declares. The tool-level annotations are NOT declared: they are
+ *  derived from `verbs` below, so the manifest holds each fact once [per std-16]. */
+export interface ToolManifestDeclaration {
+  name: string;
+  summary: string;
+  args: string;
+  group: 'read' | 'planning' | 'build' | 'comments';
+  // spec-511 t-7 (dec-4): the operation identity. `resource` is the noun the
+  // tool acts on and each key of `verbs` an operation on it — named for the
+  // TARGET surface (spec-472 s-10), so an aliased call and its verb-tool
+  // equivalent resolve to the same (resource, verb) once t-11…t-15 fold them
+  // (ac-13). e.g. publish_spec is (spec, update): dec-7 folds publish into update.
+  resource: string;
+  verbs: Readonly<Record<string, VerbSpec>>;
   // spec-189 dec-6/dec-5 corollary: mutating tools whose JOB is managing the
   // assignment/role axis (or that only notify humans) are exempt from
   // auto-assignment — otherwise unassign_spec(self) would instantly undo
@@ -69,9 +85,35 @@ export interface ToolManifestEntry {
   autoAssignExempt?: boolean;
 }
 
+export interface ToolManifestEntry extends ToolManifestDeclaration {
+  // std-16 / spec-156 ac-25: the MCP `readOnlyHint` annotation — true when every
+  // verb reads. The server catalogue (tool-specs.ts `annotations.readOnlyHint`)
+  // is asserted equal to this in the b-67 cross-check; the mutate-coverage
+  // endpoint gate derives the mutating tool set from `!readOnlyHint`.
+  readOnlyHint: boolean;
+  // spec-511 t-7 (ac-8): the MCP `destructiveHint` annotation — true when any
+  // verb is destructive. The handler annotation is asserted equal to this.
+  destructiveHint: boolean;
+  // spec-464 dec-24: the tool's home phase — its verbs' shared homePhase. The
+  // phase gate keys on the tool until t-8 moves it to (tool, verb) grain; until
+  // then a guard keeps every tool's verbs on one homePhase.
+  homePhase: HomePhase;
+}
+
+/** Roll a declaration's per-verb facts up to the per-tool annotations. */
+function withToolHints(entry: ToolManifestDeclaration): ToolManifestEntry {
+  const verbs = Object.values(entry.verbs);
+  return {
+    ...entry,
+    readOnlyHint: verbs.every((v) => v.readOnly),
+    destructiveHint: verbs.some((v) => v.destructive),
+    homePhase: verbs[0].homePhase,
+  };
+}
+
 // spec-511 t-1 (ac-17): the entries are declared `as const` so their names stay
 // literal — `ToolName` below is derived from them. `satisfies` still checks every
-// entry against ToolManifestEntry, so the shape guard is unchanged.
+// entry against ToolManifestDeclaration, so the shape guard is unchanged.
 const TOOL_MANIFEST_ENTRIES = [
   // ── On-demand operating guidance ──────────────────────────
   {
@@ -80,8 +122,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Fetch on-demand operating guidance. Call with no args for the topic index; call with topic='<slug>' for depth. Most operating guidance lives here (session-init prompt is intentionally tiny).",
     args: 'get_information(topic?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'information',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   // ── Read (any phase) ──────────────────────────────────────
   {
@@ -90,8 +132,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'List the Memexes you have access to, grouped by namespace; call first when working across more than one.',
     args: 'list_memexes()',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'memex',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'list_docs',
@@ -103,8 +145,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "List Specs with decision/task counts and lineage. Defaults to EVERY phase - draft, specify, build, verify, done - with archived the only exclusion, and superseded Specs included. Narrow with statusIn/docType/tags.",
     args: 'list_docs(memex?, docType?, statusIn?, tags?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'doc',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'get_doc',
@@ -112,8 +154,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Get a document with all sections, decisions, tasks, comments, blockers, plus its public URL.',
     args: 'get_doc(ref)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'doc',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     // spec-263 dec-3/dec-4: the when-to-call lives in the summary, not just the
@@ -124,8 +166,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Get the handoff prompt for a Spec's current phase — the exact text the web UI's copy-prompt button produces (specify/build/verify; draft/done carry none). Call after orienting on a Spec or right after a phase transition.",
     args: 'get_prompt(ref)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'prompt',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'export_doc',
@@ -133,8 +175,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Export a spec as lossless markdown with every comment thread expanded inline at its anchor (for paste into an external LLM/editor).',
     args: 'export_doc(ref)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'doc',
+    verbs: { export: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'list_tasks',
@@ -142,8 +184,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'List tasks on a document; readyOnly returns only unblocked, not-started tasks (replaces get_ready_tasks).',
     args: 'list_tasks(ref, readyOnly?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'task',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'list_comments',
@@ -151,8 +193,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'List comments by target, by document, or by type; mode=review/task_notes shape the output.',
     args: 'list_comments(ref, types?, mode?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'comment',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'search_memex',
@@ -160,8 +202,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex.',
     args: 'search_memex(memex?, query, kind?, includeArchived?, includeCurrentDoc?, limit?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'memex',
+    verbs: { search: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'search_issues',
@@ -169,8 +211,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Search Issues across the Memex (scoped to kind:issue) — cross-spec discovery of a bug/todo registered on any Spec.',
     args: 'search_issues(memex?, query, includeArchived?, limit?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'issue',
+    verbs: { search: { homePhase: null, readOnly: true, destructive: false } },
   },
 
   // ── Planning phase (draft / specify) ──────────────────────
@@ -180,8 +222,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Create a new Spec (or other docType); optional decisions seed, promoteFromTaskRef / promoteFromIssueRef preserves lineage.',
     args: 'create_doc(memex?, title, purpose?, docType?, decisions?, promoteFromTaskRef?, promoteFromIssueRef?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { create: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'update_doc',
@@ -189,8 +231,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Update a document's status, title, and/or tags; transitions a Spec through draft→specify→build→verify→done.",
     args: 'update_doc(ref, status?, reason?, title?, tags?, removeTags?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
   },
   // spec-418 t-4: tag-catalogue curation. These manage the Memex's tag VOCABULARY
   // itself (create / rename / delete a `scope::value`/flat tag), distinct from
@@ -203,8 +245,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Create a new tag in the Memex\'s shared vocabulary — a `scope::value` (e.g. `priority::high`) or flat (e.g. `bug`) label. Refuses (case-insensitively, naming the existing tag) rather than minting a near-duplicate.',
     args: 'create_tag(memex?, tag)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'tag',
+    verbs: { create: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'rename_tag',
@@ -212,8 +254,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Rename a tag; the new name lands on every Spec that carried it, in one operation. Refuses with a plain reason, changing nothing, if it duplicates another tag or would put two values of one scope on a Spec.",
     args: 'rename_tag(memex?, tag, newTag)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'tag',
+    verbs: { rename: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'delete_tag',
@@ -221,8 +263,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, never blocked, one tag per call (no bulk form).',
     args: 'delete_tag(memex?, tag)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'tag',
+    verbs: { delete: { homePhase: null, readOnly: false, destructive: true } },
   },
   {
     name: 'add_section',
@@ -230,8 +272,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Add a section; (doc, sectionType) is unique. STANDARDS pass clauses[] (one aspect each) plus a parallel clauseFacets[] verdict where a vocabulary exists; other doc types pass content. The wrong field is rejected.",
     args: 'add_section(ref, sectionType, content?, clauses?, clauseFacets?, title?, description?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'section',
+    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'update_section',
@@ -239,8 +281,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Replace the ENTIRE markdown body of a NON-standard section (+ optional sectionType/description); for a targeted change prefer edit_section. Blocked on standards, which edit at clause grain. A collision fails readably.",
     args: 'update_section(ref, content, sectionType?, description?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'section',
+    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
   },
   // spec-503: the surgical sibling of update_section. A targeted change costs
   // one oldText/newText pair, never a re-emission of the whole section body.
@@ -250,8 +292,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Surgical find/replace inside a NON-standard section: ONE literal oldText/newText pair, so a targeted change costs no body re-emission. Zero or ambiguous matches fail naming the remedy; replaceAll replaces every hit.",
     args: 'edit_section(ref, oldText, newText, replaceAll?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'section',
+    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'add_clause',
@@ -259,8 +301,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Append (or insert at a position) a clause to a STANDARD section — one self-contained aspect. Standards only; the new clause gets an addressable cl-N handle.',
     args: 'add_clause(ref, body, position?, facets?, testability?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'clause',
+    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'edit_clause',
@@ -268,8 +310,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Edit a STANDARD clause's body by its cl-N ref; the section content (the join of its clauses) regenerates. Standards only.",
     args: 'edit_clause(ref, body, facets?, testability?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'clause',
+    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'delete_clause',
@@ -277,8 +319,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Soft-delete a STANDARD clause by its cl-N ref; the cl-N is frozen (never reused) and siblings are not resequenced. Standards only.',
     args: 'delete_clause(ref)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'clause',
+    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'retitle_section',
@@ -286,8 +328,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Change a section's heading (and optionally its machine key); content is untouched. A sectionType collision fails with a readable error.",
     args: 'retitle_section(ref, title, sectionType?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'section',
+    verbs: { retitle: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'delete_section',
@@ -295,8 +337,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Soft-delete a section (→ status=deleted); hidden from get_doc / lists / search but restorable. Remaining sections resequence to stay contiguous.',
     args: 'delete_section(ref)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'section',
+    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'create_decision',
@@ -304,8 +346,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Create a decision on a document; status='candidate' records an agent-extracted candidate awaiting review.",
     args: 'create_decision(ref, title, context?, status?, options?, facetBallot?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'update_decision',
@@ -313,8 +355,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Two modes: edit-in-place (title/context/resolution/chosenOptionIndex/facetBallot on any status) OR reopen (status='open' on a resolved decision). One per call; resolve_decision is the named verb for new resolutions.",
     args: 'update_decision(ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'delete_decision',
@@ -322,8 +364,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Soft-delete a decision (status=deleted): hidden from get_doc, default lists and UI tabs, still queryable with ?include=deleted. No hard delete - update_decision restores it. For a decision created in error (b-97).",
     args: 'delete_decision(ref)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'resolve_decision',
@@ -331,8 +373,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Resolve a decision; may unblock waiting tasks. chosenOptionIndex marks a structured option — resolution is then optional (defaults to its label). Re-resolving updates the choice in place.',
     args: 'resolve_decision(ref, resolution?, chosenOptionIndex?, facetBallot?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { resolve: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'approve_candidate',
@@ -340,8 +382,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Approve a candidate decision, transitioning it from status=candidate to status=open.',
     args: 'approve_candidate(ref)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { approve: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'reject_candidate',
@@ -349,8 +391,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Reject a candidate decision (→ status=rejected); the reason is preserved as the resolution.',
     args: 'reject_candidate(ref, reason)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'decision',
+    verbs: { reject: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'assess_spec',
@@ -358,8 +400,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Run a deterministic Spec assessment: phase rubric, narrative freshness, comments survey, or consolidate.',
     args: 'assess_spec(ref, mode, target?, codeGrounding?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { assess: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'publish_spec',
@@ -367,8 +409,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Transition a Spec out of draft (defaults to 'specify'); re-publishing is a no-op, other phase moves use update_doc.",
     args: 'publish_spec(ref, status?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'ground_spec',
@@ -376,8 +418,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Mark a Spec code-grounded (decisions verified against current source); MCP-only, requires codebase_present. Stamps who/when as a verification badge.',
     args: 'ground_spec(ref, codebase_present)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { ground: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     // spec-535 dec-6. homePhase: null — a Spec can become delicate at any point in
@@ -388,8 +430,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Flag a Spec as sensitive (contact someone before changing it) or clear the flag. Advisory only — blocks nothing; whoever sets it becomes the contact, and there is no reason field.',
     args: 'set_sensitive(ref, sensitive)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { 'set-sensitive': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     // spec-521 dec-5. homePhase: null — supersession is not phase-bound; a Spec can
@@ -399,8 +441,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Record that one Spec supersedes another. Non-destructive: content is still served, but reads of the superseded Spec lead with a pointer to its successor. supersededBy: null clears it; cycles refused.",
     args: 'supersede_spec(ref, supersededBy, note?)',
     group: 'planning',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'spec',
+    verbs: { supersede: { homePhase: null, readOnly: false, destructive: false } },
   },
 
   // ── Build phase (build) ───────────────────────────────────
@@ -410,11 +452,11 @@ const TOOL_MANIFEST_ENTRIES = [
       "Create a task (build-phase only); resolve open decisions first. Name the Spec's ACs it serves (servesAcs) and give it a checklist (acceptanceCriteria).",
     args: 'create_task(ref, title, description, acceptanceCriteria?, sectionRef?, servesAcs?, facetBallot?)',
     group: 'build',
-    readOnlyHint: false,
     // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of
     // build (draft/specify) by the phase gate — which subsumes the spec-327
     // createTask service guard (that guard is removed; the seam covers it now).
-    homePhase: 'build',
+    resource: 'task',
+    verbs: { create: { homePhase: 'build', readOnly: false, destructive: false } },
   },
   {
     name: 'update_task',
@@ -422,16 +464,16 @@ const TOOL_MANIFEST_ENTRIES = [
       'Update a task: status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served ACs), facetBallot (re-cast facets), add/removeBlockerRef.',
     args: 'update_task(ref, status?, title?, description?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'build',
+    resource: 'task',
+    verbs: { update: { homePhase: 'build', readOnly: false, destructive: false } },
   },
   {
     name: 'delete_task',
     summary: 'Delete a task; also removes its blockers and dependencies.',
     args: 'delete_task(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'build',
+    resource: 'task',
+    verbs: { delete: { homePhase: 'build', readOnly: false, destructive: true } },
   },
   {
     name: 'write_qa_report',
@@ -439,11 +481,11 @@ const TOOL_MANIFEST_ENTRIES = [
       "Persist a QA Report on a Spec at the build-to-verify hand-off - a reviewer-facing record of what this session changed: front-end, back-end, testing, gaps, deviations. Appends a dated version; never overwrites.",
     args: 'write_qa_report(ref, content, title?)',
     group: 'build',
-    readOnlyHint: false,
     // spec-464 dec-14/15/16/17: the QA report is the build→verify hand-off and is
     // in-phase from BUILD onward (home 'build'; verify is behind-home, allowed).
     // Refused only ahead of build (draft/specify) — nothing has been built yet.
-    homePhase: 'build',
+    resource: 'spec',
+    verbs: { 'write-qa-report': { homePhase: 'build', readOnly: false, destructive: false } },
   },
 
   // ── Standards protocol (build) ────────────────────────────
@@ -456,8 +498,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Flag drift on a standard section: a typed `drift` comment naming the gap between the rule and observed reality. Use it when the rule is right and the code drifted; if the rule is wrong, use propose_standard_change.",
     args: 'flag_drift(ref, observation, decisionRef?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'standard',
+    verbs: { 'flag-drift': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'propose_standard_change',
@@ -465,8 +507,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Propose a correction to a Standard's rule text at the clause grain: which clauses change, and to what. Lands as a `plan_revision` comment for the owner to accept or reject. One section per proposal.",
     args: 'propose_standard_change(operations, rationale?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'standard',
+    verbs: { 'propose-change': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'accept_standard_change',
@@ -474,8 +516,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Apply an open `plan_revision` proposal to its Standard: all clause operations or none, resolved 'accepted' in one transaction. Takes the comment ref only, and refuses if the rule moved since.",
     args: 'accept_standard_change(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'standard',
+    verbs: { 'accept-change': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'facets',
@@ -483,8 +525,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast these as the facetBallot on create_task / create_decision and Memex surfaces the governing standard sections.",
     args: 'facets(verb, memex?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'facet',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
 
   // ── Issues (any phase) ────────────────────────────────────
@@ -494,51 +536,51 @@ const TOOL_MANIFEST_ENTRIES = [
       'Register a bug/todo Issue against a Spec (any phase). With NO spec_ref, persists nothing and returns a two-option assist (promote-to-Spec or a ranked list of active Specs) — no silent default home.',
     args: 'register_issue(memex?, spec_ref?, title, body, type, severity?, promote_to_spec?)',
     group: 'build',
-    readOnlyHint: false,
     // spec-295 dec-2: NON-ADVANCING. An Issue is the gate-neutral parking lot —
     // raising one (a parked todo or a bug) must never auto-advance the Spec's
     // phase, on any surface. Previously 'build', which shoved a specify Spec to
     // build on capture, contradicting the "gate-neutral" framing. Issues are
     // raiseable in any phase and move nothing.
-    homePhase: null,
+    resource: 'issue',
+    verbs: { register: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'list_issues',
     summary: 'List Issues on a Spec, optionally filtered by type (bug|todo) or status.',
     args: 'list_issues(ref, type?, status?)',
     group: 'build',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'issue',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'get_issue',
     summary: 'Get a single Issue by canonical ref (returns type, status, severity, title, body).',
     args: 'get_issue(ref)',
     group: 'build',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'issue',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'update_issue',
     summary: "Update an Issue's title/body/severity. Status transitions go through resolve_issue.",
     args: 'update_issue(ref, title?, body?, severity?)',
     group: 'build',
-    readOnlyHint: false,
     // spec-464 dec-19: GATE-NEUTRAL. An Issue is the parking lot (spec-295) —
     // its whole lifecycle (register/update/resolve) runs in any phase and moves
     // nothing. Corrects the surviving inconsistency where update/resolve_issue
     // were still 'build'-class. (convert_issue_to_task / kick_task_to_issue mint
     // or destroy a TASK, so they follow the task rules and stay 'build'.)
-    homePhase: null,
+    resource: 'issue',
+    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'resolve_issue',
     summary: "Close out an Issue by setting its status to 'resolved' or 'wont_fix'.",
     args: 'resolve_issue(ref, resolution)',
     group: 'build',
-    readOnlyHint: false,
     // spec-464 dec-19: GATE-NEUTRAL (see update_issue).
-    homePhase: null,
+    resource: 'issue',
+    verbs: { resolve: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'convert_issue_to_task',
@@ -546,8 +588,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Down-bridge: atomically pull an open Issue into an agent Task, mint a verifying implementation AC + task_satisfies_ac link, and set the Issue → converted. Auto-resolves when the Task completes and the AC goes green.',
     args: 'convert_issue_to_task(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'build',
+    resource: 'issue',
+    verbs: { 'convert-to-task': { homePhase: 'build', readOnly: false, destructive: false } },
   },
   {
     name: 'kick_task_to_issue',
@@ -555,8 +597,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Up-bridge (4th escalation): push an agent-impossible Task back into a human todo Issue and delete the Task. If the Task came from an issue→task conversion, reverts the origin Issue to open instead of duplicating.',
     args: 'kick_task_to_issue(ref, reason)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'build',
+    resource: 'issue',
+    verbs: { 'kick-from-task': { homePhase: 'build', readOnly: false, destructive: true } },
   },
 
   // ── Roles + assignment (any phase) ────────────────────────
@@ -566,8 +608,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Set a user's role on a Spec: editor (promote) or reviewer (demote). Independent of assignment; no last-editor lock (a Spec may hold zero editors). Defaults to editor. Identify the user by email or id.",
     args: 'set_spec_role(ref, user, role?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'role',
+    verbs: { set: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
   {
@@ -576,8 +618,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "List a Spec's editors (reviewers are implicit and not enumerated) and report the caller's own resolved role. Read-only.",
     args: 'get_spec_roles(ref)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'role',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'assign_spec',
@@ -585,8 +627,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Assign a user to a Spec (ticket-style responsibility). Idempotent; independent of role (a reviewer can be assigned). Omit user to self-assign. Identify the user by email or id.',
     args: 'assign_spec(ref, user?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'role',
+    verbs: { assign: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
   {
@@ -595,8 +637,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Remove a user's assignment from a Spec. Idempotent; leaves the user's role untouched. Identify the user by email or id.",
     args: 'unassign_spec(ref, user)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'role',
+    verbs: { unassign: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
   {
@@ -605,8 +647,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Check out a Spec for the thread you are working in, binding this coding session to it. Writes a soft presence marker - a courtesy lock, never a hard block - and returns who else holds it. Idempotent.",
     args: 'claim_spec(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'role',
+    verbs: { claim: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
   {
@@ -615,8 +657,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Release your checkout on a Spec — the explicit check-in. Clears your presence marker and returns the thread to the silent default. No-op if you weren't holding it.",
     args: 'unclaim_spec(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'role',
+    verbs: { unclaim: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
 
@@ -627,7 +669,6 @@ const TOOL_MANIFEST_ENTRIES = [
       "Create an Acceptance Criterion under a Spec. kind='scope' (manager-authored, plain-English; parent=spec) or 'implementation' (agent-spawned from a resolved Decision; technical; pass parent_decision_ref).",
     args: "create_ac(ref, kind, statement, status?, parent_decision_ref?)",
     group: 'build',
-    readOnlyHint: false,
     // spec-464 dec-5/dec-6 + dec-10/11 (revised): BOTH AC kinds are authored in
     // specify. Scope ACs pin what "done" means; implementation ACs pin what
     // proves each resolved decision — and the specify→build readiness gate
@@ -635,15 +676,16 @@ const TOOL_MANIFEST_ENTRIES = [
     // implementation AC per resolved decision BEFORE the build move, so gating
     // impl-AC creation ahead of build would make that gate unsatisfiable. Home is
     // 'specify' for both kinds; no per-kind elevation.
-    homePhase: 'specify',
+    resource: 'ac',
+    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'list_acs',
     summary: 'List ACs on a Spec, optionally filtered by kind or status.',
     args: 'list_acs(ref, kind?, status?)',
     group: 'build',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     // spec-234: agent-facing AC-emission onboarding. Mints an ephemeral, spec-scoped
@@ -654,16 +696,16 @@ const TOOL_MANIFEST_ENTRIES = [
       "Provision AC emission for this Spec in one call: mints an ephemeral, spec-scoped key (session-only, never persist) and returns wiring guidance for the repo's test runners. No Settings detour; CI keys stay human-minted.",
     args: 'provision_ac_emission(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'provision-emission': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'get_ac',
     summary: 'Get a single AC by canonical ref (returns kind, status, statement).',
     args: 'get_ac(ref)',
     group: 'build',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'get_test_matrix',
@@ -671,8 +713,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Read an AC's per-test_identifier test-event digest by ref: latest status, emission count, and PINNING/retired flags. Use to find which identifier holds an AC red before retiring an orphan.",
     args: 'get_test_matrix(ref)',
     group: 'build',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'test-matrix',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'discontinue_test_events',
@@ -680,8 +722,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Hard-delete an orphaned test_identifier on an AC - a renamed test whose stale fail pins the AC red. Removes its emissions and summary, keeping a receipt of who, when, why and the commit. Reason required. Irreversible.",
     args: 'discontinue_test_events(ref, test_identifier, reason)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'discontinue-events': { homePhase: null, readOnly: false, destructive: true } },
   },
   {
     name: 'update_ac',
@@ -689,8 +731,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Update an AC statement by ref. Statement only - kind is fixed at creation, status moves via accept_ac / reject_ac. Refuses a criterion that already reads as satisfied; use propose_ac_supersession instead.",
     args: 'update_ac(ref, statement)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'ac',
+    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
   {
     name: 'delete_ac',
@@ -698,8 +740,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Hard-delete an AC by ref. FKs cascade parent links and task_satisfies_ac. Prefer reject_ac for considered-and-dismissed ACs.',
     args: 'delete_ac(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'ac',
+    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: true } },
   },
   {
     name: 'propose_ac_supersession',
@@ -707,8 +749,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Propose that an acceptance criterion be superseded - for when later work REVERSES it rather than rewriting it. Nothing changes until a human accepts in the Drift Inbox. Names the superseding decision.",
     args: 'propose_ac_supersession(ref, decision_ref, proposed_statement?, rationale?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'propose-supersession': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'accept_ac_supersession',
@@ -716,8 +758,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Accept an open supersession proposal: the criterion retires with its statement PRESERVED verbatim, and any replacement starts under the superseding decision with no evidence, so tests must earn its verdict anew.",
     args: 'accept_ac_supersession(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'accept-supersession': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'reject_ac_supersession',
@@ -725,8 +767,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Decline an open supersession proposal. The criterion is untouched; only the proposal closes, resolved 'rejected'.",
     args: 'reject_ac_supersession(ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'reject-supersession': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'override_done_gate',
@@ -734,8 +776,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Close a Spec over an unaccepted supersession proposal, on the record: who, when and why, counted beside its coverage. Deciding the proposal is the ordinary path; this is the sanctioned way past the gate.",
     args: 'override_done_gate(ref, reason)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'ac',
+    verbs: { 'override-done-gate': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'link_ac_to_decision',
@@ -743,8 +785,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Attach a parent-Decision link to an existing AC (for cross-cutting Implementation ACs spawned from multiple Decisions). Typical Decision-spawned ACs use create_ac's parent_decision_ref instead.",
     args: 'link_ac_to_decision(ac_ref, decision_ref)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: 'specify',
+    resource: 'ac',
+    verbs: { link: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
 
   // ── Skills (spec-300) ─────────────────────────────────────
@@ -754,8 +796,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "List active Skills alphabetically: name, description, capability flags, ref - never the SKILL.md body. Pass all_memexes:true to find one across your Memexes; if it is in more than one Memex, ALWAYS ask which to use.",
     args: 'list_skills(memex?, all_memexes?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'skill',
+    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'get_skill',
@@ -763,8 +805,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Read one Skill: the verbatim SKILL.md body + a table-of-contents of its auxiliary files (no inline contents). Pass path to fetch one file (binary → signed URL, text → inline); working_spec_ref meters usage.",
     args: 'get_skill(ref, working_spec_ref?, path?)',
     group: 'read',
-    readOnlyHint: true,
-    homePhase: null,
+    resource: 'skill',
+    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     name: 'update_skill',
@@ -772,8 +814,13 @@ const TOOL_MANIFEST_ENTRIES = [
       'Create, edit, delete, or restore a Skill: import SKILL.md files into a Memex. create: memex + skill_md (+ capabilities/files); edit: ref + skill_md/capabilities/files (add/replace)/remove_files; delete/restore: ref.',
     args: 'update_skill(verb, memex?, ref?, skill_md?, capabilities?, files?, remove_files?)',
     group: 'build',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'skill',
+    verbs: {
+      create: { homePhase: null, readOnly: false, destructive: false },
+      edit: { homePhase: null, readOnly: false, destructive: false },
+      delete: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
 
   // ── Comments (any phase) ──────────────────────────────────
@@ -783,8 +830,8 @@ const TOOL_MANIFEST_ENTRIES = [
       'Add a comment to a section, decision, or task; type=question surfaces a knowledge gap to the user. anchorOffset anchors a geo-comment to a point in a section.',
     args: 'add_comment(ref, authorName, content, type?, referenceRef?, anchorOffset?)',
     group: 'comments',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'comment',
+    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'update_comment',
@@ -792,8 +839,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Update a comment; today status='resolved' resolves it with an optional resolution note.",
     args: 'update_comment(ref, status, resolution?)',
     group: 'comments',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'comment',
+    verbs: { resolve: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'memex__send_slack_message',
@@ -801,8 +848,8 @@ const TOOL_MANIFEST_ENTRIES = [
       "Send a Slack message as the current user via their connected Slack account — for AI→human handoffs.",
     args: 'memex__send_slack_message(memex?, channelOrUser, text, specRef?)',
     group: 'comments',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'notify',
+    verbs: { slack: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
   {
@@ -811,11 +858,11 @@ const TOOL_MANIFEST_ENTRIES = [
       "Send a message to the org's configured Discord webhook channel — for AI→human handoffs.",
     args: 'memex__send_discord_message(memex?, channelOrUser?, text, specRef?)',
     group: 'comments',
-    readOnlyHint: false,
-    homePhase: null,
+    resource: 'notify',
+    verbs: { discord: { homePhase: null, readOnly: false, destructive: false } },
     autoAssignExempt: true,
   },
-] as const satisfies readonly ToolManifestEntry[];
+] as const satisfies readonly ToolManifestDeclaration[];
 
 /** spec-511 t-1 (ac-17): every tool name the MCP surface declares, as a closed
  *  literal union. Type every set, map or constant that quotes a tool name with
@@ -823,4 +870,4 @@ const TOOL_MANIFEST_ENTRIES = [
  *  dropping a tool from an allow-list. Derived — never hand-maintained [per std-16]. */
 export type ToolName = (typeof TOOL_MANIFEST_ENTRIES)[number]['name'];
 
-export const toolManifest: ToolManifestEntry[] = [...TOOL_MANIFEST_ENTRIES];
+export const toolManifest: ToolManifestEntry[] = TOOL_MANIFEST_ENTRIES.map(withToolHints);

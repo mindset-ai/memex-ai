@@ -62,6 +62,9 @@ export const GUARD_FILES = [
   // Tool names as a type, and every tool name written in prose (spec-511 t-1, t-2).
   "packages/shared/src/tool-name.spec-511.test.ts",
   "packages/server/src/__regression__/prose-tool-names.spec-511.regression.test.ts",
+  // Operation identity: no tool mixes annotations, one name→operation map (spec-511 t-7).
+  "packages/shared/src/operation-identity.spec-511.test.ts",
+  "packages/server/src/__regression__/operation-identity.spec-511.regression.test.ts",
 ];
 
 /** Test APIs whose modifiers can switch a test off. */

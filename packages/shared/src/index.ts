@@ -26,7 +26,14 @@ export type {
   HomePhase,
 } from './spec-readiness.js';
 export { toolManifest } from './tool-manifest.js';
-export type { ToolManifestEntry, ToolName } from './tool-manifest.js';
+export type {
+  ToolManifestDeclaration,
+  ToolManifestEntry,
+  ToolName,
+  VerbSpec,
+} from './tool-manifest.js';
+export { retiredToolNames } from './retired-tool-names.js';
+export type { RetiredToolDeclaration, RetiredToolName } from './retired-tool-names.js';
 
 // spec-201 dec-3: the per-language AC-emitter adapter catalogue (single source
 // for the Integrations install matrix).
