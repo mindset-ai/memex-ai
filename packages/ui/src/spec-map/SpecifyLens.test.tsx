@@ -177,7 +177,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('hovering a rail card marks its comment as the one highlighted in the passage', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     show(withComments());
     const [s1] = screen.getAllByTestId('section-card');
     const card = screen.getAllByTestId('rail-comment')[0];
@@ -188,7 +188,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('a writer resolves, copies a link to, and deletes their own comment from the rail', async () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     const onCommentsChange = vi.fn();
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
@@ -206,13 +206,13 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('a reader without write access reads the rail, with no actions', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     render(<SpecifyLens model={withComments()} canWrite={false} canEdit={false} onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} />);
     for (const card of screen.getAllByTestId('rail-comment')) expect(within(card).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('a comment link lands on its rail card: marked, scrolled to, its passage highlighted', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     render(<SpecifyLens model={withComments()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={2} />);
@@ -223,7 +223,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
   });
 
   it('a long comment is clamped until "Show more"', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     const long = 'x'.repeat(400);
     show(model({ commentsByItemId: new Map([['s1', [comment('c1', 1, long)]]]) }));
     const card = screen.getByTestId('rail-comment');
@@ -262,13 +262,13 @@ describe('spec-578 t-14 (#766 review M1): one highlight, owned by the lens, surv
   const painted = () => registry.get('geo-anchor')?.range.toString() ?? '';
 
   it('a comment link into the FIRST of three sections keeps its passage painted', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
     expect(painted()).toContain('The first passage holds the answer.');
   });
 
   it('hovering then leaving a card in another section hands the highlight back to the linked passage', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
     const cards = screen.getAllByTestId('rail-comment');
     fireEvent.mouseEnter(cards[2]);
@@ -278,7 +278,7 @@ describe('spec-578 t-14 (#766 review M1): one highlight, owned by the lens, surv
   });
 
   it('with no link and no hover, nothing is painted', () => {
-    tagAc(`${AC}/ac-52`);
+    tagAc(`${AC}/ac-24`);
     show(threeSections());
     const cards = screen.getAllByTestId('rail-comment');
     fireEvent.mouseEnter(cards[1]);

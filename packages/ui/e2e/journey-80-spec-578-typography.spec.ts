@@ -27,7 +27,7 @@ const T3 = "the display face appears only in the Spec page's game layer";
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-34`],
   [T2]: [`${SPEC}/acs/ac-33`],
-  [T3]: [`${SPEC}/acs/ac-33`],
+  [T3]: [`${SPEC}/acs/ac-33`, `${SPEC}/acs/ac-52`],
 });
 
 type Fonts = { body: string; code: string; mono: string };
@@ -121,6 +121,11 @@ test(T3, async ({ page, resources }) => {
   const family = (loc: ReturnType<Page["locator"]>) => loc.evaluate((el) => getComputedStyle(el).fontFamily);
   expect(await family(bar.getByRole("button").first())).toMatch(/^"Chakra Petch"/);
   expect(await family(page.locator("#lens-title"))).toMatch(/^"Chakra Petch"/);
+  // ac-52: the levels are slanted chips, the viewed one filled with the accent.
+  const viewed = bar.locator('button[aria-pressed="true"]');
+  expect(await viewed.evaluate((el) => getComputedStyle(el).clipPath)).toMatch(/^polygon\(/);
+  const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ch-accent").trim());
+  expect(await viewed.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(`rgb(${accent.split(/\s+/).join(", ")})`);
   // t-14: the Spec's title wears it too, as in the prototype; the body stays on the product face.
   expect(await family(page.getByRole("heading", { level: 1 }))).toMatch(/^"Chakra Petch"/);
   expect(await family(page.locator("body"))).toMatch(/^Inter/);

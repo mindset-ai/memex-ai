@@ -257,6 +257,7 @@ describe('spec-578 ac-46: hover lights the neighbourhood, dims the rest', () => 
 
   it('a legend names the four shapes and the states', () => {
     tagAc(`${AC}/ac-46`);
+    tagAc(`${AC}/ac-52`);
     render(<BuildMap model={model()} />);
     const legend = screen.getByRole('list', { name: 'Legend' });
     for (const label of ['Decision', 'AC', 'Task', 'Issue', 'Settled', 'In progress', 'Blocking', 'Not verified yet', 'No AC on record']) {

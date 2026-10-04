@@ -25,7 +25,7 @@ const E2E = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e');
  *  that journey must emit to. A flow with no AC of its own lists none. */
 const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
   { flow: 'turn the new design on and off from My profile', journey: 'journey-79-spec-578-design-switch.spec.ts', acs: [38, 32] },
-  { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [33, 34] },
+  { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [33, 34, 52] },
   { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [23] },
   { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46, 47, 48, 49, 50] },
   { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
