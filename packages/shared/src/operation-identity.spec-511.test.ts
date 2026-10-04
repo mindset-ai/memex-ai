@@ -11,12 +11,13 @@
 // This file checks the manifest half offline. The server half — the handler's
 // own annotation equals the one derived here, and every delete is audited
 // hard-vs-soft — lives in server/src/__regression__/tool-annotations.regression.test.ts.
-import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, expect, it } from 'vitest';
 import { retiredToolNames } from './retired-tool-names.js';
 import { type ToolManifestDeclaration, toolManifest } from './tool-manifest.js';
 
-const AC_NO_MIXED_TOOL = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-8';
+// Not tagged to ac-8 yet: that AC also claims every `destructiveHint: false` is
+// truthful, and update_skill(edit) hard-deletes skill files until t-11 splits
+// file removal into skill_file_delete. t-11 tags these tests (#777 review M2).
 
 const KEBAB = /^[a-z][a-z-]*[a-z]$/;
 
@@ -68,14 +69,12 @@ describe('every manifest entry declares its operation identity (spec-511 t-7)', 
   });
 });
 
-describe('no tool mixes verbs its annotation cannot describe (spec-511 ac-8)', () => {
+describe('no tool mixes verbs its annotation cannot describe (spec-511 t-7, std-54 cl-2/cl-3)', () => {
   it('the live manifest has none', () => {
-    tagAc(AC_NO_MIXED_TOOL);
     expect(mixedAnnotationViolations(toolManifest)).toEqual([]);
   });
 
   it('goes red on a hard delete folded into an additive tool', () => {
-    tagAc(AC_NO_MIXED_TOOL);
     const seeded: ToolManifestDeclaration = {
       name: 'task',
       summary: 'seeded fixture',
@@ -93,7 +92,6 @@ describe('no tool mixes verbs its annotation cannot describe (spec-511 ac-8)', (
   });
 
   it('goes red on a read folded into a write tool', () => {
-    tagAc(AC_NO_MIXED_TOOL);
     const seeded: ToolManifestDeclaration = {
       name: 'ac',
       summary: 'seeded fixture',

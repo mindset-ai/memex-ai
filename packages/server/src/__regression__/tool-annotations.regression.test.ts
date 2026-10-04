@@ -74,12 +74,11 @@ const READ_ONLY = new Set<string>([
   "get_skill",
 ]);
 
-// spec-511 t-7 (ac-8): `destructiveHint` is no longer a hand-kept list here. Each
+// spec-511 t-7: `destructiveHint` is no longer a hand-kept list here. Each
 // manifest verb declares `destructive` (@memex/shared tool-manifest.ts) and the
 // tool's annotation rolls up from its verbs; the handler annotation must equal
 // it. Destructive means irreversible: the row is gone and no tool brings it back
 // (spec-358 discontinue_test_events, spec-418 delete_tag, spec-112 kick_task_to_issue).
-const SPEC_511_AC_8 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-8";
 const SPEC_511_AC_9 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-9";
 const manifestByName = new Map(toolManifest.map((entry) => [entry.name, entry]));
 
@@ -134,6 +133,63 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     openFinding: "t-12: clause(verb: restore) wired to a new restoreClause" },
 ];
 
+// Every OTHER mutating verb, declared additive: it creates, edits in place or
+// flips a status, and removes no row a tool cannot bring back. Listing it here
+// is a claim that someone read its service — the audit traced supersede_spec,
+// update_doc, update_issue, convert_issue_to_task, reject_candidate and the
+// role verbs; the rest were classified from the service each handler names.
+// `unassign_spec` deletes a doc_assignees link that assign_spec re-creates.
+// A new mutating verb must land in DELETE_AUDIT or here (M1, #777 review).
+const ADDITIVE: ReadonlySet<string> = new Set([
+  "create_doc:create",
+  "update_doc:update",
+  "create_tag:create",
+  "rename_tag:rename",
+  "add_section:add",
+  "update_section:update",
+  "edit_section:edit",
+  "add_clause:add",
+  "edit_clause:edit",
+  "retitle_section:retitle",
+  "create_decision:create",
+  "update_decision:update",
+  "resolve_decision:resolve",
+  "approve_candidate:approve",
+  "reject_candidate:reject",
+  "assess_spec:assess",
+  "publish_spec:update",
+  "ground_spec:ground",
+  "set_sensitive:set-sensitive",
+  "supersede_spec:supersede",
+  "create_task:create",
+  "update_task:update",
+  "write_qa_report:write-qa-report",
+  "flag_drift:flag-drift",
+  "propose_standard_change:propose-change",
+  "accept_standard_change:accept-change",
+  "register_issue:register",
+  "update_issue:update",
+  "convert_issue_to_task:convert-to-task",
+  "set_spec_role:set",
+  "assign_spec:assign",
+  "unassign_spec:unassign",
+  "claim_spec:claim",
+  "unclaim_spec:unclaim",
+  "create_ac:create",
+  "provision_ac_emission:provision-emission",
+  "update_ac:update",
+  "propose_ac_supersession:propose-supersession",
+  "accept_ac_supersession:accept-supersession",
+  "reject_ac_supersession:reject-supersession",
+  "override_done_gate:override-done-gate",
+  "link_ac_to_decision:link",
+  "update_skill:create",
+  "update_skill:restore",
+  "add_comment:add",
+  "memex__send_slack_message:slack",
+  "memex__send_discord_message:discord",
+]);
+
 describe("regression: MCP tool annotations (b-31 W2)", () => {
   it("every shared spec carries annotations", () => {
     tagAc(SPEC_31_AC_2);
@@ -156,12 +212,15 @@ describe("regression: MCP tool annotations (b-31 W2)", () => {
     }
   });
 
-  it("every handler's destructiveHint equals the one its manifest verbs roll up to (spec-511 ac-8)", () => {
+  it("every handler's destructiveHint equals the one its manifest verbs roll up to (spec-511 t-7)", () => {
     tagAc(SPEC_31_AC_2);
-    tagAc(SPEC_511_AC_8);
     for (const spec of toolSpecs) {
       const entry = manifestByName.get(spec.name);
-      if (!entry) continue; // agent-only tools are not on the MCP surface
+      if (!entry) {
+        // Agent-only tools are not on the manifest; none of them is destructive.
+        expect(spec.annotations.destructiveHint, `${spec.name} (agent-only)`).toBe(false);
+        continue;
+      }
       expect(
         spec.annotations.destructiveHint,
         `${spec.name}: the handler says destructiveHint ${spec.annotations.destructiveHint}, its manifest verbs say ${entry.destructiveHint} — destructive means irreversible (the row is gone and no tool restores it); fix whichever side is wrong`,
@@ -193,16 +252,19 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
     }
   });
 
-  it("every delete verb on the manifest has an audit row", () => {
+  it("every mutating verb is either audited or declared additive — never neither, never both", () => {
     tagAc(SPEC_511_AC_9);
     const audited = new Set(DELETE_AUDIT.map((row) => `${row.tool}:${row.verb}`));
-    const unaudited = toolManifest.flatMap((entry) =>
+    const mutating = toolManifest.flatMap((entry) =>
       Object.entries(entry.verbs)
-        .filter(([verb, spec]) => spec.destructive || verb === "delete")
-        .map(([verb]) => `${entry.name}:${verb}`)
-        .filter((op) => !audited.has(op)),
+        .filter(([, spec]) => !spec.readOnly)
+        .map(([verb]) => `${entry.name}:${verb}`),
     );
-    expect(unaudited, "read the service it calls and add a DELETE_AUDIT row").toEqual([]);
+    const unclassified = mutating.filter((op) => !audited.has(op) && !ADDITIVE.has(op));
+    expect(unclassified, "read the service each one calls, then add a DELETE_AUDIT row or an ADDITIVE entry").toEqual([]);
+    expect([...audited].filter((op) => ADDITIVE.has(op)), "an operation is audited OR additive").toEqual([]);
+    const live = new Set(mutating);
+    expect([...ADDITIVE].filter((op) => !live.has(op)), "stale ADDITIVE entries").toEqual([]);
   });
 
   it("a hard delete is declared destructive, and a soft one names its way back", () => {

@@ -27,8 +27,8 @@
 import type { HomePhase } from './spec-readiness.js';
 
 /** spec-511 t-7 (dec-4): one operation a tool performs. A tool is a resource plus
- *  the verbs it dispatches; today every tool except `update_skill` and `facets`
- *  has exactly one. The three fields mirror the per-tool MCP annotations and the
+ *  the verbs it dispatches; today every tool except `update_skill` has exactly
+ *  one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
  *  phase gate, and they are declared PER VERB because folding (t-11…t-15) puts
  *  several operations behind one tool — std-54 cl-2/cl-3 then forbid a tool whose
  *  verbs disagree on `readOnly` or `destructive`. */
