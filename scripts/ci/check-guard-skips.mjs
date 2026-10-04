@@ -59,6 +59,9 @@ export const GUARD_FILES = [
   "packages/shared/src/scaffold-data.test.ts",
   "packages/shared/src/scaffold-parity.regression.test.ts",
   "packages/server/src/__regression__/scaffold-drift-guard.regression.test.ts",
+  // Tool names as a type, and every tool name written in prose (spec-511 t-1, t-2).
+  "packages/shared/src/tool-name.spec-511.test.ts",
+  "packages/server/src/__regression__/prose-tool-names.spec-511.regression.test.ts",
 ];
 
 /** Test APIs whose modifiers can switch a test off. */
