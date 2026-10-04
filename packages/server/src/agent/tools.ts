@@ -39,7 +39,12 @@ import {
   type EntityKind,
 } from "./tool-specs.js";
 import { toolManifest } from "@memex/shared";
-import { toolNameSet } from "./handlers/tool-contract.js";
+import {
+  anyOperationAllowed,
+  operationAllowed,
+  operationSet,
+  toolNameSet,
+} from "./handlers/tool-contract.js";
 import { parseRef } from "../services/refs.js";
 import { listMemberships } from "../services/users.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
@@ -391,29 +396,45 @@ const uiTools: Tool[] = [
 // it extends spec-111's binary readOnly gate to a capability-scoped allowance
 // rather than forking a parallel rail. [per std-16] the tool contract is single-
 // sourced — this reads the same `toolSpecs` annotations, it does not restate them.
-const REVIEWER_WRITE_ALLOWLIST = toolNameSet([
-  "add_comment",
-  "update_comment",
+const REVIEWER_WRITE_ALLOWLIST = operationSet([
+  "add_comment:add",
+  "update_comment:resolve",
   // Raise an Issue (spec-112) — a reviewer's sanctioned way to flag a problem
   // (dec-3). The other issue verbs (update/resolve/convert) stay editor-only.
-  "register_issue",
+  "register_issue:register",
   // Slack + Discord messages — external actions, do not mutate the Spec. A
   // reviewer may ping a teammate or send a status update without editor rights.
-  "memex__send_slack_message",
-  "memex__send_discord_message",
+  "memex__send_slack_message:slack",
+  "memex__send_discord_message:discord",
   // @mention (spec-79) is NOT here — the tool isn't built, so we don't permit
   // (or advertise) it. Add it when spec-79 lands.
 ]);
 
-/** dec-3: may a reviewer invoke this tool? Read-only tools and the explicit
+/** dec-3: may a reviewer invoke this CALL? Read-only tools and the explicit
  *  write allow-list pass; everything else (mutations) is blocked. Unknown tool
- *  names fail closed. */
-export function isToolAllowedForReviewer(name: string): boolean {
+ *  names fail closed. spec-511 t-8: the allow-list is checked per (tool, verb),
+ *  so folding register_issue into an issue tool cannot hand reviewers its other
+ *  verbs. `input` is required — this is the /tools/execute gate, and a call
+ *  without its arguments cannot be resolved to a verb. */
+export function isToolAllowedForReviewer(
+  name: string,
+  input: Readonly<Record<string, unknown>>,
+): boolean {
   if (isUiTool(name)) return true;
   const spec = toolSpecs.find((s) => s.name === name);
   if (!spec) return false; // unknown → fail closed
   if (spec.annotations.readOnlyHint) return true;
-  return REVIEWER_WRITE_ALLOWLIST.has(name);
+  return operationAllowed(REVIEWER_WRITE_ALLOWLIST, name, input);
+}
+
+/** spec-511 t-8: should a reviewer SEE this tool? The definition filter's
+ *  question — true when any verb of it is allowed. Never an execution gate. */
+function isToolVisibleToReviewer(name: string): boolean {
+  if (isUiTool(name)) return true;
+  const spec = toolSpecs.find((s) => s.name === name);
+  if (!spec) return false;
+  if (spec.annotations.readOnlyHint) return true;
+  return anyOperationAllowed(REVIEWER_WRITE_ALLOWLIST, name);
 }
 
 /** spec-126 dec-3 (ac-15): is this tool safe for a NON-writer to execute? Only
@@ -453,28 +474,28 @@ export function isReadOnlyTool(name: string): boolean {
 // update_section and update_comment both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
-const DRIFT_SERVER_TOOLS = toolNameSet([
-  "flag_drift",
-  "propose_standard_change",
+const DRIFT_SERVER_TOOLS = operationSet([
+  "flag_drift:flag-drift",
+  "propose_standard_change:propose-change",
   // spec-530 t-4 (dec-4/ac-13): the apply verb. The drift agent is the surface a
   // user accepts a proposal FROM — the Drift Inbox has no action controls
   // (spec-143 dec-3), so this conversation is the only path. Presence here is the
   // definition filter; /tools/execute is the authoritative gate [per std-38].
-  "accept_standard_change",
+  "accept_standard_change:accept-change",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
   // drift agent is the surface a user accepts one from — the Drift Inbox has no
   // action controls (spec-143 dec-3), which makes this conversation the only path,
   // exactly as it already is for standards proposals.
-  "accept_ac_supersession",
-  "reject_ac_supersession",
-  "search_memex",
-  "get_doc",
-  "list_comments",
-  "update_section",
-  "update_comment",
-  "add_clause",
-  "edit_clause",
-  "delete_clause",
+  "accept_ac_supersession:accept-supersession",
+  "reject_ac_supersession:reject-supersession",
+  "search_memex:search",
+  "get_doc:get",
+  "list_comments:list",
+  "update_section:update",
+  "update_comment:resolve",
+  "add_clause:add",
+  "edit_clause:edit",
+  "delete_clause:delete",
 ]);
 
 // spec-360 t-1/t-3 (dec-1/dec-2/dec-3): the SCAFFOLD assistant's focused server
@@ -483,10 +504,10 @@ const DRIFT_SERVER_TOOLS = toolNameSet([
 // own org-admin gate (ac-3). search_memex / get_doc let the assistant read
 // supporting standards/specs when explaining. The actual write on approval goes
 // through the existing admin-gated scaffold-additions routes, NOT a tool here.
-const SCAFFOLD_SERVER_TOOLS = toolNameSet([
+const SCAFFOLD_SERVER_TOOLS = operationSet([
   "propose_scaffold_change",
-  "search_memex",
-  "get_doc",
+  "search_memex:search",
+  "get_doc:get",
 ]);
 
 // spec-389 t-3 (dec-2): the STANDARDS agent's focused server surface. Like the
@@ -497,10 +518,10 @@ const SCAFFOLD_SERVER_TOOLS = toolNameSet([
 // and the propose/flag governance verbs. It never reaches the doc / decision /
 // task / issue mutation surface. render_confirmation (a UI tool) still gates
 // every write.
-const STANDARDS_SERVER_TOOLS = toolNameSet([
-  "search_memex",
-  "get_doc",
-  "list_comments",
+const STANDARDS_SERVER_TOOLS = operationSet([
+  "search_memex:search",
+  "get_doc:get",
+  "list_comments:list",
   // spec-416 dec-1: the dedicated standard-creation verb. Adding it here (and
   // ONLY here) lets the standards agent author a brand-new standard from
   // scratch. Because the tool carries no `docType` parameter, the standards
@@ -508,17 +529,17 @@ const STANDARDS_SERVER_TOOLS = toolNameSet([
   // — the spec-389 scope boundary holds by construction. create_doc is
   // deliberately NOT in this set.
   "create_standard",
-  "add_section",
-  "retitle_section",
-  "update_section",
-  "add_clause",
-  "edit_clause",
-  "delete_clause",
-  "propose_standard_change",
+  "add_section:add",
+  "retitle_section:retitle",
+  "update_section:update",
+  "add_clause:add",
+  "edit_clause:edit",
+  "delete_clause:delete",
+  "propose_standard_change:propose-change",
   // spec-530 t-4 (dec-4/ac-13): both agents that handle Standards own the apply
   // verb — the standards agent authors rules, so it accepts corrections to them too.
-  "accept_standard_change",
-  "flag_drift",
+  "accept_standard_change:accept-change",
+  "flag_drift:flag-drift",
 ]);
 
 // spec-389 t-3 (dec-2): the ISSUES agent's focused server surface. Its whole
@@ -527,16 +548,16 @@ const STANDARDS_SERVER_TOOLS = toolNameSet([
 // owns, by design). Read/grounding (search_memex / get_doc) lets it ground an
 // issue in the surrounding Specs/Standards before acting. It never reaches the
 // Spec-body / decision / standard-authoring surface.
-const ISSUES_SERVER_TOOLS = toolNameSet([
-  "search_memex",
-  "get_doc",
-  "register_issue",
-  "list_issues",
-  "get_issue",
-  "update_issue",
-  "resolve_issue",
-  "convert_issue_to_task",
-  "search_issues",
+const ISSUES_SERVER_TOOLS = operationSet([
+  "search_memex:search",
+  "get_doc:get",
+  "register_issue:register",
+  "list_issues:list",
+  "get_issue:get",
+  "update_issue:update",
+  "resolve_issue:resolve",
+  "convert_issue_to_task:convert-to-task",
+  "search_issues:search",
 ]);
 
 // spec-300 t-15 (dec-23): the SKILLS agent's focused server surface. Its world is
@@ -548,12 +569,15 @@ const ISSUES_SERVER_TOOLS = toolNameSet([
 // mutation surface — for anything outside skill authoring it hands off
 // (render_handoff, a UI tool always included). No new tool is introduced: all five
 // already exist on the in-app surface.
-const SKILLS_SERVER_TOOLS = toolNameSet([
-  "list_skills",
-  "get_skill",
-  "update_skill",
-  "search_memex",
-  "get_doc",
+const SKILLS_SERVER_TOOLS = operationSet([
+  "list_skills:list",
+  "get_skill:get",
+  "update_skill:create",
+  "update_skill:edit",
+  "update_skill:delete",
+  "update_skill:restore",
+  "search_memex:search",
+  "get_doc:get",
 ]);
 
 // spec-389 t-3 (dec-2): the in-app agent modes. `spec` is the doc/Spec agent —
@@ -599,8 +623,8 @@ export function getToolDefinitions(opts?: {
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
-    .filter((s) => (modeSet ? modeSet.has(s.name) : true))
-    .filter((s) => !opts?.reviewer || isToolAllowedForReviewer(s.name))
+    .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
+    .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
   const allTools = [...serverTools, ...uiTools];
   // Cache breakpoint 1: tool definitions (1h TTL).
@@ -622,7 +646,20 @@ export function isToolAllowedInMode(
   name: string,
 ): boolean {
   if (!mode || mode === "spec") return true;
-  return MODE_TOOLS[mode].has(name);
+  return anyOperationAllowed(MODE_TOOLS[mode], name);
+}
+
+/** spec-511 t-8 (dec-6, ac-16): may this CALL run in `mode`? The authoritative
+ *  /tools/execute gate. MODE_TOOLS lists (tool, verb) operations, so a verb
+ *  outside the mode's function is refused even when another verb on the same
+ *  tool is allowed. */
+export function isOperationAllowedInMode(
+  mode: AgentMode | undefined,
+  name: string,
+  input: Readonly<Record<string, unknown>>,
+): boolean {
+  if (!mode || mode === "spec") return true;
+  return operationAllowed(MODE_TOOLS[mode], name, input);
 }
 
 /** spec-143 t-4 (dec-6): is `name` part of the drift agent's allowed surface?
@@ -650,7 +687,7 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
  *  spec-authoring surface = every tool whose manifest `group` is 'planning'
- *  (sections / decisions / doc lifecycle) OR whose `homePhase` is 'specify'
+ *  (sections / decisions / doc lifecycle) OR with a verb whose `homePhase` is 'specify'
  *  (decision + AC authoring — this pulls create_ac / update_ac / delete_ac /
  *  link_ac_to_decision out of the 'build' group), plus the read tools above.
  *  Build-phase task verbs (create_task / update_task / delete_task — group
@@ -661,7 +698,11 @@ function creationServerToolNames(): Set<string> {
   for (const entry of toolManifest) {
     if (
       entry.group === "planning" ||
-      entry.homePhase === "specify" ||
+      // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode
+      // and no bound doc, so nothing else gates its execution. A fold that adds
+      // an off-phase verb to a 'specify' tool drops it from this surface rather
+      // than smuggling the verb in (pinned in operation-gates.spec-511.test.ts).
+      Object.values(entry.verbs).every((verb) => verb.homePhase === "specify") ||
       CREATION_READ_TOOLS.has(entry.name)
     ) {
       names.add(entry.name);

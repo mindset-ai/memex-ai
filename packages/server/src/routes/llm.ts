@@ -7,7 +7,7 @@ import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resource
 import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-client.js";
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
-import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode } from "../agent/tools.js";
+import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
 import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
@@ -554,8 +554,11 @@ llmRouter.post("/tools/execute", async (c) => {
   // write-capability + reviewer-role gates instead. UI tools never hit this
   // endpoint (resolved client-side). Fail closed on anything else. [per std-8]
   // a blocked call never reaches mutate()/the bus.
-  if (mode && !isToolAllowedInMode(mode, toolName)) {
-    const message = `Tool "${toolName}" is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
+  if (mode && !isOperationAllowedInMode(mode, toolName, input)) {
+    // spec-511 t-8: decided per (tool, verb); a refused verb on an otherwise
+    // allowed tool names the verb, so the agent knows what to hand off.
+    const verb = typeof input.verb === "string" && isToolAllowedInMode(mode, toolName) ? ` (verb: "${input.verb}")` : "";
+    const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
     logToolExecution(toolName, input, { error: message });
     return c.json({ error: message }, 403);
   }
@@ -571,7 +574,7 @@ llmRouter.post("/tools/execute", async (c) => {
   // mutates (fail closed).
   if (docId) {
     const role = await resolveRole(memexId, docId, userId);
-    if (role === "reviewer" && !isToolAllowedForReviewer(toolName)) {
+    if (role === "reviewer" && !isToolAllowedForReviewer(toolName, input)) {
       const message = `Tool "${toolName}" is not permitted in review mode — reviewers can read, search, comment, @mention, and raise Issues, but cannot make forward-driving changes.`;
       logToolExecution(toolName, input, { error: message });
       return c.json({ error: message }, 403);

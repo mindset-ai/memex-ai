@@ -24,7 +24,7 @@ import { documents } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { upsertUserByEmail } from "../services/users.js";
 import { enforceCheckoutGate } from "../services/checkout-gate.js";
-import { GATED_SPEC_TOOLS } from "../services/checkout-gate.js";
+import { isCheckoutGated } from "../services/checkout-gate.js";
 import { stampCheckout } from "../services/checkout.js";
 import { toolSpecs } from "./tool-specs.js";
 import type {
@@ -85,12 +85,13 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
 
   it("ac-20: the tool is absent from the gate's allow-list", () => {
     tagAc(AC(20));
-    expect(GATED_SPEC_TOOLS.has(TOOL)).toBe(false);
+    // spec-511 t-8: the gate decides per (tool, verb), so ask it about a call.
+    expect(isCheckoutGated(TOOL, {})).toBe(false);
     // The company it keeps: the checkout verbs, excluded for the same reason.
-    expect(GATED_SPEC_TOOLS.has("claim_spec")).toBe(false);
-    expect(GATED_SPEC_TOOLS.has("unclaim_spec")).toBe(false);
+    expect(isCheckoutGated("claim_spec", {})).toBe(false);
+    expect(isCheckoutGated("unclaim_spec", {})).toBe(false);
     // And the contrast that gives the exclusion meaning.
-    expect(GATED_SPEC_TOOLS.has("update_section")).toBe(true);
+    expect(isCheckoutGated("update_section", {})).toBe(true);
   });
 
   it("ac-21: the exclusion is documented at its site, so it cannot read as an oversight", () => {
@@ -104,9 +105,9 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     );
     expect(src).toMatch(new RegExp(TOOL));
     // The mention must sit in prose explaining the absence, not in the Set.
-    const setStart = src.indexOf("GATED_SPEC_TOOLS = toolNameSet(");
+    const setStart = src.indexOf("GATED_SPEC_OPERATIONS = operationSet(");
     // A moved anchor would make the slice below empty and this test vacuous.
-    expect(setStart, "could not locate the GATED_SPEC_TOOLS allow-list").toBeGreaterThan(-1);
+    expect(setStart, "could not locate the GATED_SPEC_OPERATIONS allow-list").toBeGreaterThan(-1);
     const setEnd = src.indexOf("]);", setStart);
     const insideTheSet = src.slice(setStart, setEnd);
     expect(insideTheSet, `${TOOL} must NOT be inside the allow-list`).not.toMatch(

@@ -359,7 +359,7 @@ export const lifecycleTools: ToolSpec[] = [
     // bare flag under-informs. Whoever sets the flag IS the contact (dec-2), so
     // there is no person to pick either.
     //
-    // Deliberately absent from GATED_SPEC_TOOLS — see the note at the exclusion
+    // Deliberately absent from GATED_SPEC_OPERATIONS — see the note at the exclusion
     // site in services/checkout-gate.ts for why (dec-6).
     name: "set_sensitive",
     annotations: { title: "Flag Spec as sensitive", readOnlyHint: false, destructiveHint: false },

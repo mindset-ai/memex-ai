@@ -25,11 +25,13 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
-export { toolManifest } from './tool-manifest.js';
+export { operationsOf, resolveOperation, toolManifest } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,
   ToolManifestEntry,
+  ResolvedOperation,
   ToolName,
+  ToolOperation,
   VerbSpec,
 } from './tool-manifest.js';
 export { retiredToolNames } from './retired-tool-names.js';
