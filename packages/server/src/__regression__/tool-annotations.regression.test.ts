@@ -15,6 +15,7 @@
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { toolManifest } from "@memex/shared";
 import { toolSpecs } from "../agent/tool-specs.js";
 
 // spec-31 ac-2 — the Anthropic Connectors Directory requires every tool to
@@ -73,18 +74,65 @@ const READ_ONLY = new Set<string>([
   "get_skill",
 ]);
 
-// spec-358: discontinue_test_events now hard-deletes the orphan's emissions
-// (irreversible row removal), so it is destructive. The old soft-hide/restore
-// pair is gone.
-const DESTRUCTIVE = new Set<string>([
-  "delete_task",
-  "delete_ac",
-  "kick_task_to_issue",
-  "discontinue_test_events",
-  // spec-418 t-4: delete_tag hard-deletes the catalogue tag and (via FK cascade)
-  // every link to it — irreversible row removal, so destructiveHint: true.
-  "delete_tag",
-]);
+// spec-511 t-7 (ac-8): `destructiveHint` is no longer a hand-kept list here. Each
+// manifest verb declares `destructive` (@memex/shared tool-manifest.ts) and the
+// tool's annotation rolls up from its verbs; the handler annotation must equal
+// it. Destructive means irreversible: the row is gone and no tool brings it back
+// (spec-358 discontinue_test_events, spec-418 delete_tag, spec-112 kick_task_to_issue).
+const SPEC_511_AC_8 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-8";
+const SPEC_511_AC_9 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-9";
+const manifestByName = new Map(toolManifest.map((entry) => [entry.name, entry]));
+
+// spec-511 t-7 (dec-3, ac-9): the hard-vs-soft audit of every operation that
+// removes or retires data, read from the SERVICE each handler calls — never
+// inferred from a delete-statement grep (c-5) and never from the old annotation.
+// Paths are under packages/server/src. Re-read the service and update the row
+// whenever a delete's implementation changes; the tests below hold the manifest
+// to it. Recorded 2026-10-04 (spec-511 c-15 on dec-3).
+type DeleteEffect = "hard" | "soft" | "soft-unrestorable";
+interface AuditRow {
+  tool: string;
+  verb: string;
+  effect: DeleteEffect;
+  evidence: string;
+  /** How a user gets it back; required for "soft". */
+  recovery?: string;
+  /** A truthfulness gap still open, and the task that closes it. */
+  openFinding?: string;
+}
+const DELETE_AUDIT: readonly AuditRow[] = [
+  { tool: "delete_task", verb: "delete", effect: "hard",
+    evidence: "services/tasks.ts deleteTask → db.delete(tasks); FK cascade drops deps, AC links, facet ballots and task-anchored comments" },
+  { tool: "kick_task_to_issue", verb: "kick-from-task", effect: "hard",
+    evidence: "services/issues.ts kickTaskToIssue → tx.delete(tasks), same cascade; only title + reason survive in the Issue" },
+  { tool: "delete_ac", verb: "delete", effect: "hard",
+    evidence: "services/acs.ts deleteAc → db.delete(acs); cascade drops parent links, task links and AC-anchored comments" },
+  { tool: "discontinue_test_events", verb: "discontinue-events", effect: "hard",
+    evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
+  { tool: "delete_tag", verb: "delete", effect: "hard",
+    evidence: "services/tags.ts deleteTag → delete(tags); cascade drops every document_tags assignment" },
+  { tool: "delete_decision", verb: "delete", effect: "soft",
+    evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
+    recovery: "update_decision({ status }) → restoreDecision" },
+  { tool: "update_skill", verb: "delete", effect: "soft",
+    evidence: "services/skills/skills-service.ts archiveSkill → sets archivedAt",
+    recovery: "update_skill({ verb: 'restore' }) → restoreSkill" },
+  { tool: "update_skill", verb: "edit", effect: "hard",
+    evidence: "services/skills/skills-service.ts applySkillFileOps → delete(skillFiles) + deleteSkillBlob for remove_files and same-path replaces",
+    openFinding: "t-11: file removal moves to its own skill_file_delete tool (destructiveHint: true); skill(verb: edit) becomes additive-only" },
+  { tool: "update_comment", verb: "resolve", effect: "soft",
+    evidence: "services/comments.ts resolveComment → status update; the hard deleteComment is REST-only",
+    recovery: "REST unresolveComment (routes/comments.ts) — no MCP verb" },
+  { tool: "resolve_issue", verb: "resolve", effect: "soft",
+    evidence: "services/issues.ts updateIssueStatus → status flip; the hard deleteIssue is REST-only",
+    recovery: "REST POST /issues/:id/status (routes/issues.ts) — no MCP reopen verb" },
+  { tool: "delete_section", verb: "delete", effect: "soft-unrestorable",
+    evidence: "services/sections.ts deleteSection → status 'deleted'; restoreSection exists but no tool or route calls it",
+    openFinding: "t-12: section(verb: restore) wired to restoreSection" },
+  { tool: "delete_clause", verb: "delete", effect: "soft-unrestorable",
+    evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', clause_refs dropped; no restoreClause exists",
+    openFinding: "t-12: clause(verb: restore) wired to a new restoreClause" },
+];
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {
   it("every shared spec carries annotations", () => {
@@ -108,14 +156,16 @@ describe("regression: MCP tool annotations (b-31 W2)", () => {
     }
   });
 
-  it("destructive classification matches the expected matrix", () => {
+  it("every handler's destructiveHint equals the one its manifest verbs roll up to (spec-511 ac-8)", () => {
     tagAc(SPEC_31_AC_2);
+    tagAc(SPEC_511_AC_8);
     for (const spec of toolSpecs) {
-      const expected = DESTRUCTIVE.has(spec.name);
+      const entry = manifestByName.get(spec.name);
+      if (!entry) continue; // agent-only tools are not on the MCP surface
       expect(
         spec.annotations.destructiveHint,
-        `${spec.name}: destructiveHint should be ${expected} — destructive means irreversible (delete-row, drop-table). Update_* are reversible and should be false`,
-      ).toBe(expected);
+        `${spec.name}: the handler says destructiveHint ${spec.annotations.destructiveHint}, its manifest verbs say ${entry.destructiveHint} — destructive means irreversible (the row is gone and no tool restores it); fix whichever side is wrong`,
+      ).toBe(entry.destructiveHint);
     }
   });
 
@@ -130,5 +180,52 @@ describe("regression: MCP tool annotations (b-31 W2)", () => {
     const titles = toolSpecs.map((s) => s.annotations.title);
     const unique = new Set(titles);
     expect(unique.size).toBe(titles.length);
+  });
+});
+
+describe("every delete is audited hard-vs-soft against its service (spec-511 ac-9)", () => {
+  it("each audited operation is a live manifest verb", () => {
+    tagAc(SPEC_511_AC_9);
+    for (const row of DELETE_AUDIT) {
+      const entry = manifestByName.get(row.tool);
+      expect(entry, `${row.tool} is no longer on the manifest — re-audit its replacement`).toBeDefined();
+      expect(Object.keys(entry!.verbs), `${row.tool}`).toContain(row.verb);
+    }
+  });
+
+  it("every delete verb on the manifest has an audit row", () => {
+    tagAc(SPEC_511_AC_9);
+    const audited = new Set(DELETE_AUDIT.map((row) => `${row.tool}:${row.verb}`));
+    const unaudited = toolManifest.flatMap((entry) =>
+      Object.entries(entry.verbs)
+        .filter(([verb, spec]) => spec.destructive || verb === "delete")
+        .map(([verb]) => `${entry.name}:${verb}`)
+        .filter((op) => !audited.has(op)),
+    );
+    expect(unaudited, "read the service it calls and add a DELETE_AUDIT row").toEqual([]);
+  });
+
+  it("a hard delete is declared destructive, and a soft one names its way back", () => {
+    tagAc(SPEC_511_AC_9);
+    for (const row of DELETE_AUDIT) {
+      const declared = manifestByName.get(row.tool)!.verbs[row.verb].destructive;
+      if (row.openFinding) {
+        // A known gap: the audit says one thing, the annotation another, and a
+        // later task closes it. Pinned so closing it means updating this row.
+        expect(declared, `${row.tool}:${row.verb} — ${row.openFinding}`).toBe(false);
+        continue;
+      }
+      expect(declared, `${row.tool}:${row.verb} is ${row.effect}`).toBe(row.effect === "hard");
+      if (row.effect === "soft") expect(row.recovery, `${row.tool}:${row.verb}`).toBeTruthy();
+    }
+  });
+
+  it("the open findings are exactly the three handed to t-11 and t-12", () => {
+    tagAc(SPEC_511_AC_9);
+    expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([
+      "update_skill:edit",
+      "delete_section:delete",
+      "delete_clause:delete",
+    ]);
   });
 });
