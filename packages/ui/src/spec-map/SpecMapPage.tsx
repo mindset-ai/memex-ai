@@ -267,7 +267,7 @@ function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onC
       <ol className="flex items-center gap-[3px]">
         {LEVELS.map((level) => {
           // A draft Spec is marked on Specify as "draft", never "you are here" — it is
-          // not in specify yet (ac-23, ac-45).
+          // not in specify yet (ac-23, ac-52).
           const draftHere = phase === 'draft' && level === 'specify';
           const here = level === phase || draftHere;
           const viewed = lensFor(level) === lens;

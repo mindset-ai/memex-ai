@@ -80,7 +80,7 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
   });
 
   it('the tabs are the prototype\'s segmented pair, each with its icon (t-14)', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-45');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-52');
     shell(<DetailPage />);
     expect(screen.getByRole('tablist', { name: 'Left column' })).toHaveClass('left-tabs');
     for (const t of screen.getAllByRole('tab')) expect(t.querySelector('svg[aria-hidden="true"]')).not.toBeNull();

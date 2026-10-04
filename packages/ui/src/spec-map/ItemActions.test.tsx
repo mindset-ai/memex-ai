@@ -204,9 +204,9 @@ describe('spec-578 ac-22: the human action is labelled beside the test-derived s
   });
 });
 
-describe('spec-578 ac-45: "What you can do here" wears the prototype\'s actions box (t-14)', () => {
+describe('spec-578 ac-52: "What you can do here" wears the prototype\'s actions box (t-14)', () => {
   it('Focus chat is the dashed act button with its icon, followed by what it does', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show({ kind: 'issue', issue: openIssue });
     const focus = screen.getByTestId('focus-chat');
     expect(focus).toHaveClass('verify-chip', 'act-focus');
@@ -215,7 +215,7 @@ describe('spec-578 ac-45: "What you can do here" wears the prototype\'s actions 
   });
 
   it('the issue actions are act buttons, Resolve the filled one', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show({ kind: 'issue', issue: openIssue });
     for (const id of ['issue-convert', 'issue-resolve', 'issue-wontfix']) expect(screen.getByTestId(id)).toHaveClass('verify-chip');
     expect(screen.getByTestId('issue-resolve')).toHaveClass('verify-chip-primary');

@@ -849,7 +849,7 @@
 .map-node[data-state="ghost"] { border-style: dashed; opacity: .5; }
 .map-node-dim { opacity: .14; }
 
-/* spec-578 t-14 (ac-45) — the prototype's phase levels: slanted chips, the viewed one
+/* spec-578 t-14 (ac-52) — the prototype's phase levels: slanted chips, the viewed one
    filled with the accent, the real phase underlined and marked "you are here". */
 .map-level {
   position: relative; display: block; min-height: 34px; padding: 7px 14px;
@@ -865,7 +865,7 @@
 .map-level-now[aria-pressed="true"] { box-shadow: inset 0 -2px 0 rgb(var(--ch-on-accent)); }
 .map-level-here { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: none; opacity: .85; }
 
-/* spec-578 t-14 (ac-45) — the verify lens as in the prototype: the "before done" box
+/* spec-578 t-14 (ac-52) — the verify lens as in the prototype: the "before done" box
    framed in the in-progress colour, chips that open the map, the QA report list. */
 .verify-before-done { display: grid; gap: 8px; max-width: 1200px; padding: 12px 14px; font-size: 14px;
   color: rgb(var(--ch-text-primary)); background: rgb(var(--ch-surface)); border: 1px solid rgb(var(--ch-map-active)); border-radius: 10px; }
@@ -881,7 +881,7 @@
 .verify-qa-list button:hover { background: rgb(var(--ch-surface)); }
 .verify-qa-list button[aria-pressed="true"] { background: rgb(var(--ch-surface)); border-left-color: rgb(var(--ch-accent)); }
 
-/* spec-578 t-14 (ac-45) — the specify lens as in the prototype: each passage with its
+/* spec-578 t-14 (ac-52) — the specify lens as in the prototype: each passage with its
    comments in a rail beside it. */
 .specify-row { display: grid; gap: 32px; margin-top: 22px; padding-top: 22px; border-top: 1px solid rgb(var(--ch-edge)); }
 @media (min-width: 1024px) { .specify-row { grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); } }
@@ -889,7 +889,7 @@
 .specify-rail { display: grid; gap: 10px; align-self: start; }
 .specify-rail-card { padding: 10px 12px; background: rgb(var(--ch-surface)); border-left: 3px solid rgb(var(--ch-accent)); border-radius: 10px; }
 
-/* spec-578 t-14 (ac-45) — the done lens as in the prototype: an open, centred record. */
+/* spec-578 t-14 (ac-52) — the done lens as in the prototype: an open, centred record. */
 .done-reading { max-width: 760px; margin: 0 auto; padding-block: 8px 12px; }
 .done-headline { padding: 18px 0 6px; text-align: center; font-size: 20px; line-height: 1.35; color: rgb(var(--ch-map-settled)); }
 .done-h3 { margin: 18px 0 10px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
@@ -899,7 +899,7 @@
 .done-row-v .text-muted { font-size: 13px; }
 .done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
 
-/* spec-578 t-14 (ac-45) — the in-app agent panel as in the prototype, under the new
+/* spec-578 t-14 (ac-52) — the in-app agent panel as in the prototype, under the new
    design only (std-38: one shell for every agent, so all of them wear it): a titled
    head, a boxed collapse, grey labelled cards, a grey composer. */
 :root[data-design="new"] .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
@@ -910,7 +910,7 @@
 :root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
 :root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
 
-/* spec-578 t-14 (ac-45) — the item detail's "What you can do here" as in the prototype:
+/* spec-578 t-14 (ac-52) — the item detail's "What you can do here" as in the prototype:
    a grey box, act buttons (Resolve filled), and a dashed Focus chat. */
 .item-actions-box { margin-top: 14px; padding: 14px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
 .item-actions-box > h4 { font-size: 11px; font-weight: 600; letter-spacing: .1em; line-height: 1; text-transform: uppercase; color: rgb(var(--ch-text-secondary)); }
@@ -919,7 +919,7 @@
 .verify-chip-primary:hover { filter: brightness(1.08); }
 .act-focus { border-style: dashed; }
 
-/* spec-578 t-14 (ac-45) — the left column's tabs as in the prototype: a grey segmented
+/* spec-578 t-14 (ac-52) — the left column's tabs as in the prototype: a grey segmented
    pair, an icon in each, the selected one filled with the accent. */
 .left-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px; padding: 4px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
 .left-tabs [role="tab"] { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px;
@@ -935,7 +935,7 @@
 .item-md ol { list-style: decimal; padding-left: 1.2rem; }
 .item-md li + li { margin-top: 2px; }
 
-/* spec-578 t-14 (ac-45) — the prototype's column heads: count, line, meters with bars. */
+/* spec-578 t-14 (ac-52) — the prototype's column heads: count, line, meters with bars. */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
 .map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
 .map-meters { display: flex; gap: 12px; margin-top: 10px; }

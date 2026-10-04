@@ -157,9 +157,9 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
   });
 });
 
-describe('spec-578 ac-45: the verify lens wears the prototype\'s design (t-14)', () => {
+describe('spec-578 ac-52: the verify lens wears the prototype\'s design (t-14)', () => {
   it('the callout sums what is left, then one chip per item, wearing the map\'s glyph', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show(model({
       acs: [ac('a2', 2, 'untested'), ac('a3', 3, 'untested'), ac('a4', 4, 'failing')],
       issues: [issue('i1', 1, 'open'), issue('i2', 2, 'open')],
@@ -174,7 +174,7 @@ describe('spec-578 ac-45: the verify lens wears the prototype\'s design (t-14)',
   });
 
   it('the report list is headed with its count; each entry is dated above its label', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show(model({ qaReports: reports }));
     expect(screen.getByRole('heading', { name: 'QA reports · 3' })).toBeInTheDocument();
     const first = options()[0];
