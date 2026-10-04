@@ -300,7 +300,7 @@ export function TransitionSentence({
   // The question shapes below only render when canTransition is true, so the
   // buttons need no further gate of their own.
   const yesButton = (
-    <Button type="button" size="sm" variant="primary" onClick={handleYes} disabled={submitting}>
+    <Button type="button" size="sm" variant="primary" data-action="yes" onClick={handleYes} disabled={submitting}>
       {submitting ? 'Moving…' : 'Yes'}
     </Button>
   );
@@ -309,6 +309,7 @@ export function TransitionSentence({
       type="button"
       size="sm"
       variant="secondary"
+      data-action="no"
       onClick={() => onCancelBrowse?.()}
       disabled={submitting}
     >

@@ -142,11 +142,11 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   const gate = phaseGate(gateFacts);
   // dec-18 (ac-53): the phase moves as on the tabbed page — today's TransitionSentence,
   // fed the tabbed page's counts. It speaks only while an editor views a level other
-  // than the Spec's phase (draft's publish question sits on Specify): on the phase's
+  // than the Spec's phase (draft has no level, so its publish question sits on Specify): on the phase's
   // own level the gate line already says what blocks it, Stats is not a phase, and a
   // done Spec is reopened from its record, as on the tabbed page.
   const browsingAnotherPhase =
-    canEdit && lens !== 'stats' && phase !== 'done' && (lens !== phase || phase === 'draft');
+    canEdit && lens !== 'stats' && phase !== 'done' && lens !== phase;
   const staleCriterionCount = countStaleAcs(
     doc.narrativeLastConsolidatedAt ?? null,
     model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
@@ -233,26 +233,28 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
       <div data-testid="level-row" className="mt-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 [&>p]:mb-0">
           {browsingAnotherPhase ? (
-            <TransitionSentence
-              doc={{ id: doc.id }}
-              currentPhase={phase as SpecStatus}
-              viewedTab={lens as SpecStatus}
-              canTransition={canEdit}
-              totalDecisionCount={gateFacts.decisionCount}
-              openDecisionCount={gateFacts.openDecisionCount}
-              hasAcceptanceCriteria={gateFacts.activeAcCount > 0}
-              totalTaskCount={gateFacts.taskCount}
-              openTaskCount={gateFacts.openTaskCount}
-              unverifiedAcCount={gateFacts.unverifiedAcCount}
-              narrativeStale={gateFacts.narrativeStaleFromDecisions}
-              staleCriterionCount={staleCriterionCount}
-              // The reader is on the level they moved to, so the view follows the move.
-              onTransitioned={reload}
-              onCancelBrowse={() => {
-                setMapFocusId(null);
-                setLens(lensFor(phase));
-              }}
-            />
+            <div className="map-phase-move">
+              <TransitionSentence
+                doc={{ id: doc.id }}
+                currentPhase={phase as SpecStatus}
+                viewedTab={lens as SpecStatus}
+                canTransition={canEdit}
+                totalDecisionCount={gateFacts.decisionCount}
+                openDecisionCount={gateFacts.openDecisionCount}
+                hasAcceptanceCriteria={gateFacts.activeAcCount > 0}
+                totalTaskCount={gateFacts.taskCount}
+                openTaskCount={gateFacts.openTaskCount}
+                unverifiedAcCount={gateFacts.unverifiedAcCount}
+                narrativeStale={gateFacts.narrativeStaleFromDecisions}
+                staleCriterionCount={staleCriterionCount}
+                // The reader is on the level they moved to, so the view follows the move.
+                onTransitioned={reload}
+                onCancelBrowse={() => {
+                  setMapFocusId(null);
+                  setLens(lensFor(phase));
+                }}
+              />
+            </div>
           ) : (
             <PhaseDirective gate={gate} />
           )}

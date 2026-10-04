@@ -41,6 +41,13 @@ test(T1, async ({ page, resources }) => {
   await level(/^Verify/).click();
   const sentence = page.getByTestId("level-row").getByTestId("transition-sentence");
   await expect(sentence).toContainText("Move this spec anyway?");
+  // Yes and No wear the accent, as the Detail's actions do: Yes filled, No outlined.
+  const accent = await page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.documentElement).getPropertyValue("--ch-accent").trim().split(/\s+/);
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+  await expect(sentence.getByRole("button", { name: "Yes" })).toHaveCSS("background-color", accent);
+  await expect(sentence.getByRole("button", { name: "No" })).toHaveCSS("border-top-color", accent);
   // No leaves the Spec where it is and returns to its level.
   await sentence.getByRole("button", { name: "No" }).click();
   await expect(level(/^Build/)).toHaveAttribute("aria-pressed", "true");

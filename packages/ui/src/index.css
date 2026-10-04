@@ -919,6 +919,15 @@
 .verify-chip-primary:hover { filter: brightness(1.08); }
 .act-focus { border-style: dashed; }
 
+/* spec-578 dec-18 — the phase move's Yes / No, in the accent like the Detail's actions:
+   Yes filled, No outlined. Scoped to the new page's level row; the tabbed page keeps
+   its Button variants. */
+.map-phase-move [data-action] { padding: 4px 12px; font-weight: 600; border-radius: 8px; border: 1.5px solid rgb(var(--ch-accent)); }
+.map-phase-move [data-action="yes"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+.map-phase-move [data-action="yes"]:hover { filter: brightness(1.08); }
+.map-phase-move [data-action="no"] { color: rgb(var(--ch-accent)); background: rgb(var(--ch-page)); }
+.map-phase-move [data-action="no"]:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); }
+
 /* spec-578 t-14 (ac-52) — the left column's tabs as in the prototype: a grey segmented
    pair, an icon in each, the selected one filled with the accent. */
 .left-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px; padding: 4px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }

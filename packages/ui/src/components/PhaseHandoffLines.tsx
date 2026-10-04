@@ -11,13 +11,13 @@ import { PromptButton } from './PromptButton';
 // the Scaffold (std-23); this file only picks the node and the trailing sentence.
 
 /** The page context every Spec handoff prompt interpolates. */
-export interface SpecHandoffContext {
+export type SpecHandoffContext = {
   namespace: string;
   memex: string;
   handle: string;
   title: string;
   url: string;
-}
+};
 
 /** The handoff context for a Spec, read from the current tenant (std-2 path URL). */
 export function specHandoffContext(doc: { handle: string; title: string }): SpecHandoffContext {
