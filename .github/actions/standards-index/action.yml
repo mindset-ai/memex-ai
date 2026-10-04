@@ -120,7 +120,16 @@ runs:
         Summaries seeded from a live title are placeholders — refine them when you
         can; the rules are already visible.
         MSG
-        git push --force-with-lease origin "$BRANCH"
+        # The lease must name the commit we expect to overwrite. A bare
+        # `--force-with-lease` reads it from refs/remotes/origin/$BRANCH, which
+        # actions/checkout never fetches (it fetches the triggering ref only) —
+        # so once the branch exists, every push is rejected "(stale info)".
+        # That is how a run cancelled between push and `gh pr create` (concurrency,
+        # 2026-10-02) left an orphan branch, and every later run then failed.
+        # Read the lease from the remote itself; an empty value means "expect
+        # the branch not to exist yet", which is the first-run case.
+        LEASE=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+        git push --force-with-lease="$BRANCH:$LEASE" origin "$BRANCH"
 
         # One rolling PR, not one per run: re-pushing the branch updates the
         # existing PR, so a quiet week does not accumulate seven of them.
