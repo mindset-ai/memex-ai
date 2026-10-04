@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { anyOperationAllowed, operationAllowed, operationSet } from "./handlers/tool-contract.js";
 import {
   type AgentMode,
+  getCreationToolDefinitions,
   isOperationAllowedInMode,
   isToolAllowedForReviewer,
   isToolAllowedInMode,
@@ -113,5 +114,53 @@ describe("the reviewer write allow-list decides per (tool, verb) (spec-511 t-8)"
     expect(isToolAllowedForReviewer("get_doc", { ref: "r" })).toBe(true);
     expect(isToolAllowedForReviewer("render_handoff", {})).toBe(true);
     expect(isToolAllowedForReviewer("not_a_tool", {})).toBe(false);
+  });
+});
+
+describe("the creation surface exposes exactly these operations (spec-511 t-8, #778 review M2)", () => {
+  // The in-app creation path runs with no mode and no bound doc, so NOTHING else
+  // gates what it can execute: the tools it is handed are its whole authority.
+  // A fold widens a tool's verbs, and a tool admitted for one verb would carry
+  // the rest in with it — so the surface is pinned per operation. When a fold
+  // changes this list, decide on purpose whether the creation agent should gain
+  // (or lose) each verb, then update it.
+  it("matches the pinned operation list", () => {
+    const operations = getCreationToolDefinitions()
+      .map((tool) => tool.name)
+      .filter((name) => !name.startsWith("render_"))
+      .flatMap((name) => operationsOf(name))
+      .sort();
+    expect(operations).toEqual([
+      "add_clause:add",
+      "add_section:add",
+      "approve_candidate:approve",
+      "assess_spec:assess",
+      "create_ac:create",
+      "create_decision:create",
+      "create_doc:create",
+      "create_tag:create",
+      "delete_ac:delete",
+      "delete_clause:delete",
+      "delete_decision:delete",
+      "delete_section:delete",
+      "delete_tag:delete",
+      "edit_clause:edit",
+      "edit_section:edit",
+      "get_doc:get",
+      "ground_spec:ground",
+      "link_ac_to_decision:link",
+      "publish_spec:update",
+      "reject_candidate:reject",
+      "rename_tag:rename",
+      "resolve_decision:resolve",
+      "retitle_section:retitle",
+      "search_memex:search",
+      "set_sensitive:set-sensitive",
+      "supersede_spec:supersede",
+      "update_ac:update",
+      "update_decision:update",
+      "update_doc:update",
+      "update_section:update",
+    ]);
   });
 });

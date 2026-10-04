@@ -410,23 +410,31 @@ const REVIEWER_WRITE_ALLOWLIST = operationSet([
   // (or advertise) it. Add it when spec-79 lands.
 ]);
 
-/** dec-3: may a reviewer invoke this tool? Read-only tools and the explicit
+/** dec-3: may a reviewer invoke this CALL? Read-only tools and the explicit
  *  write allow-list pass; everything else (mutations) is blocked. Unknown tool
- *  names fail closed. spec-511 t-8: with `input`, the allow-list is checked per
- *  (tool, verb) — the authoritative /tools/execute gate — so folding
- *  register_issue into an issue tool cannot hand reviewers its other verbs.
- *  Without it (the definition filter) the tool passes if any verb is allowed. */
+ *  names fail closed. spec-511 t-8: the allow-list is checked per (tool, verb),
+ *  so folding register_issue into an issue tool cannot hand reviewers its other
+ *  verbs. `input` is required — this is the /tools/execute gate, and a call
+ *  without its arguments cannot be resolved to a verb. */
 export function isToolAllowedForReviewer(
   name: string,
-  input?: Readonly<Record<string, unknown>>,
+  input: Readonly<Record<string, unknown>>,
 ): boolean {
   if (isUiTool(name)) return true;
   const spec = toolSpecs.find((s) => s.name === name);
   if (!spec) return false; // unknown → fail closed
   if (spec.annotations.readOnlyHint) return true;
-  return input
-    ? operationAllowed(REVIEWER_WRITE_ALLOWLIST, name, input)
-    : anyOperationAllowed(REVIEWER_WRITE_ALLOWLIST, name);
+  return operationAllowed(REVIEWER_WRITE_ALLOWLIST, name, input);
+}
+
+/** spec-511 t-8: should a reviewer SEE this tool? The definition filter's
+ *  question — true when any verb of it is allowed. Never an execution gate. */
+function isToolVisibleToReviewer(name: string): boolean {
+  if (isUiTool(name)) return true;
+  const spec = toolSpecs.find((s) => s.name === name);
+  if (!spec) return false;
+  if (spec.annotations.readOnlyHint) return true;
+  return anyOperationAllowed(REVIEWER_WRITE_ALLOWLIST, name);
 }
 
 /** spec-126 dec-3 (ac-15): is this tool safe for a NON-writer to execute? Only
@@ -616,7 +624,7 @@ export function getToolDefinitions(opts?: {
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
     .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
-    .filter((s) => !opts?.reviewer || isToolAllowedForReviewer(s.name))
+    .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
   const allTools = [...serverTools, ...uiTools];
   // Cache breakpoint 1: tool definitions (1h TTL).
@@ -690,7 +698,11 @@ function creationServerToolNames(): Set<string> {
   for (const entry of toolManifest) {
     if (
       entry.group === "planning" ||
-      Object.values(entry.verbs).some((verb) => verb.homePhase === "specify") ||
+      // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode
+      // and no bound doc, so nothing else gates its execution. A fold that adds
+      // an off-phase verb to a 'specify' tool drops it from this surface rather
+      // than smuggling the verb in (pinned in operation-gates.spec-511.test.ts).
+      Object.values(entry.verbs).every((verb) => verb.homePhase === "specify") ||
       CREATION_READ_TOOLS.has(entry.name)
     ) {
       names.add(entry.name);

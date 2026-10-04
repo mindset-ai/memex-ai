@@ -74,8 +74,8 @@ describe("spec-126 review overlay against the real resolveRole", () => {
     expect(tools.has("get_doc")).toBe(true);
     expect(tools.has("add_comment")).toBe(true);
     // And the execution-gate predicate agrees, driven by the real role.
-    expect(isToolAllowedForReviewer("resolve_decision")).toBe(false);
-    expect(isToolAllowedForReviewer("add_comment")).toBe(true);
+    expect(isToolAllowedForReviewer("resolve_decision", {})).toBe(false);
+    expect(isToolAllowedForReviewer("add_comment", {})).toBe(true);
   });
 
   it("the real editor role leaves the full toolset intact (ac-10)", async () => {

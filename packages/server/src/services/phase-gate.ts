@@ -29,6 +29,7 @@
 import { ValidationError } from "../types/errors.js";
 import {
   isForwardTransition,
+  operationsOf,
   resolveOperation,
   toolManifest,
   PHASE_GATING_CATALOG,
@@ -72,15 +73,16 @@ const TASK_OPERATIONS = operationSet([
 ]);
 
 interface GatedOperation {
-  /** `"<tool>:<verb>"`, or null when the call names a verb the tool lacks. */
-  key: string | null;
+  /** `"<tool>:<verb>"` — for a verb the tool lacks, its first declared verb. */
+  key: string;
   homePhase: HomePhase;
 }
 
 /** The operation a mutating call performs, or null when the gate has nothing to
- *  say (unknown or read-only). A verb the tool does not declare is gated at the
- *  phase its verbs share — the handler's schema then rejects it, as before — and
- *  passes ungated when they disagree. */
+ *  say (unknown or read-only). A verb the tool does not declare is gated as the
+ *  tool's first verb when all its verbs share a phase — same group, same message
+ *  as before; the handler's schema then rejects it — and passes ungated when
+ *  they disagree. */
 function gatedOperationOf(
   entry: ToolManifestEntry,
   input: Record<string, unknown>,
@@ -92,7 +94,7 @@ function gatedOperationOf(
   if (entry.readOnlyHint) return null;
   const phases = new Set(Object.values(entry.verbs).map((verb) => verb.homePhase));
   if (phases.size !== 1) return null;
-  return { key: null, homePhase: [...phases][0] };
+  return { key: operationsOf(entry.name)[0], homePhase: [...phases][0] };
 }
 
 /** The message group for a mutating tool, used to select the refusal string.
@@ -105,8 +107,7 @@ function gatedOperationOf(
  *  (assess_spec rubric + spec-391 + the create_ac coverage footer), so refusing
  *  them ahead of build would make that gate unsatisfiable. So `create_ac` is a
  *  planning tool for both kinds; only tasks and the QA report are build-home. */
-function groupOf(operation: string | null): PhaseGateGroup {
-  if (operation === null) return "planning";
+function groupOf(operation: string): PhaseGateGroup {
   if (TASK_OPERATIONS.has(operation)) return "task";
   if (operation === "write_qa_report:write-qa-report") return "qa_report";
   return "planning";
@@ -153,9 +154,7 @@ export async function enforcePhaseGate(
   if (!isSpecStatus(current)) return null;
 
   const home = operation.homePhase;
-  const isSpecPrimitive =
-    home !== null ||
-    (operation.key !== null && NARRATIVE_SECTION_OPERATIONS.has(operation.key));
+  const isSpecPrimitive = home !== null || NARRATIVE_SECTION_OPERATIONS.has(operation.key);
 
   // dec-22: a done Spec is a deliberate closed placement (spec-464 dec-1 removed
   // the old auto-reopen). Spec-primitive mutations are refused reopen-first;

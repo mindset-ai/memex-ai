@@ -461,6 +461,11 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
     });
 
     expect(res.status).toBe(200);
+    // spec-511 t-8: the mode gate is asked about the CALL, per (tool, verb).
+    expect(isOperationAllowedInMode).toHaveBeenCalledWith("drift", "flag_drift", {
+      ref: "ns/mx/standards/std-1/sections/s-1",
+      observation: "X drifted",
+    });
     const body = await res.json();
     expect(body.result).toBe("Drift flagged.");
     // docId is null in drift mode → the doc-based role gate never runs.
@@ -778,6 +783,8 @@ describe("spec-126 review overlay", () => {
 
     expect(res.status).toBe(403);
     expect(resolveRole).toHaveBeenCalledWith("test-account-id", REVIEW_DOC, "test-user-id");
+    // spec-511 t-8: the gate is asked about the CALL — its arguments carry the verb.
+    expect(isToolAllowedForReviewer).toHaveBeenCalledWith("resolve_decision", { ref: "x", resolution: "y" });
     expect(executeServerTool).not.toHaveBeenCalled();
   });
 
