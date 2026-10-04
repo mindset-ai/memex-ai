@@ -155,6 +155,55 @@ describe('spec-578 ac-54: the Spec\'s state changes from a "Change spec state" s
     await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'specify'));
   });
 
+  it('a failed move keeps the confirmation open with the error, and a retry goes through', async () => {
+    tagAc(AC54);
+    api.updateDocStatus.mockRejectedValueOnce(new Error('Server said no'));
+    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+    renderPage();
+    choose(/^Verify/);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move to Verify' }));
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Server said no');
+    expect(state.reload).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move to Verify' }));
+    await waitFor(() => expect(state.reload).toHaveBeenCalled());
+    expect(api.updateDocStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('Escape closes the confirmation, takes focus back to the select, and leaves the map selection alone', () => {
+    tagAc(AC54);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+    renderPage();
+    const docKeys = vi.fn();
+    document.addEventListener('keydown', docKeys);
+    choose(/^Verify/);
+    expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(stateSelect());
+    // The dialog consumes its Escape: no page-level listener (the map's "clear the
+    // selection") hears it.
+    expect(docKeys).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', docKeys);
+    expect(api.updateDocStatus).not.toHaveBeenCalled();
+  });
+
+  it('if the Spec moves elsewhere while the confirmation is open, it closes rather than confirm a different move', () => {
+    tagAc(AC54);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+    const { rerender } = renderPage();
+    choose(/^Verify/);
+    state.current = { status: 'ready', model: model('specify') };
+    rerender(
+      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+        <Routes>
+          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.updateDocStatus).not.toHaveBeenCalled();
+  });
+
   it('choosing a level stays a view: no question on the level row', () => {
     tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
@@ -169,6 +218,8 @@ describe('spec-578 ac-54: the Spec\'s state changes from a "Change spec state" s
     tagAc(AC54);
     state.current = { status: 'ready', model: model('done') };
     renderPage();
+    // The byline is there (its posture switch), only without the select.
+    expect(screen.getByRole('button', { name: /you are editing/i })).toBeInTheDocument();
     expect(stateSelect()).toBeNull();
   });
 

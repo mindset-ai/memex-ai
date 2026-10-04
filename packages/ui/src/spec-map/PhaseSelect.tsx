@@ -2,7 +2,7 @@
 // phase. The levels only change the view (ac-23); this select, on the byline beside the
 // posture switch, is the one control that writes the phase. Choosing a state opens a
 // confirmation that shows what still blocks a forward move, in the tabbed page's own
-// words (TransitionSentence's blockerFragments), and never refuses: as on the tabbed
+// sentence (TransitionSentence's blockerSummary), and never refuses: as on the tabbed
 // page, an editor may move a blocked Spec deliberately (spec-258 dec-5).
 //
 // Draft is never a target (no surface moves a Spec back to draft), and a done Spec gets
@@ -12,20 +12,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { updateDocStatus } from '../api/client';
 import { SPEC_STATUSES, type SpecStatus } from '../api/types';
-import { blockerFragments, renderBlockers } from '../components/TransitionSentence';
+import { blockerFragments, blockerSummary } from '../components/TransitionSentence';
+import { TagDialogShell } from '../components/TagDialogShell';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 
-/** The counts the tabbed page's rubric reads, for the move out of the current phase. */
-export interface PhaseMoveFacts {
-  totalDecisionCount: number;
-  openDecisionCount: number;
-  hasAcceptanceCriteria: boolean;
-  totalTaskCount: number;
-  openTaskCount: number;
-  unverifiedAcCount: number;
-  narrativeStale: boolean;
-  staleCriterionCount: number;
-}
+/** The tabbed page's rubric counts, for the move out of the current phase. */
+type PhaseMoveFacts = Omit<Parameters<typeof blockerFragments>[0], 'currentPhase'>;
 
 const TARGETS = SPEC_STATUSES.filter((s) => s !== 'draft');
 const MENU_WIDTH = 220;
@@ -45,10 +37,18 @@ export function PhaseSelect({
   onMoved: (to: SpecStatus) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<SpecStatus | null>(null);
+  // The move the reader chose, pinned with the phase it was chosen FROM: the page's
+  // phase is live (t-11), and a confirmation must never turn into a different move.
+  const [move, setMove] = useState<{ from: SpecStatus; to: SpecStatus } | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Moved elsewhere while the reader was deciding: close, so nothing confirms a move
+  // from a phase the Spec is no longer in.
+  useEffect(() => {
+    if (move && move.from !== phase) setMove(null);
+  }, [phase, move]);
 
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return;
@@ -56,21 +56,44 @@ export function PhaseSelect({
     setMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.right - MENU_WIDTH) });
   }, [open]);
 
+  // Open: focus the first state the reader can choose.
+  useEffect(() => {
+    if (open && menuPos) menuRef.current?.querySelector<HTMLElement>('button:not([aria-disabled="true"])')?.focus();
+  }, [open, menuPos]);
+
   useEffect(() => {
     if (!open) return;
+    const close = () => {
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     function onDown(e: MouseEvent) {
       const t = e.target as Node;
       if (menuRef.current?.contains(t) || buttonRef.current?.contains(t)) return;
       setOpen(false);
     }
+    // Capture, and consume: the menu's keys are its own, not the page's (the build
+    // map clears its selection on a document-level Escape).
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('button') ?? []);
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      } else if (e.key === 'Tab') {
+        setOpen(false);
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        items[(at + step + items.length) % items.length].focus();
+      }
     }
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
 
@@ -107,12 +130,17 @@ export function PhaseSelect({
                   type="button"
                   role="menuitemradio"
                   aria-checked={current}
-                  disabled={current}
+                  // Kept focusable so the current state is announced; it just does nothing.
+                  aria-disabled={current}
                   onClick={() => {
+                    if (current) return;
                     setOpen(false);
-                    setTarget(s);
+                    // Focus the select first: the dialog returns focus to whatever held
+                    // it when it opened, and this menu item is about to unmount.
+                    buttonRef.current?.focus();
+                    setMove({ from: phase, to: s });
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm text-primary hover:bg-overlay disabled:cursor-default disabled:hover:bg-transparent"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm text-primary hover:bg-overlay focus:bg-overlay focus:outline-hidden aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
                 >
                   <span className="font-medium">{phaseDisplayName(s)}</span>
                   {current && <span className="text-xs text-muted">current</span>}
@@ -122,15 +150,15 @@ export function PhaseSelect({
           </div>,
           document.body,
         )}
-      {target && (
+      {move && (
         <ConfirmPhaseMove
           docId={docId}
-          from={phase}
-          to={target}
+          from={move.from}
+          to={move.to}
           facts={facts}
-          onClose={() => setTarget(null)}
+          onClose={() => setMove(null)}
           onMoved={(to) => {
-            setTarget(null);
+            setMove(null);
             onMoved(to);
           }}
         />
@@ -159,15 +187,6 @@ function ConfirmPhaseMove({
   const backward = SPEC_STATUSES.indexOf(to) < SPEC_STATUSES.indexOf(from);
   // Backward moves never carry blockers, as on the tabbed page.
   const blockers = backward ? [] : blockerFragments({ currentPhase: from, ...facts });
-  const narrativeBlocked = blockers.some((b) => b.em === 'The spec narrative');
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !submitting) onClose();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, submitting]);
 
   async function confirm() {
     setSubmitting(true);
@@ -182,46 +201,39 @@ function ConfirmPhaseMove({
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="phase-move-title"
-        className="w-full max-w-md rounded-xl border border-edge bg-panel shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-6 py-4 border-b border-edge">
-          <h2 id="phase-move-title" className="font-game text-base font-semibold text-heading">
-            Change spec state
-          </h2>
-        </div>
-        <div className="p-6 space-y-3 text-sm">
-          <p className="text-primary">
-            Move this spec from {phaseDisplayName(from)} {backward ? 'back ' : ''}to {phaseDisplayName(to)}?
-          </p>
-          {blockers.length > 0 && (
-            <p data-testid="phase-move-warnings" className="rounded-lg border border-edge bg-overlay px-3 py-2 text-status-warning-text">
-              {renderBlockers(blockers)} before {phaseDisplayName(to)}
-              {narrativeBlocked ? ' — use the refresh action to generate the update prompt' : ''}.
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-status-danger-text">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="px-6 py-4 border-t border-edge flex items-center justify-end gap-2">
+  // The shared dialog shell gives the focus trap, the consumed Escape and focus back to
+  // the select. While the write is in flight nothing closes it, so a failure is seen.
+  return (
+    <TagDialogShell
+      title="Change spec state"
+      testId="phase-move-dialog"
+      onClose={() => {
+        if (!submitting) onClose();
+      }}
+      footer={
+        <>
           <button type="button" className="verify-chip" onClick={onClose} disabled={submitting}>
             Cancel
           </button>
           <button type="button" className="verify-chip verify-chip-primary" onClick={confirm} disabled={submitting}>
             {submitting ? 'Moving…' : `Move to ${phaseDisplayName(to)}`}
           </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      }
+    >
+      <p className="text-sm text-primary">
+        Move this spec from {phaseDisplayName(from)} {backward ? 'back ' : ''}to {phaseDisplayName(to)}?
+      </p>
+      {blockers.length > 0 && (
+        <p data-testid="phase-move-warnings" className="rounded-lg border border-edge bg-overlay px-3 py-2 text-sm text-status-warning-text">
+          {blockerSummary(blockers, to)}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-status-danger-text">
+          {error}
+        </p>
+      )}
+    </TagDialogShell>
   );
 }

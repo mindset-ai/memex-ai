@@ -55,7 +55,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 /** One blocker = an emphasised entity + its "must be …" requirement. Fragments
  * sharing the same requirement merge their entities: "Decisions and Acceptance
  * Criteria (ACs) must be created…" rather than repeating the verb. */
-export interface BlockerPart {
+interface BlockerPart {
   em: string;
   rest: string;
 }
@@ -213,7 +213,7 @@ export function blockerFragments(p: {
 /** Render blocker parts, merging consecutive parts that share a requirement:
  * [Decisions|created] + [ACs|created] → "**Decisions** and **ACs** must be
  * created" (entities bold). Parts with different requirements join with "and". */
-export function renderBlockers(parts: BlockerPart[]) {
+function renderBlockers(parts: BlockerPart[]) {
   const groups: { ems: string[]; rest: string }[] = [];
   for (const part of parts) {
     const last = groups[groups.length - 1];
@@ -232,6 +232,23 @@ export function renderBlockers(parts: BlockerPart[]) {
       {g.rest}
     </span>
   ));
+}
+
+/**
+ * "<blockers> before <Target>." — the warning the tabbed page states before a forward
+ * move, with the narrative refresh hint when the prose is what blocks. Shared with the
+ * new Spec page's state select (spec-578 dec-18), so both pages warn in one sentence.
+ */
+export function blockerSummary(parts: BlockerPart[], target: SpecStatus) {
+  // spec-196 dec-3: when the staleness blocker is present, the sentence carries
+  // the how-to tail — the user shouldn't have to know where the refresh lives.
+  const narrativeBlocked = parts.some((b) => b.em === 'The spec narrative');
+  return (
+    <>
+      {renderBlockers(parts)} before {phaseDisplayName(target)}
+      {narrativeBlocked ? ' — use the refresh action to generate the update prompt' : ''}.
+    </>
+  );
 }
 
 export function TransitionSentence({
@@ -394,8 +411,7 @@ export function TransitionSentence({
     }
     return (
       <p className="text-sm text-secondary" data-testid="transition-sentence">
-        {renderBlockers(blockers)} before {phaseDisplayName(target)}
-        {refreshTail}.
+        {blockerSummary(blockers, target)}
       </p>
     );
   }
@@ -408,8 +424,7 @@ export function TransitionSentence({
     <p className="text-sm text-secondary" data-testid="transition-sentence">
       {showSummary && (
         <>
-          {renderBlockers(blockers)} before {phaseDisplayName(target)}
-          {refreshTail}.{' '}
+          {blockerSummary(blockers, target)}{' '}
         </>
       )}
       {question} {yesButton} {noButton}

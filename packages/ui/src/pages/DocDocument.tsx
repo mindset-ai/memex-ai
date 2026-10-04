@@ -1139,7 +1139,7 @@ export function DocDocument() {
               }}
               onCancelBrowse={() => setSelectedTab(null)}
             />
-{/* The coding-agent handoff lines — the Review prompt for a non-editor in
+            {/* The coding-agent handoff lines — the Review prompt for a non-editor in
                 Specify, the phase's own prompt for an editor. Shared with the new
                 Spec page (spec-578 dec-18); the history lives beside them. */}
             <PhaseHandoffLines phase={phase} canEdit={canEdit} context={handoffContext} orgBlocks={orgBlocks} />

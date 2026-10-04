@@ -254,11 +254,10 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
-      {phase !== 'done' && (
-        <div className="mt-2 space-y-1 text-sm">
-          <PhaseHandoffLines phase={phase as SpecStatus} canEdit={canEdit} context={handoffContext} orgBlocks={orgBlocks} />
-        </div>
-      )}
+      {/* Hidden when empty (draft, done, or a non-editor outside Specify): no stray gap. */}
+      <div className="mt-2 space-y-1 text-sm empty:hidden">
+        <PhaseHandoffLines phase={phase as SpecStatus} canEdit={canEdit} context={handoffContext} orgBlocks={orgBlocks} />
+      </div>
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         {/* t-14: the reading lenses are titled as the prototype titles them. */}
         <h2 id="lens-title" className={READING_TITLE[lens] ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
