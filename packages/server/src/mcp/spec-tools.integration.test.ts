@@ -275,14 +275,78 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(reload!.status).toBe("specify");
   });
 
-  it("publish_spec refuses already-published Specs", async () => {
+  // spec-511 ac-6: publishing something already published succeeds quietly —
+  // no error, no write — instead of reporting a failure for a no-op.
+  const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-6";
+
+  it("publish_spec on an already-published Spec succeeds without writing", async () => {
+    tagAc(AC_REPUBLISH);
     const doc = await createDocDraft(actor.account.id, "AlreadyPublished", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
     await callTool(actor.user.id, "publish_spec", { ref });
-    const second = await callTool(actor.user.id, "publish_spec", { ref });
-    expect(second.isError).toBe(true);
-    expect(second.content[0].text).toMatch(/already published/);
+    const before = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
+
+    // callTool opts into verbose by default; the terse no-op line is the default MCP shape.
+    const again = await callTool(actor.user.id, "publish_spec", { ref, verbose: false });
+    const sameStatus = await callTool(actor.user.id, "publish_spec", { ref, status: "specify", verbose: false });
+
+    for (const result of [again, sameStatus]) {
+      expect(result.isError).toBeFalsy();
+      expect(result.content[0].text).toMatch(/already published to "specify" — nothing changed/);
+    }
+    const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
+    expect(after!.status).toBe("specify");
+    expect(before!.statusChangedAt).not.toBeNull();
+    expect(after!.statusChangedAt?.getTime()).toBe(before!.statusChangedAt?.getTime());
+  });
+
+  it("publish_spec asking an already-published Spec for a different phase points at update_doc", async () => {
+    tagAc(AC_REPUBLISH);
+    const doc = await createDocDraft(actor.account.id, "PublishedElsewhere", "P", "spec");
+    created.docs.push(doc.id);
+    const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
+    await callTool(actor.user.id, "publish_spec", { ref });
+
+    const move = await callTool(actor.user.id, "publish_spec", { ref, status: "build" });
+
+    expect(move.isError).toBe(true);
+    expect(move.content[0].text).toMatch(/already published.*update_doc\(\{status\}\)/s);
+    const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
+    expect(after!.status).toBe("specify");
+  });
+
+  it("publish_spec on an already-published Spec honours verbose", async () => {
+    tagAc(AC_REPUBLISH);
+    const doc = await createDocDraft(actor.account.id, "VerboseRepublish", "P", "spec");
+    created.docs.push(doc.id);
+    const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
+    await callTool(actor.user.id, "publish_spec", { ref });
+
+    const verbose = await callTool(actor.user.id, "publish_spec", { ref, verbose: true });
+
+    expect(verbose.isError).toBeFalsy();
+    expect(verbose.content[0].text).toContain("VerboseRepublish");
+    expect(verbose.content[0].text).not.toMatch(/nothing changed/);
+  });
+
+  // ac-6's second half is about spec operations in general, not publish alone:
+  // pin the ones that load a Spec through the same guard.
+  it.each([
+    ["publish_spec", {}],
+    ["assess_spec", { mode: "phase", target: "build" }],
+  ])("%s pointed at a standard fails plainly", async (tool, extra) => {
+    tagAc(AC_REPUBLISH);
+    const doc = await createDocDraft(actor.account.id, `NotASpec ${tool}`, "P", "standard");
+    created.docs.push(doc.id);
+
+    const result = await callTool(actor.user.id, tool, {
+      ref: `${actor.account.slug}/main/standards/${doc.handle}`,
+      ...extra,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/is a standard, not a Spec/);
   });
 
   it("get_spec_status reports counts and lineage (via get_doc)", async () => {

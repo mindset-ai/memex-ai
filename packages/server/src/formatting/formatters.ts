@@ -1471,8 +1471,8 @@ function formatTaskList(
 const READY_TASKS_PREAMBLE = [
   "**Before you start a task:**",
   "1. Re-read the Spec narrative with `get_doc(specHandle)` — resolved decisions are constraints on how you implement.",
-  "2. `search_memex({ query, kind: 'standard' })` for the area you're touching. Zero results isn't a skip-signal; it's a cold-start signal — note the gap and consider `create_standard` once a pattern stabilises.",
-  "3. Read existing code before writing new code (`list_symbols`, `code_search`, `get_symbol` with include:['dependencies']).",
+  "2. `search_memex({ query, kind: 'standard' })` for the area you're touching. Zero results isn't a skip-signal; it's a cold-start signal — note the gap and, once a pattern stabilises, create the standard with `create_doc({ docType: 'standard' })`.",
+  "3. Read the existing code before writing new code.",
   "",
   "A task is `complete` only when verification actually runs — type checks pass, tests pass, the new code path is exercised. Plausibility is the failure mode.",
 ].join("\n");

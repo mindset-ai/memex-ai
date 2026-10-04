@@ -89,32 +89,47 @@ describe('spec-578 ac-26: the done lens is the Spec\'s record, as DoneSummary sh
   });
 });
 
-describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', () => {
-  it('a centred headline in the display face, the preview\'s line, the summary, and act-style buttons', () => {
-    tagAc(`${AC}/ac-45`);
+describe('spec-578 ac-52: the done lens wears the prototype\'s record (t-14)', () => {
+  it('an open, centred record: a headline in the display face, SUMMARY in small caps, act-style buttons', () => {
+    tagAc(`${AC}/ac-52`);
     show('verify');
     const summary = screen.getByTestId('done-summary');
     expect(summary).toHaveClass('done-reading');
     expect(within(summary).getByText(/This spec will be completed/)).toHaveClass('font-game');
-    expect(summary).toHaveTextContent('A preview — spec-7 is still in Verify. The record below fills in as it closes.');
     expect(within(summary).getByRole('heading', { name: 'Summary' })).toHaveClass('map-colhead');
     expect(screen.getByTestId('done-read-spec')).toHaveClass('verify-chip');
+  });
+
+  it('once done, Reopen is an act-style button too', () => {
+    tagAc(`${AC}/ac-52`);
+    show('done');
+    expect(screen.getByTestId('done-reopen')).toHaveClass('verify-chip');
+  });
+});
+
+// The preview's wording and where Reopen is offered are the done lens's behaviour
+// (ac-26), not its styling — kept apart so ac-52 rests on styling alone (#776 review).
+describe('spec-578 ac-26: the done lens says what a preview is, and when Reopen comes', () => {
+  it('a preview explains itself and says Reopen appears once the Spec is done', () => {
+    tagAc(`${AC}/ac-26`);
+    show('verify');
+    const summary = screen.getByTestId('done-summary');
+    expect(summary).toHaveTextContent('A preview — spec-7 is still in Verify. The record below fills in as it closes.');
     expect(summary).toHaveTextContent('Reopen appears once the Spec is done.');
   });
 
-  it('once done, no preview line and no Reopen note; Reopen is an act-style button', () => {
-    tagAc(`${AC}/ac-45`);
+  it('once done, neither the preview line nor the Reopen note shows', () => {
+    tagAc(`${AC}/ac-26`);
     show('done');
     const summary = screen.getByTestId('done-summary');
     expect(summary).not.toHaveTextContent('A preview');
     expect(summary).not.toHaveTextContent('Reopen appears once');
-    expect(screen.getByTestId('done-reopen')).toHaveClass('verify-chip');
   });
 });
 
 describe('spec-578 t-14: the done lens\'s buttons open the lens that reads it', () => {
   it('"Read the spec" opens Specify and "QA report" opens Verify, unfolding nothing below', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     const onOpenLens = vi.fn();
     const m = model('verify');
     m.doc = { ...m.doc, sections: [{ id: 'q1', seq: 9, sectionType: 'qa_report', title: 'QA Report', content: 'Body.', createdAt: '2026-09-30T10:00:00Z' }] } as never;

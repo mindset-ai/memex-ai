@@ -1483,7 +1483,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   }
 
   it("REF_PROBE_SKIP entries reference real specs", () => {
-    const names = new Set(toolSpecs.map((s) => s.name));
+    const names = new Set<string>(toolSpecs.map((s) => s.name));
     const stale = [...REF_PROBE_SKIP.keys()].filter((n) => !names.has(n));
     expect(stale, stale.length === 0 ? "" : `stale SKIP entries: ${stale.join(", ")}`).toEqual([]);
   });

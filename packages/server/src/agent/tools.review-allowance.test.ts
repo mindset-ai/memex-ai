@@ -62,13 +62,13 @@ describe("spec-126 reviewer tool allowance", () => {
   it("isToolAllowedForReviewer is fail-closed: mutations blocked, reads/comments allowed (ac-5)", () => {
     tagAc(AC(5));
     for (const blocked of BLOCKED) {
-      expect(isToolAllowedForReviewer(blocked), `${blocked} blocked`).toBe(false);
+      expect(isToolAllowedForReviewer(blocked, {}), `${blocked} blocked`).toBe(false);
     }
     for (const allowed of ALLOWED) {
-      expect(isToolAllowedForReviewer(allowed), `${allowed} allowed`).toBe(true);
+      expect(isToolAllowedForReviewer(allowed, {}), `${allowed} allowed`).toBe(true);
     }
     // An unknown tool name fails closed.
-    expect(isToolAllowedForReviewer("totally_new_mutation")).toBe(false);
+    expect(isToolAllowedForReviewer("totally_new_mutation", {})).toBe(false);
   });
 
   // spec-126 ac-15 — the write-gate predicate. isReadOnlyTool decides what a

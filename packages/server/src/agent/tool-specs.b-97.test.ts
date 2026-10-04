@@ -111,7 +111,9 @@ describe("b-97 ac-6 — delete_decision uses the same auth gate as existing deci
 describe("b-97 ac-7 — restore is via update_decision, not a dedicated restore_decision tool", () => {
   it("no restore_decision tool is registered", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-7");
-    const restoreTool = toolSpecs.find((s) => s.name === "restore_decision");
+    // Widened to string: restore_decision is (correctly) not a ServerToolName,
+    // so the typed comparison would not compile — which is this AC's point.
+    const restoreTool = toolSpecs.find((s) => (s.name as string) === "restore_decision");
     expect(restoreTool).toBeUndefined();
   });
 

@@ -419,7 +419,7 @@ export const decisionsTools: ToolSpec[] = [
     // are hard deletes). Matches the tool-annotations DESTRUCTIVE matrix.
     annotations: { title: "Delete decision", readOnlyHint: false, destructiveHint: false },
     description:
-      "Soft-delete a decision: transitions it to status `deleted`. Deleted decisions are hidden from `get_doc`, the default `list_decisions` API, and the Open/Resolved/Candidate tabs in the UI, but remain queryable via `?include=deleted` so a Deleted tab can surface them for review. There is NO hard delete — `update_decision({ref, status: 'open'|'resolved'|'candidate'|'rejected'})` restores a deleted decision to the requested status. Use this when a decision was created in error (wrong title, wrong options, third attempt at the same question) and is cluttering the spec read view (b-97).",
+      "Soft-delete a decision: transitions it to status `deleted`. Deleted decisions are hidden from `get_doc`, the default decision listings, and the Open/Resolved/Candidate tabs in the UI, but remain queryable via `?include=deleted` so a Deleted tab can surface them for review. There is NO hard delete — `update_decision({ref, status: 'open'|'resolved'|'candidate'|'rejected'})` restores a deleted decision to the requested status. Use this when a decision was created in error (wrong title, wrong options, third attempt at the same question) and is cluttering the spec read view (b-97).",
     schema: {
       ref: z
         .string()

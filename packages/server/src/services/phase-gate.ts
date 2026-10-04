@@ -29,39 +29,73 @@
 import { ValidationError } from "../types/errors.js";
 import {
   isForwardTransition,
+  operationsOf,
+  resolveOperation,
   toolManifest,
   PHASE_GATING_CATALOG,
+  type HomePhase,
   type ToolManifestEntry,
   type PhaseGateGroup,
 } from "@memex/shared";
 import { isSpecStatus } from "../types/roles.js";
-import type {
-  ToolCtx,
+import {
+  operationSet,
+  type ToolCtx,
 } from "../agent/handlers/tool-contract.js";
 
 const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
   toolManifest.map((e) => [e.name, e]),
 );
 
-// dec-18: narrative section tools are NEVER ahead-gated (they run in every
+// spec-511 t-8 (dec-6): every rule below is decided per OPERATION — the
+// `"<tool>:<verb>"` the call performs, with that verb's own homePhase — never per
+// tool name, so a fold that puts verbs of different phases in one tool (t-13's
+// `ac`: create 'specify', discontinue-events null) keeps each verb's gate.
+
+// dec-18: narrative section operations are NEVER ahead-gated (they run in every
 // working phase), but the done-reopen rule (dec-22) DOES apply to them — so
 // they count as spec primitives for the done check even though homePhase=null.
-const NARRATIVE_SECTION_TOOLS = new Set<string>([
-  "add_section",
-  "update_section",
-  "retitle_section",
-  "delete_section",
+const NARRATIVE_SECTION_OPERATIONS = operationSet([
+  "add_section:add",
+  "update_section:update",
+  "retitle_section:retitle",
+  "delete_section:delete",
 ]);
 
-// The task/bridge tools (home 'build'). convert_issue_to_task / kick_task_to_issue
+// The task/bridge operations (home 'build'). convert-to-task / kick-from-task
 // mint or destroy a TASK, so they follow the task rules, not the issue rules (dec-19).
-const TASK_TOOLS = new Set<string>([
-  "create_task",
-  "update_task",
-  "delete_task",
-  "convert_issue_to_task",
-  "kick_task_to_issue",
+const TASK_OPERATIONS = operationSet([
+  "create_task:create",
+  "update_task:update",
+  "delete_task:delete",
+  "convert_issue_to_task:convert-to-task",
+  "kick_task_to_issue:kick-from-task",
 ]);
+
+interface GatedOperation {
+  /** `"<tool>:<verb>"` — for a verb the tool lacks, its first declared verb. */
+  key: string;
+  homePhase: HomePhase;
+}
+
+/** The operation a mutating call performs, or null when the gate has nothing to
+ *  say (unknown or read-only). A verb the tool does not declare is gated as the
+ *  tool's first verb when all its verbs share a phase — same group, same message
+ *  as before; the handler's schema then rejects it — and passes ungated when
+ *  they disagree. */
+function gatedOperationOf(
+  entry: ToolManifestEntry,
+  input: Record<string, unknown>,
+): GatedOperation | null {
+  const operation = resolveOperation(entry.name, input);
+  if (operation) {
+    return operation.spec.readOnly ? null : { key: operation.key, homePhase: operation.spec.homePhase };
+  }
+  if (entry.readOnlyHint) return null;
+  const phases = new Set(Object.values(entry.verbs).map((verb) => verb.homePhase));
+  if (phases.size !== 1) return null;
+  return { key: operationsOf(entry.name)[0], homePhase: [...phases][0] };
+}
 
 /** The message group for a mutating tool, used to select the refusal string.
  *  `planning` (decisions + scope AND implementation ACs) is never hard-refused —
@@ -73,9 +107,9 @@ const TASK_TOOLS = new Set<string>([
  *  (assess_spec rubric + spec-391 + the create_ac coverage footer), so refusing
  *  them ahead of build would make that gate unsatisfiable. So `create_ac` is a
  *  planning tool for both kinds; only tasks and the QA report are build-home. */
-function groupOf(toolName: string): PhaseGateGroup {
-  if (TASK_TOOLS.has(toolName)) return "task";
-  if (toolName === "write_qa_report") return "qa_report";
+function groupOf(operation: string): PhaseGateGroup {
+  if (TASK_OPERATIONS.has(operation)) return "task";
+  if (operation === "write_qa_report:write-qa-report") return "qa_report";
   return "planning";
 }
 
@@ -92,7 +126,9 @@ export async function enforcePhaseGate(
   ctx: ToolCtx,
 ): Promise<string | null> {
   const entry = manifestByName.get(toolName);
-  if (!entry || entry.readOnlyHint) return null;
+  if (!entry) return null;
+  const operation = gatedOperationOf(entry, input);
+  if (!operation) return null;
   // dec-2/dec-23: only the agent channels (mcp / in_app_agent) route through
   // this seam, and they are gated IDENTICALLY. The human web UI (rest_ui) drives
   // its mutations through the REST handlers, not this seam, so it is
@@ -117,8 +153,8 @@ export async function enforcePhaseGate(
   const current = resolved.doc.status;
   if (!isSpecStatus(current)) return null;
 
-  const home = entry.homePhase;
-  const isSpecPrimitive = home !== null || NARRATIVE_SECTION_TOOLS.has(toolName);
+  const home = operation.homePhase;
+  const isSpecPrimitive = home !== null || NARRATIVE_SECTION_OPERATIONS.has(operation.key);
 
   // dec-22: a done Spec is a deliberate closed placement (spec-464 dec-1 removed
   // the old auto-reopen). Spec-primitive mutations are refused reopen-first;
@@ -136,7 +172,7 @@ export async function enforcePhaseGate(
     // home 'specify') are allowed one step early in draft with a publish nudge
     // (dec-3/5); draft and specify share the planning toolset. Only tasks and the
     // QA report (home 'build') hard-refuse ahead.
-    const group = groupOf(toolName);
+    const group = groupOf(operation.key);
     if (group === "planning") return PHASE_GATING_CATALOG.draftPlanningNudge;
     const message =
       PHASE_GATING_CATALOG.refusals[`${group}:${current}`] ??
@@ -149,7 +185,7 @@ export async function enforcePhaseGate(
   // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
   // late scope tweaks), so neither gets a note. Tasks and the decision tools may
   // get a soft advisory when revisited late (dec-21).
-  const group = groupOf(toolName);
-  if (group === "qa_report" || toolName === "create_ac") return null;
+  const group = groupOf(operation.key);
+  if (group === "qa_report" || operation.key === "create_ac:create") return null;
   return PHASE_GATING_CATALOG.behindAdvisory[current] ?? null;
 }

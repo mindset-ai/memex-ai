@@ -3,9 +3,13 @@
 // The doc-14 refactor consolidated 62 MCP tools down to ~32. Removed names
 // hard-cut with a structured error pointing at the replacement (no silent
 // breakage, no permanent aliases). b-36 then collapsed each tool's identity
-// arg surface to a single canonical `ref` — this file still tracks REMOVED
-// tool names, but the entries' notes now describe the ref-based call shape.
-// This file is the single source of truth — it powers:
+// arg surface to a single canonical `ref` — the entries' notes describe the
+// ref-based call shape.
+//
+// spec-511 t-7 (dec-4, ac-12): the retired names are DECLARED in @memex/shared
+// (`retiredToolNames`, beside the tool manifest) — this map is a view over that
+// declaration, never a second registry [per std-16]. Add, re-point or retire a
+// name THERE. It powers:
 //
 //   1. Runtime: the MCP request handler in `app.ts` checks here when an unknown tool
 //      name comes in and surfaces the migration error to the client.
@@ -13,9 +17,8 @@
 //      and asserts the structured error fires.
 //   3. Parity gate: `tools-coverage.regression.test.ts` (t-10) asserts every old
 //      name is absent from both the MCP and the React UI agent surfaces.
-//
-// Adding/removing entries: bump both the runtime check and the parity gate. Don't
-// duplicate the list anywhere else.
+
+import { retiredToolNames } from "@memex/shared";
 
 export interface MigrationEntry {
   /** The replacement tool the agent should call instead. */
@@ -24,189 +27,15 @@ export interface MigrationEntry {
   note: string;
 }
 
-/**
- * Old tool name → migration entry. Generated mechanically from the doc-14 cut/keep/
- * rename mapping in the t-2 PR description.
- */
-export const MIGRATION_MAP: Record<string, MigrationEntry> = {
-  // ── doc CRUD: type-specific listers + helpers fold into the generic doc tools ──
-  list_standards: {
-    replacement: "list_docs",
-    note: "Use `list_docs({ memex, docType: 'standard' })` instead.",
-  },
-  get_standard: {
-    replacement: "get_doc",
-    note: "Use `get_doc({ ref })` with a canonical standard ref (e.g. `mindset/main/standards/std-5`).",
-  },
-  get_doc_url: {
-    replacement: "get_doc",
-    note: "`get_doc` already returns the public URL in its response.",
-  },
-  create_standard: {
-    replacement: "create_doc",
-    note: "Use `create_doc({ title, sections, docType: 'standard', description? })` instead.",
-  },
-  update_doc_status: {
-    replacement: "update_doc",
-    note: "Use `update_doc({ ref, status })` with a canonical doc ref.",
-  },
-  update_doc_title: {
-    replacement: "update_doc",
-    note: "Use `update_doc({ ref, title })` with a canonical doc ref.",
-  },
-  update_standard: {
-    replacement: "update_section",
-    note: "Use `update_section({ ref })` to apply prose edits, or `propose_standard_change` to record a reviewer-bound revision.",
-  },
-
-  // ── decisions ──
-  add_draft_decision: {
-    replacement: "create_decision",
-    note: "Use `create_decision({ ref, title, context })` with the parent doc's canonical ref.",
-  },
-  propose_decision: {
-    replacement: "create_decision",
-    note: "Use `create_decision({ ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
-  },
-  reopen_decision: {
-    replacement: "update_decision",
-    note: "Use `update_decision({ ref, status: 'open' })` with the decision's canonical ref.",
-  },
-  get_decision_impact: {
-    replacement: "get_doc",
-    note: "Use `get_doc({ ref })` — the doc state already lists each decision and the tasks blocked by it.",
-  },
-  affected_by_decision: {
-    replacement: "search_memex",
-    note: "Use `search_memex({ memex, query: 'dec-N', kind: 'standard' })` to find standards that cite a decision.",
-  },
-
-  // ── search_standards → search_memex (b-34) ──
-  search_standards: {
-    replacement: "search_memex",
-    note: "Use `search_memex({ memex, query, kind: 'standard' })` instead. `search_memex` covers Briefs, Standards, free-form documents, and Decisions in one tool; pass `kind` to restrict scope.",
-  },
-
-  // ── tasks ──
-  add_draft_task: {
-    replacement: "create_task",
-    note: "Use `create_task({ ref, title, description, acceptanceCriteria, sectionRef })` with the parent doc's canonical ref.",
-  },
-  update_task_status: {
-    replacement: "update_task",
-    note: "Use `update_task({ ref, status: 'not_started' | 'in_progress' | 'complete' })` with the task's canonical ref.",
-  },
-  add_blocker: {
-    replacement: "update_task",
-    note: "Use `update_task({ ref, addBlockerRef: '<canonical decision or task ref>' })` instead.",
-  },
-  remove_blocker: {
-    replacement: "update_task",
-    note: "Use `update_task({ ref, removeBlockerRef: '<canonical decision or task ref>' })` instead.",
-  },
-  promote_task: {
-    replacement: "create_doc",
-    note: "Use `create_doc({ docType: 'spec', title, purpose, promoteFromTaskRef: '<canonical task ref>' })` instead.",
-  },
-  get_ready_tasks: {
-    replacement: "get_doc",
-    note: "Use `get_doc({ ref })` — the doc state lists every task with its blockers (an empty blocker list = ready).",
-  },
-  get_dependents: {
-    replacement: "get_doc",
-    note: "Use `get_doc({ ref })` on the parent Spec — the formatted output lists dependent execution plans.",
-  },
-
-  // ── comments ──
-  list_doc_comments: {
-    replacement: "list_comments",
-    note: "Use `list_comments({ ref })` with a canonical doc ref.",
-  },
-  list_task_notes: {
-    replacement: "list_comments",
-    note: "Use `list_comments({ ref, mode: 'task_notes' })` with a canonical task ref.",
-  },
-  list_open_questions: {
-    replacement: "list_comments",
-    note: "Use `list_comments({ ref, types: ['question'] })` with a canonical doc ref.",
-  },
-  review_doc_comments: {
-    replacement: "list_comments",
-    note: "Use `list_comments({ ref, mode: 'review' })`. Defaults to excluding agent `progress` notes.",
-  },
-  resolve_comment: {
-    replacement: "update_comment",
-    note: "Use `update_comment({ ref, status: 'resolved', resolution })` with the comment's canonical ref.",
-  },
-
-  // ── spec lifecycle ──
-  assess_phase_transition: {
-    replacement: "assess_spec",
-    note: "Use `assess_spec({ ref, mode: 'phase', target: 'specify' | 'build' | 'verify' | 'done' })` instead.",
-  },
-  assess_narrative_freshness: {
-    replacement: "assess_spec",
-    note: "Use `assess_spec({ ref, mode: 'narrative' })` instead.",
-  },
-  assess_comments_status: {
-    replacement: "assess_spec",
-    note: "Use `assess_spec({ ref, mode: 'comments' })` instead.",
-  },
-  mark_narrative_consolidated: {
-    replacement: "assess_spec",
-    note: "Use `assess_spec({ ref, mode: 'consolidate' })` instead.",
-  },
-  // b-105: legacy `assess_brief` tool name from the pre-Spec era. The new
-  // canonical is `assess_spec`.
-  assess_brief: {
-    replacement: "assess_spec",
-    note: "Use `assess_spec({ ref, mode, target? })` — same signature, renamed in b-105.",
-  },
-
-  // ── execution plans ──
-  submit_execution_plan: {
-    replacement: "create_doc",
-    note: "Use `create_doc({ docType: 'execution_plan', linkedTaskRef, title?, sections?, readinessAssessment? })` instead.",
-  },
-  get_execution_plan: {
-    replacement: "list_docs",
-    note: "Use `list_docs({ docType: 'execution_plan' })`, or `get_doc({ ref })` on the plan ref directly.",
-  },
-
-  // ── codebase intelligence ──
-  get_repo_overview: {
-    replacement: "get_repo",
-    note: "Use `get_repo({ repoRef })` — the response carries counts, tech stack, domains, and structural conventions.",
-  },
-  set_repo_domain_aliases: {
-    replacement: "update_repo",
-    note: "Use `update_repo({ repoRef, domainAliases: { domainName, aliases, description? } })` instead.",
-  },
-  find_symbol: {
-    replacement: "list_symbols",
-    note: "Use `list_symbols({ repoRef, query, kind?, exportedOnly?, domain? })` instead.",
-  },
-  get_endpoints: {
-    replacement: "list_symbols",
-    note: "Use `list_symbols({ repoRef, kind: 'endpoint', domain?, framework? })` instead.",
-  },
-  get_dependencies: {
-    replacement: "get_symbol",
-    note: "Use `get_symbol({ repoRef, fileId | path, include: ['dependencies'], direction? })` instead.",
-  },
-  get_impact: {
-    replacement: "get_symbol",
-    note: "Use `get_symbol({ repoRef, fileId | path, include: ['impact'], depth? })` instead.",
-  },
-  get_call_graph: {
-    replacement: "get_symbol",
-    note: "Use `get_symbol({ repoRef, symbolId, include: ['calls'], direction?, includeNoise?, limit? })` instead.",
-  },
-  get_file_content: {
-    replacement: "get_file",
-    note: "Use `get_file({ repoRef, fileId | path })` instead.",
-  },
-};
+/** Old tool name → migration entry, projected from the shared declaration. */
+export const MIGRATION_MAP: Readonly<Record<string, MigrationEntry>> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(retiredToolNames).map(([oldName, { tool, note }]) => [
+      oldName,
+      { replacement: tool, note },
+    ]),
+  ),
+);
 
 /** All removed tool names. Useful for parity-test assertions. */
 export const REMOVED_TOOL_NAMES: readonly string[] = Object.freeze(

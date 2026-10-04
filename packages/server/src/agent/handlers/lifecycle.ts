@@ -203,7 +203,7 @@ export const lifecycleTools: ToolSpec[] = [
     name: "publish_spec",
     annotations: { title: "Publish Spec", readOnlyHint: false, destructiveHint: false },
     description:
-      'Transition a Spec out of draft. Defaults to "specify" status. Pass `status` to override. Run `assess_spec({mode:\'phase\'})` first for any forward move past specify. Refuses already-published Specs (use update_doc({status}) for further moves).',
+      'Transition a Spec out of draft. Defaults to "specify" status. Pass `status` to override. Run `assess_spec({mode:\'phase\'})` first for any forward move past specify. Re-publishing an already-published Spec is a no-op success; to move a published Spec to another phase use update_doc({status}).',
     schema: {
       ref: z
         .string()
@@ -225,6 +225,18 @@ export const lifecycleTools: ToolSpec[] = [
       const missionUuid = resolved.doc.id;
       const doc = await loadSpec(memexId, missionUuid);
       if (doc.status !== "draft") {
+        // spec-511 ac-6: re-publishing is a no-op, not a failure — an agent that
+        // retries a publish (or never saw the first one land) gets the state it
+        // asked for. Asking for a DIFFERENT phase is a phase move, which stays
+        // update_doc's job (it carries the readiness discipline).
+        if (status === undefined || status === doc.status) {
+          if (ctx.verbose) {
+            const state = await fullDocState(memexId, doc.id);
+            return await formatState(await ctx.workspaceUrl(memexId), state, ctx);
+          }
+          const phaseLine = formatTerseSpecPhase(doc.status) ?? "";
+          return `Spec ref: ${buildDocRef(slugs, doc)} is already published to "${doc.status}" — nothing changed. ${phaseLine}`.trim();
+        }
         throw new ValidationError(
           `Spec ${doc.handle} is already published (current status: ${doc.status}). Use update_doc({status}) to change status further.`,
         );
@@ -347,7 +359,7 @@ export const lifecycleTools: ToolSpec[] = [
     // bare flag under-informs. Whoever sets the flag IS the contact (dec-2), so
     // there is no person to pick either.
     //
-    // Deliberately absent from GATED_SPEC_TOOLS — see the note at the exclusion
+    // Deliberately absent from GATED_SPEC_OPERATIONS — see the note at the exclusion
     // site in services/checkout-gate.ts for why (dec-6).
     name: "set_sensitive",
     annotations: { title: "Flag Spec as sensitive", readOnlyHint: false, destructiveHint: false },

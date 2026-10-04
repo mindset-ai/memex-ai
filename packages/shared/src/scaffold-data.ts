@@ -35,7 +35,7 @@ import type {
   ToolNode,
   TransitionRubric,
 } from './scaffold-model.js';
-import { toolManifest, type ToolManifestEntry } from './tool-manifest.js';
+import { toolManifest, type ToolManifestEntry, type ToolName } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -858,7 +858,7 @@ const PHASE_BUILD_DISCIPLINE: PromptBlockNode = {
     '- **Before you start a task:**\n' +
     '  1. Re-read the Spec narrative with `get_doc(specHandle)` — resolved decisions are constraints on how you implement.\n' +
     '  2. `search_memex({ query, kind: \'standard\' })` for the area you\'re touching. Zero results isn\'t a skip-signal; it\'s a cold-start signal — note the gap and consider creating the standard once a pattern stabilises.\n' +
-    '  3. Read existing code before writing new code (`list_symbols`, `code_search`, `get_symbol` with include:[\'dependencies\']).\n' +
+    '  3. Read the existing code before writing new code.\n' +
     '- **Standards discipline applies in build:** search before you write, **stay watchful as you implement** (drift often surfaces mid-change, not at the start), flag drift when you see it, propose changes when a rule is wrong. If `search_memex({ query, kind: \'standard\' })` returns nothing for the area you\'re working in, note the gap — once the pattern stabilises, create the standard with `create_doc(title, sections, docType: \'standard\')` so the next agent inherits the rule.',
   rationale:
     'Build-phase rules of engagement: tasks first-class, "plausibility is the failure mode", pre-task ritual (re-read narrative, search standards, read code), standards discipline. Mirrors the "## Phase discipline" block of `build/system.md`.',
@@ -1027,6 +1027,11 @@ const REACT_ONLY_BLOCK_IDS = [
   'context-awareness',
 ] as const;
 
+// spec-511 t-1 (ac-17): what a phase allowance may name — a real tool, or one of
+// the two pseudo-entries the allowance prose has always carried. A renamed tool
+// fails the typecheck here rather than leaving a phase allowing a ghost.
+type AllowanceName = ToolName | 'execution_plans' | 'update_doc(status=done)';
+
 const PHASE_DRAFT: PhaseNode = {
   kind: 'phase',
   phase: 'draft',
@@ -1039,8 +1044,8 @@ const PHASE_DRAFT: PhaseNode = {
       'resolve_decision',
       'search_memex',
       'get_doc',
-    ],
-    blocked: ['create_task', 'execution_plans'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['create_task', 'execution_plans'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:
@@ -1059,8 +1064,8 @@ const PHASE_PLAN: PhaseNode = {
       'resolve_decision',
       'search_memex',
       'get_doc',
-    ],
-    blocked: ['create_task', 'execution_plans'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['create_task', 'execution_plans'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc', 'grounding-handoff'],
   rationale:
@@ -1084,8 +1089,8 @@ const PHASE_BUILD: PhaseNode = {
       'update_section',
       'create_decision',
       'resolve_decision',
-    ],
-    blocked: [],
+    ] satisfies readonly AllowanceName[],
+    blocked: [] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
@@ -1107,8 +1112,8 @@ const PHASE_VERIFY: PhaseNode = {
       'add_comment',
       'update_comment',
       'resolve_decision',
-    ],
-    blocked: ['update_doc(status=done)'],
+    ] satisfies readonly AllowanceName[],
+    blocked: ['update_doc(status=done)'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
@@ -1120,7 +1125,7 @@ const PHASE_DONE: PhaseNode = {
   phase: 'done',
   intent: 'read-only retrospective.',
   allowance: {
-    allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'],
+    allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
       'update_section',
       'add_section',
@@ -1131,7 +1136,7 @@ const PHASE_DONE: PhaseNode = {
       'update_task',
       'delete_task',
       'add_comment',
-    ],
+    ] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:
@@ -1203,7 +1208,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   assess_spec:
     'Deterministic Spec assessment — phase rubric, narrative freshness, comments survey, or consolidate. Called before any forward phase move.',
   publish_spec:
-    'Transition a Spec out of draft. Refuses already-published Specs; the user owns the phase transition in both directions.',
+    'Transition a Spec out of draft. Re-publishing is a no-op; moving a published Spec to another phase is update_doc; the user owns the phase transition in both directions.',
   ground_spec:
     'Mark a Spec code-grounded after verifying its resolved decisions against current source. MCP-only, requires codebase_present; stamps who/when as a verification badge.',
   set_sensitive:

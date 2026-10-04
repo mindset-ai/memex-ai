@@ -29,6 +29,7 @@ import {
   assertRefNotUuid,
 } from "../../mcp/refs.js";
 import type { ResolvedEntity } from "../../services/resolver.js";
+import type { AgentOnlyToolName } from "../tool-specs.js";
 import {
   type AcKind,
 } from "../../services/acs.js";
@@ -40,7 +41,11 @@ import { getOrgIdForMemex } from "../../services/memexes.js";
 import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
+  operationsOf,
+  resolveOperation,
   type GuidanceBlock,
+  type ToolName,
+  type ToolOperation,
 } from "@memex/shared";
 import type { MemexSearchHit } from "../../services/memex-search.js";
 // Codebase-intelligence service + formatter imports removed per doc-24 dec-1
@@ -425,8 +430,57 @@ interface ToolAnnotations {
   destructiveHint: boolean;
 }
 
+/** spec-511 t-1 (ac-17): every name a server tool can carry — the MCP manifest's
+ *  names plus the in-app-only tools that are deliberately absent from it. */
+export type ServerToolName = ToolName | AgentOnlyToolName;
+
+/** spec-511 t-1 (ac-17): build a tool-name allow-list whose members are checked
+ *  against the real catalogue at compile time. A renamed or misspelled tool fails
+ *  `tsc` here instead of silently dropping out of the set. The result is typed
+ *  `ReadonlySet<string>` so callers keep testing arbitrary incoming names. */
+export function toolNameSet(names: readonly ServerToolName[]): ReadonlySet<string> {
+  return new Set(names);
+}
+
+/** spec-511 t-8 (dec-6, ac-16): one operation a server tool performs — a
+ *  manifest `"<tool>:<verb>"`, or the bare name of an in-app-only tool (those are
+ *  off the manifest and dispatch no verb). The grain every gate and allow-list
+ *  decides at, so folding several operations into one tool cannot widen a gate. */
+export type ServerOperation = ToolOperation | AgentOnlyToolName;
+
+/** spec-511 t-8: build an operation allow-list, checked against the manifest at
+ *  compile time like `toolNameSet`. Test membership with `operationAllowed`. */
+export function operationSet(operations: readonly ServerOperation[]): ReadonlySet<string> {
+  return new Set(operations);
+}
+
+/** spec-511 t-8: does `allowed` admit this call? The call's operation is
+ *  resolved from the manifest (a single-verb tool's one verb, else `input.verb`).
+ *  A verb the tool does not declare is admitted only when EVERY verb of the tool
+ *  is — the handler's schema then rejects it exactly as before, and a partially
+ *  allowed tool still fails closed. An off-manifest name is looked up as is. */
+export function operationAllowed(
+  allowed: ReadonlySet<string>,
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): boolean {
+  const operation = resolveOperation(toolName, input);
+  if (operation) return allowed.has(operation.key);
+  const declared = operationsOf(toolName);
+  if (declared.length > 0) return declared.every((key) => allowed.has(key));
+  return allowed.has(toolName);
+}
+
+/** spec-511 t-8: does `allowed` admit at least one operation of this tool? The
+ *  definition filter's question — which tools a surface should SEE. */
+export function anyOperationAllowed(allowed: ReadonlySet<string>, toolName: string): boolean {
+  const declared = operationsOf(toolName);
+  if (declared.length === 0) return allowed.has(toolName);
+  return declared.some((key) => allowed.has(key));
+}
+
 export interface ToolSpec {
-  name: string;
+  name: ServerToolName;
   description: string;
   schema: ZodRawShape;
   /** MCP tool annotations (b-31 W2). */
