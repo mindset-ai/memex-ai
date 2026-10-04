@@ -39,7 +39,7 @@ const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
   { flow: 'a Spec page follows the switch both ways', journey: 'journey-92-spec-578-both-designs.spec.ts', acs: [10] },
   { flow: 'the desktop client with the new design on', journey: 'journey-93-spec-578-desktop.spec.ts', acs: [17] },
   { flow: 'a comment link opens the comment where it lives', journey: 'journey-94-spec-578-comment-link.spec.ts', acs: [] },
-  { flow: 'move the Spec\'s phase, and the phase prompts', journey: 'journey-95-spec-578-phase-move.spec.ts', acs: [53] },
+  { flow: 'change the Spec\'s state, and the phase prompts', journey: 'journey-95-spec-578-phase-move.spec.ts', acs: [54] },
 ];
 
 describe('spec-578 ac-36: every flow of the new design has its journey', () => {

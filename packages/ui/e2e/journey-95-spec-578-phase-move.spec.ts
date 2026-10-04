@@ -5,13 +5,14 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-19 (dec-18) — the PR-gate journey (std-28) for moving a Spec's phase from
 // the new design. Found on prod after the beta opened: the new page had no way to move
-// a phase at all. It now mounts the tabbed page's own TransitionSentence: browsing the
-// next level asks the question, and only Yes moves the Spec.
+// a phase at all. It now has a "Change spec state" select on the byline; choosing a
+// state opens a confirmation with the tabbed page's warnings, and only its confirm
+// button moves the Spec.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "an editor moves a Spec to the next phase from the new design, and the page follows";
 
 installAcEmission(test, import.meta.url, {
-  [T1]: [`${SPEC}/acs/ac-53`],
+  [T1]: [`${SPEC}/acs/ac-54`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -37,27 +38,37 @@ test(T1, async ({ page, resources }) => {
   // The editor's phase prompt sits under the level row.
   await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy the Build prompt");
 
-  // Browsing Verify asks; with no task built, it says what blocks the move first.
+  // Browsing a level is still only a view: no question, the Spec stays in build.
   await level(/^Verify/).click();
-  const sentence = page.getByTestId("level-row").getByTestId("transition-sentence");
-  await expect(sentence).toContainText("Move this spec anyway?");
-  // Yes and No wear the accent, as the Detail's actions do: Yes filled, No outlined.
+  await expect(page.getByTestId("lens-verify")).toBeVisible();
+  await expect(page.getByTestId("transition-sentence")).toHaveCount(0);
+
+  // The select asks first; with no task built, it warns in the tabbed page's words.
+  const select = page.getByRole("button", { name: "Change spec state" });
+  await select.click();
+  await page.getByRole("menuitemradio", { name: /^Verify/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Change spec state" });
+  await expect(dialog).toContainText("Move this spec from Build to Verify?");
+  await expect(dialog.getByTestId("phase-move-warnings")).toContainText("must be created and completed before Verify");
+  // The confirm wears the accent, as the Detail's actions do.
   const accent = await page.evaluate(() => {
     const [r, g, b] = getComputedStyle(document.documentElement).getPropertyValue("--ch-accent").trim().split(/\s+/);
     return `rgb(${r}, ${g}, ${b})`;
   });
-  await expect(sentence.getByRole("button", { name: "Yes" })).toHaveCSS("background-color", accent);
-  await expect(sentence.getByRole("button", { name: "No" })).toHaveCSS("border-top-color", accent);
-  // No leaves the Spec where it is and returns to its level.
-  await sentence.getByRole("button", { name: "No" }).click();
-  await expect(level(/^Build/)).toHaveAttribute("aria-pressed", "true");
+  const confirm = dialog.getByRole("button", { name: "Move to Verify" });
+  await expect(confirm).toHaveCSS("background-color", accent);
+
+  // Cancel leaves the Spec where it is.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(await getDocStatus(spec.docId)).toBe("build");
 
-  // Yes moves it, and the page follows: Verify is now where the Spec is.
-  await level(/^Verify/).click();
-  await sentence.getByRole("button", { name: "Yes" }).click();
+  // Confirm moves it, and the page follows: Verify is now where the Spec is.
+  await select.click();
+  await page.getByRole("menuitemradio", { name: /^Verify/ }).click();
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
   await expect(level(/^Verify/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  await expect(page.getByTestId("lens-verify")).toBeVisible();
   await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy the Verify prompt");
   expect(await getDocStatus(spec.docId)).toBe("verify");
 });

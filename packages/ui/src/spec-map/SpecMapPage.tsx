@@ -19,7 +19,7 @@ import { SpecifyLens } from './SpecifyLens';
 import { VerifyLens } from './VerifyLens';
 import { DoneLens } from './DoneLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
-import { TransitionSentence } from '../components/TransitionSentence';
+import { PhaseSelect } from './PhaseSelect';
 import { PhaseHandoffLines, specHandoffContext } from '../components/PhaseHandoffLines';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
 import { BylineAssignees } from '../components/BylineAssignees';
@@ -140,13 +140,7 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     tasks: model.tasks,
   });
   const gate = phaseGate(gateFacts);
-  // dec-18 (ac-53): the phase moves as on the tabbed page — today's TransitionSentence,
-  // fed the tabbed page's counts. It speaks only while an editor views a level other
-  // than the Spec's phase (draft has no level, so its publish question sits on Specify): on the phase's
-  // own level the gate line already says what blocks it, Stats is not a phase, and a
-  // done Spec is reopened from its record, as on the tabbed page.
-  const browsingAnotherPhase =
-    canEdit && lens !== 'stats' && phase !== 'done' && lens !== phase;
+  // The state select warns with the tabbed page's rubric, so it reads the same counts.
   const staleCriterionCount = countStaleAcs(
     doc.narrativeLastConsolidatedAt ?? null,
     model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
@@ -226,38 +220,37 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         model={model}
         reload={reload}
         end={
-          canWrite && !roleLoading ? <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} /> : null
+          canWrite && !roleLoading ? (
+            <span className="inline-flex items-center gap-2">
+              {/* dec-18 (ac-54): the one control that writes the phase — an editor's,
+                  confirmed with the tabbed page's warnings. A done Spec is reopened
+                  from its record instead. */}
+              {canEdit && phase !== 'done' && (
+                <PhaseSelect
+                  docId={doc.id}
+                  phase={phase as SpecStatus}
+                  facts={{
+                    totalDecisionCount: gateFacts.decisionCount,
+                    openDecisionCount: gateFacts.openDecisionCount,
+                    hasAcceptanceCriteria: gateFacts.activeAcCount > 0,
+                    totalTaskCount: gateFacts.taskCount,
+                    openTaskCount: gateFacts.openTaskCount,
+                    unverifiedAcCount: gateFacts.unverifiedAcCount,
+                    narrativeStale: gateFacts.narrativeStaleFromDecisions,
+                    staleCriterionCount,
+                  }}
+                  onMoved={reload}
+                />
+              )}
+              <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
+            </span>
+          ) : null
         }
       />
       {/* t-14: the gate line on the left, the levels at the right, on one line. */}
       <div data-testid="level-row" className="mt-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 [&>p]:mb-0">
-          {browsingAnotherPhase ? (
-            <div className="map-phase-move">
-              <TransitionSentence
-                doc={{ id: doc.id }}
-                currentPhase={phase as SpecStatus}
-                viewedTab={lens as SpecStatus}
-                canTransition={canEdit}
-                totalDecisionCount={gateFacts.decisionCount}
-                openDecisionCount={gateFacts.openDecisionCount}
-                hasAcceptanceCriteria={gateFacts.activeAcCount > 0}
-                totalTaskCount={gateFacts.taskCount}
-                openTaskCount={gateFacts.openTaskCount}
-                unverifiedAcCount={gateFacts.unverifiedAcCount}
-                narrativeStale={gateFacts.narrativeStaleFromDecisions}
-                staleCriterionCount={staleCriterionCount}
-                // The reader is on the level they moved to, so the view follows the move.
-                onTransitioned={reload}
-                onCancelBrowse={() => {
-                  setMapFocusId(null);
-                  setLens(lensFor(phase));
-                }}
-              />
-            </div>
-          ) : (
-            <PhaseDirective gate={gate} />
-          )}
+          <PhaseDirective gate={gate} />
         </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>

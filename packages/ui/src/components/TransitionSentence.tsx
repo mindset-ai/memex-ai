@@ -55,7 +55,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 /** One blocker = an emphasised entity + its "must be …" requirement. Fragments
  * sharing the same requirement merge their entities: "Decisions and Acceptance
  * Criteria (ACs) must be created…" rather than repeating the verb. */
-interface BlockerPart {
+export interface BlockerPart {
   em: string;
   rest: string;
 }
@@ -114,9 +114,10 @@ export interface TransitionSentenceProps {
 /**
  * The rubric's outstanding work for advancing OUT of `currentPhase`. Empty =
  * ready to advance. Each part reads "<entity> must be <verbed>"; the renderer
- * merges parts that share a requirement.
+ * merges parts that share a requirement. Exported for the new Spec page's state
+ * select (spec-578 dec-18), which warns in exactly these words.
  */
-function blockerFragments(p: {
+export function blockerFragments(p: {
   currentPhase: SpecStatus;
   totalDecisionCount: number;
   openDecisionCount: number;
@@ -212,7 +213,7 @@ function blockerFragments(p: {
 /** Render blocker parts, merging consecutive parts that share a requirement:
  * [Decisions|created] + [ACs|created] → "**Decisions** and **ACs** must be
  * created" (entities bold). Parts with different requirements join with "and". */
-function renderBlockers(parts: BlockerPart[]) {
+export function renderBlockers(parts: BlockerPart[]) {
   const groups: { ems: string[]; rest: string }[] = [];
   for (const part of parts) {
     const last = groups[groups.length - 1];
@@ -300,7 +301,7 @@ export function TransitionSentence({
   // The question shapes below only render when canTransition is true, so the
   // buttons need no further gate of their own.
   const yesButton = (
-    <Button type="button" size="sm" variant="primary" data-action="yes" onClick={handleYes} disabled={submitting}>
+    <Button type="button" size="sm" variant="primary" onClick={handleYes} disabled={submitting}>
       {submitting ? 'Moving…' : 'Yes'}
     </Button>
   );
@@ -309,7 +310,6 @@ export function TransitionSentence({
       type="button"
       size="sm"
       variant="secondary"
-      data-action="no"
       onClick={() => onCancelBrowse?.()}
       disabled={submitting}
     >

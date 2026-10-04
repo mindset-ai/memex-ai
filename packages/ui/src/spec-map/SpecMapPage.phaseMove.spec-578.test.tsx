@@ -4,9 +4,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SpecViewModel, SpecViewState } from './specViewModel';
 
-// spec-578 t-19 (dec-18, ac-53): the new Spec page moves the phase as the tabbed page
-// does — today's TransitionSentence on the level row, and the phase block's handoff lines.
-const AC53 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-53';
+// spec-578 t-19 (dec-18, ac-54): the new Spec page changes the Spec's state from a
+// "Change spec state" select on the byline, after a confirmation that shows the tabbed
+// page's warnings; and it carries the phase block's handoff lines.
+const AC54 = 'mindset-prod/memex-building-itself/specs/spec-578/acs/ac-54';
 
 const state = vi.hoisted(() => ({ current: null as unknown as SpecViewState, reload: vi.fn() }));
 vi.mock('./specViewModel', async (orig) => ({
@@ -65,7 +66,12 @@ function renderPage() {
 
 const levelBar = () => screen.getByRole('navigation', { name: /phase levels/i });
 const level = (name: RegExp) => within(levelBar()).getByRole('button', { name });
-const sentence = () => screen.queryByTestId('transition-sentence');
+const stateSelect = () => screen.queryByRole('button', { name: /change spec state/i });
+const choose = (name: RegExp) => {
+  fireEvent.click(stateSelect()!);
+  fireEvent.click(screen.getByRole('menuitemradio', { name }));
+};
+const dialog = () => screen.getByRole('dialog', { name: /change spec state/i });
 
 beforeEach(() => {
   state.reload.mockReset();
@@ -74,97 +80,114 @@ beforeEach(() => {
   access.role = 'editor';
 });
 
-describe('spec-578 ac-53: the new page moves the phase as the tabbed page does', () => {
-  it('browsing the next level asks the question; only Yes moves the phase, and the page reloads', async () => {
-    tagAc(AC53);
+describe('spec-578 ac-54: the Spec\'s state changes from a "Change spec state" select, after a confirmation', () => {
+  it('sits on the byline, left of the posture switch', () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
     renderPage();
-    expect(sentence()).toBeNull();
-    fireEvent.click(level(/^verify/i));
-    // Choosing the level alone sends nothing (ac-23).
+    const end = document.querySelector('[data-byline-end]')!;
+    const select = within(end as HTMLElement).getByRole('button', { name: /change spec state/i });
+    const posture = within(end as HTMLElement).getByRole('button', { name: /you are editing/i });
+    expect(select.compareDocumentPosition(posture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('lists the four phases, the current one marked; draft is never a target', () => {
+    tagAc(AC54);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+    renderPage();
+    fireEvent.click(stateSelect()!);
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items.map((i) => i.textContent)).toEqual([
+      expect.stringMatching(/^Specify/), expect.stringMatching(/^Build/), expect.stringMatching(/^Verify/), expect.stringMatching(/^Done/),
+    ]);
+    expect(screen.getByRole('menuitemradio', { name: /^Build/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('choosing a state asks first; only Confirm sends the change, and the page reloads', async () => {
+    tagAc(AC54);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+    renderPage();
+    choose(/^Verify/);
     expect(api.updateDocStatus).not.toHaveBeenCalled();
-    const line = within(screen.getByTestId('level-row')).getByTestId('transition-sentence');
-    expect(line).toHaveTextContent('Are you sure you want to move this spec to Verify?');
-    fireEvent.click(within(line).getByRole('button', { name: 'Yes' }));
+    expect(dialog()).toHaveTextContent('Move this spec from Build to Verify?');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move to Verify' }));
     await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledTimes(1));
     expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'verify');
     await waitFor(() => expect(state.reload).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('No returns the view to the phase\'s own level and sends nothing', () => {
-    tagAc(AC53);
+  it('Cancel closes the confirmation and sends nothing', () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
     renderPage();
-    fireEvent.click(level(/^verify/i));
-    fireEvent.click(within(sentence()!).getByRole('button', { name: 'No' }));
-    expect(level(/^build/i)).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-    expect(sentence()).toBeNull();
+    choose(/^Verify/);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.updateDocStatus).not.toHaveBeenCalled();
   });
 
-  it('a blocked forward move states what blocks it and asks "Move this spec anyway?", in place of the gate line', () => {
-    tagAc(AC53);
+  it('a blocked forward move shows its warnings, in the tabbed page\'s words, and can still be confirmed', async () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
     renderPage();
-    expect(screen.getByTestId('phase-directive')).toBeInTheDocument();
-    fireEvent.click(level(/^verify/i));
-    expect(sentence()).toHaveTextContent(/1 Task must be completed before Verify\. Move this spec anyway\?/);
-    expect(screen.queryByTestId('phase-directive')).toBeNull();
+    choose(/^Verify/);
+    expect(within(dialog()).getByTestId('phase-move-warnings')).toHaveTextContent('1 Task must be completed before Verify.');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move to Verify' }));
+    await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'verify'));
   });
 
-  it('a backward level offers the move back', () => {
-    tagAc(AC53);
-    state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
+  it('a backward move carries no warnings', () => {
+    tagAc(AC54);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
     renderPage();
-    fireEvent.click(level(/^specify/i));
-    expect(sentence()).toHaveTextContent('Do you want to move this spec back to Specify?');
+    choose(/^Specify/);
+    expect(dialog()).toHaveTextContent('Move this spec from Build back to Specify?');
+    expect(within(dialog()).queryByTestId('phase-move-warnings')).toBeNull();
   });
 
-  it('a draft Spec offers its publish to Specify on the Specify level', async () => {
-    tagAc(AC53);
+  it('a draft Spec can be published to Specify', async () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('draft') };
     renderPage();
-    expect(sentence()).toHaveTextContent('Do you wish to move this spec to Specify?');
-    fireEvent.click(within(sentence()!).getByRole('button', { name: 'Yes' }));
+    choose(/^Specify/);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move to Specify' }));
     await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'specify'));
   });
 
-  it('the phase\'s own level and Stats offer no move; the gate line stays', () => {
-    tagAc(AC53);
+  it('choosing a level stays a view: no question on the level row', () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
     renderPage();
-    expect(sentence()).toBeNull();
-    fireEvent.click(level(/^stats/i));
-    expect(sentence()).toBeNull();
+    fireEvent.click(level(/^verify/i));
+    expect(screen.queryByTestId('transition-sentence')).toBeNull();
     expect(screen.getByTestId('phase-directive')).toBeInTheDocument();
+    expect(api.updateDocStatus).not.toHaveBeenCalled();
   });
 
-  it('a done Spec offers no phase move from any level (Reopen lives in the record)', () => {
-    tagAc(AC53);
+  it('a done Spec has no select: it is reopened from its record', () => {
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('done') };
     renderPage();
-    fireEvent.click(level(/^verify/i));
-    expect(sentence()).toBeNull();
+    expect(stateSelect()).toBeNull();
   });
 
-  it('a reviewer, or a viewer without write access, is never offered Yes', () => {
-    tagAc(AC53);
+  it('a reviewer, or a viewer without write access, gets no select', () => {
+    tagAc(AC54);
     for (const who of [{ canWrite: true, role: 'reviewer' as const }, { canWrite: false, role: 'editor' as const }]) {
       access.canWrite = who.canWrite;
       access.role = who.role;
       state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
       const { unmount } = renderPage();
-      fireEvent.click(level(/^verify/i));
-      expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+      expect(stateSelect()).toBeNull();
       unmount();
     }
   });
 });
 
-describe('spec-578 ac-53: the phase block\'s handoff lines', () => {
+describe('spec-578 ac-54: the phase block\'s handoff lines', () => {
   it('an editor gets the current phase\'s prompt, whatever level is viewed', () => {
-    tagAc(AC53);
+    tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
     renderPage();
     expect(screen.getByTestId('phase-handoff-line')).toHaveTextContent('Copy the Build prompt');
@@ -174,7 +197,7 @@ describe('spec-578 ac-53: the phase block\'s handoff lines', () => {
   });
 
   it('a reviewer in Specify gets the Review prompt, and no phase prompt', () => {
-    tagAc(AC53);
+    tagAc(AC54);
     access.role = 'reviewer';
     state.current = { status: 'ready', model: model('specify') };
     renderPage();
@@ -183,7 +206,7 @@ describe('spec-578 ac-53: the phase block\'s handoff lines', () => {
   });
 
   it('draft and done carry no handoff line', () => {
-    tagAc(AC53);
+    tagAc(AC54);
     for (const phase of ['draft', 'done']) {
       state.current = { status: 'ready', model: model(phase) };
       const { unmount } = renderPage();
