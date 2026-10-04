@@ -17,6 +17,8 @@ vi.mock('./specViewModel', async (orig) => ({
 vi.mock('../components/BylineAssignees', () => ({ BylineAssignees: () => <span>+ Assign</span> }));
 vi.mock('../components/TagPicker', () => ({ TagPicker: () => <span>+ Tag</span> }));
 vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>Sensitive</span> }));
+// The handoff lines' Org prompt additions are fetched on mount; that hook is pinned by its own tests.
+vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));

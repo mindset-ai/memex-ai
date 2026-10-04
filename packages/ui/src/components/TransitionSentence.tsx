@@ -114,9 +114,10 @@ export interface TransitionSentenceProps {
 /**
  * The rubric's outstanding work for advancing OUT of `currentPhase`. Empty =
  * ready to advance. Each part reads "<entity> must be <verbed>"; the renderer
- * merges parts that share a requirement.
+ * merges parts that share a requirement. Exported for the new Spec page's state
+ * select (spec-578 dec-18), which warns in exactly these words.
  */
-function blockerFragments(p: {
+export function blockerFragments(p: {
   currentPhase: SpecStatus;
   totalDecisionCount: number;
   openDecisionCount: number;
@@ -231,6 +232,23 @@ function renderBlockers(parts: BlockerPart[]) {
       {g.rest}
     </span>
   ));
+}
+
+/**
+ * "<blockers> before <Target>." — the warning the tabbed page states before a forward
+ * move, with the narrative refresh hint when the prose is what blocks. Shared with the
+ * new Spec page's state select (spec-578 dec-18), so both pages warn in one sentence.
+ */
+export function blockerSummary(parts: BlockerPart[], target: SpecStatus) {
+  // spec-196 dec-3: when the staleness blocker is present, the sentence carries
+  // the how-to tail — the user shouldn't have to know where the refresh lives.
+  const narrativeBlocked = parts.some((b) => b.em === 'The spec narrative');
+  return (
+    <>
+      {renderBlockers(parts)} before {phaseDisplayName(target)}
+      {narrativeBlocked ? ' — use the refresh action to generate the update prompt' : ''}.
+    </>
+  );
 }
 
 export function TransitionSentence({
@@ -393,8 +411,7 @@ export function TransitionSentence({
     }
     return (
       <p className="text-sm text-secondary" data-testid="transition-sentence">
-        {renderBlockers(blockers)} before {phaseDisplayName(target)}
-        {refreshTail}.
+        {blockerSummary(blockers, target)}
       </p>
     );
   }
@@ -407,8 +424,7 @@ export function TransitionSentence({
     <p className="text-sm text-secondary" data-testid="transition-sentence">
       {showSummary && (
         <>
-          {renderBlockers(blockers)} before {phaseDisplayName(target)}
-          {refreshTail}.{' '}
+          {blockerSummary(blockers, target)}{' '}
         </>
       )}
       {question} {yesButton} {noButton}

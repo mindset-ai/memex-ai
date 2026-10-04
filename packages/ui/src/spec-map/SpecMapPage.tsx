@@ -11,13 +11,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
-import type { DocStatus, Tag } from '../api/types';
+import type { DocStatus, SpecStatus, Tag } from '../api/types';
+import { countStaleAcs } from '@memex/shared';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
 import { SpecifyLens } from './SpecifyLens';
 import { VerifyLens } from './VerifyLens';
 import { DoneLens } from './DoneLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
+import { PhaseSelect } from './PhaseSelect';
+import { PhaseHandoffLines, specHandoffContext } from '../components/PhaseHandoffLines';
+import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
 import { BylineSensitive } from '../components/BylineSensitive';
@@ -128,15 +132,21 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // reviewer could never become the editor the item actions are offered to.
   const switchPosture = useSwitchPosture(doc.id);
 
-  const gate = phaseGate(
-    phaseGateFacts({
-      phase,
-      narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
-      decisions: model.decisions,
-      acs: model.acs,
-      tasks: model.tasks,
-    }),
+  const gateFacts = phaseGateFacts({
+    phase,
+    narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
+    decisions: model.decisions,
+    acs: model.acs,
+    tasks: model.tasks,
+  });
+  const gate = phaseGate(gateFacts);
+  // The state select warns with the tabbed page's rubric, so it reads the same counts.
+  const staleCriterionCount = countStaleAcs(
+    doc.narrativeLastConsolidatedAt ?? null,
+    model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
   );
+  const handoffContext = specHandoffContext(doc);
+  const orgBlocks = useOrgScaffoldBlocks();
 
   // spec-578 t-10a (ac-28): the Spec assistant works on THIS Spec — bound exactly as
   // DocDocument binds it (setDocId / setDoc, unbound on leave). Without it the shell's
@@ -210,7 +220,31 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
         model={model}
         reload={reload}
         end={
-          canWrite && !roleLoading ? <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} /> : null
+          canWrite && !roleLoading ? (
+            <span className="inline-flex items-center gap-2">
+              {/* dec-18 (ac-54): the one control that writes the phase — an editor's,
+                  confirmed with the tabbed page's warnings. A done Spec is reopened
+                  from its record instead. */}
+              {canEdit && phase !== 'done' && (
+                <PhaseSelect
+                  docId={doc.id}
+                  phase={phase as SpecStatus}
+                  facts={{
+                    totalDecisionCount: gateFacts.decisionCount,
+                    openDecisionCount: gateFacts.openDecisionCount,
+                    hasAcceptanceCriteria: gateFacts.activeAcCount > 0,
+                    totalTaskCount: gateFacts.taskCount,
+                    openTaskCount: gateFacts.openTaskCount,
+                    unverifiedAcCount: gateFacts.unverifiedAcCount,
+                    narrativeStale: gateFacts.narrativeStaleFromDecisions,
+                    staleCriterionCount,
+                  }}
+                  onMoved={reload}
+                />
+              )}
+              <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
+            </span>
+          ) : null
         }
       />
       {/* t-14: the gate line on the left, the levels at the right, on one line. */}
@@ -219,6 +253,10 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
           <PhaseDirective gate={gate} />
         </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
+      </div>
+      {/* Hidden when empty (draft, done, or a non-editor outside Specify): no stray gap. */}
+      <div className="mt-2 space-y-1 text-sm empty:hidden">
+        <PhaseHandoffLines phase={phase as SpecStatus} canEdit={canEdit} context={handoffContext} orgBlocks={orgBlocks} />
       </div>
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         {/* t-14: the reading lenses are titled as the prototype titles them. */}
