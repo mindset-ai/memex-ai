@@ -89,9 +89,9 @@ describe('spec-578 ac-26: the done lens is the Spec\'s record, as DoneSummary sh
   });
 });
 
-describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', () => {
+describe('spec-578 ac-52: the done lens wears the prototype\'s record (t-14)', () => {
   it('a centred headline in the display face, the preview\'s line, the summary, and act-style buttons', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show('verify');
     const summary = screen.getByTestId('done-summary');
     expect(summary).toHaveClass('done-reading');
@@ -103,7 +103,7 @@ describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', (
   });
 
   it('once done, no preview line and no Reopen note; Reopen is an act-style button', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     show('done');
     const summary = screen.getByTestId('done-summary');
     expect(summary).not.toHaveTextContent('A preview');
@@ -114,7 +114,7 @@ describe('spec-578 ac-45: the done lens wears the prototype\'s record (t-14)', (
 
 describe('spec-578 t-14: the done lens\'s buttons open the lens that reads it', () => {
   it('"Read the spec" opens Specify and "QA report" opens Verify, unfolding nothing below', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     const onOpenLens = vi.fn();
     const m = model('verify');
     m.doc = { ...m.doc, sections: [{ id: 'q1', seq: 9, sectionType: 'qa_report', title: 'QA Report', content: 'Body.', createdAt: '2026-09-30T10:00:00Z' }] } as never;

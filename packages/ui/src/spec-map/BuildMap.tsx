@@ -33,7 +33,7 @@ const COLUMN_TITLE: Record<ItemKind, string> = {
   issue: 'Issues',
 };
 
-/** The prototype's line under each column head (ac-45). */
+/** The prototype's line under each column head (ac-52). */
 const COLUMN_LINE: Record<ItemKind, string> = {
   decision: 'how it will be built',
   ac: 'what proves it',
@@ -460,7 +460,7 @@ function MapNode({
 }
 
 /** ac-46 / ac-44: what the shapes and colours mean, from the same glyph the nodes draw. */
-/** ac-45: big percentage and its word, over a bar as wide as the percentage. */
+/** ac-52: big percentage and its word, over a bar as wide as the percentage. */
 function MeterBar({ meter }: { meter: Meter }) {
   return (
     <div role="img" aria-label={meter.said} title={meter.said} data-meter={meter.key} className="map-meter">

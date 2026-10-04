@@ -90,7 +90,7 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
   });
 
   it('the levels are the prototype\'s: four phases then Stats, at the right of the page, "you are here" under the real one', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     state.current = { status: 'ready', model: model('build') };
     renderPage();
     expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
@@ -113,7 +113,7 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
   });
 
   it('from the done lens, "Read the spec" opens Specify (t-14)', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     state.current = { status: 'ready', model: model('done') };
     renderPage();
     fireEvent.click(screen.getByTestId('done-read-spec'));
@@ -138,7 +138,7 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
 
 describe('spec-578 t-4: the gate line and the Spec bar', () => {
   it('the verify lens is titled as in the prototype (t-14)', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     state.current = { status: 'ready', model: model('verify') };
     renderPage();
     const title = screen.getByRole('heading', { level: 2, name: 'Verify · reading the QA reports' });
@@ -146,7 +146,7 @@ describe('spec-578 t-4: the gate line and the Spec bar', () => {
   });
 
   it('the specify lens is titled as in the prototype (t-14)', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     state.current = { status: 'ready', model: model('specify') };
     renderPage();
     expect(screen.getByRole('heading', { level: 2, name: 'Specify · reading the Spec' })).toHaveClass('map-colhead');

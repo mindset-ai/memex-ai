@@ -646,7 +646,7 @@ describe('spec-578 ac-29: the opening next step', () => {
   });
 
   it('wears the prototype\'s chat: titled head, boxed collapse, a grey labelled card, a grey composer (t-14)', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-45');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-578/acs/ac-52');
     mockChatState.nextStep = gate;
     render(<ChatCollapseProvider onCollapse={vi.fn()}><ChatPanel isAuthenticated /></ChatCollapseProvider>);
     expect(screen.getByRole('heading', { name: /Spec assistant/ })).toHaveClass('chat-heading');

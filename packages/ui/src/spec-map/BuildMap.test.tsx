@@ -70,9 +70,9 @@ describe('spec-578 ac-27: each column header carries the panel figure, and only 
   });
 });
 
-describe('spec-578 ac-45: the column heads are the prototype\'s — count, line, meters with bars', () => {
+describe('spec-578 ac-52: the column heads are the prototype\'s — count, line, meters with bars', () => {
   it('each head names its column with its item count and the prototype\'s line', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     render(<BuildMap model={model()} />);
     const head = (kind: string) => screen.getByRole('heading', { name: new RegExp(`^${kind} · \\d+$`, 'i') });
     expect(head('Decisions')).toHaveTextContent(/· 3$/);
@@ -85,7 +85,7 @@ describe('spec-578 ac-45: the column heads are the prototype\'s — count, line,
   });
 
   it('each figure is a meter whose bar is as wide as its percentage, and says the whole sentence', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     const m = model();
     render(<BuildMap model={m} />);
     const t = taskProgress(m.tasks);
@@ -353,9 +353,9 @@ describe('spec-578 t-7: another lens can open the map at an item, even a folded 
 });
 
 
-describe('spec-578 ac-45: the item detail\'s actions sit in the prototype\'s grey box (t-14)', () => {
+describe('spec-578 ac-52: the item detail\'s actions sit in the prototype\'s grey box (t-14)', () => {
   it('"What you can do here" heads a boxed section in the display face', () => {
-    tagAc(`${AC}/ac-45`);
+    tagAc(`${AC}/ac-52`);
     render(<BuildMap model={model()} />);
     fireEvent.click(node('t-1'));
     const box = screen.getByRole('region', { name: 'What you can do here' });

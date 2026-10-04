@@ -9,13 +9,13 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // the untitled one labelled by its first sentence — with the selected report in full,
 // today's Stats view under the Stats level (t-14), and a "before done" callout that
 // lists the untested AC and the open issue, each opening the map at that item.
-// t-14 (ac-45, ac-46): the callout is the prototype's — a summary, then one chip per item —
+// t-14 (ac-52, ac-46): the callout is the prototype's — a summary, then one chip per item —
 // and a chip opens the map with that item selected, its neighbourhood lit and the rest
 // dimmed, even though the page scrolls under a pointer that has not moved.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the verify lens reads the QA reports newest first with the Spec's stats, and the before-done callout opens the map at each item";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-25`, `${SPEC}/acs/ac-45`, `${SPEC}/acs/ac-46`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-25`, `${SPEC}/acs/ac-52`, `${SPEC}/acs/ac-46`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));

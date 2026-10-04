@@ -13,7 +13,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "a build Spec previews its record at the done level, and a done Spec is reopened from its record";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-26`, `${SPEC}/acs/ac-45`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-26`, `${SPEC}/acs/ac-52`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
