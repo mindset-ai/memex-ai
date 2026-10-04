@@ -20,11 +20,14 @@ import {
   describeCollision,
 } from "./checkout.js";
 import {
-  toolNameSet,
+  operationAllowed,
+  operationSet,
   type ToolCtx,
 } from "../agent/handlers/tool-contract.js";
 
-// The spec-mutating tools subject to the gate. The checkout VERBS themselves
+// The spec-mutating operations subject to the gate — `"<tool>:<verb>"`, so a
+// fold that puts a gated and an ungated verb in one tool keeps them apart
+// (spec-511 t-8, dec-6). The checkout VERBS themselves
 // (claim_spec / unclaim_spec) are deliberately ABSENT — explicit checkout is never
 // gated (ac-22). create_doc is absent — making a new doc isn't editing a spec.
 //
@@ -40,35 +43,40 @@ import {
 // it is a meta-operation about the work (is this dangerous, who to ask), not an
 // edit OF the work. It changes no Spec content, it is idempotent, and anyone with
 // write access can reverse it.
-export const GATED_SPEC_TOOLS = toolNameSet([
-  "update_doc", // phase move + title/tags
-  "update_section",
-  "add_section",
-  "retitle_section",
-  "delete_section",
-  "create_decision",
-  "update_decision",
-  "resolve_decision",
-  "delete_decision",
-  "approve_candidate",
-  "reject_candidate",
-  "add_clause",
-  "edit_clause",
-  "delete_clause",
-  "create_task",
-  "update_task",
-  "delete_task",
-  "create_ac",
-  "update_ac",
-  "delete_ac",
-  "link_ac_to_decision",
-  "write_qa_report",
-  "ground_spec",
+export const GATED_SPEC_OPERATIONS = operationSet([
+  "update_doc:update", // phase move + title/tags
+  "update_section:update",
+  "add_section:add",
+  "retitle_section:retitle",
+  "delete_section:delete",
+  "create_decision:create",
+  "update_decision:update",
+  "resolve_decision:resolve",
+  "delete_decision:delete",
+  "approve_candidate:approve",
+  "reject_candidate:reject",
+  "add_clause:add",
+  "edit_clause:edit",
+  "delete_clause:delete",
+  "create_task:create",
+  "update_task:update",
+  "delete_task:delete",
+  "create_ac:create",
+  "update_ac:update",
+  "delete_ac:delete",
+  "link_ac_to_decision:link",
+  "write_qa_report:write-qa-report",
+  "ground_spec:ground",
 ]);
+
+/** Is this call subject to the checkout gate? Decided per (tool, verb). */
+export function isCheckoutGated(toolName: string, input: Readonly<Record<string, unknown>>): boolean {
+  return operationAllowed(GATED_SPEC_OPERATIONS, toolName, input);
+}
 
 /**
  * Enforce the checkout gate for a spec-mutating tool call, BEFORE its handler
- * writes (dec-11). A no-op for non-gated tools, refs that don't resolve, and
+ * writes (dec-11). A no-op for non-gated operations, refs that don't resolve, and
  * non-spec docs. Throws a ValidationError (surfaced to the agent verbatim) on a
  * recent-colleague collision; otherwise stamps the implicit checkout/refresh.
  */
@@ -78,7 +86,7 @@ export async function enforceCheckoutGate(
   ctx: ToolCtx,
   now: number = Date.now(),
 ): Promise<void> {
-  if (!GATED_SPEC_TOOLS.has(toolName)) return;
+  if (!isCheckoutGated(toolName, input)) return;
   const ref = input.ref;
   if (typeof ref !== "string" || ref.length === 0) return;
 

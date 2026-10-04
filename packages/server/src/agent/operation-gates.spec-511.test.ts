@@ -1,0 +1,117 @@
+// spec-511 t-8 (dec-6): every in-app allow-list decides per (tool, verb).
+//
+// The phase gate, the checkout gate, MODE_TOOLS (std-38) and the reviewer
+// write allow-list all used to key on the tool NAME. Once t-11…t-15 fold several
+// operations into one tool, a name-keyed check grants every verb of a tool the
+// moment one is allowed — the issues agent would reach `convert-to-task`'s
+// neighbours, a reviewer allowed `register` would reach `resolve`.
+//
+// NOT tagged to ac-16 yet. Today no real mode allows only SOME verbs of a tool
+// (skills allows all four of update_skill; every other tool has one verb), so a
+// test over the real modes cannot fail on the claim. The first partial
+// allowance arrives with t-13 (drift keeps `ac`'s accept/reject-supersession but
+// not create); t-13 and the t-14 journey tag ac-16.
+import { operationsOf, toolManifest } from "@memex/shared";
+import { describe, expect, it } from "vitest";
+import { anyOperationAllowed, operationAllowed, operationSet } from "./handlers/tool-contract.js";
+import {
+  type AgentMode,
+  isOperationAllowedInMode,
+  isToolAllowedForReviewer,
+  isToolAllowedInMode,
+} from "./tools.js";
+import { toolSpecs } from "./tool-specs.js";
+
+const SCOPED_MODES: readonly Exclude<AgentMode, "spec">[] = [
+  "drift",
+  "scaffold",
+  "standards",
+  "issues",
+  "skills",
+];
+
+describe("an operation allow-list admits a call per (tool, verb)", () => {
+  // A partial allowance, as t-13 will create: one verb of a verb-dispatched tool.
+  const editOnly = operationSet(["update_skill:edit", "get_doc:get"]);
+
+  it("admits the allowed verb and refuses another verb on the same tool", () => {
+    expect(operationAllowed(editOnly, "update_skill", { verb: "edit" })).toBe(true);
+    expect(operationAllowed(editOnly, "update_skill", { verb: "restore" })).toBe(false);
+    expect(operationAllowed(editOnly, "update_skill", { verb: "delete" })).toBe(false);
+  });
+
+  it("fails closed on a missing or undeclared verb when the tool is only partly allowed", () => {
+    expect(operationAllowed(editOnly, "update_skill", {})).toBe(false);
+    expect(operationAllowed(editOnly, "update_skill", { verb: "purge" })).toBe(false);
+  });
+
+  it("lets an undeclared verb through when every verb is allowed, so the handler's schema rejects it as before", () => {
+    const all = operationSet(["update_skill:create", "update_skill:edit", "update_skill:delete", "update_skill:restore"]);
+    expect(operationAllowed(all, "update_skill", { verb: "purge" })).toBe(true);
+  });
+
+  it("resolves a single-verb tool to its one verb whatever the input says", () => {
+    expect(operationAllowed(editOnly, "get_doc", {})).toBe(true);
+    expect(operationAllowed(editOnly, "get_doc", { verb: "delete" })).toBe(true);
+    expect(operationAllowed(editOnly, "create_task", {})).toBe(false);
+  });
+
+  it("shows a tool to a surface when any one of its verbs is allowed", () => {
+    expect(anyOperationAllowed(editOnly, "update_skill")).toBe(true);
+    expect(anyOperationAllowed(editOnly, "create_task")).toBe(false);
+  });
+
+  it("looks an in-app-only tool up by its bare name", () => {
+    const standards = operationSet(["create_standard"]);
+    expect(operationAllowed(standards, "create_standard", { title: "x" })).toBe(true);
+    expect(operationAllowed(standards, "propose_scaffold_change", {})).toBe(false);
+  });
+});
+
+describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () => {
+  for (const mode of SCOPED_MODES) {
+    it(`${mode}: each verb of a visible tool is admitted exactly when the mode lists it`, () => {
+      const visible = toolSpecs.filter((spec) => isToolAllowedInMode(mode, spec.name));
+      expect(visible.length, `${mode} sees no tool`).toBeGreaterThan(0);
+      for (const spec of visible) {
+        const verbs = operationsOf(spec.name).map((key) => key.slice(spec.name.length + 1));
+        if (verbs.length === 0) {
+          expect(isOperationAllowedInMode(mode, spec.name, {}), spec.name).toBe(true);
+          continue;
+        }
+        const admitted = verbs.filter((verb) => isOperationAllowedInMode(mode, spec.name, { verb }));
+        expect(admitted.length, `${mode}: ${spec.name} is visible but admits no verb`).toBeGreaterThan(0);
+      }
+    });
+
+    it(`${mode}: a tool outside the mode is refused for every verb`, () => {
+      const hidden = toolManifest.filter((entry) => !isToolAllowedInMode(mode, entry.name));
+      expect(hidden.length, `${mode} hides nothing`).toBeGreaterThan(0);
+      for (const entry of hidden) {
+        for (const verb of Object.keys(entry.verbs)) {
+          expect(isOperationAllowedInMode(mode, entry.name, { verb }), `${mode}: ${entry.name}:${verb}`).toBe(false);
+        }
+      }
+    });
+  }
+
+  it("spec mode (and no mode) stays unrestricted", () => {
+    expect(isOperationAllowedInMode("spec", "delete_task", {})).toBe(true);
+    expect(isOperationAllowedInMode(undefined, "delete_task", {})).toBe(true);
+  });
+});
+
+describe("the reviewer write allow-list decides per (tool, verb) (spec-511 t-8)", () => {
+  it("admits the sanctioned writes and refuses the rest of the issue lifecycle", () => {
+    expect(isToolAllowedForReviewer("register_issue", { memex: "ns/mx", title: "t" })).toBe(true);
+    expect(isToolAllowedForReviewer("add_comment", { ref: "r" })).toBe(true);
+    expect(isToolAllowedForReviewer("convert_issue_to_task", { ref: "r" })).toBe(false);
+    expect(isToolAllowedForReviewer("resolve_issue", { ref: "r" })).toBe(false);
+  });
+
+  it("keeps reads and UI tools open and unknown tools closed", () => {
+    expect(isToolAllowedForReviewer("get_doc", { ref: "r" })).toBe(true);
+    expect(isToolAllowedForReviewer("render_handoff", {})).toBe(true);
+    expect(isToolAllowedForReviewer("not_a_tool", {})).toBe(false);
+  });
+});

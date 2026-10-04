@@ -63,6 +63,8 @@ vi.mock("../agent/tools.js", () => ({
   // spec-389 t-3 (dec-2): the generalised per-mode gate predicate /tools/execute
   // now consults. Default true; the mode-gate tests override per tool name.
   isToolAllowedInMode: vi.fn().mockReturnValue(true),
+  // spec-511 t-8: the authoritative gate is now per (tool, verb).
+  isOperationAllowedInMode: vi.fn().mockReturnValue(true),
 }));
 
 // spec-126: the /chat + /tools/execute routes resolve the viewer's per-doc role
@@ -134,7 +136,7 @@ import { executeServerTool } from "../agent/tools.js";
 import { buildDocumentContext, buildDriftContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
-import { getCreationToolDefinitions, getToolDefinitions, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode } from "../agent/tools.js";
+import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInMode, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode } from "../agent/tools.js";
 import { resolveRole } from "../services/doc-members.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import { readFileSync } from "node:fs";
@@ -445,7 +447,7 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
 
   it("executes a drift-subset tool with NO docId (memex-scoped, role gate skipped)", async () => {
     tagAc(AC_DRIFT_MODE);
-    vi.mocked(isToolAllowedInMode).mockReturnValue(true);
+    vi.mocked(isOperationAllowedInMode).mockReturnValue(true);
     vi.mocked(executeServerTool).mockResolvedValue("Drift flagged.");
 
     const res = await app.request("/llm/tools/execute", {
@@ -467,6 +469,7 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
 
   it("rejects a non-drift tool in drift mode (403, fail closed)", async () => {
     tagAc(AC_DRIFT_MODE);
+    vi.mocked(isOperationAllowedInMode).mockReturnValue(false);
     vi.mocked(isToolAllowedInMode).mockReturnValue(false);
 
     const res = await app.request("/llm/tools/execute", {

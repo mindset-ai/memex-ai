@@ -94,9 +94,12 @@ export interface ToolManifestEntry extends ToolManifestDeclaration {
   // spec-511 t-7 (ac-8): the MCP `destructiveHint` annotation — true when any
   // verb is destructive. The handler annotation is asserted equal to this.
   destructiveHint: boolean;
-  // spec-464 dec-24: the tool's home phase — its verbs' shared homePhase. The
-  // phase gate keys on the tool until t-8 moves it to (tool, verb) grain; until
-  // then a guard keeps every tool's verbs on one homePhase.
+  // spec-464 dec-24: the tool's home phase — its verbs' shared homePhase. NO gate
+  // reads this any more: spec-511 t-8 moved the phase gate, the creation surface
+  // and every allow-list to (tool, verb) grain (`resolveOperation` below). It
+  // survives as a projection for the Init Prompt and tests, and a guard keeps a
+  // tool's verbs on one homePhase so it stays truthful — a fold that mixes
+  // phases (t-13's `ac`) must drop this field, not pick one.
   homePhase: HomePhase;
 }
 
@@ -871,3 +874,54 @@ const TOOL_MANIFEST_ENTRIES = [
 export type ToolName = (typeof TOOL_MANIFEST_ENTRIES)[number]['name'];
 
 export const toolManifest: ToolManifestEntry[] = TOOL_MANIFEST_ENTRIES.map(withToolHints);
+
+type ManifestLiteral = (typeof TOOL_MANIFEST_ENTRIES)[number];
+
+/** spec-511 t-8 (dec-6, ac-16): one operation on the MCP surface, as
+ *  `"<tool>:<verb>"` — the grain every gate and allow-list decides at. Derived
+ *  from the manifest, so naming an operation that does not exist fails `tsc`. */
+export type ToolOperation = ManifestLiteral extends infer E
+  ? E extends { name: infer N extends string; verbs: infer V }
+    ? `${N}:${Extract<keyof V, string>}`
+    : never
+  : never;
+
+export interface ResolvedOperation {
+  /** `"<tool>:<verb>"`. */
+  key: ToolOperation;
+  resource: string;
+  verb: string;
+  spec: VerbSpec;
+}
+
+const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
+  toolManifest.map((entry) => [entry.name, entry]),
+);
+
+/** spec-511 t-8: the operation a call performs. A single-verb tool always
+ *  performs its one verb, whatever the input says; a verb-dispatched tool
+ *  performs `input.verb`. Null for a tool not on the manifest, or a dispatched
+ *  call whose verb the tool does not declare — the caller decides how to fail. */
+export function resolveOperation(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): ResolvedOperation | null {
+  const entry = manifestByName.get(toolName);
+  if (!entry) return null;
+  const verbs = Object.keys(entry.verbs);
+  const verb = verbs.length === 1 ? verbs[0] : input.verb;
+  if (typeof verb !== 'string' || !Object.hasOwn(entry.verbs, verb)) return null;
+  return {
+    key: `${toolName}:${verb}` as ToolOperation,
+    resource: entry.resource,
+    verb,
+    spec: entry.verbs[verb],
+  };
+}
+
+/** spec-511 t-8: every operation a tool declares, as `"<tool>:<verb>"` keys. */
+export function operationsOf(toolName: string): ToolOperation[] {
+  const entry = manifestByName.get(toolName);
+  if (!entry) return [];
+  return Object.keys(entry.verbs).map((verb) => `${toolName}:${verb}` as ToolOperation);
+}

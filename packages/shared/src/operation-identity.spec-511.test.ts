@@ -61,7 +61,10 @@ describe('every manifest entry declares its operation identity (spec-511 t-7)', 
     }
   });
 
-  it('a tool keeps one homePhase across its verbs until the phase gate moves to (tool, verb) grain (t-8)', () => {
+  it('a tool keeps one homePhase across its verbs, so the tool-level projection stays truthful', () => {
+    // t-8 moved every gate to (tool, verb) grain; only the Init Prompt projection
+    // and tests still read the tool-level homePhase. A fold that mixes phases
+    // (t-13's `ac`) must drop that field rather than let it pick one verb's phase.
     for (const entry of toolManifest) {
       const phases = new Set(Object.values(entry.verbs).map((v) => v.homePhase));
       expect(phases.size, `${entry.name} mixes homePhases ${[...phases].join(', ')}`).toBe(1);
