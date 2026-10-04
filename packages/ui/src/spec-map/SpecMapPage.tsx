@@ -11,13 +11,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
-import type { DocStatus, Tag } from '../api/types';
+import type { DocStatus, SpecStatus, Tag } from '../api/types';
+import { countStaleAcs } from '@memex/shared';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
 import { SpecifyLens } from './SpecifyLens';
 import { VerifyLens } from './VerifyLens';
 import { DoneLens } from './DoneLens';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
+import { TransitionSentence } from '../components/TransitionSentence';
+import { PhaseHandoffLines, specHandoffContext } from '../components/PhaseHandoffLines';
+import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { TagPicker } from '../components/TagPicker';
 import { BylineSensitive } from '../components/BylineSensitive';
@@ -128,15 +132,27 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // reviewer could never become the editor the item actions are offered to.
   const switchPosture = useSwitchPosture(doc.id);
 
-  const gate = phaseGate(
-    phaseGateFacts({
-      phase,
-      narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
-      decisions: model.decisions,
-      acs: model.acs,
-      tasks: model.tasks,
-    }),
+  const gateFacts = phaseGateFacts({
+    phase,
+    narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null,
+    decisions: model.decisions,
+    acs: model.acs,
+    tasks: model.tasks,
+  });
+  const gate = phaseGate(gateFacts);
+  // dec-18 (ac-53): the phase moves as on the tabbed page — today's TransitionSentence,
+  // fed the tabbed page's counts. It speaks only while an editor views a level other
+  // than the Spec's phase (draft's publish question sits on Specify): on the phase's
+  // own level the gate line already says what blocks it, Stats is not a phase, and a
+  // done Spec is reopened from its record, as on the tabbed page.
+  const browsingAnotherPhase =
+    canEdit && lens !== 'stats' && phase !== 'done' && (lens !== phase || phase === 'draft');
+  const staleCriterionCount = countStaleAcs(
+    doc.narrativeLastConsolidatedAt ?? null,
+    model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
   );
+  const handoffContext = specHandoffContext(doc);
+  const orgBlocks = useOrgScaffoldBlocks();
 
   // spec-578 t-10a (ac-28): the Spec assistant works on THIS Spec — bound exactly as
   // DocDocument binds it (setDocId / setDoc, unbound on leave). Without it the shell's
@@ -216,10 +232,38 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
       {/* t-14: the gate line on the left, the levels at the right, on one line. */}
       <div data-testid="level-row" className="mt-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 [&>p]:mb-0">
-          <PhaseDirective gate={gate} />
+          {browsingAnotherPhase ? (
+            <TransitionSentence
+              doc={{ id: doc.id }}
+              currentPhase={phase as SpecStatus}
+              viewedTab={lens as SpecStatus}
+              canTransition={canEdit}
+              totalDecisionCount={gateFacts.decisionCount}
+              openDecisionCount={gateFacts.openDecisionCount}
+              hasAcceptanceCriteria={gateFacts.activeAcCount > 0}
+              totalTaskCount={gateFacts.taskCount}
+              openTaskCount={gateFacts.openTaskCount}
+              unverifiedAcCount={gateFacts.unverifiedAcCount}
+              narrativeStale={gateFacts.narrativeStaleFromDecisions}
+              staleCriterionCount={staleCriterionCount}
+              // The reader is on the level they moved to, so the view follows the move.
+              onTransitioned={reload}
+              onCancelBrowse={() => {
+                setMapFocusId(null);
+                setLens(lensFor(phase));
+              }}
+            />
+          ) : (
+            <PhaseDirective gate={gate} />
+          )}
         </div>
         <LevelBar phase={phase} lens={lens} onChoose={(l) => { setMapFocusId(null); setLens(l); }} />
       </div>
+      {phase !== 'done' && (
+        <div className="mt-2 space-y-1 text-sm">
+          <PhaseHandoffLines phase={phase as SpecStatus} canEdit={canEdit} context={handoffContext} orgBlocks={orgBlocks} />
+        </div>
+      )}
       <section data-testid={`lens-${lens}`} aria-labelledby="lens-title" className="mt-4">
         {/* t-14: the reading lenses are titled as the prototype titles them. */}
         <h2 id="lens-title" className={READING_TITLE[lens] ? 'map-colhead font-game' : 'font-game text-lg text-heading'}>
