@@ -108,7 +108,16 @@ export const tagsTools: ToolSpec[] = [
         .describe(`${TAG_ARG_DESC} rename only: the new name to give it.`),
       verbose: VERBOSE_FIELD,
     },
-    handler: (input, ctx) => (input.verb === "create" ? createVerb(input, ctx) : renameVerb(input, ctx)),
+    // Dispatch on the verb explicitly: the in-app path (executeServerTool) does
+    // not run this zod schema, so an absent or unknown verb must be refused here
+    // rather than fall through to a write.
+    handler: async (input, ctx) => {
+      if (input.verb === "create") return createVerb(input, ctx);
+      if (input.verb === "rename") return renameVerb(input, ctx);
+      throw new ValidationError(
+        `Unknown verb ${JSON.stringify(input.verb)} for \`tag\` — use "create" or "rename" (deleting is tag_delete).`,
+      );
+    },
   },
   {
     name: "tag_delete",

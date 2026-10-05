@@ -190,6 +190,19 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     ).rejects.toThrowError(/`newTag` is required for verb `rename`/);
   });
 
+  // #790 review L2: the in-app path does not run the zod schema, so the handler
+  // itself must refuse a verb it does not know — never fall through to rename.
+  it("tag with an absent or unknown verb is refused, never falling through to a write", async () => {
+    for (const verb of [undefined, "delete"]) {
+      await expect(
+        specByName("tag").handler(
+          { verb, tag: "ghost::none", newTag: "ghost::there" },
+          ctxFor(memexId, userId),
+        ),
+      ).rejects.toThrowError(/Unknown verb .* for `tag`/);
+    }
+  });
+
   it("a BLOCKED rename returns the SAME plain-reason message the service throws (ac-21)", async () => {
     tagAc(AC_6);
     tagAc(AC_21);
