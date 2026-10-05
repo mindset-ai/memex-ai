@@ -118,6 +118,38 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
     expect(pluginDecides("role", { verb: "unclaim", ref: spec }, released)).toEqual({ action: "clear" });
   });
 
+  // #792 review M1: the signal names the Spec the gate checked out — never "the
+  // last ref the handler resolved", which for these two is another Spec's decision.
+  describe("a call that also resolves a second Spec", () => {
+    let otherDecision: string;
+    let ac: string;
+
+    beforeAll(async () => {
+      const other = await call(token, "create_doc", { memex, title: "Other spec", purpose: "Second Spec." });
+      const otherSpec = other.content[0].text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
+      const dec = await call(token, "create_decision", { ref: otherSpec, title: "Elsewhere?", context: "x" });
+      otherDecision = dec.content[0].text.match(new RegExp(`${otherSpec}/decisions/dec-\\d+`))![0];
+    });
+
+    it("create_ac on Spec A with a parent decision in Spec B signals A, the Spec it checked out", async () => {
+      const r = await call(token, "create_ac", {
+        ref: spec,
+        kind: "scope",
+        statement: "The fixture holds.",
+        parent_decision_ref: otherDecision,
+      });
+      expect(r.isError, r.content[0]?.text).toBe(false);
+      ac = r.content[0].text.match(new RegExp(`${spec}/acs/ac-\\d+`))![0];
+      expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
+    });
+
+    it("link_ac_to_decision checks nothing out (it carries no ref), so it signals nothing", async () => {
+      const r = await call(token, "link_ac_to_decision", { ac_ref: ac, decision_ref: otherDecision });
+      expect(r.isError, r.content[0]?.text).toBe(false);
+      expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
+    });
+  });
+
   it("a read carries no signal, and the plugin skips it", async () => {
     const r = await call(token, "get_doc", { ref: spec });
     expect(r.isError).toBe(false);

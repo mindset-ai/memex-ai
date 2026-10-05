@@ -189,32 +189,38 @@ export function parseSpecRef(ref) {
   return { memex: `${parts[0]}/${parts[1]}`, spec: parts[3], ref };
 }
 
-// spec-511: the server's checkout SIGNAL — one text block it appends to the
+// spec-511: the server's checkout SIGNAL — one text block it appends, LAST, to the
 // result of every successful call that checked a Spec out (any gated mutation, or
 // an explicit claim) or released it (an unclaim). Format, owned by the server's
 // mcp/checkout-signal.ts and pinned against this parser by a server test:
 //   ⟦memex checkout: <ns>/<memex>/specs/<spec-N>⟧
 //   ⟦memex checkout released: <ns>/<memex>/specs/<spec-N>⟧
 // Reading the signal makes the marker independent of tool NAMES, which spec-511's
-// folds change (claim_spec → role(verb: "claim"), and so on). The last signal in
-// the response wins.
-const CHECKOUT_SIGNAL = /⟦memex checkout( released)?: ([^⟧\s]+)⟧/g;
+// folds change (claim_spec → role(verb: "claim"), and so on).
+//
+// Only the LAST block, matched WHOLE, counts (#792 review H1). A Spec, a search
+// hit or a comment can quote the format in its own text; a match anywhere in the
+// response would let a read check out — or release — whatever Spec that text
+// names. The server never puts anything else in that block, and the ref must be a
+// real Spec ref, so a documented placeholder releases nothing.
+const CHECKOUT_SIGNAL = /^⟦memex checkout( released)?: ([^⟧\s]+)⟧$/;
 
-// Every text the PostToolUse payload carries for the result. Claude Code passes an
-// MCP result as an array of content blocks; older shapes are a string or an
-// object with `content`. Anything else reads as no text.
-function responseTexts(response) {
-  if (typeof response === "string") return [response];
+// The LAST text the PostToolUse payload carries for the result. Claude Code passes
+// an MCP result as an array of content blocks; older shapes are a string (whose
+// last line is taken) or an object with `content`. Anything else reads as none.
+function lastResponseText(response) {
+  if (typeof response === "string") return response.trimEnd().split("\n").pop() ?? "";
   const blocks = Array.isArray(response) ? response : Array.isArray(response?.content) ? response.content : [];
-  return blocks.filter((b) => typeof b?.text === "string").map((b) => b.text);
+  const last = blocks.at(-1);
+  return typeof last?.text === "string" ? last.text : "";
 }
 
 function checkoutSignal(response) {
-  let last = null;
-  for (const text of responseTexts(response)) {
-    for (const m of text.matchAll(CHECKOUT_SIGNAL)) last = { release: m[1] !== undefined, ref: m[2] };
-  }
-  return last;
+  const m = CHECKOUT_SIGNAL.exec(lastResponseText(response).trim());
+  if (!m) return null;
+  const spec = parseSpecRef(m[2]);
+  if (!spec || !/^spec-\d+$/.test(spec.spec)) return null;
+  return { release: m[1] !== undefined, spec };
 }
 
 // FALLBACK for a server that predates the signal: the spec-mutating MCP tools whose
@@ -266,8 +272,7 @@ export function decideMarkerAction(payload) {
   if (signal) {
     if (toolCallFailed(payload)) return { action: "skip" };
     if (signal.release) return { action: "clear" };
-    const fromSignal = parseSpecRef(signal.ref);
-    return fromSignal ? { action: "write", memex: fromSignal.memex, spec: fromSignal.spec } : { action: "skip" };
+    return { action: "write", memex: signal.spec.memex, spec: signal.spec.spec };
   }
   if (bare === "unclaim_spec") return { action: "clear" };
   if (!ARMING_TOOLS.has(bare)) return { action: "skip" };
