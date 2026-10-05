@@ -7,6 +7,7 @@
 // existing validation, and any other key is REFUSED, classified as either
 // BASE-only (declared by GuidanceTarget, not storable on an addition) or unknown.
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { parseScaffoldTarget } from "./scaffold-target.js";
@@ -16,6 +17,7 @@ const SPEC = "mindset-prod/memex-building-itself/specs/spec-580/acs";
 const AC_5 = `${SPEC}/ac-5`;
 const AC_6 = `${SPEC}/ac-6`;
 const AC_10 = `${SPEC}/ac-10`;
+const AC_8 = `${SPEC}/ac-8`;
 
 function refusal(raw: unknown): ValidationError {
   try {
@@ -102,5 +104,34 @@ describe("parseScaffoldTarget — keys it does not honour are refused, never dro
     const err = refusal({ channel: "mcp", grounding: "verified" });
     expect(err.message).toMatch(/`channel`, `grounding`|`grounding`, `channel`/);
     expect(err.message).not.toMatch(/not a target dimension/);
+  });
+});
+
+describe("parseScaffoldTarget — the only definition of the honoured keys (ac-8)", () => {
+  // A source scan, because the claim IS about source shape: three writers, one
+  // parser, no second list of keys to drift. Behaviour of each caller is
+  // asserted end to end in its own integration test.
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const callers = {
+    "routes/scaffold.ts": read("../routes/scaffold.ts"),
+    "routes/personal-scaffold.ts": read("../routes/personal-scaffold.ts"),
+    "agent/handlers/scaffold.ts": read("../agent/handlers/scaffold.ts"),
+  };
+
+  it("every target writer calls parseScaffoldTarget and defines no parser of its own", () => {
+    tagAc(AC_8);
+    for (const [file, src] of Object.entries(callers)) {
+      expect(src, file).toMatch(/import \{ parseScaffoldTarget \} from "[./]+services\/scaffold-target\.js"/);
+      expect(src, file).toMatch(/parseScaffoldTarget\(/);
+      expect(src, file).not.toMatch(/function parseTarget\b/);
+      expect(src, file).not.toMatch(/VALID_PHASES|VALID_TRANSITIONS/);
+    }
+  });
+
+  it("the agent's input schema does not enumerate the target keys", () => {
+    tagAc(AC_8);
+    const handler = callers["agent/handlers/scaffold.ts"];
+    const targetSchema = handler.slice(handler.indexOf("target: z"), handler.indexOf("text: z"));
+    expect(targetSchema).not.toMatch(/\b(phase|tool|transition|button): z\./);
   });
 });
