@@ -31,7 +31,7 @@ claude plugin install memex-checkout@memex         # the hooks-only checkout plu
 # …then reload the window (hooks load at session start)
 ```
 
-Then turn on **auto-update** for the plugin, or it never receives a new version:
+Then turn on **auto-update** for the plugin, or it only updates when you run `claude plugin update`:
 in Claude Code run `/plugin` → Marketplaces → memex → **Enable auto-update**. Claude
 Code leaves it off for third-party marketplaces and has no command-line switch for it.
 

@@ -63,6 +63,15 @@ describe('spec-452: AgentSetupSection is one tabbed, per-client surface', () => 
     expect(firstCode()).toContain('CLAUDE.md');
   });
 
+  // spec-511: the manual path names the auto-update step beside the plugin commands.
+  it('the Claude Code manual steps tell the user how to turn on auto-update for the checkout plugin', () => {
+    render(<AgentSetupSection />);
+    fireEvent.click(screen.getByRole('button', { name: /show manual setup/i }));
+    expect(screen.getByTestId('plugin-auto-update-hint').textContent).toContain(
+      '/plugin → Marketplaces → memex → Enable auto-update',
+    );
+  });
+
   it('ac-9: defaults to the Claude Code tab', () => {
     tagAc(S452(9));
     render(<AgentSetupSection />);

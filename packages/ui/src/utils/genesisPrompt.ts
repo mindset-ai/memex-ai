@@ -28,7 +28,7 @@ Memex hosts our Specs — living plans that capture a piece of work's purpose, i
 // spec-511: Claude Code leaves auto-update OFF for a third-party marketplace, and
 // has no CLI switch for it (checked on 2.1.289) — only this UI path or a hand edit
 // of ~/.claude/settings.json, which spec-430 keeps us out of. Without it an
-// installed memex-checkout plugin never receives a new version.
+// installed memex-checkout plugin only updates when its user runs `claude plugin update`.
 export const PLUGIN_AUTO_UPDATE_STEPS = 'in Claude Code run /plugin → Marketplaces → memex → Enable auto-update';
 
 export function buildClaudeCodePrompt(mcpUrl: string): string {
