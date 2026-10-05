@@ -39,7 +39,22 @@ export interface PhaseGateInput {
  * surface and the new page's verify callout, so they never disagree (PR #758 review M2).
  */
 export function isUnverifiedAc(a: PhaseGateInput['acs'][number]): boolean {
-  return a.ac.status === 'active' && (a.verificationState === 'untested' || a.verificationState === 'failing');
+  if (a.ac.status !== 'active') return false;
+  // Exhaustive (#785 review): a state added later must be classified here, or tsc fails —
+  // it can never slip through the gate unclassified.
+  switch (a.verificationState) {
+    case 'untested':
+    case 'failing':
+      return true;
+    case 'verified':
+    case 'accepted':
+    case 'stale':
+      return false;
+    default: {
+      const unclassified: never = a.verificationState;
+      return unclassified;
+    }
+  }
 }
 
 /**
