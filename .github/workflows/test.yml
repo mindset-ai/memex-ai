@@ -487,6 +487,11 @@ jobs:
       # line without deleting it in a reviewed workflow diff.
       - name: Tool-surface guards carry no skip marker
         run: node scripts/ci/check-guard-skips.mjs
+      # spec-581 dec-4: a comment that cites a file must point at a file that
+      # exists. Its own step for the same reason as the line above: the vitest
+      # twin can be it.skip-ed, this line can only be removed in a reviewed diff.
+      - name: Comment citations resolve
+        run: node scripts/ci/check-comment-citations.mjs
       - name: Shared package tests
         run: pnpm --filter @memex/shared test
 

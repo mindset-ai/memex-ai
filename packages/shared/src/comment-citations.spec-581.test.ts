@@ -8,7 +8,7 @@
 // Every rule is proven against fixtures first: a scan proven only against the
 // real tree is indistinguishable from a scan that searches nothing.
 import { tagAc } from '@memex-ai-ac/vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -227,6 +227,24 @@ describe('the real tree (spec-581 t-2)', () => {
     // Pure file reads + `git ls-files`: no database, no network. Generous for CI.
     expect(seconds).toBeLessThan(30);
   }, 60_000);
+});
+
+describe('both lanes run the guard (spec-581 dec-4)', () => {
+  it('make check and the required CI shared job both run the same script', () => {
+    tagAc(AC(12));
+    const makefile = readFileSync(join(REPO_ROOT, 'Makefile'), 'utf8');
+    expect(makefile).toMatch(/^check:.*\bcheck-comment-citations\b/m);
+    expect(makefile).toContain('node scripts/ci/check-comment-citations.mjs');
+    // The plain CI step is the lane an it.skip in THIS file cannot silence.
+    const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/test.yml'), 'utf8');
+    // Bound the slice at the next job header: an unbounded slice would accept
+    // a step moved to a later, non-required job.
+    const start = workflow.indexOf('\n  shared:');
+    expect(start, 'the shared job is missing from test.yml').toBeGreaterThan(-1);
+    const next = workflow.slice(start + 1).search(/\n  [a-z][\w-]*:\n/);
+    const sharedJob = next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+    expect(sharedJob).toContain('run: node scripts/ci/check-comment-citations.mjs');
+  });
 });
 
 describe('the scan proves it looked, and says what green means (spec-581 dec-3)', () => {
