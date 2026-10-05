@@ -24,7 +24,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { planIndex } from "../../../../scripts/ci/standards-index.mjs";
+import { ownsCuration, planIndex } from "../../../../scripts/ci/standards-index.mjs";
 
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-544/acs/ac-${n}`;
@@ -138,5 +138,23 @@ describe("spec-544: only the curation owner writes a manifest (ac-24)", () => {
       "--curation must resolve into the ACTION's own checkout, which is where " +
         "memex-ai's curated manifest is.",
     ).toMatch(/--curation\s+"?\$(?:\{)?GITHUB_ACTION_PATH|--curation\s+"?\$\{?CURATION/);
+  });
+});
+
+// The action passes `--curation "$GITHUB_ACTION_PATH/../../.."` and `--root
+// "$GITHUB_WORKSPACE"`. For memex-ai's own caller they name ONE directory, spelled
+// two ways. Compared as strings they differed, so memex-ai's run treated itself as
+// a non-owner: it wrote CLAUDE.md and never the manifest, and the index PR it
+// produced (#781, std-54) left `make standards-check` red on develop.
+describe("spec-544 dec-7 — ownership compares directories, not spellings", () => {
+  it("the same directory spelled through `..` is the owner", () => {
+    tagAc(AC(24));
+    expect(ownsCuration("/w/memex-ai", "/w/memex-ai/.github/actions/standards-index/../../..")).toBe(true);
+    expect(ownsCuration("/w/memex-ai/", "/w/memex-ai")).toBe(true);
+  });
+
+  it("a different directory is not", () => {
+    tagAc(AC(24));
+    expect(ownsCuration("/w/memex-clients", "/w/_actions/memex-ai/develop")).toBe(false);
   });
 });

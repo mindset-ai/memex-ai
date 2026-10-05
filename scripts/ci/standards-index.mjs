@@ -28,7 +28,7 @@
 // out-of-order markers rather than guessing.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SELF = "scripts/ci/standards-index.mjs";
@@ -332,6 +332,14 @@ function loadManifest(manifestPath) {
   return standards;
 }
 
+/** dec-7: does the repo being generated FOR own the curation? Compared as
+ *  directories, not strings: the action passes `$GITHUB_ACTION_PATH/../../..`
+ *  for memex-ai's own checkout, which names `$GITHUB_WORKSPACE` spelled another
+ *  way — compared raw, memex-ai never wrote its own manifest. */
+export function ownsCuration(root, curation) {
+  return resolve(curation) === resolve(root);
+}
+
 /** `--sync`: the ONLY mode that touches the network. Fetch the live list, plan,
  *  write the manifest, then fall through to `write` so the index follows. */
 async function sync({ repo, root, curation }) {
@@ -349,8 +357,7 @@ async function sync({ repo, root, curation }) {
   // there would be worse than pointless — the seeded summary would vanish with
   // the runner, and every run would re-seed and re-report the same placeholder
   // forever, while a second copy of the prose accumulated in another repo.
-  const ownsCuration = curation === root;
-  if (!ownsCuration) {
+  if (!ownsCuration(root, curation)) {
     process.stdout.write(
       `✓ live: ${standards.length} · curation read from ${manifestPath} ` +
         `(not written — this repo does not own it, dec-7)\n`,
