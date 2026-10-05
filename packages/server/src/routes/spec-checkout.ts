@@ -34,7 +34,12 @@ interface EditBody {
   changed_paths?: unknown;
   commit_sha?: unknown;
   branch?: unknown;
+  plugin_version?: unknown;
 }
+
+// Semver (core, optional pre-release, optional build metadata), bounded so the value
+// stored on the key can never be arbitrary text.
+const PLUGIN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.-]{1,32})?(?:\+[0-9A-Za-z.-]{1,32})?$/;
 
 // "<namespace>/<memex>/specs/<spec-N>[/...]" → parts. null when not a spec ref.
 function parseSpecRef(
@@ -92,6 +97,17 @@ specCheckoutRouter.post("/", async (c) => {
   if (body.branch !== undefined && typeof body.branch !== "string") {
     return c.json({ error: "branch must be a string when provided" }, 400);
   }
+  // spec-511: the memex-checkout plugin's own version (0.3.0+). Absent from a 0.2.0
+  // plugin, which is the population the version is recorded to count. NEVER a reason
+  // to refuse: the hook ignores the response status, so a 400 here would silently
+  // lose the edit (#796 review M1). An unusable value is treated as unknown and
+  // leaves the key's recorded version as it was.
+  const pluginVersion =
+    body.plugin_version === undefined
+      ? null
+      : typeof body.plugin_version === "string" && PLUGIN_VERSION.test(body.plugin_version)
+        ? body.plugin_version
+        : undefined;
 
   const parsed = parseSpecRef(body.ref);
   // Not a spec ref → fail quiet, record nothing (std-7). Never an error.
@@ -183,7 +199,7 @@ specCheckoutRouter.post("/", async (c) => {
       await setCheckoutThread({ docId: doc.id, userId: actorUserId, thread: threadUid });
     }
 
-    bumpHookKeyLastUsed(hookKey.id);
+    bumpHookKeyLastUsed(hookKey.id, pluginVersion);
 
     // RECORD-ONLY: a minimal ack, NO steering payload (dec-8).
     return c.json({ recorded: true }, 201);

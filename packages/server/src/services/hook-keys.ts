@@ -94,14 +94,24 @@ export async function verifyHookKey(raw: string): Promise<MemexHookKey | null> {
 
 // Fire-and-forget lastUsedAt heartbeat. Silent per std-8 §6 — a missed bump only
 // leaves a stale timestamp, so it must never block or fail the request it rides.
-export function bumpHookKeyLastUsed(keyId: string): void {
+// spec-511: the edit phone-home (routes/spec-checkout.ts) also passes the
+// memex-checkout plugin version that made this use — NULL when the plugin reported
+// none (a 0.2.0 plugin), so the key says which version used it LAST rather than
+// keeping a stale value. Every other caller omits it and leaves the column alone:
+// those routes are not where the plugin reports, and a NULL from them would erase
+// the measurement.
+export function bumpHookKeyLastUsed(keyId: string, pluginVersion?: string | null): void {
   void mutate(
     {},
     { memexId: "", entity: HOOK_KEY_ENTITY, action: "updated" },
     async () => {
       await db
         .update(memexHookKeys)
-        .set({ lastUsedAt: sql`now()` })
+        .set(
+          pluginVersion === undefined
+            ? { lastUsedAt: sql`now()` }
+            : { lastUsedAt: sql`now()`, lastPluginVersion: pluginVersion },
+        )
         .where(eq(memexHookKeys.id, keyId));
     },
     { silent: true },

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
 import {
   mkdtempSync,
   rmSync,
@@ -48,6 +49,59 @@ const markerOf = (home, sid) =>
   JSON.parse(readFileSync(join(home, ".memex", "checkouts", `${sid}.json`), "utf8"));
 const markerExists = (home, sid) =>
   existsSync(join(home, ".memex", "checkouts", `${sid}.json`));
+
+// spec-511: the edit phone-home reports the plugin's own version, read from the
+// installed manifest, so the server can count users still on a plugin that predates
+// the checkout signal. Run the REAL hook against a local endpoint and read the body
+// it sends. Async spawn, not execFileSync: a blocked event loop could not answer
+// the hook's request.
+describe("spec-511: the edit phone-home carries the plugin version", () => {
+  it("sends plugin_version equal to the installed plugin manifest's version", async () => {
+    const manifest = JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8"));
+    const received = [];
+    const server = createServer((req, res) => {
+      let data = "";
+      req.on("data", (c) => (data += c));
+      req.on("end", () => {
+        received.push({ url: req.url, body: JSON.parse(data) });
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end('{"recorded":true}');
+      });
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address();
+    const home = mkdtempSync(join(tmpdir(), "memex-e2e-"));
+    try {
+      run("marker-write.mjs", {
+        session_id: "v",
+        tool_name: "mcp__memex__claim_spec",
+        tool_input: { ref: "ns/m/specs/spec-511" },
+      }, home);
+      await new Promise((resolveRun, rejectRun) => {
+        const child = spawn("node", [join(HOOKS, "edit-phonehome.mjs")], {
+          env: {
+            ...process.env,
+            HOME: home,
+            MEMEX_CHECKOUT_API_BASE: `http://127.0.0.1:${port}`,
+            MEMEX_CHECKOUT_HOOK_KEY: "mxh_test",
+          },
+        });
+        child.on("error", rejectRun);
+        child.on("exit", () => resolveRun());
+        child.stdin.end(
+          JSON.stringify({ session_id: "v", tool_name: "Edit", tool_input: { file_path: "/x/y.ts" }, cwd: home }),
+        );
+      });
+      expect(received).toHaveLength(1);
+      expect(received[0].url).toBe("/api/spec-checkout");
+      expect(received[0].body.plugin_version).toBe(manifest.version);
+      expect(received[0].body.ref).toBe("ns/m/specs/spec-511");
+    } finally {
+      server.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("spec-371 hooks e2e (ac-7, ac-9, ac-10, ac-12, ac-15)", () => {
   it("marker-write: claim_spec + any successful spec mutation arm the marker; a collision-fail does not (ac-9)", () => {
