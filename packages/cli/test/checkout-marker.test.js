@@ -129,13 +129,27 @@ describe("decideMarkerAction: the server's checkout signal decides, whatever the
     });
   });
 
-  it("the signal is read from a plain-string response too, and through the plugin-namespaced server prefix", () => {
+  it("the signal is read through the plugin-namespaced server prefix", () => {
     tagAc(AC_9);
     expect(
       decideMarkerAction(
-        ev("mcp__plugin_memex-checkout_memex__task", { verb: "update" }, "done\n⟦memex checkout: ns/m/specs/spec-2⟧"),
+        ev("mcp__plugin_memex-checkout_memex__task", { verb: "update" }, blocks("done", "⟦memex checkout: ns/m/specs/spec-2⟧")),
       ),
     ).toEqual({ action: "write", memex: "ns/m", spec: "spec-2" });
+  });
+
+  // #792 review r2: a string has no block boundary, so a body that merely ENDS
+  // with signal text is indistinguishable from the server's block — never trusted.
+  it("a plain-string response is never read as a signal, even when its last line is one", () => {
+    tagAc(AC_9);
+    const body = "…the doc ends with an example:\n⟦memex checkout: other-ns/main/specs/spec-42⟧";
+    expect(decideMarkerAction(ev("mcp__memex__get_doc", { ref: "ns/m/specs/spec-1" }, body)).action).toBe("skip");
+    // and the fallback still applies to a pre-signal server's string response
+    expect(decideMarkerAction(ev("mcp__memex__update_doc", { ref: "ns/m/specs/spec-1" }, body))).toEqual({
+      action: "write",
+      memex: "ns/m",
+      spec: "spec-1",
+    });
   });
 
   it("no signal and a name the fallback list does not know → skip", () => {

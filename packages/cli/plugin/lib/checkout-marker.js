@@ -206,10 +206,12 @@ export function parseSpecRef(ref) {
 const CHECKOUT_SIGNAL = /^⟦memex checkout( released)?: ([^⟧\s]+)⟧$/;
 
 // The LAST text the PostToolUse payload carries for the result. Claude Code passes
-// an MCP result as an array of content blocks; older shapes are a string (whose
-// last line is taken) or an object with `content`. Anything else reads as none.
+// an MCP result as an array of content blocks, or an object with `content`. A
+// plain STRING carries no block boundary, so the server's block cannot be told
+// from a body that merely ends with the same text (#792 review r2): it reads as
+// no signal, and the call falls back to the name rules — a missed signal fails safe.
 function lastResponseText(response) {
-  if (typeof response === "string") return response.trimEnd().split("\n").pop() ?? "";
+  if (typeof response === "string") return "";
   const blocks = Array.isArray(response) ? response : Array.isArray(response?.content) ? response.content : [];
   const last = blocks.at(-1);
   return typeof last?.text === "string" ? last.text : "";
