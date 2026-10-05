@@ -51,7 +51,8 @@ import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import { assign } from "./doc-assignees.js";
 import { promoteToEditor } from "./doc-members.js";
 import { markPresent } from "./presence.js";
-import { enforceCheckoutGate } from "./checkout-gate.js";
+import { checkoutEffectOf, enforceCheckoutGate } from "./checkout-gate.js";
+import { buildDocRef } from "../mcp/refs.js";
 import { enforcePhaseGate } from "./phase-gate.js";
 import { recordCadenceBytes } from "./guidance-cadence.js";
 // Type-only imports — erased at compile time, so no runtime cycle with
@@ -174,6 +175,9 @@ export async function runToolWithSpecTraffic(
   ctx: ToolCtx,
 ): Promise<string> {
   let target: { memexId: string; docId: string } | undefined;
+  // spec-511: the canonical ref of the Spec the call resolved to, for the
+  // checkout signal. Undefined when the call resolved no Spec (or a non-Spec doc).
+  let targetSpecRef: string | undefined;
   // spec-219 dec-3 (t-3): the shared footer slot. A handler parks its dynamic
   // footer nugget here; the seat (`composeGuidanceEnvelope`) reads it back and
   // folds it into the footer, so it lands AFTER the delimiter and is persisted.
@@ -185,6 +189,7 @@ export async function runToolWithSpecTraffic(
     resolveRef: async (ref) => {
       const result = await ctx.resolveRef(ref);
       target = { memexId: result.memexId, docId: result.doc.id };
+      targetSpecRef = result.doc.docType === "spec" ? buildDocRef(result.slugs, result.doc) : undefined;
       return result;
     },
     // spec-219 Phase 2: a creating tool resolves no ref, so capture the doc it
@@ -205,6 +210,11 @@ export async function runToolWithSpecTraffic(
   const phaseNote = await enforcePhaseGate(spec.name, input, ctx);
   const handlerText = await spec.handler(input, wrappedCtx);
   const text = phaseNote ? `${phaseNote}\n\n${handlerText}` : handlerText;
+  // spec-511: tell the surface the call checked its Spec out or released it. Only
+  // reached on success — a throwing handler (a gate refusal included) signals
+  // nothing, so the plugin never arms on a failure.
+  const checkoutEffect = checkoutEffectOf(spec.name, input);
+  if (checkoutEffect && targetSpecRef) ctx.onCheckoutSignal?.({ action: checkoutEffect, ref: targetSpecRef });
   // Awaited (not detached) so the effects are deterministic for callers and
   // tests; observeSpecTraffic never throws.
   await observeSpecTraffic({

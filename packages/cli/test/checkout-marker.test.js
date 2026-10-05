@@ -92,6 +92,66 @@ describe("checkout-marker (spec-371 ac-1, ac-2, ac-4, ac-5)", () => {
   });
 });
 
+// spec-511: the server now SAYS when a call checked a Spec out or released it, in
+// a text block of its own, so the marker no longer depends on tool names — which
+// spec-511's folds change (claim_spec → role(verb: "claim"), update_section →
+// section(verb: "update"), …). The name list below remains only for a server that
+// predates the signal.
+describe("decideMarkerAction: the server's checkout signal decides, whatever the tool is called", () => {
+  const ev = (toolName, input, response) => ({
+    session_id: "s",
+    tool_name: toolName,
+    tool_input: input,
+    tool_response: response,
+  });
+  const blocks = (...texts) => texts.map((text) => ({ type: "text", text }));
+
+  it("an arm signal writes the marker for the Spec it names — even on a tool name the plugin has never seen", () => {
+    tagAc(AC_9);
+    const res = blocks("Claimed spec-4.", "⟦memex checkout: ns/m/specs/spec-4⟧");
+    expect(decideMarkerAction(ev("mcp__memex__role", { verb: "claim", ref: "ns/m/specs/spec-4" }, res))).toEqual({
+      action: "write",
+      memex: "ns/m",
+      spec: "spec-4",
+    });
+    // the Spec comes from the signal, not from the call's own ref (a child ref here)
+    const child = blocks("Updated.", "⟦memex checkout: ns/m/specs/spec-9⟧");
+    expect(
+      decideMarkerAction(ev("mcp__memex__section", { verb: "update", ref: "ns/m/specs/spec-9/sections/s-2" }, child)),
+    ).toEqual({ action: "write", memex: "ns/m", spec: "spec-9" });
+  });
+
+  it("a release signal clears the marker", () => {
+    tagAc(AC_9);
+    const res = blocks("Released spec-4.", "⟦memex checkout released: ns/m/specs/spec-4⟧");
+    expect(decideMarkerAction(ev("mcp__memex__role", { verb: "unclaim", ref: "ns/m/specs/spec-4" }, res))).toEqual({
+      action: "clear",
+    });
+  });
+
+  it("the signal is read from a plain-string response too, and through the plugin-namespaced server prefix", () => {
+    tagAc(AC_9);
+    expect(
+      decideMarkerAction(
+        ev("mcp__plugin_memex-checkout_memex__task", { verb: "update" }, "done\n⟦memex checkout: ns/m/specs/spec-2⟧"),
+      ),
+    ).toEqual({ action: "write", memex: "ns/m", spec: "spec-2" });
+  });
+
+  it("no signal and a name the fallback list does not know → skip", () => {
+    tagAc(AC_9);
+    expect(decideMarkerAction(ev("mcp__memex__role", { verb: "claim", ref: "ns/m/specs/spec-4" }, blocks("ok"))).action).toBe(
+      "skip",
+    );
+  });
+
+  it("a signal on a FAILED call is ignored (the server never sends one, but a failure must not arm)", () => {
+    tagAc(AC_9);
+    const failed = { isError: true, content: blocks("⟦memex checkout: ns/m/specs/spec-4⟧") };
+    expect(decideMarkerAction(ev("mcp__memex__role", { verb: "claim" }, failed)).action).toBe("skip");
+  });
+});
+
 describe("decideMarkerAction: arm on any successful spec mutation, not on a fail (spec-371 ac-9)", () => {
   const ev = (toolName, ref, response) => ({
     session_id: "s",

@@ -69,6 +69,23 @@ export const GATED_SPEC_OPERATIONS = operationSet([
   "ground_spec:ground",
 ]);
 
+// spec-511: the operations whose success checks a Spec out for the calling thread
+// — every gated mutation plus the explicit claim — and the one that releases it.
+// The MCP surface turns these into the checkout signal the memex-checkout plugin
+// reads (mcp/checkout-signal.ts).
+const CLAIM_OPERATIONS = operationSet(["claim_spec:claim"]);
+const RELEASE_OPERATIONS = operationSet(["unclaim_spec:unclaim"]);
+
+/** What a SUCCESSFUL call does to the thread's checkout: arm, release, or nothing. */
+export function checkoutEffectOf(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): "arm" | "release" | null {
+  if (operationAllowed(RELEASE_OPERATIONS, toolName, input)) return "release";
+  if (isCheckoutGated(toolName, input) || operationAllowed(CLAIM_OPERATIONS, toolName, input)) return "arm";
+  return null;
+}
+
 /** Is this call subject to the checkout gate? Decided per (tool, verb). */
 export function isCheckoutGated(toolName: string, input: Readonly<Record<string, unknown>>): boolean {
   return operationAllowed(GATED_SPEC_OPERATIONS, toolName, input);
