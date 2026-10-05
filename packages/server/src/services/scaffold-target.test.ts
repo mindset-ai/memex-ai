@@ -44,7 +44,7 @@ describe("parseScaffoldTarget — the four stored keys", () => {
   });
 
   it("keeps the existing per-key refusals", () => {
-    expect(refusal({ phase: "plan" }).message).toMatch(/target\.phase 'plan' is not a valid Phase/);
+    expect(refusal({ phase: "shipping" }).message).toMatch(/target\.phase 'shipping' is not a valid Phase/);
     expect(refusal({ transition: "draft" }).message).toMatch(/not a valid Transition/);
     expect(refusal({ tool: "" }).message).toMatch(/target\.tool must be a non-empty string/);
     expect(refusal({ button: 7 }).message).toMatch(/target\.button must be a non-empty string/);
