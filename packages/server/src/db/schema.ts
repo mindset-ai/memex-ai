@@ -4095,15 +4095,23 @@ export const mcpToolCalls = pgTable(
     // NULL = the call returned no result text (and for pre-spec-552 rows,
     // deliberately not backfilled).
     resultTextLength: integer("result_text_length"),
-    // spec-552 t-1 (dec-6): the operation, once tools are verb-dispatched.
-    // NULL on every row today — no tool carries a verb yet. The column ships
-    // ahead of spec-511's rename (68 tool names -> ~25 verb-dispatched tools)
-    // so that rename needs no telemetry change and opens no double-counting
-    // window across its alias period. Readers group on
-    // (tool_name, coalesce(verb,'')), which degenerates to tool_name while
-    // this is NULL. Written from what the tool layer DECLARES — never
-    // recovered by parsing args_json [per std-32].
+    // spec-552 t-1 (dec-6): the operation. Shipped ahead of spec-511's rename
+    // (68 tool names -> ~25 verb-dispatched tools); since spec-511 t-10 every
+    // call writes the manifest's verb for the tool it ran as. NULL on pre-t-10
+    // rows. The cost panel groups on (tool_name, verb) and drops the verb for
+    // single-verb tools, so the straddle does not split them. Written from what
+    // the tool layer DECLARES — never recovered by parsing args_json [per std-32].
     verb: text("verb"),
+    // spec-511 t-10 (ac-13, drizzle/0157): the manifest resource the call acted
+    // on. With verb it is the operation identity, stable across the t-11..t-15
+    // folds that change tool_name. Declared by the manifest, never parsed from
+    // args_json [per std-32]. NULL for pre-0157 rows and off-manifest tools.
+    resource: text("resource"),
+    // spec-511 t-10: the retired tool name an aliased call arrived through (t-9).
+    // NULL for a call made by its live name — the alias's ONLY trace, since
+    // every other column records the replacement. Dispatched aliases only: a
+    // retired name the intercept refuses writes no row.
+    retiredName: text("retired_name"),
   },
   (table) => [
     index("mcp_tool_calls_session_idx").on(table.sessionId, table.createdAt),

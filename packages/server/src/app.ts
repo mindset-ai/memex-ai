@@ -636,7 +636,7 @@ app.all("/mcp", async (c) => {
     parsed = null;
   }
   let mcpRequest = c.req.raw;
-  let aliasNotice: { tool: string; notice: string } | undefined;
+  let aliasNotice: { tool: string; notice: string; retiredName: string } | undefined;
   if (parsed && parsed.method === "tools/call" && typeof parsed.params?.name === "string") {
     const callArgs = parsed.params.arguments;
     const retired = resolveRetiredCall(
@@ -660,11 +660,12 @@ app.all("/mcp", async (c) => {
       });
     if (retired?.kind === "removed") return refuse(retired.message);
     if (retired?.kind === "dispatch") {
+      const retiredName = parsed.params.name;
       parsed = {
         ...parsed,
         params: { ...parsed.params, name: retired.tool, arguments: retired.arguments },
       };
-      aliasNotice = { tool: retired.tool, notice: retired.notice };
+      aliasNotice = { tool: retired.tool, notice: retired.notice, retiredName };
       // The transport reads the body itself, so the rewrite must BE the request
       // it receives. Content-Length would describe the old body.
       const headers = new Headers(c.req.raw.headers);
