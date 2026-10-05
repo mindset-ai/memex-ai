@@ -546,7 +546,7 @@ describe("dec-3: no schema path to send `source` or `kind` (ac-11)", () => {
 // spec-542's call on `grounding`). Two guards hold that line, and they protect
 // different things:
 //
-//   - the COLUMN SET (the test below, still spec-510 ac-24) protects the DATA:
+//   - the COLUMN SET (the test below, spec-510 ac-34) protects the DATA:
 //     `org_scaffold_additions` has exactly four target columns, so no fifth
 //     dimension can be persisted whatever a parser accepts. Measured in spec-510:
 //     adding `target_channel` reds it.
@@ -555,11 +555,13 @@ describe("dec-3: no schema path to send `source` or `kind` (ac-11)", () => {
 //     silence. Until spec-580 the API returned 201 and discarded the key
 //     (spec-510 issue-8); the test that pinned that 201 moved to spec-580 and
 //     now asserts the refusal.
-describe("spec-510 t-5 — a tenant cannot target guidance by agent surface (ac-24)", () => {
-  const AC_24 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-24";
+describe("spec-510 t-5 — a tenant cannot target guidance by agent surface (ac-34)", () => {
+  // ac-34 superseded ac-24 (dec-15, c-31) once spec-580 made the API refuse
+  // `channel` instead of dropping it; the outcome and this guard are unchanged.
+  const AC_34 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-34";
 
   it("the table persists EXACTLY four target dimensions", async () => {
-    tagAc(AC_24);
+    tagAc(AC_34);
     // One table serves both the Org and the Personal surface (owner_xor), so
     // this single assertion closes both doors at once — a `target_channel`
     // column is the only way the dimension could become tenant-settable.
