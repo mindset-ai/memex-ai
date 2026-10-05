@@ -131,7 +131,13 @@ describe("parseScaffoldTarget — the only definition of the honoured keys (ac-8
   it("the agent's input schema does not enumerate the target keys", () => {
     tagAc(AC_8);
     const handler = callers["agent/handlers/scaffold.ts"];
-    const targetSchema = handler.slice(handler.indexOf("target: z"), handler.indexOf("text: z"));
+    const start = handler.indexOf("target: z");
+    const end = handler.indexOf("text: z");
+    // A reshaped schema (`target:z.object`, a hoisted `TargetSchema`) must red
+    // this test, not slice to "" and pass vacuously.
+    expect(start, "propose_scaffold_change's `target: z` schema entry not found").toBeGreaterThanOrEqual(0);
+    expect(end, "`text: z` must follow `target: z`").toBeGreaterThan(start);
+    const targetSchema = handler.slice(start, end);
     expect(targetSchema).not.toMatch(/\b(phase|tool|transition|button): z\./);
   });
 });

@@ -628,7 +628,8 @@ describe("spec-580 — Org scaffold additions refuse unhonoured target keys", ()
       admin.bearer,
     );
     expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code?: string };
+    expect(body.code).toBe("target_key_refused");
     expect(body.error).toContain("`channel`");
     expect(body.error).toMatch(/reserved to base guidance/);
     expect(await rowsFor(fx.orgId)).toHaveLength(0);

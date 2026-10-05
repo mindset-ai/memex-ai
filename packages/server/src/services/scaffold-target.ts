@@ -108,5 +108,16 @@ export function parseScaffoldTarget(raw: unknown): GuidanceTarget {
     out.transition = t.transition as Transition;
   }
   if (t.button !== undefined) out.button = nonEmptyString(t.button, "button");
+
+  // `satisfies` forces every GuidanceTarget key into TARGET_KEYS, but not a
+  // branch above. A key classified "stored" with no branch would pass the
+  // refusal and vanish here — spec-510 issue-8 again, with tsc green. That is
+  // a programming error, so it fails loudly (500) instead of saving a narrower
+  // target than the author sent.
+  for (const key of STORED_KEYS) {
+    if (t[key] !== undefined && out[key as keyof GuidanceTarget] === undefined) {
+      throw new Error(`parseScaffoldTarget: stored key \`${key}\` has no parsing branch`);
+    }
+  }
   return out;
 }
