@@ -66,8 +66,6 @@ const NOT_TOOLS: Record<string, string> = {
 
 // Source files left out of part 3, each with the reason and the way out.
 const EXCLUDED_FILES: Record<string, string> = {
-  "mcp/migration-map.ts":
-    "retired-name map; 8 entries still name removed codebase tools. spec-511 t-9 re-points them and removes this exclusion",
   "mcp/codebase-formatters.ts":
     "no importer since doc-24 removed the codebase tools; slated for deletion (spec-511 issue)",
 };
@@ -175,7 +173,7 @@ const EVER_SHIPPED: readonly string[] = [
 const liveMcp = new Set(toolManifest.map((e) => e.name));
 const agentOnly = new Set(AGENT_ONLY_SERVER_TOOLS);
 const retired = new Set(
-  Object.entries(MIGRATION_MAP).flatMap(([oldName, entry]) => [oldName, entry.replacement]),
+  Object.entries(MIGRATION_MAP).flatMap(([oldName, { replacement }]) => (replacement ? [oldName, replacement] : [oldName])),
 );
 
 // Tool ARGUMENTS share the snake_case shape (`promote_to_spec: true`); read from the

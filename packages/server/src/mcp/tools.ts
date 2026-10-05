@@ -206,6 +206,9 @@ export function createMcpServer(
   userId: string,
   orgFilter?: string | null,
   sessionId?: string,
+  // spec-511 t-9 (dec-4): set when `app.ts` rewrote a retired tool name to `tool`.
+  // That tool's response — success, error or timeout alike — leads with `notice`.
+  alias?: { tool: string; notice: string },
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
@@ -262,7 +265,7 @@ export function createMcpServer(
     // that never resolve a memex, so they never emit a notice.
     getAutoPickNotice?: () => string | undefined,
   ): WrappedFn<I> => {
-    return async (input: I) => {
+    const run: WrappedFn<I> = async (input: I) => {
       const started = Date.now();
       let resultText: string | undefined;
       let errorMessage: string | undefined;
@@ -353,6 +356,17 @@ export function createMcpServer(
           });
         }
       }
+    };
+    if (alias?.tool !== toolName) return run;
+    const { notice } = alias;
+    return async (input: I) => {
+      const result = await run(input);
+      return {
+        ...result,
+        content: result.content.map((part, i) =>
+          i === 0 ? { ...part, text: `${notice}\n\n${part.text}` } : part,
+        ),
+      };
     };
   };
 

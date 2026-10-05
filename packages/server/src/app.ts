@@ -68,8 +68,9 @@ import { namespacesRouter } from "./routes/namespaces.js";
 import { consentRouter } from "./routes/consent.js";
 import { getBusRelay } from "./services/bus-relay.js";
 import { createMcpServer } from "./mcp/tools.js";
+import { resolveRetiredCall } from "@memex/shared";
 import {
-  migrationErrorMessage,
+  aliasArgumentError,
   argMigrationErrorMessage,
   phaseValueMigrationErrorMessage,
 } from "./mcp/migration-map.js";
@@ -613,12 +614,14 @@ app.all("/mcp", async (c) => {
     );
   }
 
-  // doc-14 / dec-5: hard-cut tools intercept BEFORE the MCP transport so the
-  // client gets a structured migration error pointing at the replacement
-  // (instead of the SDK's generic "method not found"). Cut tools deliberately
-  // aren't registered with the McpServer so they don't bloat the agent's
-  // tool-list response — the count test in tools-coverage.regression.test.ts
-  // pins the catalogue at 28-32. See migration-map.ts for the mapping.
+  // spec-511 dec-4 (t-9): retired tool names are intercepted BEFORE the MCP
+  // transport. An alias is rewritten to its replacement (tool, verb) with its
+  // arguments translated, then DISPATCHED through the normal path below — tenant
+  // resolution, RLS, mutate(), the phase and checkout gates — and its response
+  // leads with a one-line deprecation notice. Retired names are never registered,
+  // so they stay out of tools/list. A tombstone (a capability doc-24 removed
+  // outright) answers with an honest error. Declarations: `retiredToolNames` in
+  // @memex/shared.
   type RpcCall = {
     method?: string;
     params?: { name?: string; arguments?: unknown };
@@ -632,18 +635,44 @@ app.all("/mcp", async (c) => {
   } catch {
     parsed = null;
   }
+  let mcpRequest = c.req.raw;
+  let aliasNotice: { tool: string; notice: string } | undefined;
   if (parsed && parsed.method === "tools/call" && typeof parsed.params?.name === "string") {
-    // Tool-name migration (doc-14): removed tool names get a structured error
-    // naming the replacement.
-    const msg = migrationErrorMessage(parsed.params.name);
-    if (msg) {
-      return c.json({
+    const callArgs = parsed.params.arguments;
+    const retired = resolveRetiredCall(
+      parsed.params.name,
+      callArgs && typeof callArgs === "object" && !Array.isArray(callArgs)
+        ? (callArgs as Record<string, unknown>)
+        : {},
+    );
+    // Every refusal of an aliased call leads with the notice too: the caller
+    // learns the new name from a failure as well as from a success.
+    const refuse = (text: string) =>
+      c.json({
         jsonrpc: "2.0",
-        id: parsed.id ?? null,
+        id: parsed?.id ?? null,
         result: {
           isError: true,
-          content: [{ type: "text" as const, text: msg }],
+          content: [
+            { type: "text" as const, text: aliasNotice ? `${aliasNotice.notice}\n\n${text}` : text },
+          ],
         },
+      });
+    if (retired?.kind === "removed") return refuse(retired.message);
+    if (retired?.kind === "dispatch") {
+      parsed = {
+        ...parsed,
+        params: { ...parsed.params, name: retired.tool, arguments: retired.arguments },
+      };
+      aliasNotice = { tool: retired.tool, notice: retired.notice };
+      // The transport reads the body itself, so the rewrite must BE the request
+      // it receives. Content-Length would describe the old body.
+      const headers = new Headers(c.req.raw.headers);
+      headers.delete("content-length");
+      mcpRequest = new Request(c.req.raw.url, {
+        method: c.req.raw.method,
+        headers,
+        body: JSON.stringify(parsed),
       });
     }
 
@@ -652,19 +681,10 @@ app.all("/mcp", async (c) => {
     // get a structured hint pointing at the new `ref` field. Fires before the
     // MCP server validates so the message names the actual problem instead of
     // letting a raw Zod "expected string, received undefined" bubble up.
-    const args = parsed.params.arguments;
+    const args = parsed.params?.arguments;
     if (args && typeof args === "object" && !Array.isArray(args)) {
       const argMsg = argMigrationErrorMessage(args as Record<string, unknown>);
-      if (argMsg) {
-        return c.json({
-          jsonrpc: "2.0",
-          id: parsed.id ?? null,
-          result: {
-            isError: true,
-            content: [{ type: "text" as const, text: argMsg }],
-          },
-        });
-      }
+      if (argMsg) return refuse(argMsg);
 
       // spec-181 / dec-1 — phase-VALUE migration (`plan` → `specify`): an
       // inbound phase-sense status/target of "plan" gets a structured error
@@ -675,16 +695,15 @@ app.all("/mcp", async (c) => {
       const phaseMsg = phaseValueMigrationErrorMessage(
         args as Record<string, unknown>,
       );
-      if (phaseMsg) {
-        return c.json({
-          jsonrpc: "2.0",
-          id: parsed.id ?? null,
-          result: {
-            isError: true,
-            content: [{ type: "text" as const, text: phaseMsg }],
-          },
-        });
-      }
+      if (phaseMsg) return refuse(phaseMsg);
+    }
+
+    // spec-511 t-9: the transport's own schema check would answer an invalid
+    // aliased call without the notice, so the translated arguments are checked
+    // here first, against the same schema.
+    if (retired?.kind === "dispatch") {
+      const invalid = aliasArgumentError(retired.tool, retired.arguments);
+      if (invalid) return refuse(invalid);
     }
   }
 
@@ -750,14 +769,14 @@ app.all("/mcp", async (c) => {
     void recordMcpConnected(userId);
   }
 
-  const mcpServer = createMcpServer(userId, orgFilter, sessionId);
+  const mcpServer = createMcpServer(userId, orgFilter, sessionId, aliasNotice);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   });
 
   await mcpServer.connect(transport);
 
-  const response = await transport.handleRequest(c.req.raw);
+  const response = await transport.handleRequest(mcpRequest);
 
   // Web Response objects are immutable after construction; we have to
   // rebuild with the additional header. Body is a ReadableStream which
