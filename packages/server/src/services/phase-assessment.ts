@@ -614,7 +614,9 @@ function nudgeOpenIssuesAtDone(openIssuesCount: number, targetPhase: PhaseTarget
 // `fail`, or while a once-passing AC has gone `stale` (>7d), means the gate
 // would otherwise read clean while an acceptance criterion is unmet — exactly
 // the gap spec-116's dry-runs surfaced. SOFT (a nudge, not a hard gate),
-// consistent with the other done-phase warnings.
+// consistent with the other done-phase warnings. A stale AC is named but said not
+// to block: its tests passed, only the evidence is old (spec-578 ac-55, PO 2026-10-05),
+// so the web gate and this rubric tell the same story.
 function nudgeAcVerificationAtDone(
   acVerification: AcVerificationFact,
   targetPhase: PhaseTarget,
@@ -631,7 +633,7 @@ function nudgeAcVerificationAtDone(
   if (stale > 0) {
     out.push(
       `${stale} acceptance criteri${stale === 1 ? "on is" : "a are"} STALE (${staleHandles.join(", ")}) — last passing run is older than ${STALE_THRESHOLD_DAYS} days. ` +
-        `Re-run the tagged tests to refresh verification before closing to 'done', or close anyway if intentional.`,
+        `This does not block 'done': their tests passed, the evidence is only old (spec-578 ac-55). Re-run the tagged tests if you want fresh evidence.`,
     );
   }
   // spec-391 dec-4 (ac-10): the CI-emission audit — "stale = local-only".

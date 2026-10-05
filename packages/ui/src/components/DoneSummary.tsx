@@ -229,6 +229,9 @@ export function DoneSummary({
   const liveAcs = acs.filter((a) => isLiveAcStatus(a.ac.status));
   const acsTotal = liveAcs.length;
   const acsVerified = liveAcs.filter((a) => a.verificationState === 'verified').length;
+  // spec-578 ac-56: a manual acceptance is a verification (spec-188 dec-1), named apart
+  // so the record keeps human and test evidence distinguishable.
+  const acsAccepted = liveAcs.filter((a) => a.verificationState === 'accepted').length;
   // dec-7 (ac-22): the override count comes off the doc payload — it is a
   // Spec-level act, so the AC rows cannot carry it.
   const acsAnnotations = coverageAnnotationLabels({
@@ -322,6 +325,7 @@ export function DoneSummary({
 
         <ReportRow reading={reading} label="Acceptance">
           {acsTotal} AC{acsTotal === 1 ? '' : 's'} · {acsVerified} verified
+          {acsAccepted > 0 && <> · {acsAccepted} accepted</>}
           {acsSupersededLabel && (
             <span data-testid="done-superseded-count" className="text-muted">
               {' '}· {acsSupersededLabel}
@@ -489,7 +493,8 @@ export function DoneSummary({
                       <MarkdownText inline>{a.ac.statement}</MarkdownText>{' '}
                       <span className="text-muted">
                         ({a.ac.kind}
-                        {a.verificationState === 'verified' ? ' · verified' : ''})
+                        {a.verificationState === 'verified' ? ' · verified' : ''}
+                        {a.verificationState === 'accepted' ? ' · accepted' : ''})
                       </span>
                     </li>
                   ))}

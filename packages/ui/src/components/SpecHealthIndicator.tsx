@@ -43,9 +43,10 @@ export function deriveCardHealthState(health: AcHealth | undefined): CardHealthS
   // Failing-wins: one failing AC paints the card red even if everything
   // else is green. The alarm semantic is load-bearing (b-66 dec-2).
   if (health.failing > 0) return 'failing';
-  // All-verified requires the full set: no failing, no stale, no untested,
-  // and verified covers totalActive. Anything less is amber.
-  if (health.verified === health.totalActive) return 'verified';
+  // All-verified requires the full set: no failing, no stale, no untested.
+  // A manual acceptance is a verification (spec-188 dec-1; spec-578 ac-56), so
+  // verified + accepted covering totalActive is verified. Anything less is amber.
+  if (health.verified + (health.accepted ?? 0) === health.totalActive) return 'verified';
   return 'partial';
 }
 
@@ -123,16 +124,19 @@ export function SpecHealthChip({ health }: SpecHealthIndicatorProps) {
       </span>
     );
   }
+  // spec-578 ac-56: accepted ACs are named apart from the test-verified ones.
+  const accepted = health.accepted ?? 0;
+  const acceptedLabel = accepted > 0 ? ` · ${accepted} accepted` : '';
   const label = (() => {
     if (state === 'failing') {
       return `${health.failing} failing`;
     }
     if (state === 'verified') {
-      return `${health.verified}/${health.totalActive} verified`;
+      return `${health.verified}/${health.totalActive} verified${acceptedLabel}`;
     }
     // partial: show the verified-over-total ratio. Matches the "N% verified
     // (of covered)" framing on the AC tab but compressed for a card chip.
-    return `${health.verified}/${health.totalActive} verified`;
+    return `${health.verified}/${health.totalActive} verified${acceptedLabel}`;
   })();
   return (
     <span
@@ -170,10 +174,13 @@ export function SpecHealthStrip({ health }: SpecHealthIndicatorProps) {
   const verifiedPct = Math.round((health.verified / total) * 100);
   const failingPct = Math.round((health.failing / total) * 100);
   const stalePct = Math.round((health.stale / total) * 100);
-  // Residual goes to untested so the four segments always sum to exactly
+  // spec-578 ac-56: manually accepted ACs get their own segment, in AcPill's sky —
+  // before, they fell into the untested residual.
+  const acceptedPct = Math.round(((health.accepted ?? 0) / total) * 100);
+  // Residual goes to untested so the segments always sum to exactly
   // 100% regardless of rounding direction. Untested is the visual "rest"
   // bucket anyway, so the residual lands in the most-honest place.
-  const untestedPct = Math.max(0, 100 - verifiedPct - failingPct - stalePct);
+  const untestedPct = Math.max(0, 100 - verifiedPct - failingPct - stalePct - acceptedPct);
   return (
     <div
       data-testid="spec-health-strip"
@@ -199,6 +206,13 @@ export function SpecHealthStrip({ health }: SpecHealthIndicatorProps) {
           data-testid="spec-health-strip-stale"
           className="bg-amber-400"
           style={{ width: `${stalePct}%` }}
+        />
+      )}
+      {acceptedPct > 0 && (
+        <div
+          data-testid="spec-health-strip-accepted"
+          className="bg-sky-500"
+          style={{ width: `${acceptedPct}%` }}
         />
       )}
       {untestedPct > 0 && (

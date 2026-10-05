@@ -552,6 +552,21 @@ describe("verify fact sheet completeness (spec-120)", () => {
     expect(staleNudge).toMatch(/1 acceptance criterion is STALE/);
   });
 
+  // spec-578 ac-56 (PO, 2026-10-05): a stale AC does not block done (ac-55). The nudge
+  // keeps naming it, and says so instead of telling the agent to re-run before closing.
+  it("spec-578 ac-56: the stale nudge says stale ACs do not block done, and never asks for a re-run first", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-578/acs/ac-56");
+    const spec = await specReadyForDone("Stale AC does not block done");
+    const staleH = await makeAcInState(spec.id, spec.handle, "stale");
+
+    const result = await assessPhaseTransition(memexId, spec.id, "done");
+
+    const staleNudge = result.nudges.find((n) => /STALE/.test(n));
+    expect(staleNudge).toMatch(new RegExp(staleH));
+    expect(staleNudge).toMatch(/does not block 'done'/);
+    expect(staleNudge).not.toMatch(/before closing/);
+  });
+
   it("ac-2: the AC hold signal is done-scoped — no warning at the build→verify gate", async () => {
     tagAc(AC120(2));
     // A Spec sitting in `build` with a failing AC: the verify gate should not
