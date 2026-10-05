@@ -167,7 +167,7 @@ async function checkoutSetup({ apiBase, skipBrowser }) {
       : `  ${GREEN}✓${RESET} Already set up — a checkout key is present ${DIM}(no sign-in needed)${RESET}`,
   );
   console.log(
-    `  ${DIM}One user key works for EVERY memex you belong to. While checked out (claim_spec),`,
+    `  ${DIM}One user key works for EVERY memex you belong to. While checked out (role verb "claim"),`,
   );
   console.log(`  ${DIM}the edit hook reports edits to the claimed spec's memex.${RESET}`);
   console.log();

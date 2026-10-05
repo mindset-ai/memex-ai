@@ -13,7 +13,7 @@
 // Filters (all compose):
 //   scope  — 'mine' (default) returns only issues whose parent Spec carries an
 //            assignment for the requesting user (the spec-118 doc_assignees
-//            relation — the same assignment mechanism assign_spec / the board's
+//            relation — the same assignment mechanism role(verb: "assign") / the board's
 //            "assigned to me" filter use, ac-12). 'all' returns every open issue
 //            in the Memex regardless of assignment.
 //   phases — any subset of draft/specify/build/verify/done; narrows to issues whose

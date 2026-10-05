@@ -80,7 +80,7 @@ export interface ToolManifestDeclaration {
   verbs: Readonly<Record<string, VerbSpec>>;
   // spec-189 dec-6/dec-5 corollary: mutating tools whose JOB is managing the
   // assignment/role axis (or that only notify humans) are exempt from
-  // auto-assignment — otherwise unassign_spec(self) would instantly undo
+  // auto-assignment — otherwise role(verb: unassign) on yourself would instantly undo
   // itself. Absent = false: every other mutating tool auto-assigns its caller.
   autoAssignExempt?: boolean;
   // spec-511 t-11: the argument a verb-dispatched tool reads its verb from. Absent
@@ -593,14 +593,24 @@ const TOOL_MANIFEST_ENTRIES = [
   },
 
   // ── Roles + assignment (any phase) ────────────────────────
+  // spec-511 t-11: folded from set_spec_role / assign_spec / unassign_spec /
+  // claim_spec / unclaim_spec (now retired aliases). The read stays its own tool
+  // [per std-54 cl-2]. Every verb manages the role / assignment / checkout axis,
+  // so the tool is autoAssignExempt like the five it replaces.
   {
-    name: 'set_spec_role',
+    name: 'role',
     summary:
-      "Set a user's role on a Spec: editor (promote) or reviewer (demote). Independent of assignment; no last-editor lock (a Spec may hold zero editors). Defaults to editor. Identify the user by email or id.",
-    args: 'set_spec_role(ref, user, role?)',
+      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get_spec_roles.",
+    args: 'role(verb, ref, user?, role?)',
     group: 'build',
     resource: 'role',
-    verbs: { set: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      set: { homePhase: null, readOnly: false, destructive: false },
+      assign: { homePhase: null, readOnly: false, destructive: false },
+      unassign: { homePhase: null, readOnly: false, destructive: false },
+      claim: { homePhase: null, readOnly: false, destructive: false },
+      unclaim: { homePhase: null, readOnly: false, destructive: false },
+    },
     autoAssignExempt: true,
   },
   {
@@ -611,46 +621,6 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'read',
     resource: 'role',
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'assign_spec',
-    summary:
-      'Assign a user to a Spec (ticket-style responsibility). Idempotent; independent of role (a reviewer can be assigned). Omit user to self-assign. Identify the user by email or id.',
-    args: 'assign_spec(ref, user?)',
-    group: 'build',
-    resource: 'role',
-    verbs: { assign: { homePhase: null, readOnly: false, destructive: false } },
-    autoAssignExempt: true,
-  },
-  {
-    name: 'unassign_spec',
-    summary:
-      "Remove a user's assignment from a Spec. Idempotent; leaves the user's role untouched. Identify the user by email or id.",
-    args: 'unassign_spec(ref, user)',
-    group: 'build',
-    resource: 'role',
-    verbs: { unassign: { homePhase: null, readOnly: false, destructive: false } },
-    autoAssignExempt: true,
-  },
-  {
-    name: 'claim_spec',
-    summary:
-      "Check out a Spec for the thread you are working in, binding this coding session to it. Writes a soft presence marker - a courtesy lock, never a hard block - and returns who else holds it. Idempotent.",
-    args: 'claim_spec(ref)',
-    group: 'build',
-    resource: 'role',
-    verbs: { claim: { homePhase: null, readOnly: false, destructive: false } },
-    autoAssignExempt: true,
-  },
-  {
-    name: 'unclaim_spec',
-    summary:
-      "Release your checkout on a Spec — the explicit check-in. Clears your presence marker and returns the thread to the silent default. No-op if you weren't holding it.",
-    args: 'unclaim_spec(ref)',
-    group: 'build',
-    resource: 'role',
-    verbs: { unclaim: { homePhase: null, readOnly: false, destructive: false } },
-    autoAssignExempt: true,
   },
 
   // ── Acceptance Criteria (specify + build) ─────────────────

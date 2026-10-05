@@ -20,10 +20,10 @@
 //      (dec-6: someone actively mutating a Spec through an agent is
 //      functionally an editor already). This deliberately supersedes
 //      spec-118 dec-3's role/assignment independence for the TRAFFIC-DRIVEN
-//      path only; manual assign_spec / unassign_spec / set_spec_role keep
+//      path only; the manual role verbs (assign / unassign / set) keep
 //      their role-independent semantics (they're `autoAssignExempt` in the
 //      manifest precisely so auto-assignment can't fight them —
-//      unassign_spec(self) must not instantly undo itself).
+//      unassigning yourself must not instantly undo itself).
 //
 // This module is also the channel-neutral tool seam itself
 // (runToolWithSpecTraffic): both surfaces — the MCP wrap and the in-app agent

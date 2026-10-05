@@ -231,7 +231,7 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
   it("phase-control + cross-cutting tools run in every phase with no refusal (ac-20)", async () => {
     tagAc(AC(20));
     for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
-      for (const tool of ["update_doc", "publish_spec", "assess_spec", "add_comment", "assign_spec"]) {
+      for (const tool of ["update_doc", "publish_spec", "assess_spec", "add_comment", "role"]) {
         expect(await gate(tool, phase)).toBeNull();
       }
     }

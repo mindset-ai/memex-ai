@@ -77,6 +77,11 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   propose_standard_change: { operations: [{ op: "edit", ref: "acme/main/standards/std-5/clauses/cl-2", body: "New rule." }], rationale: "Bounded retries." },
   accept_standard_change: { ref: "acme/main/standards/std-5/comments/c-3" },
   update_skill: { verb: "edit", ref: "acme/main/skills/skill-2", skill_md: "---\nname: pdf\ndescription: Use when: reading PDFs.\n---\nSteps." },
+  set_spec_role: { ref: D, user: "dev@acme.com", role: "reviewer" },
+  assign_spec: { ref: D },
+  unassign_spec: { ref: D, user: "dev@acme.com" },
+  claim_spec: { ref: D },
+  unclaim_spec: { ref: D },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -148,6 +153,11 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   },
   accept_standard_change: { tool: "standard", arguments: { ref: "acme/main/standards/std-5/comments/c-3", verb: "accept-change" } },
   update_skill: { tool: "skill", arguments: { verb: "edit", ref: "acme/main/skills/skill-2", skill_md: "---\nname: pdf\ndescription: Use when: reading PDFs.\n---\nSteps." } },
+  set_spec_role: { tool: "role", arguments: { ref: D, user: "dev@acme.com", role: "reviewer", verb: "set" } },
+  assign_spec: { tool: "role", arguments: { ref: D, verb: "assign" } },
+  unassign_spec: { tool: "role", arguments: { ref: D, user: "dev@acme.com", verb: "unassign" } },
+  claim_spec: { tool: "role", arguments: { ref: D, verb: "claim" } },
+  unclaim_spec: { tool: "role", arguments: { ref: D, verb: "unclaim" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

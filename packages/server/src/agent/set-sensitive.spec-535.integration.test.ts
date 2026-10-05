@@ -11,7 +11,7 @@
 // that would mean an agent noticing a Spec is dangerous *while a colleague works
 // it* must seize that colleague's checkout in order to post the warning about
 // them — the mechanism built to avoid stepping on someone would require stepping
-// on them to use. `claim_spec` / `unclaim_spec` are already excluded for the
+// on them to use. The claim / unclaim verbs of `role` are already excluded for the
 // structurally identical reason: they are meta-operations about who is working,
 // not edits to the work.
 
@@ -89,8 +89,8 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     // spec-511 t-8: the gate decides per (tool, verb), so ask it about a call.
     expect(isCheckoutGated(TOOL, {})).toBe(false);
     // The company it keeps: the checkout verbs, excluded for the same reason.
-    expect(isCheckoutGated("claim_spec", {})).toBe(false);
-    expect(isCheckoutGated("unclaim_spec", {})).toBe(false);
+    expect(isCheckoutGated("role", { verb: "claim" })).toBe(false);
+    expect(isCheckoutGated("role", { verb: "unclaim" })).toBe(false);
     // And the contrast that gives the exclusion meaning.
     expect(isCheckoutGated("update_section", {})).toBe(true);
   });

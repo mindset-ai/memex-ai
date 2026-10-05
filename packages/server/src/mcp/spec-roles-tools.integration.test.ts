@@ -130,7 +130,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
     const spec = await makeSpec("Roles Promote Spec");
 
     // Promote the member (by email) to editor.
-    const res = await callTool(actor.owner.id, "set_spec_role", {
+    const res = await callTool(actor.owner.id, "role", { verb: "set",
       ref: spec.ref,
       user: actor.member.email,
       role: "editor",
@@ -156,7 +156,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
     // Creator (owner) is the sole editor at seed time.
     expect(await resolveRole(actor.memexId, spec.id, actor.owner.id)).toBe("editor");
 
-    const res = await callTool(actor.owner.id, "set_spec_role", {
+    const res = await callTool(actor.owner.id, "role", { verb: "set",
       ref: spec.ref,
       user: actor.owner.id,
       role: "reviewer",
@@ -180,7 +180,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
     // The member is a reviewer on this Spec (no editor row).
     expect(await resolveRole(actor.memexId, spec.id, actor.member.id)).toBe("reviewer");
 
-    const res = await callTool(actor.owner.id, "assign_spec", {
+    const res = await callTool(actor.owner.id, "role", { verb: "assign",
       ref: spec.ref,
       user: actor.member.email,
     });
@@ -195,7 +195,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
     expect(await resolveRole(actor.memexId, spec.id, actor.member.id)).toBe("reviewer");
 
     // unassign_spec reverses it; the role is still untouched.
-    const un = await callTool(actor.owner.id, "unassign_spec", {
+    const un = await callTool(actor.owner.id, "role", { verb: "unassign",
       ref: spec.ref,
       user: actor.member.email,
     });
@@ -214,7 +214,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
       (e) => events.push(e),
     );
     try {
-      await callTool(actor.owner.id, "assign_spec", { ref: spec.ref, user: actor.member.email });
+      await callTool(actor.owner.id, "role", { verb: "assign", ref: spec.ref, user: actor.member.email });
     } finally {
       unsub();
     }
@@ -226,12 +226,35 @@ describe("spec-118 roles + assignment MCP tools", () => {
   it("assign_spec self-assigns the caller when user is omitted", async () => {
     tagAc(AC(12));
     const spec = await makeSpec("Roles Self Assign Spec");
-    const res = await callTool(actor.member.id, "assign_spec", { ref: spec.ref });
+    const res = await callTool(actor.member.id, "role", { verb: "assign", ref: spec.ref });
     expect(res.isError).toBeFalsy();
     // Self-assign renders "(you)" rather than echoing the caller's UUID (std-10).
     expect(res.content[0].text).toContain('assigned=');
     expect(res.content[0].text).not.toContain(actor.member.id);
     const assignees = await listAssignees(actor.memexId, spec.id);
     expect(assignees.map((a) => a.userId)).toContain(actor.member.id);
+  });
+
+  // spec-511 t-11: `user` is optional on the folded schema (assign / claim need
+  // none), so the verbs that do need it refuse without it — before any write.
+  it("role(verb: set) and role(verb: unassign) without `user` are refused, changing nothing", async () => {
+    const spec = await makeSpec("Roles Missing User Spec");
+    for (const verb of ["set", "unassign"]) {
+      const res = await callTool(actor.owner.id, "role", { verb, ref: spec.ref });
+      expect(res.isError, verb).toBe(true);
+      expect(res.content[0].text).toMatch(/user is required/);
+    }
+  });
+
+  // The in-app path does not run the zod schema (spec-511 issue-5), so the handler
+  // refuses a verb it does not know rather than falling through to one it does.
+  it("role with an absent or unknown verb is refused, never dispatched", async () => {
+    const { toolSpecs } = await import("../agent/tool-specs.js");
+    const role = toolSpecs.find((s) => s.name === "role")!;
+    for (const verb of [undefined, "delete"]) {
+      await expect(role.handler({ verb, ref: "x/y/specs/spec-1" }, {} as never)).rejects.toThrowError(
+        /Unknown verb .* for `role`/,
+      );
+    }
   });
 });
