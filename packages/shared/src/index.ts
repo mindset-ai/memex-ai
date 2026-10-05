@@ -251,5 +251,3 @@ export {
   coverageAnnotationSuffix,
 } from './ac-coverage.js';
 export type { CoverageAnnotations } from './ac-coverage.js';
-
-// spec-581 ac-1 probe: covered by planted-missing-file.regression.test.ts
