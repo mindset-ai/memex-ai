@@ -28,7 +28,12 @@ const D = "acme/main/specs/spec-4";
 const DEC = `${D}/decisions/dec-3`;
 const TASK = `${D}/tasks/t-1`;
 
-// The call shape each alias was last documented with (b-36 canonical refs).
+// One representative call per alias, in the argument names its note documents —
+// which are the REPLACEMENT's names (b-36 canonical refs). These names were cut
+// before b-36, so their genuinely pre-b-36 shapes (`docId`, `taskId`, …) are
+// refused by the arg hint, tested below; an argument name the replacement does
+// not know passes the loose schema and is ignored by its handler, as on any
+// direct call.
 const OLD_CALLS: Record<string, Record<string, unknown>> = {
   list_standards: { memex: "acme/main" },
   get_standard: { ref: "acme/main/standards/std-5" },
@@ -64,13 +69,70 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   get_execution_plan: { ref: TASK },
 };
 
+// What each OLD_CALLS entry must become, written by hand — not derived from the
+// declaration, so dropping or changing a translation goes red here.
+const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown> }> = {
+  list_standards: { tool: "list_docs", arguments: { memex: "acme/main", docType: "standard" } },
+  get_standard: { tool: "get_doc", arguments: { ref: "acme/main/standards/std-5" } },
+  get_doc_url: { tool: "get_doc", arguments: { ref: D } },
+  create_standard: {
+    tool: "create_doc",
+    arguments: { memex: "acme/main", title: "Retries", purpose: "Why retries are bounded", docType: "standard" },
+  },
+  update_doc_status: { tool: "update_doc", arguments: { ref: D, status: "build" } },
+  update_doc_title: { tool: "update_doc", arguments: { ref: D, title: "Renamed" } },
+  update_standard: { tool: "update_section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text." } },
+  add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
+  propose_decision: {
+    tool: "create_decision",
+    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate" },
+  },
+  reopen_decision: { tool: "update_decision", arguments: { ref: DEC, status: "open" } },
+  get_decision_impact: { tool: "get_doc", arguments: { ref: D } },
+  affected_by_decision: { tool: "search_memex", arguments: { memex: "acme/main", query: "dec-3", kind: "standard" } },
+  search_standards: { tool: "search_memex", arguments: { memex: "acme/main", query: "retries", kind: "standard" } },
+  add_draft_task: { tool: "create_task", arguments: { ref: D, title: "Ship it", description: "Do the work." } },
+  update_task_status: { tool: "update_task", arguments: { ref: TASK, status: "complete" } },
+  add_blocker: { tool: "update_task", arguments: { ref: TASK, addBlockerRef: DEC } },
+  remove_blocker: { tool: "update_task", arguments: { ref: TASK, removeBlockerRef: DEC } },
+  promote_task: { tool: "create_doc", arguments: { promoteFromTaskRef: TASK, title: "Child spec", docType: "spec" } },
+  get_ready_tasks: { tool: "list_tasks", arguments: { ref: D, readyOnly: true } },
+  get_dependents: { tool: "get_doc", arguments: { ref: D } },
+  list_doc_comments: { tool: "list_comments", arguments: { ref: D } },
+  list_task_notes: { tool: "list_comments", arguments: { ref: TASK, mode: "task_notes" } },
+  list_open_questions: { tool: "list_comments", arguments: { ref: D, types: ["question"] } },
+  review_doc_comments: { tool: "list_comments", arguments: { ref: D, mode: "review" } },
+  resolve_comment: {
+    tool: "update_comment",
+    arguments: { ref: `${D}/comments/c-2`, resolution: "Answered in s-3.", status: "resolved" },
+  },
+  assess_phase_transition: { tool: "assess_spec", arguments: { ref: D, target: "build", mode: "phase" } },
+  assess_narrative_freshness: { tool: "assess_spec", arguments: { ref: D, mode: "narrative" } },
+  assess_comments_status: { tool: "assess_spec", arguments: { ref: D, mode: "comments" } },
+  mark_narrative_consolidated: { tool: "assess_spec", arguments: { ref: D, mode: "consolidate" } },
+  assess_brief: { tool: "assess_spec", arguments: { ref: D, mode: "phase", target: "build" } },
+  submit_execution_plan: {
+    tool: "create_doc",
+    arguments: { memex: "acme/main", title: "Plan for t-1", docType: "execution_plan" },
+  },
+  get_execution_plan: { tool: "list_docs", arguments: { memex: "acme/main", docType: "execution_plan" } },
+};
+
 const ALIASES = Object.entries(retiredToolNames)
   .filter(([, entry]) => entry.tool !== null)
   .map(([name]) => name);
 
 describe("every alias translates to a call its replacement accepts (spec-511 t-9)", () => {
-  it("every alias has an old call shape here, and nothing else does", () => {
+  it("every alias has an old call shape and its expected translation here, and nothing else does", () => {
     expect(Object.keys(OLD_CALLS).sort()).toEqual([...ALIASES].sort());
+    expect(Object.keys(EXPECTED).sort()).toEqual([...ALIASES].sort());
+  });
+
+  it.each(ALIASES)("%s: translates to exactly the expected call", (name) => {
+    tagAc(AC_ONE_HOP);
+    const call = resolveRetiredCall(name, OLD_CALLS[name]);
+    if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
+    expect({ tool: call.tool, arguments: call.arguments }).toEqual(EXPECTED[name]);
   });
 
   it.each(ALIASES)("%s: the translated call passes the replacement's schema and means its verb", (name) => {
@@ -267,9 +329,19 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
     expect(res.text).not.toMatch(/is now|was removed/);
   });
 
-  it("an alias called with a pre-b-36 argument name still gets the argument hint", async () => {
-    const res = await call(token, "update_task_status", { taskId: "x", status: "complete" });
+  it("an aliased call that fails the replacement's schema still leads with the notice", async () => {
+    const res = await call(token, "get_doc_url", {});
     expect(res.isError).toBe(true);
+    const [first, ...rest] = res.text.split("\n");
+    expect(first).toBe(noticeOf("get_doc_url", {}));
+    expect(rest.join("\n")).toMatch(/Invalid arguments for tool get_doc/);
+  });
+
+  it("an alias called with a pre-b-36 argument name gets the argument hint, led by the notice", async () => {
+    const args = { taskId: "x", status: "complete" };
+    const res = await call(token, "update_task_status", args);
+    expect(res.isError).toBe(true);
+    expect(res.text.split("\n")[0]).toBe(noticeOf("update_task_status", args));
     expect(res.text).toContain("taskId");
     expect(res.text).toMatch(/b-36|canonical/);
   });

@@ -17,6 +17,8 @@
 //      absent from both the MCP and the React UI agent surfaces.
 
 import { retiredToolNames } from "@memex/shared";
+import { z } from "zod";
+import { toolSpecs } from "../agent/tool-specs.js";
 
 export interface MigrationEntry {
   /** The replacement tool; null for a tombstone, whose capability is gone. */
@@ -39,6 +41,21 @@ export const MIGRATION_MAP: Readonly<Record<string, MigrationEntry>> = Object.fr
 export const REMOVED_TOOL_NAMES: readonly string[] = Object.freeze(
   Object.keys(MIGRATION_MAP).slice(),
 );
+
+/**
+ * spec-511 t-9: an aliased call's translated arguments, checked against the
+ * replacement's schema exactly as the MCP server registers it (`z.looseObject`
+ * in mcp/tools.ts). Null when they pass. The intercept answers a failure itself,
+ * led by the deprecation notice, instead of letting the transport answer it bare.
+ */
+export function aliasArgumentError(tool: string, args: Record<string, unknown>): string | null {
+  const spec = toolSpecs.find((s) => s.name === tool);
+  if (!spec) return null;
+  const result = z.looseObject(spec.schema as z.ZodRawShape).safeParse(args);
+  return result.success
+    ? null
+    : `Input validation error: Invalid arguments for tool ${tool}: ${z.prettifyError(result.error)}`;
+}
 
 // b-42 t-4 — argument-name migration map. b-36 collapsed every entity-identity
 // arg (docId, taskId, sectionId, missionId, decisionId, commentId) into a single

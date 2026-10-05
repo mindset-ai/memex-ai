@@ -70,6 +70,7 @@ import { getBusRelay } from "./services/bus-relay.js";
 import { createMcpServer } from "./mcp/tools.js";
 import { resolveRetiredCall } from "@memex/shared";
 import {
+  aliasArgumentError,
   argMigrationErrorMessage,
   phaseValueMigrationErrorMessage,
 } from "./mcp/migration-map.js";
@@ -644,16 +645,20 @@ app.all("/mcp", async (c) => {
         ? (callArgs as Record<string, unknown>)
         : {},
     );
-    if (retired?.kind === "removed") {
-      return c.json({
+    // Every refusal of an aliased call leads with the notice too: the caller
+    // learns the new name from a failure as well as from a success.
+    const refuse = (text: string) =>
+      c.json({
         jsonrpc: "2.0",
-        id: parsed.id ?? null,
+        id: parsed?.id ?? null,
         result: {
           isError: true,
-          content: [{ type: "text" as const, text: retired.message }],
+          content: [
+            { type: "text" as const, text: aliasNotice ? `${aliasNotice.notice}\n\n${text}` : text },
+          ],
         },
       });
-    }
+    if (retired?.kind === "removed") return refuse(retired.message);
     if (retired?.kind === "dispatch") {
       parsed = {
         ...parsed,
@@ -679,16 +684,7 @@ app.all("/mcp", async (c) => {
     const args = parsed.params?.arguments;
     if (args && typeof args === "object" && !Array.isArray(args)) {
       const argMsg = argMigrationErrorMessage(args as Record<string, unknown>);
-      if (argMsg) {
-        return c.json({
-          jsonrpc: "2.0",
-          id: parsed.id ?? null,
-          result: {
-            isError: true,
-            content: [{ type: "text" as const, text: argMsg }],
-          },
-        });
-      }
+      if (argMsg) return refuse(argMsg);
 
       // spec-181 / dec-1 — phase-VALUE migration (`plan` → `specify`): an
       // inbound phase-sense status/target of "plan" gets a structured error
@@ -699,16 +695,15 @@ app.all("/mcp", async (c) => {
       const phaseMsg = phaseValueMigrationErrorMessage(
         args as Record<string, unknown>,
       );
-      if (phaseMsg) {
-        return c.json({
-          jsonrpc: "2.0",
-          id: parsed.id ?? null,
-          result: {
-            isError: true,
-            content: [{ type: "text" as const, text: phaseMsg }],
-          },
-        });
-      }
+      if (phaseMsg) return refuse(phaseMsg);
+    }
+
+    // spec-511 t-9: the transport's own schema check would answer an invalid
+    // aliased call without the notice, so the translated arguments are checked
+    // here first, against the same schema.
+    if (retired?.kind === "dispatch") {
+      const invalid = aliasArgumentError(retired.tool, retired.arguments);
+      if (invalid) return refuse(invalid);
     }
   }
 
