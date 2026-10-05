@@ -41,6 +41,8 @@ import {
 import {
   type ToolSpec,
 } from "./tool-contract.js";
+import { parseScaffoldTarget } from "../../services/scaffold-target.js";
+import { ValidationError } from "../../types/errors.js";
 
 export const scaffoldTools: ToolSpec[] = [
   // ── Scaffold assistant (spec-360) ─────────────────────────
@@ -72,16 +74,15 @@ export const scaffoldTools: ToolSpec[] = [
         .describe(
           "What to do: 'add' a new org block (needs target + text + rationale); 'edit' an existing block's text (needs blockId + text); 'disable'/'enable' a block (needs blockId); 'delete' a block (needs blockId).",
         ),
+      // spec-580 dec-3: the honoured keys are defined once, in
+      // services/scaffold-target.ts — this schema does not enumerate them, so
+      // the model's keys reach that parser intact and an unhonoured one is
+      // refused rather than mis-scoped.
       target: z
-        .object({
-          phase: z.string().optional(),
-          tool: z.string().optional(),
-          transition: z.string().optional(),
-          button: z.string().optional(),
-        })
+        .record(z.string(), z.unknown())
         .optional()
         .describe(
-          "For 'add': where the guidance attaches. Any subset of phase/tool/transition/button; an absent dimension matches every value. Scope it — an empty target rides every nudge and is pushed back.",
+          "For 'add': where the guidance attaches. Any subset of phase/tool/transition/button; an absent dimension matches every value. Scope it — an empty target rides every nudge and is pushed back. No other key is accepted: `channel` and `grounding` are reserved to base guidance and are refused.",
         ),
       text: z
         .string()
@@ -151,7 +152,13 @@ export const scaffoldTools: ToolSpec[] = [
       const orgBlocks = filterOrgBlocksForMemex(ownerBlocks, memexId);
 
       if (operation === "add") {
-        const target = (input.target ?? {}) as GuidanceTarget;
+        let target: GuidanceTarget;
+        try {
+          target = parseScaffoldTarget(input.target);
+        } catch (err) {
+          if (err instanceof ValidationError) return `I won't propose that — ${err.message}`;
+          throw err;
+        }
         const text = ((input.text as string | undefined) ?? "").trim();
         const rationale = ((input.rationale as string | undefined) ?? "").trim();
         const v = validateScaffoldChange(BASE_SCAFFOLD, target, text);

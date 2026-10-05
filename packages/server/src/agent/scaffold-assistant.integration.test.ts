@@ -23,6 +23,7 @@ import {
 } from "../db/schema.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { toolSpecs, type ToolCtx } from "./tool-specs.js";
+import { executeServerTool } from "./tools.js";
 import { parseScaffoldProposal } from "@memex/shared";
 import { bus, type ChangeEvent } from "../services/bus.js";
 import {
@@ -325,5 +326,64 @@ describe("spec-360 t-4: the approve path round-trips through scaffold-additions.
     await deleteOrgScaffoldAddition(created.id, { channel: "rest_ui" });
     const remaining = await listOrgScaffoldAdditions(orgId);
     expect(remaining.find((b) => b.id === created.id)).toBeUndefined();
+  });
+});
+
+// ── spec-580 t-3 — an unhonoured target key is refused at PROPOSAL time ─────
+//
+// The in-app dispatch (`executeServerTool` → `runToolWithSpecTraffic`) hands the
+// model's raw input to the handler — the zod schema is advertised to the model
+// but never applied to its output. So before spec-580 a proposed
+// `{ phase, channel }` reached the proposal card WITH the channel, the card's
+// summary ignored it, and approval POSTed it to a route that dropped it (201).
+// Now the handler runs the same parser as the routes and refuses BEFORE any
+// card exists: the admin never approves a scope that will not be honoured.
+describe("spec-580 t-3: propose_scaffold_change refuses unhonoured target keys", () => {
+  const SPEC_580 = (n: number) =>
+    `mindset-prod/memex-building-itself/specs/spec-580/acs/ac-${n}`;
+
+  async function adminOn() {
+    const { orgId, memexId } = await seedOrg();
+    const admin = await seedUser();
+    await grant(admin, orgId, "administrator");
+    return { admin, memexId };
+  }
+
+  it("a BASE-only key comes back to the model as a classified refusal, and no proposal exists", async () => {
+    tagAc(SPEC_580(7));
+    tagAc(SPEC_580(11));
+    const { admin, memexId } = await adminOn();
+    const result = await executeServerTool(
+      memexId,
+      "propose_scaffold_change",
+      { ...ADD, target: { phase: "build", channel: "mcp" } },
+      admin,
+    );
+    expect(parseScaffoldProposal(result)).toBeNull();
+    expect(result).toContain("`channel`");
+    expect(result).toMatch(/reserved to base guidance/);
+  });
+
+  it("an unknown key is refused as not a target dimension", async () => {
+    tagAc(SPEC_580(7));
+    const { admin, memexId } = await adminOn();
+    const result = await executeServerTool(
+      memexId,
+      "propose_scaffold_change",
+      { ...ADD, target: { phase: "build", phse: "build" } },
+      admin,
+    );
+    expect(parseScaffoldProposal(result)).toBeNull();
+    expect(result).toMatch(/`phse` is not a target dimension/);
+  });
+
+  it("a valid four-key target still produces the proposal, target unchanged", async () => {
+    tagAc(SPEC_580(7));
+    tagAc(SPEC_580(11));
+    const { admin, memexId } = await adminOn();
+    const result = await executeServerTool(memexId, "propose_scaffold_change", ADD, admin);
+    const proposal = parseScaffoldProposal(result);
+    expect(proposal).not.toBeNull();
+    expect(proposal!.target).toEqual(ADD.target);
   });
 });
