@@ -15,7 +15,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the verify lens reads the QA reports newest first with the Spec's stats, and the before-done callout opens the map at each item";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-25`, `${SPEC}/acs/ac-52`, `${SPEC}/acs/ac-46`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-57`, `${SPEC}/acs/ac-52`, `${SPEC}/acs/ac-46`] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
