@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { randomUUID } from "node:crypto";
 import { toolSpecs } from "./tool-specs.js";
 
 // spec-138 t-5 — tool-level verification for ac-4 and ac-5.
@@ -81,15 +82,24 @@ describe("spec-138 ac-5 — Slack integration unaffected", () => {
     expect(notifySpec.schema).toHaveProperty("specRef");
   });
 
-  it("Discord tool is separate from Slack — does not share the handler", () => {
+  it("Discord tool is separate from Slack — does not share the handler", async () => {
     tagAc(AC_5);
-    // One tool now, two destination functions — Discord never runs the Slack path.
-    const { readFileSync } = require("node:fs");
-    const { join } = require("node:path");
-    const src = readFileSync(join(__dirname, "handlers", "integrations.ts"), "utf8");
-    expect(src).toMatch(/const discordDestination: DestinationHandler/);
-    expect(src).toMatch(/const slackDestination: DestinationHandler/);
-    expect(src).toMatch(/if \(input\.destination === "discord"\) return discordDestination\(input, ctx\)/);
+    // Behavioural (#800 review L2): a Discord send runs the Discord path — with no
+    // webhook it ends in the Discord error, never in a Slack one — and a Slack send
+    // with no target is refused before anything Slack-side runs.
+    // Real-shaped ids: the Discord path looks the (absent) org and memberships up.
+    const ctx = {
+      ...mockCtx(),
+      userId: randomUUID(),
+      resolveMemex: vi.fn().mockResolvedValue(randomUUID()),
+      currentDocId: undefined,
+    } as never;
+    await expect(notifySpec.handler({ destination: "discord", text: "hi" }, ctx)).rejects.toThrowError(
+      /No Discord webhook configured/,
+    );
+    await expect(notifySpec.handler({ destination: "slack", text: "hi" }, ctx)).rejects.toThrowError(
+      /`channelOrUser` is required for destination `slack`/,
+    );
   });
 });
 

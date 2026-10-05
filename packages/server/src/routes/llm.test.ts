@@ -490,6 +490,20 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
     expect(res.status).toBe(403);
     expect(executeServerTool).not.toHaveBeenCalled();
   });
+
+  // spec-511 t-11: a refused verb on an otherwise-allowed tool names the verb —
+  // read from the tool's own verb argument, which for notify is `destination`.
+  it("a refused operation names the tool's own dispatch argument (notify → destination)", async () => {
+    vi.mocked(isOperationAllowedInMode).mockReturnValue(false);
+    vi.mocked(isToolAllowedInMode).mockReturnValue(true);
+    const res = await app.request("/llm/tools/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ toolName: "notify", input: { destination: "discord", text: "x" }, mode: "drift" }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain('Tool "notify" (destination: "discord") is not available in drift mode');
+  });
 });
 
 describe("GET /llm/conversations/:docId", () => {
