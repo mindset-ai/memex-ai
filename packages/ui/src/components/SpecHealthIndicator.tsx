@@ -2,14 +2,15 @@
 // board (b-66). Three layered signals so the card reads at every zoom level:
 //
 //   1. Thin left-border accent (3px) — state-coded; scan-distance signal
-//   2. Horizontal progress strip along the bottom (2px) — four-way breakdown
+//   2. Horizontal progress strip along the bottom (2px) — five-way breakdown
+//      (verified / failing / stale / accepted / untested)
 //   3. Tiny coverage chip in the bottom-right — exact numbers
 //
 // Reuses STATE_DOT / STATE_PILL / STATE_LABEL from AcPill.tsx — does NOT
 // define a parallel state→colour mapping (b-66 ac-2).
 //
 // Card-level palette has four buckets (verified / failing / partial-amber /
-// no-commitments). The four-way breakdown survives one level down on the
+// no-commitments). The per-state breakdown survives one level down on the
 // progress strip, where it pulls AcPill's per-state colours directly so the
 // AC tab's vocabulary holds (b-66 dec-3).
 //
@@ -155,8 +156,8 @@ export function SpecHealthChip({ health }: SpecHealthIndicatorProps) {
 }
 
 /**
- * The bottom progress strip. 2px tall, full card width, divided into four
- * proportional segments (verified / failing / stale / untested) using
+ * The bottom progress strip. 2px tall, full card width, divided into five
+ * proportional segments (verified / failing / stale / accepted / untested) using
  * AcPill's per-state colours so the strip reads as a horizontal flattening
  * of the AC tab's pills.
  *
@@ -168,19 +169,22 @@ export function SpecHealthStrip({ health }: SpecHealthIndicatorProps) {
   // Use totalActive as the denominator (not covered) — an untested AC
   // is a real commitment the manager should see, not a hidden one.
   const total = health.totalActive;
-  // Percentages are rounded to whole numbers because sub-percent slivers
-  // render as 0px and the segments shift; the rounding error is absorbed
-  // by the dominant segment via the residual calculation below.
-  const verifiedPct = Math.round((health.verified / total) * 100);
-  const failingPct = Math.round((health.failing / total) * 100);
-  const stalePct = Math.round((health.stale / total) * 100);
-  // spec-578 ac-56: manually accepted ACs get their own segment, in AcPill's sky —
-  // before, they fell into the untested residual.
-  const acceptedPct = Math.round(((health.accepted ?? 0) / total) * 100);
-  // Residual goes to untested so the segments always sum to exactly
-  // 100% regardless of rounding direction. Untested is the visual "rest"
-  // bucket anyway, so the residual lands in the most-honest place.
-  const untestedPct = Math.max(0, 100 - verifiedPct - failingPct - stalePct - acceptedPct);
+  // Whole percentages, split by largest remainder (#787 review): each state gets the
+  // floor of its share, and the points left over go to the largest fractions. The
+  // segments always sum to exactly 100, and a state with no AC never gets a sliver —
+  // the old "residual to untested" could overshoot (13 + 88) or draw a grey untested
+  // segment on a Spec with nothing untested (33 + 33 + 33). Accepted ACs (spec-578
+  // ac-56) have their own segment, in AcPill's sky.
+  const counts = [health.verified, health.failing, health.stale, health.accepted ?? 0, health.untested];
+  const raw = counts.map((n) => (n / total) * 100);
+  const pct = raw.map(Math.floor);
+  const byRemainder = counts
+    .map((_, i) => i)
+    .filter((i) => counts[i] > 0)
+    .sort((x, y) => raw[y] - pct[y] - (raw[x] - pct[x]));
+  const leftover = 100 - pct.reduce((sum, p) => sum + p, 0);
+  for (let k = 0; k < leftover; k += 1) pct[byRemainder[k % byRemainder.length]] += 1;
+  const [verifiedPct, failingPct, stalePct, acceptedPct, untestedPct] = pct;
   return (
     <div
       data-testid="spec-health-strip"

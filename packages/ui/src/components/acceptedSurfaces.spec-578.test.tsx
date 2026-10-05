@@ -72,4 +72,27 @@ describe('spec-578 ac-56: a board card whose live ACs are all verified or accept
     tagAc(AC56);
     expect(deriveCardHealthState(health({ totalActive: 5, covered: 3, verified: 3, accepted: 1, untested: 1 }))).toBe('partial');
   });
+
+  it('splits the strip into whole percentages that sum to 100, with no segment for an empty state (#787 review)', () => {
+    tagAc(AC56);
+    const widths = (hh: AcHealth) => {
+      const { container, unmount } = render(<SpecHealthStrip health={hh} />);
+      const out = Object.fromEntries(
+        Array.from(container.querySelectorAll<HTMLElement>('[data-testid^="spec-health-strip-"]')).map((el) => [
+          el.dataset.testid!.replace('spec-health-strip-', ''),
+          parseInt(el.style.width, 10),
+        ]),
+      );
+      unmount();
+      return out;
+    };
+    // Three equal thirds, nothing untested: no grey sliver.
+    const thirds = widths(health({ totalActive: 3, covered: 3, verified: 1, failing: 1, accepted: 1 }));
+    expect(thirds.untested).toBeUndefined();
+    expect(Object.values(thirds).reduce((a, b) => a + b, 0)).toBe(100);
+    // 1 verified + 7 accepted of 8 rounds to 13 + 88: never past 100.
+    const heavy = widths(health({ totalActive: 8, covered: 8, verified: 1, accepted: 7 }));
+    expect(Object.values(heavy).reduce((a, b) => a + b, 0)).toBe(100);
+  });
 });
+
