@@ -16,6 +16,8 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
+
+const AC511_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-13";
 import { eq, inArray } from "drizzle-orm";
 
 // Dev-mode auth so app.request() carries the dev user without minting a JWT.
@@ -285,6 +287,32 @@ describe("GET /analytics/cost-panel — a member of an allowlisted Memex", () =>
     expect(verbed.map((o: { verb: string }) => o.verb)).toEqual(["create", "resolve"]);
     expect(verbed[0].medianChars).toBe(100);
     expect(verbed[1].medianChars).toBe(5000);
+  });
+
+  // spec-511 t-10: every call now carries a verb, including tools the manifest
+  // declares with ONE verb. For those the verb is implied by the name, so a
+  // window straddling the t-10 deploy must not split `list_tasks` in two.
+  it("a single-verb tool is one row whether or not its calls carry the verb; a multi-verb tool still splits", async () => {
+    tagAc(AC511_TELEMETRY);
+    openTo(memberSlug);
+    await seedCall({ memexId: memberMemexId, toolName: "list_tasks", resultLen: 300 });
+    await seedCall({ memexId: memberMemexId, toolName: "list_tasks", verb: "list", resultLen: 500 });
+    await seedCall({ memexId: memberMemexId, toolName: "update_skill", verb: "create", resultLen: 100 });
+    await seedCall({ memexId: memberMemexId, toolName: "update_skill", verb: "edit", resultLen: 900 });
+
+    const res = await app.request(pathFor(memberSlug), withApexHost());
+    const body = await res.json();
+    const rowsFor = (tool: string) =>
+      body.operations
+        .filter((o: { tool: string }) => o.tool === tool)
+        .map((o: { verb: string | null; calls: number }) => ({ verb: o.verb, calls: o.calls }))
+        .sort((a: { verb: string | null }, b: { verb: string | null }) => String(a.verb).localeCompare(String(b.verb)));
+
+    expect(rowsFor("list_tasks")).toEqual([{ verb: null, calls: 2 }]);
+    expect(rowsFor("update_skill")).toEqual([
+      { verb: "create", calls: 1 },
+      { verb: "edit", calls: 1 },
+    ]);
   });
 
   it("never carries a user_id or a per-user row", async () => {

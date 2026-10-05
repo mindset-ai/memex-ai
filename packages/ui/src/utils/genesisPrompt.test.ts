@@ -29,6 +29,9 @@ describe('spec-201 ac-19 / spec-430 ac-9: Claude Code Genesis prompt = unified i
     expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-ai');
     expect(prompt).toContain('claude plugin install memex-checkout@memex');
     expect(prompt).toMatch(/reload the window/i);
+    // spec-511: auto-update is off for a third-party marketplace and has no CLI
+    // switch, so the prompt has the agent hand the user the one UI step.
+    expect(prompt).toContain('/plugin → Marketplaces → memex → Enable auto-update');
     // superseded (dec-2): the old OAuth `claude mcp add` path is gone from this prompt
     expect(prompt).not.toContain('claude mcp add');
   });

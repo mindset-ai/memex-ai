@@ -31,8 +31,9 @@ function ctxFor(userId: string, sessionId: string, docId: string, docType = "spe
     sessionId,
     resolveRef: async () => ({
       memexId: "m",
-      doc: { id: docId, docType },
+      doc: { id: docId, docType, handle: "spec-1" },
       entity: { kind: "document" },
+      slugs: { namespace: "ns", memex: "m" },
     }),
   } as unknown as ToolCtx;
 }

@@ -1,7 +1,8 @@
 // Post-deploy smoke — AUTHED tag-catalogue curation (spec-418 t-8 / ac-40).
 //
 // Drives an authed create → RENAME → delete journey for the tag-catalogue
-// curation tools (create_tag / rename_tag / delete_tag, shipped by t-4) over the
+// curation tools (create_tag / rename_tag / delete_tag, shipped by t-4; folded by
+// spec-511 t-11 into `tag` create|rename + `tag_delete`, old names now aliases) over the
 // LIVE `/mcp` endpoint, using the shared smoke-env helpers (callMcpTool, SMOKE_*
 // env). It mirrors authed.smoke.test.ts's create→…→delete journey and lives in
 // the same throwaway namespace (SMOKE_NAMESPACE, default `zzz-smoke`), self-
@@ -35,7 +36,7 @@ let liveTag: string | null = null;
 
 async function deleteTagQuiet(tag: string): Promise<void> {
   try {
-    await callMcpTool("delete_tag", { memex: SMOKE_NAMESPACE, tag });
+    await callMcpTool("tag_delete", { memex: SMOKE_NAMESPACE, tag });
   } catch {
     // Idempotent teardown: a tag already gone (or never created) is fine.
   }
@@ -67,7 +68,11 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
     // ── spec-418 t-8 (ac-40): the tag-catalogue curation surface on the LIVE
     //    /mcp endpoint. A coding agent coins a throwaway scoped tag, renames it,
     //    then deletes it — all inside the throwaway namespace, self-cleaning. This
-    //    is the deployed-contract probe for create_tag / rename_tag / delete_tag:
+    //    is the deployed-contract probe for the tag tools. spec-511 t-11: create and
+    //    delete call the folded tools; the RENAME goes through the retired name
+    //    `rename_tag`, so it also proves the alias layer on the deployed image.
+    //    The test title keeps the old names — it is the identifier ac-40 is
+    //    verified under:
     //    it catches the class of bug local suites miss (tool not registered on the
     //    deployed image, curation service/migration 0125 missing from the target
     //    env). Each step asserts its OWN response text (no MCP catalogue read).
@@ -82,7 +87,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const renamedTag = `${scope}::val-${stamp}-renamed`;
 
       // CREATE — coin a brand-new catalogue tag in the throwaway memex.
-      const created = await callMcpTool("create_tag", {
+      const created = await callMcpTool("tag", {
+        verb: "create",
         memex: SMOKE_NAMESPACE,
         tag: initialTag,
       });
@@ -107,10 +113,14 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(renamedText).toContain("Renamed tag");
       // The rename reflects the new name: the handler renders `<old> → <new>`.
       expect(renamedText).toContain(renamedTag);
+      // spec-511 t-9: an aliased call leads with the one-line deprecation notice.
+      expect(renamedText.split("\n")[0]).toBe(
+        'rename_tag is now tag(verb: "rename") — this name keeps working for now.',
+      );
       liveTag = renamedTag; // catalogue row now carries the new label.
 
       // DELETE — the genuine destructive primitive; removes the tag we coined.
-      const deleted = await callMcpTool("delete_tag", {
+      const deleted = await callMcpTool("tag_delete", {
         memex: SMOKE_NAMESPACE,
         tag: renamedTag,
       });
@@ -122,10 +132,10 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       liveTag = null; // swept — afterAll must not try again.
 
       // VERIFY the delete landed — deleting the now-removed tag must error
-      // (delete_tag 404s an unknown tag via findTagCI → NotFoundError). This
+      // (tag_delete 404s an unknown tag via findTagCI → NotFoundError). This
       // proves the row is gone from the catalogue on the deployed image, standing
       // in for the absent MCP catalogue-read tool.
-      const reDelete = await callMcpTool("delete_tag", {
+      const reDelete = await callMcpTool("tag_delete", {
         memex: SMOKE_NAMESPACE,
         tag: renamedTag,
       });

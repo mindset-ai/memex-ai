@@ -1,0 +1,42 @@
+-- spec-511 t-10 (dec-4, ac-13) — the operation identity of every MCP tool call.
+--
+-- spec-552 (0144) shipped `verb` ahead of this Spec. This adds the two columns
+-- that complete the identity once retired names are dispatched as aliases (t-9):
+--
+-- resource — the manifest resource the call acted on (`doc`, `task`, `tag`, …).
+--
+--   tool_name alone is not stable across this Spec: t-11..t-15 fold ~68 tools
+--   into ~25 verb tools, so `create_tag` today and `tag` + verb `create`
+--   tomorrow are the same operation under two tool names. (resource, verb) is
+--   the same pair before and after the fold. Written from what the manifest
+--   DECLARES for the tool the call dispatched to — never parsed out of
+--   args_json [per std-32].
+--
+-- retired_name — the retired tool name the call arrived through, when it did.
+--
+--   NULL for a call made by its live name. An aliased call is logged under its
+--   replacement's tool_name, resource and verb — indistinguishable from the
+--   direct call in aggregation — and this column is the ONLY trace of the
+--   alias. It counts aliased calls that were DISPATCHED. It is not yet the
+--   whole hit rate the deprecation window N needs (s-3 Operations): a retired
+--   name the intercept refuses (a tombstone, an old argument name, a phase
+--   value, a schema failure) never reaches the wrap and writes no row here.
+--
+-- [per std-39] both are nullable with no default: ADD COLUMN is then a catalog
+-- change only — no table rewrite, no backfill. The ACCESS EXCLUSIVE lock is HELD
+-- for milliseconds, but it must first be GRANTED: the ALTER queues behind any
+-- open reader (the cost panel's percentile aggregate), and every tool-call
+-- insert queues behind the ALTER. lock_timeout bounds that queue — the deploy
+-- fails fast and can be retried instead of stalling MCP telemetry (as 0154).
+-- The applier runs the file in one transaction, so SET LOCAL covers both
+-- statements. NO BACKFILL,
+-- deliberately: rows written before this migration stay NULL, the same choice
+-- 0144 made for verb. No index: alias hit-rate is a rare, ad-hoc read, and a
+-- partial index on `retired_name IS NOT NULL` can be added when a reader needs
+-- one, against real row counts.
+
+SET LOCAL lock_timeout = '5s';
+--> statement-breakpoint
+ALTER TABLE "mcp_tool_calls" ADD COLUMN IF NOT EXISTS "resource" text;
+--> statement-breakpoint
+ALTER TABLE "mcp_tool_calls" ADD COLUMN IF NOT EXISTS "retired_name" text;

@@ -1,60 +1,158 @@
-// t-9 of doc-14: parameterised assertion that every cut tool name in
-// migration-map.ts produces a structured migration error.
+// spec-511 t-9 (dec-4): a retired MCP tool name is rewritten to its replacement
+// (tool, verb) and DISPATCHED, with a one-line deprecation notice. Supersedes the
+// doc-14 t-9 suite, which asserted the old hard-cut error for every name.
 //
-// Two layers of assertion:
+// Three layers:
 //
-//   1. Pure: `migrationErrorMessage(oldName)` returns a string referencing both
-//      the old name and the replacement. This is the core contract every cut
-//      tool must satisfy.
-//
-//   2. End-to-end through the HTTP MCP endpoint: invoke the JSON-RPC `tools/call`
-//      method with a representative cut tool name (`update_task_status`) and
-//      assert the response is the structured error from the migration map. Just
-//      one entry — once the dispatch path is proven, layer 1 covers the
-//      breadth.
-//
-// No DB calls — this suite is "integration" only in the sense that it goes
-// through the Hono request handler.
+//   1. Per alias, generated from `retiredToolNames`: an old call shape translates to
+//      arguments the replacement's own schema accepts, resolving to the alias's verb.
+//   2. End to end through `app.ts`, one test per translation shape: the alias returns
+//      exactly what the replacement returns for the translated call, led by the notice.
+//   3. The argument-name (b-42) and tombstone answers that still refuse.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { z } from "zod";
 import { app } from "../app.js";
 import { db } from "../db/connection.js";
-import { users, mcpTokens } from "../db/schema.js";
-import { eq } from "drizzle-orm";
+import { users, mcpTokens, mcpToolCalls, namespaces, memexes } from "../db/schema.js";
+import { and, eq, inArray } from "drizzle-orm";
 import { randomBytes, createHash } from "node:crypto";
-import {
-  MIGRATION_MAP,
-  REMOVED_TOOL_NAMES,
-  migrationErrorMessage,
-  ARG_MIGRATIONS,
-  argMigrationErrorMessage,
-} from "./migration-map.js";
+import { resolveOperation, resolveRetiredCall, retiredToolNames } from "@memex/shared";
+import { tagAc } from "@memex-ai-ac/vitest";
+import { toolSpecs } from "../agent/tool-specs.js";
+import { ARG_MIGRATIONS, REMOVED_TOOL_NAMES, argMigrationErrorMessage } from "./migration-map.js";
 
-describe("migration-map.ts — pure migrationErrorMessage()", () => {
-  it.each(REMOVED_TOOL_NAMES)("%s emits a structured error referencing both old and new names", (oldName) => {
-    const msg = migrationErrorMessage(oldName);
-    expect(msg).toBeTruthy();
-    // Must mention the old name (verbatim, in backticks per the format).
-    expect(msg).toContain(`\`${oldName}\``);
-    // Must mention the replacement.
-    const entry = MIGRATION_MAP[oldName];
-    expect(msg).toContain(entry.replacement);
-    // Must mention the doc-14 / refactor framing so an LLM knows it's not a
-    // transient error but a contract change.
-    expect(msg).toMatch(/doc-14|refactor/);
+const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
+const AC_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-13";
+
+const D = "acme/main/specs/spec-4";
+const DEC = `${D}/decisions/dec-3`;
+const TASK = `${D}/tasks/t-1`;
+
+// One representative call per alias, in the argument names its note documents —
+// which are the REPLACEMENT's names (b-36 canonical refs). These names were cut
+// before b-36, so their genuinely pre-b-36 shapes (`docId`, `taskId`, …) are
+// refused by the arg hint, tested below; an argument name the replacement does
+// not know passes the loose schema and is ignored by its handler, as on any
+// direct call.
+const OLD_CALLS: Record<string, Record<string, unknown>> = {
+  list_standards: { memex: "acme/main" },
+  get_standard: { ref: "acme/main/standards/std-5" },
+  get_doc_url: { ref: D },
+  create_standard: { memex: "acme/main", title: "Retries", description: "Why retries are bounded" },
+  update_doc_status: { ref: D, status: "build" },
+  update_doc_title: { ref: D, title: "Renamed" },
+  update_standard: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text." },
+  add_draft_decision: { ref: D, title: "Which store?", context: "Two candidates." },
+  propose_decision: { ref: D, title: "Which store?", context: "Two candidates." },
+  reopen_decision: { ref: DEC },
+  get_decision_impact: { ref: DEC },
+  affected_by_decision: { ref: DEC },
+  search_standards: { memex: "acme/main", query: "retries" },
+  add_draft_task: { ref: D, title: "Ship it", description: "Do the work." },
+  update_task_status: { ref: TASK, status: "complete" },
+  add_blocker: { ref: TASK, addBlockerRef: DEC },
+  remove_blocker: { ref: TASK, removeBlockerRef: DEC },
+  promote_task: { ref: TASK, title: "Child spec" },
+  get_ready_tasks: { ref: D },
+  get_dependents: { ref: D },
+  list_doc_comments: { ref: D },
+  list_task_notes: { ref: TASK },
+  list_open_questions: { ref: D },
+  review_doc_comments: { ref: D },
+  resolve_comment: { ref: `${D}/comments/c-2`, resolution: "Answered in s-3." },
+  assess_phase_transition: { ref: D, target: "build" },
+  assess_narrative_freshness: { ref: D },
+  assess_comments_status: { ref: D },
+  mark_narrative_consolidated: { ref: D },
+  assess_brief: { ref: D, mode: "phase", target: "build" },
+  submit_execution_plan: { memex: "acme/main", title: "Plan for t-1" },
+  get_execution_plan: { ref: TASK },
+  create_tag: { memex: "acme/main", tag: "priority::high" },
+  rename_tag: { memex: "acme/main", tag: "bug", newTag: "kind::bug" },
+  delete_tag: { memex: "acme/main", tag: "kind::bug" },
+};
+
+// What each OLD_CALLS entry must become, written by hand — not derived from the
+// declaration, so dropping or changing a translation goes red here.
+const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown> }> = {
+  list_standards: { tool: "list_docs", arguments: { memex: "acme/main", docType: "standard" } },
+  get_standard: { tool: "get_doc", arguments: { ref: "acme/main/standards/std-5" } },
+  get_doc_url: { tool: "get_doc", arguments: { ref: D } },
+  create_standard: {
+    tool: "create_doc",
+    arguments: { memex: "acme/main", title: "Retries", purpose: "Why retries are bounded", docType: "standard" },
+  },
+  update_doc_status: { tool: "update_doc", arguments: { ref: D, status: "build" } },
+  update_doc_title: { tool: "update_doc", arguments: { ref: D, title: "Renamed" } },
+  update_standard: { tool: "update_section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text." } },
+  add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
+  propose_decision: {
+    tool: "create_decision",
+    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate" },
+  },
+  reopen_decision: { tool: "update_decision", arguments: { ref: DEC, status: "open" } },
+  get_decision_impact: { tool: "get_doc", arguments: { ref: D } },
+  affected_by_decision: { tool: "search_memex", arguments: { memex: "acme/main", query: "dec-3", kind: "standard" } },
+  search_standards: { tool: "search_memex", arguments: { memex: "acme/main", query: "retries", kind: "standard" } },
+  add_draft_task: { tool: "create_task", arguments: { ref: D, title: "Ship it", description: "Do the work." } },
+  update_task_status: { tool: "update_task", arguments: { ref: TASK, status: "complete" } },
+  add_blocker: { tool: "update_task", arguments: { ref: TASK, addBlockerRef: DEC } },
+  remove_blocker: { tool: "update_task", arguments: { ref: TASK, removeBlockerRef: DEC } },
+  promote_task: { tool: "create_doc", arguments: { promoteFromTaskRef: TASK, title: "Child spec", docType: "spec" } },
+  get_ready_tasks: { tool: "list_tasks", arguments: { ref: D, readyOnly: true } },
+  get_dependents: { tool: "get_doc", arguments: { ref: D } },
+  list_doc_comments: { tool: "list_comments", arguments: { ref: D } },
+  list_task_notes: { tool: "list_comments", arguments: { ref: TASK, mode: "task_notes" } },
+  list_open_questions: { tool: "list_comments", arguments: { ref: D, types: ["question"] } },
+  review_doc_comments: { tool: "list_comments", arguments: { ref: D, mode: "review" } },
+  resolve_comment: {
+    tool: "update_comment",
+    arguments: { ref: `${D}/comments/c-2`, resolution: "Answered in s-3.", status: "resolved" },
+  },
+  assess_phase_transition: { tool: "assess_spec", arguments: { ref: D, target: "build", mode: "phase" } },
+  assess_narrative_freshness: { tool: "assess_spec", arguments: { ref: D, mode: "narrative" } },
+  assess_comments_status: { tool: "assess_spec", arguments: { ref: D, mode: "comments" } },
+  mark_narrative_consolidated: { tool: "assess_spec", arguments: { ref: D, mode: "consolidate" } },
+  assess_brief: { tool: "assess_spec", arguments: { ref: D, mode: "phase", target: "build" } },
+  submit_execution_plan: {
+    tool: "create_doc",
+    arguments: { memex: "acme/main", title: "Plan for t-1", docType: "execution_plan" },
+  },
+  get_execution_plan: { tool: "list_docs", arguments: { memex: "acme/main", docType: "execution_plan" } },
+  create_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "priority::high", verb: "create" } },
+  rename_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "bug", newTag: "kind::bug", verb: "rename" } },
+  delete_tag: { tool: "tag_delete", arguments: { memex: "acme/main", tag: "kind::bug" } },
+};
+
+const ALIASES = Object.entries(retiredToolNames)
+  .filter(([, entry]) => entry.tool !== null)
+  .map(([name]) => name);
+
+describe("every alias translates to a call its replacement accepts (spec-511 t-9)", () => {
+  it("every alias has an old call shape and its expected translation here, and nothing else does", () => {
+    expect(Object.keys(OLD_CALLS).sort()).toEqual([...ALIASES].sort());
+    expect(Object.keys(EXPECTED).sort()).toEqual([...ALIASES].sort());
   });
 
-  it("returns null for unknown tool names (no false positives)", () => {
-    expect(migrationErrorMessage("get_doc")).toBeNull();
-    expect(migrationErrorMessage("create_task")).toBeNull();
-    expect(migrationErrorMessage("totally_made_up")).toBeNull();
+  it.each(ALIASES)("%s: translates to exactly the expected call", (name) => {
+    tagAc(AC_ONE_HOP);
+    const call = resolveRetiredCall(name, OLD_CALLS[name]);
+    if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
+    expect({ tool: call.tool, arguments: call.arguments }).toEqual(EXPECTED[name]);
   });
 
-  it("every entry has a non-empty note", () => {
-    for (const name of REMOVED_TOOL_NAMES) {
-      expect(MIGRATION_MAP[name].note).toBeTruthy();
-      expect(MIGRATION_MAP[name].note.length).toBeGreaterThan(0);
-    }
+  it.each(ALIASES)("%s: the translated call passes the replacement's schema and means its verb", (name) => {
+    tagAc(AC_ONE_HOP);
+    const call = resolveRetiredCall(name, OLD_CALLS[name]);
+    if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
+    const spec = toolSpecs.find((s) => s.name === call.tool);
+    expect(spec, `${name} → ${call.tool} has no server spec`).toBeDefined();
+    const parsed = z.looseObject(spec!.schema as z.ZodRawShape).safeParse(call.arguments);
+    expect(parsed.success, `${name} → ${call.tool}: ${parsed.error?.message}`).toBe(true);
+    // What the phase and checkout gates will see (t-8) is the alias's declared verb.
+    expect(resolveOperation(call.tool, call.arguments)?.verb).toBe(retiredToolNames[name as keyof typeof retiredToolNames].verb);
+    expect(call.notice).toMatch(new RegExp(`^${name} is now ${call.tool}\\b.* — this name keeps working for now\\.$`));
   });
 });
 
@@ -102,70 +200,214 @@ describe("migration-map.ts — pure argMigrationErrorMessage() (b-42 t-4)", () =
 });
 
 // ── HTTP-level path through app.ts ─────────────────────────────────────
-// One sample call confirms the migration intercept actually fires inside the
-// MCP route. Uses a freshly minted token; cleans up after.
 
-const created = { tokens: [] as string[], users: [] as string[] };
+const created = { tokens: [] as string[], users: [] as string[], namespaces: [] as string[] };
 
-async function mintTestToken(): Promise<{ raw: string; userId: string }> {
+async function mintTestUser(): Promise<{ raw: string; memex: string; userId: string }> {
   const sub = `mig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
-  const [u] = await db.insert(users).values({ email: `${sub}@memex.ai` } as any).returning();
+  const [u] = await db.insert(users).values({ email: `${sub}@memex.ai` } as never).returning();
   created.users.push(u.id);
+  const [ns] = await db
+    .insert(namespaces)
+    .values({ slug: sub, kind: "user", ownerUserId: u.id } as never)
+    .returning();
+  created.namespaces.push(ns.id);
+  await db.insert(memexes).values({ name: "Personal", slug: "personal", namespaceId: ns.id } as never);
   const raw = `mxt_${randomBytes(24).toString("hex")}`;
   const tokenHash = createHash("sha256").update(raw).digest("hex");
   const [tok] = await db
     .insert(mcpTokens)
-    .values({
-      userId: u.id,
-      label: "migration-errors-test",
-      tokenHash,
-      prefix: raw.slice(0, 12),
-    } as any)
+    .values({ userId: u.id, label: "migration-errors-test", tokenHash, prefix: raw.slice(0, 12) } as never)
     .returning();
   created.tokens.push(tok.id);
-  return { raw, userId: u.id };
+  return { raw, memex: `${sub}/personal`, userId: u.id };
 }
 
 afterAll(async () => {
   for (const id of created.tokens) await db.delete(mcpTokens).where(eq(mcpTokens.id, id)).catch(() => {});
+  if (created.namespaces.length)
+    await db.delete(namespaces).where(inArray(namespaces.id, created.namespaces)).catch(() => {});
   for (const id of created.users) await db.delete(users).where(eq(users.id, id)).catch(() => {});
 });
 
-describe("MCP HTTP endpoint — migration intercept", () => {
-  let token: { raw: string; userId: string };
+type RpcBody = { result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> } };
+
+// The intercept answers in plain JSON; the transport answers in SSE.
+async function rpc(token: string, method: string, params: unknown, sessionId?: string): Promise<RpcBody> {
+  const res = await app.request("/mcp", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
+  });
+  expect(res.status).toBe(200);
+  const text = await res.text();
+  const data = text.split("\n").find((line) => line.startsWith("data: "));
+  return JSON.parse(data ? data.slice(6) : text) as RpcBody;
+}
+
+async function call(token: string, name: string, args: Record<string, unknown>, sessionId?: string) {
+  const body = await rpc(token, "tools/call", { name, arguments: args }, sessionId);
+  return { isError: !!body.result?.isError, text: body.result?.content?.[0]?.text ?? "" };
+}
+
+// A response carries relative times ("3s ago"); two calls a second apart differ there.
+const steady = (text: string) => text.replace(/\b\d+[smhd] ago\b/g, "<ago>");
+
+function noticeOf(name: string, args: Record<string, unknown>): string {
+  const retired = resolveRetiredCall(name, args);
+  if (retired?.kind !== "dispatch") throw new Error(`${name} is not an alias`);
+  return retired.notice;
+}
+
+describe("MCP HTTP endpoint — a retired name dispatches to its replacement (spec-511 t-9)", () => {
+  let token: string;
+  let memex: string;
+  let userId: string;
+  let spec: string;
+  let decision: string;
 
   beforeAll(async () => {
-    token = await mintTestToken();
+    ({ raw: token, memex, userId } = await mintTestUser());
+    const doc = await call(token, "create_doc", { memex, title: "Alias fixture", purpose: "Exercise retired names." });
+    expect(doc.isError, doc.text).toBe(false);
+    spec = doc.text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
+    const dec = await call(token, "create_decision", { ref: spec, title: "Which store?", context: "Two candidates." });
+    expect(dec.isError, dec.text).toBe(false);
+    decision = dec.text.match(new RegExp(`${spec}/decisions/dec-\\d+`))![0];
   });
 
-  it("calling a removed tool name through the HTTP MCP route returns the migration error", async () => {
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token.raw}`,
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 42,
-        method: "tools/call",
-        params: { name: "update_task_status", arguments: { taskId: "x", status: "complete" } },
-      }),
+  async function expectSameAs(oldName: string, oldArgs: Record<string, unknown>, tool: string, args: Record<string, unknown>) {
+    const direct = await call(token, tool, args);
+    const aliased = await call(token, oldName, oldArgs);
+    expect(aliased.isError).toBe(direct.isError);
+    expect(steady(aliased.text)).toBe(steady(`${noticeOf(oldName, oldArgs)}\n\n${direct.text}`));
+  }
+
+  it("a pure rename returns the replacement's response, led by the notice", async () => {
+    await expectSameAs("get_doc_url", { ref: spec }, "get_doc", { ref: spec });
+  });
+
+  it("an implied argument is injected: list_standards lists standards", async () => {
+    await expectSameAs("list_standards", { memex }, "list_docs", { memex, docType: "standard" });
+  });
+
+  it("a derived argument: get_decision_impact reads the decision's parent Spec", async () => {
+    await expectSameAs("get_decision_impact", { ref: decision }, "get_doc", { ref: spec });
+  });
+
+  // spec-511 t-10 (ac-13): an aliased call and its direct equivalent are the same
+  // operation in mcp_tool_calls — same tool, resource and verb — and only the
+  // alias row says which retired name it arrived through.
+  it("an aliased call and its direct equivalent log the same operation; only the alias names its retired name", async () => {
+    tagAc(AC_TELEMETRY);
+    // Its own session: a previous test's row can land late (the write is not
+    // awaited by the response), so time alone does not isolate these two calls.
+    const session = `t10-${randomBytes(6).toString("hex")}`;
+    await call(token, "get_doc", { ref: spec }, session);
+    await call(token, "get_doc_url", { ref: spec }, session);
+    // logToolCall runs in the wrap's `finally`, after the response is built.
+    let rows: Array<typeof mcpToolCalls.$inferSelect> = [];
+    for (let i = 0; i < 50 && rows.length < 2; i++) {
+      rows = await db
+        .select()
+        .from(mcpToolCalls)
+        .where(
+          and(
+            eq(mcpToolCalls.userId, userId),
+            eq(mcpToolCalls.sessionId, session),
+          ),
+        );
+      if (rows.length < 2) await new Promise((r) => setTimeout(r, 50));
+    }
+    const shape = (r: (typeof rows)[number]) => ({
+      tool: r.toolName,
+      resource: r.resource,
+      verb: r.verb,
+      retiredName: r.retiredName,
     });
-    const res = await app.fetch(req);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      jsonrpc: string;
-      id: number;
-      result: { isError: boolean; content: Array<{ type: string; text: string }> };
-    };
-    expect(body.jsonrpc).toBe("2.0");
-    expect(body.id).toBe(42);
-    expect(body.result.isError).toBe(true);
-    const text = body.result.content[0].text;
-    expect(text).toContain("update_task_status");
-    expect(text).toContain("update_task");
+    expect(rows.map(shape).sort((a, b) => String(a.retiredName).localeCompare(String(b.retiredName)))).toEqual([
+      { tool: "get_doc", resource: "doc", verb: "get", retiredName: "get_doc_url" },
+      { tool: "get_doc", resource: "doc", verb: "get", retiredName: null },
+    ]);
+  });
+
+  it("a multi-verb tool logs the verb the call declared, through the wrap", async () => {
+    tagAc(AC_TELEMETRY);
+    const session = `t10-${randomBytes(6).toString("hex")}`;
+    // The skill does not exist, so the handler fails — and a failed call is
+    // logged like any other. What matters is the (resource, verb) on its row.
+    await call(token, "update_skill", { verb: "restore", ref: `${memex}/skills/sk-999999` }, session);
+    let rows: Array<typeof mcpToolCalls.$inferSelect> = [];
+    for (let i = 0; i < 50 && rows.length < 1; i++) {
+      rows = await db
+        .select()
+        .from(mcpToolCalls)
+        .where(and(eq(mcpToolCalls.userId, userId), eq(mcpToolCalls.sessionId, session)));
+      if (rows.length < 1) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(rows.map((r) => ({ tool: r.toolName, resource: r.resource, verb: r.verb }))).toEqual([
+      { tool: "update_skill", resource: "skill", verb: "restore" },
+    ]);
+  });
+
+  it("a write through an alias runs the normal mutation path", async () => {
+    const renamed = await call(token, "update_doc_title", { ref: spec, title: "Renamed through an alias" });
+    expect(renamed.isError, renamed.text).toBe(false);
+    expect(renamed.text.split("\n")[0]).toBe(noticeOf("update_doc_title", { ref: spec }));
+    const after = await call(token, "get_doc", { ref: spec });
+    expect(after.text).toContain("Renamed through an alias");
+  });
+
+  it("a failing aliased call still leads with the notice, which is not worded as an error", async () => {
+    const missing = `${memex}/specs/spec-999999`;
+    const res = await call(token, "get_doc_url", { ref: missing });
+    expect(res.isError).toBe(true);
+    const [first] = res.text.split("\n");
+    expect(first).toBe(noticeOf("get_doc_url", { ref: missing }));
+    expect(first).not.toMatch(/error|fail|removed|invalid/i);
+  });
+
+  it("retired names are not on tools/list", async () => {
+    const body = await rpc(token, "tools/list", {});
+    const listed = new Set((body.result?.tools ?? []).map((t) => t.name));
+    expect(listed.size).toBeGreaterThan(0);
+    expect(REMOVED_TOOL_NAMES.filter((name) => listed.has(name))).toEqual([]);
+  });
+
+  it("a tombstone answers honestly and names no replacement", async () => {
+    const res = await call(token, "find_symbol", { repoRef: "x", query: "y" });
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/^`find_symbol` was removed\. /);
+    expect(res.text).not.toMatch(/list_symbols|get_symbol/);
+  });
+
+  it("an unknown name keeps the transport's unknown-tool error", async () => {
+    const res = await call(token, "totally_made_up", {});
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/totally_made_up/);
+    expect(res.text).not.toMatch(/is now|was removed/);
+  });
+
+  it("an aliased call that fails the replacement's schema still leads with the notice", async () => {
+    const res = await call(token, "get_doc_url", {});
+    expect(res.isError).toBe(true);
+    const [first, ...rest] = res.text.split("\n");
+    expect(first).toBe(noticeOf("get_doc_url", {}));
+    expect(rest.join("\n")).toMatch(/Invalid arguments for tool get_doc/);
+  });
+
+  it("an alias called with a pre-b-36 argument name gets the argument hint, led by the notice", async () => {
+    const args = { taskId: "x", status: "complete" };
+    const res = await call(token, "update_task_status", args);
+    expect(res.isError).toBe(true);
+    expect(res.text.split("\n")[0]).toBe(noticeOf("update_task_status", args));
+    expect(res.text).toContain("taskId");
+    expect(res.text).toMatch(/b-36|canonical/);
   });
 
   // b-42 t-4 — argument-name migration intercept at the HTTP endpoint.
@@ -173,7 +415,7 @@ describe("MCP HTTP endpoint — migration intercept", () => {
     const req = new Request("http://localhost/mcp", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token.raw}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
       },

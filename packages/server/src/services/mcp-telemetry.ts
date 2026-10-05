@@ -142,12 +142,19 @@ export interface LogToolCallInput {
   durationMs: number;
   error?: string | null;
   resultText?: string | null;
-  // spec-552 t-1 (dec-6): the operation, DECLARED by the tool layer. Absent
-  // today — no tool is verb-dispatched yet — and deliberately declared rather
-  // than defaulted in silence [per std-50]. It is never recovered by parsing
+  // spec-552 t-1 (dec-6): the operation, DECLARED by the tool layer — since
+  // spec-511 t-10 the manifest's verb for the tool the call ran as — and
+  // deliberately declared rather than defaulted in silence [per std-50]. It is never recovered by parsing
   // `args`: that would make the stored identity depend on a caller-supplied
   // shape we do not own [per std-32].
   verb?: string | null;
+  // spec-511 t-10 (ac-13): the manifest resource of the tool the call ran as.
+  // Declared by the tool layer like `verb`, never parsed from `args`.
+  resource?: string | null;
+  // spec-511 t-10: the retired name an aliased call arrived through; null or
+  // absent for a call made by its live name. Only DISPATCHED aliases reach this
+  // path — a retired name the app.ts intercept refuses writes no row.
+  retiredName?: string | null;
 }
 
 // Resolve the owning org for a memex. Returns NULL for personal-kind
@@ -267,6 +274,8 @@ export async function logToolCall(input: LogToolCallInput): Promise<string | nul
       footerTextLength,
       resultTextLength,
       verb: input.verb ?? null,
+      resource: input.resource ?? null,
+      retiredName: input.retiredName ?? null,
     }).returning({ id: mcpToolCalls.id });
     // spec-562 ac-11: the id lets a deadline breach carry the work's TRUE elapsed
     // time into the row once it is known. Null on a swallowed failure, which the

@@ -48,7 +48,7 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const byState = (v: string) => unverified.filter((r) => r.verificationState === v).length;
   const summary = [
-    ...['untested', 'failing', 'stale', 'accepted'].map((v) => (byState(v) ? plural(byState(v), `${v} AC`, `${v} ACs`) : '')),
+    ...['untested', 'failing'].map((v) => (byState(v) ? plural(byState(v), `${v} AC`, `${v} ACs`) : '')),
     proposed.length ? plural(proposed.length, 'AC with an open proposal', 'ACs with an open proposal') : '',
     openIssues.length ? `${plural(openIssues.length, 'open issue', 'open issues')} (issues don't block done)` : '',
   ].filter(Boolean);

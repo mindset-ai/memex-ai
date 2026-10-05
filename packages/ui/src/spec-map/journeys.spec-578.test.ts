@@ -25,12 +25,12 @@ const E2E = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e');
  *  that journey must emit to. A flow with no AC of its own lists none. */
 const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
   { flow: 'turn the new design on and off from My profile', journey: 'journey-79-spec-578-design-switch.spec.ts', acs: [38, 32] },
-  { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [33, 34, 52] },
+  { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [58, 34, 52] },
   { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [23] },
   { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46, 47, 48, 49, 50] },
   { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
   { flow: 'the specify lens', journey: 'journey-85-spec-578-specify-lens.spec.ts', acs: [24] },
-  { flow: 'the verify lens, and its chips opening the map at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [25, 52, 46] },
+  { flow: 'the verify lens, and its chips opening the map at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [57, 52, 46] },
   { flow: 'the done lens, and reopening', journey: 'journey-87-spec-578-done-lens.spec.ts', acs: [26, 52] },
   { flow: 'live updates', journey: 'journey-88-spec-578-live-updates.spec.ts', acs: [9] },
   { flow: 'the assistant on the open Spec, opening on the next step', journey: 'journey-89-spec-578-assistant.spec.ts', acs: [28, 29, 52] },

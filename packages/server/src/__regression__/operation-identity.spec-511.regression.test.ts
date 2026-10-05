@@ -3,7 +3,7 @@
 // `verbs`); a retired name's is its declaration in @memex/shared
 // `retired-tool-names.ts`, pointing at a live (tool, verb). Anything else that
 // maps tool names to operations is a second registry, and it drifts: spec-14's
-// migration-map already points eight names at tools doc-24 removed.
+// migration-map pointed eight names at tools doc-24 removed (t-9 made them tombstones).
 //
 // This scan reads every non-test source file in server, ui and shared, and
 // fails on an object literal or a Map-entry array keyed by two or more retired
@@ -13,16 +13,19 @@
 // keyed by LIVE names alone (MODE_TOOLS, STEER_BY_TOOL, …) are not operation
 // maps and are typed by ToolName instead (t-1).
 //
-// Not verified here (t-9): every retired destination resolving in one hop to a
-// live (tool, verb), and the un-skipped migration-map audit. ac-12 is tagged
-// there, once all three halves hold.
+// ac-12's other two halves — every alias resolving in one hop to a live
+// (tool, verb), and the un-skipped migration-map audit — are proven by t-9 in
+// `agent/tool-specs.audit.integration.test.ts` and `mcp/migration-errors.integration.test.ts`.
 import { retiredToolNames, toolManifest } from "@memex/shared";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
+
+const AC_ONE_HOME = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
 
 const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SCANNED = ["server/src", "ui/src", "shared/src"];
@@ -145,6 +148,7 @@ describe("the name → (resource, verb) mapping has one home (spec-511 t-7, dec-
   });
 
   it("no source file outside the shared declaration maps tool names to operations", () => {
+    tagAc(AC_ONE_HOME);
     const found = SCANNED.flatMap((dir) =>
       sourceFiles(join(PACKAGES, dir))
         .map((path) => relative(PACKAGES, path))

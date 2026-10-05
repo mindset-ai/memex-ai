@@ -54,9 +54,9 @@ beforeEach(() => {
   stats.props.length = 0;
 });
 
-describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', () => {
+describe('spec-578 ac-57: the verify lens reads the QA reports, newest first', () => {
   it('renders no map; lists the reports newest first, dated, and opens the newest in full', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model({ qaReports: reports }));
     expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
     const labels = options().map((b) => b.textContent);
@@ -70,7 +70,7 @@ describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', (
   });
 
   it('selecting a report swaps the one read; older and newer step through them', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model({ qaReports: reports }));
     fireEvent.click(options()[2]);
     expect(screen.getByTestId('qa-report-content')).toHaveTextContent('First session body.');
@@ -94,23 +94,23 @@ describe('spec-578 ac-25: the verify lens reads the QA reports, newest first', (
   });
 
   it('says so when no report exists yet, in the tabbed page\'s words', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model());
     expect(screen.getByText(/No QA report yet — generated when build hands off to verify/)).toBeInTheDocument();
     expect(screen.queryByTestId('qa-report-selector')).toBeNull();
   });
 
   it("leaves the Spec's stats to the Stats level (t-14)", () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model({ qaReports: reports }));
     expect(screen.queryByTestId('spec-stats-view')).toBeNull();
     expect(stats.props).toEqual([]);
   });
 });
 
-describe('spec-578 ac-25: the "before done" callout, only while something is left', () => {
+describe('spec-578 ac-57: the "before done" callout, only while something is left', () => {
   it('is absent when every active AC is verified, no proposal is open and no issue is open', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model({
       acs: [ac('a1', 1, 'verified'), ac('a4', 4, 'untested', 'superseded')],
       issues: [issue('i1', 1, 'resolved'), issue('i2', 2, 'wont_fix'), issue('i3', 3, 'converted')],
@@ -119,7 +119,9 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
   });
 
   it('lists exactly the ACs the gate line counts as unverified, with their state (#758 review M2)', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
+    // ac-55 (issue-5): accepted and stale ACs no longer block done, so they are not listed.
+    tagAc(`${AC}/ac-55`);
     const acs = [
       ac('a1', 1, 'verified'), ac('a2', 2, 'untested'), ac('a3', 3, 'failing'),
       ac('a5', 5, 'stale'), ac('a6', 6, 'accepted'), ac('a7', 7, 'untested', 'superseded'),
@@ -128,14 +130,14 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
     const items = within(screen.getByTestId('before-done-acs')).getAllByRole('button');
     expect(items).toHaveLength(phaseGateFacts({ phase: 'verify', narrativeLastConsolidatedAt: null, decisions: [], acs, tasks: [] }).unverifiedAcCount);
     expect(items.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'ac-2 · untested', 'ac-3 · failing', 'ac-5 · stale', 'ac-6 · accepted',
+      'ac-2 · untested', 'ac-3 · failing',
     ]);
     fireEvent.click(items[1]);
     expect(onOpenOnMap).toHaveBeenCalledWith('a3');
   });
 
   it('names an open supersession proposal even when every AC is verified (#758 review M1)', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     const onOpenOnMap = show(model({ acs: [ac('a1', 1, 'verified', 'active', true), ac('a2', 2, 'verified')] }));
     const callout = screen.getByTestId('before-done-callout');
     const items = within(screen.getByTestId('before-done-proposals')).getAllByRole('button');
@@ -147,7 +149,7 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
   });
 
   it("lists the open issues apart, as not blocking done", () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     const onOpenOnMap = show(model({ acs: [ac('a1', 1, 'verified')], issues: [issue('i1', 1, 'open'), issue('i2', 2, 'resolved')] }));
     expect(screen.getByTestId('before-done-callout')).toHaveTextContent(/1 open issue \(issues don.t block done\)/);
     const items = within(screen.getByTestId('before-done-issues')).getAllByRole('button');
@@ -184,9 +186,9 @@ describe('spec-578 ac-52: the verify lens wears the prototype\'s design (t-14)',
   });
 });
 
-describe('spec-578 ac-25: an untitled report is labelled by its first sentence', () => {
+describe('spec-578 ac-57: an untitled report is labelled by its first sentence', () => {
   it('a real title is kept; a default or missing title gives the first prose sentence, or "QA report"', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     show(model({
       qaReports: [
         report('r4', 4, null, '**Bold** start, then the rest. Second.', '2026-10-01T10:00:00Z'),

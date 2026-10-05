@@ -234,16 +234,20 @@ export interface GuidanceTarget {
    * deliberate, not an oversight — widening it means deciding what an Org may
    * assert about grounding.
    *
-   * ⚠ MECHANISM CORRECTED (spec-510 t-5, by mutation probe). This comment used
-   * to say the org-addition API "does not accept" the dimension. It accepts it
-   * and DROPS it: `parseTarget` builds a fresh target from four known keys, so
-   * an unknown one vanishes and the caller gets a 201 (spec-510 issue-8). What
-   * actually holds the line is the STORAGE — `org_scaffold_additions` has
-   * exactly four target columns and `services/scaffold-additions.ts` rebuilds
-   * every target from them, so no extra dimension survives a round-trip.
-   * Measured, not reasoned: opening `parseTarget`'s allow-list changes nothing
-   * observable; adding a `target_channel` column is what reds the guard. Guard
-   * the columns, not the parser.
+   * TWO GUARDS hold that line, and they protect different things:
+   *   - the STORAGE protects the data. `org_scaffold_additions` has exactly four
+   *     target columns and `services/scaffold-additions.ts` rebuilds every
+   *     target from them, so no extra dimension survives a round-trip (spec-510
+   *     t-5 measured it: adding a `target_channel` column is what reds the
+   *     column-set guard).
+   *   - the PARSER protects the author. `parseScaffoldTarget`
+   *     (`packages/server/src/services/scaffold-target.ts`, spec-580) refuses
+   *     this key with a 400 that names it as reserved to base guidance, on the
+   *     Org and Personal routes and in the scaffold assistant. Until spec-580
+   *     the parser dropped it behind a 201 (spec-510 issue-8).
+   * Neither replaces the other. A new BASE-only dimension needs no parser
+   * edit: the parser's key map is exhaustive over this interface, so `tsc`
+   * forces the new key to be classified.
    */
   grounding?: GroundingState;
   /**
@@ -259,11 +263,10 @@ export interface GuidanceTarget {
    * surfaces, exactly as before. That is what makes the dimension additive.
    *
    * BASE-only, like `grounding` above and for the reason spec-510 dec-10
-   * recorded: the org-addition surface persists a target as four columns
-   * (`target_phase` / `target_tool` / `target_transition` / `target_button`), so
-   * an Org block cannot carry this even if an API accepted it. Widening that is
-   * a decision about what an Org may assert about the agent surface, and nobody
-   * has asked for it.
+   * recorded, held by the same two guards: the four target columns, and the
+   * spec-580 parser that refuses it with a 400 rather than dropping it. Widening
+   * that is a decision about what an Org may assert about the agent surface,
+   * and nobody has asked for it.
    */
   channel?: GuidanceChannel;
 }

@@ -56,6 +56,10 @@ import {
   executeServerTool,
 } from "./tools.js";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
+import { operationsOf, retiredToolNames } from "@memex/shared";
+import { tagAc } from "@memex-ai-ac/vitest";
+
+const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
 import { createMcpServer } from "../mcp/tools.js";
 
 const cleanup = { memexes: [] as string[], docs: [] as string[], users: [] as string[] };
@@ -179,23 +183,26 @@ function ctxForWithResolver(memexId: string, userId: string): ToolCtx {
 // Probe 1: migration-map replacements → real tools
 // ──────────────────────────────────────────────────────────────────────────
 
-// SKIP: doc-24 — migration-map has entries pointing at hidden tools (list_symbols, get_symbol, search_standards, etc.). Restore alongside the tools.
-describe.skip("audit: migration-map replacement tools all exist", () => {
-  it("every MIGRATION_MAP[old].replacement is a currently-registered MCP/agent tool", () => {
+// spec-511 t-9 (dec-4, ac-12): un-skipped. Every alias now dispatches to its
+// replacement, so the replacement must be registered on the MCP server AND declare
+// the alias's verb — in ONE hop, never through another retired name. A tombstone
+// (`replacement: null`) has no destination: doc-24 removed its capability outright.
+describe("audit: migration-map replacement tools all exist", () => {
+  it("every alias resolves in one hop to a registered MCP tool and one of its verbs", () => {
+    tagAc(AC_ONE_HOP);
     const mcp = liveMcpToolNames();
-    const agent = liveAgentToolNames();
-    const all = new Set([...mcp, ...agent]);
-    const dangling: Array<{ old: string; replacement: string }> = [];
-    for (const [oldName, entry] of Object.entries(MIGRATION_MAP)) {
-      if (!all.has(entry.replacement)) {
-        dangling.push({ old: oldName, replacement: entry.replacement });
-      }
+    const dangling: string[] = [];
+    for (const [oldName, { tool, verb }] of Object.entries(retiredToolNames)) {
+      if (tool === null) continue;
+      if (tool in MIGRATION_MAP) dangling.push(`${oldName} → ${tool} (an alias)`);
+      else if (!mcp.has(tool)) dangling.push(`${oldName} → ${tool} (not registered)`);
+      else if (!operationsOf(tool).some((op) => op === `${tool}:${verb}`)) dangling.push(`${oldName} → ${tool} (no verb "${verb}")`);
     }
     expect(dangling, dangling.length === 0
       ? ""
       : `migration-map points at tools that don't exist anymore. ` +
-        `When a replacement is renamed/cut, update migration-map.ts:\n` +
-        dangling.map((d) => `  - ${d.old} → ${d.replacement} (missing)`).join("\n"),
+        `When a replacement is renamed/cut, re-point it in @memex/shared retired-tool-names.ts:\n` +
+        dangling.map((d) => `  - ${d}`).join("\n"),
     ).toEqual([]);
   });
 });
@@ -790,9 +797,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // doc-tree entity. Their terse output names the tag by its `scope::value` label
   // (formatTag), never a canonical `ref:`/UUID — tags carry no doc-tree ref handle.
   // Behaviour is exercised in agent/tags-curation-tools.spec-418.integration.
-  ["create_tag", "catalogue tag has no doc-tree ref; output names the scope::value label, no UUID; covered by tags-curation-tools.spec-418.integration"],
-  ["rename_tag", "catalogue tag has no doc-tree ref; output names the scope::value label, no UUID; covered by tags-curation-tools.spec-418.integration"],
-  ["delete_tag", "catalogue tag has no doc-tree ref; output names the scope::value label, no UUID; covered by tags-curation-tools.spec-418.integration"],
+  ["tag", "catalogue tag has no doc-tree ref; output names the scope::value label, no UUID; covered by tags-curation-tools.spec-418.integration"],
+  ["tag_delete", "catalogue tag has no doc-tree ref; output names the scope::value label, no UUID; covered by tags-curation-tools.spec-418.integration"],
   // spec-127 test-event tools all lead with the AC `ref:` and emit no UUID; that
   // ref-emission is asserted directly in mcp/test-event-tools.integration. A
   // dedicated probe here would need a throwaway AC + seeded test_events fixture.

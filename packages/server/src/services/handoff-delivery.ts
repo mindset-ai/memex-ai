@@ -25,52 +25,21 @@
 // one answer. spec-203 is `done` — its dec-2 is superseded here, not retro-edited;
 // the supersession is recorded in spec-510 dec-7 and issue-3.
 //
-// ── THE RETREAT PATH (spec-510 dec-9) ───────────────────────────────────────
+// ── NO RETREAT PATH ANY MORE (spec-510 issue-9) ─────────────────────────────
 //
-// The process-local Map BELOW IS NOT DEAD CODE. It is the OFF path of
-// HANDOFF_SHARED_STORE_ENABLED, and dec-9 required it: this is the only part of
-// spec-510 that changes shipped code working as designed, so its "off" has to
-// mean something rather than nothing. The failure it guards is silent by
-// construction — no error, no red test, no log line, just agents less well primed
-// at phase transitions — and the dangerous reading is **0 deliveries per group,
-// not 2.672**.
-//
-// dec-9 accepted the cost explicitly: two stores really do coexist during the
-// deprecation window. What dec-7 rejected was PERMANENT, UNDECLARED coexistence
-// where nobody knows which governs what. This one is temporary, deliberate and
-// dated. **Both the Map and the flag come out together** once the migration is
-// confirmed in production.
+// Until the shared store had held in production, a rollout flag kept the old
+// process-local Map alive as the retreat (dec-9). issue-9 retired both on that
+// evidence: 12 days ON in prod, zero re-deliveries inside the TTL (618 in the
+// 15 days before), every remaining re-delivery the TTL backstop below (s-18).
+// The Map was the defect — one per instance — so it is deleted, not kept.
 
 import { claimOnce } from "./session-claims.js";
-
-const lastFullDelivery = new Map<string, number>();
 
 // TTL backstop. Per spec-203 dec-2 this is POLISH, not load-bearing: session_id
 // is stable across ~99-min sessions, so within one session+phase the full is
 // delivered once and the essence thereafter — the TTL only re-primes a session
 // that returns after a long idle gap.
 export const FULL_HANDOFF_TTL_MS = 30 * 60 * 1000;
-
-/** The env var gating where the claim lives (spec-510 dec-9). */
-export const HANDOFF_SHARED_STORE_FLAG = "HANDOFF_SHARED_STORE_ENABLED";
-
-const ON_VALUES = new Set(["1", "true", "yes", "on"]);
-
-/**
- * ON  → the shared persisted session row (the corrected behaviour).
- * OFF → the process-local Map below (today's behaviour, defect and all).
- *
- * Explicit, default OFF, read LIVE rather than cached at import — following
- * services/email/activation-flag.ts. Read live is the point: flipping this is a
- * kill switch that takes effect on the next call, with no deploy. It must also
- * pass through `scripts/deploy-config.sh` with set-vs-unset semantics, or the
- * next deploy silently resets a hand-set switch — "a switch that looks armed and
- * is not" (dec-6), which is the worst outcome for a guard against a silent
- * failure.
- */
-export function handoffSharedStoreEnabled(): boolean {
-  return ON_VALUES.has((process.env[HANDOFF_SHARED_STORE_FLAG] ?? "").trim().toLowerCase());
-}
 
 /**
  * The claim key inside the session row.
@@ -92,15 +61,6 @@ export function handoffClaimKey(userId: string, specId: string, phase: string): 
   return `handoff:${userId}:${specId}:${phase}`;
 }
 
-function deliveryKey(
-  userId: string,
-  sessionId: string,
-  specId: string,
-  phase: string,
-): string {
-  return `${userId}:${sessionId}:${specId}:${phase}`;
-}
-
 /**
  * Check-and-claim: resolves true when the full handoff SHOULD ride this response
  * — it has not been delivered for this (user, session, spec, phase) yet, or the
@@ -112,44 +72,15 @@ function deliveryKey(
  * unconditionally would consume claims on responses that deliver nothing (and
  * `HANDOFF_BUTTON_BY_PHASE` is a Partial: draft and done have no handoff at all).
  *
- * `now` drives the OFF path only. On the shared path time is computed IN-DB via
- * `now()`, deliberately: that is what lets instances agree regardless of clock
- * skew, and it is why the shared path cannot be driven by an injected clock.
+ * Time is computed IN-DB via `now()`, deliberately: that is what lets instances
+ * agree regardless of clock skew. There is no injected clock.
  */
 export async function claimFullHandoffDelivery(
   userId: string,
   sessionId: string,
   specId: string,
   phase: string,
-  now: number = Date.now(),
   ttlMs: number = FULL_HANDOFF_TTL_MS,
 ): Promise<boolean> {
-  if (handoffSharedStoreEnabled()) {
-    return claimOnce(sessionId, handoffClaimKey(userId, specId, phase), { ttlMs });
-  }
-
-  // OFF path — unchanged from spec-203, including the injected clock. Atomic by
-  // being synchronous, which is exactly as far as a process-local Map can get:
-  // two concurrent calls on ONE instance cannot both claim, and two instances
-  // always can. That is the defect, preserved here on purpose as the retreat.
-  const key = deliveryKey(userId, sessionId, specId, phase);
-  const last = lastFullDelivery.get(key);
-  if (last !== undefined && now - last < ttlMs) return false;
-  lastFullDelivery.set(key, now);
-  return true;
-}
-
-/** Test-only escape hatch — clears the OFF path's process-local Map. It does NOT
- *  touch the shared store.
- *
- *  This used to point at `_resetSessionClaims()` as the equivalent for the ON
- *  path. That helper is gone (PR #740 round-4, L-15): it was a TRUNCATE with no
- *  callers, and files sharing a worker share that worker's database clone, so it
- *  would wipe claims a neighbouring file was relying on. For the shared store,
- *  use a worker-unique session id and DELETE that key in `afterEach`
- *  [per std-37] — `guidance-cadence.backstop.spec-510.test.ts` is the pattern.
- *
- *  Production never calls this. */
-export function _clearHandoffDeliveries(): void {
-  lastFullDelivery.clear();
+  return claimOnce(sessionId, handoffClaimKey(userId, specId, phase), { ttlMs });
 }

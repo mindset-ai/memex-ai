@@ -66,8 +66,6 @@ const NOT_TOOLS: Record<string, string> = {
 
 // Source files left out of part 3, each with the reason and the way out.
 const EXCLUDED_FILES: Record<string, string> = {
-  "mcp/migration-map.ts":
-    "retired-name map; 8 entries still name removed codebase tools. spec-511 t-9 re-points them and removes this exclusion",
   "mcp/codebase-formatters.ts":
     "no importer since doc-24 removed the codebase tools; slated for deletion (spec-511 issue)",
 };
@@ -150,6 +148,8 @@ const EVER_SHIPPED: readonly string[] = [
   "set_sensitive",
   "set_spec_role",
   "supersede_spec",
+  "tag",
+  "tag_delete",
   "unassign_spec",
   "unclaim_spec",
   "update_ac",
@@ -175,7 +175,7 @@ const EVER_SHIPPED: readonly string[] = [
 const liveMcp = new Set(toolManifest.map((e) => e.name));
 const agentOnly = new Set(AGENT_ONLY_SERVER_TOOLS);
 const retired = new Set(
-  Object.entries(MIGRATION_MAP).flatMap(([oldName, entry]) => [oldName, entry.replacement]),
+  Object.entries(MIGRATION_MAP).flatMap(([oldName, { replacement }]) => (replacement ? [oldName, replacement] : [oldName])),
 );
 
 // Tool ARGUMENTS share the snake_case shape (`promote_to_spec: true`); read from the
@@ -354,7 +354,7 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     tagAc(AC_PROSE_NAMES);
     // A rename PR tidying an old name out would make it invisible here. Raise this
     // floor when you append; lowering it is the deletion this guards against.
-    const RECORDED_SIZE = 85;
+    const RECORDED_SIZE = 87;
     expect(new Set(EVER_SHIPPED).size, "EVER_SHIPPED lost an entry, or holds a duplicate").toBe(EVER_SHIPPED.length);
     expect(EVER_SHIPPED.length).toBeGreaterThanOrEqual(RECORDED_SIZE);
   });

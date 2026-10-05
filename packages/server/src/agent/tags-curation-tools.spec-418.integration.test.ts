@@ -1,5 +1,7 @@
 // spec-418 t-4 — the tag-catalogue curation MCP tools (create_tag / rename_tag /
-// delete_tag).
+// delete_tag). spec-511 t-11 folded them into `tag` (verb create | rename) and
+// `tag_delete`; the old names are aliases on MCP. Test TITLES keep the old names
+// on purpose: they are the identifiers spec-418's ACs were verified under.
 //
 // Proves the three tools are:
 //   - present in the @memex/shared manifest AND registered on the live MCP surface
@@ -41,7 +43,7 @@ const AC_21 = `${AC}/ac-21`;
 const AC_22 = `${AC}/ac-22`;
 const AC_28 = `${AC}/ac-28`;
 
-const CURATION_TOOLS = ["create_tag", "rename_tag", "delete_tag"] as const;
+const CURATION_TOOLS = ["tag", "tag_delete"] as const;
 
 const cleanup = {
   memexes: [] as string[],
@@ -113,9 +115,8 @@ describe("spec-418 t-4 — curation tools present in the manifest AND registered
       expect(entry!.readOnlyHint, `${name} must be mutating`).toBe(false);
       expect(entry!.homePhase, `${name} must not drive a phase`).toBeNull();
     }
-    expect(specByName("delete_tag").annotations.destructiveHint).toBe(true);
-    expect(specByName("create_tag").annotations.destructiveHint).toBe(false);
-    expect(specByName("rename_tag").annotations.destructiveHint).toBe(false);
+    expect(specByName("tag_delete").annotations.destructiveHint).toBe(true);
+    expect(specByName("tag").annotations.destructiveHint).toBe(false);
   });
 });
 
@@ -137,8 +138,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
   it("create_tag mints a catalogue row via the tags service", async () => {
     tagAc(AC_21);
     tagAc(AC_28);
-    const out = await specByName("create_tag").handler(
-      { tag: "priority::high" },
+    const out = await specByName("tag").handler({ verb: "create", tag: "priority::high" },
       ctxFor(memexId, userId),
     );
     expect(out).toMatch(/priority::high/);
@@ -154,7 +154,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     tagAc(AC_21);
     await getOrCreateTag({}, memexId, "size", "small");
     await expect(
-      specByName("create_tag").handler({ tag: "size::small" }, ctxFor(memexId, userId)),
+      specByName("tag").handler({ verb: "create", tag: "size::small" }, ctxFor(memexId, userId)),
     ).rejects.toThrowError(/A tag named "size::small" already exists/);
   });
 
@@ -163,8 +163,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     tagAc(AC_21);
     const t = await getOrCreateTag({}, memexId, "stage", "alpha");
     await setTagOnDoc({}, memexId, docId, t);
-    const out = await specByName("rename_tag").handler(
-      { tag: "stage::alpha", newTag: "stage::beta" },
+    const out = await specByName("tag").handler({ verb: "rename", tag: "stage::alpha", newTag: "stage::beta" },
       ctxFor(memexId, userId),
     );
     expect(out).toMatch(/stage::alpha/);
@@ -177,11 +176,31 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
   it("rename_tag on an absent tag → NotFoundError", async () => {
     tagAc(AC_21);
     await expect(
-      specByName("rename_tag").handler(
-        { tag: "ghost::none", newTag: "ghost::there" },
+      specByName("tag").handler({ verb: "rename", tag: "ghost::none", newTag: "ghost::there" },
         ctxFor(memexId, userId),
       ),
     ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  // spec-511 t-11: newTag is optional on the folded schema (create has none), so
+  // the rename verb enforces it itself — before any lookup or write.
+  it("tag(verb: rename) without newTag is refused with the reason, changing nothing", async () => {
+    await expect(
+      specByName("tag").handler({ verb: "rename", tag: "ghost::none" }, ctxFor(memexId, userId)),
+    ).rejects.toThrowError(/`newTag` is required for verb `rename`/);
+  });
+
+  // #790 review L2: the in-app path does not run the zod schema, so the handler
+  // itself must refuse a verb it does not know — never fall through to rename.
+  it("tag with an absent or unknown verb is refused, never falling through to a write", async () => {
+    for (const verb of [undefined, "delete"]) {
+      await expect(
+        specByName("tag").handler(
+          { verb, tag: "ghost::none", newTag: "ghost::there" },
+          ctxFor(memexId, userId),
+        ),
+      ).rejects.toThrowError(/Unknown verb .* for `tag`/);
+    }
   });
 
   it("a BLOCKED rename returns the SAME plain-reason message the service throws (ac-21)", async () => {
@@ -206,15 +225,13 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     expect(serviceMsg, "expected the direct service call to block").toMatch(/already exists/i);
 
     await expect(
-      specByName("rename_tag").handler(
-        { tag: "dup::src", newTag: "dup::target" },
+      specByName("tag").handler({ verb: "rename", tag: "dup::src", newTag: "dup::target" },
         ctxFor(memexId, userId),
       ),
     ).rejects.toThrowError(new RegExp(serviceMsg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     // A different ValidationError type is fine to assert too — it IS a ValidationError.
     await expect(
-      specByName("rename_tag").handler(
-        { tag: "dup::src", newTag: "dup::target" },
+      specByName("tag").handler({ verb: "rename", tag: "dup::src", newTag: "dup::target" },
         ctxFor(memexId, userId),
       ),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -225,7 +242,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     tagAc(AC_21);
     const t = await getOrCreateTag({}, memexId, "temp", "gone");
     await setTagOnDoc({}, memexId, docId, t);
-    const out = await specByName("delete_tag").handler(
+    const out = await specByName("tag_delete").handler(
       { tag: "temp::gone" },
       ctxFor(memexId, userId),
     );
@@ -239,7 +256,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
   it("delete_tag on an absent tag → NotFoundError (never creates a row)", async () => {
     tagAc(AC_21);
     await expect(
-      specByName("delete_tag").handler({ tag: "nope::nada" }, ctxFor(memexId, userId)),
+      specByName("tag_delete").handler({ tag: "nope::nada" }, ctxFor(memexId, userId)),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
@@ -253,8 +270,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     // Stored casing is lower; the agent supplies an upper-case variant.
     const t = await getOrCreateTag({}, memexId, "cirename", "old");
     await setTagOnDoc({}, memexId, docId, t);
-    const out = await specByName("rename_tag").handler(
-      { tag: "CIRENAME::OLD", newTag: "cirename::new" },
+    const out = await specByName("tag").handler({ verb: "rename", tag: "CIRENAME::OLD", newTag: "cirename::new" },
       ctxFor(memexId, userId),
     );
     expect(out).toMatch(/cirename::new/);
@@ -267,7 +283,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     tagAc(AC_21);
     // Stored casing is lower; the agent supplies an upper-case variant.
     const t = await getOrCreateTag({}, memexId, "cidelete", "value");
-    const out = await specByName("delete_tag").handler(
+    const out = await specByName("tag_delete").handler(
       { tag: "CIDELETE::VALUE" },
       ctxFor(memexId, userId),
     );
@@ -281,7 +297,7 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
   it("delete_tag resolves a flat tag case-insensitively (dec-8)", async () => {
     tagAc(AC_21);
     const t = await getOrCreateTag({}, memexId, null, "flatci");
-    const out = await specByName("delete_tag").handler(
+    const out = await specByName("tag_delete").handler(
       { tag: "FLATCI" },
       ctxFor(memexId, userId),
     );

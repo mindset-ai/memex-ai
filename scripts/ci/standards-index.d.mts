@@ -61,6 +61,10 @@ export function planIndex(input: {
   repo: string;
 }): IndexPlan;
 
+/** dec-7: whether the repo generated FOR owns the curation — compared as
+ *  resolved directories, so `/w/x/a/../..` and `/w/x` are one owner. */
+export function ownsCuration(root: string, curation: string): boolean;
+
 /** Byte offsets of every generated region. Throws on unbalanced, orphaned,
  *  out-of-order or nested markers rather than rewriting part of the file. */
 export function findRegions(text: string): Array<{ start: number; end: number }>;

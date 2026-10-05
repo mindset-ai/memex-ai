@@ -22,6 +22,7 @@ import {
   buildClaudeCodePrompt,
   buildCursorPrompt,
   buildCopilotPrompt,
+  PLUGIN_AUTO_UPDATE_STEPS,
 } from '../utils/genesisPrompt';
 
 type ClientId = 'claude-code' | 'cursor' | 'copilot' | 'claude-desktop' | 'claude-web';
@@ -202,6 +203,9 @@ function ClaudeCodePanel() {
           Then add the spec-checkout plugin — the in-flow edit hooks (Claude Code only):
         </p>
         <CodeBlock code={PLUGIN_COMMANDS} />
+        <p className="text-xs text-muted" data-testid="plugin-auto-update-hint">
+          So new plugin versions arrive on their own, turn on auto-update: {PLUGIN_AUTO_UPDATE_STEPS}.
+        </p>
         <p className="text-xs text-muted">
           Reload the window afterwards — the hooks load at session start. No installer at
           all? Add this to <InlineCode>~/.claude.json</InlineCode>:

@@ -27,12 +27,11 @@
 // cost-panel gate records one file over in playwright.config.ts: prove it at the
 // tier that can actually see it.
 //
-// ⚠ BOTH FLAGS ARE ON FOR THE WHOLE RUN, set in playwright.config.ts. A journey
-// cannot flip them mid-run — the server reads its env at boot. And
-// `reuseExistingServer` is true locally, so a server left running from before
-// that config change has NEITHER flag and this journey would exercise the OFF
-// path. The assertions below name that possibility in their failure messages
-// rather than leaving the next reader to guess.
+// The cadence is unconditional since spec-510 issue-9 retired its rollout flag.
+// `reuseExistingServer` is true locally, though, so a server left running from a
+// checkout that predates the cadence would emit full guidance every time. The
+// assertions below name that possibility in their failure messages rather than
+// leaving the next reader to guess.
 //
 // Tags ac-1 (full on first sight, pointer thereafter), ac-2 (the dynamic state
 // line is never suppressed) and ac-4 (both surfaces, each keyed to its own
@@ -77,9 +76,8 @@ const POINTER = "guidance shown earlier this session";
 
 const STALE_SERVER_HINT =
   "\n\nIf this is the FIRST assertion to fail, suspect the server before the code: " +
-  "playwright.config.ts sets GUIDANCE_CADENCE_ENABLED=1, but reuseExistingServer is " +
-  "true locally, so a server started before that change has the flag OFF and emits " +
-  "full guidance every time. Kill it and re-run.";
+  "reuseExistingServer is true locally, so a server started from a checkout that " +
+  "predates the cadence emits full guidance every time. Kill it and re-run.";
 
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status === "skipped") return;

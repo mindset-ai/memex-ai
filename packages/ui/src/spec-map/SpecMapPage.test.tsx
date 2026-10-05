@@ -144,7 +144,7 @@ describe('spec-578 ac-23: the level bar changes the view, never the phase', () =
 
 describe('spec-578 t-4: the gate line and the Spec bar', () => {
   it('the verify lens is titled as in the prototype (t-14)', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     state.current = { status: 'ready', model: model('verify') };
     renderPage();
     const title = screen.getByRole('heading', { level: 2, name: 'Verify · reading the QA reports' });
@@ -310,7 +310,7 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
 
 describe('spec-578 t-8: the verify lens, and its way to the map', () => {
   it('a verify Spec opens on its QA reports, with no map; the stats are under Stats (t-14)', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     state.current = {
       status: 'ready',
       model: model('verify', {
@@ -325,7 +325,7 @@ describe('spec-578 t-8: the verify lens, and its way to the map', () => {
   });
 
   it('an open issue in the before-done callout opens the build lens with that issue selected', () => {
-    tagAc(`${AC}/ac-25`);
+    tagAc(`${AC}/ac-57`);
     const issue = { id: 'i1', seq: 1, title: 'Totals off', status: 'open' };
     state.current = { status: 'ready', model: model('verify', { issues: [issue] } as unknown as Partial<SpecViewModel>) };
     renderPage();

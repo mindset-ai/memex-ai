@@ -34,8 +34,14 @@ export type {
   ToolOperation,
   VerbSpec,
 } from './tool-manifest.js';
-export { retiredToolNames } from './retired-tool-names.js';
-export type { RetiredToolDeclaration, RetiredToolName } from './retired-tool-names.js';
+export { resolveRetiredCall, retiredToolNames } from './retired-tool-names.js';
+export type {
+  RetiredCall,
+  RetiredToolAlias,
+  RetiredToolDeclaration,
+  RetiredToolName,
+  RetiredToolTombstone,
+} from './retired-tool-names.js';
 
 // spec-201 dec-3: the per-language AC-emitter adapter catalogue (single source
 // for the Integrations install matrix).

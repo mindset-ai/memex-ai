@@ -30,6 +30,7 @@ import {
   orgs,
   memexes,
   orgMemberships,
+  orgScaffoldAdditions,
   users,
 } from "../db/schema.js";
 import { signSessionToken } from "../services/auth-jwt.js";
@@ -349,5 +350,96 @@ describe("personal scaffold — org and personal rows never leak (ac-3)", () => 
     const oBody = (await oGet.json()) as { org: { text: string }[] };
     expect(oBody.org).toHaveLength(1);
     expect(oBody.org[0].text).toBe("Org.");
+  });
+});
+
+// ── spec-580 — the Personal surface refuses unhonoured target keys too ─────
+//
+// Same parser as the Org route (spec-580 dec-3), so the same claims: a 400
+// naming each unhonoured key and its class, nothing written, and the four
+// stored keys accepted exactly as before.
+describe("spec-580 — Personal scaffold additions refuse unhonoured target keys", () => {
+  const SPEC_580 = (n: number) =>
+    `mindset-prod/memex-building-itself/specs/spec-580/acs/ac-${n}`;
+
+  function rowsFor(namespaceId: string) {
+    return db.query.orgScaffoldAdditions.findMany({
+      where: eq(orgScaffoldAdditions.namespaceId, namespaceId),
+    });
+  }
+
+  it("POST refuses BASE-only and unknown keys with a classified 400 and writes no row", async () => {
+    tagAc(SPEC_580(1));
+    tagAc(SPEC_580(2));
+    tagAc(SPEC_580(9));
+    tagAc(SPEC_580(10));
+    const fx = await seedPersonal("580-post");
+    const res = await req(
+      `${scaffoldPath(fx)}/additions`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          target: { phase: "build", channel: "mcp", foo: 1 },
+          text: "t",
+          rationale: "r",
+        }),
+      },
+      fx.bearer,
+    );
+    expect(res.status).toBe(400);
+    const { error } = (await res.json()) as { error: string };
+    expect(error).toMatch(/`channel` is reserved to base guidance/);
+    expect(error).toMatch(/`foo` is not a target dimension/);
+    expect(await rowsFor(fx.namespaceId)).toHaveLength(0);
+  });
+
+  it("PATCH with a valid text change AND an unhonoured target key changes nothing", async () => {
+    tagAc(SPEC_580(1));
+    tagAc(SPEC_580(2));
+    const fx = await seedPersonal("580-patch");
+    const base = `${scaffoldPath(fx)}/additions`;
+    const created = await req(
+      base,
+      { method: "POST", body: JSON.stringify({ target: { phase: "build" }, text: "Before.", rationale: "r" }) },
+      fx.bearer,
+    );
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const [before] = await rowsFor(fx.namespaceId);
+
+    const res = await req(
+      `${base}/${id}`,
+      { method: "PATCH", body: JSON.stringify({ text: "After.", target: { grounding: "verified" } }) },
+      fx.bearer,
+    );
+    expect(res.status).toBe(400);
+    const [after] = await rowsFor(fx.namespaceId);
+    expect(after).toEqual(before);
+  });
+
+  it("targets using only the four stored keys, {} or no target are accepted unchanged", async () => {
+    tagAc(SPEC_580(3));
+    tagAc(SPEC_580(12));
+    const fx = await seedPersonal("580-accept");
+    const base = `${scaffoldPath(fx)}/additions`;
+    for (const c of [{ target: { phase: "build", tool: "create_task" } }, { target: {} }, {}] as Array<{
+      target?: Record<string, string>;
+    }>) {
+      const res = await req(
+        base,
+        { method: "POST", body: JSON.stringify({ ...c, text: "ok", rationale: "r" }) },
+        fx.bearer,
+      );
+      expect(res.status, JSON.stringify(c)).toBe(201);
+      const body = (await res.json()) as { id: string; target: unknown };
+      expect(body.target).toEqual(c.target ?? {});
+      const patched = await req(
+        `${base}/${body.id}`,
+        { method: "PATCH", body: JSON.stringify({ target: { button: "create-tasks" } }) },
+        fx.bearer,
+      );
+      expect(patched.status).toBe(200);
+      expect(((await patched.json()) as { target: unknown }).target).toEqual({ button: "create-tasks" });
+    }
   });
 });

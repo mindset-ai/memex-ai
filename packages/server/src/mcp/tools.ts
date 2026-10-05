@@ -15,6 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { resolveOperation } from "@memex/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
@@ -43,6 +44,7 @@ import { applyPhaseDescriptionOverrides } from "./phase-descriptions.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { parseRef } from "../services/refs.js";
 import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js";
+import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
 import { memexContext } from "../db/connection.js";
@@ -206,6 +208,10 @@ export function createMcpServer(
   userId: string,
   orgFilter?: string | null,
   sessionId?: string,
+  // spec-511 t-9 (dec-4): set when `app.ts` rewrote the retired name `retiredName`
+  // to `tool`. That tool's response — success, error or timeout alike — leads
+  // with `notice`, and its telemetry row records `retiredName` (t-10).
+  alias?: { tool: string; notice: string; retiredName: string },
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
@@ -261,8 +267,12 @@ export function createMcpServer(
     // set (loop-scoped, same pattern as getMemexId). Undefined for MCP-only tools
     // that never resolve a memex, so they never emit a notice.
     getAutoPickNotice?: () => string | undefined,
+    // spec-511: getter for the checkout signal the choke point raised on a
+    // successful call (same loop-scoped pattern). Appended as its own content
+    // block, after the result, on success only (mcp/checkout-signal.ts).
+    getCheckoutSignal?: () => CheckoutSignal | undefined,
   ): WrappedFn<I> => {
-    return async (input: I) => {
+    const run: WrappedFn<I> = async (input: I) => {
       const started = Date.now();
       let resultText: string | undefined;
       let errorMessage: string | undefined;
@@ -322,7 +332,11 @@ export function createMcpServer(
         // disclosure line so the default is transparent. Set by ctx.resolveMemex;
         // absent for explicit-`memex=` calls and non-resolving tools.
         const notice = getAutoPickNotice?.();
-        return textResult(notice ? `${notice}\n\n${text}` : text);
+        const result = textResult(notice ? `${notice}\n\n${text}` : text);
+        const checkout = getCheckoutSignal?.();
+        return checkout
+          ? { ...result, content: [...result.content, { type: "text" as const, text: formatCheckoutSignal(checkout) }] }
+          : result;
       } catch (err) {
         // Capture the FULL error for telemetry BEFORE handleError redacts.
         errorMessage = formatErrorForTelemetry(err);
@@ -335,6 +349,10 @@ export function createMcpServer(
         // rides as a low-cardinality, non-PII prop. distinct_id is the acting user.
         void recordMcpToolCalled(userId, toolName, getMemexId?.());
         if (sessionId) {
+          // spec-511 t-10 (ac-13): the operation as the manifest declares it for
+          // the tool this call ran as — the same resolution the phase and checkout
+          // gates use — so an aliased call and its direct twin log one identity.
+          const operation = resolveOperation(toolName, (input ?? {}) as Record<string, unknown>);
           rowIdPromise = logToolCall({
             sessionId,
             userId,
@@ -350,9 +368,23 @@ export function createMcpServer(
                 `mcp-deadline: exceeded ${MCP_DISPATCH_DEADLINE_MS}ms; outcome UNKNOWN`)
               : (errorMessage ?? null),
             resultText: resultText ?? null,
+            resource: operation?.resource ?? null,
+            verb: operation?.verb ?? null,
+            retiredName: alias?.tool === toolName ? alias.retiredName : null,
           });
         }
       }
+    };
+    if (alias?.tool !== toolName) return run;
+    const { notice } = alias;
+    return async (input: I) => {
+      const result = await run(input);
+      return {
+        ...result,
+        content: result.content.map((part, i) =>
+          i === 0 ? { ...part, text: `${notice}\n\n${part.text}` } : part,
+        ),
+      };
     };
   };
 
@@ -453,6 +485,9 @@ export function createMcpServer(
     // telemetry wrap prepends to the tool result — a TRANSPARENT default, never
     // silent. Same per-request closure safety as resolvedMemexId above.
     let autoPickNotice: string | undefined;
+    // spec-511: set by the choke point when the call checked a Spec out or
+    // released it; read back by the telemetry wrap. Same per-request safety.
+    let checkoutSignal: CheckoutSignal | undefined;
     // spec-111 t-4: every read entrypoint reports whether the caller has write
     // access to the resolved memex. Once any resolver fires we know the gate;
     // `enforceWriteGate` rejects a write tool (readOnlyHint === false) the
@@ -574,6 +609,9 @@ export function createMcpServer(
           // `resolvedMemexId`). Both surfaces composing nudge text via this
           // identical pair is the load-bearing parity guarantee.
           toolName: spec.name,
+          onCheckoutSignal: (signal) => {
+            checkoutSignal = signal;
+          },
           getOrgBlocksForNudge: buildNudgeOrgBlocksGetter(
             () => resolvedMemexId,
           ),
@@ -600,6 +638,7 @@ export function createMcpServer(
       spec,
       // spec-471 dec-3: the auto-pick disclosure line, if the read path set one.
       () => autoPickNotice,
+      () => checkoutSignal,
     );
     // spec-499 dec-1: register the shape as a LOOSE object so an argument the
     // schema doesn't declare SURVIVES validation and reaches the handler.

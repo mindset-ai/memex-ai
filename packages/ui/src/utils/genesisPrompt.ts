@@ -25,6 +25,12 @@ Memex hosts our Specs — living plans that capture a piece of work's purpose, i
 - Resolve decisions before creating tasks; tasks exist only in the \`build\` phase.
 - Reference items by handle: spec-N, dec-N, t-N, ac-N.`;
 
+// spec-511: Claude Code leaves auto-update OFF for a third-party marketplace, and
+// has no CLI switch for it (checked on 2.1.289) — only this UI path or a hand edit
+// of ~/.claude/settings.json, which spec-430 keeps us out of. Without it an
+// installed memex-checkout plugin only updates when its user runs `claude plugin update`.
+export const PLUGIN_AUTO_UPDATE_STEPS = 'in Claude Code run /plugin → Marketplaces → memex → Enable auto-update';
+
 export function buildClaudeCodePrompt(mcpUrl: string): string {
   // spec-430 dec-2/dec-4 (supersedes spec-201's `claude mcp add` for Claude Code):
   // the unified `npx memex-ai install` plants the MCP token AND mints the single
@@ -42,7 +48,11 @@ export function buildClaudeCodePrompt(mcpUrl: string): string {
    claude plugin marketplace add mindset-ai/memex-ai
    claude plugin install memex-checkout@memex
 
-3. Then tell me to reload the window — the hooks load at session start.
+3. Then tell me two things to do myself:
+   - reload the window — the hooks load at session start;
+   - turn on auto-update for the plugin, so new versions arrive on their own:
+     ${PLUGIN_AUTO_UPDATE_STEPS}. You can't do this one for me —
+     Claude Code has no command for it.
 
 4. Add the following to this project's CLAUDE.md (create the file if it doesn't
    exist; if a "Using Memex" section is already there, leave it):

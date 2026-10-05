@@ -330,7 +330,7 @@ function isUniqueViolation(err: unknown): boolean {
 /** Find a tag in this Memex whose (scope, value) matches CASE-INSENSITIVELY, or null.
  *  The read side of the 0125 CI unique index — used by the duplicate guards so a
  *  case-variant collision is caught before the write, not only at the index. Also the
- *  resolver the MCP rename_tag/delete_tag string path uses to honour dec-8 (an agent
+ *  resolver the MCP tag(rename)/tag_delete string path uses to honour dec-8 (an agent
  *  names a tag from memory in arbitrary casing; the case-sensitive findTag would 404 a
  *  tag that demonstrably exists as a single canonical row). */
 export async function findTagCI(

@@ -8,7 +8,7 @@
 // What it ever sends over the network: changed file paths + the checked-out spec
 // ref + git commit/branch + the conversation UID. Never source code, never prompts.
 // The steer is emitted LOCALLY on stdout, independent of the network call.
-import { decideEditAction, decideEditSteer } from "../lib/checkout-marker.js";
+import { decideEditAction, decideEditSteer, PLUGIN_VERSION } from "../lib/checkout-marker.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -110,6 +110,8 @@ async function main() {
       changed_paths: paths,
       commit_sha: gitOut(cwd, ["rev-parse", "HEAD"]),
       branch: gitOut(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]),
+      // spec-511: lets the server count who is still on a pre-signal plugin.
+      ...(PLUGIN_VERSION ? { plugin_version: PLUGIN_VERSION } : {}),
     });
   }
 

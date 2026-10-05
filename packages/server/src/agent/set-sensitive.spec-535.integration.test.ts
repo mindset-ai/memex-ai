@@ -40,8 +40,9 @@ function ctxFor(userId: string, sessionId: string, docId: string): ToolCtx {
     sessionId,
     resolveRef: async () => ({
       memexId: "m",
-      doc: { id: docId, docType: "spec" },
+      doc: { id: docId, docType: "spec", handle: "spec-1" },
       entity: { kind: "document" },
+      slugs: { namespace: "ns", memex: "m" },
     }),
   } as unknown as ToolCtx;
 }
@@ -80,7 +81,7 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     // THE CLAIM: the flag tool passes through the same gate untouched.
     await expect(
       enforceCheckoutGate(TOOL, { ref: "spec-1" }, ctxFor(noticer.id, "s", docId)),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull(); // not gated → checks nothing out
   });
 
   it("ac-20: the tool is absent from the gate's allow-list", () => {

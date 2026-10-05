@@ -1,28 +1,28 @@
-// Doc-14 / dec-5 (+ b-36 T-6): hard-cut tool migration map.
+// Doc-14 / dec-5 (+ b-36 T-6), spec-511 t-9: retired tool names.
 //
-// The doc-14 refactor consolidated 62 MCP tools down to ~32. Removed names
-// hard-cut with a structured error pointing at the replacement (no silent
-// breakage, no permanent aliases). b-36 then collapsed each tool's identity
-// arg surface to a single canonical `ref` — the entries' notes describe the
-// ref-based call shape.
+// The doc-14 refactor consolidated 62 MCP tools down to ~32 and hard-cut the
+// removed names with a structured error. spec-511 dec-4 reversed that: a retired
+// name is now an ALIAS — `app.ts` rewrites it to its replacement and dispatches
+// it, with a one-line deprecation notice (`resolveRetiredCall` in @memex/shared).
+// Only a TOMBSTONE, a name whose capability no longer exists, still answers with
+// an error.
 //
-// spec-511 t-7 (dec-4, ac-12): the retired names are DECLARED in @memex/shared
-// (`retiredToolNames`, beside the tool manifest) — this map is a view over that
-// declaration, never a second registry [per std-16]. Add, re-point or retire a
-// name THERE. It powers:
+// The retired names are DECLARED in @memex/shared (`retiredToolNames`, beside the
+// tool manifest) — this map is a view over that declaration, never a second
+// registry [per std-16]. Add, re-point or retire a name THERE. The view serves:
 //
-//   1. Runtime: the MCP request handler in `app.ts` checks here when an unknown tool
-//      name comes in and surfaces the migration error to the client.
-//   2. Tests: `migration-errors.integration.test.ts` (t-9) iterates over every entry
-//      and asserts the structured error fires.
-//   3. Parity gate: `tools-coverage.regression.test.ts` (t-10) asserts every old
-//      name is absent from both the MCP and the React UI agent surfaces.
+//   1. Tests: `migration-errors.integration.test.ts` dispatches every alias through
+//      the HTTP endpoint's translation and checks it against the replacement's schema.
+//   2. Parity gate: `tools-coverage.regression.test.ts` asserts every old name is
+//      absent from both the MCP and the React UI agent surfaces.
 
 import { retiredToolNames } from "@memex/shared";
+import { z } from "zod";
+import { toolSpecs } from "../agent/tool-specs.js";
 
 export interface MigrationEntry {
-  /** The replacement tool the agent should call instead. */
-  replacement: string;
+  /** The replacement tool; null for a tombstone, whose capability is gone. */
+  replacement: string | null;
   /** Human/LLM-readable migration note describing how to remediate. */
   note: string;
 }
@@ -42,15 +42,19 @@ export const REMOVED_TOOL_NAMES: readonly string[] = Object.freeze(
   Object.keys(MIGRATION_MAP).slice(),
 );
 
-/** Build the structured migration error message for an old tool name. */
-export function migrationErrorMessage(oldName: string): string | null {
-  const entry = MIGRATION_MAP[oldName];
-  if (!entry) return null;
-  return (
-    `\`${oldName}\` was removed in the doc-14 MCP tool-surface refactor (May 2026); ` +
-    `the b-36 canonical-ref refactor then collapsed all identity args to a single \`ref\` field. ` +
-    `Replacement: \`${entry.replacement}\`. ${entry.note}`
-  );
+/**
+ * spec-511 t-9: an aliased call's translated arguments, checked against the
+ * replacement's schema exactly as the MCP server registers it (`z.looseObject`
+ * in mcp/tools.ts). Null when they pass. The intercept answers a failure itself,
+ * led by the deprecation notice, instead of letting the transport answer it bare.
+ */
+export function aliasArgumentError(tool: string, args: Record<string, unknown>): string | null {
+  const spec = toolSpecs.find((s) => s.name === tool);
+  if (!spec) return null;
+  const result = z.looseObject(spec.schema as z.ZodRawShape).safeParse(args);
+  return result.success
+    ? null
+    : `Input validation error: Invalid arguments for tool ${tool}: ${z.prettifyError(result.error)}`;
 }
 
 // b-42 t-4 — argument-name migration map. b-36 collapsed every entity-identity
@@ -118,8 +122,9 @@ export function argMigrationErrorMessage(
 //
 // dec-1 resolved: NO coercion / aliasing. Inbound `"plan"` for a phase-sense
 // field must return a STRUCTURED error that names the rename and the corrective
-// action (re-read tools/list). This mirrors the tool-name + arg-name migration
-// pattern above — a hard cut with a sign-posted error, never a silent alias.
+// action (re-read tools/list). This mirrors the arg-name migration pattern
+// above — a hard cut with a sign-posted error, never a silent alias. (Retired
+// tool NAMES no longer follow it: spec-511 dec-4 made them dispatching aliases.)
 //
 // Scope of fields: only PHASE-SENSE fields are checked. The `plan` COMMENT TYPE
 // (add_comment / list_comments `type`/`types`) and `plan_revision` are a

@@ -39,7 +39,8 @@ vi.mock("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js", () => (
   },
 }));
 vi.mock("../mcp/migration-map.js", () => ({
-  migrationErrorMessage: () => null,
+  argMigrationErrorMessage: () => null,
+  phaseValueMigrationErrorMessage: () => null,
 }));
 vi.mock("../db/connection.js", () => ({
   db: {},
@@ -104,7 +105,7 @@ describe("regression: /mcp token-prefix fork (b-31 t-4)", () => {
     expect(verifyAccessToken).not.toHaveBeenCalled();
     // PAT path: orgFilter MUST be undefined (no Org-scope filter applied).
     // Third arg is the per-request Mcp-Session-Id (telemetry); always a string.
-    expect(createMcpServer).toHaveBeenCalledWith("u-1", undefined, expect.any(String));
+    expect(createMcpServer).toHaveBeenCalledWith("u-1", undefined, expect.any(String), undefined);
   });
 
   it("mxt_ token works even when OAUTH_ENABLED is on (coexistence)", async () => {
@@ -116,7 +117,7 @@ describe("regression: /mcp token-prefix fork (b-31 t-4)", () => {
     expect(verifyMcpToken).toHaveBeenCalled();
     expect(verifyAccessToken).not.toHaveBeenCalled();
     // mxt_ STILL passes orgFilter=undefined even when OAuth is enabled.
-    expect(createMcpServer).toHaveBeenCalledWith("u-2", undefined, expect.any(String));
+    expect(createMcpServer).toHaveBeenCalledWith("u-2", undefined, expect.any(String), undefined);
   });
 
   it("OAuth JWT with OAUTH_ENABLED off → 401, mxt_ error shape (no leak)", async () => {
@@ -149,7 +150,7 @@ describe("regression: /mcp token-prefix fork (b-31 t-4)", () => {
     expect(verifyAccessToken).toHaveBeenCalledWith("eyJ.something.valid");
     // spec-307: claims.org is NO LONGER the orgFilter — OAuth resolves live membership
     // exactly like a PAT (orgFilter undefined). The frozen "org-acme" scope is inert.
-    expect(createMcpServer).toHaveBeenCalledWith("u-3", undefined, expect.any(String));
+    expect(createMcpServer).toHaveBeenCalledWith("u-3", undefined, expect.any(String), undefined);
   });
 
   it("spec-307: OAuth JWT with org=null (personal-only grant) also resolves live membership (orgFilter=undefined)", async () => {
@@ -170,7 +171,7 @@ describe("regression: /mcp token-prefix fork (b-31 t-4)", () => {
     // spec-307: a personal-only token (org=null) no longer scopes to personal only —
     // it resolves the user's full live membership (orgFilter=undefined), the same
     // surface a PAT gets. This is what lets an existing token survive Org graduation.
-    expect(createMcpServer).toHaveBeenCalledWith("u-4", undefined, expect.any(String));
+    expect(createMcpServer).toHaveBeenCalledWith("u-4", undefined, expect.any(String), undefined);
   });
 
   it("invalid OAuth JWT → 401 + WWW-Authenticate with error=invalid_token", async () => {
