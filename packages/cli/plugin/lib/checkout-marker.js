@@ -19,6 +19,19 @@ import {
   existsSync,
 } from "node:fs";
 
+// spec-511: this plugin's own version, reported on every phone-home so the server
+// can count who is still on a plugin that predates the checkout signal (0.2.0 sends
+// none). Read from the manifest the marketplace installs, so it cannot drift from the
+// version Claude Code shows; null if it cannot be read — reporting is best-effort.
+export const PLUGIN_VERSION = (() => {
+  try {
+    const manifest = JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8"));
+    return typeof manifest.version === "string" ? manifest.version : null;
+  } catch {
+    return null;
+  }
+})();
+
 // The inactivity TTL: a marker older than this is treated as released (dec-4), so
 // an abandoned session can't re-attribute edits days later. Refreshed on every
 // edit that phones home.

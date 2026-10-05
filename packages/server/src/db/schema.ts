@@ -2365,6 +2365,9 @@ export const memexHookKeys = pgTable(
       onDelete: "set null",
     }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    // spec-511 (drizzle/0158): the memex-checkout plugin version that made the
+    // LAST use of this key; NULL = none reported (a 0.2.0 plugin, or never used).
+    lastPluginVersion: text("last_plugin_version"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

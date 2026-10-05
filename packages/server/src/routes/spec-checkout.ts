@@ -34,7 +34,12 @@ interface EditBody {
   changed_paths?: unknown;
   commit_sha?: unknown;
   branch?: unknown;
+  plugin_version?: unknown;
 }
+
+// A plain semver core (optionally with a pre-release tag), bounded so the value
+// stored on the key can never be arbitrary text.
+const PLUGIN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/;
 
 // "<namespace>/<memex>/specs/<spec-N>[/...]" → parts. null when not a spec ref.
 function parseSpecRef(
@@ -91,6 +96,14 @@ specCheckoutRouter.post("/", async (c) => {
   }
   if (body.branch !== undefined && typeof body.branch !== "string") {
     return c.json({ error: "branch must be a string when provided" }, 400);
+  }
+  // spec-511: the memex-checkout plugin's own version (0.3.0+). Absent from a 0.2.0
+  // plugin, which is the population the version is recorded to count.
+  if (
+    body.plugin_version !== undefined &&
+    (typeof body.plugin_version !== "string" || !PLUGIN_VERSION.test(body.plugin_version))
+  ) {
+    return c.json({ error: "plugin_version must be a semver string when provided" }, 400);
   }
 
   const parsed = parseSpecRef(body.ref);
@@ -183,7 +196,7 @@ specCheckoutRouter.post("/", async (c) => {
       await setCheckoutThread({ docId: doc.id, userId: actorUserId, thread: threadUid });
     }
 
-    bumpHookKeyLastUsed(hookKey.id);
+    bumpHookKeyLastUsed(hookKey.id, (body.plugin_version as string | undefined) ?? null);
 
     // RECORD-ONLY: a minimal ack, NO steering payload (dec-8).
     return c.json({ recorded: true }, 201);

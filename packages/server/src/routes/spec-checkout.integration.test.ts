@@ -4,12 +4,15 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { upsertUserByEmail } from "../services/users.js";
 import { createDocDraft } from "../services/documents.js";
-import { mintHookKey } from "../services/hook-keys.js";
+import { bumpHookKeyLastUsed, mintHookKey } from "../services/hook-keys.js";
 import { listCheckoutEditsForSpec } from "../services/spec-checkout.js";
 import { listPresent } from "../services/presence.js";
 import { stampCheckout, getCheckout } from "../services/checkout.js";
 import { specCheckoutRouter } from "./spec-checkout.js";
 import { app as realApp } from "../app.js";
+import { eq } from "drizzle-orm";
+import { db } from "../db/connection.js";
+import { memexHookKeys } from "../db/schema.js";
 
 // spec-371 t-4 — the record-only phone-home endpoint, driven through the REAL
 // route against a real Postgres with a real (minted) hook key.
@@ -32,6 +35,7 @@ interface Ctx {
   slug: string;
   ownerId: string;
   rawKey: string;
+  keyId: string;
   docId: string;
   ref: string;
 }
@@ -54,6 +58,7 @@ async function setup(prefix: string): Promise<Ctx> {
     slug: made.slug,
     ownerId: owner.id,
     rawKey: minted.raw,
+    keyId: minted.row.id,
     docId: doc.id,
     ref: `${made.slug}/main/specs/${doc.handle}`,
   };
@@ -102,6 +107,54 @@ describe("spec-371: record-only phone-home (ac-3, ac-11, ac-16)", () => {
     // presence plane in the rework (dec-5); the holder surface is the columns.
     const present = await listPresent(ctx.memexId, ctx.docId);
     expect(present.some((p) => p.clientId === "thread-phc-1")).toBe(false);
+  });
+
+  // spec-511: the plugin reports its version so the 0.2.0 population — which can no
+  // longer bind once spec-511's folds rename the arming tools — can be counted before
+  // t-12/t-13 ship. Stored on the hook key (one per user), not on every edit row.
+  it("the plugin's reported version lands on the hook key; a report without one records NULL", async () => {
+    const keyRow = async () => {
+      const [row] = await db
+        .select({ v: memexHookKeys.lastPluginVersion, used: memexHookKeys.lastUsedAt })
+        .from(memexHookKeys)
+        .where(eq(memexHookKeys.id, ctx.keyId));
+      return row;
+    };
+    // bumpHookKeyLastUsed is fire-and-forget, so poll for the write.
+    const until = async (want: string | null) => {
+      for (let i = 0; i < 50; i++) {
+        const row = await keyRow();
+        if (row && row.used && row.v === want) return row.v;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return (await keyRow())?.v;
+    };
+    const base = { ref: ctx.ref, thread_uid: "thread-phc-ver", changed_paths: ["a.ts"] };
+
+    expect((await post(ctx.rawKey, { ...base, plugin_version: "0.3.0" })).status).toBe(201);
+    expect(await until("0.3.0")).toBe("0.3.0");
+
+    // Another use of the same key that is NOT the phone-home (the skills route's
+    // hook-key auth) bumps last_used but leaves the version as it was.
+    bumpHookKeyLastUsed(ctx.keyId);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await keyRow())?.v).toBe("0.3.0");
+
+    // A 0.2.0 plugin sends no version: its last use reads as NULL, not as a stale "0.3.0".
+    expect((await post(ctx.rawKey, base)).status).toBe(201);
+    expect(await until(null)).toBeNull();
+  });
+
+  it("a malformed plugin_version is refused 400 and records nothing", async () => {
+    const res = await post(ctx.rawKey, {
+      ref: ctx.ref,
+      thread_uid: "thread-phc-badver",
+      changed_paths: ["a.ts"],
+      plugin_version: "not a version; drop table",
+    });
+    expect(res.status).toBe(400);
+    const rows = await listCheckoutEditsForSpec(ctx.memexId, ctx.docId);
+    expect(rows.some((r) => r.threadUid === "thread-phc-badver")).toBe(false);
   });
 
   it("a missing or invalid hook key is rejected 401 (the dedicated-credential gate)", async () => {
