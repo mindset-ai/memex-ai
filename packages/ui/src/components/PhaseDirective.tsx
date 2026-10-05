@@ -32,13 +32,14 @@ export interface PhaseGateInput {
 }
 
 /**
- * The ACs the gate line says "must be verified": active ones whose state is anything
- * but `verified` — so stale and manually accepted count too. One predicate, read by the
- * gate line and by the new page's verify callout, so the two never disagree
- * (spec-578, PR #758 review M2).
+ * The ACs the gate line says "must be verified": active ones that are untested or
+ * failing. A manually accepted AC is a verification (spec-188 dec-1), and a stale one —
+ * its tests pass, the oldest pass is over 7 days old — does not block done (spec-578
+ * issue-5, decided by the PO on 2026-10-05; ac-55). One predicate, read by every gate
+ * surface and the new page's verify callout, so they never disagree (PR #758 review M2).
  */
 export function isUnverifiedAc(a: PhaseGateInput['acs'][number]): boolean {
-  return a.ac.status === 'active' && a.verificationState !== 'verified';
+  return a.ac.status === 'active' && (a.verificationState === 'untested' || a.verificationState === 'failing');
 }
 
 /**

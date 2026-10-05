@@ -120,6 +120,8 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
 
   it('lists exactly the ACs the gate line counts as unverified, with their state (#758 review M2)', () => {
     tagAc(`${AC}/ac-25`);
+    // ac-55 (issue-5): accepted and stale ACs no longer block done, so they are not listed.
+    tagAc(`${AC}/ac-55`);
     const acs = [
       ac('a1', 1, 'verified'), ac('a2', 2, 'untested'), ac('a3', 3, 'failing'),
       ac('a5', 5, 'stale'), ac('a6', 6, 'accepted'), ac('a7', 7, 'untested', 'superseded'),
@@ -128,7 +130,7 @@ describe('spec-578 ac-25: the "before done" callout, only while something is lef
     const items = within(screen.getByTestId('before-done-acs')).getAllByRole('button');
     expect(items).toHaveLength(phaseGateFacts({ phase: 'verify', narrativeLastConsolidatedAt: null, decisions: [], acs, tasks: [] }).unverifiedAcCount);
     expect(items.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'ac-2 · untested', 'ac-3 · failing', 'ac-5 · stale', 'ac-6 · accepted',
+      'ac-2 · untested', 'ac-3 · failing',
     ]);
     fireEvent.click(items[1]);
     expect(onOpenOnMap).toHaveBeenCalledWith('a3');
