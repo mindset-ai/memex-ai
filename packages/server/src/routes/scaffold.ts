@@ -44,13 +44,9 @@ import {
 } from "../services/scaffold-additions.js";
 import { getOrgIdForMemex } from "../services/memexes.js";
 import { BASE_SCAFFOLD } from "@memex/shared";
-import type {
-  GuidanceEmphasis,
-  GuidanceTarget,
-  Phase,
-  Transition,
-} from "@memex/shared";
+import type { GuidanceEmphasis } from "@memex/shared";
 import { NotFoundError, ValidationError } from "../types/errors.js";
+import { parseScaffoldTarget } from "../services/scaffold-target.js";
 import { readJsonBody } from "./validation.js";
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -91,62 +87,8 @@ function notFound(c: Context<SessionEnv>) {
 // code path that propagates them downstream.
 // ──────────────────────────────────────────────────────────────────────────
 
-interface RawTarget {
-  phase?: unknown;
-  tool?: unknown;
-  transition?: unknown;
-  button?: unknown;
-}
-
-const VALID_PHASES: ReadonlySet<string> = new Set([
-  "draft",
-  "specify",
-  "build",
-  "verify",
-  "done",
-]);
-const VALID_TRANSITIONS: ReadonlySet<string> = new Set([
-  "specify",
-  "build",
-  "verify",
-  "done",
-]);
-
-function parseTarget(raw: unknown): GuidanceTarget {
-  if (raw === undefined || raw === null) return {};
-  if (typeof raw !== "object" || Array.isArray(raw)) {
-    throw new ValidationError("target must be an object");
-  }
-  const t = raw as RawTarget;
-  const out: GuidanceTarget = {};
-  if (t.phase !== undefined) {
-    if (typeof t.phase !== "string" || !VALID_PHASES.has(t.phase)) {
-      throw new ValidationError(`target.phase '${String(t.phase)}' is not a valid Phase`);
-    }
-    out.phase = t.phase as Phase;
-  }
-  if (t.tool !== undefined) {
-    if (typeof t.tool !== "string" || t.tool.length === 0) {
-      throw new ValidationError("target.tool must be a non-empty string");
-    }
-    out.tool = t.tool;
-  }
-  if (t.transition !== undefined) {
-    if (typeof t.transition !== "string" || !VALID_TRANSITIONS.has(t.transition)) {
-      throw new ValidationError(
-        `target.transition '${String(t.transition)}' is not a valid Transition`,
-      );
-    }
-    out.transition = t.transition as Transition;
-  }
-  if (t.button !== undefined) {
-    if (typeof t.button !== "string" || t.button.length === 0) {
-      throw new ValidationError("target.button must be a non-empty string");
-    }
-    out.button = t.button;
-  }
-  return out;
-}
+// Target parsing lives in services/scaffold-target.ts (spec-580): one parser for
+// the Org route, the Personal route and the scaffold assistant.
 
 // spec-193 t-5: parse + tenancy-validate the optional per-memex scope on a
 // write body. Returns:
@@ -232,7 +174,7 @@ scaffoldRouter.post("/:orgId/scaffold/additions", async (c) => {
   if (typeof body.rationale !== "string" || body.rationale.trim().length === 0) {
     throw new ValidationError("rationale is required");
   }
-  const target = parseTarget(body.target);
+  const target = parseScaffoldTarget(body.target);
   const emphasis = parseEmphasis(body.emphasis);
 
   // For POST we treat `null` emphasis as "not set" — only PATCH distinguishes
@@ -286,7 +228,7 @@ scaffoldRouter.patch("/:orgId/scaffold/additions/:id", async (c) => {
     }
     input.rationale = body.rationale;
   }
-  if (body.target !== undefined) input.target = parseTarget(body.target);
+  if (body.target !== undefined) input.target = parseScaffoldTarget(body.target);
   const parsedEmphasis = parseEmphasis(body.emphasis);
   if (parsedEmphasis !== undefined) input.emphasis = parsedEmphasis;
   if (body.enabled !== undefined) {

@@ -542,84 +542,21 @@ describe("dec-3: no schema path to send `source` or `kind` (ac-11)", () => {
 
 // ── spec-510 t-5 (dec-10) — `channel` is a BASE-only target dimension ────────
 //
-// WHY HERE AND NOT IN A FILE OF ITS OWN. The subject is this API, and the
-// precedent is the block directly above: ac-11 proves there is no schema path
-// to send `source`/`kind`. This proves the same for `channel`, with fixtures
-// that already exist in this file.
+// dec-10 decided an Org may not scope guidance by agent surface (matching
+// spec-542's call on `grounding`). Two guards hold that line, and they protect
+// different things:
 //
-// WHAT dec-10 DECIDED. t-5 adds `channel` so guidance can name an affordance
-// only one surface has. dec-4 assumed Org additions would inherit the dimension
-// for free; they do not, and dec-10 decided to keep it that way — matching
-// spec-542's identical call on `grounding`, because nobody has asked to target
-// by surface and a dimension is far cheaper to open later than to take back
-// once tenants depend on it.
-//
-// A DECISION THAT LIVES ONLY IN A DOCUMENT IS NOT A DECISION. Without these
-// tests the parser's allow-list could gain a key in a later edit and nothing
-// would notice — the dimension would quietly become tenant-settable, which is
-// the one thing dec-10 says it must not be.
-//
-// NOTE THE VERB. The API DROPS an unknown target key, it does not 400 on it —
-// which is how `grounding` and every other unknown key already behave here, so
-// spec-510 is not introducing that. It is why ac-23 reads "cannot be set"
-// rather than "is rejected" (issue-8).
-//
-// WHICH OF THE TWO TESTS IS LOAD-BEARING — measured, not assumed. Opening the
-// parser's allow-list (`out.channel = t.channel` in parseTarget) leaves BOTH
-// tests green: the response is rebuilt from the persisted row, so the parser
-// never gets to decide. The ONLY thing keeping the dimension out is the column
-// set, and adding `target_channel` reds the second test (verified — it also
-// leaves the first one green, since the ORM mapper still would not read it).
-// So the two are not redundant and neither subsumes the other: the second is
-// the guard, the first is the end-to-end statement of what a caller observes.
-describe("spec-510 t-5 — a tenant cannot target guidance by agent surface (ac-23)", () => {
-  // ac-24, not ac-23. ac-23 stated the right outcome with the wrong mechanism —
-  // it said the API "refuses" the dimension, which the mutation probe below
-  // disproved — and a VERIFIED criterion's wording is not a free edit, so it was
-  // superseded (c-17) and replaced rather than quietly rewritten under its own
-  // passing tests. ac-23 keeps its original words, retired.
+//   - the COLUMN SET (the test below, still spec-510 ac-24) protects the DATA:
+//     `org_scaffold_additions` has exactly four target columns, so no fifth
+//     dimension can be persisted whatever a parser accepts. Measured in spec-510:
+//     adding `target_channel` reds it.
+//   - the PARSER (spec-580, the describe block after this one) protects the
+//     AUTHOR: a BASE-only key is refused with a 400 instead of being dropped in
+//     silence. Until spec-580 the API returned 201 and discarded the key
+//     (spec-510 issue-8); the test that pinned that 201 moved to spec-580 and
+//     now asserts the refusal.
+describe("spec-510 t-5 — a tenant cannot target guidance by agent surface (ac-24)", () => {
   const AC_24 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-24";
-
-  it("POST drops target.channel — it reaches neither the response nor the row", async () => {
-    tagAc(AC_24);
-    const admin = await seedUser("ac23-channel");
-    const fx = await seedOrg("ac23-channel");
-    await grant(admin.userId, fx.orgId, "administrator");
-
-    const res = await authedRequest(
-      `/api/orgs/${fx.orgId}/scaffold/additions`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          // `phase` rides along so a green result cannot come from the whole
-          // target being rejected — the block IS created, minus the channel.
-          target: { phase: "build", channel: "mcp" },
-          text: "Org block attempting to scope itself to one agent surface.",
-          rationale: "Proves the dimension is not tenant-settable.",
-        }),
-      },
-      admin.bearer,
-    );
-    expect(res.status).toBe(201);
-
-    const body = (await res.json()) as { target: Record<string, unknown> };
-    expect(body.target.phase).toBe("build");
-    expect("channel" in body.target).toBe(false);
-
-    // …and the MAPPED row carries no channel either. Note what this can and
-    // cannot see: `findFirst` returns Drizzle's projection of the columns
-    // declared in schema.ts, so an undeclared `target_channel` sitting on disk
-    // would be invisible here. The on-disk claim is the second test's, which
-    // reads information_schema directly. Asserted separately from the response
-    // because they can fail apart: a future mapper could read a column the
-    // response then exposes.
-    const row = (await db.query.orgScaffoldAdditions.findFirst({
-      where: eq(orgScaffoldAdditions.orgId, fx.orgId),
-    })) as Record<string, unknown> | undefined;
-    expect(row).toBeDefined();
-    expect(row?.targetPhase).toBe("build");
-    expect("targetChannel" in (row as object)).toBe(false);
-  });
 
   it("the table persists EXACTLY four target dimensions", async () => {
     tagAc(AC_24);
@@ -642,5 +579,157 @@ describe("spec-510 t-5 — a tenant cannot target guidance by agent surface (ac-
         "decided against (and spec-542 decided against for `grounding` " +
         "before it). If that is now deliberate, change the decision first.",
     ).toEqual(["target_button", "target_phase", "target_tool", "target_transition"]);
+  });
+});
+
+// ── spec-580 — a target key the API does not honour is refused, never dropped ─
+//
+// dec-1: a 400 that names every unhonoured key; nothing is written. dec-2: the
+// message says whether the key is BASE-only or unknown. These run the Org
+// surface end to end; personal-scaffold.integration.test.ts runs the same
+// claims on the Personal surface.
+describe("spec-580 — Org scaffold additions refuse unhonoured target keys", () => {
+  const SPEC_580 = (n: number) =>
+    `mindset-prod/memex-building-itself/specs/spec-580/acs/ac-${n}`;
+
+  async function adminFixture(label: string) {
+    const admin = await seedUser(label);
+    const fx = await seedOrg(label);
+    await grant(admin.userId, fx.orgId, "administrator");
+    return { admin, fx, path: `/api/orgs/${fx.orgId}/scaffold/additions` };
+  }
+
+  async function rowsFor(orgId: string) {
+    return db.query.orgScaffoldAdditions.findMany({
+      where: eq(orgScaffoldAdditions.orgId, orgId),
+    });
+  }
+
+  it("POST refuses target.channel with a BASE-only 400 and writes no row", async () => {
+    // The successor of spec-510's "POST drops target.channel", which pinned the
+    // old silent 201. `phase` rides along so the refusal cannot be explained by
+    // the whole target being invalid — only the channel is unhonoured.
+    tagAc(SPEC_580(4));
+    tagAc(SPEC_580(1));
+    tagAc(SPEC_580(2));
+    tagAc(SPEC_580(9));
+    const { admin, fx, path } = await adminFixture("580-post-channel");
+
+    const res = await authedRequest(
+      path,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          target: { phase: "build", channel: "mcp" },
+          text: "Org block attempting to scope itself to one agent surface.",
+          rationale: "Proves the dimension is refused, not dropped.",
+        }),
+      },
+      admin.bearer,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("`channel`");
+    expect(body.error).toMatch(/reserved to base guidance/);
+    expect(await rowsFor(fx.orgId)).toHaveLength(0);
+  });
+
+  it("POST refuses an unknown target key, naming it as not a target dimension", async () => {
+    tagAc(SPEC_580(1));
+    tagAc(SPEC_580(2));
+    tagAc(SPEC_580(10));
+    const { admin, fx, path } = await adminFixture("580-post-unknown");
+
+    const res = await authedRequest(
+      path,
+      {
+        method: "POST",
+        body: JSON.stringify({ target: { phse: "build" }, text: "t", rationale: "r" }),
+      },
+      admin.bearer,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("`phse`");
+    expect(body.error).toMatch(/not a target dimension/);
+    expect(await rowsFor(fx.orgId)).toHaveLength(0);
+  });
+
+  it("PATCH with a valid text change AND an unhonoured target key changes nothing", async () => {
+    tagAc(SPEC_580(1));
+    tagAc(SPEC_580(2));
+    const { admin, fx, path } = await adminFixture("580-patch");
+    const created = await authedRequest(
+      path,
+      {
+        method: "POST",
+        body: JSON.stringify({ target: { phase: "build" }, text: "Before.", rationale: "r" }),
+      },
+      admin.bearer,
+    );
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const [before] = await rowsFor(fx.orgId);
+
+    const res = await authedRequest(
+      `${path}/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ text: "After.", target: { phase: "verify", grounding: "verified" } }),
+      },
+      admin.bearer,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain("`grounding`");
+    const [after] = await rowsFor(fx.orgId);
+    expect(after).toEqual(before);
+  });
+
+  it("targets using only the four stored keys, {} or no target are accepted unchanged", async () => {
+    tagAc(SPEC_580(3));
+    tagAc(SPEC_580(12));
+    const { admin, path } = await adminFixture("580-accept");
+    const cases: Array<{ target?: Record<string, string> }> = [
+      { target: { phase: "build", tool: "create_task" } },
+      { target: { transition: "verify" } },
+      { target: { button: "create-tasks" } },
+      { target: {} },
+      {},
+    ];
+    for (const c of cases) {
+      const res = await authedRequest(
+        path,
+        { method: "POST", body: JSON.stringify({ ...c, text: "ok", rationale: "r" }) },
+        admin.bearer,
+      );
+      expect(res.status, JSON.stringify(c)).toBe(201);
+      const body = (await res.json()) as { id: string; target: Record<string, unknown> };
+      expect(body.target).toEqual(c.target ?? {});
+
+      const patched = await authedRequest(
+        `${path}/${body.id}`,
+        { method: "PATCH", body: JSON.stringify({ target: { phase: "specify" } }) },
+        admin.bearer,
+      );
+      expect(patched.status).toBe(200);
+      expect(((await patched.json()) as { target: unknown }).target).toEqual({ phase: "specify" });
+    }
+  });
+
+  it("a non-admin sending an unhonoured key still gets 404, not the 400 (std-7)", async () => {
+    tagAc(SPEC_580(1));
+    const member = await seedUser("580-member");
+    const fx = await seedOrg("580-member");
+    await grant(member.userId, fx.orgId, "member");
+
+    const res = await authedRequest(
+      `/api/orgs/${fx.orgId}/scaffold/additions`,
+      {
+        method: "POST",
+        body: JSON.stringify({ target: { channel: "mcp" }, text: "t", rationale: "r" }),
+      },
+      member.bearer,
+    );
+    expect(res.status).toBe(404);
   });
 });
