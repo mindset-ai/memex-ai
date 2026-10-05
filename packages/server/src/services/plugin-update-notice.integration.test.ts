@@ -28,6 +28,8 @@ async function userWithKey(key: {
   version: string | null;
   usedDaysAgo: number | null;
   revoked?: boolean;
+  /** Plugin phone-home age; defaults to usedDaysAgo (the plugin made the use). */
+  phonedHomeDaysAgo?: number | null;
 }): Promise<string> {
   const [u] = await db.insert(users).values({ email: `pun-${randomUUID()}@example.com` } as never).returning();
   made.users.push(u.id);
@@ -38,6 +40,10 @@ async function userWithKey(key: {
     createdByUserId: u.id,
     lastPluginVersion: key.version,
     lastUsedAt: key.usedDaysAgo === null ? null : sql`now() - (${key.usedDaysAgo} || ' days')::interval`,
+    lastPhonehomeAt: (() => {
+      const d = key.phonedHomeDaysAgo === undefined ? key.usedDaysAgo : key.phonedHomeDaysAgo;
+      return d === null ? null : sql`now() - (${d} || ' days')::interval`;
+    })(),
     revokedAt: key.revoked ? sql`now()` : null,
   } as never);
   return u.id;
@@ -88,6 +94,14 @@ describe("spec-511: the out-of-date checkout plugin notice", () => {
     expect(await pluginUpdateNoticeFor(bare.id, session())).toBeNull();
   });
 
+  // #801 review M1: the checkout key also authenticates `memex-ai skill push`, which
+  // bumps last_used_at but is not the plugin. Someone with no plugin who pushes
+  // skills must not be told to update one.
+  it("a key used recently but never by the plugin (skill push only) gets no notice", async () => {
+    const userId = await userWithKey({ version: null, usedDaysAgo: 0, phonedHomeDaysAgo: null });
+    expect(await pluginUpdateNoticeFor(userId, session())).toBeNull();
+  });
+
   it("one current key is enough: a user who updated on one machine is not nagged for an old one", async () => {
     const userId = await userWithKey({ version: null, usedDaysAgo: 2 });
     await db.insert(memexHookKeys).values({
@@ -97,6 +111,7 @@ describe("spec-511: the out-of-date checkout plugin notice", () => {
       createdByUserId: userId,
       lastPluginVersion: "0.3.0",
       lastUsedAt: sql`now()`,
+      lastPhonehomeAt: sql`now()`,
     } as never);
     expect(await pluginUpdateNoticeFor(userId, session())).toBeNull();
   });

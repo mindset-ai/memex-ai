@@ -2368,6 +2368,10 @@ export const memexHookKeys = pgTable(
     // spec-511 (drizzle/0158): the memex-checkout plugin version that made the
     // LAST use of this key; NULL = none reported (a 0.2.0 plugin, or never used).
     lastPluginVersion: text("last_plugin_version"),
+    // spec-511 (drizzle/0159): when the PLUGIN last phoned home with this key —
+    // set only by the edit phone-home, never by other key uses (skill push), so
+    // "the plugin is active" is not confused with "the key is used".
+    lastPhonehomeAt: timestamp("last_phonehome_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

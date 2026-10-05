@@ -6,12 +6,15 @@
 // — Claude Code leaves auto-update off for a third-party marketplace. The MCP
 // response is where the user's agent already is, so that is where they are told.
 //
-// The signal (#797): every edit phone-home records, on the user's hook key, the
-// plugin version that made it — NULL for a 0.2.0 plugin, which reports none. A user
-// is out of date when a key of theirs was used in the last STALE_WINDOW_DAYS and no
-// such key reported MIN_CHECKOUT_PLUGIN_VERSION or above. One current key is enough:
-// a user who updated on one machine is not nagged about another, idle one. A key
-// that stopped being used (plugin uninstalled) ages out of the window.
+// The signal (#797, 0159): every edit phone-home records, on the user's hook key,
+// when the PLUGIN last phoned home and the version it reported — NULL for a 0.2.0
+// plugin, which reports none. A user is out of date when the plugin phoned home on a
+// key of theirs in the last STALE_WINDOW_DAYS and none of those keys reported
+// MIN_CHECKOUT_PLUGIN_VERSION or above. The window reads last_phonehome_at, never
+// last_used_at: the same key authenticates `memex-ai skill push`, and someone with no
+// plugin who pushes skills must not be told to update one (#801 review M1). One
+// current key is enough: a user who updated on one machine is not nagged about
+// another, idle one. A plugin that stopped phoning home ages out of the window.
 //
 // A user who has updated but not yet made a checked-out edit still reads NULL until
 // that edit — the notice says so, and the first such edit clears it.
@@ -27,7 +30,7 @@ export const MIN_CHECKOUT_PLUGIN_VERSION = "0.3.0";
 const STALE_WINDOW_DAYS = 30;
 
 const NOTICE =
-  "Memex: the memex-checkout plugin on this machine looks out of date, so Memex may stop " +
+  "Memex: your memex-checkout plugin for Claude Code looks out of date, so Memex may stop " +
   "linking this work to its Spec. Ask the user to run `claude plugin update memex-checkout@memex`, " +
   "then `/reload-plugins` (or restart the session). If they already updated, they can ignore " +
   "this — it clears after their next edit on a checked-out Spec.";
@@ -51,7 +54,7 @@ async function isOutOfDate(userId: string): Promise<boolean> {
       and(
         eq(memexHookKeys.createdByUserId, userId),
         isNull(memexHookKeys.revokedAt),
-        gt(memexHookKeys.lastUsedAt, sql`now() - (${STALE_WINDOW_DAYS} || ' days')::interval`),
+        gt(memexHookKeys.lastPhonehomeAt, sql`now() - (${STALE_WINDOW_DAYS} || ' days')::interval`),
       ),
     );
   if (keys.length === 0) return false;
