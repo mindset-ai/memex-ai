@@ -4272,11 +4272,14 @@ export const agentSessionClaims = pgTable(
   }
   // NO INDEX ON `updated_at`, and the absence is load-bearing rather than an
   // oversight (spec-510 t-14, migration 0153). 0152 created one for a sweeper that
-  // was never built (issue-5). Because every statement in services/session-claims.ts
+  // did not exist yet (issue-5). Because every statement in services/session-claims.ts
   // writes `updated_at = now()`, an index on it makes HOT updates structurally
   // impossible — measured on int, 83 updates and 0 HOT — so each claim wrote a heap
   // tuple AND an index entry AND left both dead, including for the blocks the cadence
-  // SUPPRESSED. Re-add it as part of building the sweeper, not before.
+  // SUPPRESSED. The sweeper now exists (services/session-claims-sweep.ts, rows idle
+  // > 7 days, hourly) and deliberately runs WITHOUT it: bounded by the sweep, the
+  // table stays small enough that a sequential scan per hour is cheaper than index
+  // maintenance on every claim write. Do not re-add it for the sweep's sake.
 );
 
 export type AgentSessionClaim = InferSelectModel<typeof agentSessionClaims>;

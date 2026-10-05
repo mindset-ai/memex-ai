@@ -13,6 +13,7 @@ import { startUsageForwarder } from "./services/usage-forwarder.js";
 import { startActivityLogSweep } from "./services/activity-log-sweep.js";
 import { startCommsLogPrune } from "./services/comms-log.js";
 import { startExperimentSweep } from "./services/experiment-sweep.js";
+import { startSessionClaimsSweep } from "./services/session-claims-sweep.js";
 import { ensureDefaultExperiment } from "./db/seed-experiments.js";
 import { startScaffoldAdditionsCacheInvalidation } from "./services/scaffold-additions-cache.js";
 import { startBusRelay } from "./services/bus-relay.js";
@@ -102,6 +103,10 @@ startCommsLogPrune().unref();
 
 // spec-426 dec-1: experiment verdict sweep — 3-hourly, .unref()'d (mirrors the sweep).
 startExperimentSweep().unref();
+
+// spec-510 issue-5: agent_session_claims retention — rows idle > 7 days, hourly,
+// .unref()'d (mirrors the sweep). No index on updated_at by design (0153).
+startSessionClaimsSweep().unref();
 
 // spec-453 t-6 (dec-11): the daily activation drip + the "Connect with people" Day-12
 // pass are NO LONGER driven by an in-process setInterval — that was unreliable on
