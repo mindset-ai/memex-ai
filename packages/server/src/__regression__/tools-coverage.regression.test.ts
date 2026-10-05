@@ -17,9 +17,9 @@
 //     duplicate context and bloat the prompt.
 //
 // All other tools live on both surfaces. Cut tools (per doc-14) live on
-// neither surface and instead surface a structured migration error from the
-// MCP request handler — see migration-map.ts. This test asserts every cut
-// name is absent on both surfaces.
+// neither surface: the MCP request handler dispatches each to its replacement
+// as an alias (spec-511 t-9), or answers a tombstone — see migration-map.ts.
+// This test asserts every cut name is absent on both surfaces.
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";

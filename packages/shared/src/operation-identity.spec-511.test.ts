@@ -120,31 +120,32 @@ describe('retired names are declared once, beside the manifest (spec-511 t-7, de
     expect(revived).toEqual([]);
   });
 
-  it('a retired name that points at a live tool names one of its verbs', () => {
+  it('every alias resolves in one hop to a live tool and one of its verbs', () => {
     for (const [oldName, { tool, verb }] of Object.entries(retiredToolNames)) {
+      if (tool === null) continue;
+      expect(Object.hasOwn(retiredToolNames, tool), `${oldName} → ${tool} chains to an alias`).toBe(false);
       const target = live.get(tool);
-      if (!target) continue;
-      expect(verb, `${oldName} → ${tool}`).not.toBeNull();
-      expect(Object.keys(target.verbs), `${oldName} → ${tool}(verb: ${verb})`).toContain(verb);
+      expect(target, `${oldName} → ${tool} is not a live tool`).toBeDefined();
+      expect(Object.keys(target!.verbs), `${oldName} → ${tool}(verb: ${verb})`).toContain(verb);
     }
   });
 
-  it('the destinations that no longer exist are exactly the ones handed to t-9', () => {
-    // doc-24 removed the codebase-intelligence tools; these retired names still
-    // point at them. t-9 re-points or retires each with an honest message and
-    // types `tool` as ToolName — this list must then be empty.
-    const dead = Object.entries(retiredToolNames)
-      .filter(([, { tool }]) => !live.has(tool))
-      .map(([oldName, { tool, verb }]) => `${oldName} → ${tool} (verb: ${verb})`);
-    expect(dead).toEqual([
-      'get_repo_overview → get_repo (verb: null)',
-      'set_repo_domain_aliases → update_repo (verb: null)',
-      'find_symbol → list_symbols (verb: null)',
-      'get_endpoints → list_symbols (verb: null)',
-      'get_dependencies → get_symbol (verb: null)',
-      'get_impact → get_symbol (verb: null)',
-      'get_call_graph → get_symbol (verb: null)',
-      'get_file_content → get_file (verb: null)',
+  it('the tombstones are exactly the codebase-intelligence names doc-24 left without a tool', () => {
+    // t-9: these have no live replacement, so they answer honestly instead of
+    // pointing at a tool that does not exist. A new tombstone is a capability
+    // removed outright — it must be added here on purpose.
+    const tombstones = Object.entries(retiredToolNames)
+      .filter(([, { tool }]) => tool === null)
+      .map(([oldName]) => oldName);
+    expect(tombstones).toEqual([
+      'get_repo_overview',
+      'set_repo_domain_aliases',
+      'find_symbol',
+      'get_endpoints',
+      'get_dependencies',
+      'get_impact',
+      'get_call_graph',
+      'get_file_content',
     ]);
   });
 });
