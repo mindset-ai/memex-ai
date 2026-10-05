@@ -350,8 +350,8 @@ export function buildSystemBlocks(
   // (dec-1): separate block with no cache_control so it resolves fresh per request
   // without busting the tool-definition cache carried by `context`.
   const slackLine = integrationState?.slackConnected
-    ? "- Slack: connected — memex__send_slack_message is ready"
-    : "- Slack: not connected (no token) — memex__send_slack_message will fail";
+    ? "- Slack: connected — notify(destination: \"slack\") is ready"
+    : "- Slack: not connected (no token) — notify(destination: \"slack\") will fail";
 
   let discordLine: string;
   if (integrationState?.discordAmbiguous) {
@@ -361,9 +361,9 @@ export function buildSystemBlocks(
     const channel = integrationState.discordChannelName
       ? ` (#${integrationState.discordChannelName})`
       : "";
-    discordLine = `- Discord: webhook configured${channel} — memex__send_discord_message is ready`;
+    discordLine = `- Discord: webhook configured${channel} — notify(destination: "discord") is ready`;
   } else {
-    discordLine = "- Discord: no webhook configured — memex__send_discord_message will fail";
+    discordLine = "- Discord: no webhook configured — notify(destination: \"discord\") will fail";
   }
 
   const integration: SystemBlock = {

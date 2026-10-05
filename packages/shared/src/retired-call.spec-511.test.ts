@@ -70,6 +70,18 @@ describe('resolveRetiredCall (spec-511 t-9)', () => {
     });
   });
 
+  // spec-511 t-11: notify picks its operation by `destination` (its verbArg), so an
+  // alias injects THAT argument and the notice names it — never a `verb` the
+  // tool's schema does not have.
+  it("an alias to a tool whose verb argument is not `verb` injects and names that argument", () => {
+    expect(resolveRetiredCall('memex__send_discord_message', { text: 'hi', verb: 'x' })).toMatchObject({
+      tool: 'notify',
+      verb: 'discord',
+      arguments: { text: 'hi', verb: 'x', destination: 'discord' },
+      notice: 'memex__send_discord_message is now notify(destination: "discord") — this name keeps working for now.',
+    });
+  });
+
   it('a tombstone answers honestly and names no tool', () => {
     const call = resolveRetiredCall('find_symbol', { repoRef: 'x', query: 'y' });
     expect(call?.kind).toBe('removed');

@@ -2643,7 +2643,7 @@ export const domainVerificationTokens = pgTable("domain_verification_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Per-org Discord webhook URL for memex__send_discord_message (spec-138 dec-1).
+// Per-org Discord webhook URL for notify(destination: "discord") (spec-138 dec-1).
 // One webhook per org — org_id is the primary key (UNIQUE by design). Webhook URLs are
 // treated as non-secret configuration (Discord recommends rotating if leaked) so no
 // envelope encryption is applied, unlike user_slack_tokens. channel_name is a display

@@ -186,8 +186,8 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "update_skill:create",
   "update_skill:restore",
   "add_comment:add",
-  "memex__send_slack_message:slack",
-  "memex__send_discord_message:discord",
+  "notify:slack",
+  "notify:discord",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {

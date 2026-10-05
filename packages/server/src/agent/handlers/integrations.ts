@@ -56,243 +56,245 @@ import {
   type ToolSpec,
 } from "./tool-contract.js";
 
+type DestinationHandler = ToolSpec["handler"];
+
+// spec-511 t-11: one function per destination of the folded `notify` tool, so each
+// body runs straight through to its single external call.
+const discordDestination: DestinationHandler = async (input, ctx) => {
+  const text = input.text as string;
+  const specRef = input.specRef as string | undefined;
+
+  const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+  let orgId = await getOrgIdForMemex(memexId);
+
+  // Personal Memex has no org — auto-discover an org the user belongs to
+  // that has a Discord webhook configured (common case: one org, one webhook).
+  if (!orgId) {
+    const { orgMemberships, orgDiscordWebhooks } = await import("../../db/schema.js");
+    const memberships = await db
+      .select({ orgId: orgMemberships.orgId })
+      .from(orgMemberships)
+      .where(
+        and(
+          eq(orgMemberships.userId, ctx.userId),
+          eq(orgMemberships.status, "active"),
+        ),
+      );
+    const orgIds = memberships.map((m) => m.orgId);
+    if (orgIds.length > 0) {
+      const webhooks = await db
+        .select({ orgId: orgDiscordWebhooks.orgId })
+        .from(orgDiscordWebhooks)
+        .where(inArray(orgDiscordWebhooks.orgId, orgIds));
+      if (webhooks.length === 1) {
+        orgId = webhooks[0].orgId;
+      } else if (webhooks.length > 1) {
+        throw new ValidationError(
+          "Multiple orgs have Discord webhooks configured. Pass the `memex` parameter to specify which org to use.",
+        );
+      }
+    }
+  }
+
+  if (!orgId) {
+    throw new ValidationError(
+      "No Discord webhook configured. Ask an org admin to add one at /settings/integrations.",
+    );
+  }
+
+  const webhook = await getDiscordWebhook(orgId);
+  if (!webhook) {
+    throw new ValidationError(
+      "No Discord webhook configured for this org. Ask an admin to add one at /settings/integrations.",
+    );
+  }
+
+  const explicitSpec = specRef
+    ? await ctx.resolveRef(specRef).catch(() => null)
+    : null;
+
+  // Auto-build the footer from the current doc when specRef is omitted.
+  // The /chat route always passes currentDocId when the agent is bound to a
+  // Spec — fall back to it so the footer is consistent without requiring the
+  // agent to remember to pass the parameter.
+  // Format mirrors the Slack context block: **Spec:** [title](url) _(handle)_  ·  Sent via Memex
+  const embedFooter = await (async () => {
+    const buildDescription = (title: string, _handle: string, url: string) =>
+      `**Spec:** [${title}](${url})`;
+
+    if (explicitSpec) {
+      const url = `${buildTenantUrl(explicitSpec.slugs)}/specs/${explicitSpec.doc.handle}`;
+      return { description: buildDescription(explicitSpec.doc.title, explicitSpec.doc.handle, url) };
+    }
+    if (!ctx.currentDocId) return undefined;
+    const [doc, slugs] = await Promise.all([
+      db.query.documents.findFirst({ where: eq(documents.id, ctx.currentDocId) }),
+      memexSlugsById(memexId),
+    ]);
+    if (!doc || !slugs) return undefined;
+    const url = `${buildTenantUrl(slugs)}/specs/${doc.handle}`;
+    return { description: buildDescription(doc.title, doc.handle, url) };
+  })();
+
+  await postToDiscord(webhook.webhookUrl, text, embedFooter);
+
+  return embedFooter
+    ? `sent to Discord channel ${webhook.channelName ?? webhook.webhookUrl} with Spec footer`
+    : `sent to Discord channel ${webhook.channelName ?? webhook.webhookUrl}`;
+};
+
+// ── Slack integration (doc-23 T-6) ────────────────────────
+const slackDestination: DestinationHandler = async (input, ctx) => {
+  const channelOrUser = input.channelOrUser as string;
+  const text = markdownToMrkdwn(input.text as string);
+  const specRef = input.specRef as string | undefined;
+
+  // Resolve org from active memex — null for personal memexes (uses personal Slack token).
+  const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+  const orgId = await getOrgIdForMemex(memexId);
+
+  const slackClient = await getSlackClientForUser(ctx.userId, orgId).catch((err) => {
+    if (err instanceof SlackClientError && err.code === "not_connected") {
+      throw new ValidationError(
+        "Slack not connected for this org. Ask the user to visit /settings/integrations to connect their Slack account.",
+      );
+    }
+    throw err;
+  });
+
+  // Resolve the target:
+  //   - Slack IDs (U…, W…, C…, G…, D…) → pass through directly
+  //   - #channel-name → pass through directly (Slack API accepts this natively)
+  //   - display name (@christine, "Christine Lee") → directory lookup
+  let channel: string;
+  if (/^[UCGWDB][A-Z0-9]{6,}$/i.test(channelOrUser.trim()) || channelOrUser.trim().startsWith('#')) {
+    channel = channelOrUser.trim();
+  } else {
+    const resolved = await resolveSlackUser(ctx.userId, orgId, channelOrUser).catch((err) => {
+      if (err instanceof SlackUserResolutionError) {
+        if (err.code === "ambiguous") {
+          const names = err.candidates?.map((c) => c.displayName).join(", ") ?? "";
+          throw new ValidationError(
+            `Ambiguous Slack target "${channelOrUser}". Matching users: ${names}. Please be more specific.`,
+          );
+        }
+        if (err.code === "not_found") {
+          throw new ValidationError(
+            `No Slack user matching "${channelOrUser}". Try the exact display name or use a channel name like #general.`,
+          );
+        }
+        throw new ValidationError(`Slack directory error: ${err.message}`);
+      }
+      throw err;
+    });
+    channel = resolved.slackUserId;
+  }
+
+  const [botUserId, specDoc, explicitSpec] = await Promise.all([
+    getSlackBotUserId(ctx.userId, orgId),
+    ctx.currentDocId
+      ? getDoc(memexId, ctx.currentDocId).catch(() => null)
+      : Promise.resolve(null),
+    specRef
+      ? ctx.resolveRef(specRef).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const sentBy = botUserId ? `<@${botUserId}>` : "Memex";
+
+  let footerText: string;
+  if (explicitSpec) {
+    const specUrl = `${buildTenantUrl(explicitSpec.slugs)}/specs/${explicitSpec.doc.handle}`;
+    footerText = `📄 From: <${specUrl}|${explicitSpec.doc.handle}>  ·  Sent via ${sentBy}`;
+  } else {
+    const specLine = specDoc ? `*Spec:* ${specDoc.title} _(${specDoc.handle})_` : null;
+    footerText = specLine ? `${specLine}  ·  Sent via ${sentBy}` : `Sent via ${sentBy}`;
+  }
+
+  const blocks = [
+    { type: "section", text: { type: "mrkdwn", text } },
+    { type: "context", elements: [{ type: "mrkdwn", text: footerText }] },
+  ];
+  const result = await slackClient.postMessage({ channel, text, blocks }).catch((err) => {
+    if (err instanceof SlackClientError) {
+      if (err.code === "reconnect_required") {
+        throw new ValidationError(
+          "Slack token revoked. Ask the user to reconnect at /settings/integrations.",
+        );
+      }
+      throw new ValidationError(`Slack error (${err.code}): ${err.message}`);
+    }
+    throw err;
+  });
+
+  return `sent: ts=${result.ts} channel=${result.channel}`;
+};
+
 export const integrationsTools: ToolSpec[] = [
   {
-    name: "memex__send_discord_message",
-    annotations: { title: "Send Discord message", readOnlyHint: false, destructiveHint: false },
+    // spec-511 t-11: folded from memex__send_slack_message / memex__send_discord_message,
+    // which stay reachable over MCP as aliases. The operation is chosen by
+    // `destination` (the manifest's verbArg) — `channel` already names the agent
+    // surface in this codebase (spec-511 c-1).
+    name: "notify",
+    annotations: { title: "Notify a human", readOnlyHint: false, destructiveHint: false },
     description:
-      "Send a message to a Discord channel via the org's configured webhook URL. " +
-      "Use for AI → human handoffs: status updates, notifications, or flagging decisions without leaving the agent workflow. " +
-      "Requires an org admin to have configured a Discord webhook at /settings/integrations. " +
-      "Supports standard Markdown — **bold**, *italic*, `code`, [links](url), # headings — rendered natively by Discord (no conversion applied).",
+      "Message a human — the AI → human handoff: pinging a teammate for input, a status update, or flagging " +
+      "a decision without leaving the agent workflow (destination one of slack, discord).\n" +
+      "- slack: sent as the current user via their connected Slack identity — attributed to the user, not a " +
+      "bot. Requires the user to have connected Slack at /settings/integrations. `channelOrUser` is " +
+      "required: a channel (`#general`, `C0123456`), a DM user ID (`U0123456`), or a display name " +
+      "(`@christine` / `Christine Lee`) resolved via the workspace directory. Markdown is converted to Slack " +
+      "mrkdwn; `<@U0123456>` mentions work inline. e.g. notify({ destination: 'slack', channelOrUser: " +
+      "'#general', text }).\n" +
+      "- discord: posted to the org's configured Discord webhook channel. Requires an org admin to have " +
+      "configured a webhook at /settings/integrations. `channelOrUser` is ignored (the webhook already " +
+      "encodes the channel). Standard Markdown is rendered natively. e.g. notify({ destination: " +
+      "'discord', text }).\n" +
+      "Pass `specRef` when sending from inside a Spec, so the message carries a link back to it.",
     schema: {
+      destination: z
+        .enum(["slack", "discord"])
+        .describe("slack | discord — where the message goes."),
       memex: z.string().optional().describe(MEMEX_DESC),
       channelOrUser: z
         .string()
         .optional()
         .describe(
-          "Ignored for Discord (the webhook URL already encodes the target channel). " +
-          "Accepted for API parity with memex__send_slack_message.",
+          "slack (required): a channel name (`#general`), channel ID (`C0123456`), user ID (`U0123456`), " +
+            "or display name (`@christine` / `Christine Lee`). discord: ignored — the webhook encodes the channel.",
         ),
       text: z
         .string()
         .describe(
-          "Message text. Standard Markdown is rendered natively by Discord — " +
-          "**bold**, *italic*, `code`, [text](url), # headings all work as-is.",
+          "Message text. Markdown — **bold**, *italic*, `code`, [text](url), # headings. Converted to " +
+            "mrkdwn for Slack; rendered natively by Discord.",
         ),
       specRef: z
         .string()
         .optional()
         .describe(
-          "Canonical ref of the originating Spec (e.g. `mindset/main/specs/spec-N`). " +
-          "When provided, a footer embed with a clickable link to the Spec is appended. " +
-          "Always pass this when sending from inside a Spec context.",
+          "Canonical ref of the originating Spec (e.g. `mindset/main/specs/spec-N`). When provided, the " +
+            "message carries a clickable link to the Spec. Always pass this when sending from inside a Spec context.",
         ),
       verbose: VERBOSE_FIELD,
     },
-    async handler(input, ctx) {
-      const text = input.text as string;
-      const specRef = input.specRef as string | undefined;
-
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-      let orgId = await getOrgIdForMemex(memexId);
-
-      // Personal Memex has no org — auto-discover an org the user belongs to
-      // that has a Discord webhook configured (common case: one org, one webhook).
-      if (!orgId) {
-        const { orgMemberships, orgDiscordWebhooks } = await import("../../db/schema.js");
-        const memberships = await db
-          .select({ orgId: orgMemberships.orgId })
-          .from(orgMemberships)
-          .where(
-            and(
-              eq(orgMemberships.userId, ctx.userId),
-              eq(orgMemberships.status, "active"),
-            ),
-          );
-        const orgIds = memberships.map((m) => m.orgId);
-        if (orgIds.length > 0) {
-          const webhooks = await db
-            .select({ orgId: orgDiscordWebhooks.orgId })
-            .from(orgDiscordWebhooks)
-            .where(inArray(orgDiscordWebhooks.orgId, orgIds));
-          if (webhooks.length === 1) {
-            orgId = webhooks[0].orgId;
-          } else if (webhooks.length > 1) {
-            throw new ValidationError(
-              "Multiple orgs have Discord webhooks configured. Pass the `memex` parameter to specify which org to use.",
-            );
-          }
-        }
-      }
-
-      if (!orgId) {
-        throw new ValidationError(
-          "No Discord webhook configured. Ask an org admin to add one at /settings/integrations.",
-        );
-      }
-
-      const webhook = await getDiscordWebhook(orgId);
-      if (!webhook) {
-        throw new ValidationError(
-          "No Discord webhook configured for this org. Ask an admin to add one at /settings/integrations.",
-        );
-      }
-
-      const explicitSpec = specRef
-        ? await ctx.resolveRef(specRef).catch(() => null)
-        : null;
-
-      // Auto-build the footer from the current doc when specRef is omitted.
-      // The /chat route always passes currentDocId when the agent is bound to a
-      // Spec — fall back to it so the footer is consistent without requiring the
-      // agent to remember to pass the parameter.
-      // Format mirrors the Slack context block: **Spec:** [title](url) _(handle)_  ·  Sent via Memex
-      const embedFooter = await (async () => {
-        const buildDescription = (title: string, _handle: string, url: string) =>
-          `**Spec:** [${title}](${url})`;
-
-        if (explicitSpec) {
-          const url = `${buildTenantUrl(explicitSpec.slugs)}/specs/${explicitSpec.doc.handle}`;
-          return { description: buildDescription(explicitSpec.doc.title, explicitSpec.doc.handle, url) };
-        }
-        if (!ctx.currentDocId) return undefined;
-        const [doc, slugs] = await Promise.all([
-          db.query.documents.findFirst({ where: eq(documents.id, ctx.currentDocId) }),
-          memexSlugsById(memexId),
-        ]);
-        if (!doc || !slugs) return undefined;
-        const url = `${buildTenantUrl(slugs)}/specs/${doc.handle}`;
-        return { description: buildDescription(doc.title, doc.handle, url) };
-      })();
-
-      await postToDiscord(webhook.webhookUrl, text, embedFooter);
-
-      return embedFooter
-        ? `sent to Discord channel ${webhook.channelName ?? webhook.webhookUrl} with Spec footer`
-        : `sent to Discord channel ${webhook.channelName ?? webhook.webhookUrl}`;
-    },
-  },
-
-  // ── Slack integration (doc-23 T-6) ────────────────────────
-  {
-    name: "memex__send_slack_message",
-    annotations: { title: "Send Slack message", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Send a Slack message as the current user via their connected Slack identity. " +
-      "Use for AI → human handoffs: pinging a teammate for input, sending a status update, or flagging a question without leaving the agent workflow. " +
-      "Messages appear in Slack attributed to the user — not a bot. " +
-      "Requires the user to have connected Slack at /settings/integrations. " +
-      "Target can be a channel (`#general`, `C0123456`), a DM user ID (`U0123456`), or a display name (`@christine` / `Christine Lee`) which is resolved via the workspace directory.",
-    schema: {
-      memex: z.string().optional().describe(MEMEX_DESC),
-      channelOrUser: z
-        .string()
-        .describe(
-          "Slack target: a channel name (`#general`), channel ID (`C0123456`), " +
-          "user ID (`U0123456`), or display name (`@christine` / `Christine Lee`). " +
-          "Display names are resolved against the workspace directory.",
-        ),
-      text: z
-        .string()
-        .describe(
-          "Message text. Supports Markdown — **bold**, *italic*, `code`, [text](url), # Heading. " +
-          "Converted to Slack mrkdwn before sending. `<@U0123456>` mention syntax is supported inline.",
-        ),
-      specRef: z
-        .string()
-        .optional()
-        .describe(
-          "Canonical ref of the originating Spec (e.g. `mindset/main/specs/spec-N`). " +
-          "When provided, a context block footer with a clickable link to the Spec is appended. " +
-          "Always pass this when sending from inside a Spec context.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const channelOrUser = input.channelOrUser as string;
-      const text = markdownToMrkdwn(input.text as string);
-      const specRef = input.specRef as string | undefined;
-
-      // Resolve org from active memex — null for personal memexes (uses personal Slack token).
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-      const orgId = await getOrgIdForMemex(memexId);
-
-      const slackClient = await getSlackClientForUser(ctx.userId, orgId).catch((err) => {
-        if (err instanceof SlackClientError && err.code === "not_connected") {
+    // Dispatch explicitly: the in-app path does not run this zod schema (spec-511
+    // issue-5), so an absent or unknown destination is refused here.
+    handler: async (input, ctx) => {
+      if (input.destination === "slack") {
+        if (typeof input.channelOrUser !== "string" || input.channelOrUser.trim().length === 0) {
           throw new ValidationError(
-            "Slack not connected for this org. Ask the user to visit /settings/integrations to connect their Slack account.",
+            "`channelOrUser` is required for destination `slack` — a channel (#general), a user ID, or a display name.",
           );
         }
-        throw err;
-      });
-
-      // Resolve the target:
-      //   - Slack IDs (U…, W…, C…, G…, D…) → pass through directly
-      //   - #channel-name → pass through directly (Slack API accepts this natively)
-      //   - display name (@christine, "Christine Lee") → directory lookup
-      let channel: string;
-      if (/^[UCGWDB][A-Z0-9]{6,}$/i.test(channelOrUser.trim()) || channelOrUser.trim().startsWith('#')) {
-        channel = channelOrUser.trim();
-      } else {
-        const resolved = await resolveSlackUser(ctx.userId, orgId, channelOrUser).catch((err) => {
-          if (err instanceof SlackUserResolutionError) {
-            if (err.code === "ambiguous") {
-              const names = err.candidates?.map((c) => c.displayName).join(", ") ?? "";
-              throw new ValidationError(
-                `Ambiguous Slack target "${channelOrUser}". Matching users: ${names}. Please be more specific.`,
-              );
-            }
-            if (err.code === "not_found") {
-              throw new ValidationError(
-                `No Slack user matching "${channelOrUser}". Try the exact display name or use a channel name like #general.`,
-              );
-            }
-            throw new ValidationError(`Slack directory error: ${err.message}`);
-          }
-          throw err;
-        });
-        channel = resolved.slackUserId;
+        return slackDestination(input, ctx);
       }
-
-      const [botUserId, specDoc, explicitSpec] = await Promise.all([
-        getSlackBotUserId(ctx.userId, orgId),
-        ctx.currentDocId
-          ? getDoc(memexId, ctx.currentDocId).catch(() => null)
-          : Promise.resolve(null),
-        specRef
-          ? ctx.resolveRef(specRef).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      const sentBy = botUserId ? `<@${botUserId}>` : "Memex";
-
-      let footerText: string;
-      if (explicitSpec) {
-        const specUrl = `${buildTenantUrl(explicitSpec.slugs)}/specs/${explicitSpec.doc.handle}`;
-        footerText = `📄 From: <${specUrl}|${explicitSpec.doc.handle}>  ·  Sent via ${sentBy}`;
-      } else {
-        const specLine = specDoc ? `*Spec:* ${specDoc.title} _(${specDoc.handle})_` : null;
-        footerText = specLine ? `${specLine}  ·  Sent via ${sentBy}` : `Sent via ${sentBy}`;
-      }
-
-      const blocks = [
-        { type: "section", text: { type: "mrkdwn", text } },
-        { type: "context", elements: [{ type: "mrkdwn", text: footerText }] },
-      ];
-      const result = await slackClient.postMessage({ channel, text, blocks }).catch((err) => {
-        if (err instanceof SlackClientError) {
-          if (err.code === "reconnect_required") {
-            throw new ValidationError(
-              "Slack token revoked. Ask the user to reconnect at /settings/integrations.",
-            );
-          }
-          throw new ValidationError(`Slack error (${err.code}): ${err.message}`);
-        }
-        throw err;
-      });
-
-      return `sent: ts=${result.ts} channel=${result.channel}`;
+      if (input.destination === "discord") return discordDestination(input, ctx);
+      throw new ValidationError(
+        `Unknown destination ${JSON.stringify(input.destination)} for \`notify\` — use "slack" or "discord".`,
+      );
     },
   },
 ];
+
