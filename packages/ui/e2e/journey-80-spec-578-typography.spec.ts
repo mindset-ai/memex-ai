@@ -26,8 +26,8 @@ const T3 = "the display face appears only in the Spec page's game layer";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-34`],
-  [T2]: [`${SPEC}/acs/ac-33`],
-  [T3]: [`${SPEC}/acs/ac-33`, `${SPEC}/acs/ac-52`],
+  [T2]: [`${SPEC}/acs/ac-58`],
+  [T3]: [`${SPEC}/acs/ac-58`, `${SPEC}/acs/ac-52`],
 });
 
 type Fonts = { body: string; code: string; mono: string };
