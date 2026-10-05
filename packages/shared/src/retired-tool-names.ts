@@ -266,6 +266,23 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { derive: 'memex-from-ref', set: { docType: 'execution_plan' } },
   },
 
+  // ── spec-511 t-11: tag folds into a verb tool; the hard delete keeps its own ──
+  create_tag: {
+    tool: 'tag',
+    verb: 'create',
+    note: "Use `tag({ verb: 'create', memex, tag })` instead.",
+  },
+  rename_tag: {
+    tool: 'tag',
+    verb: 'rename',
+    note: "Use `tag({ verb: 'rename', memex, tag, newTag })` instead.",
+  },
+  delete_tag: {
+    tool: 'tag_delete',
+    verb: 'delete',
+    note: 'Use `tag_delete({ memex, tag })` instead.',
+  },
+
   // ── codebase intelligence: removed by doc-24, no replacement ──
   get_repo_overview: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   set_repo_domain_aliases: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
@@ -316,7 +333,7 @@ export function resolveRetiredCall(
     kind: 'dispatch',
     tool: entry.tool,
     verb: entry.verb,
-    arguments: translateArgs(entry.args, args),
+    arguments: withVerb(entry, translateArgs(entry.args, args)),
     notice: deprecationNotice(name, entry),
   };
 }
@@ -333,6 +350,12 @@ function translateArgs(
     out = { ...rest, [to]: value };
   }
   return { ...out, ...(translation?.set ?? {}) };
+}
+
+// A verb tool dispatches on `verb`, so an alias to one always carries the verb it
+// means — over anything the caller sent, as `set` does.
+function withVerb(entry: RetiredToolAlias, args: Record<string, unknown>): Record<string, unknown> {
+  return multiVerb(entry.tool) ? { ...args, verb: entry.verb } : args;
 }
 
 // A canonical ref is `<ns>/<memex>/<kind>/<handle>[/<child-kind>/<child-handle>]`

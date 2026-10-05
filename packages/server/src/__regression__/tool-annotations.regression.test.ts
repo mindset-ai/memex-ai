@@ -78,7 +78,7 @@ const READ_ONLY = new Set<string>([
 // manifest verb declares `destructive` (@memex/shared tool-manifest.ts) and the
 // tool's annotation rolls up from its verbs; the handler annotation must equal
 // it. Destructive means irreversible: the row is gone and no tool brings it back
-// (spec-358 discontinue_test_events, spec-418 delete_tag, spec-112 kick_task_to_issue).
+// (spec-358 discontinue_test_events, spec-418 tag_delete, spec-112 kick_task_to_issue).
 const SPEC_511_AC_9 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-9";
 const manifestByName = new Map(toolManifest.map((entry) => [entry.name, entry]));
 
@@ -108,7 +108,7 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     evidence: "services/acs.ts deleteAc → db.delete(acs); cascade drops parent links, task links and AC-anchored comments" },
   { tool: "discontinue_test_events", verb: "discontinue-events", effect: "hard",
     evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
-  { tool: "delete_tag", verb: "delete", effect: "hard",
+  { tool: "tag_delete", verb: "delete", effect: "hard",
     evidence: "services/tags.ts deleteTag → delete(tags); cascade drops every document_tags assignment" },
   { tool: "delete_decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
@@ -143,8 +143,8 @@ const DELETE_AUDIT: readonly AuditRow[] = [
 const ADDITIVE: ReadonlySet<string> = new Set([
   "create_doc:create",
   "update_doc:update",
-  "create_tag:create",
-  "rename_tag:rename",
+  "tag:create",
+  "tag:rename",
   "add_section:add",
   "update_section:update",
   "edit_section:edit",

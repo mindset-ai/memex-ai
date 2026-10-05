@@ -143,7 +143,7 @@ export const AGENT_ONLY_SERVER_TOOLS: ReadonlySet<string> = new Set(AGENT_ONLY_T
 
 export const toolSpecs: ToolSpec[] = [
   ...docsTools,
-  // spec-418 t-4: tag-catalogue curation (create_tag / rename_tag / delete_tag) —
+  // spec-418 t-4: tag-catalogue curation (spec-511 t-11: `tag` create|rename + `tag_delete`) —
   // thin wrappers over the same services/tags.ts curation functions REST calls.
   ...tagsTools,
   ...sectionsTools,

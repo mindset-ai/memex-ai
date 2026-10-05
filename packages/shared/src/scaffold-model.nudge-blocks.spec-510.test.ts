@@ -59,13 +59,19 @@ function orgBlock(over: Partial<GuidanceBlock> = {}): GuidanceBlock {
  *  composition against the implementation that built the string inline. Every
  *  (tool × phase × grounding) combination the Scaffold can produce. */
 const PRE_REFACTOR = {
-  combinations: 1520,
+  // Moved DELIBERATELY by spec-511's tool folds, under the standing approval
+  // recorded on spec-510 t-9: the surface is (tools + 1) × 5 phases × 4
+  // groundings, so a fold changes the combination count. Each fold proves the
+  // untouched tools' output byte-identical and records its numbers there.
+  //   t-11 tag fold: create_tag / rename_tag / delete_tag → tag + tag_delete.
+  //   Was 1520 / 14_219_879 / 6c61662a…; untouched tools identical (503e8e70…).
+  combinations: 1500,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 14_219_879,
-  sha256: '6c61662a59fcc304f7ac0c03ed5c14d9ce6fa6efc168246e0eb929850049533c',
+  totalChars: 14_033_114,
+  sha256: 'b18e360851bd7ad2455b861d53617c35ccae2618775d104ebed22324f4240382',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

@@ -61,6 +61,15 @@ describe('resolveRetiredCall (spec-511 t-9)', () => {
     });
   });
 
+  it("an alias to a verb tool carries ITS verb, over whatever verb the caller sent", () => {
+    expect(resolveRetiredCall('rename_tag', { tag: 'bug', newTag: 'kind::bug', verb: 'create' })).toMatchObject({
+      tool: 'tag',
+      verb: 'rename',
+      arguments: { tag: 'bug', newTag: 'kind::bug', verb: 'rename' },
+      notice: 'rename_tag is now tag(verb: "rename") — this name keeps working for now.',
+    });
+  });
+
   it('a tombstone answers honestly and names no tool', () => {
     const call = resolveRetiredCall('find_symbol', { repoRef: 'x', query: 'y' });
     expect(call?.kind).toBe('removed');
