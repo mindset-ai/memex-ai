@@ -142,9 +142,9 @@ export interface LogToolCallInput {
   durationMs: number;
   error?: string | null;
   resultText?: string | null;
-  // spec-552 t-1 (dec-6): the operation, DECLARED by the tool layer. Absent
-  // today — no tool is verb-dispatched yet — and deliberately declared rather
-  // than defaulted in silence [per std-50]. It is never recovered by parsing
+  // spec-552 t-1 (dec-6): the operation, DECLARED by the tool layer — since
+  // spec-511 t-10 the manifest's verb for the tool the call ran as — and
+  // deliberately declared rather than defaulted in silence [per std-50]. It is never recovered by parsing
   // `args`: that would make the stored identity depend on a caller-supplied
   // shape we do not own [per std-32].
   verb?: string | null;
@@ -152,7 +152,8 @@ export interface LogToolCallInput {
   // Declared by the tool layer like `verb`, never parsed from `args`.
   resource?: string | null;
   // spec-511 t-10: the retired name an aliased call arrived through; null or
-  // absent for a call made by its live name.
+  // absent for a call made by its live name. Only DISPATCHED aliases reach this
+  // path — a retired name the app.ts intercept refuses writes no row.
   retiredName?: string | null;
 }
 

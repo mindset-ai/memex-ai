@@ -330,6 +330,25 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
     ]);
   });
 
+  it("a multi-verb tool logs the verb the call declared, through the wrap", async () => {
+    tagAc(AC_TELEMETRY);
+    const session = `t10-${randomBytes(6).toString("hex")}`;
+    // The skill does not exist, so the handler fails — and a failed call is
+    // logged like any other. What matters is the (resource, verb) on its row.
+    await call(token, "update_skill", { verb: "restore", ref: `${memex}/skills/sk-999999` }, session);
+    let rows: Array<typeof mcpToolCalls.$inferSelect> = [];
+    for (let i = 0; i < 50 && rows.length < 1; i++) {
+      rows = await db
+        .select()
+        .from(mcpToolCalls)
+        .where(and(eq(mcpToolCalls.userId, userId), eq(mcpToolCalls.sessionId, session)));
+      if (rows.length < 1) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(rows.map((r) => ({ tool: r.toolName, resource: r.resource, verb: r.verb }))).toEqual([
+      { tool: "update_skill", resource: "skill", verb: "restore" },
+    ]);
+  });
+
   it("a write through an alias runs the normal mutation path", async () => {
     const renamed = await call(token, "update_doc_title", { ref: spec, title: "Renamed through an alias" });
     expect(renamed.isError, renamed.text).toBe(false);
