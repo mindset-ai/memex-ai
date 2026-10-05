@@ -28,6 +28,10 @@ import { claimOnce } from "./session-claims.js";
 
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-510/acs/ac-${n}`;
+// spec-203 ac-8 (the handoff's once-per-group contract) was evidenced by the
+// Map-path suite that issue-9 deleted with the Map. The same contract is
+// asserted here on the only path left, so the tag moves with it.
+const AC203_8 = "mindset-prod/memex-building-itself/specs/spec-203/acs/ac-8";
 
 let n = 0;
 /** Worker-unique [per std-37] — parallel workers own private DB clones but run the same file. */
@@ -48,6 +52,7 @@ async function rowsFor(sessionId: string): Promise<number> {
 
 describe("ON — the corrected behaviour on the shared store (ac-18)", () => {
   it("delivers once per (user, session, spec, phase) and not again", async () => {
+    tagAc(AC203_8);
     tagAc(AC(18));
     const s = session();
     expect(await claimFullHandoffDelivery(U, s, SPEC, "build")).toBe(true);
@@ -97,6 +102,7 @@ describe("ON — the corrected behaviour on the shared store (ac-18)", () => {
   });
 
   it("KEEPS PHASE IN THE KEY — a phase change re-primes (ac-19)", async () => {
+    tagAc(AC203_8);
     tagAc(AC(19));
     const s = session();
     expect(await claimFullHandoffDelivery(U, s, SPEC, "specify")).toBe(true);
@@ -107,6 +113,7 @@ describe("ON — the corrected behaviour on the shared store (ac-18)", () => {
   });
 
   it("KEEPS USER IN THE KEY — two users on one session each get primed", async () => {
+    tagAc(AC203_8);
     tagAc(AC(19));
     const s = session();
     // dec-7 wrote the namespace as `handoff:{spec}:{phase}`, but the shipped key
@@ -118,6 +125,7 @@ describe("ON — the corrected behaviour on the shared store (ac-18)", () => {
   });
 
   it("keys per spec", async () => {
+    tagAc(AC203_8);
     tagAc(AC(19));
     const s = session();
     expect(await claimFullHandoffDelivery(U, s, "spec-1", "build")).toBe(true);
@@ -125,6 +133,7 @@ describe("ON — the corrected behaviour on the shared store (ac-18)", () => {
   });
 
   it("the idle TTL backstop still re-primes a returning session (ac-19)", async () => {
+    tagAc(AC203_8);
     tagAc(AC(19));
     const s = session();
     expect(await claimFullHandoffDelivery(U, s, SPEC, "build")).toBe(true);
