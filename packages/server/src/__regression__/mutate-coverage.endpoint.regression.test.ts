@@ -98,12 +98,13 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // tags (spec-418) — agent/handlers/tags.ts curation tools call the tags service.
   // createTag emits one tag event; rename/delete additionally fan out one
   // document.updated per carrying Spec (dec-4), all inside a single mutate().
-  create_tag: [{ entity: "tag", action: "created" }],
-  rename_tag: [
+  // spec-511 t-11: `tag` carries create + rename, `tag_delete` the hard delete.
+  tag: [
+    { entity: "tag", action: "created" },
     { entity: "tag", action: "updated" },
     { entity: "document", action: "updated" },
   ],
-  delete_tag: [
+  tag_delete: [
     { entity: "tag", action: "deleted" },
     { entity: "document", action: "updated" },
   ],

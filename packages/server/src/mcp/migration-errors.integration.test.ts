@@ -68,6 +68,9 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   assess_brief: { ref: D, mode: "phase", target: "build" },
   submit_execution_plan: { memex: "acme/main", title: "Plan for t-1" },
   get_execution_plan: { ref: TASK },
+  create_tag: { memex: "acme/main", tag: "priority::high" },
+  rename_tag: { memex: "acme/main", tag: "bug", newTag: "kind::bug" },
+  delete_tag: { memex: "acme/main", tag: "kind::bug" },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -117,6 +120,9 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     arguments: { memex: "acme/main", title: "Plan for t-1", docType: "execution_plan" },
   },
   get_execution_plan: { tool: "list_docs", arguments: { memex: "acme/main", docType: "execution_plan" } },
+  create_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "priority::high", verb: "create" } },
+  rename_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "bug", newTag: "kind::bug", verb: "rename" } },
+  delete_tag: { tool: "tag_delete", arguments: { memex: "acme/main", tag: "kind::bug" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

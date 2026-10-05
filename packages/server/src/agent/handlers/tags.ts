@@ -1,4 +1,8 @@
 // spec-418 t-4 — tag-catalogue curation tools (create / rename / delete).
+// spec-511 t-11 — folded into one verb tool, `tag` (create | rename), plus
+// `tag_delete`: the hard delete keeps a tool of its own so its destructiveHint
+// stays truthful [per std-54 cl-3]. The retired names create_tag / rename_tag /
+// delete_tag dispatch here as aliases on MCP (@memex/shared retired-tool-names).
 //
 // These are THIN wrappers over the SAME services/tags.ts curation functions the
 // REST routes (t-3) call (ac-21): createTag / renameTag / deleteTag. The handlers
@@ -30,7 +34,7 @@ import {
   formatTag,
   parseTagInput,
 } from "../../services/tags.js";
-import { NotFoundError } from "../../types/errors.js";
+import { NotFoundError, ValidationError } from "../../types/errors.js";
 import {
   MEMEX_DESC,
   VERBOSE_FIELD,
@@ -38,7 +42,7 @@ import {
   type ToolSpec,
 } from "./tool-contract.js";
 
-// The tag-identity argument description — one string, shared by all three tools so
+// The tag-identity argument description — one string, shared by both tools so
 // the `scope::value`/flat convention reads identically everywhere. Deliberately
 // portable (std-22): no repo paths, no language/framework assumptions.
 const TAG_ARG_DESC =
@@ -46,67 +50,68 @@ const TAG_ARG_DESC =
   "named group — or a flat label with no group (e.g. `bug`). Matching is " +
   "case-insensitive.";
 
+type TagHandler = ToolSpec["handler"];
+
+// One function per verb, so each body runs straight through to its single write.
+const createVerb: TagHandler = async (input, ctx) => {
+  const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+  const { scope, value } = parseTagInput(input.tag as string);
+  const created = await createTag(reqCtx(ctx), memexId, scope, value);
+  return `Created tag ${formatTag(created)}.`;
+};
+
+const renameVerb: TagHandler = async (input, ctx) => {
+  const tagStr = input.tag as string;
+  const newStr = input.newTag as string | undefined;
+  if (!newStr) {
+    throw new ValidationError("`newTag` is required for verb `rename` — the new name to give the tag.");
+  }
+  const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+  const { scope, value } = parseTagInput(tagStr);
+  const existing = await findTagCI(memexId, scope, value);
+  if (!existing) {
+    throw new NotFoundError(`Tag "${tagStr}" not found in this Memex`);
+  }
+  const { scope: newScope, value: newValue } = parseTagInput(newStr);
+  // renameTag runs the duplicate + per-scope-exclusivity guards and throws the
+  // plain-reason ValidationError on a block — propagated unchanged so the MCP
+  // refusal matches REST (ac-21). `existing` still holds the pre-rename label.
+  const renamed = await renameTag(reqCtx(ctx), memexId, existing.id, newScope, newValue);
+  return `Renamed tag ${formatTag(existing)} → ${formatTag(renamed)}.`;
+};
+
 export const tagsTools: ToolSpec[] = [
   {
-    name: "create_tag",
-    annotations: { title: "Create tag", readOnlyHint: false, destructiveHint: false },
+    name: "tag",
+    annotations: { title: "Curate tags", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create a new tag in a workspace's shared tag vocabulary. Give the tag as a `scope::value` " +
-      "label (a value within a named group, e.g. `priority::high`) or a flat label (e.g. `bug`). " +
-      "Tag names are case-insensitive, so this refuses — naming the existing tag — if one already " +
-      "exists rather than silently minting a near-duplicate. This only coins the tag in the catalogue; " +
-      "attaching a tag to a Spec is a separate action (update_doc).",
+      "Curate a workspace's shared tag vocabulary (verb one of create, rename). Give a tag as a " +
+      "`scope::value` label (a value within a named group, e.g. `priority::high`) or a flat label " +
+      "(e.g. `bug`); names are case-insensitive.\n" +
+      "- create: coin a new tag, e.g. tag({ verb: 'create', tag: 'priority::high' }). Refuses, " +
+      "naming the existing tag, rather than minting a near-duplicate. This only coins the tag in the " +
+      "catalogue; attaching a tag to a Spec is a separate action (update_doc).\n" +
+      "- rename: supply `newTag`, e.g. tag({ verb: 'rename', tag: 'bug', newTag: 'kind::bug' }). The " +
+      "new name is reflected on every Spec that carried the tag, in one operation. It refuses WITHOUT " +
+      "changing anything when the new name would duplicate another tag, or would leave any Spec " +
+      "holding two values of the same scope; the refusal states the plain reason.\n" +
+      "Deleting a tag is a separate tool, tag_delete.",
     schema: {
+      verb: z.enum(["create", "rename"]).describe("create | rename — the tag operation."),
       memex: z.string().optional().describe(MEMEX_DESC),
-      tag: z.string().describe(`${TAG_ARG_DESC} This is the tag to create.`),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const memex = input.memex as string | undefined;
-      const tagStr = input.tag as string;
-      const memexId = await ctx.resolveMemex(memex);
-      const { scope, value } = parseTagInput(tagStr);
-      const created = await createTag(reqCtx(ctx), memexId, scope, value);
-      return `Created tag ${formatTag(created)}.`;
-    },
-  },
-  {
-    name: "rename_tag",
-    annotations: { title: "Rename tag", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Rename an existing tag in the catalogue. Identify the current tag by its `scope::value` or flat " +
-      "string, and give the new name the same way. The new name is reflected everywhere the tag is used " +
-      "— every Spec that carried it — in a single operation. It refuses WITHOUT changing anything when " +
-      "the new name would duplicate another tag, or would leave any Spec holding two values of the same " +
-      "scope; the refusal states the plain reason.",
-    schema: {
-      memex: z.string().optional().describe(MEMEX_DESC),
-      tag: z.string().describe(`${TAG_ARG_DESC} This is the tag to rename (its current name).`),
+      tag: z
+        .string()
+        .describe(`${TAG_ARG_DESC} For create, the tag to create; for rename, its current name.`),
       newTag: z
         .string()
-        .describe(`${TAG_ARG_DESC} This is the new name to give it.`),
+        .optional()
+        .describe(`${TAG_ARG_DESC} rename only: the new name to give it.`),
       verbose: VERBOSE_FIELD,
     },
-    async handler(input, ctx) {
-      const memex = input.memex as string | undefined;
-      const currentStr = input.tag as string;
-      const newStr = input.newTag as string;
-      const memexId = await ctx.resolveMemex(memex);
-      const { scope, value } = parseTagInput(currentStr);
-      const existing = await findTagCI(memexId, scope, value);
-      if (!existing) {
-        throw new NotFoundError(`Tag "${currentStr}" not found in this Memex`);
-      }
-      const { scope: newScope, value: newValue } = parseTagInput(newStr);
-      // renameTag runs the duplicate + per-scope-exclusivity guards and throws the
-      // plain-reason ValidationError on a block — propagated unchanged so the MCP
-      // refusal matches REST (ac-21). `existing` still holds the pre-rename label.
-      const renamed = await renameTag(reqCtx(ctx), memexId, existing.id, newScope, newValue);
-      return `Renamed tag ${formatTag(existing)} → ${formatTag(renamed)}.`;
-    },
+    handler: (input, ctx) => (input.verb === "create" ? createVerb(input, ctx) : renameVerb(input, ctx)),
   },
   {
-    name: "delete_tag",
+    name: "tag_delete",
     annotations: { title: "Delete tag", readOnlyHint: false, destructiveHint: true },
     description:
       "Delete a tag from the catalogue. Identify it by its `scope::value` or flat string. The tag is " +

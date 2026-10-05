@@ -197,9 +197,8 @@ const SKIPS = new Map<string, string>([
   // doc-tree entity — a catalogue tag carries no canonical `ref:` handle. Output
   // names the tag by its scope::value label (formatTag), never a UUID. Behaviour
   // covered by agent/tags-curation-tools.spec-418.integration.
-  ["create_tag", "catalogue tag has no doc-tree ref; names the scope::value label, not entity-acting in the ref: sense"],
-  ["rename_tag", "catalogue tag has no doc-tree ref; names the scope::value label, not entity-acting in the ref: sense"],
-  ["delete_tag", "catalogue tag has no doc-tree ref; names the scope::value label, not entity-acting in the ref: sense"],
+  ["tag", "catalogue tag has no doc-tree ref; names the scope::value label, not entity-acting in the ref: sense"],
+  ["tag_delete", "catalogue tag has no doc-tree ref; names the scope::value label, not entity-acting in the ref: sense"],
   // export_doc (spec-100) returns a lossless full-document markdown export (every
   // comment thread expanded inline), not a terse per-entity confirmation — the
   // b-36 D-8 ref:/no-UUID terseness invariant doesn't apply. Exercised in

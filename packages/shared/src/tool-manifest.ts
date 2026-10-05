@@ -242,29 +242,25 @@ const TOOL_MANIFEST_ENTRIES = [
   // update_doc's tags/removeTags which attach an existing tag to one Spec. Thin
   // wrappers over the same tags-service functions REST calls. trafficClass null —
   // curating the shared vocabulary never drives a Spec's phase.
+  // spec-511 t-11: folded from create_tag / rename_tag / delete_tag (now retired
+  // aliases). The hard delete keeps its own tool [per std-54 cl-3].
   {
-    name: 'create_tag',
+    name: 'tag',
     summary:
-      'Create a new tag in the Memex\'s shared vocabulary — a `scope::value` (e.g. `priority::high`) or flat (e.g. `bug`) label. Refuses (case-insensitively, naming the existing tag) rather than minting a near-duplicate.',
-    args: 'create_tag(memex?, tag)',
+      "Tag vocabulary (`scope::value` or flat). verb create: coin a tag; refuses a case-insensitive duplicate. verb rename (+ newTag): the new name lands on every carrying Spec, or nothing changes and the reason is stated.",
+    args: 'tag(verb, memex?, tag, newTag?)',
     group: 'planning',
     resource: 'tag',
-    verbs: { create: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: null, readOnly: false, destructive: false },
+      rename: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
-    name: 'rename_tag',
-    summary:
-      "Rename a tag; the new name lands on every Spec that carried it, in one operation. Refuses with a plain reason, changing nothing, if it duplicates another tag or would put two values of one scope on a Spec.",
-    args: 'rename_tag(memex?, tag, newTag)',
-    group: 'planning',
-    resource: 'tag',
-    verbs: { rename: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_tag',
+    name: 'tag_delete',
     summary:
       'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, never blocked, one tag per call (no bulk form).',
-    args: 'delete_tag(memex?, tag)',
+    args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
     verbs: { delete: { homePhase: null, readOnly: false, destructive: true } },
