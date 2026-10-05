@@ -11,6 +11,8 @@ import { stampCheckout, getCheckout } from "../services/checkout.js";
 import { specCheckoutRouter } from "./spec-checkout.js";
 import { app as realApp } from "../app.js";
 import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { db } from "../db/connection.js";
 import { memexHookKeys } from "../db/schema.js";
 
@@ -145,16 +147,44 @@ describe("spec-371: record-only phone-home (ac-3, ac-11, ac-16)", () => {
     expect(await until(null)).toBeNull();
   });
 
-  it("a malformed plugin_version is refused 400 and records nothing", async () => {
+  // #796 review M1: the hook ignores the response status, so refusing on a bad
+  // version would silently drop the EDIT. The edit is recorded; the version is
+  // treated as unknown and the key keeps what it had.
+  it("an unusable plugin_version still records the edit and leaves the key's version alone", async () => {
+    const keyVersion = async () =>
+      (await db.select({ v: memexHookKeys.lastPluginVersion }).from(memexHookKeys).where(eq(memexHookKeys.id, ctx.keyId)))[0]?.v;
+    expect((await post(ctx.rawKey, { ref: ctx.ref, thread_uid: "thread-phc-v0", changed_paths: ["a.ts"], plugin_version: "0.3.0" })).status).toBe(201);
+    for (let i = 0; i < 50 && (await keyVersion()) !== "0.3.0"; i++) await new Promise((r) => setTimeout(r, 50));
+
     const res = await post(ctx.rawKey, {
       ref: ctx.ref,
       thread_uid: "thread-phc-badver",
       changed_paths: ["a.ts"],
       plugin_version: "not a version; drop table",
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(201);
     const rows = await listCheckoutEditsForSpec(ctx.memexId, ctx.docId);
-    expect(rows.some((r) => r.threadUid === "thread-phc-badver")).toBe(false);
+    expect(rows.some((r) => r.threadUid === "thread-phc-badver")).toBe(true);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await keyVersion()).toBe("0.3.0");
+  });
+
+  // The version the plugin will actually send is the one in its shipped manifest —
+  // pin that it passes the route's check, so a manifest bump can't silently fail it.
+  it("the shipped plugin manifest's version, and semver with build metadata, are accepted", async () => {
+    const manifest = JSON.parse(
+      readFileSync(join(__dirname, "..", "..", "..", "cli", "plugin", ".claude-plugin", "plugin.json"), "utf8"),
+    );
+    for (const v of [manifest.version, "1.0.0+build.5", "0.4.0-rc.1+sha.abc"]) {
+      expect((await post(ctx.rawKey, { ref: ctx.ref, thread_uid: `thread-phc-${v}`, changed_paths: ["a.ts"], plugin_version: v })).status).toBe(201);
+      let got: string | null | undefined;
+      for (let i = 0; i < 50; i++) {
+        got = (await db.select({ v: memexHookKeys.lastPluginVersion }).from(memexHookKeys).where(eq(memexHookKeys.id, ctx.keyId)))[0]?.v;
+        if (got === v) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(got, v).toBe(v);
+    }
   });
 
   it("a missing or invalid hook key is rejected 401 (the dedicated-credential gate)", async () => {

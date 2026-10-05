@@ -236,6 +236,13 @@ describe("decideMarkerAction: arm on any successful spec mutation, not on a fail
     expect(decideMarkerAction(ev("mcp__memex__create_decision", "ns/m/specs/spec-1", collision)).action).toBe(
       "skip",
     );
+    // spec-511 t-11: the gate now names the folded verb tool — as a string and as
+    // a content-block object (JSON-escaped quotes) alike.
+    const folded = 'Pete checked this spec out 8 minutes ago. ... call role({ verb: "claim", ref: "ns/m/specs/spec-1" }) ...';
+    expect(decideMarkerAction(ev("mcp__memex__create_decision", "ns/m/specs/spec-1", folded)).action).toBe("skip");
+    expect(
+      decideMarkerAction(ev("mcp__memex__create_decision", "ns/m/specs/spec-1", [{ type: "text", text: folded }])).action,
+    ).toBe("skip");
   });
 
   it("arms/clears identically when the MCP is plugin-namespaced (mcp__plugin_<plugin>_memex__...) (ac-9)", () => {

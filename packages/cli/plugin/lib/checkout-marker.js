@@ -265,7 +265,9 @@ function toolCallFailed(payload) {
   const r = payload?.tool_response;
   if (r && typeof r === "object" && (r.isError === true || r.is_error === true)) return true;
   const text = typeof r === "string" ? r : JSON.stringify(r ?? "");
-  return text.includes("call claim_spec({"); // the collision-takeover sentinel
+  // The collision-takeover sentinel, in the gate's message before and after
+  // spec-511 folded claim_spec into role(verb: "claim").
+  return text.includes("call claim_spec({") || text.includes('call role({ verb: \\"claim\\"') || text.includes('call role({ verb: "claim"');
 }
 
 // Decide the marker action for a PostToolUse payload on a Memex MCP tool. The
