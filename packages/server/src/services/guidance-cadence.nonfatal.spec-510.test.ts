@@ -43,7 +43,7 @@ const claimOnce = vi.fn();
 const recordGuidanceBytes = vi.fn();
 vi.mock("./session-claims.js", () => ({ claimOnce, recordGuidanceBytes }));
 
-const { composeCadencedGuidance, recordCadenceBytes, GUIDANCE_CADENCE_FLAG } =
+const { composeCadencedGuidance, recordCadenceBytes } =
   await import("./guidance-cadence.js");
 
 const AC_9 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-9";
@@ -63,20 +63,15 @@ function block(id: string, text: string): GuidanceBlock {
 
 const BLOCKS = [block("nf-a", "ALPHA BODY"), block("nf-b", "BETA BODY")];
 
-let previousFlag: string | undefined;
 let errorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  previousFlag = process.env[GUIDANCE_CADENCE_FLAG];
-  process.env[GUIDANCE_CADENCE_FLAG] = "1";
   claimOnce.mockReset();
   recordGuidanceBytes.mockReset();
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  if (previousFlag === undefined) delete process.env[GUIDANCE_CADENCE_FLAG];
-  else process.env[GUIDANCE_CADENCE_FLAG] = previousFlag;
   // Restore rather than clear [per std-37]: a leaked console stub silences
   // every suite that runs after this one in the same worker.
   errorSpy.mockRestore();

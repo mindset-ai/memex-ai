@@ -50,7 +50,6 @@ import {
 } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { composeGuidanceEnvelope } from "../agent/handlers/guidance-envelope.js";
-import { GUIDANCE_CADENCE_FLAG } from "./guidance-cadence.js";
 
 const AC_9 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-9";
 
@@ -102,9 +101,7 @@ async function seedSpecInBuild(): Promise<{ userId: string; memexId: string; doc
 describe("spec-510 — a cadence key that throws must not empty the footer", () => {
   it("the seat degrades to full guidance instead of losing every steer", async () => {
     tagAc(AC_9);
-    const previous = process.env[GUIDANCE_CADENCE_FLAG];
-    process.env[GUIDANCE_CADENCE_FLAG] = "1";
-    try {
+    {
       const { userId, memexId, docId } = await seedSpecInBuild();
       // `workspaceUrl` is not optional on the verbose path — the seat calls it
       // to compose the handoff. Omitting it threw INSIDE the seat's catch and
@@ -180,9 +177,6 @@ describe("spec-510 — a cadence key that throws must not empty the footer", () 
           "part of the footer — guidance, handoff, AC nag, activity, state line " +
           "— not just the guidance block.",
       ).toBe(stable(control.footer));
-    } finally {
-      if (previous === undefined) delete process.env[GUIDANCE_CADENCE_FLAG];
-      else process.env[GUIDANCE_CADENCE_FLAG] = previous;
     }
   });
 });

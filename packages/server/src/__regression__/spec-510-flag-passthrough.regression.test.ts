@@ -1,5 +1,11 @@
-// spec-510 t-7 (dec-6, dec-9 — ac-16/ac-17/ac-21): a kill switch that never
-// reaches the running service.
+// spec-510 t-7 (dec-6, dec-9): a kill switch that never reaches the running
+// service.
+//
+// Born of spec-510's two rollout flags, which issue-9 has since retired (see
+// spec-510-flags-retired.regression.test.ts). The guard outlives them on purpose:
+// it is DERIVED from deploy-config.sh, so it protects every runtime flag passed
+// through there — COST_PANEL_MEMEXES, ACTIVATION_EMAILS_ENABLED and the next one.
+// Its tags to ac-16/ac-17 went with the flags those criteria described.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 // WHY THIS EXISTS. Wiring a runtime flag takes TWO edits in two files, and doing
@@ -21,8 +27,7 @@
 // both added the deploy-config passthrough and neither added the deploy.sh
 // forwarding. At the moment this guard was written, 17 of the 19 passed-through
 // variables appeared in the server deploy script and the only two missing were
-// `GUIDANCE_CADENCE_ENABLED` and `HANDOFF_SHARED_STORE_ENABLED` — so the
-// convention was universal and these two commits were the exception. The guard
+// spec-510's own two flags — so the convention was universal and these two commits were the exception. The guard
 // was watched RED on exactly that before the wiring was fixed.
 //
 // WHY A DERIVED SET AND NOT A LIST. A hardcoded list of flags to check would be
@@ -35,9 +40,6 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { tagAc } from "@memex-ai-ac/vitest";
-
-const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-510/acs/ac-${n}`;
 
 const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
 const DEPLOY_CONFIG = join(REPO_ROOT, "scripts", "deploy-config.sh");
@@ -70,8 +72,6 @@ function passthroughVars(configSrc: string): string[] {
 
 describe("spec-510 t-7 — a flag passed through the deploy config must reach the service", () => {
   it("every runtime passthrough var is forwarded to Cloud Run in conditional form", () => {
-    tagAc(AC(16));
-    tagAc(AC(17));
     const config = readFileSync(DEPLOY_CONFIG, "utf8");
     const deploy = readFileSync(SERVER_DEPLOY, "utf8");
 
@@ -98,7 +98,6 @@ describe("spec-510 t-7 — a flag passed through the deploy config must reach th
   });
 
   it("the forwarding is --update-env-vars, not --set-env-vars", () => {
-    tagAc(AC(17));
     const deploy = readFileSync(SERVER_DEPLOY, "utf8");
     // The whole set-vs-unset design rests on this. `--set-env-vars` REPLACES the
     // service's entire environment, so any variable not named would be deleted —
@@ -109,7 +108,6 @@ describe("spec-510 t-7 — a flag passed through the deploy config must reach th
   });
 
   it("both scripts still parse — a substring assertion cannot see a broken script", () => {
-    tagAc(AC(17));
     // The checks above read these files as TEXT. Every one of them would pass
     // just as happily against a script bash refuses to run: the forwarding lives
     // inside a single ~4KB quoted argument, which is exactly the kind of line an
@@ -117,23 +115,6 @@ describe("spec-510 t-7 — a flag passed through the deploy config must reach th
     // ever executed in anger, `bash -n` here is the cheapest place to find that.
     for (const script of [DEPLOY_CONFIG, SERVER_DEPLOY]) {
       expect(() => execFileSync("bash", ["-n", script], { stdio: "pipe" })).not.toThrow();
-    }
-  });
-
-  it("spec-510's own two flags are wired end to end", () => {
-    tagAc(AC(21));
-    // Named explicitly as well as covered by the derived set above: these are the
-    // two the guard was built after, and a regression on them specifically should
-    // read as such rather than as an anonymous entry in a list.
-    const config = readFileSync(DEPLOY_CONFIG, "utf8");
-    const deploy = readFileSync(SERVER_DEPLOY, "utf8");
-    for (const flag of ["GUIDANCE_CADENCE_ENABLED", "HANDOFF_SHARED_STORE_ENABLED"]) {
-      expect(config, `${flag} lost its deploy-config passthrough`).toContain(
-        `if [ -n "\${${flag}+set}" ]`,
-      );
-      expect(deploy, `${flag} is not forwarded to Cloud Run`).toContain(
-        `\${${flag}+|${flag}=\${${flag}}}`,
-      );
     }
   });
 });
