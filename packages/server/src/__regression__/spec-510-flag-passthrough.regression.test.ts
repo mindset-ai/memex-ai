@@ -27,8 +27,9 @@
 // both added the deploy-config passthrough and neither added the deploy.sh
 // forwarding. At the moment this guard was written, 17 of the 19 passed-through
 // variables appeared in the server deploy script and the only two missing were
-// spec-510's own two flags — so the convention was universal and these two commits were the exception. The guard
-// was watched RED on exactly that before the wiring was fixed.
+// spec-510's own two flags — so the convention was universal and these two
+// commits were the exception. The guard was watched RED on exactly that before
+// the wiring was fixed.
 //
 // WHY A DERIVED SET AND NOT A LIST. A hardcoded list of flags to check would be
 // correct on the day it was written and silently incomplete forever after — the

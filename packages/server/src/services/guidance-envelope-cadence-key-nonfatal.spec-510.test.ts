@@ -101,82 +101,80 @@ async function seedSpecInBuild(): Promise<{ userId: string; memexId: string; doc
 describe("spec-510 — a cadence key that throws must not empty the footer", () => {
   it("the seat degrades to full guidance instead of losing every steer", async () => {
     tagAc(AC_9);
-    {
-      const { userId, memexId, docId } = await seedSpecInBuild();
-      // `workspaceUrl` is not optional on the verbose path — the seat calls it
-      // to compose the handoff. Omitting it threw INSIDE the seat's catch and
-      // produced the same empty footer the guard is about, which is precisely
-      // the confusion the control assertion exists to prevent.
-      const ctx = (key: () => Promise<string | undefined>) =>
-        ({
-          verbose: true,
-          userId,
-          toolName: "get_doc",
-          workspaceUrl: () => "https://memex.ai/test-ns/main",
-          cadenceKey: key,
-        }) as never;
+    const { userId, memexId, docId } = await seedSpecInBuild();
+    // `workspaceUrl` is not optional on the verbose path — the seat calls it
+    // to compose the handoff. Omitting it threw INSIDE the seat's catch and
+    // produced the same empty footer the guard is about, which is precisely
+    // the confusion the control assertion exists to prevent.
+    const ctx = (key: () => Promise<string | undefined>) =>
+      ({
+        verbose: true,
+        userId,
+        toolName: "get_doc",
+        workspaceUrl: () => "https://memex.ai/test-ns/main",
+        cadenceKey: key,
+      }) as never;
 
-      // ── Control: a healthy resolver produces a real footer here ───────────
-      const control = await composeGuidanceEnvelope(
-        memexId,
-        docId,
-        ctx(() => Promise.resolve(undefined)),
-      );
-      expect(
-        control.footer,
-        "This fixture composes no footer even with a healthy key, so the " +
-          "assertion below could not distinguish a working guard from a broken " +
-          "one. Fix the fixture, not the code.",
-      ).toBeTruthy();
+    // ── Control: a healthy resolver produces a real footer here ───────────
+    const control = await composeGuidanceEnvelope(
+      memexId,
+      docId,
+      ctx(() => Promise.resolve(undefined)),
+    );
+    expect(
+      control.footer,
+      "This fixture composes no footer even with a healthy key, so the " +
+        "assertion below could not distinguish a working guard from a broken " +
+        "one. Fix the fixture, not the code.",
+    ).toBeTruthy();
 
-      // ── The guard: the same call with a resolver that rejects ────────────
-      const broken = await composeGuidanceEnvelope(
-        memexId,
-        docId,
-        ctx(() => Promise.reject(new Error("pool timeout"))),
-      );
-      expect(
-        broken.footer,
-        "A failed cadence-key lookup reached the seat's catch and returned an " +
-          "EMPTY footer — no guidance, no handoff, no AC nag, no state line. An " +
-          "unresolvable key means 'no key', and no key means emit IN FULL.",
-      ).toBeTruthy();
+    // ── The guard: the same call with a resolver that rejects ────────────
+    const broken = await composeGuidanceEnvelope(
+      memexId,
+      docId,
+      ctx(() => Promise.reject(new Error("pool timeout"))),
+    );
+    expect(
+      broken.footer,
+      "A failed cadence-key lookup reached the seat's catch and returned an " +
+        "EMPTY footer — no guidance, no handoff, no AC nag, no state line. An " +
+        "unresolvable key means 'no key', and no key means emit IN FULL.",
+    ).toBeTruthy();
 
-      // Not merely non-empty: the degrade must land on the DOCUMENTED fallback —
-      // byte-for-byte what a session with no key receives.
-      //
-      // ⚠ THE SUBSTRING VERSION OF THIS WAS TOO WEAK, and I wrote it (PR #740
-      // round-2 → round-3, M-14). This file's header describes the defect as a
-      // footer missing FIVE things — guidance, handoff, AC nag, activity block,
-      // state line. Equality against the healthy control checks all five; a
-      // substring on one guidance block checks one, and this test is the only
-      // guard for that half of M-3. A regression that kept the guidance but
-      // dropped the handoff would have passed.
-      //
-      // The flake it was trading against is real but tiny: the activity block
-      // carries a relative-time label (`agoLabel` — "just now", "Nm ago", "Nh
-      // ago", "Nd ago") that changes under two calls milliseconds apart on a
-      // fraction of a percent of runs. The first boundary is at 30 SECONDS, not
-      // 60: `agoLabel` uses `Math.round(ms / 60000)`, so 30_000ms already rounds
-      // to 1 and renders "1m ago" (PR #740 round-4 — I had this wrong once).
-      // Every later rounding step is a boundary too, and the regex covers them.
-      // Normalising that ONE volatile segment keeps the full reach and removes
-      // the window, which is better than choosing between them.
-      const STATIC_MARKER = "Tasks are first-class"; // dec-12-proof (round-6)
-      const stable = (s: string | undefined): string =>
-        (s ?? "").replace(/just now|\d+[mhd] ago/g, "<t>");
+    // Not merely non-empty: the degrade must land on the DOCUMENTED fallback —
+    // byte-for-byte what a session with no key receives.
+    //
+    // ⚠ THE SUBSTRING VERSION OF THIS WAS TOO WEAK, and I wrote it (PR #740
+    // round-2 → round-3, M-14). This file's header describes the defect as a
+    // footer missing FIVE things — guidance, handoff, AC nag, activity block,
+    // state line. Equality against the healthy control checks all five; a
+    // substring on one guidance block checks one, and this test is the only
+    // guard for that half of M-3. A regression that kept the guidance but
+    // dropped the handoff would have passed.
+    //
+    // The flake it was trading against is real but tiny: the activity block
+    // carries a relative-time label (`agoLabel` — "just now", "Nm ago", "Nh
+    // ago", "Nd ago") that changes under two calls milliseconds apart on a
+    // fraction of a percent of runs. The first boundary is at 30 SECONDS, not
+    // 60: `agoLabel` uses `Math.round(ms / 60000)`, so 30_000ms already rounds
+    // to 1 and renders "1m ago" (PR #740 round-4 — I had this wrong once).
+    // Every later rounding step is a boundary too, and the regex covers them.
+    // Normalising that ONE volatile segment keeps the full reach and removes
+    // the window, which is better than choosing between them.
+    const STATIC_MARKER = "Tasks are first-class"; // dec-12-proof (round-6)
+    const stable = (s: string | undefined): string =>
+      (s ?? "").replace(/just now|\d+[mhd] ago/g, "<t>");
 
-      // Kept from the substring version, which was a genuine improvement over
-      // `toBeTruthy()`: this proves the fixture composes GUIDANCE, not merely
-      // some footer, so the equality below is comparing something meaningful.
-      expect(control.footer).toContain(STATIC_MARKER);
-      expect(
-        stable(broken.footer),
-        "The degrade landed somewhere other than the documented 'emit in full' " +
-          "fallback. Compared against the healthy control so this covers every " +
-          "part of the footer — guidance, handoff, AC nag, activity, state line " +
-          "— not just the guidance block.",
-      ).toBe(stable(control.footer));
-    }
+    // Kept from the substring version, which was a genuine improvement over
+    // `toBeTruthy()`: this proves the fixture composes GUIDANCE, not merely
+    // some footer, so the equality below is comparing something meaningful.
+    expect(control.footer).toContain(STATIC_MARKER);
+    expect(
+      stable(broken.footer),
+      "The degrade landed somewhere other than the documented 'emit in full' " +
+        "fallback. Compared against the healthy control so this covers every " +
+        "part of the footer — guidance, handoff, AC nag, activity, state line " +
+        "— not just the guidance block.",
+    ).toBe(stable(control.footer));
   });
 });

@@ -53,8 +53,10 @@ function log(...args: unknown[]): void {
 }
 
 // No flag. The cadence was gated by a rollout flag (spec-510 dec-6) until it had
-// held in production; issue-9 retired it on that evidence (12 days ON, s-18). The
-// retreat is now a revert and a deploy.
+// held in production; issue-9 retired it on that evidence (12 days ON, s-18).
+// There is no live switch any more. A revert of that retirement is NOT a clean
+// retreat on its own: it restores code that reads the old env vars, so what it
+// does depends on whether they are still set — see PR #788's deploy notes.
 
 /**
  * How many guidance bytes a session must receive, SINCE A GIVEN BLOCK was last
@@ -112,9 +114,8 @@ export interface CadencedGuidance {
 /**
  * Apply the cadence to one response's guidance blocks.
  *
- * Returns `undefined` when the cadence must not apply — the
- * surface has no key (a stateless MCP path, an unbound chat, the first call of a
- * conversation). The caller then composes exactly as it did before this Spec,
+ * Returns `undefined` when the cadence must not apply — the surface has no key
+ * (a stateless MCP path, an unbound chat, the first call of a conversation). The caller then composes exactly as it did before this Spec,
  * which is why "no key" is a safe state rather than an error: the fallback is
  * today's behaviour.
  *

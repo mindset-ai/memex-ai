@@ -15,8 +15,10 @@
 //
 // Retired once the cadence held in production: 12 days with both flags ON, zero
 // handoff re-deliveries inside the TTL (618 before), pointer on 85–92% of the
-// verbose reads that can carry it (spec-510 s-18). The retreat is now a revert
-// plus a deploy, not a live env flip — that was the trade, made on that evidence.
+// verbose reads that can carry it (spec-510 s-18). There is no live env flip any
+// more — that was the trade, made on that evidence. And a revert is not a clean
+// retreat: it restores code that reads the old vars, so it lands ON while they
+// are still set and back on the Map (the 2.672x) once they are removed.
 // ─────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -39,7 +41,7 @@ function filesMentioning(name: string): string[] {
   try {
     const out = execFileSync(
       "git",
-      ["grep", "-l", "-F", name, "--", "packages", "scripts", ":!*.md"],
+      ["grep", "-l", "-F", name, "--", "packages", "scripts", ".github", ":!*.md"],
       { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
     return out.split("\n").filter((f) => f && f !== THIS_FILE);
@@ -51,7 +53,7 @@ function filesMentioning(name: string): string[] {
 }
 
 describe("spec-510 issue-9 — the rollout flags are retired, with nothing left behind", () => {
-  it("neither flag name survives anywhere in code, deploy scripts or e2e config", () => {
+  it("neither flag name survives in code, deploy scripts, CI workflows or e2e config", () => {
     tagAc(AC32);
     for (const flag of RETIRED) {
       expect(
@@ -79,6 +81,17 @@ describe("spec-510 issue-9 — the rollout flags are retired, with nothing left 
 
   it("the claim always goes to the shared store — no env var decides it", async () => {
     tagAc(AC32);
+    // The title is the claim, so assert the claim: neither module reads the
+    // environment AT ALL. Checking the retired export names alone would stay
+    // green under a renamed, unexported `process.env.SOMETHING_ELSE` branch
+    // over a new module-level store — the same retreat under another name
+    // (PR #788 review, M1, proven by mutation).
+    for (const file of ["handoff-delivery.ts", "guidance-cadence.ts"]) {
+      const src = readFileSync(join(REPO_ROOT, "packages", "server", "src", "services", file), "utf8");
+      expect(src, `${file} reads process.env — no env var may decide this path`).not.toMatch(
+        /process\.env/,
+      );
+    }
     const mod = await import("../services/handoff-delivery.js");
     const cadence = await import("../services/guidance-cadence.js");
     // The flag readers and their exported names are part of what is retired:
