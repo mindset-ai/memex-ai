@@ -15,6 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { resolveOperation } from "@memex/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
@@ -206,9 +207,10 @@ export function createMcpServer(
   userId: string,
   orgFilter?: string | null,
   sessionId?: string,
-  // spec-511 t-9 (dec-4): set when `app.ts` rewrote a retired tool name to `tool`.
-  // That tool's response — success, error or timeout alike — leads with `notice`.
-  alias?: { tool: string; notice: string },
+  // spec-511 t-9 (dec-4): set when `app.ts` rewrote the retired name `retiredName`
+  // to `tool`. That tool's response — success, error or timeout alike — leads
+  // with `notice`, and its telemetry row records `retiredName` (t-10).
+  alias?: { tool: string; notice: string; retiredName: string },
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
@@ -338,6 +340,10 @@ export function createMcpServer(
         // rides as a low-cardinality, non-PII prop. distinct_id is the acting user.
         void recordMcpToolCalled(userId, toolName, getMemexId?.());
         if (sessionId) {
+          // spec-511 t-10 (ac-13): the operation as the manifest declares it for
+          // the tool this call ran as — the same resolution the phase and checkout
+          // gates use — so an aliased call and its direct twin log one identity.
+          const operation = resolveOperation(toolName, (input ?? {}) as Record<string, unknown>);
           rowIdPromise = logToolCall({
             sessionId,
             userId,
@@ -353,6 +359,9 @@ export function createMcpServer(
                 `mcp-deadline: exceeded ${MCP_DISPATCH_DEADLINE_MS}ms; outcome UNKNOWN`)
               : (errorMessage ?? null),
             resultText: resultText ?? null,
+            resource: operation?.resource ?? null,
+            verb: operation?.verb ?? null,
+            retiredName: alias?.tool === toolName ? alias.retiredName : null,
           });
         }
       }

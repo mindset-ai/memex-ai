@@ -14,17 +14,23 @@
 // report "400 calls" beside a median drawn from the 120 rows that have a
 // length. count(result_text_length) makes n and the median describe the same set.
 //
-// GROUPING IS (tool_name, verb). Today verb is NULL everywhere and this
-// degenerates to tool_name — exactly today's behaviour. After spec-511 renames
-// 68 tools into ~25 verb-dispatched ones, it keeps `decision · resolve` (median
-// ~3,030 tokens) apart from `decision · update` (~548), a 5.5x spread that a
-// single collapsed row would average into a wrong number.
+// GROUPING IS (tool_name, verb). After spec-511 renames 68 tools into ~25
+// verb-dispatched ones, it keeps `decision · resolve` (median ~3,030 tokens)
+// apart from `decision · update` (~548), a 5.5x spread that a single collapsed
+// row would average into a wrong number.
+//
+// spec-511 t-10 writes a verb on EVERY call, including tools the manifest
+// declares with ONE verb (get_doc → get). For those the verb is dropped from
+// the grouping key: it carries no information, and keeping it would split a
+// 30-day window straddling the deploy into `get_doc` (pre-t-10 rows, verb NULL)
+// and `get_doc · get`. A tool the manifest does not know keeps its verb.
 //
 // [per std-39] the read is driven by the existing (memex_id, created_at) index.
 // No new index and no cache without a measurement — the read is authenticated
 // and tenant-scoped, so there is no abuse exposure to bound, only latency.
 
 import { sql } from "drizzle-orm";
+import { operationsOf, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
 
 /** The window every figure on the card is measured over. */
@@ -69,7 +75,16 @@ interface Row {
   total_chars: number;
 }
 
+// Tools whose verb is implied by their name: the manifest declares exactly one.
+const SINGLE_VERB_TOOLS: readonly string[] = toolManifest
+  .map((entry) => entry.name)
+  .filter((name) => operationsOf(name).length === 1);
+
 export async function costPanel(memexId: string): Promise<CostPanelData> {
+  const verbKey = sql`CASE WHEN tool_name IN (${sql.join(
+    SINGLE_VERB_TOOLS.map((name) => sql`${name}`),
+    sql`, `,
+  )}) THEN NULL ELSE verb END`;
   // NOTE the cast shape: this driver returns the ROWS, not a { rows } envelope.
   // Assuming the envelope (another driver's convention) yields an empty result
   // with no error — a silently blank card, which is why the aggregate tests
@@ -77,7 +92,7 @@ export async function costPanel(memexId: string): Promise<CostPanelData> {
   const rows = (await db.execute(sql`
     SELECT
       tool_name                                         AS tool,
-      verb                                              AS verb,
+      ${verbKey}                                        AS verb,
       count(result_text_length)::int                    AS calls,
       percentile_cont(0.5) WITHIN GROUP (
         ORDER BY result_text_length
@@ -91,7 +106,10 @@ export async function costPanel(memexId: string): Promise<CostPanelData> {
     WHERE memex_id = ${memexId}
       AND created_at >= now() - (${COST_PANEL_WINDOW_DAYS} || ' days')::interval
       AND result_text_length IS NOT NULL
-    GROUP BY tool_name, verb
+    -- Ordinal, not the expression again: the CASE binds its tool names as
+    -- parameters, and Postgres will not match a GROUP BY expression whose
+    -- placeholders differ from the select list's.
+    GROUP BY 1, 2
     ORDER BY sum(result_text_length) DESC
   `)) as unknown as Row[];
 

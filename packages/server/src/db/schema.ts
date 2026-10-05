@@ -4104,6 +4104,15 @@ export const mcpToolCalls = pgTable(
     // this is NULL. Written from what the tool layer DECLARES — never
     // recovered by parsing args_json [per std-32].
     verb: text("verb"),
+    // spec-511 t-10 (ac-13, drizzle/0157): the manifest resource the call acted
+    // on. With verb it is the operation identity, stable across the t-11..t-15
+    // folds that change tool_name. Declared by the manifest, never parsed from
+    // args_json [per std-32]. NULL for pre-0157 rows and off-manifest tools.
+    resource: text("resource"),
+    // spec-511 t-10: the retired tool name an aliased call arrived through (t-9).
+    // NULL for a call made by its live name — the alias's ONLY trace, since
+    // every other column records the replacement.
+    retiredName: text("retired_name"),
   },
   (table) => [
     index("mcp_tool_calls_session_idx").on(table.sessionId, table.createdAt),

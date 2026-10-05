@@ -14,8 +14,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { z } from "zod";
 import { app } from "../app.js";
 import { db } from "../db/connection.js";
-import { users, mcpTokens, namespaces, memexes } from "../db/schema.js";
-import { eq, inArray } from "drizzle-orm";
+import { users, mcpTokens, mcpToolCalls, namespaces, memexes } from "../db/schema.js";
+import { and, eq, inArray } from "drizzle-orm";
 import { randomBytes, createHash } from "node:crypto";
 import { resolveOperation, resolveRetiredCall, retiredToolNames } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -23,6 +23,7 @@ import { toolSpecs } from "../agent/tool-specs.js";
 import { ARG_MIGRATIONS, REMOVED_TOOL_NAMES, argMigrationErrorMessage } from "./migration-map.js";
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
+const AC_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-13";
 
 const D = "acme/main/specs/spec-4";
 const DEC = `${D}/decisions/dec-3`;
@@ -196,7 +197,7 @@ describe("migration-map.ts — pure argMigrationErrorMessage() (b-42 t-4)", () =
 
 const created = { tokens: [] as string[], users: [] as string[], namespaces: [] as string[] };
 
-async function mintTestUser(): Promise<{ raw: string; memex: string }> {
+async function mintTestUser(): Promise<{ raw: string; memex: string; userId: string }> {
   const sub = `mig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
   const [u] = await db.insert(users).values({ email: `${sub}@memex.ai` } as never).returning();
   created.users.push(u.id);
@@ -213,7 +214,7 @@ async function mintTestUser(): Promise<{ raw: string; memex: string }> {
     .values({ userId: u.id, label: "migration-errors-test", tokenHash, prefix: raw.slice(0, 12) } as never)
     .returning();
   created.tokens.push(tok.id);
-  return { raw, memex: `${sub}/personal` };
+  return { raw, memex: `${sub}/personal`, userId: u.id };
 }
 
 afterAll(async () => {
@@ -226,13 +227,14 @@ afterAll(async () => {
 type RpcBody = { result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> } };
 
 // The intercept answers in plain JSON; the transport answers in SSE.
-async function rpc(token: string, method: string, params: unknown): Promise<RpcBody> {
+async function rpc(token: string, method: string, params: unknown, sessionId?: string): Promise<RpcBody> {
   const res = await app.request("/mcp", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
   });
@@ -242,8 +244,8 @@ async function rpc(token: string, method: string, params: unknown): Promise<RpcB
   return JSON.parse(data ? data.slice(6) : text) as RpcBody;
 }
 
-async function call(token: string, name: string, args: Record<string, unknown>) {
-  const body = await rpc(token, "tools/call", { name, arguments: args });
+async function call(token: string, name: string, args: Record<string, unknown>, sessionId?: string) {
+  const body = await rpc(token, "tools/call", { name, arguments: args }, sessionId);
   return { isError: !!body.result?.isError, text: body.result?.content?.[0]?.text ?? "" };
 }
 
@@ -259,11 +261,12 @@ function noticeOf(name: string, args: Record<string, unknown>): string {
 describe("MCP HTTP endpoint — a retired name dispatches to its replacement (spec-511 t-9)", () => {
   let token: string;
   let memex: string;
+  let userId: string;
   let spec: string;
   let decision: string;
 
   beforeAll(async () => {
-    ({ raw: token, memex } = await mintTestUser());
+    ({ raw: token, memex, userId } = await mintTestUser());
     const doc = await call(token, "create_doc", { memex, title: "Alias fixture", purpose: "Exercise retired names." });
     expect(doc.isError, doc.text).toBe(false);
     spec = doc.text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
@@ -289,6 +292,42 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
 
   it("a derived argument: get_decision_impact reads the decision's parent Spec", async () => {
     await expectSameAs("get_decision_impact", { ref: decision }, "get_doc", { ref: spec });
+  });
+
+  // spec-511 t-10 (ac-13): an aliased call and its direct equivalent are the same
+  // operation in mcp_tool_calls — same tool, resource and verb — and only the
+  // alias row says which retired name it arrived through.
+  it("an aliased call and its direct equivalent log the same operation; only the alias names its retired name", async () => {
+    tagAc(AC_TELEMETRY);
+    // Its own session: a previous test's row can land late (the write is not
+    // awaited by the response), so time alone does not isolate these two calls.
+    const session = `t10-${randomBytes(6).toString("hex")}`;
+    await call(token, "get_doc", { ref: spec }, session);
+    await call(token, "get_doc_url", { ref: spec }, session);
+    // logToolCall runs in the wrap's `finally`, after the response is built.
+    let rows: Array<typeof mcpToolCalls.$inferSelect> = [];
+    for (let i = 0; i < 50 && rows.length < 2; i++) {
+      rows = await db
+        .select()
+        .from(mcpToolCalls)
+        .where(
+          and(
+            eq(mcpToolCalls.userId, userId),
+            eq(mcpToolCalls.sessionId, session),
+          ),
+        );
+      if (rows.length < 2) await new Promise((r) => setTimeout(r, 50));
+    }
+    const shape = (r: (typeof rows)[number]) => ({
+      tool: r.toolName,
+      resource: r.resource,
+      verb: r.verb,
+      retiredName: r.retiredName,
+    });
+    expect(rows.map(shape).sort((a, b) => String(a.retiredName).localeCompare(String(b.retiredName)))).toEqual([
+      { tool: "get_doc", resource: "doc", verb: "get", retiredName: "get_doc_url" },
+      { tool: "get_doc", resource: "doc", verb: "get", retiredName: null },
+    ]);
   });
 
   it("a write through an alias runs the normal mutation path", async () => {
