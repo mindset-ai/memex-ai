@@ -176,6 +176,9 @@ describe("spec-371: record-only phone-home (ac-3, ac-11, ac-16)", () => {
       readFileSync(join(__dirname, "..", "..", "..", "cli", "plugin", ".claude-plugin", "plugin.json"), "utf8"),
     );
     for (const v of [manifest.version, "1.0.0+build.5", "0.4.0-rc.1+sha.abc"]) {
+      // Start each case from NULL: the key is shared across this file, and a value
+      // left by an earlier test would let a rejected version pass unnoticed.
+      await db.update(memexHookKeys).set({ lastPluginVersion: null }).where(eq(memexHookKeys.id, ctx.keyId));
       expect((await post(ctx.rawKey, { ref: ctx.ref, thread_uid: `thread-phc-${v}`, changed_paths: ["a.ts"], plugin_version: v })).status).toBe(201);
       let got: string | null | undefined;
       for (let i = 0; i < 50; i++) {
