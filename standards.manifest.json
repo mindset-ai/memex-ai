@@ -383,7 +383,7 @@
     },
     {
       "handle": "std-54",
-      "summary": "The MCP tool surface grows by verbs, not tools — and its count guard is never silenced",
+      "summary": "The MCP tool surface grows by verbs, not tools. A new operation is a verb on an existing resource tool unless the annotations force a tool of its own: reads and writes never share a tool (`readOnlyHint`), and a hard delete never shares one with additive verbs (`destructiveHint`). The tool count has a one-sided `TOOL_CEILING`: adding a tool past it means raising it in the same PR with the reason; removing tools lowers it. No count or parity guard may carry a skip/todo/only marker (`check-guard-skips`) — a red guard is fixed, never silenced.",
       "repos": []
     }
   ]

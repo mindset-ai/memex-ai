@@ -98,16 +98,20 @@ describe("spec-544: only the curation owner writes a manifest (ac-24)", () => {
     const sync = SCRIPT.slice(SCRIPT.search(/(?:async\s+)?function\s+sync\s*\(/));
     const body = sync.slice(0, sync.indexOf("\nasync function main"));
 
+    // The gate must be the directory comparison applied to BOTH roots. A raw
+    // `curation === root` was the #781 defect (one directory, two spellings), and
+    // `ownsCuration(root, root)` would make every caller an owner.
+    const GATE = /!ownsCuration\(\s*(?:root\s*,\s*curation|curation\s*,\s*root)\s*\)/;
     expect(
       body,
-      "sync() must compare the curation root against the output root before " +
-        "writing the manifest.",
-    ).toMatch(/curation\s*===\s*root|ownsCuration|isCurationOwner/);
+      "sync() must gate the manifest write on !ownsCuration(root, curation).",
+    ).toMatch(GATE);
+    expect(body, "a raw string comparison of the roots is the #781 defect").not.toMatch(/curation\s*===\s*root|root\s*===\s*curation/);
 
     const writeAt = body.search(/writeFileSync\s*\(\s*manifestPath/);
     expect(writeAt, "sync() must still write the manifest somewhere").toBeGreaterThan(-1);
 
-    const guardAt = body.search(/curation\s*===\s*root|ownsCuration|isCurationOwner/);
+    const guardAt = body.search(GATE);
     expect(
       guardAt,
       "The ownership check must come BEFORE the manifest write, or the write " +

@@ -27,7 +27,7 @@
 // rewrites EVERY region and rejects duplicate, orphaned, unmatched or
 // out-of-order markers rather than guessing.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -337,7 +337,14 @@ function loadManifest(manifestPath) {
  *  for memex-ai's own checkout, which names `$GITHUB_WORKSPACE` spelled another
  *  way — compared raw, memex-ai never wrote its own manifest. */
 export function ownsCuration(root, curation) {
-  return resolve(curation) === resolve(root);
+  return canonicalDir(curation) === canonicalDir(root);
+}
+
+// A path that exists is resolved through symlinks; one that does not (a test
+// fixture) is only normalised.
+function canonicalDir(path) {
+  const absolute = resolve(path);
+  return existsSync(absolute) ? realpathSync(absolute) : absolute;
 }
 
 /** `--sync`: the ONLY mode that touches the network. Fetch the live list, plan,
