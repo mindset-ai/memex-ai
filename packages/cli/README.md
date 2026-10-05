@@ -31,6 +31,10 @@ claude plugin install memex-checkout@memex         # the hooks-only checkout plu
 # …then reload the window (hooks load at session start)
 ```
 
+Then turn on **auto-update** for the plugin, or it never receives a new version:
+in Claude Code run `/plugin` → Marketplaces → memex → **Enable auto-update**. Claude
+Code leaves it off for third-party marketplaces and has no command-line switch for it.
+
 The checkout plugin is **hooks-only** — it carries the spec-checkout hooks, not an
 MCP server, so it never duplicates the MCP this CLI plants.
 

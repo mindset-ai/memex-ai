@@ -63,6 +63,10 @@ test("Claude Code tab = unified npx install + the Claude-Code-only checkout plug
   await expect(ccPrompt).toContainText("claude plugin marketplace add mindset-ai/memex-ai");
   await expect(ccPrompt).toContainText("claude plugin install memex-checkout@memex");
   await expect(ccPrompt).toContainText("CLAUDE.md");
+  // spec-511: Claude Code leaves auto-update off for this marketplace and has no CLI
+  // switch for it, so the prompt hands the user the one UI step — without it an
+  // installed checkout plugin never receives a new version.
+  await expect(ccPrompt).toContainText("/plugin → Marketplaces → memex → Enable auto-update");
   // The old curl/irm install.sh bootstrap one-liner is gone (superseded).
   await expect(setup.getByText(/install\.sh|install\.ps1/)).toHaveCount(0);
 
