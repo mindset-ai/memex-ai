@@ -13,6 +13,7 @@
 //          claim_spec is not gated and always takes over (ac-7/ac-22).
 
 import { ValidationError } from "../types/errors.js";
+import { buildDocRef } from "../mcp/refs.js";
 import {
   getCheckout,
   collisionAgainst,
@@ -69,6 +70,23 @@ export const GATED_SPEC_OPERATIONS = operationSet([
   "ground_spec:ground",
 ]);
 
+// spec-511: the operations whose success checks a Spec out for the calling thread
+// — every gated mutation plus the explicit claim — and the one that releases it.
+// The MCP surface turns these into the checkout signal the memex-checkout plugin
+// reads (mcp/checkout-signal.ts).
+const CLAIM_OPERATIONS = operationSet(["claim_spec:claim"]);
+const RELEASE_OPERATIONS = operationSet(["unclaim_spec:unclaim"]);
+
+/** What a SUCCESSFUL call does to the thread's checkout: arm, release, or nothing. */
+export function checkoutEffectOf(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): "arm" | "release" | null {
+  if (operationAllowed(RELEASE_OPERATIONS, toolName, input)) return "release";
+  if (isCheckoutGated(toolName, input) || operationAllowed(CLAIM_OPERATIONS, toolName, input)) return "arm";
+  return null;
+}
+
 /** Is this call subject to the checkout gate? Decided per (tool, verb). */
 export function isCheckoutGated(toolName: string, input: Readonly<Record<string, unknown>>): boolean {
   return operationAllowed(GATED_SPEC_OPERATIONS, toolName, input);
@@ -76,8 +94,9 @@ export function isCheckoutGated(toolName: string, input: Readonly<Record<string,
 
 /**
  * Enforce the checkout gate for a spec-mutating tool call, BEFORE its handler
- * writes (dec-11). A no-op for non-gated operations, refs that don't resolve, and
- * non-spec docs. Throws a ValidationError (surfaced to the agent verbatim) on a
+ * writes (dec-11), and return the canonical ref of the Spec it checked out — null
+ * when it checked nothing out. A no-op for non-gated operations, refs that don't
+ * resolve, and non-spec docs. Throws a ValidationError (surfaced to the agent verbatim) on a
  * recent-colleague collision; otherwise stamps the implicit checkout/refresh.
  */
 export async function enforceCheckoutGate(
@@ -85,18 +104,18 @@ export async function enforceCheckoutGate(
   input: Record<string, unknown>,
   ctx: ToolCtx,
   now: number = Date.now(),
-): Promise<void> {
-  if (!isCheckoutGated(toolName, input)) return;
+): Promise<string | null> {
+  if (!isCheckoutGated(toolName, input)) return null;
   const ref = input.ref;
-  if (typeof ref !== "string" || ref.length === 0) return;
+  if (typeof ref !== "string" || ref.length === 0) return null;
 
   let resolved;
   try {
     resolved = await ctx.resolveRef(ref);
   } catch {
-    return; // unresolvable → let the handler raise its own clean error
+    return null; // unresolvable → let the handler raise its own clean error
   }
-  if (resolved.doc.docType !== "spec") return; // only specs are gated
+  if (resolved.doc.docType !== "spec") return null; // only specs are gated
 
   const docId = resolved.doc.id;
   const collision = collisionAgainst(await getCheckout(docId), ctx.userId, now);
@@ -119,4 +138,8 @@ export async function enforceCheckoutGate(
   } catch {
     /* advisory checkout stamp — swallow; the mutation proceeds regardless */
   }
+  // spec-511: the Spec this call checked out — what the checkout signal names.
+  // Not "the last ref the handler resolved": create_ac and link_ac_to_decision
+  // resolve a second Spec's decision after this one.
+  return buildDocRef(resolved.slugs, resolved.doc);
 }

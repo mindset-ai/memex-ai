@@ -189,11 +189,49 @@ export function parseSpecRef(ref) {
   return { memex: `${parts[0]}/${parts[1]}`, spec: parts[3], ref };
 }
 
-// The spec-mutating MCP tools whose SUCCESS implicitly checks out the spec for this
-// thread — mirrors the server gate (services/checkout-gate.ts GATED_SPEC_TOOLS) plus
-// the explicit claim_spec. A successful call to any of these ARMS the thread (writes
+// spec-511: the server's checkout SIGNAL — one text block it appends, LAST, to the
+// result of every successful call that checked a Spec out (any gated mutation, or
+// an explicit claim) or released it (an unclaim). Format, owned by the server's
+// mcp/checkout-signal.ts and pinned against this parser by a server test:
+//   ⟦memex checkout: <ns>/<memex>/specs/<spec-N>⟧
+//   ⟦memex checkout released: <ns>/<memex>/specs/<spec-N>⟧
+// Reading the signal makes the marker independent of tool NAMES, which spec-511's
+// folds change (claim_spec → role(verb: "claim"), and so on).
+//
+// Only the LAST block, matched WHOLE, counts (#792 review H1). A Spec, a search
+// hit or a comment can quote the format in its own text; a match anywhere in the
+// response would let a read check out — or release — whatever Spec that text
+// names. The server never puts anything else in that block, and the ref must be a
+// real Spec ref, so a documented placeholder releases nothing.
+const CHECKOUT_SIGNAL = /^⟦memex checkout( released)?: ([^⟧\s]+)⟧$/;
+
+// The LAST text the PostToolUse payload carries for the result. Claude Code passes
+// an MCP result as an array of content blocks, or an object with `content`. A
+// plain STRING carries no block boundary, so the server's block cannot be told
+// from a body that merely ends with the same text (#792 review r2): it reads as
+// no signal, and the call falls back to the name rules — a missed signal fails safe.
+function lastResponseText(response) {
+  if (typeof response === "string") return "";
+  const blocks = Array.isArray(response) ? response : Array.isArray(response?.content) ? response.content : [];
+  const last = blocks.at(-1);
+  return typeof last?.text === "string" ? last.text : "";
+}
+
+function checkoutSignal(response) {
+  const m = CHECKOUT_SIGNAL.exec(lastResponseText(response).trim());
+  if (!m) return null;
+  const spec = parseSpecRef(m[2]);
+  if (!spec || !/^spec-\d+$/.test(spec.spec)) return null;
+  return { release: m[1] !== undefined, spec };
+}
+
+// FALLBACK for a server that predates the signal: the spec-mutating MCP tools whose
+// SUCCESS implicitly checks out the spec for this thread — mirrors the server gate
+// (services/checkout-gate.ts GATED_SPEC_OPERATIONS) plus the explicit claim_spec, by
+// their pre-spec-511 names. A successful call to any of these ARMS the thread (writes
 // the marker); unclaim_spec disarms it; everything else (reads, a collision-fail)
-// leaves the marker untouched (dec-11, ac-9).
+// leaves the marker untouched (dec-11, ac-9). Do not extend it for renamed tools:
+// the signal covers them.
 export const ARMING_TOOLS = new Set([
   "claim_spec",
   "update_doc",
@@ -217,7 +255,9 @@ function toolCallFailed(payload) {
   return text.includes("call claim_spec({"); // the collision-takeover sentinel
 }
 
-// Decide the marker action for a PostToolUse payload on a Memex MCP tool:
+// Decide the marker action for a PostToolUse payload on a Memex MCP tool. The
+// server's checkout signal decides when present; the name-based rules below apply
+// only to a response that carries none (a server predating spec-511's signal):
 //   { action: 'clear' }              — unclaim_spec
 //   { action: 'write', memex, spec } — an arming tool that SUCCEEDED on a spec
 //   { action: 'skip' }               — reads, failures, non-spec refs
@@ -230,6 +270,12 @@ export function decideMarkerAction(payload) {
   // plugin (Claude Code namespaces a plugin's MCP servers). Accept both, or the
   // gate silently no-ops on every real plugin install.
   const bare = toolName.replace(/^mcp__(?:plugin_[a-z0-9-]+_)?memex__/, "");
+  const signal = checkoutSignal(payload?.tool_response);
+  if (signal) {
+    if (toolCallFailed(payload)) return { action: "skip" };
+    if (signal.release) return { action: "clear" };
+    return { action: "write", memex: signal.spec.memex, spec: signal.spec.spec };
+  }
   if (bare === "unclaim_spec") return { action: "clear" };
   if (!ARMING_TOOLS.has(bare)) return { action: "skip" };
   if (toolCallFailed(payload)) return { action: "skip" };
