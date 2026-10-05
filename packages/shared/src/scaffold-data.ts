@@ -620,7 +620,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '- Use `add_comment` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',
   rationale:
-    'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Mirrors `_base/mutation-protocol.md`.',
+    'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Formerly mirrored `_base/mutation-protocol.md`, since deleted.',
 };
 
 const BASE_CODE_GROUNDING: PromptBlockNode = {
@@ -1320,7 +1320,7 @@ const TOOLS: ToolNode[] = toolManifest.map(
 // ──────────────────────────────────────────────────────────────────────────
 // TransitionRubric records — one per forward transition.
 // →specify, →build, →verify mirror `<phase>/transitions.md` files.
-// →done has no `transitions.md` (closing is the human's call), so we author
+// →done never had a `transitions.md` (retired) (closing is the human's call), so we author
 // a short closing-handoff rubric here.
 // ──────────────────────────────────────────────────────────────────────────
 

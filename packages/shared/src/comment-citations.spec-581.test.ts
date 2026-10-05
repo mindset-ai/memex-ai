@@ -11,9 +11,11 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findDanglingCitations, summarize } from '../../../scripts/ci/check-comment-citations.mjs';
 
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-581/acs/ac-${n}`;
 
 let fixtureRoot: string | undefined;
@@ -52,6 +54,19 @@ describe('dangling citations fail (spec-581 dec-3)', () => {
     tagAc(AC(8));
     const { findings } = scan({ 'a.ts': '// see nowhere.regression.test.ts\n' });
     expect(findings).toEqual([expect.stringContaining('nowhere.regression.test.ts')]);
+  });
+
+  it.each([
+    ['the last line of a block', 'function f() {\n  run();\n  // see gone-a.ts\n}\n'],
+    ['between } and else', 'if (x) {\n  a();\n} /* see gone-a.ts */ else {\n  b();\n}\n'],
+    ['an empty body', 'function f() {\n  // see gone-a.ts\n}\n'],
+    ['the end of the file', 'export const x = 1;\n// see gone-a.ts\n'],
+    ['inside an object literal', 'const o = {\n  a: 1,\n  // see gone-a.ts\n};\n'],
+    ['inside JSX', 'const v = (\n  <div>\n    {/* see gone-a.ts */}\n  </div>\n);\n'],
+  ])('a comment at %s is read', (_label, code) => {
+    tagAc(AC(8));
+    const { findings } = scan({ 'a.tsx': code });
+    expect(findings).toEqual([expect.stringContaining('gone-a.ts')]);
   });
 
   it('reports the line of the citation inside a multi-line block comment', () => {
@@ -110,7 +125,7 @@ describe('tokens that are not citations are skipped (spec-581 dec-3, ac-10)', ()
     ['the extension written as a noun', '// The d.ts carries the inferred types'],
   ])('%s', (_label, comment) => {
     tagAc(AC(10));
-    // `real.ts` keeps the citation count above zero, so a skipped token is the
+    // The second line's citation keeps the count above zero, so a skipped token is the
     // only way this can come back clean.
     const { findings, checked } = scan({ 'a.ts': `${comment}\n// see real.ts\n`, 'real.ts': '' });
     expect(findings).toEqual([]);
@@ -194,6 +209,24 @@ describe('the allow-list is reasoned and shrink-only (spec-581 dec-1)', () => {
     ]);
     expect(findings).toEqual([expect.stringMatching(/allow-list.*a\.ts.*example\.sh.*stale/)]);
   });
+});
+
+describe('the real tree (spec-581 t-2)', () => {
+  it('every citation in the repository resolves or is a reasoned exception, offline and fast', () => {
+    tagAc(AC(3));
+    tagAc(AC(4));
+    tagAc(AC(13));
+    const started = performance.now();
+    const { findings, checked } = findDanglingCitations(REPO_ROOT);
+    const seconds = (performance.now() - started) / 1000;
+
+    expect(findings).toEqual([]);
+    // Non-vacuous: the repository carries thousands of citations; a scan that
+    // found a handful has stopped reading comments.
+    expect(checked).toBeGreaterThan(1000);
+    // Pure file reads + `git ls-files`: no database, no network. Generous for CI.
+    expect(seconds).toBeLessThan(30);
+  }, 60_000);
 });
 
 describe('the scan proves it looked, and says what green means (spec-581 dec-3)', () => {

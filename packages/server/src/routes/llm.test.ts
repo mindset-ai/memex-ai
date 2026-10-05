@@ -70,7 +70,7 @@ vi.mock("../agent/tools.js", () => ({
 // spec-126: the /chat + /tools/execute routes resolve the viewer's per-doc role
 // server-side via resolveRole. These spec-111 tests exercise the readOnly path,
 // so default the role to `editor` (reviewer=false) — the review-overlay
-// behaviour has its own dedicated suite (llm.review-overlay.test.ts).
+// behaviour has its own dedicated suite (services/doc-members.review-overlay.integration.test.ts).
 vi.mock("../services/doc-members.js", () => ({
   resolveRole: vi.fn().mockResolvedValue("editor"),
 }));

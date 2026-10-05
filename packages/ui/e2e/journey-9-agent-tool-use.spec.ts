@@ -9,7 +9,7 @@ import {
 // Exercises the full tool-use loop through the React UI + real server-side tool handler:
 //   1. Agent turn 1 returns a tool_use block for add_section (server-executed)
 //   2. Client POSTs to /api/llm/tools/execute → services/sections.ts#addSection runs
-//   3. addSection emits a doc-change event over SSE (services/doc-events.ts)
+//   3. addSection emits a doc-change event over SSE (routes/doc-events.ts)
 //   4. The open DocDocument page's useDocChangeStream reloads the doc — the new section
 //      appears in the UI WITHOUT a manual page reload
 //   5. Client replays the loop with tool_result → agent turn 2 returns final text
@@ -82,7 +82,7 @@ test("agent tool_use creates a section and SSE propagates it to the open doc", a
 
   // The newly-added section text must appear in the canvas WITHOUT a manual reload.
   // This is the SSE-driven UI update under test — useDocChangeStream receives the
-  // doc_change event from services/doc-events.ts and triggers reloadDoc.
+  // doc_change event from routes/doc-events.ts and triggers reloadDoc.
   await expect(
     page.getByText(/discovery, build, rollout/i)
   ).toBeVisible({ timeout: 15_000 });

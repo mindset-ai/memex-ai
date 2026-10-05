@@ -1,5 +1,5 @@
 // spec-141 dec-3: MCP-token management, extracted from the standalone
-// `pages/SettingsTokens.tsx` into a section so the consolidated Integrations
+// `pages/SettingsTokens.tsx` (deleted) into a section so the consolidated Integrations
 // page can compose it. Open core. Behaviour (realtime refresh, revoke) is
 // unchanged; only the outer page wrapper became a <section> and
 // the cross-links to the installer now point at the in-page CLI section.

@@ -7,10 +7,10 @@ import { resolveTestDatabaseUrl, TEST_MAX_WORKERS } from "./src/db/test-db-url.j
 
 // spec-129 dec-8: surface the shared AC-emission key (MEMEX_EMIT_KEY) to the
 // test workers from the REPO-ROOT .env (the single shared-secret home). This
-// loading used to live in vitest.setup.ts; when the DATABASE_URL override moved
+// loading used to live in vitest.setup.ts (deleted); when the DATABASE_URL override moved
 // to the `env` block below, the key loading must move with it or the suite
 // emits keyless and every event is rejected 401 (swallowed, ac-16) — caught by
-// src/__regression__/spec-129-ci-emission-key.test.ts. Parsed without mutating
+// src/__regression__/spec-129-ci-emission-key.regression.test.ts. Parsed without mutating
 // process.env; injected only when present, so in CI (no .env file) the
 // job-level MEMEX_EMIT_KEY env var is left untouched. Mirrors the same block in
 // packages/shared/vitest.config.ts (which hand-rolls the parse — no dotenv dep).
@@ -145,18 +145,18 @@ export default defineConfig({
       DEV_USER_EMAIL: "dev@memex.ai",
       // Per-worktree DB isolation: applied to process.env before any test
       // module loads, so db/connection.ts connects to the isolated database
-      // (see TEST_DATABASE_URL above). Replaces the old vitest.setup.ts
+      // (see TEST_DATABASE_URL above). Replaces the old vitest.setup.ts (deleted)
       // setupFile, which would have forced a two-entry setupFiles array and
       // broken the AC phone-home regression guard.
       DATABASE_URL: TEST_DATABASE_URL,
       // Shared AC-emission secrets from the repo-root .env (see readRootEnv
-      // above) — the other job the retired vitest.setup.ts used to do.
+      // above) — the other job the vitest.setup.ts (retired) used to do.
       ...(rootEnv.MEMEX_EMIT_KEY ? { MEMEX_EMIT_KEY: rootEnv.MEMEX_EMIT_KEY } : {}),
       ...(rootEnv.MEMEX_EMIT ? { MEMEX_EMIT: rootEnv.MEMEX_EMIT } : {}),
       // spec-509 dec-2: MEMEX_HANDHOLD_SIGNUP_SEED is gone. It gated the spec-178 demo
       // seed and then the spec-426 starter-Spec seed; both are deleted, so there is no
       // provisioning Spec-seed hook left to switch off. Provisioning now seeds facets +
-      // Standards only, and the guard that keeps it that way (provisioning-dec6.test.ts,
+      // Standards only, and the guard that keeps it that way (user-namespaces.provisioning-dec6.test.ts,
       // spec-509 ac-13) is unconditional precisely because no env var gates it.
       //
       // spec-184: the default-Standards signup seed hook — a multi-insert seed on the

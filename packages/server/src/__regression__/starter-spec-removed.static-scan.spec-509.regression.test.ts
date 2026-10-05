@@ -14,7 +14,7 @@
 // spec-474 handhold-demo scan (the sibling removal) file-for-file.
 //
 // Deliberately NOT asserted here: that provisioning seeds no Spec at runtime. A static
-// scan cannot prove behaviour — that is provisioning-dec6.test.ts against real Postgres
+// scan cannot prove behaviour — that is user-namespaces.provisioning-dec6.test.ts against real Postgres
 // (ac-13). This file guards the code's SHAPE; that one guards what it DOES.
 
 import { describe, it, expect } from "vitest";

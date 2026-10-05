@@ -386,7 +386,7 @@ mountFlatApi(app, "drift", driftRouter);
 mountFlatApi(app, "test-events", testEventsRouter);
 // spec-371 — record-only checkout phone-home (Bearer hook-key auth, body-resolved tenant).
 mountFlatApi(app, "spec-checkout", specCheckoutRouter);
-// /api/llm/* migrated to sessionMiddleware (t-13). Legacy middleware/auth.ts deleted.
+// /api/llm/* migrated to sessionMiddleware (t-13). Legacy middleware/auth.ts (deleted) is gone.
 app.use("/api/llm/*", sessionMiddleware);
 mountFlatApi(app, "llm", llmRouter);
 

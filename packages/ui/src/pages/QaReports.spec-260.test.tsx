@@ -7,7 +7,7 @@
 //           subscribes to the SSE bus and refetches when an event lands.
 //   ac-10 : opening the page records the per-user view (the marker upsert the
 //           badge zeroes on); the badge-side maths is covered in
-//           useQaReports.spec-260.test.ts and the server integration tests.
+//           useQaReports.spec-260.test.tsx and the server integration tests.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';

@@ -1,7 +1,7 @@
 // ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
 // The `.ee` dirname is the license marker: this Slack integration UI is
 // Enterprise-only. spec-141 dec-3 extracted it out of the standalone
-// `pages/.ee/SettingsIntegrations.tsx` page into this section component so the
+// `pages/.ee/SettingsIntegrations.tsx` (deleted) page into this section component so the
 // consolidated Integrations page (open core) can compose it without moving any
 // EE code across the license line.
 

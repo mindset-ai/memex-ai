@@ -2,7 +2,7 @@
 //
 // Regression guard for the three footer channels that carry the trigger, plus
 // the per-memex scaffold scope and the scope-exclusion guarantees. Mirrors
-// test-coverage-nudges.regression.test.ts: source-text + pure-projection
+// test-coverage-nudges.regression.test.ts (deleted): source-text + pure-projection
 // assertions so the suite runs without the DB stack — the trigger lives in the
 // scaffold DATA (shared) and the guidance JSON (server), both pure.
 //
@@ -112,7 +112,7 @@ describe("ac-8 — L0 functions with no tripwire-tag store", () => {
     // No tag-store / bridge-table machinery anywhere in the scaffold data.
     //
     // spec-340 RECONCILIATION (narrowing, dec-1 reversal): this prohibition is
-    // SCOPED TO THE SCAFFOLD LAYER (`scaffoldData` = shared/scaffold-data.ts). It
+    // SCOPED TO THE SCAFFOLD LAYER (`scaffoldData` = @memex/shared/scaffold-data.ts). It
     // forbids a HAND-MAINTAINED standard↔tripwire/facet MAP living in the product
     // prompting layer — the thing spec-193 dec-1 ruled out. It deliberately does
     // NOT touch the DB: spec-340 introduces AUTO-ASSIGNED clause→facet tags
@@ -181,7 +181,7 @@ describe("ac-12 — a regression test pins each carrying channel", () => {
   it("this suite pins all three channels (base block, plan essence, verify essence)", () => {
     tagAc(AC(12));
     // The pins above. This assertion documents that the three channels each have
-    // a guard, mirroring test-coverage-nudges.regression.test.ts.
+    // a guard, mirroring test-coverage-nudges.regression.test.ts (deleted).
     expect(specifyNudge).toMatch(/Tripwires:/);
     expect(planEssence).toMatch(/Look ahead at standards/i);
     expect(verifyEssence).toMatch(/Re-check standards against the real change/i);

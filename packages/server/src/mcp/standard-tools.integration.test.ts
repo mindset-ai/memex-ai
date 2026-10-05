@@ -186,7 +186,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
 
   // update_standard was dropped in doc-14: the instruction-comment workflow folded
   // into update_section + propose_standard_change. The plan_revision-comment path
-  // is exercised via propose_standard_change in propose-standard-change.integration.test.ts.
+  // is exercised via propose_standard_change in services/standards.integration.test.ts.
 
   it("flag_drift creates a typed drift comment sourced 'agent'", async () => {
     const bpResult = await callTool(actor.user.id, "create_doc", {
@@ -344,8 +344,9 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 // ─────────────────────────────────────────────────────────────────────────
 // spec-530 t-3 — the attribution seam, end to end through the MCP verbs.
 //
-// The service-level proof lives in `services/clauses-attribution.spec-530.
-// integration.test.ts`. This block proves the WIRING: that the handlers actually
+// The service-level proof lives in
+// `services/clauses-attribution.spec-530.integration.test.ts`. This block proves
+// the WIRING: that the handlers actually
 // hand their RequestCtx down, so a real MCP call lands attributed. Without it the
 // seam could exist and every production write still be anonymous — which is
 // precisely the shape of the defect being fixed (a capability present in the code

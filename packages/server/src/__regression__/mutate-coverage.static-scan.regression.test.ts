@@ -1,7 +1,7 @@
 // Static-scan coverage for std-8 (doc-21 t-4; widened by spec-156 W3 ac-22..ac-24).
 //
-// The sibling tests (mutate-coverage.service.test.ts, mutate-coverage.endpoint.test.ts,
-// mutate-coverage.runtime.test.ts) catch RUNTIME bypasses — they invoke a service
+// The sibling tests (mutate-coverage.service.regression.test.ts, mutate-coverage.endpoint.regression.test.ts,
+// mutate-coverage.runtime.regression.test.ts) catch RUNTIME bypasses — they invoke a service
 // or endpoint and assert the bus emitted. They miss the case where a new author
 // adds a write whose return type is plain `T` (not `Mutated<T>`) and is never
 // registered with the runtime test — that path mutates the DB but the type brand

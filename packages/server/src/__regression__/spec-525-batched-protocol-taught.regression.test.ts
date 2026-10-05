@@ -115,7 +115,7 @@ describe("spec-525 ac-6: every surface that teaches the protocol agrees", () => 
 
   it("docs/examples/README.md no longer documents a file that does not exist", () => {
     tagAc(AC_AGREE);
-    // It described copying `ac-emit-vitest.ts` into your test setup and explained "why a
+    // It described copying `ac-emit-vitest.ts` (deleted) into your test setup and explained "why a
     // file, not a package (yet)" — while the package was published and the file deleted.
     // The bootstrap topic points hand-rollers at this directory to check for an official
     // helper, so a stale answer here misroutes exactly the reader Half B is written for.

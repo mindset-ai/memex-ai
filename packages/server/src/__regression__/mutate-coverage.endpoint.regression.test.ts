@@ -1,7 +1,7 @@
 // Endpoint coverage regression test (doc-16 t-11; bidirectional by spec-156 ac-25).
 //
 // Enumerates every mutation entry point the platform exposes and asserts each
-// has a registered handler. Pairs with `mutate-coverage.service.test.ts` (t-12)
+// has a registered handler. Pairs with `mutate-coverage.service.regression.test.ts` (t-12)
 // which proves runtime emission at the service layer — together they catch
 // both shapes of failure:
 //   - A new mutation entry point that bypasses `mutate()` would be visible here

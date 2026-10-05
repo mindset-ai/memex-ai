@@ -28,7 +28,7 @@ function truncate(text: string | null | undefined, max = 200): string {
 // the STANDARDS_PROTOCOL_FOOTER pattern: keep the rules in front of the agent
 // without bloating per-tool descriptions, and let the agent route around the
 // pull-to-write reflex (read first, search standards first, flag drift when
-// you see it). Skill source: packages/server/src/agent/skills/spec-workflow.md.
+// you see it). Skill source: packages/server/src/agent/skills/spec-workflow.md (retired).
 export const CODEBASE_LOOP_FOOTER = [
   "",
   "---",

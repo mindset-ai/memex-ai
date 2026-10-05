@@ -1,6 +1,6 @@
 // spec-156 W3 ac-22 — createMemex must emit memex/created on the unified bus.
 //
-// The widened static scan (mutate-coverage.static-scan.test.ts) surfaced
+// The widened static scan (mutate-coverage.static-scan.regression.test.ts) surfaced
 // services/memexes.ts createMemex as a raw db.insert(memexes) outside mutate():
 // a Memex is a tenant entity, and the personal-memex path in
 // services/user-namespaces.ts already emits memex/created. This proves the

@@ -27,7 +27,7 @@
 // this guard exists to catch.
 //
 // The scan is comment/string-aware (it reuses the stripComments approach proven
-// by mutate-coverage.static-scan.test.ts) so a `@memex/shared` mention inside a
+// by mutate-coverage.static-scan.regression.test.ts) so a `@memex/shared` mention inside a
 // comment or string literal never trips it — only a real `from "@memex/shared"`
 // import/export-from clause does.
 
@@ -48,7 +48,7 @@ const DB_SCHEMA_ENTRY = resolve(PACKAGES_DIR, "db-schema", "src", "index.ts");
 const SERVER_SRC = resolve(PACKAGES_DIR, "server", "src");
 
 // ── lexing: strip comments + strings so a mention in prose never trips the scan
-// (mirrors mutate-coverage.static-scan.test.ts) ──────────────────────────────
+// (mirrors mutate-coverage.static-scan.regression.test.ts) ──────────────────────────────
 
 function skipString(src: string, i: number, quote: string): number {
   i++; // past opening quote

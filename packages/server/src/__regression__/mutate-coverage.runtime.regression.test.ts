@@ -1,6 +1,6 @@
 // Runtime MCP invocation coverage (doc-16 follow-up to t-11).
 //
-// The structural sibling (mutate-coverage.endpoint.test.ts) proves every
+// The structural sibling (mutate-coverage.endpoint.regression.test.ts) proves every
 // catalogued mutating MCP tool is REGISTERED on the server. This file goes
 // one layer deeper: it sends a real JSON-RPC `tools/call` over the MCP HTTP
 // transport for a representative subset of those tools, with valid args
@@ -14,7 +14,7 @@
 //     mcp/tools.test.ts. The subset below picks one tool per entity family
 //     so a future bypass — an MCP tool that does its own db.update instead
 //     of delegating to a service — would show up.
-//   - mutate-coverage.service.test.ts continues to cover every Mutated<T>
+//   - mutate-coverage.service.regression.test.ts continues to cover every Mutated<T>
 //     service function at the layer below.
 //
 // What this test would catch that the others miss:

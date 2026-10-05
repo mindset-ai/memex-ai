@@ -71,22 +71,55 @@ const EXTERNAL_PATTERN = /skill\.md$/i;
 /** Libraries whose names read like a file. */
 const LIBRARY_NAMES = /^(node|postgres|pixi|stripe|three|chart|d3|next|vue|express|socket\.io)\.js$/i;
 
-/** Every comment in one source file, as `{ pos, text }`. Leading and trailing
- *  trivia of every token, so a comment before a closing brace is not missed. */
+/** Literal kinds whose text can contain `//` or `/*` without being a comment. */
+const LITERAL_KINDS = new Set([
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+  ts.SyntaxKind.TemplateHead,
+  ts.SyntaxKind.TemplateMiddle,
+  ts.SyntaxKind.TemplateTail,
+  ts.SyntaxKind.RegularExpressionLiteral,
+  ts.SyntaxKind.JsxText,
+]);
+
+/** Every comment in one source file, as `{ pos, body }`. The parser only says
+ *  where the literals are; a linear scan then takes every `//` and `/*` outside
+ *  them. Walking trivia per node instead misses comments with no node after them
+ *  (an empty body, after a trailing comma, `{/* … *\/}` in JSX), and walking every
+ *  token (`getChildren`) is complete but costs ~3x the whole scan. */
 function commentsIn(fileName, text) {
   const kind = /\.(tsx|jsx)$/.test(fileName) ? ts.ScriptKind.TSX : /\.(js|mjs|cjs)$/.test(fileName) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
-  const seen = new Map();
-  const collect = (ranges) => {
-    for (const range of ranges ?? []) seen.set(range.pos, text.slice(range.pos, range.end));
-  };
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind);
+  const literals = [];
   const visit = (node) => {
-    collect(ts.getLeadingCommentRanges(text, node.getFullStart()));
-    collect(ts.getTrailingCommentRanges(text, node.getEnd()));
-    for (const child of node.getChildren(source)) visit(child);
+    if (LITERAL_KINDS.has(node.kind)) literals.push([ts.skipTrivia(text, node.pos), node.end]);
+    ts.forEachChild(node, visit);
   };
   visit(source);
-  return [...seen].map(([pos, body]) => ({ pos, body }));
+  literals.sort((a, b) => a[0] - b[0]);
+
+  const comments = [];
+  let next = 0;
+  for (let i = 0; i < text.length; i++) {
+    while (next < literals.length && literals[next][1] <= i) next++;
+    if (next < literals.length && literals[next][0] <= i) {
+      i = literals[next][1] - 1;
+      continue;
+    }
+    if (text[i] !== "/") continue;
+    if (text[i + 1] === "/") {
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      comments.push({ pos: i, body: text.slice(i, stop) });
+      i = stop;
+    } else if (text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      comments.push({ pos: i, body: text.slice(i, stop) });
+      i = stop - 1;
+    }
+  }
+  return comments;
 }
 
 /** Why a token is not a citation, or undefined when it is one. */
