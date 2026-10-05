@@ -123,6 +123,8 @@ async function install({ apiBase, adminBase: adminBaseArg, skipBrowser }) {
   console.log(`  ${BOLD}Step 2${RESET} — install the checkout plugin (the hooks):`);
   console.log(`    ${CYAN}claude plugin marketplace add mindset-ai/memex-ai${RESET}`);
   console.log(`    ${CYAN}claude plugin install memex-checkout@memex${RESET}`);
+  console.log(`  ${DIM}Then turn on auto-update so new plugin versions arrive on their own:`);
+  console.log(`       in Claude Code run /plugin → Marketplaces → memex → Enable auto-update.${RESET}`);
   console.log();
   console.log(`  ${BOLD}Step 3${RESET} — reload the window ${DIM}(hooks load at session start).${RESET}`);
   console.log();

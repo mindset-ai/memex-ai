@@ -45,6 +45,15 @@ describe('ConnectAgentStep', () => {
     expect(screen.queryByTestId('os-mac')).not.toBeInTheDocument();
   });
 
+  // spec-511: auto-update is off for a third-party marketplace with no CLI switch,
+  // so the Claude Code path names the one UI step beside the plugin commands.
+  it('tells a Claude Code user how to turn on auto-update for the checkout plugin', () => {
+    render(<ConnectAgentStep preview />);
+    expect(screen.getByTestId('plugin-auto-update-hint').textContent).toContain(
+      '/plugin → Marketplaces → memex → Enable auto-update',
+    );
+  });
+
   it('gates the checkout plugin to Claude Code: Cursor stays MCP-only with no plugin steps (spec-430 ac-9)', () => {
     tagAc(AC(12));
     tagAc(AC430(9));

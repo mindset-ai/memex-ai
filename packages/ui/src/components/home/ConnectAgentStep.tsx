@@ -10,6 +10,7 @@ import { GlossaryTerm } from '../GlossaryTerm';
 import { CodeBlock } from '../CodeBlock';
 import { installBase, mcpUrl } from '../../utils/mcpUrl';
 import { fetchJourneyStateApi } from '../../api/journey';
+import { PLUGIN_AUTO_UPDATE_STEPS } from '../../utils/genesisPrompt';
 
 // spec-336: these install primitives are reused by the v2 create-spec card's "Stage 1 ·
 // Connect to Memex MCP" (dec-4 — reuse the built per-tool/OS installer, never the flat
@@ -74,6 +75,9 @@ export function Instructions({ tool, onCopy }: { tool: Tool; os?: Os; onCopy?: (
         </p>
         <CodeBlock code={pluginInstall} onCopy={onCopy} />
         <p className="text-xs text-muted">Reload the window afterwards — the hooks load at session start.</p>
+        <p className="text-xs text-muted" data-testid="plugin-auto-update-hint">
+          So new plugin versions arrive on their own, turn on auto-update: {PLUGIN_AUTO_UPDATE_STEPS}.
+        </p>
       </div>
     );
   }
