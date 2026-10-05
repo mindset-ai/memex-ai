@@ -29,7 +29,6 @@ import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import {
   CADENCE_REFRESH_BYTES,
-  GUIDANCE_CADENCE_FLAG,
   composeCadencedGuidance,
   recordCadenceBytes,
 } from "./guidance-cadence.js";
@@ -56,21 +55,16 @@ function block(id: string, text: string): GuidanceBlock {
 const ALPHA = block("backstop-alpha", "ALPHA GUIDANCE BODY");
 const BETA = block("backstop-beta", "BETA GUIDANCE BODY");
 
-let previousFlag: string | undefined;
 let key: string;
 let keySeq = 0;
 
 beforeEach(() => {
-  previousFlag = process.env[GUIDANCE_CADENCE_FLAG];
-  process.env[GUIDANCE_CADENCE_FLAG] = "1";
   // Per-test unique key [per std-37]: these run in parallel with everything else
   // and the claim row is keyed by session alone.
   key = `backstop-${process.pid}-${Date.now()}-${keySeq++}`;
 });
 
 afterEach(async () => {
-  if (previousFlag === undefined) delete process.env[GUIDANCE_CADENCE_FLAG];
-  else process.env[GUIDANCE_CADENCE_FLAG] = previousFlag;
   await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id = ${key}`);
 });
 

@@ -1749,8 +1749,8 @@ function renderSpecPhaseGuidance(
   // automatically because they share `target: { phase }` shape.
   // spec-510 t-3: `nudge.guidance` is the seat's CADENCED composition — the
   // same blocks, with ones this session has already seen replaced by a single
-  // pointer. Undefined (flag off, or no cadence key) falls through to the
-  // unchanged projection, so "flag off" is byte-identical to pre-spec-510.
+  // pointer. Undefined (no cadence key, or a claim-store failure) falls through to the
+  // unchanged projection, so a keyless call is byte-identical to pre-spec-510.
   const nudgeText = nudge?.guidance ?? toNudge(nudgeInputFor(doc, phase, nudge));
   if (nudgeText.length > 0) {
     lines.push(nudgeText);

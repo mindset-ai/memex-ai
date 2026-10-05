@@ -33,7 +33,6 @@ import { sql } from "drizzle-orm";
 import type { GuidanceBlock } from "@memex/shared";
 import { db } from "../db/connection.js";
 import {
-  GUIDANCE_CADENCE_FLAG,
   composeCadencedGuidance,
   recordCadenceBytes,
 } from "./guidance-cadence.js";
@@ -55,12 +54,9 @@ function block(id: string): GuidanceBlock {
 
 const BLOCKS = ["cost-alpha", "cost-beta", "cost-gamma", "cost-delta"].map(block);
 
-let previousFlag: string | undefined;
 let key: string;
 
 beforeEach(() => {
-  previousFlag = process.env[GUIDANCE_CADENCE_FLAG];
-  process.env[GUIDANCE_CADENCE_FLAG] = "1";
   // `session_id` is the primary key, so the key must be unique per worker AND per
   // call [per std-37 cl-1]: the pool id plus a UUID. `process.pid` is not enough —
   // under vitest's threads pool several workers share one pid.
@@ -69,8 +65,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (previousFlag === undefined) delete process.env[GUIDANCE_CADENCE_FLAG];
-  else process.env[GUIDANCE_CADENCE_FLAG] = previousFlag;
   await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id = ${key}`);
 });
 

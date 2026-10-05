@@ -52,22 +52,11 @@ function log(...args: unknown[]): void {
   console.error("[guidance-cadence]", ...args);
 }
 
-/** The env var gating the cadence (spec-510 dec-6). */
-export const GUIDANCE_CADENCE_FLAG = "GUIDANCE_CADENCE_ENABLED";
-
-const ON_VALUES = new Set(["1", "true", "yes", "on"]);
-
-/**
- * Explicit, default OFF, read LIVE rather than cached at import — the
- * `activation-flag.ts` pattern. Read live is the point: this is a kill switch
- * that takes effect on the next call with no deploy, which matters because the
- * failure mode it guards is silent (an agent quietly less well steered, with no
- * error and no red test). It must also pass through `deploy-config.sh` with
- * set-vs-unset semantics or the next deploy resets a hand-set switch.
- */
-export function guidanceCadenceEnabled(): boolean {
-  return ON_VALUES.has((process.env[GUIDANCE_CADENCE_FLAG] ?? "").trim().toLowerCase());
-}
+// No flag. The cadence was gated by a rollout flag (spec-510 dec-6) until it had
+// held in production; issue-9 retired it on that evidence (12 days ON, s-18).
+// There is no live switch any more. A revert of that retirement is NOT a clean
+// retreat on its own: it restores code that reads the old env vars, so what it
+// does depends on whether they are still set — see PR #788's deploy notes.
 
 /**
  * How many guidance bytes a session must receive, SINCE A GIVEN BLOCK was last
@@ -125,9 +114,8 @@ export interface CadencedGuidance {
 /**
  * Apply the cadence to one response's guidance blocks.
  *
- * Returns `undefined` when the cadence must not apply — the flag is off, or the
- * surface has no key (a stateless MCP path, an unbound chat, the first call of a
- * conversation). The caller then composes exactly as it did before this Spec,
+ * Returns `undefined` when the cadence must not apply — the surface has no key
+ * (a stateless MCP path, an unbound chat, the first call of a conversation). The caller then composes exactly as it did before this Spec,
  * which is why "no key" is a safe state rather than an error: the fallback is
  * today's behaviour.
  *
@@ -152,7 +140,6 @@ export async function composeCadencedGuidance(
   // version of the defect dec-12 exists to fix.
   phase: string,
 ): Promise<CadencedGuidance | undefined> {
-  if (!guidanceCadenceEnabled()) return undefined;
   if (!cadenceKey) return undefined;
   if (blocks.length === 0) return { text: "", suppressed: 0 };
 
@@ -226,7 +213,6 @@ export async function recordCadenceBytes(
   cadenceKey: string | undefined,
   bytes: number,
 ): Promise<void> {
-  if (!guidanceCadenceEnabled()) return;
   // No key means no claim was made either, so a counter recorded here would
   // never be read against anything.
   if (!cadenceKey || bytes <= 0) return;
