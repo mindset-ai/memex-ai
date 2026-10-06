@@ -65,13 +65,15 @@ const PRE_REFACTOR = {
   // untouched tools' output byte-identical and records its numbers there.
   //   t-11 tag fold: create_tag / rename_tag / delete_tag → tag + tag_delete.
   //   Was 1520 / 14_219_879 / 6c61662a…; untouched tools identical (503e8e70…).
-  combinations: 1500,
+  //   t-11 notify fold: memex__send_slack_message / memex__send_discord_message →
+  //   notify. Was 1500 / 14_033_114 / b18e3608…; untouched tools identical (ea4dbf12…).
+  combinations: 1480,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 14_033_114,
-  sha256: 'b18e360851bd7ad2455b861d53617c35ccae2618775d104ebed22324f4240382',
+  totalChars: 13_845_769,
+  sha256: 'c90490ab294db81ff67f3c05aeafb1cb99b98a162be7e8950d947f8a6d909bc0',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

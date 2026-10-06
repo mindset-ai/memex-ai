@@ -45,17 +45,22 @@ const AC_30 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-30";
  * judgement applied to one case; freezing it here would make the rule
  * unfollowable — a future author obeying it correctly would red a test.
  */
-const KNOWN_CLAIM_KINDS = ["handoff:", "block:"];
+// spec-511: `plugin-update:` — the out-of-date checkout plugin notice, once per
+// session. Its loss is RECOVERABLE (the next session is told again), so per the rule
+// it does not carry the user.
+const KNOWN_CLAIM_KINDS = ["handoff:", "block:", "plugin-update:"];
 
 /** Sources that write a claim key. A new writer belongs in this list, and
  *  landing here is itself the prompt to read the rule. */
 const WRITERS = [
   "handoff-delivery.ts",
   "guidance-cadence.ts",
+  "plugin-update-notice.ts",
 ];
 
 describe("spec-510 dec-14 — the claim-key inventory is fixed until someone reads the rule (ac-30)", () => {
   it("only the two known claim kinds are written into the session row", () => {
+    // (Title kept: it is ac-30's identifier. spec-511 added a third kind, below the rule.)
     tagAc(AC_30);
     // Scanned from the writers rather than from a list of strings, so a kind
     // added in either file is caught whatever it is called.

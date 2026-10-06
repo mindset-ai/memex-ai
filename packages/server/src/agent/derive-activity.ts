@@ -14,7 +14,8 @@
 //   - every `readOnlyHint: true` spec (list_*/get_*/search_memex/code reads),
 //   - `assess_spec` for its read modes (phase/narrative/comments) — its
 //     `consolidate` mode mutates via mutate(), so we skip it,
-//   - `memex__send_slack_message` — an external side-effecting *call* that does
+//   - a Slack send (`notify` with destination `slack`; spec-511 t-11 folded
+//     memex__send_slack_message) — an external side-effecting *call* that does
 //     not touch the bus via mutate(), so it can't double-emit.
 // Anything else returns null and the caller stays silent.
 
@@ -22,7 +23,7 @@ import type { ToolName } from "@memex/shared";
 import type { ChangeAction, ChangeEntity } from "../services/bus.js";
 import type { ToolSpec } from "./tool-specs.js";
 
-export const SLACK_TOOL = "memex__send_slack_message" satisfies ToolName;
+export const SLACK_TOOL = "notify" satisfies ToolName;
 
 /** Extract a trailing `b-N`/`std-N`/`doc-N`/`dec-N`/`t-N`/`s-N`/`c-N`-style
  *  handle from a canonical ref or a bare handle. Best-effort: returns the last
@@ -87,7 +88,7 @@ export function deriveActivity(
   }
 
   // Slack send is an external call that doesn't go through mutate().
-  if (name === SLACK_TOOL) {
+  if (name === SLACK_TOOL && input.destination === "slack") {
     const to = typeof input.channelOrUser === "string" ? input.channelOrUser : undefined;
     return {
       action: "called",

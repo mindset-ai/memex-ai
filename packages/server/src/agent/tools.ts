@@ -404,8 +404,8 @@ const REVIEWER_WRITE_ALLOWLIST = operationSet([
   "register_issue:register",
   // Slack + Discord messages — external actions, do not mutate the Spec. A
   // reviewer may ping a teammate or send a status update without editor rights.
-  "memex__send_slack_message:slack",
-  "memex__send_discord_message:discord",
+  "notify:slack",
+  "notify:discord",
   // @mention (spec-79) is NOT here — the tool isn't built, so we don't permit
   // (or advertise) it. Add it when spec-79 lands.
 ]);

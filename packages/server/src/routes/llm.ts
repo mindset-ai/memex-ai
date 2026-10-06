@@ -8,6 +8,7 @@ import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-cl
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
+import { verbArgOf } from "@memex/shared";
 import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
@@ -557,7 +558,11 @@ llmRouter.post("/tools/execute", async (c) => {
   if (mode && !isOperationAllowedInMode(mode, toolName, input)) {
     // spec-511 t-8: decided per (tool, verb); a refused verb on an otherwise
     // allowed tool names the verb, so the agent knows what to hand off.
-    const verb = typeof input.verb === "string" && isToolAllowedInMode(mode, toolName) ? ` (verb: "${input.verb}")` : "";
+    // spec-511 t-11: a tool may dispatch on another argument (notify → destination).
+    const verbArg = verbArgOf(toolName);
+    const requested = input[verbArg];
+    const verb =
+      typeof requested === "string" && isToolAllowedInMode(mode, toolName) ? ` (${verbArg}: "${requested}")` : "";
     const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
     logToolExecution(toolName, input, { error: message });
     return c.json({ error: message }, 403);

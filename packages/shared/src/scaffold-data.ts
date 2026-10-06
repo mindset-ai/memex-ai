@@ -1259,10 +1259,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Add a typed comment to a section, decision, or task. `type=question` is the surface-knowledge-gap channel; `type=cross_reference` requires exactly one FK reference target.',
   update_comment:
     'Resolve a comment (today the only supported status transition) with an optional resolution note.',
-  memex__send_slack_message:
-    'Send a Slack message as the current user via their connected Slack account — the AI→human handoff channel.',
-  memex__send_discord_message:
-    "Send a message to the org's configured Discord webhook channel — the AI→human handoff channel for Discord-first teams. No OAuth required; an admin pastes a webhook URL in /settings/integrations.",
+  notify:
+    "The AI→human handoff, by destination. slack: a message as the current user via their connected Slack account. discord: a message to the org's configured Discord webhook channel — no OAuth required; an admin pastes a webhook URL in /settings/integrations.",
   register_issue:
     'Register a bug/todo Issue against a Spec (any phase). With no Spec ref it persists nothing and returns a two-option assist (promote-to-Spec, or a ranked list of active Specs) — every Issue must be bound to a Spec, no silent default home.',
   list_issues:

@@ -94,24 +94,26 @@ export async function verifyHookKey(raw: string): Promise<MemexHookKey | null> {
 
 // Fire-and-forget lastUsedAt heartbeat. Silent per std-8 §6 — a missed bump only
 // leaves a stale timestamp, so it must never block or fail the request it rides.
-// spec-511: the edit phone-home (routes/spec-checkout.ts) also passes the
-// memex-checkout plugin version that made this use — NULL when the plugin reported
-// none (a 0.2.0 plugin), so the key says which version used it LAST rather than
-// keeping a stale value. Every other caller omits it and leaves the column alone:
-// those routes are not where the plugin reports, and a NULL from them would erase
-// the measurement.
-export function bumpHookKeyLastUsed(keyId: string, pluginVersion?: string | null): void {
+// spec-511: the edit phone-home (routes/spec-checkout.ts) passes `phoneHome`, which
+// also stamps the PLUGIN's own activity clock (last_phonehome_at, 0159) and, when
+// the report's version is usable, records it — NULL when the plugin reported none
+// (a 0.2.0 plugin), so the key says which version used it LAST rather than keeping
+// a stale value. An unusable version (`undefined`) still counts as a phone-home but
+// leaves the stored version alone. Every other caller (the skills route) omits
+// `phoneHome` and touches neither column: those uses are not the plugin's, and
+// counting them would tell people with no plugin to update one.
+export function bumpHookKeyLastUsed(keyId: string, phoneHome?: { version: string | null | undefined }): void {
   void mutate(
     {},
     { memexId: "", entity: HOOK_KEY_ENTITY, action: "updated" },
     async () => {
       await db
         .update(memexHookKeys)
-        .set(
-          pluginVersion === undefined
-            ? { lastUsedAt: sql`now()` }
-            : { lastUsedAt: sql`now()`, lastPluginVersion: pluginVersion },
-        )
+        .set({
+          lastUsedAt: sql`now()`,
+          ...(phoneHome ? { lastPhonehomeAt: sql`now()` } : {}),
+          ...(phoneHome && phoneHome.version !== undefined ? { lastPluginVersion: phoneHome.version } : {}),
+        })
         .where(eq(memexHookKeys.id, keyId));
     },
     { silent: true },

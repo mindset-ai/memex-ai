@@ -96,7 +96,8 @@ describe("spec-156 ac-15: emitMcpActivity (MCP read/advisory emission helper)", 
     const received: ChangeEvent[] = [];
     bus.subscribe({}, (e) => received.push(e));
 
-    emitMcpActivity(specByName("memex__send_slack_message"), "m1", "u1", {
+    emitMcpActivity(specByName("notify"), "m1", "u1", {
+      destination: "slack",
       channelOrUser: "#memex-ai",
       text: "hello",
     });

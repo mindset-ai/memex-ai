@@ -137,10 +137,16 @@ describe("spec-371: record-only phone-home (ac-3, ac-11, ac-16)", () => {
     expect(await until("0.3.0")).toBe("0.3.0");
 
     // Another use of the same key that is NOT the phone-home (the skills route's
-    // hook-key auth) bumps last_used but leaves the version as it was.
+    // hook-key auth) bumps last_used but leaves the version AND the plugin's
+    // phone-home clock as they were (#801 review M1).
+    const phoned = async () =>
+      (await db.select({ at: memexHookKeys.lastPhonehomeAt }).from(memexHookKeys).where(eq(memexHookKeys.id, ctx.keyId)))[0]?.at;
+    const phonedBefore = await phoned();
+    expect(phonedBefore).toBeInstanceOf(Date);
     bumpHookKeyLastUsed(ctx.keyId);
     await new Promise((r) => setTimeout(r, 200));
     expect((await keyRow())?.v).toBe("0.3.0");
+    expect((await phoned())?.getTime()).toBe(phonedBefore!.getTime());
 
     // A 0.2.0 plugin sends no version: its last use reads as NULL, not as a stale "0.3.0".
     expect((await post(ctx.rawKey, base)).status).toBe(201);
