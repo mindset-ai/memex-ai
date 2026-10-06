@@ -45,7 +45,7 @@ const call = (name: string, input: Record<string, unknown>): Promise<string> =>
 
 const text = (path: string, body: string) => ({ path, text: body });
 
-/** A fresh Skill per test, carrying two text files: a.md ("A1") and b.md ("B1"). */
+/** A fresh Skill per test, carrying two text auxiliary files whose contents are "A1" and "B1". */
 async function seedSkill(name: string): Promise<string> {
   const created = await call("skill", {
     verb: "create",
