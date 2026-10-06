@@ -1690,7 +1690,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
   },
 
   // ── Per-phase mcp-footer (the static narrative paragraph appended to MCP
-  //    tool responses). Mirrors `phases/<phase>/mcp-footer.md`. ────────────
+  //    tool responses). Formerly `phases/<phase>/mcp-footer.md`, retired by b-68. ─
   {
     kind: 'guidance_block',
     id: 'phase-summary-draft',
@@ -1701,7 +1701,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Specify/draft MCP footer — mirrors `specify/mcp-footer.md`. The static narrative paragraph appended to mutation responses on draft/specify Specs.',
+      'Specify/draft MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. The static narrative paragraph appended to mutation responses on draft/specify Specs.',
   },
   {
     kind: 'guidance_block',
@@ -1713,7 +1713,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Specify MCP footer — mirrors `specify/mcp-footer.md`. Shares the same paragraph as draft.',
+      'Specify MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. Shares the same paragraph as draft.',
   },
   {
     kind: 'guidance_block',
@@ -1725,7 +1725,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Build MCP footer — mirrors `build/mcp-footer.md`. Appended to mutation responses on build-phase Specs. The AC-nag + sketches paragraph (spec-121 t-1) tells the agent how to read and respond to the two coverage-compliance mechanisms.',
+      'Build MCP footer — formerly mirrored `build/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on build-phase Specs. The AC-nag + sketches paragraph (spec-121 t-1) tells the agent how to read and respond to the two coverage-compliance mechanisms.',
   },
   {
     kind: 'guidance_block',
@@ -1737,7 +1737,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Verify MCP footer — mirrors `verify/mcp-footer.md`. Appended to mutation responses on verify-phase Specs.',
+      'Verify MCP footer — formerly mirrored `verify/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on verify-phase Specs.',
   },
   {
     kind: 'guidance_block',
@@ -1748,7 +1748,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Done MCP footer — mirrors `done/mcp-footer.md`. Appended to mutation responses on done-phase Specs (though done is read-only, the footer still surfaces on any allowed read).',
+      'Done MCP footer — formerly mirrored `done/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on done-phase Specs (though done is read-only, the footer still surfaces on any allowed read).',
   },
 
   // ── Per-phase mcp-descriptions stub (placeholder for per-phase tool
@@ -1764,7 +1764,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for specify — mirrors `specify/mcp-descriptions.md` which today is a stub. Reserved for future per-phase per-tool description overrides; kept as a typed record so t-6/t-7 can swap the file read for a data read.',
+      'Inert mcp-descriptions placeholder for specify — formerly mirrored `specify/mcp-descriptions.md`, a stub retired by b-68. Reserved for future per-phase per-tool description overrides; kept as a typed record so t-6/t-7 can swap the file read for a data read.',
   },
   {
     kind: 'guidance_block',
@@ -1776,7 +1776,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for build — mirrors `build/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for build — formerly mirrored `build/mcp-descriptions.md`, retired by b-68.',
   },
   {
     kind: 'guidance_block',
@@ -1788,7 +1788,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for verify — mirrors `verify/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for verify — formerly mirrored `verify/mcp-descriptions.md`, retired by b-68.',
   },
   {
     kind: 'guidance_block',
@@ -1800,7 +1800,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for done — mirrors `done/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for done — formerly mirrored `done/mcp-descriptions.md`, retired by b-68.',
   },
 
   // ── Per-phase behavioural blocks (mirror `<phase>/system.md` content
