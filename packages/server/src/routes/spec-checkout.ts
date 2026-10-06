@@ -199,7 +199,7 @@ specCheckoutRouter.post("/", async (c) => {
       await setCheckoutThread({ docId: doc.id, userId: actorUserId, thread: threadUid });
     }
 
-    bumpHookKeyLastUsed(hookKey.id, pluginVersion);
+    bumpHookKeyLastUsed(hookKey.id, { version: pluginVersion });
 
     // RECORD-ONLY: a minimal ack, NO steering payload (dec-8).
     return c.json({ recorded: true }, 201);
