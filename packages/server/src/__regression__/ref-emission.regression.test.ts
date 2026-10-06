@@ -232,7 +232,8 @@ const SKIPS = new Map<string, string>([
   // so a dedicated probe here would only duplicate a fixture-heavy setup.
   ["list_skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
-  ["update_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
+  ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
+  ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],
 ]);
 
 interface ProbeCase {

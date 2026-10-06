@@ -528,7 +528,7 @@ export async function buildSkillsContext(
   if (skills.length === 0) {
     return {
       context:
-        "Skills: none yet. This Memex has no Skills. You author Skills, so offer to help the user create their first one — ask them to describe it in plain language, then draft a spec-compliant SKILL.md for their review and create it with `update_skill` once they confirm.",
+        "Skills: none yet. This Memex has no Skills. You author Skills, so offer to help the user create their first one — ask them to describe it in plain language, then draft a spec-compliant SKILL.md for their review and create it with `skill(verb: \"create\")` once they confirm.",
       phase: "specify",
     };
   }
@@ -549,7 +549,7 @@ export async function buildSkillsContext(
   }
   lines.push("");
   lines.push(
-    "To author: draft a new Skill from the user's plain-language description and create it with `update_skill` (create); curate an existing one with `update_skill` (edit / delete / restore) — the one verbed write path the manual UI and MCP share. Gate every mutation with `render_confirmation` first. Navigate the reader to a Skill with `render_navigate`; quote exact SKILL.md text with `render_quote`, never inline quotation marks. You never execute a Skill or touch code — hand off with `render_handoff` for anything outside skill authoring.",
+    "To author: draft a new Skill from the user's plain-language description and create it with `skill(verb: \"create\")`; curate an existing one with `skill` (edit / delete / restore) — the one verbed write path the manual UI and MCP share. Gate every mutation with `render_confirmation` first. Navigate the reader to a Skill with `render_navigate`; quote exact SKILL.md text with `render_quote`, never inline quotation marks. You never execute a Skill or touch code — hand off with `render_handoff` for anything outside skill authoring.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };

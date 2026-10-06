@@ -65,7 +65,7 @@ describe("buildSkillsContext", () => {
       '- skill-2 "repo-auditor" [codebase-access, external-tools]',
     );
     // The authoring guidance names the one verbed write path the UI + MCP share.
-    expect(result.context).toContain("update_skill");
+    expect(result.context).toContain('create it with `skill(verb: "create")`');
     expect(listSkills).toHaveBeenCalledWith("mx-uuid");
   });
 

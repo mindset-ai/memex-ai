@@ -462,10 +462,12 @@ describe('drift guard — disabled/removed tools never reappear as calls', () =>
   // spec-143 deliberately RESTORED `flag_drift` and `propose_standard_change`
   // to the live manifest (commit 94c445f); spec-511 t-11 then folded both, with
   // `accept_standard_change`, into `standard` — so they are removed names again.
+  // The same task renamed `update_skill` to `skill`.
   const REMOVED_TOOLS = [
     'flag_drift',
     'propose_standard_change',
     'accept_standard_change',
+    'update_skill',
     'list_briefs',
     'list_specs',
     'find_symbol',

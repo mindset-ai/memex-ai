@@ -76,6 +76,7 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   flag_drift: { ref: "acme/main/standards/std-5/sections/s-1", observation: "The code retries forever." },
   propose_standard_change: { operations: [{ op: "edit", ref: "acme/main/standards/std-5/clauses/cl-2", body: "New rule." }], rationale: "Bounded retries." },
   accept_standard_change: { ref: "acme/main/standards/std-5/comments/c-3" },
+  update_skill: { verb: "edit", ref: "acme/main/skills/skill-2", skill_md: "---\nname: pdf\ndescription: Use when: reading PDFs.\n---\nSteps." },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -146,6 +147,7 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     arguments: { operations: [{ op: "edit", ref: "acme/main/standards/std-5/clauses/cl-2", body: "New rule." }], rationale: "Bounded retries.", verb: "propose-change" },
   },
   accept_standard_change: { tool: "standard", arguments: { ref: "acme/main/standards/std-5/comments/c-3", verb: "accept-change" } },
+  update_skill: { tool: "skill", arguments: { verb: "edit", ref: "acme/main/skills/skill-2", skill_md: "---\nname: pdf\ndescription: Use when: reading PDFs.\n---\nSteps." } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)
@@ -173,8 +175,12 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
     expect(spec, `${name} → ${call.tool} has no server spec`).toBeDefined();
     const parsed = z.looseObject(spec!.schema as z.ZodRawShape).safeParse(call.arguments);
     expect(parsed.success, `${name} → ${call.tool}: ${parsed.error?.message}`).toBe(true);
-    // What the phase and checkout gates will see (t-8) is the alias's declared verb.
-    expect(resolveOperation(call.tool, call.arguments)?.verb).toBe(retiredToolNames[name as keyof typeof retiredToolNames].verb);
+    // What the phase and checkout gates will see (t-8) is the alias's declared verb —
+    // or, for a renamed verb tool, the verb the caller sent.
+    const declared = retiredToolNames[name as keyof typeof retiredToolNames];
+    const meant = "carriesVerb" in declared ? OLD_CALLS[name].verb : declared.verb;
+    expect(resolveOperation(call.tool, call.arguments)?.verb).toBe(meant);
+    expect(call.verb).toBe(meant);
     expect(call.notice).toMatch(new RegExp(`^${name} is now ${call.tool}\\b.* — this name keeps working for now\\.$`));
   });
 });
@@ -364,7 +370,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
     const session = `t10-${randomBytes(6).toString("hex")}`;
     // The skill does not exist, so the handler fails — and a failed call is
     // logged like any other. What matters is the (resource, verb) on its row.
-    await call(token, "update_skill", { verb: "restore", ref: `${memex}/skills/sk-999999` }, session);
+    await call(token, "skill", { verb: "restore", ref: `${memex}/skills/sk-999999` }, session);
     let rows: Array<typeof mcpToolCalls.$inferSelect> = [];
     for (let i = 0; i < 50 && rows.length < 1; i++) {
       rows = await db
@@ -374,7 +380,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
       if (rows.length < 1) await new Promise((r) => setTimeout(r, 50));
     }
     expect(rows.map((r) => ({ tool: r.toolName, resource: r.resource, verb: r.verb }))).toEqual([
-      { tool: "update_skill", resource: "skill", verb: "restore" },
+      { tool: "skill", resource: "skill", verb: "restore" },
     ]);
   });
 

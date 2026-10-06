@@ -72,13 +72,18 @@ const PRE_REFACTOR = {
   //   standards protocol NAMES these tools in every nudge, so every combination moves;
   //   with each `standard(verb: "x"…)` mapped back to its old name the untouched
   //   tools are byte-identical (3a28cd32…) — the prose-rename approval, spec-510 c-35.
-  combinations: 1440,
+  //   t-11 skill fold: update_skill → skill (a rename) + skill_file, a NEW tool (dec-3
+  //   c-15: the file delete/overwrite may not share a tool with additive verbs). Was
+  //   1440 / 13_518_635 / ae832669…. The other tools' 1420 combinations are byte-
+  //   identical (46ecd3ec…, both sides); skill's 20 equal update_skill's apart from the
+  //   name in the key; the +20 are skill_file's.
+  combinations: 1460,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 13_518_635,
-  sha256: 'ae832669e83eaa57a6f312b4dec6b57c0cbef7d733148b59a5953f8ddfa1585a',
+  totalChars: 13_705_768,
+  sha256: 'f4a20bf6f7c68cc41afec3a3013303830634295be8e96551572de8b706fc8cde',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

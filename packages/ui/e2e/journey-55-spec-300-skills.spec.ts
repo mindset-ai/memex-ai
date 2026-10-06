@@ -185,10 +185,10 @@ test.describe("spec-300 — Skills author → list → view", () => {
   // spec-300 t-15 Increment 2 (ac-46/ac-47/ac-53) — the dedicated skills chat agent
   // docked on the Skills page. Drives it end to end against a cold DB via the
   // deterministic Anthropic fake (MEMEX_ANTHROPIC_FAKE=1): the user describes a
-  // skill and the agent CREATES it through the one validated update_skill write
+  // skill and the agent CREATES it through the one validated skill write
   // path, then the user asks to archive it and the agent ARCHIVES it — both
   // verified against the real Skills service (GET /skills), not the fake. The agent's
-  // authority is skills-only: update_skill is its sole write verb (asserted in the
+  // authority is skills-only: skill is its sole write verb (asserted in the
   // server MODE_TOOLS unit tests). Mirrors the tool-use drive of journey-9.
   test(AGENT_TITLE, async ({ page, resources }) => {
     const tenant = await seedOrgTenant({
@@ -216,7 +216,7 @@ description: Reviews a commit message for format and suggests fixes when it drif
 3. Suggest a corrected subject and body.
 `;
 
-    // Turn 1: the agent responds to the description by calling update_skill(create).
+    // Turn 1: the agent responds to the description by calling skill(create).
     // Turn 2: after the tool_result round-trips, it confirms in prose.
     await clearAnthropicQueue();
     await queueAnthropicResponse({
@@ -225,7 +225,7 @@ description: Reviews a commit message for format and suggests fixes when it drif
         {
           type: "tool_use",
           id: "toolu_j55_create",
-          name: "update_skill",
+          name: "skill",
           input: { verb: "create", memex: memexRef, skill_md: AGENT_SKILL_MD },
         },
       ],
@@ -275,7 +275,7 @@ description: Reviews a commit message for format and suggests fixes when it drif
       .toContain("commit-message-linter");
 
     // ── ARCHIVE THROUGH THE AGENT ───────────────────────────────────────────────
-    // Turn 3: the agent archives the skill (update_skill delete = soft-archive).
+    // Turn 3: the agent archives the skill (skill delete = soft-archive).
     // Turn 4: it confirms. Archiving is non-destructive but hides the skill from list.
     await queueAnthropicResponse({
       textDeltas: [],
@@ -283,7 +283,7 @@ description: Reviews a commit message for format and suggests fixes when it drif
         {
           type: "tool_use",
           id: "toolu_j55_archive",
-          name: "update_skill",
+          name: "skill",
           input: { verb: "delete", ref: skillRef },
         },
       ],

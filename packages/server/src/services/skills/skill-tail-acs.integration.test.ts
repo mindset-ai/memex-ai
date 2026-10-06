@@ -176,7 +176,7 @@ describe("Skill is distinct from Standard and may reference one (ac-5, ac-30)", 
 });
 
 describe("both surfaces shipped under one spec (ac-27)", () => {
-  it("mounts the /skills REST routes AND registers the three MCP skill tools", () => {
+  it("mounts the /skills REST routes AND registers the MCP skill tools", () => {
     tagAc(ac(27));
 
     // In-app surface: the /skills REST routes are mounted on the app.
@@ -186,12 +186,13 @@ describe("both surfaces shipped under one spec (ac-27)", () => {
     expect(skillPaths.some((p) => p.endsWith("/skills") || p.endsWith("/skills/"))).toBe(true);
     expect(skillPaths.some((p) => p.includes("/skills/:handle"))).toBe(true);
 
-    // MCP surface: exactly the three skill tools, declared in the @memex/shared manifest.
+    // MCP surface: exactly the four skill tools, declared in the @memex/shared manifest.
     const manifestNames = new Set(toolManifest.map((t) => t.name));
     expect(manifestNames.has("list_skills")).toBe(true);
     expect(manifestNames.has("get_skill")).toBe(true);
-    expect(manifestNames.has("update_skill")).toBe(true);
-    const skillTools = toolManifest.filter((t) => /^(list_skills|get_skill|update_skill)$/.test(t.name));
-    expect(skillTools).toHaveLength(3);
+    expect(manifestNames.has("skill")).toBe(true);
+    expect(manifestNames.has("skill_file")).toBe(true);
+    const skillTools = toolManifest.filter((t) => /^(list_skills|get_skill|skill|skill_file)$/.test(t.name));
+    expect(skillTools).toHaveLength(4);
   });
 });

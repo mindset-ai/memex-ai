@@ -1,6 +1,6 @@
 // spec-300 t-3 — validate parsed SKILL.md metadata against the Agent Skills
 // standard [dec-11]. Runs on every write path (upload, in-app create/edit, MCP
-// update_skill); this module is the single validation core they all share.
+// skill); this module is the single validation core they all share.
 //
 // Validation is delegated to the Agent Skills reference validator
 // (`validateMetadata` from `skills-ref`, agentskills.io) so "spec-valid" means

@@ -192,8 +192,16 @@ describe("audit: migration-map replacement tools all exist", () => {
     tagAc(AC_ONE_HOP);
     const mcp = liveMcpToolNames();
     const dangling: string[] = [];
-    for (const [oldName, { tool, verb }] of Object.entries(retiredToolNames)) {
+    for (const [oldName, declared] of Object.entries(retiredToolNames)) {
+      const { tool } = declared;
       if (tool === null) continue;
+      // A renamed verb tool carries the caller's verb, so only the tool must be registered;
+      // the shared operation-identity test pins the verbs it kept.
+      if ("carriesVerb" in declared) {
+        if (!mcp.has(tool)) dangling.push(`${oldName} → ${tool} (not registered)`);
+        continue;
+      }
+      const { verb } = declared;
       if (tool in MIGRATION_MAP) dangling.push(`${oldName} → ${tool} (an alias)`);
       else if (!mcp.has(tool)) dangling.push(`${oldName} → ${tool} (not registered)`);
       else if (!operationsOf(tool).some((op) => op === `${tool}:${verb}`)) dangling.push(`${oldName} → ${tool} (no verb "${verb}")`);
@@ -820,11 +828,12 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // spec-300 Skills tools. list_skills is a discovery/list tool (its output is a
   // Skill listing keyed on canonical refs, not a per-entity confirmation), and
   // get_skill returns the SKILL.md body payload (like get_file), not an entity
-  // confirmation. update_skill DOES lead with the Skill `ref:` and emits no UUID
+  // confirmation. skill DOES lead with the Skill `ref:` and emits no UUID
   // — that ref-emission is asserted directly in mcp/skills-tools.integration.
   ["list_skills", "discovery tool — Skill listing (refs as fields), no per-entity confirmation"],
   ["get_skill", "returns the SKILL.md body payload + file TOC, not an entity confirmation"],
-  ["update_skill", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
+  ["skill", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
+  ["skill_file", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
 ]);
 
 describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` and no raw UUID", () => {

@@ -93,9 +93,17 @@ export interface EditSkillInput {
    *  a new path is added. Same union as create-time files. */
   readonly files?: readonly SkillFileInput[];
   /** Auxiliary-file paths to REMOVE from the manifest (+ delete their blobs).
-   *  Removing an absent path is a no-op (idempotent). */
+   *  Removing an absent path is a no-op (idempotent) — except under `existing-only`. */
   readonly removeFiles?: readonly string[];
+  /** spec-511 dec-3 (option 2): which file paths this edit may touch. The REST
+   *  route keeps the default, `add-or-replace`. MCP splits it: `skill(verb: edit)`
+   *  is `new-only` — it never destroys bytes, so a path that exists is refused and
+   *  `removeFiles` is not accepted — and `skill_file` is `existing-only`, where every
+   *  named path must exist. Checked before ANY write (std-53). */
+  readonly filePaths?: SkillFilePathRule;
 }
+
+export type SkillFilePathRule = "add-or-replace" | "new-only" | "existing-only";
 
 /** One table-of-contents entry — path + purpose + type + size, NEVER contents (ac-15). */
 export interface SkillFileTocEntry {
@@ -358,6 +366,7 @@ async function applySkillFileOps(
   addFiles: readonly SkillFileInput[],
   removeFiles: readonly string[],
   ctx: RequestCtx,
+  rule: SkillFilePathRule = "add-or-replace",
 ): Promise<Mutated<SkillFile> | null> {
   if (addFiles.length === 0 && removeFiles.length === 0) return null;
 
@@ -408,7 +417,12 @@ async function applySkillFileOps(
       if (value.storageKind === "bucket" && value.blobUri) {
         writtenBlobKeys.push(value.blobUri);
       }
-      const prior = byPath.get(value.path);
+      // Under `new-only` the path was checked absent before any write. If a concurrent
+      // edit adds it in between, the bare insert hits unique(skillDocId, path) and the
+      // row is not replaced. A binary file's blob key is derived from its path, so in
+      // that window its bytes can still be overwritten; the check makes the window the
+      // only way in.
+      const prior = rule === "new-only" ? undefined : byPath.get(value.path);
       witness = await mutate(
         ctx,
         {
@@ -448,6 +462,59 @@ async function applySkillFileOps(
   }
 
   return witness;
+}
+
+/**
+ * spec-511 dec-3 (option 2): refuse, before any write, a file operation the caller's
+ * path rule does not allow. One path named twice in a single `files` (or
+ * `removeFiles`) list is refused under every rule: the second entry used to replace
+ * the first silently.
+ */
+async function assertFilePathRule(
+  skillDocId: string,
+  addFiles: readonly SkillFileInput[],
+  removeFiles: readonly string[],
+  rule: SkillFilePathRule,
+): Promise<void> {
+  const addPaths = addFiles.map((f) => f.path.trim());
+  const removePaths = removeFiles.map((p) => p.trim());
+  const repeated = [addPaths, removePaths].flatMap((list) =>
+    list.filter((path, i) => list.indexOf(path) !== i),
+  );
+  if (repeated.length > 0) {
+    throw new ValidationError(
+      `Each file path may appear once per call; repeated: ${[...new Set(repeated)].join(", ")}.`,
+    );
+  }
+  if (rule === "add-or-replace") return;
+  if (rule === "new-only" && removeFiles.length > 0) {
+    throw new ValidationError(
+      'Removing a file is irreversible, so `skill(verb: "edit")` does not do it. Use `skill_file(verb: "delete", ref, paths)`. Nothing was changed.',
+    );
+  }
+  const existing = new Set(
+    (
+      await db
+        .select({ path: skillFiles.path })
+        .from(skillFiles)
+        .where(eq(skillFiles.skillDocId, skillDocId))
+    ).map((row) => row.path),
+  );
+  if (rule === "new-only") {
+    const taken = addPaths.filter((path) => existing.has(path));
+    if (taken.length > 0) {
+      throw new ValidationError(
+        `These paths already exist on the Skill: ${taken.join(", ")}. Overwriting a file is irreversible, so \`skill(verb: "edit")\` only adds new paths. Use \`skill_file(verb: "replace", ref, files)\` to overwrite them. Nothing was changed.`,
+      );
+    }
+    return;
+  }
+  const missing = [...addPaths, ...removePaths].filter((path) => !existing.has(path));
+  if (missing.length > 0) {
+    throw new ValidationError(
+      `These paths do not exist on the Skill: ${missing.join(", ")}. Existing paths: ${[...existing].join(", ") || "none"}. To add a new file, use \`skill(verb: "edit", ref, files)\`. Nothing was changed.`,
+    );
+  }
 }
 
 // ── Public service surface ────────────────────────────────────────────────────
@@ -653,6 +720,7 @@ export async function editSkill(
       throw new ValidationError("Each skill file requires a non-empty path");
     }
   }
+  await assertFilePathRule(doc.id, addFiles, removeFiles, input.filePaths ?? "add-or-replace");
 
   // Doc-column change — only issued when there IS one (avoids an empty UPDATE on a
   // files-only edit).
@@ -700,7 +768,14 @@ export async function editSkill(
   }
 
   // Auxiliary-file add/replace/remove (spec-300 issue-7).
-  const fileWitness = await applySkillFileOps(memexId, doc.id, addFiles, removeFiles, ctx);
+  const fileWitness = await applySkillFileOps(
+    memexId,
+    doc.id,
+    addFiles,
+    removeFiles,
+    ctx,
+    input.filePaths,
+  );
 
   // The read fields come from the updated doc row when a doc-column changed, else from
   // the already-loaded doc (which carries handle/title/description/caps + ns/mx slugs).

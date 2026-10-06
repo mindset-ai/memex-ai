@@ -27,8 +27,8 @@
 import type { HomePhase } from './spec-readiness.js';
 
 /** spec-511 t-7 (dec-4): one operation a tool performs. A tool is a resource plus
- *  the verbs it dispatches; today every tool except `update_skill` has exactly
- *  one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
+ *  the verbs it dispatches; when this was written every tool except `update_skill`
+ *  (now `skill`) had exactly one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
  *  phase gate, and they are declared PER VERB because folding (t-11…t-15) puts
  *  several operations behind one tool — std-54 cl-2/cl-3 then forbid a tool whose
  *  verbs disagree on `readOnly` or `destructive`. */
@@ -800,10 +800,10 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
-    name: 'update_skill',
+    name: 'skill',
     summary:
-      'Create, edit, delete, or restore a Skill: import SKILL.md files into a Memex. create: memex + skill_md (+ capabilities/files); edit: ref + skill_md/capabilities/files (add/replace)/remove_files; delete/restore: ref.',
-    args: 'update_skill(verb, memex?, ref?, skill_md?, capabilities?, files?, remove_files?)',
+      'Create, edit, delete, or restore a Skill: import SKILL.md files into a Memex. create: memex + skill_md (+ capabilities/files); edit: ref + skill_md/capabilities/files (new paths only); delete/restore: ref.',
+    args: 'skill(verb, memex?, ref?, skill_md?, capabilities?, files?, remove_files?)',
     group: 'build',
     resource: 'skill',
     verbs: {
@@ -811,6 +811,21 @@ const TOOL_MANIFEST_ENTRIES = [
       edit: { homePhase: null, readOnly: false, destructive: false },
       delete: { homePhase: null, readOnly: false, destructive: false },
       restore: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+  // spec-511 dec-3 (c-15, option 2): the two operations that destroy an auxiliary
+  // file's bytes — removing it, or overwriting it at the same path — live apart from
+  // the additive `skill` verbs, so each tool's destructiveHint tells the truth.
+  {
+    name: 'skill_file',
+    summary:
+      "Remove or overwrite a Skill's auxiliary files. Irreversible: the old bytes are gone. delete: ref + paths; replace: ref + files whose paths already exist. Add a new path with skill(verb: \"edit\").",
+    args: 'skill_file(verb, ref, paths?, files?)',
+    group: 'build',
+    resource: 'skill-file',
+    verbs: {
+      delete: { homePhase: null, readOnly: false, destructive: true },
+      replace: { homePhase: null, readOnly: false, destructive: true },
     },
   },
 
