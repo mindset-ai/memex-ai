@@ -816,7 +816,7 @@ const PHASE_PLAN_DOC_MANIPULATION: PromptBlockNode = {
     '- Only use a mutating tool when the user explicitly asks. Don\'t proactively add sections, create tasks, or resolve decisions.\n' +
     '- When a resolved decision changes the shape of the work, reflect it in the affected sections with `update_section` before moving on. The Spec is the source of truth — if a decision isn\'t reflected in the narrative, it hasn\'t truly been made.',
   rationale:
-    'Per-phase mutation etiquette — overlays the cross-phase mutation-protocol with specify-specific restraint and the "Spec-is-source-of-truth" reminder. Mirrors the "## Document manipulation in specify" block.',
+    'Per-phase mutation etiquette — overlays the cross-phase mutation-protocol with specify-specific restraint and the "Spec-is-source-of-truth" reminder. Formerly mirrored the "## Document manipulation in specify" block of `specify/system.md`, retired by b-68.',
 };
 
 const PHASE_PLAN_SEARCH: PromptBlockNode = {
@@ -873,7 +873,7 @@ const PHASE_BUILD_DOC_MANIPULATION: PromptBlockNode = {
     '- Executing ready tasks is the job here — pick them up and run them, ticking acceptance criteria, without asking for per-action confirmation. For ad-hoc edits outside an active task, confirm first as usual.\n' +
     '- If a mid-build decision surfaces, capture it with `create_decision` — and if the work depends on it, consider stepping back to `specify` until it is resolved.',
   rationale:
-    'Build-phase mutation etiquette — overrides the cross-phase confirm-first rule for in-task work. Mirrors the "## Document manipulation in build" block.',
+    'Build-phase mutation etiquette — overrides the cross-phase confirm-first rule for in-task work. Formerly mirrored the "## Document manipulation in build" block of `build/system.md`, retired by b-68.',
 };
 
 const PHASE_BUILD_SEARCH: PromptBlockNode = {
@@ -954,7 +954,7 @@ const PHASE_VERIFY_DOC_MANIPULATION: PromptBlockNode = {
     '- Only mutate when the user asks or verification work calls for it (e.g. re-opening a task).\n' +
     '- Resolve open drift comments before recommending close.',
   rationale:
-    'Verify-phase mutation etiquette — back to the conservative cross-phase posture, plus the drift-must-be-resolved gate. Mirrors the "## Document manipulation in verify" block.',
+    'Verify-phase mutation etiquette — back to the conservative cross-phase posture, plus the drift-must-be-resolved gate. Formerly mirrored the "## Document manipulation in verify" block of `verify/system.md`, retired by b-68.',
 };
 
 const PHASE_VERIFY_SEARCH: PromptBlockNode = {
