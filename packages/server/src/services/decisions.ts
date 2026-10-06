@@ -603,8 +603,8 @@ export async function rejectDecision(
  *
  * NOTE: a chosenOptionIndex flip after build is a real scope change — the
  * build-readiness rubric (`assess_spec({mode:'phase',target:'build'})`) ought
- * to detect this and invalidate the narrative anchor, but doesn't today. See
- * scratchpad-wic/memex/todos/decision-prose-is-immutable.md for the follow-up.
+ * to detect this and invalidate the narrative anchor, but doesn't today. The
+ * follow-up is tracked as spec-133 issue-1.
  */
 export interface UpdateDecisionFields {
   title?: string;

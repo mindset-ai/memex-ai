@@ -17,7 +17,5 @@
   {"file": "packages/server/src/services/email/comms-conversion.fixture.ts", "cited": "packages/server/src/services/comms-conversion.fixture.ts", "reason": "the mirror's path in the memex-backstage repo; this file is kept byte-identical across both repos"},
   {"file": "packages/server/src/services/shared/slug.ts", "cited": "infra/url-map.yaml", "reason": "a file in the memex-website repository"},
   {"file": "packages/server/src/services/shared/slug.ts", "cited": "memex-website/src/lib/routes.ts", "reason": "a file in the memex-website repository"},
-  {"file": "packages/server/src/services/shared/slug.ts", "cited": "routes.ts", "reason": "the memex-website routes file named two lines above"},
-  {"file": "packages/server/src/services/decisions.ts", "cited": "scratchpad-wic/memex/todos/decision-prose-is-immutable.md", "reason": "a note in a personal scratchpad outside the repo; the follow-up it names is not tracked here"},
-  {"file": "packages/ui/src/pages/live/worldDots.ts", "cited": "scratchpad/gen-dots.mjs", "reason": "the generator lives in a local scratchpad, not in the repo"}
+  {"file": "packages/server/src/services/shared/slug.ts", "cited": "routes.ts", "reason": "the memex-website routes file named two lines above"}
 ]
