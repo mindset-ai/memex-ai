@@ -8,8 +8,8 @@
 //            protection, recorded in the Spec's QA report).
 //
 // The regression this catches: someone vendoring the Flutter desktop client in
-// as a workspace package (a `packages/*` dir carrying a pubspec.yaml), which
-// would re-couple the client to this workspace.
+// as a workspace package (a `packages/*` dir carrying a Flutter pubspec
+// manifest), which would re-couple the client to this workspace.
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
