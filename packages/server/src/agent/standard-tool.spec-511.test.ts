@@ -38,7 +38,8 @@ describe("standard refuses what the folded schema can no longer require", () => 
   });
 
   it("an absent or unknown verb is refused, never dispatched", async () => {
-    for (const verb of [undefined, "delete", "flag_drift"]) {
+    // Own keys only: a prototype name must be an unknown verb, not a TypeError.
+    for (const verb of [undefined, "delete", "flag_drift", "constructor", "toString", "__proto__"]) {
       const { ctx, resolveRef } = untouchableCtx();
       await expect(
         standardSpec.handler({ verb, ref: "ns/mx/standards/std-1/comments/c-1" }, ctx),
@@ -47,11 +48,58 @@ describe("standard refuses what the folded schema can no longer require", () => 
     }
   });
 
-  it("each verb reaches its own body (the first lookup), not another verb's", async () => {
-    const { ctx, resolveRef } = untouchableCtx();
+  it.each([
+    ["operations", [{ op: "edit", ref: "ns/mx/standards/std-1/clauses/cl-1", body: "x" }]],
+    ["body", "x"],
+    ["observation", "x"],
+    ["decisionRef", "x"],
+    ["rationale", "x"],
+  ])(
+    "accept-change refuses a supplied %s instead of ignoring it (spec-530 ac-11)",
+    async (arg, value) => {
+      const { ctx, resolveRef } = untouchableCtx();
+      await expect(
+        standardSpec.handler(
+          { verb: "accept-change", ref: "ns/mx/standards/std-1/comments/c-1", [arg]: value },
+          ctx,
+        ),
+      ).rejects.toThrowError(new RegExp(`takes the proposal \`ref\` and nothing else — remove \`${arg}\``));
+      expect(resolveRef).not.toHaveBeenCalled();
+    },
+  );
+
+  // Each verb's body checks the entity kind its ref must resolve to, so feeding one
+  // verb the entity another verb wants tells the bodies apart: a swapped dispatch
+  // would refuse with the OTHER verb's message.
+  function ctxResolvingTo(kind: "section" | "comment") {
+    const resolveRef = vi.fn(async () => ({ entity: { kind, row: { id: "row-1" } }, memexId: "m-1" }));
+    return { ctx: { userId: "u-1", channel: "in_app_agent", resolveRef } as never, resolveRef };
+  }
+
+  it("accept-change runs its own body: a section ref is refused as not a proposal comment", async () => {
+    const { ctx } = ctxResolvingTo("section");
     await expect(
-      standardSpec.handler({ verb: "accept-change", ref: "ns/mx/standards/std-1/comments/c-1" }, ctx),
-    ).rejects.toThrowError(/resolveRef must not be reached/);
-    expect(resolveRef).toHaveBeenCalledWith("ns/mx/standards/std-1/comments/c-1");
+      standardSpec.handler({ verb: "accept-change", ref: "ns/mx/standards/std-1/sections/s-1" }, ctx),
+    ).rejects.toThrowError(/standard\(verb: "accept-change"\) takes a proposal comment ref \(c-N\); got section/);
+  });
+
+  it("flag-drift runs its own body: a comment ref is refused as not a standard section", async () => {
+    const { ctx } = ctxResolvingTo("comment");
+    await expect(
+      standardSpec.handler(
+        { verb: "flag-drift", ref: "ns/mx/standards/std-1/comments/c-1", observation: "drifted" },
+        ctx,
+      ),
+    ).rejects.toThrowError(/Expected a standard section ref .*; got comment/);
+  });
+
+  it("propose-change runs its own body: a section target is refused as not a clause", async () => {
+    const { ctx } = ctxResolvingTo("section");
+    await expect(
+      standardSpec.handler(
+        { verb: "propose-change", operations: [{ op: "delete", ref: "ns/mx/standards/std-1/sections/s-1" }] },
+        ctx,
+      ),
+    ).rejects.toThrowError(/standard\(verb: "propose-change"\) targets clauses \(cl-N\); got section/);
   });
 });

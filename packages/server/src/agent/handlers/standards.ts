@@ -283,10 +283,19 @@ const acceptChangeVerb: StandardVerb = async (input, ctx) => {
 // What each verb cannot do without, checked before any lookup or write: the folded
 // schema makes them optional (no one verb needs all of them), and the in-app path
 // does not run the zod schema at all (spec-511 issue-5).
-const STANDARD_VERBS: Readonly<Record<string, { run: StandardVerb; needs: readonly string[] }>> = {
-  "flag-drift": { run: flagDriftVerb, needs: ["ref", "observation"] },
-  "propose-change": { run: proposeChangeVerb, needs: ["operations"] },
-  "accept-change": { run: acceptChangeVerb, needs: ["ref"] },
+// `forbids` is the other half for accept-change (spec-530 ac-11): it applies exactly
+// what was proposed, so an argument that reads like an edit is refused rather than
+// ignored — ignoring it would let an agent report an edit that never landed.
+const STANDARD_VERBS: Readonly<
+  Record<string, { run: StandardVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  "flag-drift": { run: flagDriftVerb, needs: ["ref", "observation"], forbids: [] },
+  "propose-change": { run: proposeChangeVerb, needs: ["operations"], forbids: [] },
+  "accept-change": {
+    run: acceptChangeVerb,
+    needs: ["ref"],
+    forbids: ["operations", "observation", "decisionRef", "rationale", "body"],
+  },
 };
 
 export const standardsTools: ToolSpec[] = [
@@ -433,7 +442,11 @@ export const standardsTools: ToolSpec[] = [
       verbose: VERBOSE_FIELD,
     },
     handler: async (input, ctx) => {
-      const verb = typeof input.verb === "string" ? STANDARD_VERBS[input.verb] : undefined;
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const verb =
+        typeof input.verb === "string" && Object.hasOwn(STANDARD_VERBS, input.verb)
+          ? STANDARD_VERBS[input.verb]
+          : undefined;
       if (!verb) {
         throw new ValidationError(
           `Unknown verb ${JSON.stringify(input.verb)} for \`standard\` — use one of flag-drift, propose-change, accept-change.`,
@@ -443,6 +456,14 @@ export const standardsTools: ToolSpec[] = [
       if (missing.length > 0) {
         throw new ValidationError(
           `\`standard(verb: "${input.verb as string}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
+        );
+      }
+      const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+      if (supplied.length > 0) {
+        throw new ValidationError(
+          `\`standard(verb: "${input.verb as string}")\` takes the proposal \`ref\` and nothing else — ` +
+            `remove ${supplied.map((a) => `\`${a}\``).join(", ")}. What lands is exactly what was proposed; ` +
+            `to change it, propose again with \`standard(verb: "propose-change")\`.`,
         );
       }
       return verb.run(input, ctx);

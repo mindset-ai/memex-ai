@@ -107,7 +107,6 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
     );
     // Standards-named verbs survive the consolidation.
     expect(names).toContain("standard");
-    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
     // Generic doc tools handle list/get/create/update.
     expect(names).toContain("list_docs");

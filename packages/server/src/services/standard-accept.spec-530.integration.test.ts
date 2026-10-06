@@ -152,19 +152,19 @@ describe("spec-530 t-4: a proposal is applied and resolved in one operation", ()
     expect((await liveRows(sectionId))[0].body).toBe(proposedText);
   });
 
-  it("exposes no body or target parameter on the tool at all (ac-11)", async () => {
+  it("refuses a body or target argument on accept rather than ignoring it (ac-11)", async () => {
     tagAc(`${AC}/ac-11`);
     // spec-511 t-11: the apply verb is now `standard(verb: "accept-change")`, and the
-    // folded schema carries `operations` for propose-change. So the claim is held by
-    // behaviour instead of by schema shape: accept-change reads the ref and NOTHING
-    // else — a smuggled `operations` / `body` changes nothing that lands.
+    // folded schema carries `operations` for propose-change — so "no such parameter
+    // exists" can no longer hold. What holds instead: accept-change REFUSES an edit-like
+    // argument before any lookup. Ignoring it would let an agent pass an edit, get
+    // "Proposal accepted", and tell the user its edit landed when it did not.
     const spec = toolSpecs.find((s) => s.name === "standard");
     expect(spec, "standard is not registered").toBeDefined();
 
     const { sectionId, clauses } = await seededStandard(["the original rule"]);
-    const proposedText = "the reviewed correction";
     const proposal = await proposeStandardChange(memexId, [
-      { op: "edit", clauseId: clauses[0].id, after: proposedText },
+      { op: "edit", clauseId: clauses[0].id, after: "the reviewed correction" },
     ]);
     const comment = await commentRow(proposal.comment.id);
     const ctx = {
@@ -174,17 +174,24 @@ describe("spec-530 t-4: a proposal is applied and resolved in one operation", ()
       resolveRef: async () => ({ entity: { kind: "comment", row: comment }, memexId }),
     } as unknown as Parameters<NonNullable<typeof spec>["handler"]>[1];
 
-    await spec!.handler(
-      {
-        verb: "accept-change",
-        ref: "ns/mx/standards/std-1/comments/c-1",
-        operations: [{ op: "edit", ref: "ns/mx/standards/std-1/clauses/cl-1", body: "SMUGGLED" }],
-        body: "SMUGGLED",
-      },
-      ctx,
-    );
+    await expect(
+      spec!.handler(
+        {
+          verb: "accept-change",
+          ref: "ns/mx/standards/std-1/comments/c-1",
+          operations: [{ op: "edit", ref: "ns/mx/standards/std-1/clauses/cl-1", body: "SMUGGLED" }],
+        },
+        ctx,
+      ),
+    ).rejects.toThrowError(/takes the proposal `ref` and nothing else — remove `operations`/);
 
-    expect((await liveRows(sectionId)).map((r) => r.body)).toEqual([proposedText]);
+    // Nothing was written: the rule still reads as it did, the proposal is still open.
+    expect((await liveRows(sectionId)).map((r) => r.body)).toEqual(["the original rule"]);
+    expect((await commentRow(proposal.comment.id))!.resolvedAt).toBeNull();
+
+    // And the ref alone applies exactly what was proposed.
+    await spec!.handler({ verb: "accept-change", ref: "ns/mx/standards/std-1/comments/c-1" }, ctx);
+    expect((await liveRows(sectionId)).map((r) => r.body)).toEqual(["the reviewed correction"]);
   });
 
   it("emits so an open Inbox and the drift-count chip both clear themselves (ac-12)", async () => {
