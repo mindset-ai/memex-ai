@@ -562,7 +562,7 @@ const ISSUES_SERVER_TOOLS = operationSet([
 
 // spec-300 t-15 (dec-23): the SKILLS agent's focused server surface. Its world is
 // this Memex's Skills — it drafts new ones from a description AND curates existing
-// ones (create / edit / archive / restore, all through the ONE verbed update_skill
+// ones (create / edit / archive / restore, all through the ONE verbed skill
 // write path the manual UI + MCP share). list_skills / get_skill ground it in the
 // catalogue; search_memex / get_doc give it the broad Memex-wide awareness every
 // in-app agent has (std-38). It never reaches the doc / decision / task / standard
@@ -572,10 +572,10 @@ const ISSUES_SERVER_TOOLS = operationSet([
 const SKILLS_SERVER_TOOLS = operationSet([
   "list_skills:list",
   "get_skill:get",
-  "update_skill:create",
-  "update_skill:edit",
-  "update_skill:delete",
-  "update_skill:restore",
+  "skill:create",
+  "skill:edit",
+  "skill:delete",
+  "skill:restore",
   "search_memex:search",
   "get_doc:get",
 ]);

@@ -11,13 +11,16 @@
 // This file checks the manifest half offline. The server half — the handler's
 // own annotation equals the one derived here, and every delete is audited
 // hard-vs-soft — lives in server/src/__regression__/tool-annotations.regression.test.ts.
+import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, expect, it } from 'vitest';
-import { retiredToolNames } from './retired-tool-names.js';
+import { resolveRetiredCall, retiredToolNames } from './retired-tool-names.js';
 import { resolveOperation, type ToolManifestDeclaration, toolManifest } from './tool-manifest.js';
 
-// Not tagged to ac-8 yet: that AC also claims every `destructiveHint: false` is
-// truthful, and update_skill(edit) hard-deletes skill files until t-11 splits
-// file removal into skill_file_delete. t-11 tags these tests (#777 review M2).
+// Tagged to ac-8 from t-11 on: skill(verb: "edit") no longer removes or overwrites
+// a file — that moved to skill_file, annotated destructive (dec-3 c-15, option 2) —
+// so every `destructiveHint: false` now describes what its verbs can do. Until then
+// these stayed untagged (#777 review M2).
+const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-8';
 
 const KEBAB = /^[a-z][a-z-]*[a-z]$/;
 
@@ -74,10 +77,12 @@ describe('every manifest entry declares its operation identity (spec-511 t-7)', 
 
 describe('no tool mixes verbs its annotation cannot describe (spec-511 t-7, std-54 cl-2/cl-3)', () => {
   it('the live manifest has none', () => {
+    tagAc(AC_8);
     expect(mixedAnnotationViolations(toolManifest)).toEqual([]);
   });
 
   it('goes red on a hard delete folded into an additive tool', () => {
+    tagAc(AC_8);
     const seeded: ToolManifestDeclaration = {
       name: 'task',
       summary: 'seeded fixture',
@@ -95,6 +100,7 @@ describe('no tool mixes verbs its annotation cannot describe (spec-511 t-7, std-
   });
 
   it('goes red on a read folded into a write tool', () => {
+    tagAc(AC_8);
     const seeded: ToolManifestDeclaration = {
       name: 'ac',
       summary: 'seeded fixture',
@@ -129,13 +135,33 @@ describe('retired names are declared once, beside the manifest (spec-511 t-7, de
   });
 
   it('every alias resolves in one hop to a live tool and one of its verbs', () => {
-    for (const [oldName, { tool, verb }] of Object.entries(retiredToolNames)) {
+    for (const [oldName, declared] of Object.entries(retiredToolNames)) {
+      const { tool } = declared;
       if (tool === null) continue;
       expect(Object.hasOwn(retiredToolNames, tool), `${oldName} → ${tool} chains to an alias`).toBe(false);
       const target = live.get(tool);
       expect(target, `${oldName} → ${tool} is not a live tool`).toBeDefined();
-      expect(Object.keys(target!.verbs), `${oldName} → ${tool}(verb: ${verb})`).toContain(verb);
+      if ('carriesVerb' in declared) continue; // pinned verb by verb below
+      expect(Object.keys(target!.verbs), `${oldName} → ${tool}(verb: ${declared.verb})`).toContain(declared.verb);
     }
+  });
+
+  it('a renamed verb tool keeps every verb its old name had, and the caller\'s verb carries over', () => {
+    // update_skill dispatched create | edit | delete | restore before t-11 renamed it.
+    expect(Object.keys(live.get('skill')!.verbs)).toEqual(['create', 'edit', 'delete', 'restore']);
+    for (const verb of ['create', 'edit', 'delete', 'restore']) {
+      const call = resolveRetiredCall('update_skill', { verb, ref: 'acme/main/skills/skill-1' });
+      expect(call).toEqual({
+        kind: 'dispatch',
+        tool: 'skill',
+        verb,
+        arguments: { verb, ref: 'acme/main/skills/skill-1' },
+        notice: 'update_skill is now skill, with the same verb — this name keeps working for now.',
+      });
+    }
+    // No verb sent: nothing is invented — the replacement refuses it with its own message.
+    const bare = resolveRetiredCall('update_skill', { ref: 'acme/main/skills/skill-1' });
+    expect(bare?.kind === 'dispatch' && bare.verb).toBeNull();
   });
 
   it('the tombstones are exactly the codebase-intelligence names doc-24 left without a tool', () => {

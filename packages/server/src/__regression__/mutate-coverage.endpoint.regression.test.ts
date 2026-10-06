@@ -196,15 +196,22 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   ],
   assign_spec: [{ entity: "doc_assignee", action: "created" }],
   unassign_spec: [{ entity: "doc_assignee", action: "deleted" }],
-  // skills-service.ts (spec-300) — the verb-dispatched update_skill fans out per
-  // verb: create mints a docType='skill' document (+ stamps its columns, + a
-  // skill_file row per auxiliary file); edit updates the doc (+ its body section
-  // when the SKILL.md changed); delete soft-archives the doc (document/updated).
-  update_skill: [
+  // skills-service.ts (spec-300) — the verb-dispatched skill (update_skill until
+  // spec-511 t-11) fans out per verb: create mints a docType='skill' document (+
+  // stamps its columns, + a skill_file row per auxiliary file); edit updates the doc
+  // (+ its body section when the SKILL.md changed) and adds files at new paths only;
+  // delete soft-archives the doc (document/updated).
+  skill: [
     { entity: "document", action: "created" },
     { entity: "document", action: "updated" },
     { entity: "section", action: "updated" },
     { entity: "skill_file", action: "created" },
+  ],
+  // skill_file (spec-511 dec-3): delete drops manifest rows; replace overwrites a
+  // file at an existing path (skill_file/updated).
+  skill_file: [
+    { entity: "skill_file", action: "deleted" },
+    { entity: "skill_file", action: "updated" },
   ],
   // comments.ts
   add_comment: [{ entity: "comment", action: "created" }],

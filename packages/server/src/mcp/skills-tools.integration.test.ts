@@ -1,5 +1,5 @@
 // spec-300 t-4 — integration tests for the three Skills MCP tools (list_skills,
-// get_skill, verb-dispatched update_skill), exercised through the real handler +
+// get_skill, verb-dispatched skill), exercised through the real handler +
 // the real tenancy resolver (resolveWorkspaceForRead), over a seeded Memex.
 //
 // The handlers wrap the t-10 Skills service; these tests prove the tool surface:
@@ -117,20 +117,23 @@ afterAll(async () => {
 });
 
 describe("skills MCP tools — registration + std-16 parity (ac-28)", () => {
-  it("registers exactly three tools and the manifest ↔ specs parity holds", () => {
+  it("registers the four skill tools and the manifest ↔ specs parity holds", () => {
     tagAc(AC(28));
     const names = new Set(toolSpecs.map((t) => t.name));
     expect(names.has("list_skills")).toBe(true);
     expect(names.has("get_skill")).toBe(true);
-    expect(names.has("update_skill")).toBe(true);
+    expect(names.has("skill")).toBe(true);
 
-    // Exactly three skill-named tools — no per-verb create/edit/delete tools.
+    // Four skill-named tools — no per-verb create/edit/delete tools. spec-511 dec-3
+    // split the irreversible file operations out of skill into skill_file.
     const skillNamed = [...names].filter((n) => /skill/i.test(n)).sort();
-    expect(skillNamed).toEqual(["get_skill", "list_skills", "update_skill"]);
+    expect(skillNamed).toEqual(["get_skill", "list_skills", "skill", "skill_file"]);
 
-    // update_skill is the single verb-dispatched write tool.
-    expect(Object.keys(specByName("update_skill").schema)).toContain("verb");
-    expect(specByName("update_skill").annotations.readOnlyHint).toBe(false);
+    // skill is the additive verb-dispatched write tool; skill_file the destructive one.
+    expect(Object.keys(specByName("skill").schema)).toContain("verb");
+    expect(specByName("skill").annotations.readOnlyHint).toBe(false);
+    expect(specByName("skill").annotations.destructiveHint).toBe(false);
+    expect(specByName("skill_file").annotations.destructiveHint).toBe(true);
     expect(specByName("list_skills").annotations.readOnlyHint).toBe(true);
     expect(specByName("get_skill").annotations.readOnlyHint).toBe(true);
 
@@ -146,7 +149,7 @@ describe("skills MCP tools — registration + std-16 parity (ac-28)", () => {
 describe("list_skills / get_skill read shapes (ac-32, ac-4)", () => {
   it("list_skills returns name+description+capabilities, never body or allowed-tools (ac-32)", async () => {
     tagAc(AC(32));
-    await call("update_skill", {
+    await call("skill", {
       verb: "create",
       memex: `${nsA}/main`,
       skill_md: reconstructSkillMd({
@@ -169,7 +172,7 @@ describe("list_skills / get_skill read shapes (ac-32, ac-4)", () => {
 
   it("get_skill returns the body + a file TOC (no inline contents); path yields a signed URL (ac-4)", async () => {
     tagAc(AC(4));
-    const created = await call("update_skill", {
+    const created = await call("skill", {
       verb: "create",
       memex: `${nsA}/main`,
       skill_md: reconstructSkillMd({
@@ -219,7 +222,7 @@ describe("update_skill create → edit → delete round-trip + duplicate (ac-31,
     tagAc(AC(36));
 
     // CREATE
-    const created = await call("update_skill", {
+    const created = await call("skill", {
       verb: "create",
       memex: `${nsA}/main`,
       skill_md: reconstructSkillMd({
@@ -237,7 +240,7 @@ describe("update_skill create → edit → delete round-trip + duplicate (ac-31,
 
     // DUPLICATE (ac-36) — same name → user-visible rejection.
     await expect(
-      call("update_skill", {
+      call("skill", {
         verb: "create",
         memex: `${nsA}/main`,
         skill_md: reconstructSkillMd({
@@ -249,7 +252,7 @@ describe("update_skill create → edit → delete round-trip + duplicate (ac-31,
     ).rejects.toThrow(/already exists/i);
 
     // EDIT (ac-31) — new SKILL.md re-reads verbatim.
-    await call("update_skill", {
+    await call("skill", {
       verb: "edit",
       ref,
       skill_md: reconstructSkillMd({
@@ -263,7 +266,7 @@ describe("update_skill create → edit → delete round-trip + duplicate (ac-31,
     expect(edited).toContain("After edit. Use when: testing the round-trip.");
 
     // DELETE (ac-20) — soft-archive; the skill drops out of get + list.
-    const deleted = await call("update_skill", { verb: "delete", ref });
+    const deleted = await call("skill", { verb: "delete", ref });
     expect(deleted).toContain(`ref: ${ref}`);
     await expect(call("get_skill", { ref })).rejects.toThrow();
     const listAfter = await call("list_skills", { memex: `${nsA}/main` });
@@ -285,7 +288,7 @@ describe("cross-Memex tenancy — not-found (ac-11)", () => {
       McpAuthError,
     );
     await expect(
-      call("update_skill", { verb: "delete", ref: foreignRef }),
+      call("skill", { verb: "delete", ref: foreignRef }),
     ).rejects.toBeInstanceOf(McpAuthError);
   });
 });
@@ -314,7 +317,7 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
     tagAc(AC(64));
 
     // Seed: a solo skill in each Memex, plus one SAME-named skill in both.
-    await call("update_skill", {
+    await call("skill", {
       verb: "create",
       memex: `${nsA}/main`,
       skill_md: reconstructSkillMd({
@@ -323,7 +326,7 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
         body: "A body.",
       }),
     });
-    await call("update_skill", {
+    await call("skill", {
       verb: "create",
       memex: `${nsC}/main`,
       skill_md: reconstructSkillMd({
@@ -333,7 +336,7 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
       }),
     });
     for (const ns of [nsA, nsC]) {
-      await call("update_skill", {
+      await call("skill", {
         verb: "create",
         memex: `${ns}/main`,
         skill_md: reconstructSkillMd({

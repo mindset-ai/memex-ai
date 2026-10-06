@@ -26,8 +26,10 @@ import { toolManifest } from './tool-manifest.js';
 const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14';
 
 /** The most tools the MCP surface may declare. Set to the measured count on
- *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool. */
-const TOOL_CEILING = 71;
+ *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
+ *  Raised once, 71 → 72, by t-11's skill fold: skill_file is a new tool because a
+ *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15). */
+const TOOL_CEILING = 72;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

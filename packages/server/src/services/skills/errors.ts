@@ -1,7 +1,7 @@
 // spec-300 t-3 — error types for the pure SKILL.md transform layer.
 //
 // These carry enough structure for callers (upload, in-app editor, MCP
-// update_skill) to surface a field-specific, user-visible message [dec-11]
+// skill) to surface a field-specific, user-visible message [dec-11]
 // without re-inspecting free-text.
 //
 // They extend ValidationError (a DomainError) so BOTH transports classify a bad

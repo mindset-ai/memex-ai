@@ -16,7 +16,7 @@ const AC_HANDOFF =
 // spec-300 t-15 (dec-23): ac-48 — for a request outside skill authoring the skills
 // agent declines honestly and hands off with a copyable render_handoff, rather than
 // reaching for a tool it should not have. render_handoff riding into skills mode
-// (and update_skill being its ONLY write verb, asserted in tools.mode-map) IS that
+// (and skill being its ONLY write verb, asserted in tools.mode-map) IS that
 // mechanism.
 const AC_SKILLS_HANDOFF =
   "mindset-prod/memex-building-itself/specs/spec-300/acs/ac-48";

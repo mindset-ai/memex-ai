@@ -7,7 +7,7 @@
 // neighbours, a reviewer allowed `register` would reach `resolve`.
 //
 // NOT tagged to ac-16 yet. Today no real mode allows only SOME verbs of a tool
-// (skills allows all four of update_skill; every other tool has one verb), so a
+// (skills allows all four of skill; every other tool has one verb), so a
 // test over the real modes cannot fail on the claim. The first partial
 // allowance arrives with t-13 (drift keeps `ac`'s accept/reject-supersession but
 // not create); t-13 and the t-14 journey tag ac-16.
@@ -33,22 +33,22 @@ const SCOPED_MODES: readonly Exclude<AgentMode, "spec">[] = [
 
 describe("an operation allow-list admits a call per (tool, verb)", () => {
   // A partial allowance, as t-13 will create: one verb of a verb-dispatched tool.
-  const editOnly = operationSet(["update_skill:edit", "get_doc:get"]);
+  const editOnly = operationSet(["skill:edit", "get_doc:get"]);
 
   it("admits the allowed verb and refuses another verb on the same tool", () => {
-    expect(operationAllowed(editOnly, "update_skill", { verb: "edit" })).toBe(true);
-    expect(operationAllowed(editOnly, "update_skill", { verb: "restore" })).toBe(false);
-    expect(operationAllowed(editOnly, "update_skill", { verb: "delete" })).toBe(false);
+    expect(operationAllowed(editOnly, "skill", { verb: "edit" })).toBe(true);
+    expect(operationAllowed(editOnly, "skill", { verb: "restore" })).toBe(false);
+    expect(operationAllowed(editOnly, "skill", { verb: "delete" })).toBe(false);
   });
 
   it("fails closed on a missing or undeclared verb when the tool is only partly allowed", () => {
-    expect(operationAllowed(editOnly, "update_skill", {})).toBe(false);
-    expect(operationAllowed(editOnly, "update_skill", { verb: "purge" })).toBe(false);
+    expect(operationAllowed(editOnly, "skill", {})).toBe(false);
+    expect(operationAllowed(editOnly, "skill", { verb: "purge" })).toBe(false);
   });
 
   it("lets an undeclared verb through when every verb is allowed, so the handler's schema rejects it as before", () => {
-    const all = operationSet(["update_skill:create", "update_skill:edit", "update_skill:delete", "update_skill:restore"]);
-    expect(operationAllowed(all, "update_skill", { verb: "purge" })).toBe(true);
+    const all = operationSet(["skill:create", "skill:edit", "skill:delete", "skill:restore"]);
+    expect(operationAllowed(all, "skill", { verb: "purge" })).toBe(true);
   });
 
   it("resolves a single-verb tool to its one verb whatever the input says", () => {
@@ -58,7 +58,7 @@ describe("an operation allow-list admits a call per (tool, verb)", () => {
   });
 
   it("shows a tool to a surface when any one of its verbs is allowed", () => {
-    expect(anyOperationAllowed(editOnly, "update_skill")).toBe(true);
+    expect(anyOperationAllowed(editOnly, "skill")).toBe(true);
     expect(anyOperationAllowed(editOnly, "create_task")).toBe(false);
   });
 

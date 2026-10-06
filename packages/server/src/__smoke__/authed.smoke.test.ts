@@ -89,7 +89,7 @@ const createdSkillRefs: string[] = [];
 
 async function deleteSkillQuiet(ref: string): Promise<void> {
   try {
-    await callMcpTool("update_skill", { verb: "delete", ref });
+    await callMcpTool("skill", { verb: "delete", ref });
   } catch {
     // Idempotent teardown: an already-archived (or never-created) skill is fine.
   }
@@ -501,7 +501,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
     //    Memex's Skills (seeing the new one by name + ref), fetches its verbatim
     //    body, and archives it — all inside the throwaway namespace, self-cleaning.
     //    This is the deployed-contract probe for list_skills / get_skill /
-    //    update_skill: it catches the class of bug local suites miss (route/tool
+    //    skill: it catches the class of bug local suites miss (route/tool
     //    not registered on the deployed image, storage backend misconfigured).
     it("skills lifecycle: update_skill(create) → list_skills → get_skill → update_skill(delete) over /mcp (spec-300)", async () => {
       tagAc("mindset-prod/memex-building-itself/specs/spec-300/acs/ac-4");
@@ -524,7 +524,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       ].join("\n");
 
       // CREATE — a Skill in the throwaway memex.
-      const created = await callMcpTool("update_skill", {
+      const created = await callMcpTool("skill", {
         verb: "create",
         memex: SMOKE_NAMESPACE,
         skill_md: skillMd,
@@ -532,7 +532,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(created.status).toBe(200);
       expect(created.body.result?.isError).toBeFalsy();
       const skillRef = parseRef(mcpTextPayload(created.body));
-      expect(skillRef, "update_skill(create) should return a canonical ref").toBeTruthy();
+      expect(skillRef, "skill(create) should return a canonical ref").toBeTruthy();
       createdSkillRefs.push(skillRef!);
 
       // LIST — list_skills must surface the new Skill by name + ref (metadata only).
@@ -552,7 +552,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(getText).toContain(marker);
 
       // DELETE (archive) — the Skill drops out of list_skills entirely.
-      const deleted = await callMcpTool("update_skill", { verb: "delete", ref: skillRef! });
+      const deleted = await callMcpTool("skill", { verb: "delete", ref: skillRef! });
       expect(deleted.body.result?.isError).toBeFalsy();
       createdSkillRefs.splice(createdSkillRefs.indexOf(skillRef!), 1);
 

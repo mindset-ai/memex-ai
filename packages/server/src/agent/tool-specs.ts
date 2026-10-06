@@ -586,7 +586,7 @@ export const toolSpecs: ToolSpec[] = [
   ...integrationsTools,
 
   // ── Skills (spec-300) ─────────────────────────────────────
-  // list_skills / get_skill / verb-dispatched update_skill — a thin adapter over
+  // list_skills / get_skill / verb-dispatched skill + skill_file — a thin adapter over
   // the Skills service (services/skills). std-16: mirrored in the @memex/shared
   // manifest, held in lockstep by the b-67 parity test.
   ...skillsTools,

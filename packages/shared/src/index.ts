@@ -40,6 +40,7 @@ export type {
   RetiredToolAlias,
   RetiredToolDeclaration,
   RetiredToolName,
+  RetiredToolRename,
   RetiredToolTombstone,
 } from './retired-tool-names.js';
 

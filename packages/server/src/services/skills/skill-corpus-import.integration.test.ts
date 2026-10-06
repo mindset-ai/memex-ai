@@ -9,7 +9,7 @@ import { reconstructSkillMd } from "./reconstruct-skill-md.js";
 
 // spec-300 t-8 — corpus import verification. Proves a real, MULTI-FILE skill
 // package imports and round-trips through the service (the code path the coding
-// agent's update_skill{create} + get_skill wrap): the SKILL.md comes back
+// agent's skill{create} + get_skill wrap): the SKILL.md comes back
 // byte-faithful and every auxiliary file appears in the table-of-contents and is
 // individually retrievable. The fixture is built IN-REPO (std-22: no external
 // absolute paths) and is shaped like an `sdk3-embed-starter` package — a SKILL.md
@@ -17,7 +17,7 @@ import { reconstructSkillMd } from "./reconstruct-skill-md.js";
 // imported alongside, so both corpus shapes are covered.
 //
 // NOTE: seeding the live blueprint corpus into a PROD Memex is a separate
-// OPERATIONAL step (a coding agent driving update_skill over MCP), not this test.
+// OPERATIONAL step (a coding agent driving skill over MCP), not this test.
 // The MCP tool surface itself is exercised in src/mcp/skills-tools.integration.test.ts.
 
 const ac = (n: number) =>
@@ -67,11 +67,11 @@ afterAll(async () => {
 
 describe("corpus import — a multi-file skill package round-trips through the service", () => {
   it("imports SKILL.md + templates/* and returns them byte-faithfully + in the TOC", async () => {
-    tagAc(ac(20)); // coding-agent import path (service that update_skill wraps)
+    tagAc(ac(20)); // coding-agent import path (service that skill wraps)
     tagAc(ac(4)); // list body + TOC + fetch each auxiliary file on demand
     tagAc(ac(13)); // a skill carries auxiliary files as part of one package
 
-    // Import the package exactly as a coding agent's update_skill{create} would:
+    // Import the package exactly as a coding agent's skill{create} would:
     // one SKILL.md primary + two text auxiliary files under templates/.
     const created = await createSkill(memexId, {
       skillMd: STARTER_SKILL_MD,
