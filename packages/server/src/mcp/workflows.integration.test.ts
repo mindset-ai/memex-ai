@@ -342,7 +342,8 @@ describe.skip("Workflow: Standards drift loop", () => {
     const doSectionRef = refForSection(actor, std!, doSection!.seq);
 
     // 2. flag_drift on the section
-    const flagRes = await callTool(actor.user.id, "flag_drift", {
+    const flagRes = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref: doSectionRef,
       observation: "auth/login.ts:42 still uses bcrypt — diverges from this rule.",
     });
@@ -354,7 +355,8 @@ describe.skip("Workflow: Standards drift loop", () => {
     expect(driftComments.some((c) => c.commentType === "drift")).toBe(true);
 
     // 3. propose_standard_change
-    const proposeRes = await callTool(actor.user.id, "propose_standard_change", {
+    const proposeRes = await callTool(actor.user.id, "standard", {
+      verb: "propose-change",
       ref: doSectionRef,
       proposedContent: "Always use scrypt or argon2id for password hashing.",
       rationale: "argon2id is the OWASP-recommended default for new code.",

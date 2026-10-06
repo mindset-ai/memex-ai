@@ -3,7 +3,7 @@
 //
 // ac-8: the marker advances on a web open AND on the viewer's own MCP writes,
 //       but NOT on an MCP read (mirrored end-to-end in
-//       agent/handlers/docs-view-stamping.integration.test.ts; this file
+//       agent/handlers/docs-doc-views.integration.test.ts; this file
 //       exercises the underlying upsertDocView/computeCatchUp contract directly).
 // ac-39: hasCatchUp = a marker row exists AND its lastViewedVersion < the doc's
 //        current version.

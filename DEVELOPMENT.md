@@ -510,7 +510,7 @@ The live catalogue is `packages/server/src/agent/tool-specs.ts` (plus MCP-only `
 | Memex-wide search | `search_memex` (memex-scoped; semantic + FTS across Briefs, Standards, free-form docs, and Decisions; filter via `kind`) |
 | Slack handoff | `memex__send_slack_message` (requires the user to have connected Slack at `/settings/integrations`) |
 
-Currently disabled (commented out in `tool-specs.ts`): standards-write verbs (`flag_drift`, `propose_standard_change`) and the codebase-intelligence group (`list_repos`, `get_repo`, `update_repo`, `list_symbols`, `get_symbol`, `get_file`, `code_search`). Old standards/decision/task names (`list_briefs`, `list_standards`, `update_doc_status`, `resolve_comment`, `reopen_decision`, `update_task_status`, `add_blocker`, etc.) have been removed — see `mcp/migration-map.ts`.
+Currently disabled (commented out in `tool-specs.ts`): the codebase-intelligence group (`list_repos`, `get_repo`, `update_repo`, `list_symbols`, `get_symbol`, `get_file`, `code_search`). Old standards/decision/task names (`list_briefs`, `list_standards`, `update_doc_status`, `resolve_comment`, `reopen_decision`, `update_task_status`, `add_blocker`, etc.) have been removed — see `mcp/migration-map.ts`. The standards-write verbs are live as one tool, `standard` (verb `flag-drift` / `propose-change` / `accept-change`, spec-511 t-11); their old names are retired aliases.
 
 ## Key API Endpoints
 

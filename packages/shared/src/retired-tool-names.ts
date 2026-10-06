@@ -58,7 +58,19 @@ export interface RetiredToolTombstone {
   note: string;
 }
 
-export type RetiredToolDeclaration = RetiredToolAlias | RetiredToolTombstone;
+/**
+ * A tool that already dispatched on a verb and only changed its name (t-11:
+ * `update_skill` → `skill`). The old name meant every verb, so the caller's own
+ * verb carries over unchanged — there is no single verb to inject. It has no
+ * `verb` field on purpose: a consumer that reads one must handle this shape.
+ */
+export interface RetiredToolRename {
+  tool: ToolName;
+  carriesVerb: true;
+  note: string;
+}
+
+export type RetiredToolDeclaration = RetiredToolAlias | RetiredToolTombstone | RetiredToolRename;
 
 const CODEBASE_INTELLIGENCE_REMOVED =
   'Memex no longer indexes repositories: doc-24 removed the codebase-intelligence tools, and nothing replaces this one. Read the code in your own checkout instead.';
@@ -105,7 +117,7 @@ const RETIRED_TOOL_DECLARATIONS = {
   update_standard: {
     tool: 'update_section',
     verb: 'update',
-    note: 'Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `propose_standard_change` to record a reviewer-bound revision.',
+    note: "Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
   },
 
   // ── decisions ──
@@ -295,6 +307,30 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `notify({ destination: 'discord', text, specRef? })` instead.",
   },
 
+  // ── spec-511 t-11: the three Standard-evolution verbs fold into `standard` ──
+  flag_drift: {
+    tool: 'standard',
+    verb: 'flag-drift',
+    note: "Use `standard({ verb: 'flag-drift', ref, observation, decisionRef? })` instead.",
+  },
+  propose_standard_change: {
+    tool: 'standard',
+    verb: 'propose-change',
+    note: "Use `standard({ verb: 'propose-change', operations, rationale? })` instead.",
+  },
+  accept_standard_change: {
+    tool: 'standard',
+    verb: 'accept-change',
+    note: "Use `standard({ verb: 'accept-change', ref })` instead.",
+  },
+
+  // ── skills (t-11): renamed only; file removal and overwrite moved to skill_file ──
+  update_skill: {
+    tool: 'skill',
+    carriesVerb: true,
+    note: "Use `skill({ verb, ... })` with the same verb. Removing a file, or overwriting one at an existing path, is now `skill_file({ verb: 'delete' | 'replace', ref, ... })`.",
+  },
+
   // ── codebase intelligence: removed by doc-24, no replacement ──
   get_repo_overview: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   set_repo_domain_aliases: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
@@ -317,7 +353,8 @@ export type RetiredCall =
   | {
       kind: 'dispatch';
       tool: ToolName;
-      verb: string;
+      /** The operation the call means; null when a renamed tool's caller sent no verb. */
+      verb: string | null;
       arguments: Record<string, unknown>;
       /** The one line the response leads with. Never worded as an error. */
       notice: string;
@@ -340,6 +377,16 @@ export function resolveRetiredCall(
   const entry: RetiredToolDeclaration = RETIRED_TOOL_DECLARATIONS[name];
   if (entry.tool === null) {
     return { kind: 'removed', message: `\`${name}\` was removed. ${entry.note}` };
+  }
+  if ('carriesVerb' in entry) {
+    const verb = args[verbArgOf(entry.tool)];
+    return {
+      kind: 'dispatch',
+      tool: entry.tool,
+      verb: typeof verb === 'string' ? verb : null,
+      arguments: { ...args },
+      notice: `${name} is now ${entry.tool}, with the same verb — this name keeps working for now.`,
+    };
   }
   return {
     kind: 'dispatch',

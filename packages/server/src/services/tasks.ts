@@ -207,7 +207,7 @@ export async function listTasks(
  *    Multiple matches → AmbiguousTaskHandleError carrying qualified candidate
  *    handles so callers can pick one.
  *
- * Callers should pass the parent doc when known (resolveRef in mcp/tool-specs.ts
+ * Callers should pass the parent doc when known (resolveRef in agent/tool-specs.ts
  * already plumbs it through) or use a UUID for unambiguous mutation.
  */
 export async function getTaskByHandle(

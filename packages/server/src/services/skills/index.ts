@@ -1,7 +1,7 @@
 // spec-300 t-3 — public surface of the pure SKILL.md transform layer.
 //
 // Parse ↔ validate ↔ reconstruct, with no DB or storage dependency. Higher
-// layers (upload, in-app editor, MCP update_skill / get_skill) compose these:
+// layers (upload, in-app editor, MCP skill / skill_file / get_skill) compose these:
 // parse+validate on write, reconstruct on read [dec-4, dec-11, dec-12].
 
 export { parseSkillMd } from "./parse-skill-md.js";
@@ -26,6 +26,7 @@ export {
 export type {
   CreateSkillInput,
   EditSkillInput,
+  SkillFilePathRule,
   SkillFileInput,
   SkillTextFileInput,
   SkillBinaryFileInput,

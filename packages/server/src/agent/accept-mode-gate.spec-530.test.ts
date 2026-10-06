@@ -11,11 +11,14 @@
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { getToolDefinitions, isToolAllowedInMode, type AgentMode } from "./tools.js";
+import { getToolDefinitions, isOperationAllowedInMode, type AgentMode } from "./tools.js";
 
 const AC_13 = "mindset-prod/memex-building-itself/specs/spec-530/acs/ac-13";
 
-const VERB = "accept_standard_change";
+// spec-511 t-11: the apply verb is now `standard(verb: "accept-change")`. The gate is
+// per (tool, verb), so it is asked about this call, not about the whole tool.
+const VERB = "standard";
+const CALL = { verb: "accept-change" } as const;
 
 /** Every scoped mode that must NOT be able to accept a Standard change. */
 const FOREIGN_MODES: Exclude<AgentMode, "spec">[] = ["scaffold", "issues", "skills"];
@@ -39,14 +42,14 @@ describe("spec-530 ac-13: accept_standard_change is scoped to the Standards agen
       // The authoritative gate — what /tools/execute will actually run. A model that
       // learned the name from anywhere else (a cached surface, a pasted transcript)
       // still cannot execute it here [per std-38].
-      expect(isToolAllowedInMode(mode, VERB), `${mode} gate`).toBe(false);
+      expect(isOperationAllowedInMode(mode, VERB, CALL), `${mode} gate`).toBe(false);
     }
   });
 
   it("permits it in the two owning modes at the gate", () => {
     tagAc(AC_13);
-    expect(isToolAllowedInMode("drift", VERB)).toBe(true);
-    expect(isToolAllowedInMode("standards", VERB)).toBe(true);
+    expect(isOperationAllowedInMode("drift", VERB, CALL)).toBe(true);
+    expect(isOperationAllowedInMode("standards", VERB, CALL)).toBe(true);
   });
 
   it("is available on the unrestricted spec surface, like every other server tool", () => {
@@ -54,7 +57,7 @@ describe("spec-530 ac-13: accept_standard_change is scoped to the Standards agen
     // `spec` (and an absent mode) is governed by phase / reviewer gates rather than a
     // mode subset — asserted so a later reader does not mistake its presence there for
     // a leak in the scoped-mode wall.
-    expect(isToolAllowedInMode("spec", VERB)).toBe(true);
-    expect(isToolAllowedInMode(undefined, VERB)).toBe(true);
+    expect(isOperationAllowedInMode("spec", VERB, CALL)).toBe(true);
+    expect(isOperationAllowedInMode(undefined, VERB, CALL)).toBe(true);
   });
 });

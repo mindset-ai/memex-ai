@@ -1,6 +1,7 @@
 // AUTO-GENERATED (spec-458) from Natural Earth 110m land polygons (public domain).
 // Equirectangular dot grid: 144 cols spanning lng -180..180, 60 rows spanning
-// lat 74..-56 (poles cropped). Regenerate: scratchpad/gen-dots.mjs.
+// lat 74..-56 (poles cropped). The generator script was never committed; to
+// regenerate, rasterise the same polygons onto the grid declared below.
 
 export const WORLD_GRID = { cols: 144, rows: 60, latTop: 74, latBottom: -56 } as const;
 

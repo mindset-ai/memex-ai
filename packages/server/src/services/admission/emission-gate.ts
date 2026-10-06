@@ -9,8 +9,8 @@
 // arrives (spec-525 dec-4 in spec-332's programme).
 //
 // THE ONE DESIGN CONSTRAINT EVERYTHING ELSE FOLLOWS FROM: **the gate decides without
-// touching the database.** A rate limiter keyed on a Postgres row (`services/auth-rate-
-// limit.ts`) costs one statement per call — a connection per request, which is the
+// touching the database.** A rate limiter keyed on a Postgres row (`services/auth-rate-limit.ts`)
+// costs one statement per call — a connection per request, which is the
 // resource under pressure. An in-process in-flight cap costs a map lookup. That is why
 // this module imports nothing but `node:crypto` and a zero-import pool declaration, and
 // why it is a plain object rather than anything that could grow a query (ac-7).

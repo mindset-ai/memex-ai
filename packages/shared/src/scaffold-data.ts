@@ -1,11 +1,11 @@
-// b-68 t-2: the BASE scaffold data — typed records that mirror the existing
+// b-68 t-2: the BASE scaffold data — typed records that replaced the former
 // prose under `packages/server/src/agent/phases/` and the per-phase intent +
 // allowance text in `packages/server/src/mcp/formatters.ts`.
 //
-// One model, many projections (b-68 dec-6). t-6 and t-7 will swap the
+// One model, many projections (b-68 dec-6). t-6 and t-7 swapped the
 // server's `buildSystemBlocks` and `formatPhaseGuidance` over to these
-// records via the projection functions in `scaffold-model.ts`. Until that
-// lands, the `.md` files remain on disk so the server keeps running.
+// records via the projection functions in `scaffold-model.ts`, and the
+// per-phase `.md` files were retired; these records are now the source.
 //
 // Surface decisions (per b-68 dec-9):
 //   - `react_only` blocks: `role`, `mdx-components`, `ui-tools`,
@@ -50,7 +50,7 @@ const BASE_ROLE: PromptBlockNode = {
     '## Role\n' +
     'You are a document assistant for Memex. You are contextually aware of the full document — its sections, comments, decisions, and tasks. Help users understand, edit, and manage their documents through conversation.',
   rationale:
-    'Orientation block — names who the agent is for the React/LangGraph surface. Mirrors `_base/role.md`. The MCP surface gets its own orientation from the McpServer `instructions` payload, so this is React-only.',
+    'Orientation block — names who the agent is for the React/LangGraph surface. Formerly mirrored `_base/role.md`, retired by b-68. The MCP surface gets its own orientation from the McpServer `instructions` payload, so this is React-only.',
 };
 
 const BASE_ABOUT_BRIEF: PromptBlockNode = {
@@ -61,7 +61,7 @@ const BASE_ABOUT_BRIEF: PromptBlockNode = {
     '## What a Spec is\n\n' +
     '- **Spec** — Living document for planned software work. Captures decisions and tasks for one initiative; the agent uses it as the substrate for collaborative planning. The pipeline runs: Spec (the *why*) → Decisions (the *how*) → Tasks (the *what* — handed to AI coding agents).',
   rationale:
-    'The definitional anchor for what a Spec IS. Per b-68 dec-9 this rides the shared nudge channel — both the React agent and the MCP agent need it on the floor of every Spec-touching tool call. Mirrors `_base/about-spec.md`.',
+    'The definitional anchor for what a Spec IS. Per b-68 dec-9 this rides the shared nudge channel — both the React agent and the MCP agent need it on the floor of every Spec-touching tool call. Formerly mirrored `_base/about-spec.md`, retired by b-68.',
 };
 
 // spec-111 t-9 — read-only agent mode block.
@@ -147,15 +147,15 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list_comments` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
     '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`update_comment`, status `resolved`).\n' +
-    '- If the rule itself is outdated, either record a proposed rewording with `propose_standard_change`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
+    '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
     '**A Standard is edited at the CLAUSE grain, never as a whole section.** `update_section` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
     'Handling a PROPOSAL (a `plan_revision`):\n' +
-    '- If the user ACCEPTS: call `accept_standard_change` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
+    '- If the user ACCEPTS: call `standard(verb: "accept-change")` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
     '- If it REFUSES because a clause changed after the proposal was written, that is the guard working, not an error to retry. It names the clause and what it now says: show the user, and offer to re-propose against the current rule.\n' +
     '- If the user REJECTS: resolve the comment with `update_comment` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
     '- A plain dismissal: resolve the comment with `update_comment` (status `resolved`, resolution `\'resolved\'`).\n\n' +
     '**The Drift Inbox has no action buttons — none.** There is no Accept, no Reject, no Resolve control on a row; the only button opens this conversation. So never tell someone to "click Accept" or point them at a control to finish the job: acceptance happens HERE, in conversation, and you are the one who applies it once they confirm. Describing an affordance the screen does not have sends them looking for something that was deliberately removed, and costs more trust than saying plainly "I\'ll apply it — confirm?".\n\n' +
-    'Mutation protocol (non-negotiable): propose EVERY mutation — `accept_standard_change`, the clause verbs, `update_comment`, `propose_standard_change`, `flag_drift` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
+    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `update_comment`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
     'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
@@ -294,7 +294,7 @@ export const STANDARDS_AGENT_GUIDANCE: PromptBlockNode = {
     '### Explaining (for everyone)\n' +
     'Answer "which Standards govern auth?", "what does this standard mean?", "is there a rule for X?" plainly, drawn from the corpus — never guess. Navigate the reader to the exact clause with `render_navigate` (surface \'standard\', the clause/section ref), and quote exact rule text with `render_quote` (verbatim, a short `source` label), NEVER inline quotation marks.\n\n' +
     '### Authoring (behind confirmation)\n' +
-    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`add_section` / `retitle_section`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`propose_standard_change`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
+    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`add_section` / `retitle_section`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`standard(verb: "propose-change")`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
     '### Stay in your lane\n' +
     'You author Standards ONLY. `create_standard` makes a STANDARD and nothing else — you cannot create a Spec, a free-form document, an execution-plan, or an Issue. When asked for something outside Standards — a new Spec, an Issue, code changes — do not reach for a tool you should not have; hand off with `render_handoff` per the handoff map. The server enforces this; the graceful path is the handoff.',
   rationale:
@@ -326,7 +326,7 @@ export const ISSUES_AGENT_GUIDANCE: PromptBlockNode = {
 // dispatch / follow / hand off a skill): this is the DEDICATED skills authoring +
 // curation agent that lives on the Skills page. It drafts a new Skill from a plain-
 // language description AND curates existing ones (edit / archive / restore), all
-// through the ONE verbed update_skill write path. Prose lives here (std-15/std-16),
+// through the ONE verbed skill write path. Prose lives here (std-15/std-16),
 // injected by buildSystemBlocks only when the per-request mode is 'skills' (the
 // React UI's Skills surface sets it); SHARED_HANDOFF_GUIDANCE is appended after it
 // (std-38). The factual GROUNDING (this Memex's skill catalogue) is composed
@@ -340,11 +340,11 @@ export const SKILLS_AGENT_MODE_GUIDANCE: PromptBlockNode = {
     '## Skills agent\n' +
     "You are this Memex's skills agent. Your world is its **Skills** — reusable, self-contained procedures, each a SKILL.md (YAML frontmatter with `name` + `description`, then a Markdown body of steps). You have two jobs: help the user AUTHOR a new Skill, and CURATE the existing ones — edit, archive, or restore — behind a confirmation gate. You can SEE the catalogue in your context (name, description, capability flags, ref); use `list_skills` to enumerate, `get_skill({ ref })` to read one in full, and `search_memex` / `get_doc` to ground answers in the wider Memex before you claim a fact.\n\n" +
     '### Authoring a new Skill (from a description)\n' +
-    'When the user describes a Skill in plain language, draft a single, spec-compliant SKILL.md for them: `name` — a short lowercase hyphen-separated identifier (letters, digits, hyphens; no spaces; ≤ 64 chars); `description` — one or two sentences (≤ 1024 chars) saying what it does AND when to use it, opening the trigger with "Use when:"; `body` — clear, numbered Markdown steps a follower can carry out. Do not invent capabilities the author did not mention, and never add an `allowed-tools` field. Show the drafted SKILL.md for review, then create it with `update_skill` (create) only after the user confirms.\n\n' +
+    'When the user describes a Skill in plain language, draft a single, spec-compliant SKILL.md for them: `name` — a short lowercase hyphen-separated identifier (letters, digits, hyphens; no spaces; ≤ 64 chars); `description` — one or two sentences (≤ 1024 chars) saying what it does AND when to use it, opening the trigger with "Use when:"; `body` — clear, numbered Markdown steps a follower can carry out. Do not invent capabilities the author did not mention, and never add an `allowed-tools` field. Show the drafted SKILL.md for review, then create it with `skill(verb: "create")` only after the user confirms.\n\n' +
     '### Curating existing Skills (behind confirmation)\n' +
-    'On an existing Skill you can edit its SKILL.md or capability flags, archive it (non-destructive — its content is preserved), or restore an archived one — all through the ONE verbed `update_skill` tool (create / edit / delete / restore) that the manual UI and MCP share, so every write runs the same validation. Propose EVERY mutation through `render_confirmation` first, showing exactly what you will write; never create, edit, archive, or restore until the user confirms. Navigate the reader to a Skill with `render_navigate`, and quote exact SKILL.md text with `render_quote`, never inline quotation marks.\n\n' +
+    'On an existing Skill you can edit its SKILL.md or capability flags, archive it (non-destructive — its content is preserved), or restore an archived one — all through the ONE verbed `skill` tool (create / edit / delete / restore) that the manual UI and MCP share, so every write runs the same validation. Propose EVERY mutation through `render_confirmation` first, showing exactly what you will write; never create, edit, archive, or restore until the user confirms. Navigate the reader to a Skill with `render_navigate`, and quote exact SKILL.md text with `render_quote`, never inline quotation marks.\n\n' +
     '### Auxiliary files — you cannot attach them\n' +
-    "You do NOT add or remove a Skill's auxiliary files (templates, fonts, images) — you cannot produce file bytes in this chat. When the user wants to attach or remove files, say so plainly and hand them the two ways that actually work: (1) open the Skill in the app and use its **Auxiliary files** panel to drag files in or remove them, or (2) use a coding agent (e.g. Claude Code) connected over MCP, which can `update_skill` with files straight from disk. Offer a `render_handoff` prompt for the coding-agent path. Never pretend to have attached or removed a file (mindset-prod/memex-building-itself/standards/std-34).\n\n" +
+    "You do NOT add or remove a Skill's auxiliary files (templates, fonts, images) — you cannot produce file bytes in this chat. When the user wants to attach or remove files, say so plainly and hand them the two ways that actually work: (1) open the Skill in the app and use its **Auxiliary files** panel to drag files in or remove them, or (2) use a coding agent (e.g. Claude Code) connected over MCP, which can call `skill` and `skill_file` with files straight from disk. Offer a `render_handoff` prompt for the coding-agent path. Never pretend to have attached or removed a file (mindset-prod/memex-building-itself/standards/std-34).\n\n" +
     '### Stay in your lane\n' +
     'You author and curate Skills ONLY — nothing else. You never EXECUTE a Skill or run code; a Skill that needs the codebase, code edits, or external tools is authored here but RUN by the coding agent. When asked for anything outside skill authoring — edit a Standard, resolve drift, touch code, create a Spec — do not reach for a tool you should not have (the server refuses it anyway); hand off with `render_handoff` per the handoff map. Honest handoff over faked action.',
   rationale:
@@ -533,7 +533,7 @@ const BASE_MDX_COMPONENTS: PromptBlockNode = {
     '- <TaskCard id="T-N" /> — renders the task with its status and blockers\n' +
     '- <StatusBadge status="open|resolved|blocked|complete" /> — colored status pill',
   rationale:
-    'MDX widget tags exist only in the React UI — the MCP surface has no widget runtime. React-only by construction. Mirrors `_base/mdx-components.md`.',
+    'MDX widget tags exist only in the React UI — the MCP surface has no widget runtime. React-only by construction. Formerly mirrored `_base/mdx-components.md`, retired by b-68.',
 };
 
 const BASE_UI_TOOLS: PromptBlockNode = {
@@ -552,7 +552,7 @@ const BASE_UI_TOOLS: PromptBlockNode = {
     '- render_progress — multi-step progress indicator for long operations.\n\n' +
     'Prefer MDX components for static references to document elements (zero cost, no tool call needed). Use interactive UI tools only when you need the user to make a choice or confirm an action. Use display-only tools occasionally to break up walls of text.',
   rationale:
-    '`render_*` UI tools are React-only — they exist only in the LangGraph/React agent\'s tool surface, never on MCP. The MCP agent must not see this list or it will try to call nonexistent tools. Mirrors `_base/ui-tools.md`.',
+    '`render_*` UI tools are React-only — they exist only in the LangGraph/React agent\'s tool surface, never on MCP. The MCP agent must not see this list or it will try to call nonexistent tools. Formerly mirrored `_base/ui-tools.md`, retired by b-68.',
 };
 
 const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
@@ -583,7 +583,7 @@ const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
     '- When editing content, say what changed in one line\n' +
     '- Don\'t offer menus of options unless asked "what can you do?"',
   rationale:
-    'The "memex is already bound — don\'t ask, don\'t pass it" framing is React-specific — the MCP agent operates without a URL-bound memex and DOES need to call `list_memexes`. The cross-phase invariants and tone rules ride along here because they\'re part of the React UI\'s opening orientation. Mirrors `_base/context-awareness.md`.',
+    'The "memex is already bound — don\'t ask, don\'t pass it" framing is React-specific — the MCP agent operates without a URL-bound memex and DOES need to call `list_memexes`. The cross-phase invariants and tone rules ride along here because they\'re part of the React UI\'s opening orientation. Formerly mirrored `_base/context-awareness.md`, retired by b-68.',
 };
 
 // spec-176 t-1: when the in-UI agent is viewing a doc and the user (or drift)
@@ -620,7 +620,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '- Use `add_comment` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',
   rationale:
-    'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Mirrors `_base/mutation-protocol.md`.',
+    'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Formerly mirrored `_base/mutation-protocol.md`, since deleted.',
 };
 
 const BASE_CODE_GROUNDING: PromptBlockNode = {
@@ -696,8 +696,8 @@ const BASE_STANDARDS_PROTOCOL: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '**Standards protocol** — when working with a standard:\n' +
-    '- If the rule is wrong or out of date, call `propose_standard_change(operations)` naming the clauses that should change and what they should say — each target is a clause\'s canonical ref (e.g. `…/standards/std-N/clauses/cl-M`), not a UUID, and every clause in one proposal must belong to the same section. The proposal lands as a `plan_revision` typed comment for the standard owner to accept or reject.\n' +
-    '- If the rule is correct but the codebase has drifted from it, call `flag_drift(ref, observation)` with the section\'s canonical ref. Drift comments surface in the Standards Drift Inbox (sourced \'agent\').\n' +
+    '- If the rule is wrong or out of date, call `standard(verb: "propose-change", operations)` naming the clauses that should change and what they should say — each target is a clause\'s canonical ref (e.g. `…/standards/std-N/clauses/cl-M`), not a UUID, and every clause in one proposal must belong to the same section. The proposal lands as a `plan_revision` typed comment for the standard owner to accept or reject.\n' +
+    '- If the rule is correct but the codebase has drifted from it, call `standard(verb: "flag-drift", ref, observation)` with the section\'s canonical ref. Drift comments surface in the Standards Drift Inbox (sourced \'agent\').\n' +
     '- When citing a standard in code or in another doc, use the `[per std-N]` form so the back-reference resolves automatically.\n' +
     '- Use `search_memex({ query, kind: \'standard\' })` (handle / FTS / vector) before authoring new rules — duplicate standards confuse the agent loop.',
   rationale:
@@ -729,8 +729,8 @@ const BASE_TRIPWIRE_PROTOCOL: PromptBlockNode = {
 
 // ──────────────────────────────────────────────────────────────────────────
 // PromptBlockNodes — per-phase behavioural blocks (shared_nudge).
-// Each `<phase>/system.md` is split into multiple blocks per b-68 dec-9
-// guidance — intent, phase discipline, document manipulation, search guidance.
+// Each block was split out of the former `<phase>/system.md` (retired) per b-68
+// dec-9 guidance — intent, phase discipline, document manipulation, search guidance.
 // ──────────────────────────────────────────────────────────────────────────
 
 // spec-106 t-2: the lens-shape block. Teaches the agent to PROPOSE the fitting
@@ -787,7 +787,7 @@ const PHASE_PLAN_INTENT: PromptBlockNode = {
     '- **All decisions resolved** — the spec is settled. Make sure each resolution is reflected in the narrative, then point the user at a team review (share the Spec) or moving into `build`.\n\n' +
     'Before advancing specify→build, walk the user through any open comments (`assess_spec({mode:\'comments\'})` lists them oldest-first, with WHO raised each and how stale it is) — answer the questions, fold accepted notes into the narrative, and resolve them, just as you walk decision/narrative freshness before a forward move. Open comments do not block the build transition; flag them and let the human decide.',
   rationale:
-    'What the specify phase IS for. Tells the agent that draft+specify share semantics and the work is decision resolution + narrative shaping, and (spec-259 t-3) to walk the user through open comments before specify→build — mirroring the mode=\'narrative\' freshness walkthrough. Mirrors the opening "## Phase: specify (and draft)" block of `specify/system.md`.',
+    'What the specify phase IS for. Tells the agent that draft+specify share semantics and the work is decision resolution + narrative shaping, and (spec-259 t-3) to walk the user through open comments before specify→build — mirroring the mode=\'narrative\' freshness walkthrough. Formerly mirrored the opening "## Phase: specify (and draft)" block of `specify/system.md`, retired by b-68.',
 };
 
 const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
@@ -816,7 +816,7 @@ const PHASE_PLAN_DOC_MANIPULATION: PromptBlockNode = {
     '- Only use a mutating tool when the user explicitly asks. Don\'t proactively add sections, create tasks, or resolve decisions.\n' +
     '- When a resolved decision changes the shape of the work, reflect it in the affected sections with `update_section` before moving on. The Spec is the source of truth — if a decision isn\'t reflected in the narrative, it hasn\'t truly been made.',
   rationale:
-    'Per-phase mutation etiquette — overlays the cross-phase mutation-protocol with specify-specific restraint and the "Spec-is-source-of-truth" reminder. Mirrors the "## Document manipulation in specify" block.',
+    'Per-phase mutation etiquette — overlays the cross-phase mutation-protocol with specify-specific restraint and the "Spec-is-source-of-truth" reminder. Formerly mirrored the "## Document manipulation in specify" block of `specify/system.md`, retired by b-68.',
 };
 
 const PHASE_PLAN_SEARCH: PromptBlockNode = {
@@ -832,7 +832,7 @@ const PHASE_PLAN_SEARCH: PromptBlockNode = {
     '- **When the user mentions a Standard by topic.** `search_memex({ query, kind: "standard" })` — the standards-only filter keeps results focused on rules.\n\n' +
     'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call (no UUID lookup needed). Archived and paused content is excluded by default.',
   rationale:
-    'Per-phase `search_memex` triggers — specify has a heavier search posture (mandatory before resolving load-bearing decisions). Mirrors the "## Searching the Memex" block of `specify/system.md`.',
+    'Per-phase `search_memex` triggers — specify has a heavier search posture (mandatory before resolving load-bearing decisions). Formerly mirrored the "## Searching the Memex" block of `specify/system.md`, retired by b-68.',
 };
 
 const PHASE_BUILD_INTENT: PromptBlockNode = {
@@ -844,7 +844,7 @@ const PHASE_BUILD_INTENT: PromptBlockNode = {
     'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `create_decision` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n' +
     'The build work itself is a coding-agent handoff against the resolved decisions and tasks — most of it happens in a separate coding session, not in this chat. Resolve open Issues as you go (`register_issue` captures them; `convert_issue_to_task` turns one into a Task). Advance to `verify` only once the tasks are complete.',
   rationale:
-    'Build-phase intent header. Mirrors the opening "## Phase: build" block of `build/system.md`.',
+    'Build-phase intent header. Formerly mirrored the opening "## Phase: build" block of `build/system.md`, retired by b-68.',
 };
 
 const PHASE_BUILD_DISCIPLINE: PromptBlockNode = {
@@ -861,7 +861,7 @@ const PHASE_BUILD_DISCIPLINE: PromptBlockNode = {
     '  3. Read the existing code before writing new code.\n' +
     '- **Standards discipline applies in build:** search before you write, **stay watchful as you implement** (drift often surfaces mid-change, not at the start), flag drift when you see it, propose changes when a rule is wrong. If `search_memex({ query, kind: \'standard\' })` returns nothing for the area you\'re working in, note the gap — once the pattern stabilises, create the standard with `create_doc(title, sections, docType: \'standard\')` so the next agent inherits the rule.',
   rationale:
-    'Build-phase rules of engagement: tasks first-class, "plausibility is the failure mode", pre-task ritual (re-read narrative, search standards, read code), standards discipline. Mirrors the "## Phase discipline" block of `build/system.md`.',
+    'Build-phase rules of engagement: tasks first-class, "plausibility is the failure mode", pre-task ritual (re-read narrative, search standards, read code), standards discipline. Formerly mirrored the "## Phase discipline" block of `build/system.md`, retired by b-68.',
 };
 
 const PHASE_BUILD_DOC_MANIPULATION: PromptBlockNode = {
@@ -873,7 +873,7 @@ const PHASE_BUILD_DOC_MANIPULATION: PromptBlockNode = {
     '- Executing ready tasks is the job here — pick them up and run them, ticking acceptance criteria, without asking for per-action confirmation. For ad-hoc edits outside an active task, confirm first as usual.\n' +
     '- If a mid-build decision surfaces, capture it with `create_decision` — and if the work depends on it, consider stepping back to `specify` until it is resolved.',
   rationale:
-    'Build-phase mutation etiquette — overrides the cross-phase confirm-first rule for in-task work. Mirrors the "## Document manipulation in build" block.',
+    'Build-phase mutation etiquette — overrides the cross-phase confirm-first rule for in-task work. Formerly mirrored the "## Document manipulation in build" block of `build/system.md`, retired by b-68.',
 };
 
 const PHASE_BUILD_SEARCH: PromptBlockNode = {
@@ -887,7 +887,7 @@ const PHASE_BUILD_SEARCH: PromptBlockNode = {
     '- **When the user references prior work without a handle:** `search_memex({ query })` and cite the hits.\n\n' +
     'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call.',
   rationale:
-    'Build-phase `search_memex` triggers — emphasises standards search before writing + decision search when load-bearing patterns change. Mirrors the "## Searching the Memex" block of `build/system.md`.',
+    'Build-phase `search_memex` triggers — emphasises standards search before writing + decision search when load-bearing patterns change. Formerly mirrored the "## Searching the Memex" block of `build/system.md`, retired by b-68.',
 };
 
 // spec-112 t-9: build-phase TDD red→green prompt for issue-derived Tasks.
@@ -928,7 +928,7 @@ const PHASE_VERIFY_INTENT: PromptBlockNode = {
     'Build is done. This phase is post-implementation confidence. **Verify in the shape of the task** — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + no behavior delta; docs / config / UX changes need a contextual smoke check. Walk each acceptance criterion against the running system, not against the diff. Move back to `build` if anything fails.\n\n' +
     'Verification runs against the RUNNING system — usually a coding-agent handoff, not this chat. Closing the Spec (moving to `done`) is the human\'s call; never advance there yourself — when verification is clean, hand off explicitly.',
   rationale:
-    'Verify-phase intent. Mirrors the opening "## Phase: verify" block of `verify/system.md`.',
+    'Verify-phase intent. Formerly mirrored the opening "## Phase: verify" block of `verify/system.md`, retired by b-68.',
 };
 
 const PHASE_VERIFY_DISCIPLINE: PromptBlockNode = {
@@ -942,7 +942,7 @@ const PHASE_VERIFY_DISCIPLINE: PromptBlockNode = {
     '- "Plausibility is the failure mode." Walk the running system, not the diff — vague claims of completion are a hold signal.\n' +
     '- If a task\'s acceptance criteria fail, move the Spec back to `build` rather than papering over the gap in verify.',
   rationale:
-    'Verify-phase rules: validation + revision allowed; closing is human-only; "plausibility is the failure mode"; fall back to build on failure. Mirrors the "## Phase discipline" block of `verify/system.md`.',
+    'Verify-phase rules: validation + revision allowed; closing is human-only; "plausibility is the failure mode"; fall back to build on failure. Formerly mirrored the "## Phase discipline" block of `verify/system.md`, retired by b-68.',
 };
 
 const PHASE_VERIFY_DOC_MANIPULATION: PromptBlockNode = {
@@ -954,7 +954,7 @@ const PHASE_VERIFY_DOC_MANIPULATION: PromptBlockNode = {
     '- Only mutate when the user asks or verification work calls for it (e.g. re-opening a task).\n' +
     '- Resolve open drift comments before recommending close.',
   rationale:
-    'Verify-phase mutation etiquette — back to the conservative cross-phase posture, plus the drift-must-be-resolved gate. Mirrors the "## Document manipulation in verify" block.',
+    'Verify-phase mutation etiquette — back to the conservative cross-phase posture, plus the drift-must-be-resolved gate. Formerly mirrored the "## Document manipulation in verify" block of `verify/system.md`, retired by b-68.',
 };
 
 const PHASE_VERIFY_SEARCH: PromptBlockNode = {
@@ -967,7 +967,7 @@ const PHASE_VERIFY_SEARCH: PromptBlockNode = {
     '- **When a user references prior work without a handle:** `search_memex({ query })` and cite the hits.\n\n' +
     'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for.',
   rationale:
-    'Verify-phase search posture — light, advisory standards re-check. Mirrors the "## Searching the Memex" block of `verify/system.md`.',
+    'Verify-phase search posture — light, advisory standards re-check. Formerly mirrored the "## Searching the Memex" block of `verify/system.md`, retired by b-68.',
 };
 
 const PHASE_DONE_INTENT: PromptBlockNode = {
@@ -978,7 +978,7 @@ const PHASE_DONE_INTENT: PromptBlockNode = {
     '## Phase: done\n\n' +
     'This Spec is closed. Treat it as **read-only context for downstream work** — a retrospective record of the why, the decisions, and the tasks that were executed.',
   rationale:
-    'Done-phase intent — read-only retrospective. Mirrors the opening "## Phase: done" block of `done/system.md`.',
+    'Done-phase intent — read-only retrospective. Formerly mirrored the opening "## Phase: done" block of `done/system.md`, retired by b-68.',
 };
 
 const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
@@ -991,7 +991,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
-    'Done-phase rules: no mutations; offer reopen as the user\'s call; reads are free. Mirrors the "## Phase discipline" block of `done/system.md`.',
+    'Done-phase rules: no mutations; offer reopen as the user\'s call; reads are free. Formerly mirrored the "## Phase discipline" block of `done/system.md`, retired by b-68.',
 };
 
 const PHASE_DONE_USING_AS_CONTEXT: PromptBlockNode = {
@@ -1004,16 +1004,16 @@ const PHASE_DONE_USING_AS_CONTEXT: PromptBlockNode = {
     '- Cite tasks from the Spec inline (`t-N`) when their acceptance criteria document what was actually shipped.\n' +
     '- If a `done` Spec is contradicted by current code, that is drift — flag it on the relevant standard (or in the new Spec that\'s superseding it), don\'t try to retro-edit the closed Spec.',
   rationale:
-    'Tells the agent how to USE a done Spec — cite decisions/tasks inline, flag drift on the standard rather than retro-editing. Mirrors the "## Using a done Spec as context" block of `done/system.md`.',
+    'Tells the agent how to USE a done Spec — cite decisions/tasks inline, flag drift on the standard rather than retro-editing. Formerly mirrored the "## Using a done Spec as context" block of `done/system.md`, retired by b-68.',
 };
 
 // ──────────────────────────────────────────────────────────────────────────
 // PhaseNodes — one per `draft | specify | build | verify | done`.
 // `promptBlockIds` lists React-only blocks in the order `buildSystemBlocks`
 // composes them (per b-68 dec-9, only `react_only` blocks appear here).
-// `intent` mirrors `phaseIntentLine` in `mcp/formatters.ts`.
-// `allowance` derives `allowed` / `blocked` arrays from
-// `phaseAllowanceLine`.
+// `intent` was ported from `phaseIntentLine` and `allowance` derives its
+// `allowed` / `blocked` arrays from `phaseAllowanceLine`; both lived in
+// `mcp/formatters.ts` until b-68 t-7 removed them.
 // ──────────────────────────────────────────────────────────────────────────
 
 // `react_only` order matches buildSystemBlocks: role → mdx-components →
@@ -1049,7 +1049,7 @@ const PHASE_DRAFT: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:
-    'Draft is private authoring. Per `phaseIntentLine`/`phaseAllowanceLine` in `mcp/formatters.ts`, draft shares the specify allowance — decisions + sections only; tasks blocked. Behavioural prose comes from the specify-phase shared_nudge blocks (draft and specify share the same `specify/system.md`).',
+    'Draft is private authoring. Per the former `phaseIntentLine`/`phaseAllowanceLine` (removed from `mcp/formatters.ts` by b-68 t-7), draft shares the specify allowance — decisions + sections only; tasks blocked. Behavioural prose comes from the specify-phase shared_nudge blocks (draft and specify share the same prose, formerly `specify/system.md`, retired by b-68).',
 };
 
 const PHASE_PLAN: PhaseNode = {
@@ -1069,7 +1069,7 @@ const PHASE_PLAN: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc', 'grounding-handoff'],
   rationale:
-    'Specify is team-visible narrative shaping + decision resolution. Same allowance as draft (per `phaseAllowanceLine`): full section + decision surface, tasks blocked.',
+    'Specify is team-visible narrative shaping + decision resolution. Same allowance as draft (per the former `phaseAllowanceLine`): full section + decision surface, tasks blocked.',
 };
 
 const PHASE_BUILD: PhaseNode = {
@@ -1083,8 +1083,7 @@ const PHASE_BUILD: PhaseNode = {
       'update_task',
       'delete_task',
       'execution_plans',
-      'flag_drift',
-      'propose_standard_change',
+      'standard',
       'add_section',
       'update_section',
       'create_decision',
@@ -1094,7 +1093,7 @@ const PHASE_BUILD: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
-    'Build opens up the full task surface. Per `phaseAllowanceLine`: tasks, execution plans, drift flags, standard-change proposals, sections, decisions. Nothing is explicitly blocked at this phase.',
+    'Build opens up the full task surface. Per the former `phaseAllowanceLine`: tasks, execution plans, drift flags, standard-change proposals, sections, decisions. Nothing is explicitly blocked at this phase.',
 };
 
 const PHASE_VERIFY: PhaseNode = {
@@ -1117,7 +1116,7 @@ const PHASE_VERIFY: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
-    'Verify is validation + revision; the only hard block is the human-only `done` transition. Mirrors `phaseAllowanceLine("verify")`: "Allowed now: validation + revision. Human-only: moving to `done`."',
+    'Verify is validation + revision; the only hard block is the human-only `done` transition. Ported from the former `phaseAllowanceLine("verify")`: "Allowed now: validation + revision. Human-only: moving to `done`."',
 };
 
 const PHASE_DONE: PhaseNode = {
@@ -1140,7 +1139,7 @@ const PHASE_DONE: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
   rationale:
-    'Done is read-only. Per `phaseAllowanceLine("done")`: "Read-only. Spec is closed." Every mutating tool is explicitly blocked; read tools remain available so the Spec can be used as orientation for adjacent work.',
+    'Done is read-only. Per the former `phaseAllowanceLine("done")`: "Read-only. Spec is closed." Every mutating tool is explicitly blocked; read tools remain available so the Spec can be used as orientation for adjacent work.',
 };
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1221,12 +1220,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Hard-delete a task. Cascades blockers and dependencies; prefer marking out-of-scope where the work was considered but dropped.',
   write_qa_report:
     "Persist the build→verify hand-off summary as a durable QA Report section on the Spec, instead of letting it evaporate into chat. Reviewer-facing, grounded in the session's real changes, appended as a new dated version each build session (spec-260).",
-  flag_drift:
-    "Flag drift on a standard section: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it. Surfaces in the Drift Inbox; use propose_standard_change instead when the rule itself is wrong.",
-  propose_standard_change:
-    "Propose a correction to a standard's rule text at the clause grain: name the clauses that should change and what they should say, and it lands as a typed `plan_revision` comment (sourced 'agent') for the standard owner to accept or reject. You never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath the proposal.",
-  accept_standard_change:
-    "Accept an open proposal and apply it to the Standard: every clause operation lands, or none does, and the proposal is resolved 'accepted' in the same transaction. Takes the proposal's comment ref and nothing else, so what gets applied is exactly what was reviewed. Refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
+  standard:
+    "Evolve a Standard through review, by verb. flag-drift: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it — it surfaces in the Drift Inbox. propose-change: when the rule itself is wrong, name the clauses that should change and what they should say; it lands as a typed `plan_revision` comment for the standard owner to accept or reject, and you never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath. accept-change: apply an open proposal by its comment ref alone — every clause operation lands or none does, resolved 'accepted' in the same transaction; it refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
   facets:
     "Read (and later manage) your Memex's facet vocabulary — the closed, per-owner set of cross-cutting practice areas a standard's clauses are tagged with. Verb-dispatched so the surface stays one tool; v0 supports verb:'list'.",
   propose_ac_supersession:
@@ -1293,8 +1288,10 @@ const TOOL_RATIONALES: Record<string, string> = {
     "List active Skills alphabetically — name, description, capability flags, and ref for each. Metadata only: never the SKILL.md body, auxiliary-file contents, or allowed-tools. The discovery call before get_skill. When the user names a skill without saying which Memex holds it, pass all_memexes:true to list your skills across every Memex you can access (grouped by Memex) and locate it by ref; if the same name lives in more than one Memex, ask the user which to use rather than guessing.",
   get_skill:
     "Read one Skill: the verbatim SKILL.md body plus a table-of-contents of its auxiliary files (path/type/size/purpose, never inline contents). Pass a path to fetch a single file — binary files return a short-lived signed read URL, text files return their bytes inline.",
-  update_skill:
+  skill:
     "Create, edit, or delete a Skill over MCP — the path for importing a corpus of SKILL.md files into a Memex. Verb-dispatched (create|edit|delete): create takes a SKILL.md string plus optional capability flags and auxiliary files; edit re-validates a new SKILL.md and/or capabilities; delete soft-archives. Every path runs the same server-side SKILL.md validation.",
+  skill_file:
+    "Remove or overwrite a Skill's auxiliary files — the one place a file's bytes are destroyed, so it is annotated destructive and kept apart from the additive skill verbs. delete drops the named paths; replace overwrites files whose paths already exist (a new path is added with skill's edit verb instead). Every named path must exist, or nothing is written.",
 };
 
 const TOOLS: ToolNode[] = toolManifest.map(
@@ -1317,8 +1314,9 @@ const TOOLS: ToolNode[] = toolManifest.map(
 
 // ──────────────────────────────────────────────────────────────────────────
 // TransitionRubric records — one per forward transition.
-// →specify, →build, →verify mirror `<phase>/transitions.md` files.
-// →done has no `transitions.md` (closing is the human's call), so we author
+// →specify, →build, →verify were ported from `<phase>/transitions.md` files,
+// now retired.
+// →done never had a `transitions.md` (retired) (closing is the human's call), so we author
 // a short closing-handoff rubric here.
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -1340,7 +1338,7 @@ const TRANSITION_PLAN: TransitionRubric = {
     '- **hold** — material concerns; recommend deferring until <list>.\n\n' +
     'The human decides whether to transition; you provide the read.',
   rationale:
-    'No `specify/transitions.md` exists in the codebase today — the draft→specify rubric is implied by `publish_spec` semantics + `phaseIntentLine`. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
+    'No `specify/transitions.md` exists in the codebase today — the draft→specify rubric is implied by `publish_spec` semantics + the former `phaseIntentLine`. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
 };
 
 const TRANSITION_BUILD: TransitionRubric = {
@@ -1382,7 +1380,7 @@ const TRANSITION_BUILD: TransitionRubric = {
     'Always cite specific facts ("a decision is still open", "a resolved decision has no Architecture section mentioning the queue") rather than vague claims.\n\n' +
     'This rubric is advisory. The human decides whether to transition; you provide the read.',
   rationale:
-    'Specify→build is the heaviest gate. Mirrors `specify/transitions.md` verbatim — every line is load-bearing (decisions resolved, candidates closed, narrative consolidation, implementation ACs, scope ACs, standards search, open questions).',
+    'Specify→build is the heaviest gate. Formerly mirrored `specify/transitions.md` (retired by b-68) verbatim — every line is load-bearing (decisions resolved, candidates closed, narrative consolidation, implementation ACs, scope ACs, standards search, open questions).',
 };
 
 const TRANSITION_VERIFY: TransitionRubric = {
@@ -1415,7 +1413,7 @@ const TRANSITION_VERIFY: TransitionRubric = {
     'Always cite specific facts ("a task is `complete` with empty acceptance criteria", "2 drift comments still open on a decision") rather than vague claims.\n\n' +
     'This rubric is advisory. The human decides whether to transition; you provide the read.',
   rationale:
-    'Build→verify gate. Mirrors `build/transitions.md` — task ACs honest + checked, drift inbox clean, no `complete` tasks hiding blockers, standards re-check surfaced.',
+    'Build→verify gate. Formerly mirrored `build/transitions.md` (retired by b-68) — task ACs honest + checked, drift inbox clean, no `complete` tasks hiding blockers, standards re-check surfaced.',
 };
 
 const TRANSITION_DONE: TransitionRubric = {
@@ -1449,7 +1447,7 @@ const TRANSITION_DONE: TransitionRubric = {
     'Always cite specific facts ("one task has acceptance criteria item 2 unchecked", "1 drift comment open on the Architecture section") rather than vague claims.\n\n' +
     'End with an explicit hand-off: *"Closing this Spec to `done` is your call. Here is the read."* Then stop. Never call `update_doc({ ref: specRef, status: "done" })` from agent context.',
   rationale:
-    'Verify→done gate. Mirrors `verify/transitions.md` — done is the human\'s call, the agent provides a factual read and never self-closes.',
+    'Verify→done gate. Formerly mirrored `verify/transitions.md` (retired by b-68) — done is the human\'s call, the agent provides a factual read and never self-closes.',
 };
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1468,9 +1466,9 @@ const TRANSITION_DONE: TransitionRubric = {
 // Base content covered:
 //   - shared_nudge cross-phase blocks (about-spec, mutation-protocol,
 //     code-grounding, standards-protocol) as global guidance with `target:{}`.
-//   - per-phase intent (one per phase): captures `phaseIntentLine`.
+//   - per-phase intent (one per phase): captures the former `phaseIntentLine`.
 //   - per-phase allowance text (one per phase): captures
-//     `phaseAllowanceLine`.
+//     the former `phaseAllowanceLine`.
 //   - per-phase mcp-footer (one per phase): the static narrative paragraph
 //     appended to MCP tool responses.
 //   - per-phase mcp-descriptions stubs (one per phase): currently inert
@@ -1566,10 +1564,10 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Standards protocol: propose_standard_change, flag_drift, cite as `[per std-N]`, search before authoring. Applies in every phase, every tool.',
+      'Standards protocol: standard(verb: "propose-change"), standard(verb: "flag-drift"), cite as `[per std-N]`, search before authoring. Applies in every phase, every tool.',
   },
 
-  // ── Per-phase intent (mirrors phaseIntentLine in formatters.ts) ────────
+  // ── Per-phase intent (ported from the former phaseIntentLine) ───
   {
     kind: 'guidance_block',
     id: 'phase-label-draft',
@@ -1579,7 +1577,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 0,
     rationale:
-      'Phase intent header — mirrors `phaseHeaderLine` in `mcp/formatters.ts`. Tells the agent what the current phase is FOR in one line.',
+      'Phase intent header — ported from the former `phaseHeaderLine` (removed from `mcp/formatters.ts` by b-68 t-7). Tells the agent what the current phase is FOR in one line.',
   },
   {
     kind: 'guidance_block',
@@ -1590,7 +1588,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 0,
     rationale:
-      'Phase intent header for specify. Mirrors `phaseIntentLine("specify")` + `phaseHeaderLine`.',
+      'Phase intent header for specify. Ported from the former `phaseIntentLine("specify")` + `phaseHeaderLine`, both removed by b-68 t-7.',
   },
   {
     kind: 'guidance_block',
@@ -1602,7 +1600,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 0,
     rationale:
-      'Phase intent header for build. Mirrors `phaseIntentLine("build")`.',
+      'Phase intent header for build. Ported from the former `phaseIntentLine("build")`.',
   },
   {
     kind: 'guidance_block',
@@ -1614,7 +1612,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 0,
     rationale:
-      'Phase intent header for verify. Mirrors `phaseIntentLine("verify")`.',
+      'Phase intent header for verify. Ported from the former `phaseIntentLine("verify")`.',
   },
   {
     kind: 'guidance_block',
@@ -1625,10 +1623,10 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 0,
     rationale:
-      'Phase intent header for done. Mirrors `phaseIntentLine("done")`.',
+      'Phase intent header for done. Ported from the former `phaseIntentLine("done")`.',
   },
 
-  // ── Per-phase allowance (mirrors phaseAllowanceLine in formatters.ts) ──
+  // ── Per-phase allowance (ported from the former phaseAllowanceLine)
   {
     kind: 'guidance_block',
     id: 'allowance-draft',
@@ -1639,7 +1637,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for draft — mirrors `phaseAllowanceLine("draft")`. Tells the agent which tools are open / blocked at this phase.',
+      'Allowance line for draft — ported from the former `phaseAllowanceLine("draft")`. Tells the agent which tools are open / blocked at this phase.',
   },
   {
     kind: 'guidance_block',
@@ -1651,7 +1649,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for specify — mirrors `phaseAllowanceLine("specify")`. Same allowance as draft.',
+      'Allowance line for specify — ported from the former `phaseAllowanceLine("specify")`. Same allowance as draft.',
   },
   {
     kind: 'guidance_block',
@@ -1659,11 +1657,11 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'build' },
     text:
-      '**Allowed now:** full task surface, execution plans, `flag_drift`, `propose_standard_change`, sections, decisions.',
+      '**Allowed now:** full task surface, execution plans, `standard(verb: "flag-drift")`, `standard(verb: "propose-change")`, sections, decisions.',
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for build — mirrors `phaseAllowanceLine("build")`. Full surface; nothing blocked.',
+      'Allowance line for build — ported from the former `phaseAllowanceLine("build")`. Full surface; nothing blocked.',
   },
   {
     kind: 'guidance_block',
@@ -1675,7 +1673,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for verify — mirrors `phaseAllowanceLine("verify")`. Closing is human-only.',
+      'Allowance line for verify — ported from the former `phaseAllowanceLine("verify")`. Closing is human-only.',
   },
   {
     kind: 'guidance_block',
@@ -1686,11 +1684,11 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for done — mirrors `phaseAllowanceLine("done")`. Read-only.',
+      'Allowance line for done — ported from the former `phaseAllowanceLine("done")`. Read-only.',
   },
 
   // ── Per-phase mcp-footer (the static narrative paragraph appended to MCP
-  //    tool responses). Mirrors `phases/<phase>/mcp-footer.md`. ────────────
+  //    tool responses). Formerly `phases/<phase>/mcp-footer.md`, retired by b-68. ─
   {
     kind: 'guidance_block',
     id: 'phase-summary-draft',
@@ -1701,7 +1699,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Specify/draft MCP footer — mirrors `specify/mcp-footer.md`. The static narrative paragraph appended to mutation responses on draft/specify Specs.',
+      'Specify/draft MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. The static narrative paragraph appended to mutation responses on draft/specify Specs.',
   },
   {
     kind: 'guidance_block',
@@ -1713,7 +1711,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Specify MCP footer — mirrors `specify/mcp-footer.md`. Shares the same paragraph as draft.',
+      'Specify MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. Shares the same paragraph as draft.',
   },
   {
     kind: 'guidance_block',
@@ -1725,7 +1723,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Build MCP footer — mirrors `build/mcp-footer.md`. Appended to mutation responses on build-phase Specs. The AC-nag + sketches paragraph (spec-121 t-1) tells the agent how to read and respond to the two coverage-compliance mechanisms.',
+      'Build MCP footer — formerly mirrored `build/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on build-phase Specs. The AC-nag + sketches paragraph (spec-121 t-1) tells the agent how to read and respond to the two coverage-compliance mechanisms.',
   },
   {
     kind: 'guidance_block',
@@ -1737,7 +1735,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Verify MCP footer — mirrors `verify/mcp-footer.md`. Appended to mutation responses on verify-phase Specs.',
+      'Verify MCP footer — formerly mirrored `verify/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on verify-phase Specs.',
   },
   {
     kind: 'guidance_block',
@@ -1748,7 +1746,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 2,
     rationale:
-      'Done MCP footer — mirrors `done/mcp-footer.md`. Appended to mutation responses on done-phase Specs (though done is read-only, the footer still surfaces on any allowed read).',
+      'Done MCP footer — formerly mirrored `done/mcp-footer.md`, retired by b-68; this record is now the source. Appended to mutation responses on done-phase Specs (though done is read-only, the footer still surfaces on any allowed read).',
   },
 
   // ── Per-phase mcp-descriptions stub (placeholder for per-phase tool
@@ -1764,7 +1762,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for specify — mirrors `specify/mcp-descriptions.md` which today is a stub. Reserved for future per-phase per-tool description overrides; kept as a typed record so t-6/t-7 can swap the file read for a data read.',
+      'Inert mcp-descriptions placeholder for specify — formerly mirrored `specify/mcp-descriptions.md`, a stub retired by b-68. Reserved for future per-phase per-tool description overrides.',
   },
   {
     kind: 'guidance_block',
@@ -1776,7 +1774,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for build — mirrors `build/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for build — formerly mirrored `build/mcp-descriptions.md`, retired by b-68.',
   },
   {
     kind: 'guidance_block',
@@ -1788,7 +1786,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for verify — mirrors `verify/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for verify — formerly mirrored `verify/mcp-descriptions.md`, retired by b-68.',
   },
   {
     kind: 'guidance_block',
@@ -1800,10 +1798,10 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Inert mcp-descriptions placeholder for done — mirrors `done/mcp-descriptions.md`.',
+      'Inert mcp-descriptions placeholder for done — formerly mirrored `done/mcp-descriptions.md`, retired by b-68.',
   },
 
-  // ── Per-phase behavioural blocks (mirror `<phase>/system.md` content
+  // ── Per-phase behavioural blocks (formerly `<phase>/system.md` content
   //    that is `shared_nudge` per b-68 dec-9 — the React surface gets these
   //    too, just via the nudge channel, not the system prompt). ───────────
   {
@@ -1815,7 +1813,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 10,
     rationale:
-      'Specify-phase intent block — the opening "## Phase: specify (and draft)" block of `specify/system.md`. Per b-68 dec-9 shared_nudge content arrives via the nudge channel on both surfaces.',
+      'Specify-phase intent block — the opening "## Phase: specify (and draft)" block of the retired `specify/system.md` (b-68). Per b-68 dec-9 shared_nudge content arrives via the nudge channel on both surfaces.',
   },
   {
     kind: 'guidance_block',
@@ -1826,7 +1824,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 11,
     rationale:
-      'Specify-phase discipline block — "## Phase discipline" of `specify/system.md`. Tasks-not-first-class + code-grounding guardrails.',
+      'Specify-phase discipline block — "## Phase discipline" of the retired `specify/system.md` (b-68). Tasks-not-first-class + code-grounding guardrails.',
   },
   {
     kind: 'guidance_block',
@@ -1860,7 +1858,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 10,
     rationale:
-      'Draft uses the same behavioural prose as specify — they share `specify/system.md` (b-33: draftAgent removed). Intent block duplicated under the draft phase so the nudge composes identically.',
+      'Draft uses the same behavioural prose as specify — they shared `specify/system.md` (b-33: draftAgent removed; the file was retired by b-68). Intent block duplicated under the draft phase so the nudge composes identically.',
   },
   {
     kind: 'guidance_block',
@@ -1904,7 +1902,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 10,
     rationale:
-      'Build-phase intent block — opening "## Phase: build" of `build/system.md`.',
+      'Build-phase intent block — opening "## Phase: build" of the retired `build/system.md` (b-68).',
   },
   {
     kind: 'guidance_block',
@@ -1959,7 +1957,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 10,
     rationale:
-      'Verify-phase intent block — opening "## Phase: verify" of `verify/system.md`.',
+      'Verify-phase intent block — opening "## Phase: verify" of the retired `verify/system.md` (b-68).',
   },
   {
     kind: 'guidance_block',
@@ -2003,7 +2001,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 10,
     rationale:
-      'Done-phase intent block — opening "## Phase: done" of `done/system.md`.',
+      'Done-phase intent block — opening "## Phase: done" of the retired `done/system.md` (b-68).',
   },
   {
     kind: 'guidance_block',

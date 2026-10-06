@@ -106,8 +106,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     // Standards-named verbs survive the consolidation.
-    expect(names).toContain("flag_drift");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
     // Generic doc tools handle list/get/create/update.
     expect(names).toContain("list_docs");
@@ -186,7 +185,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
 
   // update_standard was dropped in doc-14: the instruction-comment workflow folded
   // into update_section + propose_standard_change. The plan_revision-comment path
-  // is exercised via propose_standard_change in propose-standard-change.integration.test.ts.
+  // is exercised via propose_standard_change in services/standards.integration.test.ts.
 
   it("flag_drift creates a typed drift comment sourced 'agent'", async () => {
     const bpResult = await callTool(actor.user.id, "create_doc", {
@@ -208,7 +207,8 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
 
     // spec-143 ac-14: flag_drift takes the canonical section ref, not a UUID.
     const ref = `${actor.account.slug}/main/standards/${doc!.handle}/sections/s-${verify.seq}`;
-    const result = await callTool(actor.user.id, "flag_drift", {
+    const result = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref,
       observation: "Repo uses ArgoCD now, not kubectl.",
     });
@@ -248,7 +248,8 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
     });
     // spec-143 ac-14: a section ref on a non-standard doc is rejected.
     const ref = `${actor.account.slug}/main/specs/${spec.handle}/sections/s-${sections[0].seq}`;
-    const result = await callTool(actor.user.id, "flag_drift", {
+    const result = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref,
       observation: "x",
     });
@@ -295,7 +296,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("propose_standard_change accepts a canonical clause ref", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "propose_standard_change", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "propose-change",
       operations: [{ op: "edit", ref: proposalClauseRef, body: "Corrected rule body." }],
       rationale: "ac-14 ref addressing",
     });
@@ -309,7 +311,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("propose_standard_change rejects a raw UUID (even a real one)", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "propose_standard_change", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "propose-change",
       operations: [{ op: "edit", ref: sectionUuid, body: "should never land" }],
     });
     expect(res.isError).toBe(true);
@@ -318,7 +321,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("flag_drift accepts a canonical section ref", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "flag_drift", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref: sectionRef,
       observation: "ac-14: the code diverged from this rule.",
     });
@@ -332,7 +336,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("flag_drift rejects a raw section UUID (even the real one)", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "flag_drift", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref: sectionUuid,
       observation: "should never land",
     });
@@ -344,8 +349,9 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 // ─────────────────────────────────────────────────────────────────────────
 // spec-530 t-3 — the attribution seam, end to end through the MCP verbs.
 //
-// The service-level proof lives in `services/clauses-attribution.spec-530.
-// integration.test.ts`. This block proves the WIRING: that the handlers actually
+// The service-level proof lives in
+// `services/clauses-attribution.spec-530.integration.test.ts`. This block proves
+// the WIRING: that the handlers actually
 // hand their RequestCtx down, so a real MCP call lands attributed. Without it the
 // seam could exist and every production write still be anonymous — which is
 // precisely the shape of the defect being fixed (a capability present in the code

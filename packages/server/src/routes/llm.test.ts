@@ -70,7 +70,7 @@ vi.mock("../agent/tools.js", () => ({
 // spec-126: the /chat + /tools/execute routes resolve the viewer's per-doc role
 // server-side via resolveRole. These spec-111 tests exercise the readOnly path,
 // so default the role to `editor` (reviewer=false) — the review-overlay
-// behaviour has its own dedicated suite (llm.review-overlay.test.ts).
+// behaviour has its own dedicated suite (services/doc-members.review-overlay.integration.test.ts).
 vi.mock("../services/doc-members.js", () => ({
   resolveRole: vi.fn().mockResolvedValue("editor"),
 }));
@@ -454,15 +454,16 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "flag_drift",
-        input: { ref: "ns/mx/standards/std-1/sections/s-1", observation: "X drifted" },
+        toolName: "standard",
+        input: { verb: "flag-drift", ref: "ns/mx/standards/std-1/sections/s-1", observation: "X drifted" },
         mode: "drift",
       }),
     });
 
     expect(res.status).toBe(200);
     // spec-511 t-8: the mode gate is asked about the CALL, per (tool, verb).
-    expect(isOperationAllowedInMode).toHaveBeenCalledWith("drift", "flag_drift", {
+    expect(isOperationAllowedInMode).toHaveBeenCalledWith("drift", "standard", {
+      verb: "flag-drift",
       ref: "ns/mx/standards/std-1/sections/s-1",
       observation: "X drifted",
     });

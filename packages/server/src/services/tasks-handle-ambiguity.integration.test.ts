@@ -2,7 +2,7 @@
 // bare T-N handle matched tasks in multiple docs in the same memex. The fix:
 // throw AmbiguousTaskHandleError, matching getDecisionByHandle's behaviour.
 // Also covers the new optional parentDocId arg that scopes the lookup to one
-// doc — wired through resolveRef in mcp/tool-specs.ts.
+// doc — wired through resolveRef in agent/tool-specs.ts.
 
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";

@@ -72,7 +72,7 @@ describe("buildSystemBlocks — scoped standards/issues modes (ac-4)", () => {
     // The dedicated skills-agent MODE block (distinct from the awareness block
     // "## Skills — reusable procedures you can follow" every agent carries).
     expect(text).toContain("## Skills agent");
-    expect(text).toContain("update_skill"); // its one verbed authoring/curation path
+    expect(text).toContain("ONE verbed `skill` tool"); // its one verbed authoring/curation path
     expect(text).toContain("hand off"); // the shared cross-agent handoff map rides along
     // Not the sibling scoped blocks.
     expect(text).not.toContain("## Standards agent");

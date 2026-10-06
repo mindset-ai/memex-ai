@@ -14,7 +14,7 @@ const AC = (n: number) =>
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 const indexCss = readFileSync(join(SRC_DIR, 'index.css'), 'utf8');
 
-// spec-290 (dec-1): Tailwind v4 is CSS-first — there is no tailwind.config.js.
+// spec-290 (dec-1): Tailwind v4 is CSS-first — there is no tailwind.config.js (deleted).
 // Tokens live in the `@theme` block (mapping `--color-<name>` → its channel) and
 // the raw per-theme values live under `--ch-*` in the .dark / .light blocks.
 

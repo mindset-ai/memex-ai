@@ -27,8 +27,8 @@
 import type { HomePhase } from './spec-readiness.js';
 
 /** spec-511 t-7 (dec-4): one operation a tool performs. A tool is a resource plus
- *  the verbs it dispatches; today every tool except `update_skill` has exactly
- *  one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
+ *  the verbs it dispatches; when this was written every tool except `update_skill`
+ *  (now `skill`) had exactly one (`facets` dispatches on a verb too, but implements only `list`). The three fields mirror the per-tool MCP annotations and the
  *  phase gate, and they are declared PER VERB because folding (t-11…t-15) puts
  *  several operations behind one tool — std-54 cl-2/cl-3 then forbid a tool whose
  *  verbs disagree on `readOnly` or `destructive`. */
@@ -496,31 +496,19 @@ const TOOL_MANIFEST_ENTRIES = [
   // the standards tooling returning). Both verbs reach the in-UI drift agent
   // and MCP coding agents; the write path enforces the standards-only invariant.
   {
-    name: 'flag_drift',
+    // spec-511 t-11: folded from flag_drift / propose_standard_change /
+    // accept_standard_change (now retired aliases).
+    name: 'standard',
     summary:
-      "Flag drift on a standard section: a typed `drift` comment naming the gap between the rule and observed reality. Use it when the rule is right and the code drifted; if the rule is wrong, use propose_standard_change.",
-    args: 'flag_drift(ref, observation, decisionRef?)',
+      "Evolve a Standard by verb. flag-drift: the rule is right, the code drifted. propose-change: the rule is wrong — clause edits land as a `plan_revision` comment. accept-change: apply an open proposal by its ref.",
+    args: 'standard(verb, ref?, observation?, decisionRef?, operations?, rationale?)',
     group: 'build',
     resource: 'standard',
-    verbs: { 'flag-drift': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'propose_standard_change',
-    summary:
-      "Propose a correction to a Standard's rule text at the clause grain: which clauses change, and to what. Lands as a `plan_revision` comment for the owner to accept or reject. One section per proposal.",
-    args: 'propose_standard_change(operations, rationale?)',
-    group: 'build',
-    resource: 'standard',
-    verbs: { 'propose-change': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'accept_standard_change',
-    summary:
-      "Apply an open `plan_revision` proposal to its Standard: all clause operations or none, resolved 'accepted' in one transaction. Takes the comment ref only, and refuses if the rule moved since.",
-    args: 'accept_standard_change(ref)',
-    group: 'build',
-    resource: 'standard',
-    verbs: { 'accept-change': { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      'flag-drift': { homePhase: null, readOnly: false, destructive: false },
+      'propose-change': { homePhase: null, readOnly: false, destructive: false },
+      'accept-change': { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
     name: 'facets',
@@ -812,10 +800,10 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
-    name: 'update_skill',
+    name: 'skill',
     summary:
-      'Create, edit, delete, or restore a Skill: import SKILL.md files into a Memex. create: memex + skill_md (+ capabilities/files); edit: ref + skill_md/capabilities/files (add/replace)/remove_files; delete/restore: ref.',
-    args: 'update_skill(verb, memex?, ref?, skill_md?, capabilities?, files?, remove_files?)',
+      'Create, edit, delete, or restore a Skill: import SKILL.md files into a Memex. create: memex + skill_md (+ capabilities/files); edit: ref + skill_md/capabilities/files (new paths only); delete/restore: ref.',
+    args: 'skill(verb, memex?, ref?, skill_md?, capabilities?, files?, remove_files?)',
     group: 'build',
     resource: 'skill',
     verbs: {
@@ -823,6 +811,21 @@ const TOOL_MANIFEST_ENTRIES = [
       edit: { homePhase: null, readOnly: false, destructive: false },
       delete: { homePhase: null, readOnly: false, destructive: false },
       restore: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+  // spec-511 dec-3 (c-15, option 2): the two operations that destroy an auxiliary
+  // file's bytes — removing it, or overwriting it at the same path — live apart from
+  // the additive `skill` verbs, so each tool's destructiveHint tells the truth.
+  {
+    name: 'skill_file',
+    summary:
+      "Remove or overwrite a Skill's auxiliary files. Irreversible: the old bytes are gone. delete: ref + paths; replace: ref + files whose paths already exist. Add a new path with skill(verb: \"edit\").",
+    args: 'skill_file(verb, ref, paths?, files?)',
+    group: 'build',
+    resource: 'skill-file',
+    verbs: {
+      delete: { homePhase: null, readOnly: false, destructive: true },
+      replace: { homePhase: null, readOnly: false, destructive: true },
     },
   },
 

@@ -138,7 +138,7 @@ export async function listTopics(): Promise<Array<Omit<Topic, "body">>> {
   // slug collides with a hand-authored topic file") asserts no such collision
   // exists rather than picking a winner silently.
   //
-  // Until PR #740 round-11 this comment cited `guidance-topics.spec-510.test.ts`
+  // Until PR #740 round-11 this comment cited `guidance-topics.spec-510.test.ts` (deleted)
   // — a name the guard has never had, and a file that has never existed. The
   // guard itself was real throughout, and is proven to bite: dropping a
   // `guidance/guidance-build.json` into the tree reds it, naming the slug.

@@ -341,7 +341,7 @@ export async function buildDriftContext(
       "[Focus: …] prefix) says \"#2\", act on c-2 and call it \"#2\" back to them. To ACT on " +
       "an item: resolve its comment with `update_comment` using the c-N ref directly; to apply " +
       "a rule change first call `get_doc` on the Standard to read the section ref (s-N), then " +
-      "`update_section`; record a new proposal with `propose_standard_change` — each gated by " +
+      "`update_section`; record a new proposal with `standard(verb: \"propose-change\")` — each gated by " +
       "`render_confirmation` first.",
   );
 
@@ -443,7 +443,7 @@ export async function buildStandardsContext(
   }
   lines.push("");
   lines.push(
-    "To author: add structure with `add_section` / `retitle_section`, edit rule text at clause grain with `add_clause` / `edit_clause` / `delete_clause` (Standards are clause-backed), and record a proposed rewording with `propose_standard_change` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
+    "To author: add structure with `add_section` / `retitle_section`, edit rule text at clause grain with `add_clause` / `edit_clause` / `delete_clause` (Standards are clause-backed), and record a proposed rewording with `standard(verb: \"propose-change\")` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };
@@ -528,7 +528,7 @@ export async function buildSkillsContext(
   if (skills.length === 0) {
     return {
       context:
-        "Skills: none yet. This Memex has no Skills. You author Skills, so offer to help the user create their first one — ask them to describe it in plain language, then draft a spec-compliant SKILL.md for their review and create it with `update_skill` once they confirm.",
+        "Skills: none yet. This Memex has no Skills. You author Skills, so offer to help the user create their first one — ask them to describe it in plain language, then draft a spec-compliant SKILL.md for their review and create it with `skill(verb: \"create\")` once they confirm.",
       phase: "specify",
     };
   }
@@ -549,7 +549,7 @@ export async function buildSkillsContext(
   }
   lines.push("");
   lines.push(
-    "To author: draft a new Skill from the user's plain-language description and create it with `update_skill` (create); curate an existing one with `update_skill` (edit / delete / restore) — the one verbed write path the manual UI and MCP share. Gate every mutation with `render_confirmation` first. Navigate the reader to a Skill with `render_navigate`; quote exact SKILL.md text with `render_quote`, never inline quotation marks. You never execute a Skill or touch code — hand off with `render_handoff` for anything outside skill authoring.",
+    "To author: draft a new Skill from the user's plain-language description and create it with `skill(verb: \"create\")`; curate an existing one with `skill` (edit / delete / restore) — the one verbed write path the manual UI and MCP share. Gate every mutation with `render_confirmation` first. Navigate the reader to a Skill with `render_navigate`; quote exact SKILL.md text with `render_quote`, never inline quotation marks. You never execute a Skill or touch code — hand off with `render_handoff` for anything outside skill authoring.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };

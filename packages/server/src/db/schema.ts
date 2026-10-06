@@ -163,7 +163,7 @@ export const documents = pgTable("documents", {
   // from ⌘K/search and every agent surface (dec-11; only the board REST list/get still
   // returns them), and are excluded from Pulse/usage analytics. Reset (POST
   // .../handhold/reset) hard-deletes all is_demo docs in the memex + their seeded
-  // test-event emissions and re-seeds from handhold-demo.fixture.ts.
+  // test-event emissions and re-seeds from handhold-demo.fixture.ts (deleted).
   isDemo: boolean("is_demo").notNull().default(false),
   // spec-409 — the "code-grounded" flag: a Spec is grounded when an agent has
   // verified its resolved decisions against the actual codebase. Standalone
@@ -341,7 +341,7 @@ export const docSections = pgTable(
     // 0027_v2_deferral_fixes.sql.
     //
     // Same convention applies to the memex-embeddings columns added in
-    // 0031_add_doc_section_embeddings.sql: `embedding vector(1536)`,
+    // 0032_add_doc_section_embeddings.sql: `embedding vector(1536)`,
     // `embedding_model text`, `embedding_updated_at timestamptz`. These are
     // populated only for sections of docType='standard' by
     // services/memex-embeddings.ts (raw SQL via `sql\`embedding = …\``)
@@ -4073,7 +4073,7 @@ export const mcpToolCalls = pgTable(
     argsJson: jsonb("args_json").notNull(),
     durationMs: integer("duration_ms").notNull(),
     error: text("error"),
-    // Dev-only capture — gated by isDevMode() in services/telemetry.ts.
+    // Dev-only capture — gated by isDevMode() in middleware/session.ts.
     // NULL in production until per-customer opt-in lands.
     resultText: text("result_text"),
     // spec-203 dec-3: the platform footer (everything after FOOTER_DELIMITER),

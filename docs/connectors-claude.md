@@ -245,7 +245,7 @@ when to ask for confirmation.
 | `add_comment` / `list_comments` / `update_comment` | Threads on sections / decisions / tasks | write / read-only |
 | `assess_spec` | Phase-readiness / narrative-freshness / open-comments review | write |
 | `publish_spec` | Promote a draft to plan | write |
-| `flag_drift` / `propose_standard_change` | Standards drift signals | write |
+| `standard` (verb `flag-drift` / `propose-change` / `accept-change`) | Standards drift signals and rule changes | write |
 | `search_standards` | Vector search across Standards | read-only |
 | `list_repos` / `get_repo` / `update_repo` | Memex-attached code repos | mixed |
 | `list_symbols` / `get_symbol` / `get_file` / `code_search` | Codebase intelligence | read-only |

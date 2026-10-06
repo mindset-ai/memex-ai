@@ -1500,7 +1500,7 @@ testOnlyRouter.post("/disable-member", async (c) => {
 // exists ONLY for the one thing the UI can't produce: a cut that does NOT
 // belong to (and therefore doesn't advance) the browser session's own
 // doc_views marker. cutVersion never touches doc_views (only GET /docs/:id
-// does, t-5/routes/documents.ts) — so a cut driven through the real UI as the
+// does, per t-5 in routes/documents.ts) — so a cut driven through the real UI as the
 // dev browser session would immediately have its own reloadDoc() re-advance
 // dev's marker back to current, erasing the "someone else moved the spec on
 // while I wasn't looking" precondition the catch-up-dialog journey needs.

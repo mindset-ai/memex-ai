@@ -1,4 +1,4 @@
-// spec-530 t-4 (dec-4) — `accept_standard_change`: the transactional apply verb.
+// spec-530 t-4 (dec-4) — `standard(verb: "accept-change")`: the transactional apply verb.
 //
 // Accepting a proposal used to be a sequence the AGENT performed. dec-4 made it one
 // server operation, for three reasons the code below is shaped by:

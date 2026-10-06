@@ -11,7 +11,7 @@
 // from spec-63 t-12 until spec-530 dec-6 deleted it: it applied a proposal with
 // `updateSection`, which has thrown on every Standard since spec-161 made them
 // clause-backed, so it could not succeed on any real proposal — and no client
-// ever called it. Accepting goes through `accept_standard_change`
+// ever called it. Accepting goes through `standard(verb: "accept-change")`
 // (services/standard-accept.ts), which the drift agent calls behind its
 // confirmation gate. If a future Spec revisits spec-143 dec-3 and adds a UI
 // control, it adds an HTTP route THEN, against that verb.

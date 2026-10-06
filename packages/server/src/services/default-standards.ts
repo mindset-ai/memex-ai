@@ -15,7 +15,7 @@
 // there is no marker, we can't tell our seeded Standards from a user's own, so a Memex
 // with ANY standard is left untouched.
 //
-// Mirrors services/handhold-demo.ts (the spec-178 sibling), minus the marker/reset/
+// Mirrors services/handhold-demo.ts (deleted) (the spec-178 sibling), minus the marker/reset/
 // self-heal machinery that an is_demo flag would afford — see dec-3.
 
 import { and, eq } from "drizzle-orm";

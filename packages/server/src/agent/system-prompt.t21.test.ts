@@ -23,7 +23,7 @@ const AC_REGRESSION_UPDATED =
   "mindset-prod/memex-building-itself/specs/spec-230/acs/ac-10";
 
 describe("t-21 Issue 1 — system prompt routes rename to update_doc({title})", () => {
-  // b-68 t-6 / ac-28: the rename guidance lived in `_base/mutation-protocol.md`,
+  // b-68 t-6 / ac-28: the rename guidance lived in `_base/mutation-protocol.md` (deleted),
   // which migrated to the `mutation-protocol` PromptBlockNode (surface:
   // `shared_nudge`) — it now reaches the agent via the nudge channel, not as a
   // React system block. The original assertion ("text MUST contain update_doc")
@@ -98,8 +98,7 @@ describe.skip("t-21 Issue 7 — agent has knowledge of Spec / Standard / Documen
     expect(names).toContain("list_docs");
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
-    expect(names).toContain("flag_drift");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
     // The cut names must not be present.
     expect(names).not.toContain("list_standards");

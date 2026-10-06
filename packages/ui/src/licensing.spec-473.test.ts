@@ -14,7 +14,7 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url)); // packages/ui/src
 
 // Paths relative to packages/ui/src. The last two reach out to the @memex/shared
 // package — join() resolves the `..` segments.
-// (spec-498 retired journey-60-spec-470-new-home.spec.ts along with the parked
+// (spec-498 retired journey-60-spec-470-new-home.spec.ts (retired) along with the parked
 // /home import hero, so it's no longer part of this manifest.)
 const TOUCHED = [
   'components/home/BuildPromptHero.tsx',

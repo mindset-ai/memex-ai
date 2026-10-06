@@ -1,5 +1,5 @@
 // Shared HTTP infrastructure for the admin API client. Extracted so future per-domain
-// modules (api/auth.ts, api/accounts.ts, api/docs.ts, api/share.ts) can depend on this
+// modules (api/auth.ts, api/docs.ts, …) can depend on this
 // without pulling in the rest of client.ts.
 //
 // Public surface:

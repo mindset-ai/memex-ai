@@ -1,5 +1,6 @@
-// spec-300 t-4 — the three Skills MCP tools: list_skills, get_skill, and the
-// verb-dispatched update_skill{create|edit|delete}. These are a THIN adapter over
+// spec-300 t-4 — the Skills MCP tools: list_skills, get_skill, the verb-dispatched
+// skill{create|edit|delete|restore} (named update_skill until spec-511 t-11), and
+// skill_file{delete|replace}, the one tool that destroys a file's bytes. These are a THIN adapter over
 // the pre-built Skills SERVICE (services/skills/skills-service.ts, t-10). They
 // resolve tenancy + shape the tool response; they DO NOT re-implement any skill
 // lifecycle logic.
@@ -8,13 +9,15 @@
 // `ctx.resolveMemex`, which applies the read gate and — because a write tool
 // carries `readOnlyHint: false` — the WRITE gate too (a non-member / cross-Memex
 // caller surfaces the std-7 "not found" answer; a read-only member on a public
-// Memex is rejected from update_skill). Skill refs are the canonical
+// Memex is rejected from skill and skill_file). Skill refs are the canonical
 // `<namespace>/<memex>/skills/skill-N` grammar; we parse them locally (the shared
 // ref parser has no `skills` doc-type) and hand the `skill-N` handle to the
 // service, which does its own memex-scoped, active-only lookup.
 //
-// dec-6 / tool-economy: the whole write surface is ONE verb-dispatched tool
-// (update_skill) rather than three top-level create/edit/delete tools.
+// dec-6 / tool-economy: the additive write surface is ONE verb-dispatched tool
+// (skill) rather than top-level create/edit/delete tools. spec-511 dec-3 split the
+// irreversible file operations out into skill_file, so each tool's destructiveHint
+// tells the truth.
 
 import { z } from "zod";
 import { ValidationError } from "../../types/errors.js";
@@ -315,10 +318,10 @@ export const skillsTools: ToolSpec[] = [
     },
   },
   {
-    name: "update_skill",
+    name: "skill",
     annotations: { title: "Update Skill", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create, edit, delete, or restore a Skill (verb one of create, edit, delete, restore) — the path a coding agent uses to import a corpus of SKILL.md files into a Memex. create: supply memex + skill_md (+ optional capabilities, files); edit: supply ref + any of skill_md, capabilities, files (add or REPLACE an auxiliary file at the same path), remove_files (paths to drop); delete: supply ref (soft-archive, non-destructive); restore: supply ref (un-archive a soft-deleted skill). Every path runs the same server-side SKILL.md validation.",
+      "Create, edit, delete, or restore a Skill (verb one of create, edit, delete, restore) — the path a coding agent uses to import a corpus of SKILL.md files into a Memex. create: supply memex + skill_md (+ optional capabilities, files); edit: supply ref + any of skill_md, capabilities, files (NEW paths only — overwrite or remove a file with skill_file); delete: supply ref (soft-archive, non-destructive); restore: supply ref (un-archive a soft-deleted skill). Every path runs the same server-side SKILL.md validation.",
     schema: {
       verb: z
         .enum(["create", "edit", "delete", "restore"])
@@ -337,18 +340,23 @@ export const skillsTools: ToolSpec[] = [
       remove_files: z
         .array(z.string())
         .optional()
-        .describe(
-          "On edit: auxiliary-file paths to REMOVE from the skill (blob + manifest row). Removing an absent path is a no-op.",
-        ),
+        .describe("Not accepted: removing a file is skill_file(verb: \"delete\"). Kept so a stale call is refused, not ignored."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
+      // The in-app path skips the zod schema (issue-5): an unknown verb must not
+      // fall through to the archive branch at the bottom.
+      if (!["create", "edit", "delete", "restore"].includes(input.verb as string)) {
+        throw new ValidationError(
+          `Unknown verb ${JSON.stringify(input.verb)} for \`skill\`; use create, edit, delete or restore.`,
+        );
+      }
       const verb = input.verb as "create" | "edit" | "delete" | "restore";
 
       if (verb === "create") {
         const skillMd = input.skill_md as string | undefined;
         if (!skillMd) {
-          throw new ValidationError("update_skill(create) requires `skill_md`.");
+          throw new ValidationError('`skill(verb: "create")` requires `skill_md`.');
         }
         const memexId = await ctx.resolveMemex(input.memex as string | undefined);
 
@@ -387,7 +395,7 @@ export const skillsTools: ToolSpec[] = [
           !removeFiles
         ) {
           throw new ValidationError(
-            "update_skill(edit) requires at least one of `skill_md`, `capabilities`, `files`, `remove_files`.",
+            '`skill(verb: "edit")` requires at least one of `skill_md`, `capabilities`, `files`.',
           );
         }
         const updated = await editSkill(
@@ -400,6 +408,7 @@ export const skillsTools: ToolSpec[] = [
               : {}),
             ...(files ? { files } : {}),
             ...(removeFiles ? { removeFiles } : {}),
+            filePaths: "new-only",
           },
           reqCtx(ctx),
         );
@@ -418,6 +427,61 @@ export const skillsTools: ToolSpec[] = [
       const memexId = await ctx.resolveMemex(`${namespace}/${memex}`);
       await archiveSkill(memexId, handle, reqCtx(ctx));
       return `ref: ${namespace}/${memex}/skills/${handle}\nDeleted skill ${handle}.`;
+    },
+  },
+  {
+    // spec-511 dec-3 (c-15, option 2): the only MCP path that destroys a Skill
+    // file's bytes, so it is the only Skill tool annotated destructive.
+    name: "skill_file",
+    annotations: { title: "Remove or Overwrite Skill Files", readOnlyHint: false, destructiveHint: true },
+    description:
+      "Remove or overwrite a Skill's auxiliary files. IRREVERSIBLE: the old bytes are gone, with no version to restore. delete: supply ref + paths to remove. replace: supply ref + files whose paths already exist, to overwrite them. Every named path must exist, or nothing is written; add a NEW path with skill(verb: \"edit\").",
+    schema: {
+      verb: z.enum(["delete", "replace"]).describe("delete | replace — both destroy the current bytes."),
+      ref: z.string().describe("Canonical Skill ref, e.g. `<namespace>/<memex>/skills/skill-1`."),
+      paths: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe("delete: the auxiliary-file paths to remove."),
+      files: FILE_FIELD.describe("replace: the new content for paths that already exist."),
+      verbose: VERBOSE_FIELD,
+    },
+    async handler(input, ctx) {
+      const verb = input.verb as string;
+      if (verb !== "delete" && verb !== "replace") {
+        throw new ValidationError(
+          `Unknown verb ${JSON.stringify(input.verb)} for \`skill_file\`; use delete or replace.`,
+        );
+      }
+      const paths = input.paths as string[] | undefined;
+      const files = (input.files as Parameters<typeof toSkillFileInput>[0][] | undefined)?.map(
+        toSkillFileInput,
+      );
+      const [needed, other] = verb === "delete" ? ["paths", "files"] : ["files", "paths"];
+      const supplied = verb === "delete" ? paths : files;
+      if (!supplied || supplied.length === 0) {
+        throw new ValidationError(`\`skill_file(verb: "${verb}")\` needs \`${needed}\`.`);
+      }
+      if (input[other] !== undefined) {
+        throw new ValidationError(
+          `\`skill_file(verb: "${verb}")\` takes \`${needed}\`, not \`${other}\` — remove \`${other}\`.`,
+        );
+      }
+      const { namespace, memex, handle } = parseSkillRef(input.ref);
+      const memexId = await ctx.resolveMemex(`${namespace}/${memex}`);
+      const updated = await editSkill(
+        memexId,
+        handle,
+        {
+          ...(verb === "delete" ? { removeFiles: paths } : { files }),
+          filePaths: "existing-only",
+        },
+        reqCtx(ctx),
+      );
+      const touched = verb === "delete" ? paths! : files!.map((f) => f.path.trim());
+      const did = verb === "delete" ? "Removed" : "Overwrote";
+      return `ref: ${updated.ref}\n${did} ${touched.length} file(s) on skill "${updated.name}" (${updated.handle}): ${touched.join(", ")}.`;
     },
   },
 ];

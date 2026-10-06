@@ -69,7 +69,7 @@ const READ_ONLY = new Set<string>([
   // spec-300: the two Skill read tools. list_skills enumerates a Memex's Skills
   // (metadata only); get_skill reads one Skill's body + file TOC (or mints a
   // signed read URL for one file) — neither mutates, so readOnlyHint: true. The
-  // verb-dispatched update_skill is the sole Skill write tool (readOnlyHint:false).
+  // Skill writes are skill (additive) and skill_file (destructive): readOnlyHint false.
   "list_skills",
   "get_skill",
 ]);
@@ -80,6 +80,8 @@ const READ_ONLY = new Set<string>([
 // it. Destructive means irreversible: the row is gone and no tool brings it back
 // (spec-358 discontinue_test_events, spec-418 tag_delete, spec-112 kick_task_to_issue).
 const SPEC_511_AC_9 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-9";
+// Tagged from t-11 on, once skill(verb: edit) stopped destroying files (#777 review M2).
+const SPEC_511_AC_8 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-8";
 const manifestByName = new Map(toolManifest.map((entry) => [entry.name, entry]));
 
 // spec-511 t-7 (dec-3, ac-9): the hard-vs-soft audit of every operation that
@@ -113,12 +115,17 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "delete_decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
     recovery: "update_decision({ status }) → restoreDecision" },
-  { tool: "update_skill", verb: "delete", effect: "soft",
+  { tool: "skill", verb: "delete", effect: "soft",
     evidence: "services/skills/skills-service.ts archiveSkill → sets archivedAt",
-    recovery: "update_skill({ verb: 'restore' }) → restoreSkill" },
-  { tool: "update_skill", verb: "edit", effect: "hard",
-    evidence: "services/skills/skills-service.ts applySkillFileOps → delete(skillFiles) + deleteSkillBlob for remove_files and same-path replaces",
-    openFinding: "t-11: file removal moves to its own skill_file_delete tool (destructiveHint: true); skill(verb: edit) becomes additive-only" },
+    recovery: "skill({ verb: 'restore' }) → restoreSkill" },
+  // t-11 closed the edit finding (dec-3 c-15, option 2): skill(verb: edit) runs
+  // editSkill with filePaths 'new-only' — removeFiles refused, an existing path
+  // refused, the insert never deletes first — so it is ADDITIVE below. The two
+  // operations that destroy bytes moved here.
+  { tool: "skill_file", verb: "delete", effect: "hard",
+    evidence: "services/skills/skills-service.ts editSkill(filePaths 'existing-only') → applySkillFileOps → delete(skillFiles) + deleteSkillBlob; no version kept" },
+  { tool: "skill_file", verb: "replace", effect: "hard",
+    evidence: "services/skills/skills-service.ts applySkillFileOps → delete-then-insert of the row; a binary replace overwrites the same blob key, a bucket→inline one deletes the old blob; no version kept" },
   { tool: "update_comment", verb: "resolve", effect: "soft",
     evidence: "services/comments.ts resolveComment → status update; the hard deleteComment is REST-only",
     recovery: "REST unresolveComment (routes/comments.ts) — no MCP verb" },
@@ -164,9 +171,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "create_task:create",
   "update_task:update",
   "write_qa_report:write-qa-report",
-  "flag_drift:flag-drift",
-  "propose_standard_change:propose-change",
-  "accept_standard_change:accept-change",
+  "standard:flag-drift",
+  "standard:propose-change",
+  "standard:accept-change",
   "register_issue:register",
   "update_issue:update",
   "convert_issue_to_task:convert-to-task",
@@ -183,8 +190,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "reject_ac_supersession:reject-supersession",
   "override_done_gate:override-done-gate",
   "link_ac_to_decision:link",
-  "update_skill:create",
-  "update_skill:restore",
+  "skill:create",
+  "skill:edit",
+  "skill:restore",
   "add_comment:add",
   "notify:slack",
   "notify:discord",
@@ -214,6 +222,7 @@ describe("regression: MCP tool annotations (b-31 W2)", () => {
 
   it("every handler's destructiveHint equals the one its manifest verbs roll up to (spec-511 t-7)", () => {
     tagAc(SPEC_31_AC_2);
+    tagAc(SPEC_511_AC_8);
     for (const spec of toolSpecs) {
       const entry = manifestByName.get(spec.name);
       if (!entry) {
@@ -282,10 +291,9 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
     }
   });
 
-  it("the open findings are exactly the three handed to t-11 and t-12", () => {
+  it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
     expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([
-      "update_skill:edit",
       "delete_section:delete",
       "delete_clause:delete",
     ]);

@@ -159,8 +159,7 @@ describe.skip("t-21 Issue 7 — agent knowledge of standards flows through chat 
     expect(names).toContain("list_docs");
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
-    expect(names).toContain("flag_drift");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
   });
 

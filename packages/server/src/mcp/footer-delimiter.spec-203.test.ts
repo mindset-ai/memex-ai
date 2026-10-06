@@ -105,7 +105,7 @@ describe("formatSpecGuidance — footer delimiter boundary (spec-203 dec-3)", ()
     // spec-203 ac-15: the composer's output IS the footer — it leads with the
     // delimiter, and splitting recovers the phase guidance. (Body↔footer
     // separation on a REAL tool result is the choke point's job, covered by
-    // services/spec-footer-on-terse.integration.test.ts.)
+    // services/spec-203-footer.integration.test.ts.)
     expect(out.startsWith(FOOTER_DELIMITER)).toBe(true);
     const { footer } = splitToolResult(out);
     expect(footer).toContain("You are now in build.");

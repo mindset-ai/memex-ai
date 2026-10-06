@@ -460,7 +460,7 @@ export function isReadOnlyTool(name: string): boolean {
 //   - search_memex / get_doc — pull surrounding context + read a Standard's body.
 //   - list_comments — fetch a drift / proposal comment's exact ref (c-N) so the
 //     agent can act on a specific item.
-//   - flag_drift / propose_standard_change — record a new finding / propose new
+//   - standard(verb: "flag-drift") / standard(verb: "propose-change") — record a new finding / propose new
 //     rule wording.
 //   - update_section — apply a rule change by editing the Standard's section
 //     (resolves the section by its s-N ref, memex-scoped).
@@ -475,13 +475,13 @@ export function isReadOnlyTool(name: string): boolean {
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
 const DRIFT_SERVER_TOOLS = operationSet([
-  "flag_drift:flag-drift",
-  "propose_standard_change:propose-change",
+  "standard:flag-drift",
+  "standard:propose-change",
   // spec-530 t-4 (dec-4/ac-13): the apply verb. The drift agent is the surface a
   // user accepts a proposal FROM — the Drift Inbox has no action controls
   // (spec-143 dec-3), so this conversation is the only path. Presence here is the
   // definition filter; /tools/execute is the authoritative gate [per std-38].
-  "accept_standard_change:accept-change",
+  "standard:accept-change",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
   // drift agent is the surface a user accepts one from — the Drift Inbox has no
   // action controls (spec-143 dec-3), which makes this conversation the only path,
@@ -535,11 +535,11 @@ const STANDARDS_SERVER_TOOLS = operationSet([
   "add_clause:add",
   "edit_clause:edit",
   "delete_clause:delete",
-  "propose_standard_change:propose-change",
+  "standard:propose-change",
   // spec-530 t-4 (dec-4/ac-13): both agents that handle Standards own the apply
   // verb — the standards agent authors rules, so it accepts corrections to them too.
-  "accept_standard_change:accept-change",
-  "flag_drift:flag-drift",
+  "standard:accept-change",
+  "standard:flag-drift",
 ]);
 
 // spec-389 t-3 (dec-2): the ISSUES agent's focused server surface. Its whole
@@ -562,7 +562,7 @@ const ISSUES_SERVER_TOOLS = operationSet([
 
 // spec-300 t-15 (dec-23): the SKILLS agent's focused server surface. Its world is
 // this Memex's Skills — it drafts new ones from a description AND curates existing
-// ones (create / edit / archive / restore, all through the ONE verbed update_skill
+// ones (create / edit / archive / restore, all through the ONE verbed skill
 // write path the manual UI + MCP share). list_skills / get_skill ground it in the
 // catalogue; search_memex / get_doc give it the broad Memex-wide awareness every
 // in-app agent has (std-38). It never reaches the doc / decision / task / standard
@@ -572,10 +572,10 @@ const ISSUES_SERVER_TOOLS = operationSet([
 const SKILLS_SERVER_TOOLS = operationSet([
   "list_skills:list",
   "get_skill:get",
-  "update_skill:create",
-  "update_skill:edit",
-  "update_skill:delete",
-  "update_skill:restore",
+  "skill:create",
+  "skill:edit",
+  "skill:delete",
+  "skill:restore",
   "search_memex:search",
   "get_doc:get",
 ]);

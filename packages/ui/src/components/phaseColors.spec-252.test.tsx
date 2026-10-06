@@ -19,7 +19,7 @@ const AC_CONTRAST = 'mindset-prod/memex-building-itself/specs/spec-252/acs/ac-8'
 const HERE = dirname(fileURLToPath(import.meta.url));
 const indexCss = readFileSync(join(HERE, '../index.css'), 'utf8');
 // spec-290 (dec-1): v4 is CSS-first — tokens live in @theme (`--color-*`,
-// mapped to their `--ch-*` channel), there is no tailwind.config.js.
+// mapped to their `--ch-*` channel), there is no tailwind.config.js (deleted).
 const phaseColorsSrc = readFileSync(join(HERE, './phaseColors.ts'), 'utf8');
 const phaseTabBarSrc = readFileSync(join(HERE, './PhaseTabBar.tsx'), 'utf8');
 

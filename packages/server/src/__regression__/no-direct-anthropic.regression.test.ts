@@ -14,7 +14,7 @@
 // corrupts every per-tenant cost figure.
 //
 // The scan is comment/string-aware (it reuses the same stripComments approach
-// proven by mutate-coverage.static-scan.test.ts): a `new Anthropic(` mentioned
+// proven by mutate-coverage.static-scan.regression.test.ts): a `new Anthropic(` mentioned
 // inside a // comment, a /* block */, or a string/template literal does NOT
 // trip it — only a real construction in code does.
 //
@@ -73,7 +73,7 @@ function relKey(absPath: string): string {
 
 // Skip a string / char / template literal, returning the index just past its
 // closing quote. Handles backslash escapes. (Mirrors the helper in
-// mutate-coverage.static-scan.test.ts.)
+// mutate-coverage.static-scan.regression.test.ts.)
 function skipString(src: string, i: number, quote: string): number {
   i++; // past opening quote
   while (i < src.length) {
@@ -91,7 +91,7 @@ function skipString(src: string, i: number, quote: string): number {
 // a `new Anthropic(` inside a comment OR a string does not trip the scanner.
 // Keeps line numbers (and offsets) intact by preserving newlines and replacing
 // stripped content with spaces. String-literal-aware in the same spirit as
-// mutate-coverage.static-scan.test.ts (a quote-embedded `/*` or `//` is NOT a
+// mutate-coverage.static-scan.regression.test.ts (a quote-embedded `/*` or `//` is NOT a
 // comment), but here we go one step further and blank the literal's interior
 // too: unlike a DB write, the substring `new Anthropic(` plausibly appears
 // inside a doc string or error message, so the interior must not be scanned.
