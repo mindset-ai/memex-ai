@@ -97,10 +97,10 @@ export type {
   ToButtonPromptInput,
 } from './scaffold-model.js';
 
-// b-68 t-2: the BASE scaffold dataset (typed records mirroring the existing
+// b-68 t-2: the BASE scaffold dataset (typed records that replaced the former
 // `_base/*.md` + `phases/<phase>/*.md` content and the `phaseIntentLine` /
-// `phaseAllowanceLine` in mcp/formatters.ts). t-6 and t-7 will swap the
-// server's prompt + nudge composition over to projections of this dataset.
+// `phaseAllowanceLine` in mcp/formatters.ts). t-6 and t-7 swapped the server's
+// prompt + nudge composition over to projections of this dataset.
 export {
   BASE_SCAFFOLD,
   SPEC_SHAPE_MISSING_LENS_WARNING,
