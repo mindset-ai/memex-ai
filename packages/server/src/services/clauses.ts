@@ -230,7 +230,7 @@ export async function decomposeSection(
 
 // ── Transaction-level primitives ──────────────────────
 //
-// spec-530 t-4: `accept_standard_change` applies a SET of clause operations and resolves
+// spec-530 t-4: `standard(verb: "accept-change")` applies a SET of clause operations and resolves
 // the proposal in ONE transaction (dec-4's atomicity property). The public verbs below
 // each open their own `db.transaction`, so calling them in a loop would give N
 // transactions and a Standard that can be left half-rewritten — the exact state ac-10

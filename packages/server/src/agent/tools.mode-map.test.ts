@@ -58,13 +58,12 @@ const READ_BASE = ["search_memex", "get_doc"];
 const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
   drift: [
     // spec-530 t-4 (ac-13): the apply verb lives in BOTH Standards-handling modes.
-    "accept_standard_change",
+    // spec-511 t-11: flag-drift / propose-change / accept-change are verbs of `standard`.
+    "standard",
     // spec-566 t-2 (dec-1 option C): AC supersessions share the Drift Inbox queue,
     // so the drift agent owns their accept/reject too.
     "accept_ac_supersession",
     "reject_ac_supersession",
-    "flag_drift",
-    "propose_standard_change",
     "search_memex",
     "get_doc",
     "list_comments",
@@ -89,10 +88,9 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "add_clause",
     "edit_clause",
     "delete_clause",
-    "propose_standard_change",
-    // spec-530 t-4 (ac-13): both agents that handle Standards own the apply verb.
-    "accept_standard_change",
-    "flag_drift",
+    // spec-530 t-4 (ac-13): both agents that handle Standards own the apply verb —
+    // spec-511 t-11: with flag-drift and propose-change, a verb of `standard`.
+    "standard",
   ],
   issues: [
     "search_memex",
@@ -144,7 +142,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     tagAc(AC_MODE_MAP);
     const names = getToolDefinitions({ mode: "standards" }).map((t) => t.name);
     expect(names).toContain("add_section");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");
     expect(names).not.toContain("register_issue");
@@ -187,7 +185,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(isToolAllowedInMode("skills", "update_skill")).toBe(true);
     expect(isToolAllowedInMode("skills", "create_doc")).toBe(false);
     expect(isToolAllowedInMode("skills", "create_task")).toBe(false);
-    expect(isToolAllowedInMode("skills", "propose_standard_change")).toBe(false);
+    expect(isToolAllowedInMode("skills", "standard")).toBe(false);
     expect(isToolAllowedInMode("skills", "register_issue")).toBe(false);
     // And a sibling scoped mode cannot reach the skill write path.
     expect(isToolAllowedInMode("standards", "update_skill")).toBe(false);
@@ -198,7 +196,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     const names = getToolDefinitions({ mode: "issues" }).map((t) => t.name);
     expect(names).toContain("register_issue");
     expect(names).toContain("convert_issue_to_task");
-    expect(names).not.toContain("propose_standard_change");
+    expect(names).not.toContain("standard");
     expect(names).not.toContain("update_section");
     expect(names).not.toContain("create_decision");
   });
@@ -238,7 +236,7 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
     tagAc(AC_GATE);
     // issues-only verb is rejected in standards mode, and vice-versa.
     expect(isToolAllowedInMode("standards", "register_issue")).toBe(false);
-    expect(isToolAllowedInMode("issues", "propose_standard_change")).toBe(false);
+    expect(isToolAllowedInMode("issues", "standard")).toBe(false);
     // scaffold's authoring verb is rejected in drift mode.
     expect(isToolAllowedInMode("drift", "propose_scaffold_change")).toBe(false);
   });

@@ -98,8 +98,7 @@ describe.skip("t-21 Issue 7 — agent has knowledge of Spec / Standard / Documen
     expect(names).toContain("list_docs");
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
-    expect(names).toContain("flag_drift");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
     // The cut names must not be present.
     expect(names).not.toContain("list_standards");

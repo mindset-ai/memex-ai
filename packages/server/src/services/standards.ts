@@ -408,7 +408,7 @@ export async function updateStandardByInstruction(
   );
 }
 
-// ── propose_standard_change (t-8) ─────────────────────
+// ── standard(verb: "propose-change") (t-8) ─────────────────────
 // Agent-authored proposal to update a specific standard section. Lands as a typed
 // `plan_revision` comment whose body is structured so the React UI's review/accept
 // surface (t-12) can extract the proposed replacement text and render a diff.

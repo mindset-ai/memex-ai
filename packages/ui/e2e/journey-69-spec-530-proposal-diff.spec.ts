@@ -15,7 +15,7 @@ import {
 // a proposal had no way to see what it said, which is half of what spec-530 ac-2 forbids
 // (the other half, the agent's truncated copy, is covered by ac-22's unit tests).
 //
-// Deliberately does NOT drive the accept. `accept_standard_change` is spec-530 t-4 and
+// Deliberately does NOT drive the accept. The accept verb (now `standard(verb: "accept-change")`) is spec-530 t-4 and
 // is not on this branch; extending this journey to seed → read → accept → watch the row
 // clear is t-10, once that verb has merged. Asserting a read-only flow here rather than
 // pretending to cover the whole loop keeps the journey honest about what ships.

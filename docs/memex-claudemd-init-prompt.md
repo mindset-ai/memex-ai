@@ -9,7 +9,7 @@
 
 2. **Insert a section titled `## Working with Memex`** into `CLAUDE.md` (near the top, after any project overview). If a Memex section already exists, **merge/replace** it rather than duplicating. Use the canonical content in the next section, substituting the real `<namespace>/<memex>` into every example.
 
-3. **Do not invent rules.** If you find the codebase contradicts anything below, flag it to the user — the Standard is probably right and the code has drifted (`flag_drift`), but surface it, don't silently "fix" the prose.
+3. **Do not invent rules.** If you find the codebase contradicts anything below, flag it to the user — the Standard is probably right and the code has drifted (`standard(verb: "flag-drift")`), but surface it, don't silently "fix" the prose.
 
 4. Leave everything else in `CLAUDE.md` untouched. Show the user the diff before considering the task done.
 

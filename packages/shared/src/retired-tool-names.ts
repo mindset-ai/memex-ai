@@ -105,7 +105,7 @@ const RETIRED_TOOL_DECLARATIONS = {
   update_standard: {
     tool: 'update_section',
     verb: 'update',
-    note: 'Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `propose_standard_change` to record a reviewer-bound revision.',
+    note: "Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
   },
 
   // ── decisions ──
@@ -293,6 +293,23 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'notify',
     verb: 'discord',
     note: "Use `notify({ destination: 'discord', text, specRef? })` instead.",
+  },
+
+  // ── spec-511 t-11: the three Standard-evolution verbs fold into `standard` ──
+  flag_drift: {
+    tool: 'standard',
+    verb: 'flag-drift',
+    note: "Use `standard({ verb: 'flag-drift', ref, observation, decisionRef? })` instead.",
+  },
+  propose_standard_change: {
+    tool: 'standard',
+    verb: 'propose-change',
+    note: "Use `standard({ verb: 'propose-change', operations, rationale? })` instead.",
+  },
+  accept_standard_change: {
+    tool: 'standard',
+    verb: 'accept-change',
+    note: "Use `standard({ verb: 'accept-change', ref })` instead.",
   },
 
   // ── codebase intelligence: removed by doc-24, no replacement ──

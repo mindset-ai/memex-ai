@@ -148,6 +148,7 @@ const EVER_SHIPPED: readonly string[] = [
   "search_memex",
   "set_sensitive",
   "set_spec_role",
+  "standard",
   "supersede_spec",
   "tag",
   "tag_delete",
@@ -355,7 +356,7 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     tagAc(AC_PROSE_NAMES);
     // A rename PR tidying an old name out would make it invisible here. Raise this
     // floor when you append; lowering it is the deletion this guards against.
-    const RECORDED_SIZE = 88;
+    const RECORDED_SIZE = 89;
     expect(new Set(EVER_SHIPPED).size, "EVER_SHIPPED lost an entry, or holds a duplicate").toBe(EVER_SHIPPED.length);
     expect(EVER_SHIPPED.length).toBeGreaterThanOrEqual(RECORDED_SIZE);
   });

@@ -44,7 +44,7 @@ import { docSections, documents } from "../../db/schema.js";
 // consumer, so it lives with its consumer and is private [per std-51].
 /**
  * Build the canonical ref for a comment that landed on a standard SECTION
- * (flag_drift / propose_standard_change). The tools take a canonical section
+ * (`standard` flag-drift). The tool takes a canonical section
  * ref and resolve it to the section UUID server-side (see
  * resolveStandardSectionRef, spec-143 ac-14); the resulting comment lives under
  * the standard's `std-N` handle and so also has a canonical ref. Returns null
@@ -72,7 +72,7 @@ async function buildStandardCommentRef(
 /**
  * Resolve a standard-section `ref` arg (e.g.
  * `<ns>/<mx>/standards/std-N/sections/s-M`) to its owning memex + raw section
- * UUID, for the standards-drift verbs (`flag_drift` / `propose_standard_change`).
+ * UUID, for `standard(verb: "flag-drift")`.
  *
  * spec-143 ac-14: these verbs used to take a raw section UUID via
  * `resolveMemexFromEntity("section", …)`, but the read surface only ever emits
@@ -95,7 +95,7 @@ async function resolveStandardSectionRef(
   }
   if (resolved.doc.docType !== "standard") {
     throw new ValidationError(
-      `\`${ref}\` is a section on a ${resolved.doc.docType}, not a standard. flag_drift / propose_standard_change only operate on standard sections.`,
+      `\`${ref}\` is a section on a ${resolved.doc.docType}, not a standard. \`standard(verb: "flag-drift")\` only operates on standard sections.`,
     );
   }
   return { memexId: resolved.memexId, sectionId: resolved.entity.row.id };
@@ -104,7 +104,7 @@ async function resolveStandardSectionRef(
 /**
  * Resolve a canonical DECISION ref (e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`)
  * to its memexId + decision id, rejecting a raw UUID up front (std-10). spec-497
- * dec-3: used by flag_drift's optional `decisionRef` so an agent can link the drift
+ * dec-3: used by flag-drift's optional `decisionRef` so an agent can link the drift
  * it flags to the decision that prompted it. When `expectMemexId` is supplied the
  * decision MUST belong to that memex — a cross-tenant ref is a 404-shaped
  * ValidationError, never a silent accept (std-7 spirit).
@@ -128,6 +128,166 @@ async function resolveDecisionRefArg(
   return { memexId: resolved.memexId, decisionId: resolved.entity.row.id };
 }
 
+
+type StandardVerb = ToolSpec["handler"];
+
+// spec-511 t-11: one function per verb of the folded `standard` tool, so each body
+// runs straight through to its single write (the spec-560 post-commit guard).
+const flagDriftVerb: StandardVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const observation = input.observation as string;
+  const decisionRef = input.decisionRef as string | undefined;
+
+  // spec-143 ac-14: address the section by canonical ref, not a raw UUID
+  // (see resolveStandardSectionRef).
+  const { memexId, sectionId } = await resolveStandardSectionRef(ctx, ref);
+  // spec-497 dec-3: resolve the optional triggering-decision ref (same-memex
+  // enforced) to stamp drift_decision_id for the knowledge-graph edge.
+  const driftDecisionId = decisionRef
+    ? (await resolveDecisionRefArg(ctx, decisionRef, memexId)).decisionId
+    : null;
+  // spec-156 W2 (FINDING 3): thread the invoking surface so the
+  // standard_drift event is attributed to the actor (mcp vs in_app_agent)
+  // instead of falling back to channel 'server' / actorKind 'system'.
+  // Same idiom as the update_doc tag path above (tagCtx).
+  const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId }, {
+    channel: ctx.channel ?? "mcp",
+  });
+  // b-36 D-8: emit the affected entity as a canonical `ref:` (the drift
+  // comment on the standard), never a raw UUID. The drift comment lives
+  // under the standard's std-N handle and so has a ref. Load the owning
+  // standard to build it.
+  const commentRef = await buildStandardCommentRef(memexId, sectionId, comment.seq);
+  if (ctx.verbose) {
+    return commentRef
+      ? `Drift flagged (ref: ${commentRef}, source=agent).`
+      : `Drift flagged (source=agent).`;
+  }
+  return commentRef ? `Drift flagged (ref: ${commentRef}).` : `Drift flagged.`;
+};
+
+const proposeChangeVerb: StandardVerb = async (input, ctx) => {
+  const rawOps = input.operations as Array<{
+    op: "edit" | "delete" | "add";
+    ref: string;
+    body?: string;
+    placement?: "before" | "after";
+  }>;
+  const rationale = input.rationale as string | undefined;
+
+  // spec-530 t-2: every target is addressed by its canonical `cl-N` ref [per
+  // std-10]; resolveRefArg rejects a raw UUID, exactly as the section-grained
+  // contract did (spec-143 ac-14).
+  let memexId: string | null = null;
+  const operations = [] as ProposalOperationInput[];
+  for (const raw of rawOps) {
+    const resolved = await resolveRefArg(ctx, raw.ref);
+    if (resolved.entity.kind !== "clause") {
+      throw new ValidationError(
+        `standard(verb: "propose-change") targets clauses (cl-N); got ${resolved.entity.kind} for "${raw.ref}".`,
+      );
+    }
+    memexId = resolved.memexId;
+    const clauseId = resolved.entity.row.id;
+    if (raw.op === "edit") {
+      operations.push({ op: "edit", clauseId, after: raw.body ?? "" });
+    } else if (raw.op === "delete") {
+      operations.push({ op: "delete", clauseId });
+    } else {
+      operations.push({
+        op: "add",
+        anchorClauseId: clauseId,
+        placement: raw.placement ?? "after",
+        body: raw.body ?? "",
+      });
+    }
+  }
+  if (memexId === null) {
+    throw new ValidationError("A proposal must carry at least one clause operation.");
+  }
+  // spec-156 W2 (FINDING 3): thread the invoking surface so the
+  // standard_drift event carries channel/user attribution (mcp vs
+  // in_app_agent), not the channel 'server' / actorKind 'system' default.
+  const result = await proposeStandardChange(
+    memexId,
+    operations,
+    rationale,
+    {},
+    { channel: ctx.channel ?? "mcp" },
+  );
+  // b-36 D-8: emit the canonical `ref:` for the plan_revision comment that
+  // landed on the standard — never a raw UUID. proposeStandardChange
+  // returns the owning standard, so build the ref directly from it.
+  const slugs = await memexSlugsById(memexId);
+  const commentRef = slugs
+    ? buildChildRef(slugs, result.standard, { type: "comments", seq: result.comment.seq })
+    : null;
+  const sectionLabel = result.section.title ?? result.section.sectionType;
+  if (ctx.verbose) {
+    return commentRef
+      ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent).`
+      : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (source=agent).`;
+  }
+  return commentRef
+    ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
+    : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}".`;
+};
+
+// spec-530 t-4 (dec-4): the transactional apply verb. It takes the proposal's
+// comment ref and NOTHING else — no bodies, no targets, no override (ac-11).
+// The proposal already carries what will be applied, so the agent cannot apply
+// something other than what the human reviewed. That is deliberate: the agent's
+// role here is judgement plus one gated call, not authorship.
+const acceptChangeVerb: StandardVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+
+  // std-10: the comment is addressed by its canonical c-N ref; resolveRefArg
+  // rejects a raw UUID at the boundary.
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "comment") {
+    throw new ValidationError(
+      `standard(verb: "accept-change") takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${ref}".`,
+    );
+  }
+  // spec-156 W2 (FINDING 3): thread the invoking surface so the rule change is
+  // attributed to the actor (mcp vs in_app_agent) rather than defaulting to
+  // channel 'server' [per std-32] — "who accepted this rule change" is exactly
+  // the question the activity contract exists to answer (ac-20).
+  const result = await acceptStandardChange(
+    resolved.memexId,
+    resolved.entity.row.id,
+    reqCtx(ctx),
+  );
+
+  // b-36 D-8: lead with the canonical `ref:` of the resolved proposal, never a
+  // raw UUID.
+  const slugs = await memexSlugsById(resolved.memexId);
+  const commentRef = slugs
+    ? buildChildRef(slugs, result.standard, { type: "comments", seq: result.comment.seq })
+    : null;
+  const sectionLabel = result.section.title ?? result.section.sectionType;
+  const opCount = `${result.applied} clause operation${result.applied === 1 ? "" : "s"}`;
+  if (ctx.verbose) {
+    const state = await fullDocState(resolved.memexId, result.standard.id);
+    const url = await ctx.workspaceUrl(resolved.memexId);
+    const head = commentRef
+      ? `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
+      : `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}".`;
+    return `${head}\n\n${await formatState(url, state, ctx)}`;
+  }
+  return commentRef
+    ? `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
+    : `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}".`;
+};
+
+// What each verb cannot do without, checked before any lookup or write: the folded
+// schema makes them optional (no one verb needs all of them), and the in-app path
+// does not run the zod schema at all (spec-511 issue-5).
+const STANDARD_VERBS: Readonly<Record<string, { run: StandardVerb; needs: readonly string[] }>> = {
+  "flag-drift": { run: flagDriftVerb, needs: ["ref", "observation"] },
+  "propose-change": { run: proposeChangeVerb, needs: ["operations"] },
+  "accept-change": { run: acceptChangeVerb, needs: ["ref"] },
+};
 
 export const standardsTools: ToolSpec[] = [
   {
@@ -195,66 +355,53 @@ export const standardsTools: ToolSpec[] = [
     },
   },
   {
-    name: "flag_drift",
-    annotations: { title: "Flag Standard drift", readOnlyHint: false, destructiveHint: false },
+    // spec-511 t-11: folded from flag_drift / propose_standard_change /
+    // accept_standard_change (now MCP aliases). The in-app drift and standards
+    // modes allow it per (tool, verb).
+    name: "standard",
+    annotations: { title: "Evolve a Standard", readOnlyHint: false, destructiveHint: false },
     description:
-      "Flag drift on a standard section — post a typed `drift` comment (sourced 'agent') describing the gap between the rule and observed reality. Drift often surfaces *mid-change*, not at the start of a task: stay watchful as you implement and flag the moment you see the gap. If a resolved decision prompted this observation, pass its `decisionRef` so the drift links back to that decision (it appears as a decision→standard edge on the knowledge graph). If the rule itself is wrong (not just out-of-sync with code), use `propose_standard_change` instead.",
+      "Evolve a Standard through review (verb one of flag-drift, propose-change, accept-change).\n" +
+      "- flag-drift: the rule is right but the codebase has diverged from it. Pass the section's `ref` and an " +
+      "`observation`; it posts a typed `drift` comment (sourced 'agent') that surfaces in the Drift Inbox. " +
+      "Drift often surfaces mid-change, not at the start of a task: flag the moment you see the gap. If a resolved " +
+      "decision prompted it, pass its `decisionRef` so the drift links back to that decision (a decision→standard " +
+      "edge on the knowledge graph). e.g. standard({ verb: 'flag-drift', ref: '<ns>/<mx>/standards/std-N/sections/s-M', " +
+      "observation }).\n" +
+      "- propose-change: the rule itself is wrong. Correct its RULE TEXT at the clause grain with `operations`, " +
+      "each one of: an edit (the clause's cl-N ref plus its new text), a delete (the ref alone), or an add (the " +
+      "ANCHOR clause's cl-N ref, which side to insert on, and the new text). Every entry must target the same " +
+      "section. It lands as a typed plan_revision comment the standard owner reviews. You do NOT supply a " +
+      "clause's current text: the server reads it, which is what lets the accept detect it changing underneath.\n" +
+      "- accept-change: apply an open proposal. Pass ONLY the proposal's comment `ref` — what lands is exactly " +
+      "what was proposed. Every clause operation lands, or none does, and the proposal is resolved 'accepted' in " +
+      "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
+      "overwriting, and names the clause and what it now says — relay that and offer to re-propose. Propose this " +
+      "through `render_confirmation` FIRST; never apply until the user confirms. To REJECT instead, resolve the " +
+      "comment with `update_comment` (status `resolved`, resolution `'rejected'`).",
     schema: {
+      verb: z
+        .enum(["flag-drift", "propose-change", "accept-change"])
+        .describe("flag-drift | propose-change | accept-change — the operation on the Standard."),
       ref: z
         .string()
+        .optional()
         .describe(
-          "Canonical ref to the standard section, e.g. `<ns>/<mx>/standards/std-N/sections/s-N` — the same `ref:` form get_doc / search_memex emit. NOT a UUID.",
+          "flag-drift: the standard SECTION's canonical ref (`<ns>/<mx>/standards/std-N/sections/s-N`). " +
+            "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list_comments " +
+            "emits for a plan_revision). Unused by propose-change. NOT a UUID.",
         ),
       observation: z
         .string()
-        .describe("What the agent observed that diverges from the standard rule"),
+        .optional()
+        .describe("flag-drift (required): what you observed that diverges from the standard rule."),
       decisionRef: z
         .string()
         .optional()
         .describe(
-          "Optional canonical ref to the decision that triggered this drift, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M` — pass it when a resolved decision prompted the observation so the drift links back to that decision. Omit for drift with no single triggering decision. NOT a UUID.",
+          "flag-drift: canonical ref to the decision that triggered this drift, e.g. " +
+            "`<ns>/<mx>/specs/spec-N/decisions/dec-M`. Omit for drift with no single triggering decision. NOT a UUID.",
         ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const observation = input.observation as string;
-      const decisionRef = input.decisionRef as string | undefined;
-
-      // spec-143 ac-14: address the section by canonical ref, not a raw UUID
-      // (see resolveStandardSectionRef).
-      const { memexId, sectionId } = await resolveStandardSectionRef(ctx, ref);
-      // spec-497 dec-3: resolve the optional triggering-decision ref (same-memex
-      // enforced) to stamp drift_decision_id for the knowledge-graph edge.
-      const driftDecisionId = decisionRef
-        ? (await resolveDecisionRefArg(ctx, decisionRef, memexId)).decisionId
-        : null;
-      // spec-156 W2 (FINDING 3): thread the invoking surface so the
-      // standard_drift event is attributed to the actor (mcp vs in_app_agent)
-      // instead of falling back to channel 'server' / actorKind 'system'.
-      // Same idiom as the update_doc tag path above (tagCtx).
-      const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId }, {
-        channel: ctx.channel ?? "mcp",
-      });
-      // b-36 D-8: emit the affected entity as a canonical `ref:` (the drift
-      // comment on the standard), never a raw UUID. The drift comment lives
-      // under the standard's std-N handle and so has a ref. Load the owning
-      // standard to build it.
-      const commentRef = await buildStandardCommentRef(memexId, sectionId, comment.seq);
-      if (ctx.verbose) {
-        return commentRef
-          ? `Drift flagged (ref: ${commentRef}, source=agent).`
-          : `Drift flagged (source=agent).`;
-      }
-      return commentRef ? `Drift flagged (ref: ${commentRef}).` : `Drift flagged.`;
-    },
-  },
-  {
-    name: "propose_standard_change",
-    annotations: { title: "Propose Standard change", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Propose a correction to a standard's RULE TEXT, at the clause grain. Name the clauses that should change and what they should say; the section is derived from them. Lands as a typed plan_revision comment (sourced 'agent') the standard owner reviews. Each entry in `operations` is one of three kinds: an edit (the clause's cl-N ref plus its new text), a delete (the ref alone), or an add (the ANCHOR clause's cl-N ref, which side of it to insert on, and the new text). Every entry in one call must target the same section — a proposal is one section's business. You do NOT supply the clause's current text: the server reads it from the live clause, and that reading is what lets the accept detect the clause changing underneath the proposal.",
-    schema: {
       operations: z
         .array(
           z.object({
@@ -277,140 +424,28 @@ export const standardsTools: ToolSpec[] = [
           }),
         )
         .min(1)
-        .describe("The ordered set of clause operations this proposal makes."),
+        .optional()
+        .describe("propose-change (required): the ordered set of clause operations this proposal makes."),
       rationale: z
         .string()
         .optional()
-        .describe("Why this change is needed (optional but strongly recommended)."),
+        .describe("propose-change: why this change is needed (optional but strongly recommended)."),
       verbose: VERBOSE_FIELD,
     },
-    async handler(input, ctx) {
-      const rawOps = input.operations as Array<{
-        op: "edit" | "delete" | "add";
-        ref: string;
-        body?: string;
-        placement?: "before" | "after";
-      }>;
-      const rationale = input.rationale as string | undefined;
-
-      // spec-530 t-2: every target is addressed by its canonical `cl-N` ref [per
-      // std-10]; resolveRefArg rejects a raw UUID, exactly as the section-grained
-      // contract did (spec-143 ac-14).
-      let memexId: string | null = null;
-      const operations = [] as ProposalOperationInput[];
-      for (const raw of rawOps) {
-        const resolved = await resolveRefArg(ctx, raw.ref);
-        if (resolved.entity.kind !== "clause") {
-          throw new ValidationError(
-            `propose_standard_change targets clauses (cl-N); got ${resolved.entity.kind} for "${raw.ref}".`,
-          );
-        }
-        memexId = resolved.memexId;
-        const clauseId = resolved.entity.row.id;
-        if (raw.op === "edit") {
-          operations.push({ op: "edit", clauseId, after: raw.body ?? "" });
-        } else if (raw.op === "delete") {
-          operations.push({ op: "delete", clauseId });
-        } else {
-          operations.push({
-            op: "add",
-            anchorClauseId: clauseId,
-            placement: raw.placement ?? "after",
-            body: raw.body ?? "",
-          });
-        }
-      }
-      if (memexId === null) {
-        throw new ValidationError("A proposal must carry at least one clause operation.");
-      }
-      // spec-156 W2 (FINDING 3): thread the invoking surface so the
-      // standard_drift event carries channel/user attribution (mcp vs
-      // in_app_agent), not the channel 'server' / actorKind 'system' default.
-      const result = await proposeStandardChange(
-        memexId,
-        operations,
-        rationale,
-        {},
-        { channel: ctx.channel ?? "mcp" },
-      );
-      // b-36 D-8: emit the canonical `ref:` for the plan_revision comment that
-      // landed on the standard — never a raw UUID. proposeStandardChange
-      // returns the owning standard, so build the ref directly from it.
-      const slugs = await memexSlugsById(memexId);
-      const commentRef = slugs
-        ? buildChildRef(slugs, result.standard, { type: "comments", seq: result.comment.seq })
-        : null;
-      const sectionLabel = result.section.title ?? result.section.sectionType;
-      if (ctx.verbose) {
-        return commentRef
-          ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent).`
-          : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (source=agent).`;
-      }
-      return commentRef
-        ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
-        : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}".`;
-    },
-  },
-  {
-    // spec-530 t-4 (dec-4): the transactional apply verb. It takes the proposal's
-    // comment ref and NOTHING else — no bodies, no targets, no override (ac-11).
-    // The proposal already carries what will be applied, so the agent cannot apply
-    // something other than what the human reviewed. That is deliberate: the agent's
-    // role here is judgement plus one gated call, not authorship.
-    name: "accept_standard_change",
-    annotations: { title: "Accept Standard change", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Accept an open proposal (a `plan_revision` comment) and apply it to the Standard. Pass ONLY the proposal's comment ref — the proposal already carries which clauses change and what they should say, so there is nothing else to supply and no way to apply something different from what was proposed. Every clause operation lands, or none does, and the proposal is resolved 'accepted' in the same transaction. " +
-      "If the rule text changed after the proposal was written, this REFUSES rather than overwriting that change, and names the clause and what it now says — relay that to the user and offer to re-propose against the current rule. " +
-      "Propose this through `render_confirmation` FIRST, showing what will change; never apply until the user confirms. To REJECT instead, leave the rule alone and resolve the comment with `update_comment` (status `resolved`, resolution `'rejected'`).",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the proposal comment, e.g. `<ns>/<mx>/standards/std-N/comments/c-N` — the ref `list_comments` emits for a plan_revision. NOT a UUID.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-
-      // std-10: the comment is addressed by its canonical c-N ref; resolveRefArg
-      // rejects a raw UUID at the boundary.
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "comment") {
+    handler: async (input, ctx) => {
+      const verb = typeof input.verb === "string" ? STANDARD_VERBS[input.verb] : undefined;
+      if (!verb) {
         throw new ValidationError(
-          `accept_standard_change takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${ref}".`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`standard\` — use one of flag-drift, propose-change, accept-change.`,
         );
       }
-      // spec-156 W2 (FINDING 3): thread the invoking surface so the rule change is
-      // attributed to the actor (mcp vs in_app_agent) rather than defaulting to
-      // channel 'server' [per std-32] — "who accepted this rule change" is exactly
-      // the question the activity contract exists to answer (ac-20).
-      const result = await acceptStandardChange(
-        resolved.memexId,
-        resolved.entity.row.id,
-        reqCtx(ctx),
-      );
-
-      // b-36 D-8: lead with the canonical `ref:` of the resolved proposal, never a
-      // raw UUID.
-      const slugs = await memexSlugsById(resolved.memexId);
-      const commentRef = slugs
-        ? buildChildRef(slugs, result.standard, { type: "comments", seq: result.comment.seq })
-        : null;
-      const sectionLabel = result.section.title ?? result.section.sectionType;
-      const opCount = `${result.applied} clause operation${result.applied === 1 ? "" : "s"}`;
-      if (ctx.verbose) {
-        const state = await fullDocState(resolved.memexId, result.standard.id);
-        const url = await ctx.workspaceUrl(resolved.memexId);
-        const head = commentRef
-          ? `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
-          : `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}".`;
-        return `${head}\n\n${await formatState(url, state, ctx)}`;
+      const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
+      if (missing.length > 0) {
+        throw new ValidationError(
+          `\`standard(verb: "${input.verb as string}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
+        );
       }
-      return commentRef
-        ? `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
-        : `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}".`;
+      return verb.run(input, ctx);
     },
   },
   // (search_standards spec deleted by b-34 T-5 — replaced by the live

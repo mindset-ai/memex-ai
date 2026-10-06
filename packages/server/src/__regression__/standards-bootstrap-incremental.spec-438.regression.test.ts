@@ -30,7 +30,7 @@ describe("spec-438 t-7 — existing-standards-aware bootstrap (ac-13)", () => {
     expect(body).toMatch(/not already covered|already there|never duplicate|do not duplicate|already covered/i);
     // contradiction with an existing standard routes to drift, not a competing standard
     expect(body).toMatch(/contradict/i);
-    expect(body).toContain("flag_drift");
+    expect(body).toContain('standard(verb: "flag-drift"');
     // and it explicitly relaxes the cold-start / first-contact framing
     expect(body).toMatch(/NOT first contact|not first contact|extending an existing set/i);
   });

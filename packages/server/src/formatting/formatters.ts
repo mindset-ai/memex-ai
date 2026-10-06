@@ -1577,7 +1577,7 @@ function renderAllowanceLine(phase: SpecPhase): string {
   // (full task surface + sections + decisions + drift / standard-change
   // proposals) but the prose line is what the agent already expects.
   if (phase === "build") {
-    return "**Allowed now:** full task surface, execution plans, `flag_drift`, `propose_standard_change`, sections, decisions.";
+    return "**Allowed now:** full task surface, execution plans, `standard(verb: \"flag-drift\")`, `standard(verb: \"propose-change\")`, sections, decisions.";
   }
   // Draft / specify share the same data-form allowance (decisions + sections,
   // tasks blocked). Render the structured arrays back into the canonical line
@@ -2346,9 +2346,9 @@ export function formatDecisionImpact(
 // ends with the same protocol footer so any agent reading a standard knows the
 // expected interaction loop:
 //
-//   1. If the rule is wrong, propose a change via `propose_standard_change`.
+//   1. If the rule is wrong, propose a change via `standard(verb: "propose-change")`.
 //   2. If the rule is fine but the codebase has drifted from it, post a
-//      `flag_drift` so the standard owner sees it in the Drift Inbox.
+//      `standard(verb: "flag-drift")` so the standard owner sees it in the Drift Inbox.
 //   3. When citing a standard inline, use the `[per std-N]` form so the
 //      back-link can be resolved later.
 //

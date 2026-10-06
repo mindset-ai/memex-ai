@@ -23,8 +23,9 @@ import {
 // were on the same branch:
 //
 //   1. the row shows the diff  →  2. the user tells the agent to accept
-//   3. the agent calls accept_standard_change through /tools/execute (ONE verb, one
-//      transaction — spec-530 dec-4)
+//   3. the agent calls standard(verb: "accept-change") through /tools/execute (ONE verb,
+//      one transaction — spec-530 dec-4; spec-511 t-11 folded accept_standard_change
+//      into `standard`, so this also proves the drift mode's (tool, verb) gate admits it)
 //   4. the row disappears from the open Inbox with NO manual reload (the std-8 emit
 //      contract, ac-12) and 5. the Standard's rule text really changed (ac-1).
 //
@@ -62,7 +63,7 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
     rationale: "The rule is too broad — it tells people to cache POSTs.",
   });
 
-  // accept_standard_change takes the proposal's canonical comment ref and NOTHING else
+  // standard(verb: "accept-change") takes the proposal's canonical comment ref and NOTHING else
   // (ac-11) — the proposal already carries what will be applied.
   const commentRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/standards/${standard.handle}/comments/c-${proposal.commentSeq}`;
 
@@ -73,8 +74,8 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
       {
         type: "tool_use",
         id: "toolu_j70_accept",
-        name: "accept_standard_change",
-        input: { ref: commentRef },
+        name: "standard",
+        input: { verb: "accept-change", ref: commentRef },
       },
     ],
     stopReason: "tool_use",
@@ -105,7 +106,7 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
   });
 
   // ── 3. The Inbox clears ITSELF (ac-12) ──
-  // No reload, no navigation. The row goes because accept_standard_change emitted on the
+  // No reload, no navigation. The row goes because the accept-change verb emitted on the
   // unified bus [per std-8] and the page's useDocChangeStream refetched. A silent accept
   // would leave this row on screen saying the work had not happened — the same defect
   // class the Spec was written to fix.

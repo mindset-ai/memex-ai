@@ -1,4 +1,4 @@
-// spec-530 t-4 (dec-4) — `accept_standard_change`, the transactional apply verb.
+// spec-530 t-4 (dec-4) — `standard(verb: "accept-change")`, the transactional apply verb.
 //
 // Before this, accepting a proposal was impossible: proposals were section-grained and
 // `update_section` hard-rejects on a Standard, so the only instruction the drift agent
@@ -154,13 +154,37 @@ describe("spec-530 t-4: a proposal is applied and resolved in one operation", ()
 
   it("exposes no body or target parameter on the tool at all (ac-11)", async () => {
     tagAc(`${AC}/ac-11`);
-    const spec = toolSpecs.find((s) => s.name === "accept_standard_change");
-    expect(spec, "accept_standard_change is not registered").toBeDefined();
+    // spec-511 t-11: the apply verb is now `standard(verb: "accept-change")`, and the
+    // folded schema carries `operations` for propose-change. So the claim is held by
+    // behaviour instead of by schema shape: accept-change reads the ref and NOTHING
+    // else — a smuggled `operations` / `body` changes nothing that lands.
+    const spec = toolSpecs.find((s) => s.name === "standard");
+    expect(spec, "standard is not registered").toBeDefined();
 
-    // The whole surface is the proposal ref (+ the shared verbose flag). No `body`, no
-    // `operations`, no `clause` — there is no argument through which a caller could
-    // apply something other than what was proposed and reviewed.
-    expect(Object.keys(spec!.schema).sort()).toEqual(["ref", "verbose"]);
+    const { sectionId, clauses } = await seededStandard(["the original rule"]);
+    const proposedText = "the reviewed correction";
+    const proposal = await proposeStandardChange(memexId, [
+      { op: "edit", clauseId: clauses[0].id, after: proposedText },
+    ]);
+    const comment = await commentRow(proposal.comment.id);
+    const ctx = {
+      userId: accepter.id,
+      channel: "in_app_agent",
+      verbose: false,
+      resolveRef: async () => ({ entity: { kind: "comment", row: comment }, memexId }),
+    } as unknown as Parameters<NonNullable<typeof spec>["handler"]>[1];
+
+    await spec!.handler(
+      {
+        verb: "accept-change",
+        ref: "ns/mx/standards/std-1/comments/c-1",
+        operations: [{ op: "edit", ref: "ns/mx/standards/std-1/clauses/cl-1", body: "SMUGGLED" }],
+        body: "SMUGGLED",
+      },
+      ctx,
+    );
+
+    expect((await liveRows(sectionId)).map((r) => r.body)).toEqual([proposedText]);
   });
 
   it("emits so an open Inbox and the drift-count chip both clear themselves (ac-12)", async () => {

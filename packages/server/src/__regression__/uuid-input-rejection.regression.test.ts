@@ -251,6 +251,10 @@ function buildMinimalInput(name: string): Record<string, unknown> {
     case "publish_spec":
       // no extra required fields
       break;
+    case "standard":
+      // spec-511 t-11: a verb tool — accept-change needs nothing but the `ref`.
+      base.verb = "accept-change";
+      break;
   }
   return base;
 }

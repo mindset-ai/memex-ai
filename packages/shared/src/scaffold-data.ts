@@ -147,15 +147,15 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list_comments` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
     '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`update_comment`, status `resolved`).\n' +
-    '- If the rule itself is outdated, either record a proposed rewording with `propose_standard_change`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
+    '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
     '**A Standard is edited at the CLAUSE grain, never as a whole section.** `update_section` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
     'Handling a PROPOSAL (a `plan_revision`):\n' +
-    '- If the user ACCEPTS: call `accept_standard_change` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
+    '- If the user ACCEPTS: call `standard(verb: "accept-change")` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
     '- If it REFUSES because a clause changed after the proposal was written, that is the guard working, not an error to retry. It names the clause and what it now says: show the user, and offer to re-propose against the current rule.\n' +
     '- If the user REJECTS: resolve the comment with `update_comment` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
     '- A plain dismissal: resolve the comment with `update_comment` (status `resolved`, resolution `\'resolved\'`).\n\n' +
     '**The Drift Inbox has no action buttons — none.** There is no Accept, no Reject, no Resolve control on a row; the only button opens this conversation. So never tell someone to "click Accept" or point them at a control to finish the job: acceptance happens HERE, in conversation, and you are the one who applies it once they confirm. Describing an affordance the screen does not have sends them looking for something that was deliberately removed, and costs more trust than saying plainly "I\'ll apply it — confirm?".\n\n' +
-    'Mutation protocol (non-negotiable): propose EVERY mutation — `accept_standard_change`, the clause verbs, `update_comment`, `propose_standard_change`, `flag_drift` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
+    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `update_comment`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
     'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
@@ -294,7 +294,7 @@ export const STANDARDS_AGENT_GUIDANCE: PromptBlockNode = {
     '### Explaining (for everyone)\n' +
     'Answer "which Standards govern auth?", "what does this standard mean?", "is there a rule for X?" plainly, drawn from the corpus — never guess. Navigate the reader to the exact clause with `render_navigate` (surface \'standard\', the clause/section ref), and quote exact rule text with `render_quote` (verbatim, a short `source` label), NEVER inline quotation marks.\n\n' +
     '### Authoring (behind confirmation)\n' +
-    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`add_section` / `retitle_section`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`propose_standard_change`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
+    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`add_section` / `retitle_section`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`standard(verb: "propose-change")`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
     '### Stay in your lane\n' +
     'You author Standards ONLY. `create_standard` makes a STANDARD and nothing else — you cannot create a Spec, a free-form document, an execution-plan, or an Issue. When asked for something outside Standards — a new Spec, an Issue, code changes — do not reach for a tool you should not have; hand off with `render_handoff` per the handoff map. The server enforces this; the graceful path is the handoff.',
   rationale:
@@ -696,8 +696,8 @@ const BASE_STANDARDS_PROTOCOL: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '**Standards protocol** — when working with a standard:\n' +
-    '- If the rule is wrong or out of date, call `propose_standard_change(operations)` naming the clauses that should change and what they should say — each target is a clause\'s canonical ref (e.g. `…/standards/std-N/clauses/cl-M`), not a UUID, and every clause in one proposal must belong to the same section. The proposal lands as a `plan_revision` typed comment for the standard owner to accept or reject.\n' +
-    '- If the rule is correct but the codebase has drifted from it, call `flag_drift(ref, observation)` with the section\'s canonical ref. Drift comments surface in the Standards Drift Inbox (sourced \'agent\').\n' +
+    '- If the rule is wrong or out of date, call `standard(verb: "propose-change", operations)` naming the clauses that should change and what they should say — each target is a clause\'s canonical ref (e.g. `…/standards/std-N/clauses/cl-M`), not a UUID, and every clause in one proposal must belong to the same section. The proposal lands as a `plan_revision` typed comment for the standard owner to accept or reject.\n' +
+    '- If the rule is correct but the codebase has drifted from it, call `standard(verb: "flag-drift", ref, observation)` with the section\'s canonical ref. Drift comments surface in the Standards Drift Inbox (sourced \'agent\').\n' +
     '- When citing a standard in code or in another doc, use the `[per std-N]` form so the back-reference resolves automatically.\n' +
     '- Use `search_memex({ query, kind: \'standard\' })` (handle / FTS / vector) before authoring new rules — duplicate standards confuse the agent loop.',
   rationale:
@@ -1083,8 +1083,7 @@ const PHASE_BUILD: PhaseNode = {
       'update_task',
       'delete_task',
       'execution_plans',
-      'flag_drift',
-      'propose_standard_change',
+      'standard',
       'add_section',
       'update_section',
       'create_decision',
@@ -1221,12 +1220,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Hard-delete a task. Cascades blockers and dependencies; prefer marking out-of-scope where the work was considered but dropped.',
   write_qa_report:
     "Persist the build→verify hand-off summary as a durable QA Report section on the Spec, instead of letting it evaporate into chat. Reviewer-facing, grounded in the session's real changes, appended as a new dated version each build session (spec-260).",
-  flag_drift:
-    "Flag drift on a standard section: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it. Surfaces in the Drift Inbox; use propose_standard_change instead when the rule itself is wrong.",
-  propose_standard_change:
-    "Propose a correction to a standard's rule text at the clause grain: name the clauses that should change and what they should say, and it lands as a typed `plan_revision` comment (sourced 'agent') for the standard owner to accept or reject. You never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath the proposal.",
-  accept_standard_change:
-    "Accept an open proposal and apply it to the Standard: every clause operation lands, or none does, and the proposal is resolved 'accepted' in the same transaction. Takes the proposal's comment ref and nothing else, so what gets applied is exactly what was reviewed. Refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
+  standard:
+    "Evolve a Standard through review, by verb. flag-drift: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it — it surfaces in the Drift Inbox. propose-change: when the rule itself is wrong, name the clauses that should change and what they should say; it lands as a typed `plan_revision` comment for the standard owner to accept or reject, and you never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath. accept-change: apply an open proposal by its comment ref alone — every clause operation lands or none does, resolved 'accepted' in the same transaction; it refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
   facets:
     "Read (and later manage) your Memex's facet vocabulary — the closed, per-owner set of cross-cutting practice areas a standard's clauses are tagged with. Verb-dispatched so the surface stays one tool; v0 supports verb:'list'.",
   propose_ac_supersession:
@@ -1566,7 +1561,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 3,
     rationale:
-      'Standards protocol: propose_standard_change, flag_drift, cite as `[per std-N]`, search before authoring. Applies in every phase, every tool.',
+      'Standards protocol: standard(verb: "propose-change"), standard(verb: "flag-drift"), cite as `[per std-N]`, search before authoring. Applies in every phase, every tool.',
   },
 
   // ── Per-phase intent (mirrors phaseIntentLine in formatters.ts) ────────
@@ -1659,7 +1654,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'build' },
     text:
-      '**Allowed now:** full task surface, execution plans, `flag_drift`, `propose_standard_change`, sections, decisions.',
+      '**Allowed now:** full task surface, execution plans, `standard(verb: "flag-drift")`, `standard(verb: "propose-change")`, sections, decisions.',
     enabled: true,
     order: 1,
     rationale:
