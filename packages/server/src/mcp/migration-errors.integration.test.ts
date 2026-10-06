@@ -71,6 +71,8 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   create_tag: { memex: "acme/main", tag: "priority::high" },
   rename_tag: { memex: "acme/main", tag: "bug", newTag: "kind::bug" },
   delete_tag: { memex: "acme/main", tag: "kind::bug" },
+  memex__send_slack_message: { memex: "acme/main", channelOrUser: "#general", text: "Done.", specRef: D },
+  memex__send_discord_message: { memex: "acme/main", text: "Done.", specRef: D },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -123,6 +125,15 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   create_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "priority::high", verb: "create" } },
   rename_tag: { tool: "tag", arguments: { memex: "acme/main", tag: "bug", newTag: "kind::bug", verb: "rename" } },
   delete_tag: { tool: "tag_delete", arguments: { memex: "acme/main", tag: "kind::bug" } },
+  // notify dispatches on `destination` (its manifest verbArg), not `verb`.
+  memex__send_slack_message: {
+    tool: "notify",
+    arguments: { memex: "acme/main", channelOrUser: "#general", text: "Done.", specRef: D, destination: "slack" },
+  },
+  memex__send_discord_message: {
+    tool: "notify",
+    arguments: { memex: "acme/main", text: "Done.", specRef: D, destination: "discord" },
+  },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

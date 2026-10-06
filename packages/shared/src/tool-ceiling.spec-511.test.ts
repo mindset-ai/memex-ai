@@ -27,7 +27,7 @@ const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14'
 
 /** The most tools the MCP surface may declare. Set to the measured count on
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool. */
-const TOOL_CEILING = 74;
+const TOOL_CEILING = 73;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

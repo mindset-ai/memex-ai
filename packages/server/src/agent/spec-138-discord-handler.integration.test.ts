@@ -40,7 +40,8 @@ const AC_10 = "mindset-prod/memex-building-itself/specs/spec-138/acs/ac-10";
 
 const WEBHOOK_URL = "https://discord.com/api/webhooks/seed/spec-138";
 
-const discordSpec = toolSpecs.find((s) => s.name === "memex__send_discord_message")!;
+// spec-511 t-11: the Discord sender is `notify` with destination "discord".
+const discordSpec = toolSpecs.find((s) => s.name === "notify")!;
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[], orgs: [] as string[] };
 
@@ -129,7 +130,7 @@ describe("memex__send_discord_message — handler-layer footer construction", ()
     const { userId, memexId } = await setup("discord-h1");
 
     const ctx = makeCtx(memexId, userId); // no currentDocId, no resolveRef hit
-    await discordSpec.handler({ text: "plain status" }, ctx);
+    await discordSpec.handler({ destination: "discord", text: "plain status" }, ctx);
 
     expect(captured).not.toBeNull();
     expect(captured!.url).toBe(WEBHOOK_URL);
@@ -143,7 +144,7 @@ describe("memex__send_discord_message — handler-layer footer construction", ()
     const spec = await createSpec(userId, nsSlug, memexId, "Auto Footer Spec");
 
     const ctx = makeCtx(memexId, userId, { currentDocId: spec.id });
-    await discordSpec.handler({ text: "deploy done" }, ctx);
+    await discordSpec.handler({ destination: "discord", text: "deploy done" }, ctx);
 
     const expectedUrl = `${buildTenantUrl({ namespace: nsSlug, memex: "main" })}/specs/${spec.handle}`;
     expect(captured!.body).toHaveProperty("content", "deploy done");
@@ -164,8 +165,7 @@ describe("memex__send_discord_message — handler-layer footer construction", ()
       entity: {} as any,
     });
     const ctx = makeCtx(memexId, userId, { resolveRef });
-    await discordSpec.handler(
-      { text: "see the spec", specRef: `${nsSlug}/main/specs/spec-138` },
+    await discordSpec.handler({ destination: "discord", text: "see the spec", specRef: `${nsSlug}/main/specs/spec-138` },
       ctx,
     );
 

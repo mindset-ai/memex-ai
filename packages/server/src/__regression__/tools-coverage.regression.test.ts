@@ -390,8 +390,7 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
     expect(exempt).toEqual([
       "assign_spec",
       "claim_spec",
-      "memex__send_discord_message",
-      "memex__send_slack_message",
+      "notify",
       "set_spec_role",
       "unassign_spec",
       "unclaim_spec",

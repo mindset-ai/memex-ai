@@ -775,14 +775,13 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // search_issues (spec-112) is a thin scoped wrapper over search_memex(kind:'issue')
   // — same ranked-hit-list output (paths as headings), no per-entity `ref:` confirmation.
   ["search_issues", "discovery tool — scoped search_memex wrapper; output is a ranked hit list (paths as headings), no per-entity confirmation"],
-  // memex__send_slack_message sends to an external system; terse output is
+  // notify (spec-511 t-11: memex__send_slack_message + memex__send_discord_message) sends to an external system; terse output is
   // `sent: ts=... channel=...` — no memex entity ref. Requires a live Slack
   // token — cannot be exercised in the integration suite.
-  ["memex__send_slack_message", "external-action tool — output confirms delivery (ts/channel), not a memex entity ref; requires live Slack token"],
+  ["notify", "external-action tool — output confirms delivery (ts/channel), not a memex entity ref; requires a live Slack token or Discord webhook"],
   // memex__send_discord_message (spec-138) is the same shape: delivery to an
   // external system via the org's webhook — no memex entity ref in the output,
   // and a live webhook URL would be required to exercise it here.
-  ["memex__send_discord_message", "external-action tool — output confirms webhook delivery, not a memex entity ref; requires live Discord webhook"],
   // get_information returns prose (topic index or topic body), never an entity ref.
   ["get_information", "Read-only guidance tool — returns markdown prose, not a memex entity ref"],
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff

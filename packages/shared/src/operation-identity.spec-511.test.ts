@@ -13,7 +13,7 @@
 // hard-vs-soft — lives in server/src/__regression__/tool-annotations.regression.test.ts.
 import { describe, expect, it } from 'vitest';
 import { retiredToolNames } from './retired-tool-names.js';
-import { type ToolManifestDeclaration, toolManifest } from './tool-manifest.js';
+import { resolveOperation, type ToolManifestDeclaration, toolManifest } from './tool-manifest.js';
 
 // Not tagged to ac-8 yet: that AC also claims every `destructiveHint: false` is
 // truthful, and update_skill(edit) hard-deletes skill files until t-11 splits
@@ -109,6 +109,14 @@ describe('no tool mixes verbs its annotation cannot describe (spec-511 t-7, std-
     expect(mixedAnnotationViolations([seeded])).toEqual([
       expect.stringContaining('ac: read verbs [get] share a tool with writes'),
     ]);
+  });
+});
+
+describe('a tool may name its verb argument (spec-511 t-11, verbArg)', () => {
+  it('resolveOperation reads notify\'s verb from `destination`, not `verb`', () => {
+    expect(resolveOperation('notify', { destination: 'slack' })?.key).toBe('notify:slack');
+    expect(resolveOperation('notify', { verb: 'slack' })).toBeNull();
+    expect(resolveOperation('tag', { verb: 'rename' })?.key).toBe('tag:rename');
   });
 });
 

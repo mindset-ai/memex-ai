@@ -18,7 +18,7 @@
 // (`AGENT_ONLY_TOOL_NAMES`). No shadowing: the in-app agent never crosses the
 // `app.ts` intercept (dec-4's boundary), and tools-coverage carries the exception.
 
-import { operationsOf, type ToolName } from './tool-manifest.js';
+import { operationsOf, verbArgOf, type ToolName } from './tool-manifest.js';
 
 /**
  * How an alias's arguments become the replacement's. Applied in this order:
@@ -283,6 +283,18 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: 'Use `tag_delete({ memex, tag })` instead.',
   },
 
+  // ── spec-511 t-11: the two message senders fold into `notify(destination)` ──
+  memex__send_slack_message: {
+    tool: 'notify',
+    verb: 'slack',
+    note: "Use `notify({ destination: 'slack', channelOrUser, text, specRef? })` instead.",
+  },
+  memex__send_discord_message: {
+    tool: 'notify',
+    verb: 'discord',
+    note: "Use `notify({ destination: 'discord', text, specRef? })` instead.",
+  },
+
   // ── codebase intelligence: removed by doc-24, no replacement ──
   get_repo_overview: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   set_repo_domain_aliases: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
@@ -352,10 +364,11 @@ function translateArgs(
   return { ...out, ...(translation?.set ?? {}) };
 }
 
-// A verb tool dispatches on `verb`, so an alias to one always carries the verb it
-// means — over anything the caller sent, as `set` does.
+// A verb tool dispatches on its verb argument (`verb`, or the entry's `verbArg` —
+// `destination` for notify), so an alias to one always carries the verb it means —
+// over anything the caller sent, as `set` does.
 function withVerb(entry: RetiredToolAlias, args: Record<string, unknown>): Record<string, unknown> {
-  return multiVerb(entry.tool) ? { ...args, verb: entry.verb } : args;
+  return multiVerb(entry.tool) ? { ...args, [verbArgOf(entry.tool)]: entry.verb } : args;
 }
 
 // A canonical ref is `<ns>/<memex>/<kind>/<handle>[/<child-kind>/<child-handle>]`
@@ -386,7 +399,7 @@ const multiVerb = (tool: ToolName): boolean => operationsOf(tool).length > 1;
 // argument its schema does not have (the t-8 403 text follows the same rule).
 function deprecationNotice(oldName: string, entry: RetiredToolAlias): string {
   const implied = [
-    ...(multiVerb(entry.tool) ? [`verb: ${JSON.stringify(entry.verb)}`] : []),
+    ...(multiVerb(entry.tool) ? [`${verbArgOf(entry.tool)}: ${JSON.stringify(entry.verb)}`] : []),
     ...Object.entries(entry.args?.set ?? {}).map(([k, v]) => `${k}: ${JSON.stringify(v)}`),
   ];
   const call = implied.length > 0 ? `${entry.tool}(${implied.join(', ')})` : entry.tool;

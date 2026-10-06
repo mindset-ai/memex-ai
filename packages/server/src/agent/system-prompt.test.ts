@@ -283,7 +283,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
       slackConnected: false, discordConnected: true, discordAmbiguous: false, discordChannelName: "build",
     });
     const text = blocks[2].text;
-    expect(text).toContain("memex__send_discord_message is ready");
+    expect(text).toContain('notify(destination: "discord") is ready');
     expect(text).toContain("Slack: not connected");
     expect(text).not.toContain("Slack: connected");
   });
@@ -297,7 +297,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
     const text = blocks[2].text;
     expect(text).toContain("Slack: connected");
     expect(text).toContain("Discord: no webhook configured");
-    expect(text).not.toContain("memex__send_discord_message is ready");
+    expect(text).not.toContain('notify(destination: "discord") is ready');
   });
 
   it("reports Discord as configured with channel name when available", () => {
@@ -305,7 +305,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
       slackConnected: false, discordConnected: true, discordAmbiguous: false, discordChannelName: "build",
     });
     expect(blocks[2].text).toContain("Discord: webhook configured (#build)");
-    expect(blocks[2].text).toContain("memex__send_discord_message is ready");
+    expect(blocks[2].text).toContain('notify(destination: "discord") is ready');
   });
 
   it("reports Discord as ambiguous when multiple orgs have webhooks", () => {

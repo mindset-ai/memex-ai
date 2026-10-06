@@ -174,9 +174,8 @@ const SKIPS = new Map<string, string>([
   // list_memexes returns memex listings (no entity refs to emit per-row).
   ["list_memexes", "memex-list output, not entity-acting"],
   // send_slack_message returns { ts, channel } — a Slack delivery receipt, not an entity ref.
-  ["memex__send_slack_message", "Slack delivery tool — returns ts/channel, not a memex entity ref"],
+  ["notify", "Slack / Discord delivery tool — returns ts/channel, not a memex entity ref"],
   // send_discord_message (spec-138) is the same shape via the org's webhook.
-  ["memex__send_discord_message", "Discord delivery tool — returns a webhook delivery receipt, not a memex entity ref"],
   // spec-127 test-event tools — all lead their response with the AC `ref:` and
   // emit no UUID; that ref-emission is asserted directly in
   // mcp/test-event-tools.integration. A dedicated probe here would need a

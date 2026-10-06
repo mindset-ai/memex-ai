@@ -83,6 +83,10 @@ export interface ToolManifestDeclaration {
   // auto-assignment — otherwise unassign_spec(self) would instantly undo
   // itself. Absent = false: every other mutating tool auto-assigns its caller.
   autoAssignExempt?: boolean;
+  // spec-511 t-11: the argument a verb-dispatched tool reads its verb from. Absent
+  // = `verb`. `notify` picks its operation by `destination` (slack | discord) —
+  // spec-511 c-1 kept `channel` out because it already names the agent surface.
+  verbArg?: string;
 }
 
 export interface ToolManifestEntry extends ToolManifestDeclaration {
@@ -841,24 +845,20 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'comment',
     verbs: { resolve: { homePhase: null, readOnly: false, destructive: false } },
   },
+  // spec-511 t-11: folded from memex__send_slack_message / memex__send_discord_message
+  // (now retired aliases). The operation is chosen by `destination` (verbArg).
   {
-    name: 'memex__send_slack_message',
+    name: 'notify',
     summary:
-      "Send a Slack message as the current user via their connected Slack account — for AI→human handoffs.",
-    args: 'memex__send_slack_message(memex?, channelOrUser, text, specRef?)',
+      "Message a human for an AI→human handoff. destination slack: as the current user via their connected Slack (channelOrUser required). destination discord: to the org's Discord webhook channel.",
+    args: 'notify(destination, memex?, channelOrUser?, text, specRef?)',
     group: 'comments',
     resource: 'notify',
-    verbs: { slack: { homePhase: null, readOnly: false, destructive: false } },
-    autoAssignExempt: true,
-  },
-  {
-    name: 'memex__send_discord_message',
-    summary:
-      "Send a message to the org's configured Discord webhook channel — for AI→human handoffs.",
-    args: 'memex__send_discord_message(memex?, channelOrUser?, text, specRef?)',
-    group: 'comments',
-    resource: 'notify',
-    verbs: { discord: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      slack: { homePhase: null, readOnly: false, destructive: false },
+      discord: { homePhase: null, readOnly: false, destructive: false },
+    },
+    verbArg: 'destination',
     autoAssignExempt: true,
   },
 ] as const satisfies readonly ToolManifestDeclaration[];
@@ -896,7 +896,7 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 
 /** spec-511 t-8: the operation a call performs. A single-verb tool always
  *  performs its one verb, whatever the input says; a verb-dispatched tool
- *  performs `input.verb`. Null for a tool not on the manifest, or a dispatched
+ *  performs the value of its verb argument (`verb`, or the entry's `verbArg`). Null for a tool not on the manifest, or a dispatched
  *  call whose verb the tool does not declare — the caller decides how to fail. */
 export function resolveOperation(
   toolName: string,
@@ -905,7 +905,7 @@ export function resolveOperation(
   const entry = manifestByName.get(toolName);
   if (!entry) return null;
   const verbs = Object.keys(entry.verbs);
-  const verb = verbs.length === 1 ? verbs[0] : input.verb;
+  const verb = verbs.length === 1 ? verbs[0] : input[verbArgOf(toolName)];
   if (typeof verb !== 'string' || !Object.hasOwn(entry.verbs, verb)) return null;
   return {
     key: `${toolName}:${verb}` as ToolOperation,
@@ -913,6 +913,12 @@ export function resolveOperation(
     verb,
     spec: entry.verbs[verb],
   };
+}
+
+/** spec-511 t-11: the argument `toolName` reads its verb from — `verb` unless the
+ *  manifest entry names another (`notify` → `destination`). */
+export function verbArgOf(toolName: string): string {
+  return manifestByName.get(toolName)?.verbArg ?? 'verb';
 }
 
 /** spec-511 t-8: every operation a tool declares, as `"<tool>:<verb>"` keys. */

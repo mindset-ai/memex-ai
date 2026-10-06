@@ -56,10 +56,8 @@ const manifestMutating = new Set(
 // to catalogue. Each entry needs a one-line reason. (std-8's bus is for DB-row
 // fan-out; external side-effects don't emit ChangeEvents.)
 const NON_DB_MUTATORS: Record<string, string> = {
-  memex__send_slack_message:
-    "Sends a Slack message via the user's connected account — an external side-effect, not a Memex DB row. No mutate() write, so nothing to fan out on the bus.",
-  memex__send_discord_message:
-    "Sends a Discord message via the org's configured webhook (spec-138) — an external side-effect, not a Memex DB row. No mutate() write, so nothing to fan out on the bus.",
+  notify:
+    "spec-511 t-11 folded memex__send_slack_message + memex__send_discord_message. Sends a Slack message via the user's connected account, or a Discord message via the org's configured webhook (spec-138) — an external side-effect, not a Memex DB row. No mutate() write, so nothing to fan out on the bus.",
   claim_spec:
     "spec-371 checkout. Its only write is a silent/out-of-band PRESENCE heartbeat (markPresent, spec-122 / std-8 §presence) — deliberately NOT routed through mutate(), so there is no bus ChangeEvent to catalogue. The durable edit ledger is written by the phone-home ENDPOINT, not this tool.",
   unclaim_spec:

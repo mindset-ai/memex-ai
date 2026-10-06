@@ -15,8 +15,8 @@ export interface IntegrationState {
 }
 
 /**
- * Mirrors the credential resolution used by memex__send_discord_message and
- * memex__send_slack_message so the injected system-prompt block reflects what
+ * Mirrors the credential resolution used by notify (destination discord and
+ * slack) so the injected system-prompt block reflects what
  * the tools will actually do at execution time.
  *
  * Discord: tries the memex's owning org first; if the memex has no org

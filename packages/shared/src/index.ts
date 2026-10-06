@@ -25,7 +25,7 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
-export { operationsOf, resolveOperation, toolManifest } from './tool-manifest.js';
+export { operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,
   ToolManifestEntry,
