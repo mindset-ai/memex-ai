@@ -73,6 +73,9 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   delete_tag: { memex: "acme/main", tag: "kind::bug" },
   memex__send_slack_message: { memex: "acme/main", channelOrUser: "#general", text: "Done.", specRef: D },
   memex__send_discord_message: { memex: "acme/main", text: "Done.", specRef: D },
+  flag_drift: { ref: "acme/main/standards/std-5/sections/s-1", observation: "The code retries forever." },
+  propose_standard_change: { operations: [{ op: "edit", ref: "acme/main/standards/std-5/clauses/cl-2", body: "New rule." }], rationale: "Bounded retries." },
+  accept_standard_change: { ref: "acme/main/standards/std-5/comments/c-3" },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -134,6 +137,15 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     tool: "notify",
     arguments: { memex: "acme/main", text: "Done.", specRef: D, destination: "discord" },
   },
+  flag_drift: {
+    tool: "standard",
+    arguments: { ref: "acme/main/standards/std-5/sections/s-1", observation: "The code retries forever.", verb: "flag-drift" },
+  },
+  propose_standard_change: {
+    tool: "standard",
+    arguments: { operations: [{ op: "edit", ref: "acme/main/standards/std-5/clauses/cl-2", body: "New rule." }], rationale: "Bounded retries.", verb: "propose-change" },
+  },
+  accept_standard_change: { tool: "standard", arguments: { ref: "acme/main/standards/std-5/comments/c-3", verb: "accept-change" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

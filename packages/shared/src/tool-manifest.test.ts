@@ -206,18 +206,8 @@ describe('spec-570: the manifest length bound holds (ac-5, ac-7)', () => {
         group: 'planning',
         readOnlyHint: false,
       },
-      {
-        name: 'propose_standard_change',
-        args: 'propose_standard_change(operations, rationale?)',
-        group: 'build',
-        readOnlyHint: false,
-      },
-      {
-        name: 'accept_standard_change',
-        args: 'accept_standard_change(ref)',
-        group: 'build',
-        readOnlyHint: false,
-      },
+      // propose_standard_change / accept_standard_change were pinned here too until
+      // spec-511 t-11 folded them into `standard`: they are no longer entries.
       {
         name: 'update_ac',
         args: 'update_ac(ref, statement)',

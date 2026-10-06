@@ -36,7 +36,7 @@ The new surface (`packages/server/src/mcp/tools.ts`):
 - **Tasks:** `list_tasks`, `create_task`, `update_task`, `delete_task`
 - **Comments:** `add_comment`, `list_comments`, `update_comment`
 - **Spec lifecycle:** `assess_spec`, `publish_spec`
-- **Standards workflow:** `flag_drift`, `propose_standard_change`
+- **Standards workflow:** `standard` (verb `flag-drift`, `propose-change`, `accept-change`)
 - **Memex-wide search:** `search_memex` (covers Specs, Standards, free-form
   docs, and Decisions; pass `kind: 'standard'` for the old standards-only
   behaviour)

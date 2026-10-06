@@ -460,10 +460,12 @@ describe('drift guard — disabled/removed tools never reappear as calls', () =>
   // pins the specific cleanup so it can't silently come back.
   //
   // spec-143 deliberately RESTORED `flag_drift` and `propose_standard_change`
-  // to the live manifest (the drift agent's confirmation-gated mutation
-  // surface — commit 94c445f), so they are no longer "removed" and were
-  // dropped from this list. If either is pruned again, re-add it here.
+  // to the live manifest (commit 94c445f); spec-511 t-11 then folded both, with
+  // `accept_standard_change`, into `standard` — so they are removed names again.
   const REMOVED_TOOLS = [
+    'flag_drift',
+    'propose_standard_change',
+    'accept_standard_change',
     'list_briefs',
     'list_specs',
     'find_symbol',

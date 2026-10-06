@@ -799,18 +799,20 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // Canonical standard-section `ref` in, `ref:` to the comment under the
       // standard's std-N handle out.
       [
-        "flag_drift",
+        "standard:flag-drift",
         {
           input: () => ({
+            verb: "flag-drift",
             ref: driftSectionRef,
             observation: "RefEmit: the code no longer matches this rule.",
           }),
         },
       ],
       [
-        "propose_standard_change",
+        "standard:propose-change",
         {
           input: () => ({
+            verb: "propose-change",
             operations: [
               { op: "edit", ref: proposeClauseRef, body: "RefEmit: corrected rule body." },
             ],
@@ -819,9 +821,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "accept_standard_change",
+        "standard:accept-change",
         {
-          input: () => ({ ref: acceptCommentRef }),
+          input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
       // ── AC supersession (spec-566 t-2, ac-18) ──
@@ -862,7 +864,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const missing: string[] = [];
     for (const spec of toolSpecs) {
       if (SKIPS.has(spec.name)) continue;
-      if (!cases.has(spec.name)) missing.push(spec.name);
+      // A probe key is a tool name, or `tool:verb` for one verb of a folded tool (spec-511).
+      if (![...cases.keys()].some((key) => key.split(":")[0] === spec.name)) missing.push(spec.name);
     }
     expect(
       missing,
@@ -876,7 +879,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const cases = casesByName();
     const failures: string[] = [];
     for (const [name, c] of cases) {
-      const spec = toolSpecs.find((s) => s.name === name);
+      const spec = toolSpecs.find((s) => s.name === name.split(":")[0]);
       if (!spec) {
         failures.push(`${name}: spec not registered`);
         continue;

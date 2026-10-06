@@ -63,7 +63,7 @@ These two concepts can read similarly — both are guidance, both are version-co
 | **Authored by** | Memex platform maintainers (this codebase). | The Memex tenant — engineers in that workspace. |
 | **Lives in** | Source: `packages/server/src/guidance/*.json`. | Database: `documents` table, `doc_type='standard'`. |
 | **Examples** | AC emission mechanic, decisions-vs-tasks heuristic, escalation patterns, rule-override protocol. | "All new endpoints follow std-2 routing", "Tests live in `__tests__/`", "Auth uses the X pattern". |
-| **Changes with** | A platform release. | A tenant-side decision + commit + sometimes a `propose_standard_change`. |
+| **Changes with** | A platform release. | A tenant-side decision + commit + sometimes a `standard(verb: "propose-change")`. |
 
 Memex standards are **the customer's house rules**: which auth pattern, which test layout, which file structure, which review gates. They're authored inside the tenant and reference the tenant's specific codebases / domain.
 

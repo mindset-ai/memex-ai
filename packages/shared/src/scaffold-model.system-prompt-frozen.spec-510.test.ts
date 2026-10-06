@@ -49,7 +49,11 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
-  build: { sha256: 'fd08ae7fe2f0aad03c47260bc79401cd6148ef349112807d2c06b1030b7fb920', length: 8201 },
+  // Moved DELIBERATELY by spec-511 t-11's standard fold (spec-510 c-35): the build
+  // allowance names `standard(verb: "flag-drift")` / `standard(verb: "propose-change")`.
+  // Mapped back to flag_drift / propose_standard_change it is byte-identical to
+  // fd08ae7f… (8201 chars).
+  build: { sha256: '0138e50054df259a3ab8e6180b446818dd2f59ecee6dda8f1826ca65303fed99', length: 8228 },
   verify: { sha256: 'd60e5ce2fe5300b23e3ebc0f20c6b3ecbd015651fd0fc48632ffbe0050dc713f', length: 4415 },
   done: { sha256: '8dec8548b03d8b8a41b6b89a99af7f58a06f86aa30dd17217a3bb439b9ee41a3', length: 1480 },
 };

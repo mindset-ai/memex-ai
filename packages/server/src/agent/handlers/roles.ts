@@ -230,7 +230,7 @@ export const rolesTools: ToolSpec[] = [
   // The `search_standards` spec that lived here is REMOVED (b-34 D-5);
   // `search_memex({ kind: 'standard' })` is the replacement and the
   // migration-map entry catches old callers. The standards-only verbs
-  // (flag_drift, propose_standard_change) were re-enabled by spec-143 dec-1
+  // (standard(verb: "flag-drift"), standard(verb: "propose-change")) were re-enabled by spec-143 dec-1
   // (the half of spec-63 dec-6 that was blocked on the standards tooling
   // returning) and registered in the shared tool manifest (std-16). Their
   // write path lives in services/standards.ts and enforces the standards-only

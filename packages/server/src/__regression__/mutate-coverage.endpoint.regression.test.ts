@@ -161,7 +161,7 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // proposal, hence `ac updated` and not silence. Accept emits `ac updated` for the
   // retirement, `ac created` for the successor the proposal carried, and `comment
   // updated` so the open Drift Inbox row clears — all from ONE mutate() around one
-  // transaction, mirroring accept_standard_change below.
+  // transaction, mirroring standard(verb: "accept-change") below.
   propose_ac_supersession: [
     { entity: "ac", action: "updated" },
     { entity: "comment", action: "created" },
@@ -209,25 +209,21 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // comments.ts
   add_comment: [{ entity: "comment", action: "created" }],
   update_comment: [{ entity: "comment", action: "updated" }],
-  // standards.ts — both dual-emit: an inner comment.created (from addComment) plus
-  // the standard_drift aggregate event for the StandardList drift-count subscriber
-  // (spec-143 dec-2; spec-156 FINDING 3 threads channel attribution into the latter).
-  flag_drift: [
-    { entity: "comment", action: "created" },
-    { entity: "standard_drift", action: "created" },
-  ],
-  propose_standard_change: [
-    { entity: "comment", action: "created" },
-    { entity: "standard_drift", action: "created" },
-  ],
-  // spec-530 t-4 (dec-4): the accept applies a SET of clause operations and resolves
+  // standards.ts — spec-511 t-11: `standard` carries the three verbs below, so its
+  // list is their union. flag-drift / propose-change dual-emit: an inner
+  // comment.created (from addComment) plus the standard_drift aggregate event for the
+  // StandardList drift-count subscriber (spec-143 dec-2; spec-156 FINDING 3 threads
+  // channel attribution into the latter).
+  // accept-change (spec-530 t-4, dec-4) applies a SET of clause operations and resolves
   // the proposal in ONE transaction, so it emits a composite — one event per clause
   // touched (the action depends on the operation kind, so all three appear here), the
   // `section` updated for the regenerated rule text, and the `comment` +
   // `standard_drift` pair that clears the Inbox row and the drift-count chip. A silent
   // accept is the same defect as the one this Spec fixes: the work happened and the
   // surface still says it did not (ac-12).
-  accept_standard_change: [
+  standard: [
+    { entity: "comment", action: "created" },
+    { entity: "standard_drift", action: "created" },
     { entity: "clause", action: "created" },
     { entity: "clause", action: "updated" },
     { entity: "clause", action: "deleted" },

@@ -579,7 +579,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "add_clause", "edit_clause", "delete_clause",
     "create_standard", "render_confirmation",
     "add_comment", "list_comments", "update_comment",
-    "list_memexes", "search_memex", "flag_drift", "propose_standard_change",
+    "list_memexes", "search_memex",
     "assess_spec", "publish_spec",
     "list_repos", "get_repo", "update_repo",
     "list_symbols", "get_symbol", "get_file", "code_search",
@@ -1436,18 +1436,20 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       // Both take a canonical standard-section `ref` and emit a `ref:` to the
       // comment that lands under the standard's std-N handle.
       [
-        "flag_drift",
+        "standard:flag-drift",
         {
           input: () => ({
+            verb: "flag-drift",
             ref: driftSectionRef,
             observation: "Probe: the code no longer matches this rule.",
           }),
         },
       ],
       [
-        "propose_standard_change",
+        "standard:propose-change",
         {
           input: () => ({
+            verb: "propose-change",
             operations: [
               { op: "edit", ref: proposeClauseRef, body: "Probe: corrected rule body." },
             ],
@@ -1456,9 +1458,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "accept_standard_change",
+        "standard:accept-change",
         {
-          input: () => ({ ref: acceptCommentRef }),
+          input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
       // ── AC supersession (spec-566 t-2, ac-18) ──
@@ -1498,7 +1500,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     const missing: string[] = [];
     for (const spec of mcpCatalogSpecs) {
       if (REF_PROBE_SKIP.has(spec.name)) continue;
-      if (!cases.has(spec.name)) missing.push(spec.name);
+      // A probe key is a tool name, or `tool:verb` for one verb of a folded tool (spec-511).
+      if (![...cases.keys()].some((key) => key.split(":")[0] === spec.name)) missing.push(spec.name);
     }
     expect(
       missing,
@@ -1514,7 +1517,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     const cases = casesAfterSetup();
     const failures: string[] = [];
     for (const [name, c] of cases) {
-      const spec = specByName(name);
+      const spec = specByName(name.split(":")[0]);
       try {
         const ctx = ctxForWithResolver(c.memexId ?? memexId, userId);
         const out = await spec.handler(c.input(), ctx);

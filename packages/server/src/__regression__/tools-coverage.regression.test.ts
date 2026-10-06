@@ -274,7 +274,8 @@ describe("regression: tool manifest ↔ MCP catalogue parity (b-67 t-4)", () => 
     const mcpNames = listMcpToolNames();
     const { all: agentAll } = listAgentToolNames();
 
-    for (const name of ["flag_drift", "propose_standard_change"]) {
+    // spec-511 t-11: both verbs now live on `standard` (flag-drift / propose-change).
+    for (const name of ["standard"]) {
       expect(manifestNames.has(name), `${name} missing from @memex/shared manifest`).toBe(true);
       expect(mcpNames.has(name), `${name} not registered on the MCP surface`).toBe(true);
       // Reaches the in-UI agent surface too (the drift agent's allow-list source).

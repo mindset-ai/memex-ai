@@ -496,31 +496,19 @@ const TOOL_MANIFEST_ENTRIES = [
   // the standards tooling returning). Both verbs reach the in-UI drift agent
   // and MCP coding agents; the write path enforces the standards-only invariant.
   {
-    name: 'flag_drift',
+    // spec-511 t-11: folded from flag_drift / propose_standard_change /
+    // accept_standard_change (now retired aliases).
+    name: 'standard',
     summary:
-      "Flag drift on a standard section: a typed `drift` comment naming the gap between the rule and observed reality. Use it when the rule is right and the code drifted; if the rule is wrong, use propose_standard_change.",
-    args: 'flag_drift(ref, observation, decisionRef?)',
+      "Evolve a Standard by verb. flag-drift: the rule is right, the code drifted. propose-change: the rule is wrong — clause edits land as a `plan_revision` comment. accept-change: apply an open proposal by its ref.",
+    args: 'standard(verb, ref?, observation?, decisionRef?, operations?, rationale?)',
     group: 'build',
     resource: 'standard',
-    verbs: { 'flag-drift': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'propose_standard_change',
-    summary:
-      "Propose a correction to a Standard's rule text at the clause grain: which clauses change, and to what. Lands as a `plan_revision` comment for the owner to accept or reject. One section per proposal.",
-    args: 'propose_standard_change(operations, rationale?)',
-    group: 'build',
-    resource: 'standard',
-    verbs: { 'propose-change': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'accept_standard_change',
-    summary:
-      "Apply an open `plan_revision` proposal to its Standard: all clause operations or none, resolved 'accepted' in one transaction. Takes the comment ref only, and refuses if the rule moved since.",
-    args: 'accept_standard_change(ref)',
-    group: 'build',
-    resource: 'standard',
-    verbs: { 'accept-change': { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      'flag-drift': { homePhase: null, readOnly: false, destructive: false },
+      'propose-change': { homePhase: null, readOnly: false, destructive: false },
+      'accept-change': { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
     name: 'facets',

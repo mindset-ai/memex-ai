@@ -21,12 +21,11 @@ const AC_DRIFT_MECHANISM =
   "mindset-prod/memex-building-itself/specs/spec-143/acs/ac-13";
 
 const EXPECTED_DRIFT_SERVER_TOOLS = [
-  "flag_drift",
-  "propose_standard_change",
+  // spec-511 t-11: flag-drift / propose-change / accept-change are verbs of `standard`.
   // spec-530 t-4 (dec-4): applying an accepted proposal is ONE server verb, not a
   // sequence the agent performs. The Drift Inbox has no action controls (spec-143
   // dec-3), so this conversation is the only path a user can accept from.
-  "accept_standard_change",
+  "standard",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
   // drift agent is the surface a user accepts one from too.
   "accept_ac_supersession",

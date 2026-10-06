@@ -106,8 +106,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     // Standards-named verbs survive the consolidation.
-    expect(names).toContain("flag_drift");
-    expect(names).toContain("propose_standard_change");
+    expect(names).toContain("standard");
     expect(names).toContain("search_standards");
     // Generic doc tools handle list/get/create/update.
     expect(names).toContain("list_docs");
@@ -208,7 +207,8 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
 
     // spec-143 ac-14: flag_drift takes the canonical section ref, not a UUID.
     const ref = `${actor.account.slug}/main/standards/${doc!.handle}/sections/s-${verify.seq}`;
-    const result = await callTool(actor.user.id, "flag_drift", {
+    const result = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref,
       observation: "Repo uses ArgoCD now, not kubectl.",
     });
@@ -248,7 +248,8 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
     });
     // spec-143 ac-14: a section ref on a non-standard doc is rejected.
     const ref = `${actor.account.slug}/main/specs/${spec.handle}/sections/s-${sections[0].seq}`;
-    const result = await callTool(actor.user.id, "flag_drift", {
+    const result = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref,
       observation: "x",
     });
@@ -295,7 +296,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("propose_standard_change accepts a canonical clause ref", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "propose_standard_change", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "propose-change",
       operations: [{ op: "edit", ref: proposalClauseRef, body: "Corrected rule body." }],
       rationale: "ac-14 ref addressing",
     });
@@ -309,7 +311,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("propose_standard_change rejects a raw UUID (even a real one)", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "propose_standard_change", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "propose-change",
       operations: [{ op: "edit", ref: sectionUuid, body: "should never land" }],
     });
     expect(res.isError).toBe(true);
@@ -318,7 +321,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("flag_drift accepts a canonical section ref", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "flag_drift", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref: sectionRef,
       observation: "ac-14: the code diverged from this rule.",
     });
@@ -332,7 +336,8 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
 
   it("flag_drift rejects a raw section UUID (even the real one)", async () => {
     tagAc(AC_REF_ADDRESSING);
-    const res = await callTool(actor.user.id, "flag_drift", {
+    const res = await callTool(actor.user.id, "standard", {
+      verb: "flag-drift",
       ref: sectionUuid,
       observation: "should never land",
     });

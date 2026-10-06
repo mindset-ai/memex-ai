@@ -69,7 +69,7 @@ describe("spec-438 t-5 — discovered standard surfaces in the Drift Inbox with 
     tagAc(AC(5));
     const { body } = await fetchTopic("standards-bootstrap");
     // it uses the existing drift path with cited evidence
-    expect(body).toContain("flag_drift");
+    expect(body).toContain('standard(verb: "flag-drift"');
     expect(body).toMatch(/drift inbox/i);
     expect(body).toMatch(/citing the same evidence|evidence you showed/i);
     // and it does NOT build the other-admin fan-out — that is the attention engine's job
