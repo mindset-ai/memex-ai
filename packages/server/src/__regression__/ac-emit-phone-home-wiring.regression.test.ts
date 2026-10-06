@@ -11,7 +11,7 @@
 //
 // spec-89 v0.1.0: the helper is now distributed via the @memex-ai-ac/vitest
 // workspace package. The wire shape changed from a relative path
-// (`./src/test-setup.ts`) to the workspace package's setup export
+// (`./src/test-setup.ts` (deleted)) to the workspace package's setup export
 // (`@memex-ai-ac/vitest/setup`). This guard tracks the new shape.
 //
 // Why source-text assertions: the wire is configuration, not behaviour.

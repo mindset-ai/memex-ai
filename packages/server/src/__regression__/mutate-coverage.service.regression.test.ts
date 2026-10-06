@@ -16,7 +16,7 @@
 //
 // Registry maintenance: when you add a new service function whose return
 // signature is Promise<Mutated<T>>, add an entry below. The endpoint coverage
-// test (mutate-coverage.endpoint.test.ts) imports the same registry to assert
+// test (mutate-coverage.endpoint.regression.test.ts) imports the same registry to assert
 // every named tool has a registered handler.
 
 import { describe, it, expect, beforeAll } from "vitest";

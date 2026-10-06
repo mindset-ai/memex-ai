@@ -16,8 +16,8 @@
 //      Hono app (importing it directly, same as share.integration.test.ts) and
 //      subscribe to the bus while the seed runs.
 //
-// Prior art for the static half: __regression__/mutate-coverage.static-scan.test.ts.
-// Prior art for the runtime/bus half: __regression__/mutate-coverage.runtime.test.ts.
+// Prior art for the static half: __regression__/mutate-coverage.static-scan.regression.test.ts.
+// Prior art for the runtime/bus half: __regression__/mutate-coverage.runtime.regression.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";

@@ -1,7 +1,7 @@
 // spec-546: Semantic overlap search between an Issue and the Specs or Decisions it might
 // belong to, plus the nudge prose that reports a hit.
 //
-// Split out of agent/handlers/shared.ts (renamed tool-contract.ts in t-3)
+// Split out of agent/handlers/shared.ts (retired) (renamed tool-contract.ts in t-3)
 // [per std-51: a module is named for its contents, never for the act that made it].
 
 import {

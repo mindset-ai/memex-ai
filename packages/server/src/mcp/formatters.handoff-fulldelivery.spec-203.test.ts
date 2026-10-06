@@ -2,7 +2,7 @@
 // machine hands it a pre-resolved FULL handoff via `nudge.fullHandoff`, it emits
 // that in place of the Layer 1 compressed essence; otherwise it emits the
 // essence. This proves the either/or at the renderer boundary (formatSpecGuidance
-// is exported; the decision logic itself is covered by handoff-delivery.test.ts,
+// is exported; the decision logic itself is covered by handoff-delivery.shared-store.spec-510.test.ts,
 // and the end-to-end wiring by the integration test).
 
 import { describe, it, expect } from "vitest";

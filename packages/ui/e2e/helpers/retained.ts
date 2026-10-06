@@ -1,7 +1,7 @@
 // Additive HTTP-client seed/read helpers for the retained journeys (spec-172
 // t-5). These are thin clients of the env-gated /api/__test__ surface, in the
 // same shape as helpers/seed.ts — the retained journeys that used raw SQL (the
-// pre-0038 db.ts / db-memex.ts / reactivity-fixtures.ts) re-base onto these so
+// pre-0038 db.ts (deleted) / db-memex.ts (deleted) / reactivity-fixtures.ts (deleted)) re-base onto these so
 // the e2e package keeps NO Postgres dependency [dec-2] and every seeded mutation
 // emits on the bus [per std-8].
 //

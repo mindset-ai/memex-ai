@@ -1,6 +1,6 @@
 // Journey-inventory guard for the spec-172 e2e rebuild (ac-2 + ac-6).
 //
-// Sibling of spec-172-e2e-schema-drift.static-scan.test.ts (same deliberate
+// Sibling of spec-172-e2e-schema-drift.static-scan.regression.test.ts (same deliberate
 // cross-package fs walk — see that file's header for why this lives in the
 // server's __regression__ tree rather than the ui package).
 //

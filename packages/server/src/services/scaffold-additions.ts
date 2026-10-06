@@ -225,7 +225,7 @@ function toView(row: OrgScaffoldAddition): OrgScaffoldAdditionView {
 }
 
 // ──────────────────────────────────────────────────────────────────────────
-// Bus emission helper. Mirrors org_memberships.ts: scaffold-addition events
+// Bus emission helper. Mirrors org-memberships.ts: scaffold-addition events
 // fire on the org's primary memex so any tab under the org's namespace
 // refetches. Empty-string fallback keeps the emit shape valid in the
 // pathological no-memex-under-namespace state (subscribers filter on memexId).

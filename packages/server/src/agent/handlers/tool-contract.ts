@@ -424,7 +424,7 @@ export function buildNudgeOrgBlocksGetter(
 // Required by the Anthropic Connectors Directory (b-31 W2): every tool must
 // carry `title`, `readOnlyHint`, and `destructiveHint`. Misclassifying a
 // destructive tool as readOnly means Claude calls it without confirmation, so
-// these are kept verbatim in `__regression__/tools-annotations.regression.test.ts`.
+// these are kept verbatim in `__regression__/tool-annotations.regression.test.ts`.
 interface ToolAnnotations {
   /** Human-readable display name shown in tool pickers. */
   title: string;

@@ -31,7 +31,7 @@ import type { ToolSpec } from "../agent/tool-specs.js";
 // ──────────────────────────────────────────────
 
 /**
- * Parse a `mcp-descriptions.md` shard into a map of `{toolName: overrideText}`.
+ * Parse a `mcp-descriptions.md` (retired) shard into a map of `{toolName: overrideText}`.
  *
  * Format:
  *   - `## tool_name` lines start a new override block.

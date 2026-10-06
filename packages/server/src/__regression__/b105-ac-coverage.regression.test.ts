@@ -104,7 +104,7 @@ describe("b-105 ac coverage: file / DB / git invariants", () => {
         reason: 'mission branch in formatters',
       },
       {
-        // spec-172 deleted the raw-SQL e2e helper (packages/ui/e2e/helpers/db.ts)
+        // spec-172 deleted the raw-SQL e2e helper (packages/ui/e2e/helpers/db.ts (deleted))
         // this check originally targeted; the e2e seeding surface — and its
         // docType handling — now lives in the env-gated test-only router.
         path: "packages/server/src/routes/__test__.ts",

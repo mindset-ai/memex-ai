@@ -7,7 +7,7 @@
 // them. Do not reorder those two, and never move a prose builder out of
 // agent/handlers/ — the guard would then pass while asserting nothing.
 //
-// Split out of agent/handlers/shared.ts (renamed tool-contract.ts in t-3)
+// Split out of agent/handlers/shared.ts (retired) (renamed tool-contract.ts in t-3)
 // [per std-51: a module is named for its contents, never for the act that made it].
 
 import { eq, } from "drizzle-orm";

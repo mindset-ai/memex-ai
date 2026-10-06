@@ -2,7 +2,7 @@
 // verified at the server boundary over real HTTP (app.request).
 //
 // RELOCATED from the e2e suite (spec-393, workstream D of spec-388). These three
-// cases were `journey-22-spec-199-security.spec.ts` — but every one used
+// cases were `journey-22-spec-199-security.spec.ts` (deleted) — but every one used
 // Playwright's `request.get` (the APIRequestContext), never the browser page, so
 // they were paying e2e cost (cold DB, browser boot, the serial long pole) to
 // assert pure server behaviour. They belong here: faster, and they free the e2e

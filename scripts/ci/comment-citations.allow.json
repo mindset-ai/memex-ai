@@ -1,0 +1,23 @@
+[
+  {"file": "packages/extractor/src/extractors/typescript.test.ts", "cited": "FEAT.md", "reason": "names a document in the extractor's fixture domain, not a file of this repo"},
+  {"file": "packages/server/src/services/ingestion.ts", "cited": "FEAT.md", "reason": "a feature document in the blueprint repository, not this one"},
+  {"file": "packages/server/src/__regression__/build-asset-copy.regression.test.ts", "cited": "./foo.json", "reason": "an example import specifier illustrating the pattern under test"},
+  {"file": "packages/server/src/__regression__/db-schema-shared-boundary.regression.test.ts", "cited": "./foo.js", "reason": "an example specifier documenting the resolver's mapping"},
+  {"file": "packages/server/src/__regression__/db-schema-shared-boundary.regression.test.ts", "cited": "./foo.ts", "reason": "an example specifier documenting the resolver's mapping"},
+  {"file": "packages/server/src/__regression__/db-schema-shared-boundary.regression.test.ts", "cited": "./dir/index.ts", "reason": "an example specifier documenting the resolver's mapping"},
+  {"file": "packages/server/src/__regression__/mutate-coverage.static-scan.regression.test.ts", "cited": "routes/mutate.ts", "reason": "a hypothetical path the test constructs on purpose to prove the allowlist is path-keyed"},
+  {"file": "packages/server/src/__regression__/regression-dir-naming.regression.test.ts", "cited": "foo.test.ts", "reason": "an example of the bare name the naming guard rejects"},
+  {"file": "packages/server/src/agent/nudge-parity.integration.test.ts", "cited": "local-nudge.ts", "reason": "a hypothetical future fork the test is written to catch"},
+  {"file": "packages/server/src/mcp/phase-descriptions.ts", "cited": "mcp-descriptions.yaml", "reason": "a suggested future format, not an existing file"},
+  {"file": "packages/server/src/services/guidance.ts", "cited": "guidance/guidance-build.json", "reason": "a hypothetical file whose arrival the guard is written to catch"},
+  {"file": "packages/server/src/services/skills/skills-service.integration.test.ts", "cited": "notes.md", "reason": "a file inside the skill fixture the test builds"},
+  {"file": "packages/ui/src/components/ChatPanel.tsx", "cited": "src/foo/bar.ts", "reason": "an example of the token shape the chat linkifier matches"},
+  {"file": "scripts/ci/affected-tests.mjs", "cited": "a.ts", "reason": "a usage example for the --files flag"},
+  {"file": "scripts/ci/affected-tests.mjs", "cited": "b.ts", "reason": "a usage example for the --files flag"},
+  {"file": "packages/server/src/services/email/comms-conversion.fixture.ts", "cited": "packages/server/src/services/comms-conversion.fixture.ts", "reason": "the mirror's path in the memex-backstage repo; this file is kept byte-identical across both repos"},
+  {"file": "packages/server/src/services/shared/slug.ts", "cited": "infra/url-map.yaml", "reason": "a file in the memex-website repository"},
+  {"file": "packages/server/src/services/shared/slug.ts", "cited": "memex-website/src/lib/routes.ts", "reason": "a file in the memex-website repository"},
+  {"file": "packages/server/src/services/shared/slug.ts", "cited": "routes.ts", "reason": "the memex-website routes file named two lines above"},
+  {"file": "packages/server/src/services/decisions.ts", "cited": "scratchpad-wic/memex/todos/decision-prose-is-immutable.md", "reason": "a note in a personal scratchpad outside the repo; the follow-up it names is not tracked here"},
+  {"file": "packages/ui/src/pages/live/worldDots.ts", "cited": "scratchpad/gen-dots.mjs", "reason": "the generator lives in a local scratchpad, not in the repo"}
+]

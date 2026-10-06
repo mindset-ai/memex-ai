@@ -47,7 +47,7 @@ import type { AcWithVerification } from "../services/acs.js";
 // behavioural blocks, code-grounding nudge, standards protocol) is now driven
 // by `BASE_SCAFFOLD` + `toNudge` from `@memex/shared` (one model, many
 // projections — b-68 dec-6). The `agent/phases/<phase>/mcp-footer.md` and
-// `mcp-descriptions.md` files this module used to read have been retired.
+// `mcp-descriptions.md` (retired) files this module used to read have been retired.
 // `_base/standards-protocol.md` is the only remaining file read here; it lives
 // outside the per-phase folders and is unrelated to nudge composition (mirrors
 // the path-resolution pattern in `agent/skills.ts`).
@@ -1717,7 +1717,7 @@ export function formatSpecGuidance(
  * tasks) rendered from `decs` and `tasksList`.
  *
  * Replaces the previous switch-statement that hand-composed the phase
- * header, the allowance line, and a per-phase `mcp-footer.md` read. The
+ * header, the allowance line, and a per-phase `mcp-footer.md` (retired) read. The
  * toNudge projection now owns ALL static prose for the nudge channel;
  * phase-targeted Org additions (b-68 t-3) join the composition with no
  * further code changes.
@@ -2358,7 +2358,7 @@ export function formatDecisionImpact(
 // b-33 follow-up: content lives in `phases/_base/standards-protocol.md`,
 // loaded once at module init via the same `readPhaseFile` helper used by the
 // per-phase footers. `_base/` is the home for cross-phase invariants
-// (consistent with `role.md`, `mdx-components.md`, etc.). The exported symbol
+// (consistent with `role.md` (retired), `mdx-components.md` (retired), etc.). The exported symbol
 // name is preserved so downstream importers keep working.
 export const STANDARDS_PROTOCOL_FOOTER = readPhaseFile("_base", "standards-protocol.md");
 

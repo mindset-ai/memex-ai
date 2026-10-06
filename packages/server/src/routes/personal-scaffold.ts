@@ -19,7 +19,7 @@
 //   The caller MUST be the personal namespace's owner_user_id, and the namespace
 //   MUST be kind:'user'. Anything else — an org namespace, a stranger, even the
 //   owner of a DIFFERENT personal namespace — gets a 404, indistinguishable from
-//   a non-existent route. Mirrors routes/handhold.ts:44's ownership precedent.
+//   a non-existent route. Mirrors routes/handhold.ts (deleted), line 44's ownership precedent.
 //   STRICT sessionMiddleware 401s an anonymous caller before the handler runs;
 //   the owner gate below narrows from "any member" to "the personal owner".
 //
