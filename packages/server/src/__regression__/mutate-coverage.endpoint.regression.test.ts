@@ -58,10 +58,6 @@ const manifestMutating = new Set(
 const NON_DB_MUTATORS: Record<string, string> = {
   notify:
     "spec-511 t-11 folded memex__send_slack_message + memex__send_discord_message. Sends a Slack message via the user's connected account, or a Discord message via the org's configured webhook (spec-138) — an external side-effect, not a Memex DB row. No mutate() write, so nothing to fan out on the bus.",
-  claim_spec:
-    "spec-371 checkout. Its only write is a silent/out-of-band PRESENCE heartbeat (markPresent, spec-122 / std-8 §presence) — deliberately NOT routed through mutate(), so there is no bus ChangeEvent to catalogue. The durable edit ledger is written by the phone-home ENDPOINT, not this tool.",
-  unclaim_spec:
-    "spec-371 check-in. Its only write is a silent/out-of-band PRESENCE delete (clearPresent, spec-122 / std-8 §presence) — deliberately NOT routed through mutate(), so there is no bus ChangeEvent to catalogue.",
 };
 
 // Catalogue of mutation entry points by MCP tool name → the change-event shape its
@@ -189,13 +185,18 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "task", action: "deleted" },
     { entity: "issue", action: "updated" },
   ],
-  // roles + assignment (doc-members.ts / doc-assignees.ts)
-  set_spec_role: [
-    { entity: "doc_member", action: "created" }, // promote
-    { entity: "doc_member", action: "deleted" }, // demote
+  // roles + assignment (doc-members.ts / doc-assignees.ts). spec-511 t-11: `role`
+  // carries set / assign / unassign (below) AND claim / unclaim (spec-371
+  // checkout). Those two write documents.checked_out_* through stampCheckout /
+  // releaseCheckout (services/checkout.ts), deliberately outside mutate() — the
+  // static mutate-coverage scan exempts that file — so they emit no bus event and
+  // add nothing to catalogue here.
+  role: [
+    { entity: "doc_member", action: "created" }, // set: promote
+    { entity: "doc_member", action: "deleted" }, // set: demote
+    { entity: "doc_assignee", action: "created" }, // assign
+    { entity: "doc_assignee", action: "deleted" }, // unassign
   ],
-  assign_spec: [{ entity: "doc_assignee", action: "created" }],
-  unassign_spec: [{ entity: "doc_assignee", action: "deleted" }],
   // skills-service.ts (spec-300) — the verb-dispatched skill (update_skill until
   // spec-511 t-11) fans out per verb: create mints a docType='skill' document (+
   // stamps its columns, + a skill_file row per auxiliary file); edit updates the doc

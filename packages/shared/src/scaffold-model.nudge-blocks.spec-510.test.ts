@@ -77,13 +77,16 @@ const PRE_REFACTOR = {
   //   1440 / 13_518_635 / ae832669…. The other tools' 1420 combinations are byte-
   //   identical (46ecd3ec…, both sides); skill's 20 equal update_skill's apart from the
   //   name in the key; the +20 are skill_file's.
-  combinations: 1460,
+  //   t-11 role fold: set_spec_role / assign_spec / unassign_spec / claim_spec /
+  //   unclaim_spec → role. Was 1460 / 13_705_768 / f4a20bf6…; untouched tools
+  //   identical (ec4b4a2c…, both sides).
+  combinations: 1380,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 13_705_768,
-  sha256: 'f4a20bf6f7c68cc41afec3a3013303830634295be8e96551572de8b706fc8cde',
+  totalChars: 12_956_376,
+  sha256: '401c67e39e8d674d63805c6a65b9db923d549f7afb7c0a78f5c5484084fd5108',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {
