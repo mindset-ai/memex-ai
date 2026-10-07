@@ -95,6 +95,14 @@ describe("issue(verb: update)", () => {
     expect(row.status).toBe("open");
     expect(row.severity).toBe("low");
   });
+
+  it("refuses a status, which the loose schema would otherwise drop, and points to resolve", async () => {
+    const i = await seedIssue("not closed by status");
+    await expect(call({ verb: "update", ref: i.ref, status: "resolved" })).rejects.toThrow(
+      /does not take `status`\. To close an Issue, call `issue\(verb: "resolve"\)` with a `resolution`\./,
+    );
+    expect((await getIssue(memexId, i.id)).status).toBe("open");
+  });
 });
 
 describe("issue(verb: resolve)", () => {

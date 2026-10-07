@@ -216,25 +216,27 @@ const RESOLUTIONS = ["resolved", "wont_fix"] as const;
 // before any lookup or write: the folded schema makes every argument optional, and the
 // in-app path does not run the zod schema at all (spec-511 issue-5). An argument meant
 // for another verb is refused — dropping a `resolution` on update, or a `title` on
-// resolve, would let an agent report a change that never landed.
+// resolve, would let an agent report a change that never landed. `status` is in no
+// verb's schema, but the MCP schema is loose and the old update_issue habit is to send
+// it, so every verb refuses it by name: an Issue closes only through resolve.
 const ISSUE_VERBS: Readonly<
   Record<string, { run: IssueVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  register: { run: registerVerb, needs: ["title", "body", "type"], forbids: ["ref", "resolution"] },
+  register: { run: registerVerb, needs: ["title", "body", "type"], forbids: ["ref", "resolution", "status"] },
   update: {
     run: updateVerb,
     needs: ["ref"],
-    forbids: ["spec_ref", "memex", "type", "promote_to_spec", "resolution"],
+    forbids: ["spec_ref", "memex", "type", "promote_to_spec", "resolution", "status"],
   },
   resolve: {
     run: resolveVerb,
     needs: ["ref", "resolution"],
-    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec"],
+    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec", "status"],
   },
   "convert-to-task": {
     run: convertVerb,
     needs: ["ref"],
-    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec", "resolution"],
+    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec", "resolution", "status"],
   },
 };
 
@@ -323,7 +325,9 @@ export const issuesTools: ToolSpec[] = [
         const hint =
           input.verb === "register" && supplied.includes("ref")
             ? " To home the Issue on a Spec, pass the Spec's ref as `spec_ref`."
-            : "";
+            : supplied.includes("status") && input.verb !== "resolve"
+              ? " To close an Issue, call `issue(verb: \"resolve\")` with a `resolution`."
+              : "";
         throw new ValidationError(
           `\`issue(verb: "${input.verb as string}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}.${hint}`,
         );
