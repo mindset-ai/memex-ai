@@ -32,6 +32,7 @@ import {
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
+import { operationsOf, verbArgOf } from "@memex/shared";
 
 const FAKE_UUID = "00000000-0000-0000-0000-0000000000aa";
 
@@ -137,17 +138,20 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
         failures.push(`${name}: spec not registered`);
         continue;
       }
-      try {
-        // Supply only `ref: <uuid>` plus minimum-shape required fields. The
-        // ref guard fires first regardless of the other args, so passing
-        // dummy strings is safe.
-        const input = buildMinimalInput(name);
-        await spec.handler(input, ctxForUuidProbe());
-        failures.push(`${name}: accepted a UUID without throwing — the boundary guard isn't wired in.`);
-      } catch (err) {
-        const msg = (err as Error).message ?? "";
-        if (!msg.includes("UUID inputs no longer accepted")) {
-          failures.push(`${name}: threw, but not the canonical message — got: "${msg}"`);
+      // spec-511 t-12: a verb tool is probed once per verb, since each verb resolves
+      // its ref on its own path and one wired verb proves nothing about the others.
+      for (const { label, input } of probesFor(name)) {
+        try {
+          // Supply only the UUID plus minimum-shape required fields. The ref
+          // guard fires first regardless of the other args, so passing dummy
+          // strings is safe.
+          await spec.handler(input, ctxForUuidProbe());
+          failures.push(`${label}: accepted a UUID without throwing — the boundary guard isn't wired in.`);
+        } catch (err) {
+          const msg = (err as Error).message ?? "";
+          if (!msg.includes("UUID inputs no longer accepted")) {
+            failures.push(`${label}: threw, but not the canonical message — got: "${msg}"`);
+          }
         }
       }
     }
@@ -195,6 +199,32 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
   });
 });
 
+// spec-511 t-12: the extra fields a verb needs before its handler reaches the ref
+// guard, keyed `tool:verb`. A verb absent here needs nothing but its ref.
+const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
+  "comment:add": { content: "x" },
+  "issue:resolve": { resolution: "resolved" },
+  "standard:flag-drift": { observation: "x" },
+  // propose-change takes no top-level `ref`: each clause it targets is a ref in `operations`.
+  "standard:propose-change": { ref: undefined, operations: [{ op: "delete", ref: FAKE_UUID }] },
+  // register refuses `ref`: the Spec it homes the Issue on rides `spec_ref`.
+  "issue:register": { ref: undefined, spec_ref: FAKE_UUID, title: "x", body: "x", type: "bug" },
+};
+
+/** One probe per verb for a verb tool, one probe for any other tool. */
+function probesFor(name: string): { label: string; input: Record<string, unknown> }[] {
+  const verbArg = verbArgOf(name);
+  const spec = toolSpecs.find((s) => s.name === name);
+  if (!spec || !Object.prototype.hasOwnProperty.call(spec.schema, verbArg)) {
+    return [{ label: name, input: buildMinimalInput(name) }];
+  }
+  return operationsOf(name).map((op) => {
+    const verb = op.slice(name.length + 1);
+    const input = { ...buildMinimalInput(name), [verbArg]: verb, ...VERB_STUBS[op] };
+    return { label: op, input: Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };
+  });
+}
+
 // Build minimum-shape input for a tool — only fields that must be present for
 // the handler to reach the ref guard. The guard fires before any other
 // validation, so we can keep these stubs lean.
@@ -205,11 +235,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   // order, so missing required fields would yield a zod error before the
   // ref guard fires.
   switch (name) {
-    case "role":
-      // spec-511 t-11: a verb tool needs its verb to reach a handler; every role
-      // verb resolves the same `ref`, so one is enough to probe the guard.
-      base.verb = "claim";
-      break;
     case "update_doc":
       base.title = "x";
       break;
@@ -240,10 +265,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
       // At least one mutating field — status keeps the spec happy.
       base.status = "in_progress";
       break;
-    case "comment":
-      // spec-511 t-12: a verb tool — resolve needs nothing but the comment `ref`.
-      base.verb = "resolve";
-      break;
     case "list_comments":
       // no extra required fields
       break;
@@ -253,10 +274,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
       break;
     case "publish_spec":
       // no extra required fields
-      break;
-    case "standard":
-      // spec-511 t-11: a verb tool — accept-change needs nothing but the `ref`.
-      base.verb = "accept-change";
       break;
   }
   return base;

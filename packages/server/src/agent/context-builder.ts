@@ -501,7 +501,7 @@ export async function buildIssuesContext(
     lines.push("");
   }
   lines.push(
-    "To act: triage with `update_issue`, close with `resolve_issue`, or promote a todo straight to a Task with `convert_issue_to_task` — use `get_issue` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
+    "To act: triage with `issue(verb: 'update')`, close with `issue(verb: 'resolve')`, or promote a todo straight to a Task with `issue(verb: 'convert-to-task')` — use `get_issue` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };

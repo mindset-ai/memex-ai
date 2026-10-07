@@ -684,8 +684,6 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
     group: tool.group,
     readOnlyHint: tool.readOnlyHint,
     destructiveHint: tool.destructiveHint,
-    // spec-189 dec-4: the classification travels with the manifest shape.
-    homePhase: tool.homePhase,
     // spec-511 t-7: so does the operation identity.
     resource: tool.resource,
     verbs: tool.verbs,

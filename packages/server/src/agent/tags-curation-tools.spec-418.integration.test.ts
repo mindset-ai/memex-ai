@@ -113,7 +113,9 @@ describe("spec-418 t-4 — curation tools present in the manifest AND registered
       const entry = byName.get(name);
       expect(entry, `${name} missing from manifest`).toBeDefined();
       expect(entry!.readOnlyHint, `${name} must be mutating`).toBe(false);
-      expect(entry!.homePhase, `${name} must not drive a phase`).toBeNull();
+      for (const [verb, v] of Object.entries(entry!.verbs)) {
+        expect(v.homePhase, `${name}:${verb} must not drive a phase`).toBeNull();
+      }
     }
     expect(specByName("tag_delete").annotations.destructiveHint).toBe(true);
     expect(specByName("tag").annotations.destructiveHint).toBe(false);

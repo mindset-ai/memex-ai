@@ -98,13 +98,11 @@ export interface ToolManifestEntry extends ToolManifestDeclaration {
   // spec-511 t-7 (ac-8): the MCP `destructiveHint` annotation — true when any
   // verb is destructive. The handler annotation is asserted equal to this.
   destructiveHint: boolean;
-  // spec-464 dec-24: the tool's home phase — its verbs' shared homePhase. NO gate
-  // reads this any more: spec-511 t-8 moved the phase gate, the creation surface
-  // and every allow-list to (tool, verb) grain (`resolveOperation` below). It
-  // survives as a projection for the Init Prompt and tests, and a guard keeps a
-  // tool's verbs on one homePhase so it stays truthful — a fold that mixes
-  // phases (t-13's `ac`) must drop this field, not pick one.
-  homePhase: HomePhase;
+  // spec-464 dec-24's home phase lives on each VERB only. spec-511 t-8 moved the
+  // phase gate, the creation surface and every allow-list to (tool, verb) grain, and
+  // t-12's `issue` is the first tool whose verbs live in different phases (register /
+  // update / resolve any phase, convert-to-task build), so a tool-level rollup would
+  // have to pick one verb's phase and lie about the rest. It was dropped instead.
 }
 
 /** Roll a declaration's per-verb facts up to the per-tool annotations. */
@@ -114,7 +112,6 @@ function withToolHints(entry: ToolManifestDeclaration): ToolManifestEntry {
     ...entry,
     readOnlyHint: verbs.every((v) => v.readOnly),
     destructiveHint: verbs.some((v) => v.destructive),
-    homePhase: verbs[0].homePhase,
   };
 }
 
@@ -521,19 +518,26 @@ const TOOL_MANIFEST_ENTRIES = [
   },
 
   // ── Issues (any phase) ────────────────────────────────────
+
+  // spec-511 t-12: folded from register_issue / update_issue / resolve_issue /
+  // convert_issue_to_task (now retired aliases). The reads stay their own tools
+  // [per std-54 cl-2]; kick_task_to_issue stays its own tool (it hard-deletes a Task).
+  // spec-295 dec-2 + spec-464 dec-19: the Issue lifecycle is GATE-NEUTRAL — register,
+  // update and resolve run in any phase and move nothing. convert-to-task mints a TASK,
+  // so it follows the task rule and is build-phase; the phase gate decides per verb.
   {
-    name: 'register_issue',
+    name: 'issue',
     summary:
-      'Register a bug/todo Issue against a Spec (any phase). With NO spec_ref, persists nothing and returns a two-option assist (promote-to-Spec or a ranked list of active Specs) — no silent default home.',
-    args: 'register_issue(memex?, spec_ref?, title, body, type, severity?, promote_to_spec?)',
+      "A Spec's Issues (bugs/todos) by verb. register (spec_ref, title, body, type): without spec_ref it persists nothing — no silent default home. update: title/body/severity. resolve. convert-to-task (build).",
+    args: 'issue(verb, ref?, memex?, spec_ref?, title?, body?, type?, severity?, promote_to_spec?, resolution?)',
     group: 'build',
-    // spec-295 dec-2: NON-ADVANCING. An Issue is the gate-neutral parking lot —
-    // raising one (a parked todo or a bug) must never auto-advance the Spec's
-    // phase, on any surface. Previously 'build', which shoved a specify Spec to
-    // build on capture, contradicting the "gate-neutral" framing. Issues are
-    // raiseable in any phase and move nothing.
     resource: 'issue',
-    verbs: { register: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      register: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      resolve: { homePhase: null, readOnly: false, destructive: false },
+      'convert-to-task': { homePhase: 'build', readOnly: false, destructive: false },
+    },
   },
   {
     name: 'list_issues',
@@ -551,37 +555,9 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'issue',
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
-  {
-    name: 'update_issue',
-    summary: "Update an Issue's title/body/severity. Status transitions go through resolve_issue.",
-    args: 'update_issue(ref, title?, body?, severity?)',
-    group: 'build',
-    // spec-464 dec-19: GATE-NEUTRAL. An Issue is the parking lot (spec-295) —
-    // its whole lifecycle (register/update/resolve) runs in any phase and moves
-    // nothing. Corrects the surviving inconsistency where update/resolve_issue
-    // were still 'build'-class. (convert_issue_to_task / kick_task_to_issue mint
-    // or destroy a TASK, so they follow the task rules and stay 'build'.)
-    resource: 'issue',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'resolve_issue',
-    summary: "Close out an Issue by setting its status to 'resolved' or 'wont_fix'.",
-    args: 'resolve_issue(ref, resolution)',
-    group: 'build',
-    // spec-464 dec-19: GATE-NEUTRAL (see update_issue).
-    resource: 'issue',
-    verbs: { resolve: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'convert_issue_to_task',
-    summary:
-      'Down-bridge: atomically pull an open Issue into an agent Task, mint a verifying implementation AC + task_satisfies_ac link, and set the Issue → converted. Auto-resolves when the Task completes and the AC goes green.',
-    args: 'convert_issue_to_task(ref)',
-    group: 'build',
-    resource: 'issue',
-    verbs: { 'convert-to-task': { homePhase: 'build', readOnly: false, destructive: false } },
-  },
+
+
+
   {
     name: 'kick_task_to_issue',
     summary:

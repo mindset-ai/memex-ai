@@ -44,7 +44,7 @@ import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
 import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
-import { operationsOf } from "@memex/shared";
+import { operationsOf, verbArgOf } from "@memex/shared";
 import { parseRef } from "../services/refs.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { ValidationError, NotFoundError } from "../types/errors.js";
@@ -749,9 +749,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       // ── Issues (spec-112) ──
       [
-        "register_issue",
+        "issue:register",
         {
           input: () => ({
+            verb: "register",
             spec_ref: refForDoc(slugs, docHandle),
             title: "RefEmit registered issue",
             body: "x",
@@ -762,27 +763,30 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ["list_issues", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       ["get_issue", { input: () => ({ ref: refForChild(slugs, docHandle, "issues", issueSeqForGet) }) }],
       [
-        "update_issue",
+        "issue:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForUpdate),
             severity: "high",
           }),
         },
       ],
       [
-        "resolve_issue",
+        "issue:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForResolve),
             resolution: "wont_fix",
           }),
         },
       ],
       [
-        "convert_issue_to_task",
+        "issue:convert-to-task",
         {
           input: () => ({
+            verb: "convert-to-task",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForConvert),
           }),
         },
@@ -901,6 +905,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const cases = casesByName();
     const failures: string[] = [];
     for (const [name, c] of cases) {
+      // A `tool:verb` key must exercise that verb: its input sends the verb the key
+      // names, so a mislabelled probe cannot satisfy the per-verb completeness check.
+      const [toolName, keyVerb] = name.split(":");
+      if (keyVerb !== undefined && c.input()[verbArgOf(toolName)] !== keyVerb) {
+        failures.push(`${name}: probe input sends ${verbArgOf(toolName)}=${JSON.stringify(c.input()[verbArgOf(toolName)])}, not "${keyVerb}"`);
+        continue;
+      }
       const spec = toolSpecs.find((s) => s.name === name.split(":")[0]);
       if (!spec) {
         failures.push(`${name}: spec not registered`);

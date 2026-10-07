@@ -297,7 +297,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(await specStatus(spec.id)).toBe("done");
 
     // register_issue is gate-neutral — allowed even on a done Spec.
-    const iss = await callMcp(actor.member.id, "register_issue", {
+    const iss = await callMcp(actor.member.id, "issue", { verb: "register",
       spec_ref: spec.ref,
       title: "A follow-up",
       body: "Noticed after close.",

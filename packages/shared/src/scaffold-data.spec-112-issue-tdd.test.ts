@@ -29,12 +29,12 @@ const ISSUE_TDD_BLOCK = BASE_SCAFFOLD.promptBlocks.find(
 );
 
 // The build-phase nudge the loader actually assembles for any tool call in
-// build. `convert_issue_to_task` is the canonical issue-derived-Task tool, so
+// build. `issue` (convert-to-task) is the canonical issue-derived-Task tool, so
 // we project through it; the block is phase-targeted (not tool-targeted) so it
 // surfaces for any tool in build.
 const BUILD_NUDGE = toNudge({
   dataset: BASE_SCAFFOLD,
-  tool: "convert_issue_to_task",
+  tool: "issue",
   phase: "build",
 });
 
@@ -65,7 +65,7 @@ describe("spec-112 t-9: build-phase issue-TDD prompt artefact (ac-8)", () => {
     // And it must NOT bleed into other phases (it's build-only discipline).
     const specifyNudge = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: "convert_issue_to_task",
+      tool: "issue",
       phase: "specify",
     });
     expect(specifyNudge).not.toContain("failing test first");
@@ -74,7 +74,7 @@ describe("spec-112 t-9: build-phase issue-TDD prompt artefact (ac-8)", () => {
   it("targets ISSUE-DERIVED tasks (the convert_issue_to_task lineage)", () => {
     tagAc(AC8);
     const text = ISSUE_TDD_BLOCK!.text;
-    expect(text).toContain("convert_issue_to_task");
+    expect(text).toContain('issue(verb: "convert-to-task")');
     expect(text.toLowerCase()).toContain("issue-derived");
   });
 

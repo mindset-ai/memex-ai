@@ -60,18 +60,19 @@ describe('every manifest entry declares its operation identity (spec-511 t-7)', 
       const verbs = Object.values(entry.verbs);
       expect(entry.readOnlyHint, entry.name).toBe(verbs.every((v) => v.readOnly));
       expect(entry.destructiveHint, entry.name).toBe(verbs.some((v) => v.destructive));
-      expect(entry.homePhase, entry.name).toBe(verbs[0].homePhase);
     }
   });
 
-  it('a tool keeps one homePhase across its verbs, so the tool-level projection stays truthful', () => {
-    // t-8 moved every gate to (tool, verb) grain; only the Init Prompt projection
-    // and tests still read the tool-level homePhase. A fold that mixes phases
-    // (t-13's `ac`) must drop that field rather than let it pick one verb's phase.
+  it('the home phase lives on each verb, never rolled up to the tool', () => {
+    // t-8 moved every gate to (tool, verb) grain, and t-12's `issue` mixes phases
+    // (convert-to-task is build, its other verbs any phase). A tool-level rollup
+    // would have to pick one verb's phase and lie about the rest, so there is none.
     for (const entry of toolManifest) {
-      const phases = new Set(Object.values(entry.verbs).map((v) => v.homePhase));
-      expect(phases.size, `${entry.name} mixes homePhases ${[...phases].join(', ')}`).toBe(1);
+      expect(Object.hasOwn(entry, 'homePhase'), `${entry.name} carries a tool-level homePhase`).toBe(false);
     }
+    const issue = toolManifest.find((entry) => entry.name === 'issue')!;
+    expect(issue.verbs['convert-to-task'].homePhase).toBe('build');
+    expect(issue.verbs.register.homePhase).toBeNull();
   });
 });
 

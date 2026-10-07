@@ -56,7 +56,7 @@ import {
   executeServerTool,
 } from "./tools.js";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
-import { operationsOf, retiredToolNames } from "@memex/shared";
+import { operationsOf, retiredToolNames, verbArgOf } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
@@ -598,9 +598,8 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // Issue status / type enum values + cross-referenced Issue tool names
     // (spec-112) — claimed in descriptions, not schema fields.
     "wont_fix", "converted", "bug", "todo",
-    "register_issue", "list_issues", "get_issue", "update_issue",
-    "resolve_issue", "search_issues",
-    "convert_issue_to_task", "kick_task_to_issue",
+    "list_issues", "get_issue", "search_issues", "kick_task_to_issue",
+    "convert-to-task",
     // AC primitive vocabulary — VerificationState enum values and the
     // test_events table name; legitimately referenced in AC-related tool
     // descriptions (list_acs, get_ac, etc.) to teach the agent the
@@ -1393,9 +1392,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       // ── Issues (spec-112) ──
       [
-        "register_issue",
+        "issue:register",
         {
           input: () => ({
+            verb: "register",
             spec_ref: docRef(slugs, docHandle),
             title: "Probe registered issue",
             body: "probe body",
@@ -1409,27 +1409,30 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "issues", issueSeqForGet) }) },
       ],
       [
-        "update_issue",
+        "issue:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "issues", issueSeqForUpdate),
             severity: "high",
           }),
         },
       ],
       [
-        "resolve_issue",
+        "issue:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "issues", issueSeqForResolve),
             resolution: "wont_fix",
           }),
         },
       ],
       [
-        "convert_issue_to_task",
+        "issue:convert-to-task",
         {
           input: () => ({
+            verb: "convert-to-task",
             ref: childRef(slugs, docHandle, "issues", issueSeqForConvert),
           }),
         },
@@ -1547,6 +1550,13 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     const cases = casesAfterSetup();
     const failures: string[] = [];
     for (const [name, c] of cases) {
+      // A `tool:verb` key must exercise that verb: its input sends the verb the key
+      // names, so a mislabelled probe cannot satisfy the per-verb completeness check.
+      const [toolName, keyVerb] = name.split(":");
+      if (keyVerb !== undefined && c.input()[verbArgOf(toolName)] !== keyVerb) {
+        failures.push(`${name}: probe input sends ${verbArgOf(toolName)}=${JSON.stringify(c.input()[verbArgOf(toolName)])}, not "${keyVerb}"`);
+        continue;
+      }
       const spec = specByName(name.split(":")[0]);
       try {
         const ctx = ctxForWithResolver(c.memexId ?? memexId, userId);

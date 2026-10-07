@@ -19,7 +19,7 @@ const BLOCKED = [
   "publish_spec",
 ];
 // The reviewer's permitted surface (dec-3): read/search + comment + raise Issue.
-const ALLOWED = ["get_doc", "search_memex", "comment", "register_issue"];
+const ALLOWED = ["get_doc", "search_memex", "comment", "issue"];
 
 const names = (tools: ReturnType<typeof getToolDefinitions>) =>
   new Set(tools.map((t) => (t as { name: string }).name));
@@ -40,9 +40,11 @@ describe("spec-126 reviewer tool allowance", () => {
     for (const allowed of ALLOWED) {
       expect(reviewerTools.has(allowed), `reviewer should keep ${allowed}`).toBe(true);
     }
-    // The other issue verbs stay blocked for reviewers (forward-driving).
-    for (const blockedIssueVerb of ["update_issue", "resolve_issue", "convert_issue_to_task"]) {
-      expect(reviewerTools.has(blockedIssueVerb), `${blockedIssueVerb} blocked`).toBe(false);
+    // spec-511 t-12: `issue` is offered because register is allowed, so the other
+    // verbs (forward-driving) are refused at execution, per (tool, verb).
+    expect(isToolAllowedForReviewer("issue", { verb: "register", spec_ref: "r" })).toBe(true);
+    for (const blockedIssueVerb of ["update", "resolve", "convert-to-task"]) {
+      expect(isToolAllowedForReviewer("issue", { verb: blockedIssueVerb, ref: "r" }), `issue:${blockedIssueVerb} blocked`).toBe(false);
     }
   });
 
@@ -64,16 +66,20 @@ describe("spec-126 reviewer tool allowance", () => {
     for (const blocked of BLOCKED) {
       expect(isToolAllowedForReviewer(blocked, {}), `${blocked} blocked`).toBe(false);
     }
+    // spec-511 t-12: a reviewer holds only issue:register, so `issue` is checked with
+    // that verb; without one the partial allowance fails closed (asserted below).
+    const VERB: Record<string, Record<string, unknown>> = { issue: { verb: "register" } };
     for (const allowed of ALLOWED) {
-      expect(isToolAllowedForReviewer(allowed, {}), `${allowed} allowed`).toBe(true);
+      expect(isToolAllowedForReviewer(allowed, VERB[allowed] ?? {}), `${allowed} allowed`).toBe(true);
     }
+    expect(isToolAllowedForReviewer("issue", {}), "issue with no verb fails closed").toBe(false);
     // An unknown tool name fails closed.
     expect(isToolAllowedForReviewer("totally_new_mutation", {})).toBe(false);
   });
 
   // spec-126 ac-15 — the write-gate predicate. isReadOnlyTool decides what a
   // NON-writer may run: only readOnlyHint reads/search. CRUCIALLY, the reviewer
-  // write allow-list (comment add/resolve, register_issue) is NOT read-only
+  // write allow-list (comment add/resolve, issue register) is NOT read-only
   // — so a non-writer who defaults to reviewer is blocked from them, while a
   // writing reviewer (gated separately by isToolAllowedForReviewer) is not.
   it("isReadOnlyTool: reads pass, every mutation (incl. the reviewer allow-list) fails closed (ac-15)", () => {
@@ -87,7 +93,7 @@ describe("spec-126 reviewer tool allowance", () => {
     }
     // ...including the reviewer-allow-listed writes (the ac-16 distinction:
     // allow-list applies on TOP of write capability, never instead of it).
-    for (const write of ["comment", "register_issue"]) {
+    for (const write of ["comment", "issue"]) {
       expect(isReadOnlyTool(write), `${write} is a mutation`).toBe(false);
     }
     // Unknown tool names fail closed (treated as a mutation).

@@ -30,7 +30,7 @@ const AC_GATE =
 
 // spec-416 ac-5 (implementation, dec-1): the dedicated `create_standard` tool is
 // in the standards mode's subset, and the standards agent still CANNOT reach
-// create_doc / create_task / resolve_decision / register_issue — so it can
+// create_doc / create_task / resolve_decision / issue — so it can
 // create standards but is structurally unable to mint Specs/docs/issues/tasks.
 const AC_CREATE_STANDARD =
   "mindset-prod/memex-building-itself/specs/spec-416/acs/ac-5";
@@ -95,12 +95,9 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
   issues: [
     "search_memex",
     "get_doc",
-    "register_issue",
+    "issue",
     "list_issues",
     "get_issue",
-    "update_issue",
-    "resolve_issue",
-    "convert_issue_to_task",
     "search_issues",
   ],
   // spec-300 t-15 (dec-23, ac-50): the SKILLS agent's subset — the read/grounding
@@ -145,7 +142,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(names).toContain("standard");
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");
-    expect(names).not.toContain("register_issue");
+    expect(names).not.toContain("issue");
   });
 
   it("spec-416 ac-5: standards mode INCLUDES create_standard but still EXCLUDES create_doc/create_task/resolve_decision/register_issue", () => {
@@ -163,7 +160,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // And it gains none of the other broad mutation surfaces.
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");
-    expect(names).not.toContain("register_issue");
+    expect(names).not.toContain("issue");
     // The /tools/execute gate agrees: create_standard permitted, create_doc not.
     expect(isToolAllowedInMode("standards", "create_standard")).toBe(true);
     expect(isToolAllowedInMode("standards", "create_doc")).toBe(false);
@@ -186,7 +183,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(isToolAllowedInMode("skills", "create_doc")).toBe(false);
     expect(isToolAllowedInMode("skills", "create_task")).toBe(false);
     expect(isToolAllowedInMode("skills", "standard")).toBe(false);
-    expect(isToolAllowedInMode("skills", "register_issue")).toBe(false);
+    expect(isToolAllowedInMode("skills", "issue")).toBe(false);
     // And a sibling scoped mode cannot reach the skill write path.
     expect(isToolAllowedInMode("standards", "skill")).toBe(false);
   });
@@ -194,8 +191,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
   it("the issues agent can manage Issues but cannot author Standards or Spec body", () => {
     tagAc(AC_MODE_MAP);
     const names = getToolDefinitions({ mode: "issues" }).map((t) => t.name);
-    expect(names).toContain("register_issue");
-    expect(names).toContain("convert_issue_to_task");
+    expect(names).toContain("issue");
     expect(names).not.toContain("standard");
     expect(names).not.toContain("update_section");
     expect(names).not.toContain("create_decision");
@@ -235,7 +231,7 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
   it("scoped modes do NOT permit each other's exclusive write verbs", () => {
     tagAc(AC_GATE);
     // issues-only verb is rejected in standards mode, and vice-versa.
-    expect(isToolAllowedInMode("standards", "register_issue")).toBe(false);
+    expect(isToolAllowedInMode("standards", "issue")).toBe(false);
     expect(isToolAllowedInMode("issues", "standard")).toBe(false);
     // scaffold's authoring verb is rejected in drift mode.
     expect(isToolAllowedInMode("drift", "propose_scaffold_change")).toBe(false);
