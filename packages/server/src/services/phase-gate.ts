@@ -55,11 +55,15 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 // dec-18: narrative section operations are NEVER ahead-gated (they run in every
 // working phase), but the done-reopen rule (dec-22) DOES apply to them — so
 // they count as spec primitives for the done check even though homePhase=null.
+// spec-511 t-12: edit (spec-503's edit_section, left out of this set when it shipped)
+// and restore change the narrative exactly as update and delete do.
 const NARRATIVE_SECTION_OPERATIONS = operationSet([
   "section:add",
   "section:update",
+  "section:edit",
   "section:retitle",
   "section:delete",
+  "section:restore",
 ]);
 
 // The task/bridge operations (home 'build'). convert-to-task / kick-from-task

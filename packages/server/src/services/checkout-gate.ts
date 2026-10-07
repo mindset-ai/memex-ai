@@ -47,9 +47,13 @@ import {
 export const GATED_SPEC_OPERATIONS = operationSet([
   "update_doc:update", // phase move + title/tags
   "section:update",
+  // spec-511 t-12: edit (spec-503's edit_section, never added here when it shipped)
+  // and restore edit the Spec's body like update / delete do.
+  "section:edit",
   "section:add",
   "section:retitle",
   "section:delete",
+  "section:restore",
   "create_decision:create",
   "update_decision:update",
   "resolve_decision:resolve",

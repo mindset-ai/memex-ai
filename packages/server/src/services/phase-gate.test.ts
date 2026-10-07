@@ -215,7 +215,7 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
     tagAc(AC(18));
     for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
       // spec-511 t-12: the section verbs of one `section` tool, gated per verb.
-      for (const verb of ["add", "update", "retitle", "delete"]) {
+      for (const verb of ["add", "update", "edit", "retitle", "delete", "restore"]) {
         expect(await gate("section", phase, { verb })).toBeNull();
       }
     }
@@ -331,5 +331,10 @@ describe("spec-464 phase gate — teaching prose is sourced from the scaffold ca
     expect(await refusalMessage("section", "done", { verb: "update" })).toBe(
       PHASE_GATING_CATALOG.doneReopen,
     );
+    // spec-511 t-12: edit (spec-503's edit_section, absent from the narrative set until
+    // the fold) and the new restore reopen a done Spec exactly as update does.
+    for (const verb of ["edit", "restore"]) {
+      expect(await refusalMessage("section", "done", { verb }), verb).toBe(PHASE_GATING_CATALOG.doneReopen);
+    }
   });
 });

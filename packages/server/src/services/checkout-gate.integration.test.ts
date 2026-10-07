@@ -89,6 +89,25 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
     expect((await getCheckout(docId))?.userId).toBe(pete.id);
   });
 
+  // spec-511 t-12: section:edit (spec-503's edit_section, never added to the gate set)
+  // and the new section:restore change a Spec's body exactly as update does, so a
+  // colleague's fresh checkout blocks them too.
+  it.each(["edit", "restore"])(
+    "section(verb: %s) on a Spec another user holds WITHIN the window → takeover error, no write",
+    async (verb) => {
+      tagAc(AC_20);
+      const memexId = await makeTestMemex("g");
+      const pete = await upsertUserByEmail("pete@example.com");
+      const me = await upsertUserByEmail("me@example.com");
+      const docId = await makeTestSpec(memexId);
+      await stampCheckout({ docId, userId: pete.id, thread: "pete", now: ago(8 * 60_000) });
+      await expect(
+        enforceCheckoutGate("section", { verb, ref: "spec-1" }, ctxFor(me.id, "mine", docId)),
+      ).rejects.toThrow(/checked this spec out 8 minutes ago/);
+      expect((await getCheckout(docId))?.userId).toBe(pete.id);
+    },
+  );
+
   it("a non-gated tool (read / explicit claim) is never gated — never blocked (ac-7)", async () => {
     tagAc(AC_7);
     const memexId = await makeTestMemex("g");
