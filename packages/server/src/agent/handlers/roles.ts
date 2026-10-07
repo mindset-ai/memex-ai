@@ -185,7 +185,11 @@ export const rolesTools: ToolSpec[] = [
     // Dispatch on the verb explicitly: the in-app path does not run this zod schema
     // (spec-511 issue-5), so an absent or unknown verb is refused here.
     handler: async (input, ctx) => {
-      const run = typeof input.verb === "string" ? ROLE_VERBS[input.verb] : undefined;
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const run =
+        typeof input.verb === "string" && Object.hasOwn(ROLE_VERBS, input.verb)
+          ? ROLE_VERBS[input.verb]
+          : undefined;
       if (!run) {
         throw new ValidationError(
           `Unknown verb ${JSON.stringify(input.verb)} for \`role\` — use one of set, assign, unassign, claim, unclaim.`,
