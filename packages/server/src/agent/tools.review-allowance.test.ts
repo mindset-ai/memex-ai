@@ -19,7 +19,7 @@ const BLOCKED = [
   "publish_spec",
 ];
 // The reviewer's permitted surface (dec-3): read/search + comment + raise Issue.
-const ALLOWED = ["get_doc", "search_memex", "add_comment", "update_comment", "register_issue"];
+const ALLOWED = ["get_doc", "search_memex", "comment", "register_issue"];
 
 const names = (tools: ReturnType<typeof getToolDefinitions>) =>
   new Set(tools.map((t) => (t as { name: string }).name));
@@ -73,7 +73,7 @@ describe("spec-126 reviewer tool allowance", () => {
 
   // spec-126 ac-15 — the write-gate predicate. isReadOnlyTool decides what a
   // NON-writer may run: only readOnlyHint reads/search. CRUCIALLY, the reviewer
-  // write allow-list (add_comment/update_comment/register_issue) is NOT read-only
+  // write allow-list (comment add/resolve, register_issue) is NOT read-only
   // — so a non-writer who defaults to reviewer is blocked from them, while a
   // writing reviewer (gated separately by isToolAllowedForReviewer) is not.
   it("isReadOnlyTool: reads pass, every mutation (incl. the reviewer allow-list) fails closed (ac-15)", () => {
@@ -85,9 +85,9 @@ describe("spec-126 reviewer tool allowance", () => {
     for (const mutation of BLOCKED) {
       expect(isReadOnlyTool(mutation), `${mutation} is a mutation`).toBe(false);
     }
-    // ...including the three reviewer-allow-listed writes (the ac-16 distinction:
+    // ...including the reviewer-allow-listed writes (the ac-16 distinction:
     // allow-list applies on TOP of write capability, never instead of it).
-    for (const write of ["add_comment", "update_comment", "register_issue"]) {
+    for (const write of ["comment", "register_issue"]) {
       expect(isReadOnlyTool(write), `${write} is a mutation`).toBe(false);
     }
     // Unknown tool names fail closed (treated as a mutation).

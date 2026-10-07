@@ -22,7 +22,7 @@ export interface ResolveCommentsButtonProps {
 }
 
 const RESOLVE_PROMPT =
-  "Walk through the open comments on this Spec with me. For each one, propose a resolution and call update_comment(ref, { status: 'resolved', resolution }) when I confirm — the in-app agent already has the canonical comment refs.";
+  "Walk through the open comments on this Spec with me. For each one, propose a resolution and call comment({ verb: 'resolve', ref, resolution }) when I confirm — the in-app agent already has the canonical comment refs.";
 
 export function ResolveCommentsButton({
   phase,

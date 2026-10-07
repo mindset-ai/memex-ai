@@ -127,7 +127,7 @@ export function argMigrationErrorMessage(
 // tool NAMES no longer follow it: spec-511 dec-4 made them dispatching aliases.)
 //
 // Scope of fields: only PHASE-SENSE fields are checked. The `plan` COMMENT TYPE
-// (add_comment / list_comments `type`/`types`) and `plan_revision` are a
+// (comment(verb: add) / list_comments `type`/`types`) and `plan_revision` are a
 // DIFFERENT vocabulary and are deliberately NOT in this set — they keep `plan`.
 //
 //   - status  → update_doc, publish_spec  (lifecycle status)

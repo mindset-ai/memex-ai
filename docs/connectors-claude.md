@@ -242,7 +242,7 @@ when to ask for confirmation.
 | `list_tasks` | List tasks (with blocker state) | read-only |
 | `create_task` / `update_task` | Manage tasks on a Spec in `build` | write |
 | `delete_task` | **Destructive** — Claude asks before calling | **destructive** |
-| `add_comment` / `list_comments` / `update_comment` | Threads on sections / decisions / tasks | write / read-only |
+| `comment` (add / resolve) / `list_comments` | Threads on sections / decisions / tasks | write / read-only |
 | `assess_spec` | Phase-readiness / narrative-freshness / open-comments review | write |
 | `publish_spec` | Promote a draft to plan | write |
 | `standard` (verb `flag-drift` / `propose-change` / `accept-change`) | Standards drift signals and rule changes | write |

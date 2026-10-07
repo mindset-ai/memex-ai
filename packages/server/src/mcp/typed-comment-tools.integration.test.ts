@@ -149,7 +149,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "An item", "Desc");
 
-    const result = await callTool(actor.user.id, "add_comment", {
+    const result = await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "Memex agent",
       content: "Plan: do X then Y",
@@ -176,7 +176,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     await updateSection(actor.account.id, section.id, source);
 
     const offset = source.indexOf(" when an outbound"); // just after "events"
-    const result = await callTool(actor.user.id, "add_comment", {
+    const result = await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForSection(actor, doc, section.seq),
       authorName: "Memex agent",
       content: "Streaming chunks don't fire llm_call.",
@@ -205,7 +205,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const section = doc.sections[0];
     const source = "The proxy emits llm_call events when a call is made.";
     await updateSection(actor.account.id, section.id, source);
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForSection(actor, doc, section.seq),
       authorName: "Memex agent",
       content: "Streaming chunks don't fire llm_call.",
@@ -228,7 +228,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const doc = await createDocDraft(actor.account.id, "AnchorRejectDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
-    const result = await callTool(actor.user.id, "add_comment", {
+    const result = await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "agent",
       content: "x",
@@ -242,7 +242,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const doc = await createDocDraft(actor.account.id, "InvalidTypeDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
-    const result = await callTool(actor.user.id, "add_comment", {
+    const result = await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "agent",
       content: "x",
@@ -260,7 +260,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
     const targetTask = await createTask(actor.account.id, doc.id, "Target", "Desc");
 
-    const result = await callTool(actor.user.id, "add_comment", {
+    const result = await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "agent",
       content: "Belongs to another task",
@@ -286,13 +286,13 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
 
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "plan stuff",
       type: "plan",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "progress stuff",
@@ -315,13 +315,13 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const dec = await createDecision(actor.account.id, doc.id, "Q?", "ctx");
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
 
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForDecision(actor, doc, dec.seq),
       authorName: "a",
       content: "Need input",
       type: "question",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "Plan",
@@ -343,13 +343,13 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
 
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "noisy progress",
       type: "progress",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "important issue",
@@ -370,7 +370,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const doc = await createDocDraft(actor.account.id, "ReviewOverride", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "progress",
@@ -390,19 +390,19 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
 
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "PLAN_SENTINEL",
       type: "plan",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "ISSUE_SENTINEL",
       type: "issue",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "DISCUSSION_SENTINEL",
@@ -426,19 +426,19 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
     const dec = await createDecision(actor.account.id, doc.id, "Choice?", "ctx");
 
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "Q_ON_ITEM",
       type: "question",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForDecision(actor, doc, dec.seq),
       authorName: "a",
       content: "Q_ON_DEC",
       type: "question",
     });
-    await callTool(actor.user.id, "add_comment", {
+    await callTool(actor.user.id, "comment", { verb: "add",
       ref: refForTask(actor, doc, item.seq),
       authorName: "a",
       content: "Not a question",

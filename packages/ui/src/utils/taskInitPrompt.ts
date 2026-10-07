@@ -185,14 +185,14 @@ const HOW_TO_START = (doc: DocWithGraph, task: Task) => {
    - **Docs / config / copy:** read the change in context; run any relevant linter / formatter / build; exercise the affected path if there's an obvious one.
    - **UX / visual:** open the affected screen; check it renders; if interactive, click it.
 
-   Always: walk each acceptance criterion against the running system, not against the diff. Then: \`update_task("${taskRef}", { status: "complete" })\` and resolve any task comments you addressed with \`update_comment(<comment-ref>, { status: 'resolved' })\`.
+   Always: walk each acceptance criterion against the running system, not against the diff. Then: \`update_task("${taskRef}", { status: "complete" })\` and resolve any task comments you addressed with \`comment({ verb: 'resolve', ref: <comment-ref> })\`.
 
 ## When something goes sideways
 
 **Stuck on how to do this.** Surface — don't fake forward motion. Three patterns:
 - **Stuck on a design choice?** That's a decision in disguise. Capture it with \`create_decision(<doc-ref>, ...)\`, link it as a blocker with \`update_task("${taskRef}", { addBlocker: "D-N" })\`, and stop.
 - **Stuck on "how does this codebase do X?"** Read more. Your coding tool's search (grep / ripgrep / editor symbol search) first; generation last.
-- **Stuck on something the codebase can't answer?** Add a \`question\`-typed comment via \`add_comment("${taskRef}", ...)\` naming what you don't know, and surface to the user. Don't grind for an hour producing plausible-looking code.
+- **Stuck on something the codebase can't answer?** Add a \`question\`-typed comment via \`comment({ verb: "add", ref: "${taskRef}", ... })\` naming what you don't know, and surface to the user. Don't grind for an hour producing plausible-looking code.
 
 **Failing approach.** If tests still don't pass after multiple attempts, or each fix breaks two more things, the approach is wrong. **Back out** — revert your changes. **Re-read** the Spec narrative + the relevant standards; the failure usually surfaces a constraint you missed. **Then surface** as a decision if the right approach is now genuinely unclear.`;
 };

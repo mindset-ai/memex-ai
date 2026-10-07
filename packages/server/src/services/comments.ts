@@ -742,7 +742,7 @@ export async function addComment(
 // `anchorStartOffset`, when supplied, is the START — together they bracket the
 // selected region with `[^c-Ns]…[^c-Ne]` sentinels. When the start is omitted
 // (or not before the end) the comment degrades to a single end-sentinel POINT
-// anchor (used by the MCP `add_comment` tool, which has no selection span). The
+// anchor (used by the MCP `comment(verb: "add")` tool, which has no selection span). The
 // snapshot (dec-4) is captured server-side — the selected text for a range, the
 // surrounding sentence for a point — so it reflects exactly what was rendered at
 // creation time. Sentinels + comment row are written in a single transaction so

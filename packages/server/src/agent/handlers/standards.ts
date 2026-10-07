@@ -387,7 +387,7 @@ export const standardsTools: ToolSpec[] = [
       "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
       "overwriting, and names the clause and what it now says — relay that and offer to re-propose. Propose this " +
       "through `render_confirmation` FIRST; never apply until the user confirms. To REJECT instead, resolve the " +
-      "comment with `update_comment` (status `resolved`, resolution `'rejected'`).",
+      "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).",
     schema: {
       verb: z
         .enum(["flag-drift", "propose-change", "accept-change"])

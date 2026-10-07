@@ -68,7 +68,7 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "get_doc",
     "list_comments",
     "update_section",
-    "update_comment",
+    "comment",
     "add_clause",
     "edit_clause",
     "delete_clause",

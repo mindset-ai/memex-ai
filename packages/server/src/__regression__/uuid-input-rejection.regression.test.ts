@@ -240,15 +240,12 @@ function buildMinimalInput(name: string): Record<string, unknown> {
       // At least one mutating field — status keeps the spec happy.
       base.status = "in_progress";
       break;
-    case "add_comment":
-      base.authorName = "x";
-      base.content = "x";
+    case "comment":
+      // spec-511 t-12: a verb tool — resolve needs nothing but the comment `ref`.
+      base.verb = "resolve";
       break;
     case "list_comments":
       // no extra required fields
-      break;
-    case "update_comment":
-      base.status = "resolved";
       break;
     case "assess_spec":
       base.mode = "phase";

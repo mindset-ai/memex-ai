@@ -506,7 +506,7 @@ The live catalogue is `packages/server/src/agent/tool-specs.ts` (plus MCP-only `
 | Specs | `publish_spec` (ref of spec), `assess_spec` (ref of spec) |
 | Decisions | `create_decision` (ref of parent doc), `update_decision` / `resolve_decision` / `approve_candidate` / `reject_candidate` (ref of decision) |
 | Tasks | `list_tasks` (ref of parent doc), `create_task` (ref of parent doc), `update_task` / `delete_task` (ref of task); blockers use `addBlockerRef` / `removeBlockerRef` fields on `update_task` |
-| Comments | `add_comment` (ref of target), `list_comments` (ref of doc/section/decision/task — filter via `types` / `mode`), `update_comment` (ref of comment) |
+| Comments | `comment` — verb `add` (ref of target) or `resolve` (ref of comment); `list_comments` (ref of doc/section/decision/task — filter via `types` / `mode`) |
 | Memex-wide search | `search_memex` (memex-scoped; semantic + FTS across Briefs, Standards, free-form docs, and Decisions; filter via `kind`) |
 | Slack handoff | `memex__send_slack_message` (requires the user to have connected Slack at `/settings/integrations`) |
 

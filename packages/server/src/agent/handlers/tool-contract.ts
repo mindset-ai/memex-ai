@@ -610,8 +610,8 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 //   - decision verbs (`update_decision`, `resolve_decision`,
 //     `approve_candidate`, `reject_candidate`) expect kind === 'decision'.
 //   - task verbs (`update_task`, `delete_task`) expect kind === 'task'.
-//   - comment verbs (`update_comment`) expect kind === 'comment'.
-//   - `add_comment` / `list_comments` accept any of {section, decision, task}.
+//   - comment(verb: "resolve") expects kind === 'comment'.
+//   - comment(verb: "add") / `list_comments` accept any of {section, decision, task}.
 
 type DocLikeKind = "spec" | "doc" | "standard" | "execution-plan";
 const DOC_LIKE_KINDS = new Set<DocLikeKind>(["spec", "doc", "standard", "execution-plan"]);

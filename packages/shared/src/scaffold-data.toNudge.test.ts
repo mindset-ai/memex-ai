@@ -30,7 +30,7 @@ const SAMPLE_TOOLS = [
   'resolve_decision',
   'assess_spec',
   'create_ac',
-  'add_comment',
+  'comment',
 ] as const;
 
 // Precedence-preamble negative matchers — anything that smells like a

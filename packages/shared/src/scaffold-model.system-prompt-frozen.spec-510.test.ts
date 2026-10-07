@@ -55,7 +55,10 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // fd08ae7f… (8201 chars).
   build: { sha256: '0138e50054df259a3ab8e6180b446818dd2f59ecee6dda8f1826ca65303fed99', length: 8228 },
   verify: { sha256: 'd60e5ce2fe5300b23e3ebc0f20c6b3ecbd015651fd0fc48632ffbe0050dc713f', length: 4415 },
-  done: { sha256: '8dec8548b03d8b8a41b6b89a99af7f58a06f86aa30dd17217a3bb439b9ee41a3', length: 1480 },
+  // Moved DELIBERATELY by spec-511 t-12's comment fold (spec-510 c-35): done names
+  // `comment(verb: "add")` and blocks `comment`. With the old names substituted back it
+  // is byte-identical to 8dec8548… (1480 chars).
+  done: { sha256: '1bb39efc2fae8c03b851588238297fa9bb0936b0a9c2b8900edc886655bc485e', length: 1489 },
 };
 
 const PHASES = Object.keys(FROZEN) as Phase[];

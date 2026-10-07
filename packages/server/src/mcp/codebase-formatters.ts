@@ -301,7 +301,7 @@ export function formatCodeSearchResults(
       "Try different `phrases` at different abstraction levels — one conceptual, one code-native (e.g. ['preventing the agent from answering without grounding', 'KnowledgeLimits policy enforcement']). Add 2-5 specific `keywords` likely to appear literally in code. Fall back to `list_symbols` for exact identifiers.",
     );
     lines.push(
-      "If the codebase genuinely doesn't answer this, post a `question`-typed comment via `add_comment(...)` rather than guessing — don't grind for an hour producing plausible code.",
+      "If the codebase genuinely doesn't answer this, post a `question`-typed comment via `comment({ verb: 'add', ... })` rather than guessing — don't grind for an hour producing plausible code.",
     );
     return withCodebaseLoopFooter(lines.join("\n").trimEnd());
   }
