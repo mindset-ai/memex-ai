@@ -233,8 +233,8 @@ when to ask for confirmation.
 | `get_doc` | Get a Spec with sections / decisions / tasks / comments | read-only |
 | `create_doc` | Create a new Spec | write |
 | `update_doc` | Rename / move phase / archive | write |
-| `add_section` | Add a section to a Spec | write |
-| `update_section` | Edit section content | write |
+| `section(verb: "add")` | Add a section to a Spec | write |
+| `section(verb: "update")` | Edit section content | write |
 | `create_decision` | Create a decision (open or candidate) | write |
 | `update_decision` | Edit title / context / options | write |
 | `resolve_decision` | Resolve with a chosen option | write |

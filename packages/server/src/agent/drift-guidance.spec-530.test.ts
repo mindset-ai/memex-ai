@@ -35,7 +35,7 @@ function specPrompt(): string {
 }
 
 describe("spec-530 ac-5: the drift agent describes the real surface", () => {
-  it("names the clause verbs as the apply path, not update_section", () => {
+  it('names the clause verbs as the apply path, not section(verb: "update")', () => {
     tagAc(AC_5);
     const prompt = driftPrompt();
 
@@ -44,15 +44,15 @@ describe("spec-530 ac-5: the drift agent describes the real surface", () => {
     expect(prompt).toContain("add_clause");
     expect(prompt).toContain("delete_clause");
 
-    // And no surviving instruction to apply a proposal with update_section — the
+    // And no surviving instruction to apply a proposal with section(verb: "update") — the
     // exact sentence a user watched the agent try and fail on.
-    expect(prompt).not.toMatch(/apply the proposed text to the Standard with `update_section`/);
-    expect(prompt).not.toMatch(/edit the Standard text directly with `update_section`/);
+    expect(prompt).not.toMatch(/apply the proposed text to the Standard with `section\(verb: "update"\)`/);
+    expect(prompt).not.toMatch(/edit the Standard text directly with `section\(verb: "update"\)`/);
   });
 
-  it("states that update_section refuses on a Standard, so the agent stops reaching for it", () => {
+  it('states that section(verb: "update") refuses on a Standard, so the agent stops reaching for it', () => {
     tagAc(AC_5);
-    expect(driftPrompt()).toMatch(/`update_section` refuses on a Standard/);
+    expect(driftPrompt()).toMatch(/`section\(verb: "update"\)` refuses on a Standard/);
   });
 
   it("tells the agent the Inbox has no action buttons (the hallucinated Accept)", () => {

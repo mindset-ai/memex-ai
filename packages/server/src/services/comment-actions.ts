@@ -14,7 +14,7 @@
 // The marker-preservation gate (spec §3) is enforced HERE rather than trusting
 // the agent: if the agent's output drops any OTHER comment's marker, the action
 // fails loudly and the spec is left untouched. That is why the apply step lives
-// in this service and not in the agent's own update_section call.
+// in this service and not in the agent's own section(verb: "update") call.
 //
 // Note (spec deviation, flagged): §4 describes the agent receiving the EXPORT
 // form. For an *edit* the agent instead receives the STORAGE form (markers

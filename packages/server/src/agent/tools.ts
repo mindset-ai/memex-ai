@@ -462,16 +462,16 @@ export function isReadOnlyTool(name: string): boolean {
 //     agent can act on a specific item.
 //   - standard(verb: "flag-drift") / standard(verb: "propose-change") — record a new finding / propose new
 //     rule wording.
-//   - update_section — apply a rule change by editing the Standard's section
+//   - section(verb: "update") — apply a rule change by editing the Standard's section
 //     (resolves the section by its s-N ref, memex-scoped).
 //   - comment(verb: "resolve") — resolve a drift / proposal comment (with
 //     a resolution note for accept / reject / dismiss), addressed by its c-N ref.
 //   - add_clause / edit_clause / delete_clause (spec-175) — apply a rule change
 //     at clause grain. Standards are clause-backed (spec-150 / spec-161), so
-//     update_section now hard-rejects on a Standard; these are the verbs that
+//     section(verb: "update") now hard-rejects on a Standard; these are the verbs that
 //     actually let the drift agent edit rule text. The cl-N refs they need are
 //     surfaced inline by get_doc.
-// update_section and comment(verb: "resolve") both resolve their target memex-scoped via
+// section(verb: "update") and comment(verb: "resolve") both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
 const DRIFT_SERVER_TOOLS = operationSet([
@@ -491,7 +491,7 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
   "list_comments:list",
-  "update_section:update",
+  "section:update",
   "comment:resolve",
   "add_clause:add",
   "edit_clause:edit",
@@ -529,9 +529,9 @@ const STANDARDS_SERVER_TOOLS = operationSet([
   // — the spec-389 scope boundary holds by construction. create_doc is
   // deliberately NOT in this set.
   "create_standard",
-  "add_section:add",
-  "retitle_section:retitle",
-  "update_section:update",
+  "section:add",
+  "section:retitle",
+  "section:update",
   "add_clause:add",
   "edit_clause:edit",
   "delete_clause:delete",

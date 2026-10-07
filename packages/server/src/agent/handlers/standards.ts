@@ -80,7 +80,7 @@ async function buildStandardCommentRef(
  * never a section UUID, so the UUID-only contract made them uncallable from MCP
  * and contradicted the "UUIDs are not accepted on the MCP boundary" invariant.
  * They now take the canonical ref and resolve it server-side, exactly like
- * `update_section` / `edit_clause`. `resolveRefArg` rejects a raw UUID up front
+ * `section(verb: "update")` / `edit_clause`. `resolveRefArg` rejects a raw UUID up front
  * via `assertRefNotUuid`.
  */
 async function resolveStandardSectionRef(
@@ -315,7 +315,7 @@ export const standardsTools: ToolSpec[] = [
     name: "create_standard",
     annotations: { title: "Create standard", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create a brand-new Standard (a durable team rule) from scratch. Pass `title` and `purpose` (the opening Rule narrative); flesh out the rest as clauses with `add_clause` / sections with `add_section` afterward. This is the ONLY way the standards agent mints a new doc — it can create Standards and nothing else (no Specs, free-form documents, execution-plans, or Issues). " +
+      "Create a brand-new Standard (a durable team rule) from scratch. Pass `title` and `purpose` (the opening Rule narrative); flesh out the rest as clauses with `add_clause` / sections with `section(verb: 'add')` afterward. This is the ONLY way the standards agent mints a new doc — it can create Standards and nothing else (no Specs, free-form documents, execution-plans, or Issues). " +
       "Propose the creation through `render_confirmation` FIRST, showing the title + opening rule; never create until the user confirms. " +
       "**Run `search_memex({ query, kind: 'standard' })` first** to check an existing Standard doesn't already cover this — duplicate standards confuse the agent loop; surface any overlap in the confirmation before creating.",
     schema: {

@@ -21,7 +21,7 @@ import { createStandard } from "../services/standards.js";
 import { addSection } from "../services/sections.js";
 import { ValidationError } from "../types/errors.js";
 import { toolSpecs, type ToolCtx } from "./tool-specs.js";
-import { getToolDefinitions, isToolAllowedInMode } from "./tools.js";
+import { getToolDefinitions, isOperationAllowedInMode } from "./tools.js";
 import { createMcpServer } from "../mcp/tools.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-503/acs/ac-${n}`;
@@ -94,10 +94,13 @@ function ctxWithResolver(memexId: string, userId: string, verbose = false): Tool
   } as ToolCtx;
 }
 
+// spec-511 t-12: edit_section is the `edit` verb of `section`.
 function editSectionSpec() {
-  const spec = toolSpecs.find((s) => s.name === "edit_section");
-  if (!spec) throw new Error("edit_section ToolSpec not found");
-  return spec;
+  const spec = toolSpecs.find((s) => s.name === "section");
+  if (!spec) throw new Error("section ToolSpec not found");
+  return {
+    handler: (input: Record<string, unknown>, ctx: ToolCtx) => spec.handler({ verb: "edit", ...input }, ctx),
+  };
 }
 
 interface Fixture {
@@ -208,7 +211,7 @@ describe("edit_section: failure paths write nothing", () => {
     const ctx = ctxWithResolver(fx.memexId, fx.userId);
     await expect(
       editSectionSpec().handler({ ref: fx.sectionRef, oldText: "", newText: "x" }, ctx),
-    ).rejects.toThrow(/must not be empty.*update_section/s);
+    ).rejects.toThrow(/must not be empty.*section\(verb: "update"\)/s);
     await expect(
       editSectionSpec().handler({ ref: fx.sectionRef, oldText: "token", newText: "token" }, ctx),
     ).rejects.toThrow(/identical/);
@@ -253,19 +256,21 @@ describe("edit_section: surface wiring (std-16, one catalogue)", () => {
   it("is exposed to the in-app 'spec' mode and to the MCP endpoint from the same toolSpecs", () => {
     tagAc(AC(6));
     tagAc(AC(10));
-    expect(getToolDefinitions().map((t) => t.name)).toContain("edit_section");
+    expect(getToolDefinitions().map((t) => t.name)).toContain("section");
     const server = createMcpServer("00000000-0000-0000-0000-0000000000ff");
     const mcpNames = Object.keys(
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
-    expect(mcpNames).toContain("edit_section");
+    expect(mcpNames).toContain("section");
   });
 
   it("is absent from every scoped mode allow-list", () => {
     tagAc(AC(10));
+    // spec-511 t-12: decided per (tool, verb) — drift and standards hold other
+    // section verbs, never edit.
     for (const mode of ["drift", "scaffold", "standards", "issues", "skills"] as const) {
-      expect(isToolAllowedInMode(mode, "edit_section")).toBe(false);
+      expect(isOperationAllowedInMode(mode, "section", { verb: "edit" })).toBe(false);
     }
-    expect(isToolAllowedInMode(undefined, "edit_section")).toBe(true);
+    expect(isOperationAllowedInMode(undefined, "section", { verb: "edit" })).toBe(true);
   });
 });

@@ -137,7 +137,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
     expect(names).toContain("update_doc");
-    expect(names).toContain("update_section");
+    expect(names).toContain("section");
     expect(names).toContain("create_decision");
     expect(names).toContain("create_task");
   });
@@ -209,8 +209,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const doc = await createDocDraft(actor.account.id, "UpdateDraft", "Original purpose", "spec");
     created.docs.push(doc.id);
     const section = doc.sections[0];
-    const result = await callTool(actor.user.id, "update_section", {
-      ref: `${actor.account.slug}/main/specs/${doc.handle}/sections/s-${section.seq}`,
+    const result = await callTool(actor.user.id, "section", {
+      verb: "update", ref: `${actor.account.slug}/main/specs/${doc.handle}/sections/s-${section.seq}`,
       content: "Refined purpose",
     });
     expect(result.isError).toBeFalsy();

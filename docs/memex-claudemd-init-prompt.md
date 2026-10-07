@@ -37,7 +37,7 @@ This repo's work — Specs, Standards, decisions, and tasks — lives in the Mem
 | Fetch operating guidance | `get_information({ topic: "phases" })` |
 
 **Two argument conventions, never mixed:**
-- **Entity-acting tools** (`get_doc`, `update_task`, `comment`, `update_section`, …) take exactly one `ref` — the full canonical path. No `docId`/`taskId`/`sectionId`. 
+- **Entity-acting tools** (`get_doc`, `update_task`, `comment`, `section(verb: "update")`, …) take exactly one `ref` — the full canonical path. No `docId`/`taskId`/`sectionId`. 
 - **Memex-scoped tools** (`list_docs`, `search_memex`, `create_doc`, …) take one `memex: "<ns>/<mx>"`.
 
 **Chat is permissive; MCP is strict.** A human may type `spec-36`, `s36`, or "the spec we were on" — resolve it from context and build the canonical `ref` *before* the MCP call. The MCP boundary accepts only canonical refs (correct prefix, fixed case, no leading zeros).

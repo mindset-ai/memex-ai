@@ -214,8 +214,9 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
   it("section tools are never refused in any working phase (ac-18)", async () => {
     tagAc(AC(18));
     for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
-      for (const tool of ["add_section", "update_section", "retitle_section", "delete_section"]) {
-        expect(await gate(tool, phase)).toBeNull();
+      // spec-511 t-12: the section verbs of one `section` tool, gated per verb.
+      for (const verb of ["add", "update", "retitle", "delete"]) {
+        expect(await gate("section", phase, { verb })).toBeNull();
       }
     }
   });
@@ -258,7 +259,7 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
       ["create_ac", { kind: "scope" }],
       ["create_ac", { kind: "implementation" }],
       ["update_task", {}],
-      ["update_section", {}],
+      ["section", { verb: "update", }],
       ["write_qa_report", {}],
     ] as Array<[string, Record<string, unknown>]>) {
       expect(await refusalMessage(tool, "done", input)).toBe(
@@ -327,7 +328,7 @@ describe("spec-464 phase gate — teaching prose is sourced from the scaffold ca
     expect(await refusalMessage("write_qa_report", "draft")).toBe(
       PHASE_GATING_CATALOG.refusals["qa_report:draft"],
     );
-    expect(await refusalMessage("update_section", "done")).toBe(
+    expect(await refusalMessage("section", "done", { verb: "update" })).toBe(
       PHASE_GATING_CATALOG.doneReopen,
     );
   });

@@ -9,7 +9,7 @@
 //   - updateStandardByInstruction               — agent-driven content edit (records the
 //                                                  instruction as a discussion comment so
 //                                                  there's an audit trail; the actual edit
-//                                                  flows through update_section in the
+//                                                  flows through section(verb: "update") in the
 //                                                  agent's existing pipeline)
 //   - flagDrift                                  — post a typed comment (comment_type='drift',
 //                                                  source='agent') against a section of a
@@ -347,10 +347,10 @@ export interface UpdateStandardByInstructionResult {
 /**
  * Record an agent-driven update *instruction* against a standard. Per dec-14 / Section 6
  * of doc-10, the receiving side is agentic — the actual prose edits flow through the
- * agent's existing edit pipeline (calling `update_section`). What this helper captures
+ * agent's existing edit pipeline (calling `section(verb: "update")`). What this helper captures
  * is the audit trail: a discussion comment on the first section of the standard
  * (sourced 'agent' when the agent calls it via MCP) explaining what change was requested
- * and why. The agent's content edits are subsequent calls to `update_section`.
+ * and why. The agent's content edits are subsequent calls to `section(verb: "update")`.
  *
  * Why a comment, not a status / metadata column: dec-3 prohibits standard-specific
  * satellite tables; dec-18 says drift / staleness flags reuse `doc_comments`. Capturing

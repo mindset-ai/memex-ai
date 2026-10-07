@@ -416,7 +416,7 @@ async function validateClauseBatch(
  * Create a standard section AND author its clauses, in that order, with the whole batch
  * validated first (spec-514 dec-1).
  *
- * This exists because `add_section` in clauses mode is two mutations, and the handler used
+ * This exists because `section(verb: "add")` in clauses mode is two mutations, and the handler used
  * to sequence them itself: section first, ballot validated second. A rejected ballot
  * therefore threw with the section already committed, leaving an orphaned empty section —
  * and the retry an agent would naturally make (same sectionType, ballot corrected) then
@@ -465,14 +465,14 @@ export async function addSectionWithClauses(
 
 /**
  * Append a batch of clauses to a section in one transaction, then regenerate content.
- * Used when a standard section is authored clause-first (add_section with clauses[]):
+ * Used when a standard section is authored clause-first (section(verb: "add") with clauses[]):
  * one section-created event has already fired; this emits one clause-created per body
  * plus the section-updated for the regenerated content. Allocate-once seqs (MAX+1 per
  * doc), positions appended after any existing clauses.
  *
  * spec-437 dec-1: every clause carries a facet verdict, validated BEFORE any row is
  * created (so a rejected verdict leaves no orphan clauses) and persisted after — closing
- * the bulk-path hole that let add_section / the seeder mint ballotless clauses.
+ * the bulk-path hole that let section(verb: "add") / the seeder mint ballotless clauses.
  *
  * spec-514 dec-1: this primitive keeps validating its own input, so it stays safe to call
  * standalone — but a caller that also needs the SECTION created should use

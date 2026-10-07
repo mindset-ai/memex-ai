@@ -34,7 +34,7 @@ import { getPhaseHighWaterMark } from "../services/phase-watermark.js";
 // ⚠️ Thinking is set to { type: 'adaptive' } at every call site below. We first
 // tried { type: 'disabled' } to preserve 4.5's no-thinking latency, but Sonnet 5's
 // own guidance is that WITH THINKING OFF it reaches for tools less readily — and
-// this entire surface is tool-driven (search_memex → create_doc → add_section /
+// this entire surface is tool-driven (search_memex → create_doc → section(verb: 'add') /
 // create_decision / create_ac; resolve_decision; create_task; …). Reliable
 // tool-calling matters more than the latency saving, so adaptive thinking is on;
 // effort is left at Sonnet 5's default. Dial depth down via output_config.effort
@@ -356,8 +356,11 @@ function toolProgressLabel(name: string, input: Record<string, unknown>): string
       return "Searching related work";
     case "create_doc":
       return clip(s(input.title) || "the Spec");
-    case "add_section":
-      return `${clip(s(input.title) || s(input.sectionType) || "section")} section`;
+    case "section":
+      // spec-511 t-12: the creation turn only adds sections; any other verb keeps the plain label.
+      return input.verb === "add"
+        ? `${clip(s(input.title) || s(input.sectionType) || "section")} section`
+        : name;
     case "create_decision":
       return `Decision — ${clip(s(input.title) || "decision")}`;
     case "create_ac":
@@ -429,7 +432,7 @@ llmRouter.post("/chat/create", async (c) => {
       const anthropicStream = anthropic.messages.stream({
         model: MODEL,
         // spec-473: raised from 4096 so the batched authoring turn (many
-        // add_section / create_decision / create_ac blocks emitted at once —
+        // section(verb: 'add') / create_decision / create_ac blocks emitted at once —
         // see creation/system.md step 4) has room to fan out without truncating.
         max_tokens: 8192,
         // Adaptive thinking on — keeps Sonnet 5 reaching for tools. See MODEL note.

@@ -75,7 +75,7 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     // CONTROL: a gated tool refuses in these conditions. If this stops throwing,
     // the assertion below proves nothing, so it is checked in the same test.
     await expect(
-      enforceCheckoutGate("update_section", { ref: "spec-1" }, ctxFor(noticer.id, "s", docId)),
+      enforceCheckoutGate("section", { verb: "update", ref: "spec-1" }, ctxFor(noticer.id, "s", docId)),
     ).rejects.toThrow();
 
     // THE CLAIM: the flag tool passes through the same gate untouched.
@@ -92,7 +92,7 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     expect(isCheckoutGated("role", { verb: "claim" })).toBe(false);
     expect(isCheckoutGated("role", { verb: "unclaim" })).toBe(false);
     // And the contrast that gives the exclusion meaning.
-    expect(isCheckoutGated("update_section", {})).toBe(true);
+    expect(isCheckoutGated("section", { verb: "update", })).toBe(true);
   });
 
   it("ac-21: the exclusion is documented at its site, so it cannot read as an oversight", () => {

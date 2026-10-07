@@ -203,6 +203,10 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
 // guard, keyed `tool:verb`. A verb absent here needs nothing but its ref.
 const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "comment:add": { content: "x" },
+  "section:add": { sectionType: "x", content: "x" },
+  "section:update": { content: "x" },
+  "section:edit": { oldText: "x", newText: "y" },
+  "section:retitle": { title: "x" },
   "issue:resolve": { resolution: "resolved" },
   "standard:flag-drift": { observation: "x" },
   // propose-change takes no top-level `ref`: each clause it targets is a ref in `operations`.
@@ -237,13 +241,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   switch (name) {
     case "update_doc":
       base.title = "x";
-      break;
-    case "add_section":
-      base.sectionType = "x";
-      base.content = "x";
-      break;
-    case "update_section":
-      base.content = "x";
       break;
     case "create_decision":
       base.title = "x";

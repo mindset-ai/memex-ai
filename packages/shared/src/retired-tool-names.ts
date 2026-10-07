@@ -115,9 +115,9 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: 'Use `update_doc({ ref, title })` with a canonical doc ref.',
   },
   update_standard: {
-    tool: 'update_section',
+    tool: 'section',
     verb: 'update',
-    note: "Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
+    note: "Use `section({ verb: 'update', ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
   },
 
   // ── decisions ──
@@ -328,6 +328,33 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'skill',
     carriesVerb: true,
     note: "Use `skill({ verb, ... })` with the same verb. Removing a file, or overwriting one at an existing path, is now `skill_file({ verb: 'delete' | 'replace', ref, ... })`.",
+  },
+
+  // ── spec-511 t-12: the five section writes fold into `section` ──
+  add_section: {
+    tool: 'section',
+    verb: 'add',
+    note: "Use `section({ verb: 'add', ref, sectionType, content | clauses })` instead.",
+  },
+  update_section: {
+    tool: 'section',
+    verb: 'update',
+    note: "Use `section({ verb: 'update', ref, content })` instead.",
+  },
+  edit_section: {
+    tool: 'section',
+    verb: 'edit',
+    note: "Use `section({ verb: 'edit', ref, oldText, newText })` instead.",
+  },
+  retitle_section: {
+    tool: 'section',
+    verb: 'retitle',
+    note: "Use `section({ verb: 'retitle', ref, title })` instead.",
+  },
+  delete_section: {
+    tool: 'section',
+    verb: 'delete',
+    note: "Use `section({ verb: 'delete', ref })` instead; `section({ verb: 'restore', ref })` undoes it.",
   },
 
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──

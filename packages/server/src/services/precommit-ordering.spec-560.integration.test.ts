@@ -169,8 +169,8 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     created.docs.push(std.id);
     const stdRef = specRef.replace(/\/specs\/.*$/, `/standards/${std.handle}`);
 
-    const sec = await callTool(userId, "add_section", {
-      ref: stdRef,
+    const sec = await callTool(userId, "section", {
+      verb: "add", ref: stdRef,
       sectionType: "rule",
       clauses: ["Every mutation goes through mutate()."],
       clauseFacets: [[]],

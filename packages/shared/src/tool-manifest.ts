@@ -266,34 +266,24 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'tag',
     verbs: { delete: { homePhase: null, readOnly: false, destructive: true } },
   },
+  // spec-511 t-12: add_section / update_section / edit_section / retitle_section /
+  // delete_section fold into `section`, plus restore (dec-3, c-15). Every verb runs in
+  // any phase; delete is a soft delete, so it shares the tool with the additive verbs.
   {
-    name: 'add_section',
+    name: 'section',
     summary:
-      "Add a section; (doc, sectionType) is unique. STANDARDS pass clauses[] (one aspect each) plus a parallel clauseFacets[] verdict where a vocabulary exists; other doc types pass content. The wrong field is rejected.",
-    args: 'add_section(ref, sectionType, content?, clauses?, clauseFacets?, title?, description?)',
+      "A document's sections by verb. add (doc ref; standards: clauses[]+clauseFacets[]). update replaces the ENTIRE body; prefer edit: one oldText/newText pair, no body re-emission (replaceAll). retitle, soft delete, restore.",
+    args: 'section(verb, ref, sectionType?, content?, clauses?, clauseFacets?, title?, description?, oldText?, newText?, replaceAll?)',
     group: 'planning',
     resource: 'section',
-    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_section',
-    summary:
-      "Replace the ENTIRE markdown body of a NON-standard section (+ optional sectionType/description); for a targeted change prefer edit_section. Blocked on standards, which edit at clause grain. A collision fails readably.",
-    args: 'update_section(ref, content, sectionType?, description?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  // spec-503: the surgical sibling of update_section. A targeted change costs
-  // one oldText/newText pair, never a re-emission of the whole section body.
-  {
-    name: 'edit_section',
-    summary:
-      "Surgical find/replace inside a NON-standard section: ONE literal oldText/newText pair, so a targeted change costs no body re-emission. Zero or ambiguous matches fail naming the remedy; replaceAll replaces every hit.",
-    args: 'edit_section(ref, oldText, newText, replaceAll?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      add: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      edit: { homePhase: null, readOnly: false, destructive: false },
+      retitle: { homePhase: null, readOnly: false, destructive: false },
+      delete: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
     name: 'add_clause',
@@ -320,24 +310,6 @@ const TOOL_MANIFEST_ENTRIES = [
     args: 'delete_clause(ref)',
     group: 'planning',
     resource: 'clause',
-    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'retitle_section',
-    summary:
-      "Change a section's heading (and optionally its machine key); content is untouched. A sectionType collision fails with a readable error.",
-    args: 'retitle_section(ref, title, sectionType?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { retitle: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_section',
-    summary:
-      'Soft-delete a section (→ status=deleted); hidden from get_doc / lists / search but restorable. Remaining sections resequence to stay contiguous.',
-    args: 'delete_section(ref)',
-    group: 'planning',
-    resource: 'section',
     verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
   },
   {

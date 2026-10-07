@@ -44,8 +44,7 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     const names = getCreationToolDefinitions().map((t) => t.name);
     for (const t of [
       "create_doc",
-      "add_section",
-      "update_section",
+      "section",
       "create_decision",
       "resolve_decision",
       "create_ac",

@@ -298,7 +298,7 @@ export const docSections = pgTable(
     title: text("title"),
     // spec-106 (ac-10): nullable free-text metadata describing the section's
     // purpose. Travels everywhere section data does (get_doc/list_docs/section
-    // responses) and is writable via update_section/add_section. NULL is the
+    // responses) and is writable via section(verb: "update")/section(verb: "add"). NULL is the
     // "no description" sentinel; no backfill (migration 0067).
     description: text("description"),
     content: text("content").notNull(),
@@ -319,7 +319,7 @@ export const docSections = pgTable(
     // on delete, reorderable later). `position` may move freely; identity never does.
     position: integer("position").notNull(),
     // Soft-delete lifecycle (spec-107 dec-2), mirroring the decisions precedent
-    // (b-97). `delete_section` flips status to 'deleted' and captures the prior
+    // (b-97). `section(verb: "delete")` flips status to 'deleted' and captures the prior
     // status in `previousStatus` so the update path can restore it losslessly.
     // All read paths (get_doc, lists, render, FTS + vector search) filter
     // `status != 'deleted'` (NULL treated as active for the migration window).

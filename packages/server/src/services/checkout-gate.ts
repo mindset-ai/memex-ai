@@ -46,10 +46,10 @@ import {
 // write access can reverse it.
 export const GATED_SPEC_OPERATIONS = operationSet([
   "update_doc:update", // phase move + title/tags
-  "update_section:update",
-  "add_section:add",
-  "retitle_section:retitle",
-  "delete_section:delete",
+  "section:update",
+  "section:add",
+  "section:retitle",
+  "section:delete",
   "create_decision:create",
   "update_decision:update",
   "resolve_decision:resolve",

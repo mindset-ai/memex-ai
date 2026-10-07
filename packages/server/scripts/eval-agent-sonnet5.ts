@@ -45,8 +45,8 @@ function stubResult(name: string, input: Record<string, unknown>): string {
       return "No closely related Specs were found. The proposed handle is available.";
     case "create_doc":
       return 'Created Spec "spec-eval" (ref: mindset-prod/memex-building-itself/specs/spec-eval). Now populate it with sections, decisions, and acceptance criteria.';
-    case "add_section":
-      return `Added section "${label || "section"}".`;
+    case "section":
+      return input.verb === "update" ? "Section updated." : `Added section "${label || "section"}".`;
     case "create_decision":
       return `Created decision "${label}".`;
     case "create_ac":
@@ -55,8 +55,6 @@ function stubResult(name: string, input: Record<string, unknown>): string {
       return `Created task t-1 "${label}".`;
     case "resolve_decision":
       return "Decision resolved.";
-    case "update_section":
-      return "Section updated.";
     case "link_ac_to_decision":
       return "Linked AC to decision.";
     case "add_clause":

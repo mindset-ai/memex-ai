@@ -56,10 +56,10 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 // working phase), but the done-reopen rule (dec-22) DOES apply to them — so
 // they count as spec primitives for the done check even though homePhase=null.
 const NARRATIVE_SECTION_OPERATIONS = operationSet([
-  "add_section:add",
-  "update_section:update",
-  "retitle_section:retitle",
-  "delete_section:delete",
+  "section:add",
+  "section:update",
+  "section:retitle",
+  "section:delete",
 ]);
 
 // The task/bridge operations (home 'build'). convert-to-task / kick-from-task

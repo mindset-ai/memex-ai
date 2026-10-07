@@ -132,9 +132,10 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "issue", verb: "resolve", effect: "soft",
     evidence: "services/issues.ts updateIssueStatus → status flip; the hard deleteIssue is REST-only",
     recovery: "REST POST /issues/:id/status (routes/issues.ts) — no MCP reopen verb" },
-  { tool: "delete_section", verb: "delete", effect: "soft-unrestorable",
-    evidence: "services/sections.ts deleteSection → status 'deleted'; restoreSection exists but no tool or route calls it",
-    openFinding: "t-12: section(verb: restore) wired to restoreSection" },
+  // t-12 closed the section finding: section(verb: restore) is wired to restoreSection.
+  { tool: "section", verb: "delete", effect: "soft",
+    evidence: "services/sections.ts deleteSection → status 'deleted', previousStatus captured, s-N frozen",
+    recovery: "section({ verb: 'restore' }) → restoreSection" },
   { tool: "delete_clause", verb: "delete", effect: "soft-unrestorable",
     evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', clause_refs dropped; no restoreClause exists",
     openFinding: "t-12: clause(verb: restore) wired to a new restoreClause" },
@@ -152,12 +153,13 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "update_doc:update",
   "tag:create",
   "tag:rename",
-  "add_section:add",
-  "update_section:update",
-  "edit_section:edit",
+  "section:add",
+  "section:update",
+  "section:edit",
+  "section:retitle",
+  "section:restore",
   "add_clause:add",
   "edit_clause:edit",
-  "retitle_section:retitle",
   "create_decision:create",
   "update_decision:update",
   "resolve_decision:resolve",
@@ -293,8 +295,8 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
 
   it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
+    // t-12's section fold closed delete_section's; the clause one is the clause fold's.
     expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([
-      "delete_section:delete",
       "delete_clause:delete",
     ]);
   });

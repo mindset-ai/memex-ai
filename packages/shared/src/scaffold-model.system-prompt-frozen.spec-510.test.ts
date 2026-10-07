@@ -47,11 +47,17 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to 1e531c2a… (8824 chars).
-  draft: { sha256: '582180d69f54f097ad5dd9210034b24b10c485cdab1fba8f13d4bd878eece028', length: 8851 },
+  // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): the allowance and
+  // prose name `section` / section(verb: …). With the old names substituted back it is
+  // byte-identical to 582180d6… (8851 chars).
+  draft: { sha256: 'fdf5580471b2b66b000780dbe062f4443cea2f52e3ee03f8b9d9647e683b1dcc', length: 8856 },
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to b1cdfca1… (10583 chars).
-  specify: { sha256: '9d60c32606426347a3dd815eb5a467af93da2004ec585b2620f622ec639e0ecb', length: 10610 },
+  // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): the allowance and
+  // prose name `section` / section(verb: …). With the old names substituted back it is
+  // byte-identical to 9d60c326… (10610 chars).
+  specify: { sha256: '1aa8fe0e60731b02e8b40a76bc61f40a06ba83339492feddb6ff05bcdaf0aa54', length: 10615 },
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
@@ -67,7 +73,10 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-12's comment fold (spec-510 c-35): done names
   // `comment(verb: "add")` and blocks `comment`. With the old names substituted back it
   // is byte-identical to 8dec8548… (1480 chars).
-  done: { sha256: '1bb39efc2fae8c03b851588238297fa9bb0936b0a9c2b8900edc886655bc485e', length: 1489 },
+  // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): done's no-mutate
+  // line names `section(verb: "update")`. With the old names substituted back it is byte-identical to
+  // 1bb39efc… (1489 chars).
+  done: { sha256: '4b3adcf30a2259669f29465685e98cfaebb2a4a55b64609b2ca0cf3a1a725da2', length: 1498 },
 };
 
 const PHASES = Object.keys(FROZEN) as Phase[];

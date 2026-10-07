@@ -103,13 +103,15 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "document", action: "updated" },
   ],
   // sections.ts
-  add_section: [{ entity: "section", action: "created" }],
-  update_section: [{ entity: "section", action: "updated" }],
-  // spec-503 — edit_section applies a literal find/replace then writes through
-  // the same updateSection service path, so it emits the same key.
-  edit_section: [{ entity: "section", action: "updated" }],
-  retitle_section: [{ entity: "section", action: "updated" }],
-  delete_section: [{ entity: "section", action: "deleted" }],
+  // spec-511 t-12: add (section/created), update + edit + retitle + restore
+  // (section/updated) and delete (section/deleted) are verbs of `section`. spec-503 —
+  // edit applies a literal find/replace then writes through the same updateSection
+  // service path, so it emits the same key as update.
+  section: [
+    { entity: "section", action: "created" },
+    { entity: "section", action: "updated" },
+    { entity: "section", action: "deleted" },
+  ],
   // qa-reports.ts (spec-260) — appendQaReport rides addSection's mutate() path,
   // so each versioned QA report lands as a section.created on the bus.
   write_qa_report: [{ entity: "section", action: "created" }],

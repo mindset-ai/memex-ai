@@ -221,12 +221,6 @@ const SKIPS = new Map<string, string>([
   // throwaway decision (deleting one mutates shared fixtures); soft-delete
   // behaviour is exercised in decisions.integration (b-97).
   ["delete_decision", "soft-delete — decision-ref emission identical to update_decision (probed); covered by decisions.integration"],
-  // delete_section soft-deletes a section and emits the section ref — the same
-  // ref-emission path as update_section / retitle_section, which ARE probed here
-  // on the same entity type. A dedicated probe would need its own throwaway
-  // section (deleting one resequences shared fixtures); soft-delete + resequence
-  // behaviour is exercised in sections.integration (spec-107).
-  ["delete_section", "soft-delete — section-ref emission identical to update_section (probed); covered by sections.integration"],
   // spec-161 clause tools emit the clause `cl-N` ref (standards only); a dedicated
   // probe would need a throwaway standard + section + clause fixture. The ref-emission
   // path mirrors the section tools, and the terse cl-N response is asserted directly in
@@ -587,9 +581,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "add_section",
+        "section:add",
         {
           input: () => ({
+            verb: "add",
             ref: refForDoc(slugs, docHandle),
             sectionType: `ref-emit-${Math.random().toString(36).slice(2, 8)}`,
             content: "body",
@@ -608,9 +603,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_section",
+        "section:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             content: "new body",
           }),
@@ -618,12 +614,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       [
         // spec-503: literal find/replace on the shared section. Runs after
-        // update_section in catalogue order, so the body is "new body" here;
+        // section:update in catalogue order, so the body is "new body" here;
         // the edit keeps that text stable ("new body" → "new body probed")
         // without perturbing seq/sectionType for later cases.
-        "edit_section",
+        "section:edit",
         {
           input: () => ({
+            verb: "edit",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             oldText: "new body",
             newText: "new body probed",
@@ -631,15 +628,27 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "retitle_section",
+        "section:retitle",
         {
           // Title-only retitle keeps seq/sectionType stable, so it doesn't
           // perturb other cases that key off the shared section's seq.
           input: () => ({
+            verb: "retitle",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             title: "RefEmit Retitled",
           }),
         },
+      ],
+      // spec-511 t-12: delete then restore the shared section, in that order. The s-N is
+      // frozen across both and restore makes it live again, so later cases keyed off the
+      // section's seq still find it.
+      [
+        "section:delete",
+        { input: () => ({ verb: "delete", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) },
+      ],
+      [
+        "section:restore",
+        { input: () => ({ verb: "restore", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) },
       ],
       ["create_decision", { input: () => ({ ref: refForDoc(slugs, docHandle), title: "RefEmit Q" }) }],
       [

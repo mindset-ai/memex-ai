@@ -50,7 +50,7 @@ import {
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
 import { composeCadencedGuidance } from "../../services/guidance-cadence.js";
-import { toolNameSet, type ServerToolName, type ToolCtx, type FooterSignal } from "./tool-contract.js";
+import { toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
 import { afterCommit } from "../../services/after-commit.js";
@@ -94,9 +94,10 @@ interface GuidanceEnvelope {
 /**
  * spec-219 dec-5 (t-4): the per-tool STEERING registry — the ONE place the
  * transition map (tool T → the move we want next, T+1) lives. Keyed by the
- * dispatching tool, it is the seam that makes the footer TRANSITION-keyed rather
- * than purely phase-keyed (ac-11): two tools resolving the same Spec in the same
- * phase can get different footers.
+ * dispatching OPERATION (spec-511 t-12: `"<tool>:<verb>"`, so a steer written for
+ * one verb of a folded tool never fires on its siblings), it is the seam that makes
+ * the footer TRANSITION-keyed rather than purely phase-keyed (ac-11): two tools
+ * resolving the same Spec in the same phase can get different footers.
  *
  * Division of labour (dec-5): handlers own RESULT-REPORTING (the footer slot,
  * t-3 — what the tool just did); the seat owns STEERING (this registry + the
@@ -108,27 +109,27 @@ interface GuidanceEnvelope {
  * …) into this one map; this is the seam they land on.
  */
 type ToolSteer = (phase: Phase) => string | undefined;
-const STEER_BY_TOOL: Partial<Record<ServerToolName, ToolSteer>> = {
+const STEER_BY_TOOL: Partial<Record<ServerOperation, ToolSteer>> = {
   // After editing a section while shaping the plan, the surgical next move is to
   // keep the narrative honest against the decisions. No other surface says this
-  // per-tool, and update_section parks no slot nugget — so no echo.
-  update_section: (phase) =>
+  // per-tool, and section(verb: "update") parks no slot nugget — so no echo.
+  "section:update": (phase) =>
     phase === "specify" || phase === "draft"
       ? "Steer: if this edit captures a resolved decision, confirm the decision's consequence now reads in the prose; if a new fork surfaced while writing, capture it with create_decision before it gets buried."
       : undefined,
 };
 
 /**
- * Compose the per-tool steer for this (tool, phase). Undefined when the tool has
- * no registered steer — the footer then carries only the phase guidance (+ any
- * handler slot). This is the single read of the transition map (ac-5: the
- * per-tool nudge notion has exactly one author, the seat).
+ * Compose the per-tool steer for this (operation, phase). Undefined when the
+ * operation has no registered steer — the footer then carries only the phase
+ * guidance (+ any handler slot). This is the single read of the transition map
+ * (ac-5: the per-tool nudge notion has exactly one author, the seat).
  */
-function composeToolSteer(toolName: string | undefined, phase: Phase): string | undefined {
-  if (!toolName) return undefined;
-  // Keys are checked as ServerToolName above; lookup takes any incoming name.
+function composeToolSteer(operation: string | undefined, phase: Phase): string | undefined {
+  if (!operation) return undefined;
+  // Keys are checked as ServerOperation above; lookup takes any incoming operation.
   const registry: Partial<Record<string, ToolSteer>> = STEER_BY_TOOL;
-  return registry[toolName]?.(phase);
+  return Object.hasOwn(registry, operation) ? registry[operation]?.(phase) : undefined;
 }
 
 /**
@@ -236,8 +237,8 @@ export async function renderFooterSignal(
       }
       if (signal.docType === "standard") {
         return (
-          `This standard is born with no body section — standards are authored as clauses, not prose. BEFORE adding content, read get_information(topic='authoring-standards') for what makes a good standard and a good clause, plus the full add_section(clauses) / add_clause / edit_clause / delete_clause flow. Then author the first section via:\n` +
-          `  add_section({ ref: "${signal.docRef}", sectionType: "rule", clauses: ["<one aspect>", "<one aspect>"] })`
+          `This standard is born with no body section — standards are authored as clauses, not prose. BEFORE adding content, read get_information(topic='authoring-standards') for what makes a good standard and a good clause, plus the full section(verb: "add", clauses) / add_clause / edit_clause / delete_clause flow. Then author the first section via:\n` +
+          `  section({ verb: "add", ref: "${signal.docRef}", sectionType: "rule", clauses: ["<one aspect>", "<one aspect>"] })`
         );
       }
       return undefined;
@@ -418,7 +419,7 @@ export async function composeGuidanceEnvelope(
     // transition-keyed element of the footer. Folded BEFORE the general phase
     // guidance (surgical steer first); complements, never echoes, the handler's
     // slot result-reporting (ac-12).
-    const toolSteer = composeToolSteer(ctx.toolName, phase);
+    const toolSteer = composeToolSteer(ctx.toolOperation, phase);
     const withSteer = (footer: string | undefined): string | undefined =>
       [toolSteer, footer].filter((s): s is string => Boolean(s)).join("\n\n") || undefined;
 
