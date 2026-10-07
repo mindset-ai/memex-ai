@@ -291,7 +291,7 @@ const SECTION_VERBS: Readonly<
   add: { run: addVerb, needs: ["ref", "sectionType"], forbids: ["oldText", "newText", "replaceAll"] },
   update: {
     run: updateVerb,
-    needs: ["ref", "content"],
+    needs: ["ref"],
     forbids: ["clauses", "clauseFacets", "title", "oldText", "newText", "replaceAll"],
   },
   edit: {
@@ -399,12 +399,11 @@ export const sectionsTools: ToolSpec[] = [
       }
       const name = input.verb as string;
       const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
-      // edit's oldText and newText must be present, but may be empty here: the body
-      // refuses an empty oldText with its own remedy (spec-503), and an empty newText
-      // deletes the match.
-      if (name === "edit") {
-        for (const arg of ["oldText", "newText"]) if (input[arg] === undefined) missing.push(arg);
-      }
+      // Present, but may be empty: update's empty `content` clears the body, as
+      // update_section did; edit's empty oldText gets its own remedy in the body
+      // (spec-503), and an empty newText deletes the match.
+      const presentOnly = name === "update" ? ["content"] : name === "edit" ? ["oldText", "newText"] : [];
+      for (const arg of presentOnly) if (input[arg] === undefined) missing.push(arg);
       if (missing.length > 0) {
         throw new ValidationError(
           `\`section(verb: "${name}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,

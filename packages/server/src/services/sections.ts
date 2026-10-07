@@ -112,12 +112,13 @@ export async function addSection(
           // spec-150 (dec-2): `seq` is the allocate-once identity; `position` is the
           // display order. A freshly appended section sits last in display order
           // (position == seq only until the two diverge through deletes/splits).
-          const position = await nextSeq(
-            docSections,
-            docSections.position,
-            docSections.docId,
-            docId,
-          );
+          // spec-511 t-12: counted over LIVE sections only, as restoreSection does — a
+          // deleted row keeps its stale position, so counting it left a numbering gap.
+          const [{ maxPosition }] = await db
+            .select({ maxPosition: sql<number>`coalesce(max(${docSections.position}), 0)` })
+            .from(docSections)
+            .where(sql`${docSections.docId} = ${docId} AND ${docSections.status} <> 'deleted'`);
+          const position = Number(maxPosition) + 1;
           try {
             const [row] = await db
               .insert(docSections)

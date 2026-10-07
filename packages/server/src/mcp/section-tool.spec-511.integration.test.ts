@@ -12,7 +12,7 @@ import { docSections, memexes } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { getUserByEmail } from "../services/users.js";
 import { createDocDraft } from "../services/documents.js";
-import { addSection } from "../services/sections.js";
+import { addSection, deleteSection } from "../services/sections.js";
 import { executeServerTool } from "../agent/tools.js";
 
 let memexId: string;
@@ -77,6 +77,18 @@ describe("section(verb: update)", () => {
     const s = await seedSection("update-me");
     await call({ verb: "update", ref: s.ref, content: "Rewritten." });
     expect((await row(s.id)).content).toBe("Rewritten.");
+  });
+
+  it("accepts an empty content, which clears the body, as update_section did", async () => {
+    const s = await seedSection("update-clear");
+    await call({ verb: "update", ref: s.ref, content: "" });
+    expect((await row(s.id)).content).toBe("");
+  });
+
+  it("needs content to be present, and changes nothing without it", async () => {
+    const s = await seedSection("update-missing");
+    await expect(call({ verb: "update", ref: s.ref })).rejects.toThrow(/needs `content`/);
+    expect((await row(s.id)).content).toBe("Alpha beta gamma.");
   });
 
   it("refuses a doc ref: every verb but add takes a section ref", async () => {
@@ -174,7 +186,23 @@ describe("section(verb: delete) and section(verb: restore)", () => {
       .from(docSections)
       .where(and(eq(docSections.docId, docId), ne(docSections.status, "deleted")));
     expect(after.position).toBe(Math.max(...live.map((r) => r.position)));
-    expect(after.actorUserId).toBe(userId);
+  });
+
+  // Each write is checked on its own: a section seeded and deleted without a ctx
+  // carries no actor, so only the verb under test can have stamped it [per std-32].
+  it("delete stamps who deleted it", async () => {
+    const s = await seedSection("delete-actor");
+    expect((await row(s.id)).actorUserId).toBeNull();
+    await call({ verb: "delete", ref: s.ref });
+    expect((await row(s.id)).actorUserId).toBe(userId);
+  });
+
+  it("restore stamps who restored it", async () => {
+    const s = await seedSection("restore-actor");
+    await deleteSection(memexId, s.id);
+    expect((await row(s.id)).actorUserId).toBeNull();
+    await call({ verb: "restore", ref: s.ref });
+    expect((await row(s.id)).actorUserId).toBe(userId);
   });
 
   it("restore numbers from the live sections only, so a deleted row's stale position leaves no gap", async () => {
@@ -190,6 +218,23 @@ describe("section(verb: delete) and section(verb: restore)", () => {
     const liveMax = Math.max(...live.map((r) => r.position));
     await call({ verb: "restore", ref: a.ref });
     expect((await row(a.id)).position).toBe(liveMax + 1);
+  });
+
+  it("add numbers from the live sections only, so a deleted last section leaves no gap", async () => {
+    const last = await seedSection("gap-last");
+    await call({ verb: "delete", ref: last.ref });
+    const live = await db
+      .select()
+      .from(docSections)
+      .where(and(eq(docSections.docId, docId), ne(docSections.status, "deleted")));
+    const liveMax = Math.max(...live.map((r) => r.position));
+    const out = await call({ verb: "add", ref: specRef, sectionType: "after-gap", content: "x" });
+    const seq = Number(/sections\/s-(\d+)/.exec(out)![1]);
+    const [added] = await db
+      .select()
+      .from(docSections)
+      .where(and(eq(docSections.docId, docId), eq(docSections.seq, seq)));
+    expect(added.position).toBe(liveMax + 1);
   });
 
   it("restore refuses a section that is not deleted, and changes nothing", async () => {
