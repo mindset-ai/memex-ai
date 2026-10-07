@@ -1272,18 +1272,10 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Up-bridge — the fourth escalation shape: when an agent Task hits offline / human / external work the agent cannot do, push it into a human todo Issue and delete the dead Task. If the Task came from an issue→task conversion, revert that origin Issue to open instead of duplicating.',
   search_issues:
     'Cross-spec Issue search (scoped to kind:issue) — an Issue registered on one Spec is discoverable from another, so you can spot a pre-existing Issue before raising a duplicate.',
-  set_spec_role:
-    "Set a user's per-Spec role: editor (promote) or reviewer (demote). Role decides capability + UI posture on one Spec and sits above the org access gate — it never narrows read access. Storage holds only editor rows, so demote removes the row and the user falls back to the implicit reviewer default; there is no last-editor lock. Independent of assignment.",
+  role:
+    "Who holds what on a Spec, by verb. set: a user's role — editor (promote) or reviewer (demote: the editor row goes, the user falls back to the implicit reviewer default; no last-editor lock). assign / unassign: ticket-style responsibility, independent of role, idempotent. claim / unclaim: check the Spec out for this coding thread (a soft 'working on this now' marker, never a hard block) or release it.",
   get_spec_roles:
     "List a Spec's editors (the elevated members) and the caller's own resolved role. Reviewers are implicit and not enumerated; a Spec may have zero editors. Read-only — never writes a member row.",
-  assign_spec:
-    'Assign a user to a Spec — ticket-style responsibility (who is moving this Spec now). Independent of role: any active org member, including a reviewer, can be assigned, and assigning never changes a role. Idempotent; omit the user to self-assign.',
-  unassign_spec:
-    "Remove a user's assignment from a Spec. Idempotent and leaves the user's role untouched (assignment and role are independent axes).",
-  claim_spec:
-    "Check out a Spec for the coding thread you're in — the explicit nomination that binds this session to it so in-flow edits are attributed to it. Writes a SOFT presence marker (a courtesy 'working on this now' lock, never a hard block) and returns who else holds it. Distinct from assignment: a checkout is transient, present-tense presence, not the persistent who-owns-this axis. Idempotent; re-claiming refreshes presence.",
-  unclaim_spec:
-    "Release your checkout on a Spec — the explicit check-in. Clears your presence marker so teammates see it's free and returns the thread to the silent default. Idempotent; a no-op if you weren't holding it.",
   list_skills:
     "List active Skills alphabetically — name, description, capability flags, and ref for each. Metadata only: never the SKILL.md body, auxiliary-file contents, or allowed-tools. The discovery call before get_skill. When the user names a skill without saying which Memex holds it, pass all_memexes:true to list your skills across every Memex you can access (grouped by Memex) and locate it by ref; if the same name lives in more than one Memex, ask the user which to use rather than guessing.",
   get_skill:

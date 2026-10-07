@@ -205,6 +205,11 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   // order, so missing required fields would yield a zod error before the
   // ref guard fires.
   switch (name) {
+    case "role":
+      // spec-511 t-11: a verb tool needs its verb to reach a handler; every role
+      // verb resolves the same `ref`, so one is enough to probe the guard.
+      base.verb = "claim";
+      break;
     case "update_doc":
       base.title = "x";
       break;

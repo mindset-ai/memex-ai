@@ -331,6 +331,33 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `skill({ verb, ... })` with the same verb. Removing a file, or overwriting one at an existing path, is now `skill_file({ verb: 'delete' | 'replace', ref, ... })`.",
   },
 
+  // ── spec-511 t-11: the role / assignment / checkout tools fold into `role` ──
+  set_spec_role: {
+    tool: 'role',
+    verb: 'set',
+    note: "Use `role({ verb: 'set', ref, user, role? })` instead.",
+  },
+  assign_spec: {
+    tool: 'role',
+    verb: 'assign',
+    note: "Use `role({ verb: 'assign', ref, user? })` instead.",
+  },
+  unassign_spec: {
+    tool: 'role',
+    verb: 'unassign',
+    note: "Use `role({ verb: 'unassign', ref, user })` instead.",
+  },
+  claim_spec: {
+    tool: 'role',
+    verb: 'claim',
+    note: "Use `role({ verb: 'claim', ref })` instead.",
+  },
+  unclaim_spec: {
+    tool: 'role',
+    verb: 'unclaim',
+    note: "Use `role({ verb: 'unclaim', ref })` instead.",
+  },
+
   // ── codebase intelligence: removed by doc-24, no replacement ──
   get_repo_overview: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   set_repo_domain_aliases: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },

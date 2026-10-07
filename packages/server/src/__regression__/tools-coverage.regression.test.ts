@@ -383,18 +383,14 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
       .map((e) => e.name)
       .sort();
     // Tools whose JOB is managing the assignment/role axis must not be fought
-    // by auto-assignment (unassign_spec(self) would instantly undo itself);
-    // the messaging tools mutate nothing on the Spec. The checkout tools
-    // (claim_spec/unclaim_spec) manage transient PRESENCE — a distinct axis from
+    // by auto-assignment (unassigning yourself would instantly undo itself);
+    // the messaging tools mutate nothing on the Spec. The checkout verbs
+    // (claim / unclaim) manage transient PRESENCE — a distinct axis from
     // assignment — so auto-assigning their caller would conflate the two (a
-    // claim is not "take ownership"); they are exempt for the same reason.
+    // claim is not "take ownership"). spec-511 t-11 folded all five into `role`.
     expect(exempt).toEqual([
-      "assign_spec",
-      "claim_spec",
       "notify",
-      "set_spec_role",
-      "unassign_spec",
-      "unclaim_spec",
+      "role",
     ]);
     for (const e of toolManifest) {
       if (e.autoAssignExempt) {

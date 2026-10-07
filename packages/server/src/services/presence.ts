@@ -113,7 +113,7 @@ export async function markPresent(input: MarkPresentInput): Promise<void> {
 }
 
 /**
- * Explicit check-in (spec-371 unclaim_spec): drop this client's presence row for
+ * Explicit check-in (spec-371 unclaim; spec-511: role(verb: "unclaim")): drop this client's presence row for
  * a spec so the holder disappears immediately rather than waiting out the TTL.
  * Same silent / out-of-band path as markPresent (std-8) — a plain delete, never
  * routed through mutate()/the bus. A no-op when no row matches.

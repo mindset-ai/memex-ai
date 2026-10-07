@@ -390,7 +390,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     tagAc(AA(11));
     const spec = await makeSpec("Exempt manual tools");
 
-    const res1 = await callMcp(actor.owner.id, "assign_spec", {
+    const res1 = await callMcp(actor.owner.id, "role", { verb: "assign",
       ref: spec.ref,
       user: actor.member.email,
     });
@@ -399,7 +399,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(await assigneeIds(spec.id)).not.toContain(actor.owner.id);
     expect(await resolveRole(actor.memexId, spec.id, actor.member.id)).toBe("reviewer");
 
-    const res2 = await callMcp(actor.member.id, "unassign_spec", {
+    const res2 = await callMcp(actor.member.id, "role", { verb: "unassign",
       ref: spec.ref,
       user: actor.member.email,
     });
@@ -411,12 +411,12 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     tagAc(AA(5));
     const spec = await makeSpec("Multi-assignee");
     // spec-371: rapid cross-user edits collide on the checkout gate unless each
-    // user explicitly takes it over first (claim_spec is never gated).
-    await callMcp(actor.member.id, "claim_spec", { ref: spec.ref });
+    // user explicitly takes it over first (role(verb: "claim") is never gated).
+    await callMcp(actor.member.id, "role", { verb: "claim", ref: spec.ref });
     await callMcp(actor.member.id, "create_decision", { ref: spec.ref, title: "One" });
-    await callMcp(actor.owner.id, "claim_spec", { ref: spec.ref });
+    await callMcp(actor.owner.id, "role", { verb: "claim", ref: spec.ref });
     await callMcp(actor.owner.id, "create_decision", { ref: spec.ref, title: "Two" });
-    await callMcp(actor.member.id, "claim_spec", { ref: spec.ref });
+    await callMcp(actor.member.id, "role", { verb: "claim", ref: spec.ref });
     await callMcp(actor.member.id, "create_decision", { ref: spec.ref, title: "Three" });
     const ids = await assigneeIds(spec.id);
     expect(ids).toContain(actor.member.id);

@@ -84,7 +84,7 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
     await stampCheckout({ docId, userId: pete.id, thread: "pete", now: ago(8 * 60_000) });
     await expect(
       enforceCheckoutGate("update_section", { ref: "spec-1" }, ctxFor(me.id, "mine", docId)),
-    ).rejects.toThrow(/checked this spec out 8 minutes ago[\s\S]*claim_spec/);
+    ).rejects.toThrow(/checked this spec out 8 minutes ago[\s\S]*role\(\{ verb: "claim"/);
     // the holder is unchanged — the blocked mutation did NOT take it over
     expect((await getCheckout(docId))?.userId).toBe(pete.id);
   });
@@ -96,10 +96,10 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
     const me = await upsertUserByEmail("me@example.com");
     const docId = await makeTestSpec(memexId);
     await stampCheckout({ docId, userId: pete.id, thread: "pete", now: new Date() }); // pete holds it right now
-    // get_doc (read) and claim_spec (explicit checkout) are NOT in the gate set →
+    // get_doc (read) and role:claim (explicit checkout) are NOT in the gate set →
     // no throw and no implicit checkout stamped.
     await enforceCheckoutGate("get_doc", { ref: "spec-1" }, ctxFor(me.id, "mine", docId));
-    await enforceCheckoutGate("claim_spec", { ref: "spec-1" }, ctxFor(me.id, "mine", docId));
+    await enforceCheckoutGate("role", { verb: "claim", ref: "spec-1" }, ctxFor(me.id, "mine", docId));
     expect((await getCheckout(docId))?.userId).toBe(pete.id);
   });
 });
