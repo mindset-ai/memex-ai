@@ -21,7 +21,7 @@ import { restCtx } from "./_actor-ctx.js";
 
 // Thin REST mirror of the Issues service (spec-112 t-10). The React UI's
 // IssuePanel talks to this surface exactly as TaskPanel talks to /api/tasks;
-// the MCP issue tools (register_issue / list_issues / convert_issue_to_task /
+// the MCP issue tools (issue register / list_issues / issue convert-to-task /
 // kick_task_to_issue …) ride the SAME service functions, so there is one
 // behaviour, two front doors (s-4, "no new infrastructure").
 //
@@ -101,7 +101,7 @@ issuesRouter.delete("/:id", async (c) => {
   return c.json(result);
 });
 
-// Down-bridge: Issue → Task (ac-20). REST mirror of convert_issue_to_task.
+// Down-bridge: Issue → Task (ac-20). REST mirror of issue(verb: "convert-to-task").
 issuesRouter.post("/:id/convert-to-task", async (c) => {
   const memexId = requireMemexId(c);
   const id = c.req.param("id");

@@ -112,11 +112,11 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
 
 describe("the reviewer write allow-list decides per (tool, verb) (spec-511 t-8)", () => {
   it("admits the sanctioned writes and refuses the rest of the issue lifecycle", () => {
-    expect(isToolAllowedForReviewer("register_issue", { memex: "ns/mx", title: "t" })).toBe(true);
+    expect(isToolAllowedForReviewer("issue", { verb: "register", memex: "ns/mx", title: "t" })).toBe(true);
     expect(isToolAllowedForReviewer("comment", { verb: "add", ref: "r" })).toBe(true);
     expect(isToolAllowedForReviewer("comment", { verb: "resolve", ref: "r" })).toBe(true);
-    expect(isToolAllowedForReviewer("convert_issue_to_task", { ref: "r" })).toBe(false);
-    expect(isToolAllowedForReviewer("resolve_issue", { ref: "r" })).toBe(false);
+    expect(isToolAllowedForReviewer("issue", { verb: "convert-to-task", ref: "r" })).toBe(false);
+    expect(isToolAllowedForReviewer("issue", { verb: "resolve", ref: "r" })).toBe(false);
   });
 
   it("keeps reads and UI tools open and unknown tools closed", () => {

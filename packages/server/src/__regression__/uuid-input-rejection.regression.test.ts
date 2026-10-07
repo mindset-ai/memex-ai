@@ -244,6 +244,10 @@ function buildMinimalInput(name: string): Record<string, unknown> {
       // spec-511 t-12: a verb tool — resolve needs nothing but the comment `ref`.
       base.verb = "resolve";
       break;
+    case "issue":
+      // spec-511 t-12: a verb tool — update needs nothing but the Issue `ref`.
+      base.verb = "update";
+      break;
     case "list_comments":
       // no extra required fields
       break;

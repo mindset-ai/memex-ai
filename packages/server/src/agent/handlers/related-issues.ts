@@ -15,7 +15,7 @@ import {
 // arm of searchMemex runs whenever a provider is supplied — so this ranks via
 // the vector path when embeddings are configured, and falls back to FTS-only
 // otherwise (ac-27). Exported so the assist's ranking is unit-testable with an
-// injected provider without driving the whole register_issue handler.
+// injected provider without driving the whole issue(verb: "register") handler.
 export async function suggestActiveSpecsForIssue(
   memexId: string,
   title: string,

@@ -895,7 +895,7 @@ describe("spec-126 review overlay", () => {
   // a writing member in reviewer posture (canWrite=true, allow-listed).
   it("/tools/execute blocks the reviewer write allow-list for a non-writer (ac-16)", async () => {
     tagAc(AC126(16));
-    for (const toolName of ["comment", "register_issue"]) {
+    for (const toolName of ["comment", "issue"]) {
       vi.clearAllMocks();
       vi.mocked(canWriteMemex).mockResolvedValue(false); // non-member, defaults to reviewer
       vi.mocked(isReadOnlyTool).mockReturnValue(false); // these are mutations

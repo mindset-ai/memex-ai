@@ -45,145 +45,295 @@ import {
   VERBOSE_FIELD,
   reqCtx,
   resolveRefArg,
+  type ToolCtx,
   type ToolSpec,
 } from "./tool-contract.js";
 
+
+type IssueVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+const registerVerb: IssueVerb = async (input, ctx) => {
+  const specRef = input.spec_ref as string | undefined;
+  const title = input.title as string;
+  const body = input.body as string;
+  const type = input.type as IssueType;
+  const severity = (input.severity as string | undefined) ?? null;
+  const promoteToSpecOpt = input.promote_to_spec === true;
+
+  if (!isIssueType(type)) {
+    throw new ValidationError(
+      `issue(verb: "register"): invalid type '${type}'. Must be one of: ${ISSUE_TYPES.join(", ")}.`,
+    );
+  }
+
+  // ── Homed path: a Spec ref was supplied — create the Issue under it. ──
+  if (specRef) {
+    const resolved = await resolveRefArg(ctx, specRef, "spec_ref");
+    if (resolved.entity.kind !== "spec") {
+      throw new ValidationError(
+        `issue(verb: "register"): spec_ref must resolve to a Spec; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+    const created = await createIssue({
+      memexId,
+      docId: doc.id,
+      title,
+      body,
+      type,
+      severity,
+      source: "agent",
+      createdByUserId: ctx.userId,
+    });
+    const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: created.seq });
+    if (ctx.verbose) {
+      return `Registered Issue ${issueRef} (${type}, status=${created.status}) on ${doc.handle}: "${title}".`;
+    }
+    return `ref: ${issueRef} [${type}, ${created.status}]`;
+  }
+
+  // ── Homeless path: NO Spec ref. We never silently invent a home (std-5). ──
+  const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+
+  // Option (1): promote — turn the issue into its OWN new root Spec, persist no
+  // Issue row (ac-28: root Spec, parent_doc_id NULL, no orphan Issue).
+  if (promoteToSpecOpt) {
+    const spec = await createDocDraft(
+      memexId,
+      title,
+      body,
+      "spec",
+      undefined,
+      undefined,
+      ctx.userId,
+      reqCtx(ctx),
+    );
+    const slugs = await memexSlugsById(memexId);
+    const specRefOut = slugs ? buildDocRef(slugs, spec) : spec.handle;
+    if (ctx.verbose) {
+      return `Turned the issue into a new root Spec ref: ${specRefOut} "${spec.title}". No Issue row was persisted — the issue is now the Spec.`;
+    }
+    return `Spec created from issue: ref: ${specRefOut} "${spec.title}".`;
+  }
+
+  // No promote flag → return the two-option assist. PERSIST NOTHING (ac-25/ac-26).
+  // Option (2) ranking is delegated to suggestActiveSpecsForIssue (below) so the
+  // vector-path ranking + active-only filter (ac-27) is testable in isolation.
+  const provider = resolveEmbeddingProvider();
+  const activeSpecHits = await suggestActiveSpecsForIssue(
+    memexId,
+    title,
+    body,
+    provider,
+    5,
+  );
+
+  const optionTwo =
+    activeSpecHits.length > 0
+      ? activeSpecHits
+          .map(
+            (h, i) =>
+              `   ${i + 1}. ${h.path} — "${h.title}" (${h.status}) — call issue(verb: "register") again with spec_ref: "${h.path}"`,
+          )
+          .join("\n")
+      : "   (no active Spec matched the issue text — use option 1, or name a spec_ref explicitly)";
+
+  return (
+    `No Spec ref supplied — an Issue is never persisted without a home. ` +
+    `Nothing was created. Pick where this Issue lives:\n\n` +
+    `(1) Turn it into its OWN new Spec — call issue(verb: "register") again with promote_to_spec: true ` +
+    `(creates a root Spec seeded from the issue; no separate Issue row).\n\n` +
+    `(2) Link it to the best-suited active Spec — call issue(verb: "register") again with one of these spec_ref values:\n` +
+    optionTwo
+  );
+};
+
+const updateVerb: IssueVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "issue") {
+    throw new ValidationError(
+      `issue(verb: "update") expects an issue ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const updated = await updateIssue(memexId, entity.row.id, {
+    title: input.title as string | undefined,
+    body: input.body as string | undefined,
+    severity: input.severity as string | undefined,
+  });
+  const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
+  const sev = updated.severity ? `, ${updated.severity}` : "";
+  if (ctx.verbose) {
+    return `Updated Issue ${issueRef} [${updated.type}, ${updated.status}${sev}] "${updated.title}".`;
+  }
+  return `ref: ${issueRef} [${updated.type}, ${updated.status}${sev}]`;
+};
+
+const resolveVerb: IssueVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const resolution = input.resolution as "resolved" | "wont_fix";
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "issue") {
+    throw new ValidationError(
+      `issue(verb: "resolve") expects an issue ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const updated = await updateIssueStatus(memexId, entity.row.id, resolution);
+  const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
+  if (ctx.verbose) {
+    return `Resolved Issue ${issueRef} → status=${updated.status} "${updated.title}".`;
+  }
+  return `ref: ${issueRef} [${updated.type}, ${updated.status}]`;
+};
+
+const convertVerb: IssueVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "issue") {
+    throw new ValidationError(
+      `issue(verb: "convert-to-task") expects an issue ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const result = await convertIssueToTask(memexId, entity.row.id, reqCtx(ctx));
+  const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: result.task.seq });
+  const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: result.issue.seq });
+  if (ctx.verbose) {
+    return (
+      `Converted Issue ${issueRef} → Task ${taskRef} "${result.task.title}" (status=not_started). ` +
+      `Minted a verifying implementation AC and linked it. The Issue is now status=converted; it ` +
+      `auto-resolves when the Task is complete and the AC's latest test event passes.`
+    );
+  }
+  return `ref: ${taskRef} [task, not_started] (from issue ${issueRef}, now converted)`;
+};
+
+const RESOLUTIONS = ["resolved", "wont_fix"] as const;
+
+// What each verb cannot do without, and what it refuses rather than ignores, checked
+// before any lookup or write: the folded schema makes every argument optional, and the
+// in-app path does not run the zod schema at all (spec-511 issue-5). An argument meant
+// for another verb is refused — dropping a `resolution` on update, or a `title` on
+// resolve, would let an agent report a change that never landed.
+const ISSUE_VERBS: Readonly<
+  Record<string, { run: IssueVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  register: { run: registerVerb, needs: ["title", "body", "type"], forbids: ["ref", "resolution"] },
+  update: {
+    run: updateVerb,
+    needs: ["ref"],
+    forbids: ["spec_ref", "memex", "type", "promote_to_spec", "resolution"],
+  },
+  resolve: {
+    run: resolveVerb,
+    needs: ["ref", "resolution"],
+    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec"],
+  },
+  "convert-to-task": {
+    run: convertVerb,
+    needs: ["ref"],
+    forbids: ["spec_ref", "memex", "title", "body", "type", "severity", "promote_to_spec", "resolution"],
+  },
+};
+
 export const issuesTools: ToolSpec[] = [
   {
-    name: "register_issue",
-    annotations: { title: "Register issue", readOnlyHint: false, destructiveHint: false },
+    // spec-511 t-12: folded from register_issue / update_issue / resolve_issue /
+    // convert_issue_to_task (now MCP aliases). The reads (list_issues, get_issue,
+    // search_issues) stay their own tools [per std-54 cl-2], and kick_task_to_issue
+    // stays its own tool because it hard-deletes a Task (cl-3). Every allow-list
+    // and the phase gate decide per (tool, verb): a reviewer may only register, and
+    // convert-to-task alone is build-phase (it mints a Task).
+    name: "issue",
+    annotations: { title: "Issue", readOnlyHint: false, destructiveHint: false },
     description:
-      "Register an Issue (a bug or a todo) against a Spec. Pass `spec_ref` to home it on a " +
-      "specific Spec; the Issue belongs to that Spec as a whole (it does NOT anchor to a " +
-      "section/decision/task). An Issue may be raised against a Spec in ANY status — draft, " +
-      "specify, build, verify, done, paused, archived (no phase guard). " +
-      "**Every Issue must be bound to a Spec — a homeless Issue is never persisted (mindset-prod/memex-building-itself/standards/std-5, no " +
-      "silent default home).** If you OMIT `spec_ref`, this tool persists NOTHING and instead " +
-      "returns a two-option assist so the caller can decide where it lives: (1) turn the issue " +
-      "into its OWN new root Spec (pass `promote_to_spec: true` on a follow-up call), or (2) link " +
-      "it to the best-suited active Spec — a ranked list of active (not done, not archived) Specs " +
-      "found by semantic search over the issue text is included in the assist. Pick one and call " +
-      "again with `spec_ref` set (option 2) or `promote_to_spec: true` (option 1).",
+      "Manage a Spec's Issues — bugs and todos (verb one of register, update, resolve, convert-to-task).\n" +
+      "- register: raise an Issue against a Spec. Pass `spec_ref` to home it on that Spec as a whole (it does " +
+      "NOT anchor to a section/decision/task); an Issue may be raised in ANY Spec status (no phase guard). " +
+      "**Every Issue must be bound to a Spec — a homeless Issue is never persisted (mindset-prod/memex-building-itself/standards/std-5, " +
+      "no silent default home).** If you OMIT `spec_ref`, this persists NOTHING and returns a two-option assist: (1) turn the " +
+      "issue into its OWN new root Spec (call again with `promote_to_spec: true`), or (2) link it to the " +
+      "best-suited active Spec from a ranked list (call again with that `spec_ref`). " +
+      "e.g. issue({ verb: 'register', spec_ref: '<ns>/<mx>/specs/spec-N', title, body, type: 'bug' }).\n" +
+      "- update: change an Issue's `title`, `body` and/or `severity`. Status changes go through resolve.\n" +
+      "- resolve: close an Issue with `resolution: 'resolved'` (addressed) or `'wont_fix'` (deliberately not).\n" +
+      "- convert-to-task (build phase): pull an open Issue into an agent Task in ONE atomic operation — it " +
+      "creates the Task (seeded from the Issue), mints a verifying implementation AC parented to the Issue, " +
+      "links the Task to it, and sets the Issue → converted. A bug-Issue's AC starts RED: write the failing " +
+      "reproduction test first, then fix until it goes GREEN — the Issue auto-resolves when the Task is " +
+      "complete AND the AC's latest test event passes. Partial failure rolls everything back.",
     schema: {
+      verb: z
+        .enum(["register", "update", "resolve", "convert-to-task"])
+        .describe("register: raise one. update: edit its fields. resolve: close it. convert-to-task: pull it into a Task."),
+      ref: z
+        .string()
+        .optional()
+        .describe("update / resolve / convert-to-task (required): the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
       memex: z.string().optional().describe(
-        MEMEX_DESC + " (not needed if `spec_ref` is provided — the Memex is inferred from the Spec).",
+        "register: " + MEMEX_DESC + " (not needed if `spec_ref` is provided — the Memex is inferred from the Spec).",
       ),
       spec_ref: z.string().optional().describe(
-        "Canonical ref to the parent Spec, e.g. `mindset/main/specs/spec-N`. OMIT to receive the " +
+        "register: canonical ref to the parent Spec, e.g. `mindset/main/specs/spec-N`. OMIT to receive the " +
         "homeless-issue assist (no Issue is persisted) instead of creating one.",
       ),
-      title: z.string().describe("One-line summary of the bug/todo."),
-      body: z.string().describe(
-        "The detail: for a bug, the symptom + reproduction/context; for a todo, the work to be done. " +
-        "Carry enough structure that the Issue can be pulled into a Task without re-discovery.",
+      title: z.string().optional().describe("register (required) / update: one-line summary of the bug/todo."),
+      body: z.string().optional().describe(
+        "register (required) / update: the detail — for a bug, the symptom + reproduction/context; for a todo, " +
+        "the work to be done. Carry enough structure that the Issue can be pulled into a Task without re-discovery.",
       ),
-      type: z.enum(["bug", "todo"]).describe(
-        "`bug` (closes the bug→failing-AC→green-AC→resolved loop) or `todo` (forward-looking human-level backlog).",
+      type: z.enum(["bug", "todo"]).optional().describe(
+        "register (required): `bug` (closes the bug→failing-AC→green-AC→resolved loop) or `todo` (forward-looking human-level backlog).",
       ),
       severity: z.string().optional().describe(
-        "Free-text severity (e.g. low / medium / high / critical). Optional.",
+        "register / update: free-text severity (e.g. low / medium / high / critical).",
       ),
       promote_to_spec: z.boolean().optional().describe(
-        "Homeless-issue option (1): with NO `spec_ref`, create a new root Spec (parent_doc_id NULL) " +
+        "register — homeless-issue option (1): with NO `spec_ref`, create a new root Spec (parent_doc_id NULL) " +
         "seeded from the issue title/body and persist NO Issue row (the issue becomes the Spec). " +
         "Ignored when `spec_ref` is set.",
+      ),
+      resolution: z.enum(RESOLUTIONS).optional().describe(
+        "resolve (required): `resolved` (addressed) or `wont_fix` (deliberately not addressed).",
       ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const specRef = input.spec_ref as string | undefined;
-      const title = input.title as string;
-      const body = input.body as string;
-      const type = input.type as IssueType;
-      const severity = (input.severity as string | undefined) ?? null;
-      const promoteToSpecOpt = input.promote_to_spec === true;
-
-      if (!isIssueType(type)) {
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const verb =
+        typeof input.verb === "string" && Object.hasOwn(ISSUE_VERBS, input.verb)
+          ? ISSUE_VERBS[input.verb]
+          : undefined;
+      if (!verb) {
         throw new ValidationError(
-          `register_issue: invalid type '${type}'. Must be one of: ${ISSUE_TYPES.join(", ")}.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`issue\` — use one of register, update, resolve, convert-to-task.`,
         );
       }
-
-      // ── Homed path: a Spec ref was supplied — create the Issue under it. ──
-      if (specRef) {
-        const resolved = await resolveRefArg(ctx, specRef, "spec_ref");
-        if (resolved.entity.kind !== "spec") {
-          throw new ValidationError(
-            `register_issue: spec_ref must resolve to a Spec; got ${resolved.entity.kind}.`,
-          );
-        }
-        const { memexId, doc, slugs } = resolved;
-        const created = await createIssue({
-          memexId,
-          docId: doc.id,
-          title,
-          body,
-          type,
-          severity,
-          source: "agent",
-          createdByUserId: ctx.userId,
-        });
-        const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: created.seq });
-        if (ctx.verbose) {
-          return `Registered Issue ${issueRef} (${type}, status=${created.status}) on ${doc.handle}: "${title}".`;
-        }
-        return `ref: ${issueRef} [${type}, ${created.status}]`;
-      }
-
-      // ── Homeless path: NO Spec ref. We never silently invent a home (std-5). ──
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-
-      // Option (1): promote — turn the issue into its OWN new root Spec, persist no
-      // Issue row (ac-28: root Spec, parent_doc_id NULL, no orphan Issue).
-      if (promoteToSpecOpt) {
-        const spec = await createDocDraft(
-          memexId,
-          title,
-          body,
-          "spec",
-          undefined,
-          undefined,
-          ctx.userId,
-          reqCtx(ctx),
+      const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
+      if (missing.length > 0) {
+        throw new ValidationError(
+          `\`issue(verb: "${input.verb as string}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
         );
-        const slugs = await memexSlugsById(memexId);
-        const specRefOut = slugs ? buildDocRef(slugs, spec) : spec.handle;
-        if (ctx.verbose) {
-          return `Turned the issue into a new root Spec ref: ${specRefOut} "${spec.title}". No Issue row was persisted — the issue is now the Spec.`;
-        }
-        return `Spec created from issue: ref: ${specRefOut} "${spec.title}".`;
       }
-
-      // No promote flag → return the two-option assist. PERSIST NOTHING (ac-25/ac-26).
-      // Option (2) ranking is delegated to suggestActiveSpecsForIssue (below) so the
-      // vector-path ranking + active-only filter (ac-27) is testable in isolation.
-      const provider = resolveEmbeddingProvider();
-      const activeSpecHits = await suggestActiveSpecsForIssue(
-        memexId,
-        title,
-        body,
-        provider,
-        5,
-      );
-
-      const optionTwo =
-        activeSpecHits.length > 0
-          ? activeSpecHits
-              .map(
-                (h, i) =>
-                  `   ${i + 1}. ${h.path} — "${h.title}" (${h.status}) — call register_issue again with spec_ref: "${h.path}"`,
-              )
-              .join("\n")
-          : "   (no active Spec matched the issue text — use option 1, or name a spec_ref explicitly)";
-
-      return (
-        `No Spec ref supplied — an Issue is never persisted without a home. ` +
-        `Nothing was created. Pick where this Issue lives:\n\n` +
-        `(1) Turn it into its OWN new Spec — call register_issue again with promote_to_spec: true ` +
-        `(creates a root Spec seeded from the issue; no separate Issue row).\n\n` +
-        `(2) Link it to the best-suited active Spec — call register_issue again with one of these spec_ref values:\n` +
-        optionTwo
-      );
+      const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+      if (supplied.length > 0) {
+        // register homes the Issue on a Spec with `spec_ref`; `ref` names an existing Issue.
+        const hint =
+          input.verb === "register" && supplied.includes("ref")
+            ? " To home the Issue on a Spec, pass the Spec's ref as `spec_ref`."
+            : "";
+        throw new ValidationError(
+          `\`issue(verb: "${input.verb as string}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}.${hint}`,
+        );
+      }
+      if (input.resolution !== undefined && !(RESOLUTIONS as readonly unknown[]).includes(input.resolution)) {
+        throw new ValidationError(
+          `\`issue(verb: "resolve")\`: resolution must be one of ${RESOLUTIONS.join(", ")}; got ${JSON.stringify(input.resolution)}.`,
+        );
+      }
+      return verb.run(input, ctx);
     },
   },
   {
@@ -253,110 +403,6 @@ export const issuesTools: ToolSpec[] = [
         return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
       }
       return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
-    },
-  },
-  {
-    name: "update_issue",
-    annotations: { title: "Update issue", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Update an Issue's editable fields: `title`, `body`, and/or `severity`. To change an Issue's " +
-      "status to resolved/wont_fix, use `resolve_issue`.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-      title: z.string().optional().describe("New one-line summary."),
-      body: z.string().optional().describe("New detail/body."),
-      severity: z.string().optional().describe("New free-text severity (e.g. low / medium / high / critical)."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "issue") {
-        throw new ValidationError(
-          `update_issue expects an issue ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const updated = await updateIssue(memexId, entity.row.id, {
-        title: input.title as string | undefined,
-        body: input.body as string | undefined,
-        severity: input.severity as string | undefined,
-      });
-      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
-      const sev = updated.severity ? `, ${updated.severity}` : "";
-      if (ctx.verbose) {
-        return `Updated Issue ${issueRef} [${updated.type}, ${updated.status}${sev}] "${updated.title}".`;
-      }
-      return `ref: ${issueRef} [${updated.type}, ${updated.status}${sev}]`;
-    },
-  },
-  {
-    name: "resolve_issue",
-    annotations: { title: "Resolve issue", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Close out an Issue by transitioning its status to `resolved` (the work is done) or " +
-      "`wont_fix` (a deliberate decision not to address it). Use `resolution: 'resolved'` or " +
-      "`resolution: 'wont_fix'`.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-      resolution: z.enum(["resolved", "wont_fix"]).describe(
-        "Target terminal status: `resolved` (addressed) or `wont_fix` (deliberately not addressed).",
-      ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolution = input.resolution as "resolved" | "wont_fix";
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "issue") {
-        throw new ValidationError(
-          `resolve_issue expects an issue ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const updated = await updateIssueStatus(memexId, entity.row.id, resolution);
-      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
-      if (ctx.verbose) {
-        return `Resolved Issue ${issueRef} → status=${updated.status} "${updated.title}".`;
-      }
-      return `ref: ${issueRef} [${updated.type}, ${updated.status}]`;
-    },
-  },
-  {
-    name: "convert_issue_to_task",
-    annotations: { title: "Convert issue to task", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Down-bridge: pull an open Issue into an agent Task. ONE atomic operation — it creates the " +
-      "Task (seeded from the Issue's title/body/type/severity), mints a verifying implementation " +
-      "AC stating the Issue's expected behaviour (parented to the Issue), links the Task to that AC, " +
-      "and sets the Issue → converted. A bug-Issue's AC starts RED: write the " +
-      "failing reproduction test first, then fix until it goes GREEN — the Issue then auto-resolves " +
-      "(converted→resolved) exactly when the Task is complete AND the AC's latest test event is a pass. " +
-      "Partial failure rolls everything back.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the open Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "issue") {
-        throw new ValidationError(
-          `convert_issue_to_task expects an issue ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const result = await convertIssueToTask(memexId, entity.row.id, reqCtx(ctx));
-      const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: result.task.seq });
-      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: result.issue.seq });
-      if (ctx.verbose) {
-        return (
-          `Converted Issue ${issueRef} → Task ${taskRef} "${result.task.title}" (status=not_started). ` +
-          `Minted a verifying implementation AC and linked it. The Issue is now status=converted; it ` +
-          `auto-resolves when the Task is complete and the AC's latest test event passes.`
-        );
-      }
-      return `ref: ${taskRef} [task, not_started] (from issue ${issueRef}, now converted)`;
     },
   },
   {

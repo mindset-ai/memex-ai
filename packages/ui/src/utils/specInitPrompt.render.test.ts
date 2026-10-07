@@ -463,7 +463,7 @@ describe('drift guard — disabled/removed tools never reappear as calls', () =>
   // to the live manifest (commit 94c445f); spec-511 t-11 then folded both, with
   // `accept_standard_change`, into `standard` — so they are removed names again.
   // The same task renamed `update_skill` to `skill`; t-12 folded the two comment
-  // tools into `comment`.
+  // tools into `comment` and the four Issue writes into `issue`.
   const REMOVED_TOOLS = [
     'flag_drift',
     'propose_standard_change',
@@ -471,6 +471,10 @@ describe('drift guard — disabled/removed tools never reappear as calls', () =>
     'update_skill',
     'add_comment',
     'update_comment',
+    'register_issue',
+    'update_issue',
+    'resolve_issue',
+    'convert_issue_to_task',
     'list_briefs',
     'list_specs',
     'find_symbol',

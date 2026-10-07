@@ -239,7 +239,7 @@ describe("convert_issue_to_task + kick_task_to_issue tool surface (ac-29)", () =
       type: "bug",
     });
     const issueRef = `${slugs.namespace}/${slugs.memex}/specs/${home.handle}/issues/issue-${issue.seq}`;
-    const convOut = await spec("convert_issue_to_task").handler({ ref: issueRef }, ctx);
+    const convOut = await spec("issue").handler({ verb: "convert-to-task", ref: issueRef }, ctx);
     expect(convOut).toContain("/tasks/t-");
     expect((await getIssue(memexId, issue.id)).status).toBe("converted");
 

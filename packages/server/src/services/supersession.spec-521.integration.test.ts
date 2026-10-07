@@ -467,7 +467,7 @@ describe("std-16 — supersede_spec is declared in lockstep", () => {
     expect(entry?.group).toBe("planning");
     expect(entry?.readOnlyHint).toBe(false);
     // Not phase-bound: a Spec can be superseded at any point, done included.
-    expect(entry?.homePhase).toBeNull();
+    for (const v of Object.values(entry!.verbs)) expect(v.homePhase).toBeNull();
     expect(entry?.summary.length).toBeGreaterThan(0);
   });
 

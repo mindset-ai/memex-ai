@@ -87,7 +87,7 @@ describe("spec-551: the composed output carries no unresolvable citation", () =>
       // A representative spread of tools rather than one: the footer is composed per
       // (tool, phase), so a block that only matches some pairs would hide behind a
       // single-tool check.
-      for (const tool of ["get_doc", "create_task", "assess_spec", "register_issue"]) {
+      for (const tool of ["get_doc", "create_task", "assess_spec", "issue"]) {
         items.push({
           where: `nudge:${tool}@${phase}`,
           text: toNudge({ dataset: BASE_SCAFFOLD, tool, phase, orgBlocks: [] }),

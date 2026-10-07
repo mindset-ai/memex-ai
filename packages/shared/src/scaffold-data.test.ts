@@ -182,7 +182,7 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     tagAc(AC202(5));
     tagAc(AC202(1)); // scope outcome ac-1 is verified by this same assertion
     const text = disciplineText();
-    expect(text).toContain("register_issue({ type: 'todo' })");
+    expect(text).toContain("issue({ verb: 'register', type: 'todo' })");
     expect(text).toContain('create_decision');
     expect(text).toContain('update_section');
     expect(text.toLowerCase()).toContain('parking lot');
@@ -200,7 +200,8 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     tagAc(AC202(7));
     const intent = intentText();
     expect(intent.length, 'phase-specify-intent block missing').toBeGreaterThan(0);
-    expect(intent).not.toContain('register_issue');
+    // spec-511 t-12: register_issue is now issue(verb: "register"); the old name is matched too.
+    expect(intent).not.toMatch(/register_issue|verb: ["']register/);
   });
 
   it('ac-8/ac-3: TRANSITION_BUILD enumerates open todo Issues for triage (convert/defer/close)', () => {
@@ -208,7 +209,7 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     tagAc(AC202(3)); // scope outcome ac-3 is verified by this same assertion
     const text = buildRubricText();
     expect(text).toContain('todo');
-    expect(text).toContain('convert_issue_to_task');
+    expect(text).toContain('issue(verb: "convert-to-task")');
     expect(text.toLowerCase()).toContain('defer');
     expect(text.toLowerCase()).toContain('close');
     expect(text.toLowerCase()).toContain('parking lot');
@@ -226,8 +227,8 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     tagAc(AC202(4));
     // Both changes are sourced from scaffold-data.ts (BASE_SCAFFOLD), not a new
     // phases/*.md or inline server prose — which is what keeps the drift guard green.
-    expect(disciplineText()).toContain("register_issue({ type: 'todo' })");
-    expect(buildRubricText()).toContain('convert_issue_to_task');
+    expect(disciplineText()).toContain("issue({ verb: 'register', type: 'todo' })");
+    expect(buildRubricText()).toContain('issue(verb: "convert-to-task")');
   });
 });
 

@@ -92,7 +92,7 @@ describe("spec-551: each class got the remedy its kind needed (dec-1)", () => {
 
   it("class B — the length-bounded summary states the rule, the roomy description cites it (ac-19)", async () => {
     tagAc(AC(19));
-    const registerIssue = BASE_SCAFFOLD.tools.find((t) => t.name === "register_issue");
+    const registerIssue = BASE_SCAFFOLD.tools.find((t) => t.name === "issue");
     expect(registerIssue).toBeDefined();
 
     // The manifest summary is capped at 240 chars and sat at 205; the qualified form

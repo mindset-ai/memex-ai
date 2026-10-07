@@ -78,7 +78,7 @@ describe('spec-260: QA-report generation instruction (build handoff STEP 6)', ()
     }
     // Gaps/follow-ups ride register_issue todos so an incomplete build is never
     // read as complete (dec-3: issues, not the legacy question comment type).
-    expect(QA_REPORT_GENERATION_INSTRUCTION).toContain("register_issue({ type: 'todo' })");
+    expect(QA_REPORT_GENERATION_INSTRUCTION).toContain("issue({ verb: 'register', type: 'todo' })");
   });
 
   it('ac-16: the generation prompt is VCS-agnostic per std-22 — no version-control literal, "the changes you made this session"', () => {
