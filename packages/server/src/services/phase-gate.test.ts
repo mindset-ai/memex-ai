@@ -231,7 +231,7 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
   it("phase-control + cross-cutting tools run in every phase with no refusal (ac-20)", async () => {
     tagAc(AC(20));
     for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
-      for (const tool of ["update_doc", "publish_spec", "assess_spec", "add_comment", "role"]) {
+      for (const tool of ["update_doc", "publish_spec", "assess_spec", "comment", "role"]) {
         expect(await gate(tool, phase)).toBeNull();
       }
     }
@@ -260,7 +260,8 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
     // Issue + comment tools remain allowed on a done Spec.
     expect(await gate("register_issue", "done")).toBeNull();
     expect(await gate("resolve_issue", "done")).toBeNull();
-    expect(await gate("add_comment", "done")).toBeNull();
+    expect(await gate("comment", "done", { verb: "add" })).toBeNull();
+    expect(await gate("comment", "done", { verb: "resolve" })).toBeNull();
   });
 });
 
@@ -302,7 +303,7 @@ describe("spec-464 phase gate — both agent channels refused identically (ac-23
     expect(await gate("resolve_decision", "build", {}, "in_app_agent")).toBe(
       PHASE_GATING_CATALOG.behindAdvisory.build,
     );
-    expect(await gate("add_comment", "specify", {}, "in_app_agent")).toBeNull();
+    expect(await gate("comment", "specify", { verb: "add" }, "in_app_agent")).toBeNull();
   });
 });
 

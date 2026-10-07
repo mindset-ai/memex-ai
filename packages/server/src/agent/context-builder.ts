@@ -339,7 +339,7 @@ export async function buildDriftContext(
     "Each item above carries its comment ref (c-N). The Drift Inbox shows the user the same " +
       'item as "Drift #N" / "Proposed change #N" — "#N" IS c-N, so when the user (or a ' +
       "[Focus: …] prefix) says \"#2\", act on c-2 and call it \"#2\" back to them. To ACT on " +
-      "an item: resolve its comment with `update_comment` using the c-N ref directly; to apply " +
+      "an item: resolve its comment with `comment(verb: 'resolve')` using the c-N ref directly; to apply " +
       "a rule change first call `get_doc` on the Standard to read the section ref (s-N), then " +
       "`update_section`; record a new proposal with `standard(verb: \"propose-change\")` — each gated by " +
       "`render_confirmation` first.",

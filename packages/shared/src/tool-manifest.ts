@@ -800,23 +800,18 @@ const TOOL_MANIFEST_ENTRIES = [
   },
 
   // ── Comments (any phase) ──────────────────────────────────
+  // spec-511 t-12: folded from add_comment / update_comment (now retired aliases).
   {
-    name: 'add_comment',
+    name: 'comment',
     summary:
-      'Add a comment to a section, decision, or task; type=question surfaces a knowledge gap to the user. anchorOffset anchors a geo-comment to a point in a section.',
-    args: 'add_comment(ref, authorName, content, type?, referenceRef?, anchorOffset?)',
+      "Comment by verb. add: on a section, decision, or task; type=question surfaces a knowledge gap to the user, anchorOffset anchors it in a section. resolve: close a comment by its ref, with an optional resolution.",
+    args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?)',
     group: 'comments',
     resource: 'comment',
-    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_comment',
-    summary:
-      "Update a comment; today status='resolved' resolves it with an optional resolution note.",
-    args: 'update_comment(ref, status, resolution?)',
-    group: 'comments',
-    resource: 'comment',
-    verbs: { resolve: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      add: { homePhase: null, readOnly: false, destructive: false },
+      resolve: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   // spec-511 t-11: folded from memex__send_slack_message / memex__send_discord_message
   // (now retired aliases). The operation is chosen by `destination` (verbArg).

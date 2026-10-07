@@ -34,10 +34,10 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "get_doc",
   // spec-143: the drift agent can now HANDLE drift, not just report it —
   // list_comments (fetch the c-N ref), update_section (apply a rule change),
-  // update_comment (resolve a drift / proposal comment).
+  // comment (resolve a drift / proposal comment — the resolve verb only; spec-511 t-12).
   "list_comments",
   "update_section",
-  "update_comment",
+  "comment",
   // spec-175: Standards are clause-backed (spec-150 / spec-161), so
   // update_section hard-rejects on a Standard. The clause verbs are how the
   // drift agent actually edits rule text; the cl-N refs they need are surfaced

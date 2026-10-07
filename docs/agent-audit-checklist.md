@@ -34,7 +34,7 @@ The new surface (`packages/server/src/mcp/tools.ts`):
 - **Decisions:** `create_decision`, `update_decision`,
   `resolve_decision`, `approve_candidate`, `reject_candidate`
 - **Tasks:** `list_tasks`, `create_task`, `update_task`, `delete_task`
-- **Comments:** `add_comment`, `list_comments`, `update_comment`
+- **Comments:** `comment` (add / resolve), `list_comments`
 - **Spec lifecycle:** `assess_spec`, `publish_spec`
 - **Standards workflow:** `standard` (verb `flag-drift`, `propose-change`, `accept-change`)
 - **Memex-wide search:** `search_memex` (covers Specs, Standards, free-form

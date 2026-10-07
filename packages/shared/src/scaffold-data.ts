@@ -146,16 +146,16 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     '- **Proposal** (a `plan_revision`): a suggested rewording of a rule, carrying the proposed replacement text.\n\n' +
     'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list_comments` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
-    '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`update_comment`, status `resolved`).\n' +
+    '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`comment(verb: "resolve")`, status `resolved`).\n' +
     '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
     '**A Standard is edited at the CLAUSE grain, never as a whole section.** `update_section` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
     'Handling a PROPOSAL (a `plan_revision`):\n' +
     '- If the user ACCEPTS: call `standard(verb: "accept-change")` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
     '- If it REFUSES because a clause changed after the proposal was written, that is the guard working, not an error to retry. It names the clause and what it now says: show the user, and offer to re-propose against the current rule.\n' +
-    '- If the user REJECTS: resolve the comment with `update_comment` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
-    '- A plain dismissal: resolve the comment with `update_comment` (status `resolved`, resolution `\'resolved\'`).\n\n' +
+    '- If the user REJECTS: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
+    '- A plain dismissal: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'resolved\'`).\n\n' +
     '**The Drift Inbox has no action buttons — none.** There is no Accept, no Reject, no Resolve control on a row; the only button opens this conversation. So never tell someone to "click Accept" or point them at a control to finish the job: acceptance happens HERE, in conversation, and you are the one who applies it once they confirm. Describing an affordance the screen does not have sends them looking for something that was deliberately removed, and costs more trust than saying plainly "I\'ll apply it — confirm?".\n\n' +
-    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `update_comment`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
+    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `comment(verb: "resolve")`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
     'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
@@ -617,7 +617,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '- When asked to rename / retitle a Spec, use `update_doc` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `update_section` to rewrite the Overview when renaming.\n' +
     '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
-    '- Use `add_comment` for review feedback on specific sections / tasks.\n' +
+    '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',
   rationale:
     'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Formerly mirrored `_base/mutation-protocol.md`, since deleted.',
@@ -987,7 +987,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- **Do NOT mutate.** No `update_section`, no `update_doc`, no `create_decision`, no `create_task`, no `add_comment` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
+    '- **Do NOT mutate.** No `update_section`, no `update_doc`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
@@ -1108,8 +1108,7 @@ const PHASE_VERIFY: PhaseNode = {
     allowed: [
       'update_task',
       'update_section',
-      'add_comment',
-      'update_comment',
+      'comment',
       'resolve_decision',
     ] satisfies readonly AllowanceName[],
     blocked: ['update_doc(status=done)'] satisfies readonly AllowanceName[],
@@ -1134,7 +1133,7 @@ const PHASE_DONE: PhaseNode = {
       'create_task',
       'update_task',
       'delete_task',
-      'add_comment',
+      'comment',
     ] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
@@ -1250,10 +1249,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Hard-delete an AC. FKs cascade parent links and task_satisfies_ac. Prefer reject_ac for considered-and-dismissed ACs.',
   link_ac_to_decision:
     'Attach an extra parent-Decision link to an existing AC (for cross-cutting implementation ACs spawned from multiple Decisions).',
-  add_comment:
-    'Add a typed comment to a section, decision, or task. `type=question` is the surface-knowledge-gap channel; `type=cross_reference` requires exactly one FK reference target.',
-  update_comment:
-    'Resolve a comment (today the only supported status transition) with an optional resolution note.',
+  comment:
+    'Comment by verb. add: a typed comment on a section, decision, or task; `type=question` is the surface-knowledge-gap channel; `type=cross_reference` requires exactly one FK reference target. resolve: close a comment (today the only supported status transition) with an optional resolution note.',
   notify:
     "The AI→human handoff, by destination. slack: a message as the current user via their connected Slack account. discord: a message to the org's configured Discord webhook channel — no OAuth required; an admin pastes a webhook URL in /settings/integrations.",
   register_issue:
@@ -2277,7 +2274,7 @@ const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
     kind: 'prompt_button',
     id: 'opening-resolve-comments',
     label: 'Resolve comments',
-    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (update_section / update_decision / resolve_decision) — then mark the comment resolved with update_comment(ref, { status: 'resolved', resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
+    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (update_section / update_decision / resolve_decision) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
     surfaces: ['opening-turn'],
     rationale:
       'spec-123 dec-4 / change-12: the "Resolve Comments (N)" trigger. Supersedes the verbatim-v1 top-bar prompt (which only re-listed + status-resolved comments) — resolving a comment must actually change the Spec when accepted (narrative/decision edit) or close it with a reason when declined, driven as a discussion, not a summary.',
@@ -2535,7 +2532,7 @@ Scope ACs with no test: judge by reading + exercising the running behaviour.
 
 ── STEP 3: record findings (severity-split) ──
   • BLOCKERS — an AC failing on a real defect, an unverifiable AC, a security vulnerability, an incomplete task marked complete, a scope item silently dropped: file as an Issue → register_issue({ ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the Spec goes back to build.
-  • ADVISORIES — coverage suggestions, stale Spec text, brittle tests, non-blocking notes: add_comment({ ref: '<the section/task it concerns>', content, type: 'review' }).
+  • ADVISORIES — coverage suggestions, stale Spec text, brittle tests, non-blocking notes: comment({ verb: 'add', ref: '<the section/task it concerns>', content, type: 'review' }).
   • DRIFT — name it to the human and capture it as an Issue (register_issue) so it's durable.
   • OPEN COMMENTS the gate surfaced — read each: an unresolved review/question/drift/plan_revision comment is a hold signal (handle per its type); a progress/plan note is informational — note it, recommend resolve-or-carry-forward, it does not block.
 
@@ -2651,7 +2648,7 @@ Walk the Spec from each chosen angle in turn. For each lens, search this Memex's
 Where the narrative, a decision, or an AC names code shape (files / symbols / schema / routes / existing patterns), read the actual source to confirm it exists and means what the Spec assumes. A finding grounded in stale or imagined code is noise — locate the real construct first. If the Spec's claim has drifted from reality, that divergence IS a finding.
 
 ── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
-  • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: add_comment({ ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
+  • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
   • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: register_issue({ ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
 Do NOT resolve_decision, create_task, create_ac, update_section, or update_doc — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
 
@@ -2663,7 +2660,7 @@ Give a verdict per chosen lens and an overall read, and list the comments and Is
       'which lens(es) to review through (summary/security/design/architecture ' +
       '— never assuming all four), absorb the Spec, review through the chosen ' +
       'lens(es), ground every claim against the actual code, and capture ' +
-      'findings as review comments (add_comment type review) or Issues ' +
+      'findings as review comments (comment, verb add, type review) or Issues ' +
       '(register_issue) — never resolving decisions, creating tasks/ACs, or ' +
       'moving the phase (reviews observe; editors decide). Portable per ' +
       'std-22. Rendered as the reviewer handoff line on the Spec page ' +

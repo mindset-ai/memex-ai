@@ -126,7 +126,7 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     evidence: "services/skills/skills-service.ts editSkill(filePaths 'existing-only') → applySkillFileOps → delete(skillFiles) + deleteSkillBlob; no version kept" },
   { tool: "skill_file", verb: "replace", effect: "hard",
     evidence: "services/skills/skills-service.ts applySkillFileOps → delete-then-insert of the row; a binary replace overwrites the same blob key, a bucket→inline one deletes the old blob; no version kept" },
-  { tool: "update_comment", verb: "resolve", effect: "soft",
+  { tool: "comment", verb: "resolve", effect: "soft",
     evidence: "services/comments.ts resolveComment → status update; the hard deleteComment is REST-only",
     recovery: "REST unresolveComment (routes/comments.ts) — no MCP verb" },
   { tool: "resolve_issue", verb: "resolve", effect: "soft",
@@ -193,7 +193,7 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "skill:create",
   "skill:edit",
   "skill:restore",
-  "add_comment:add",
+  "comment:add",
   "notify:slack",
   "notify:discord",
 ]);

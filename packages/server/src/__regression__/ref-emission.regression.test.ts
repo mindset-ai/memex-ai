@@ -358,7 +358,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for update_comment + list_comments.
+    // Comment for comment(verb: "resolve") + list_comments.
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
     });
@@ -683,9 +683,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["delete_task", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
       [
-        "add_comment",
+        "comment",
         {
           input: () => ({
+            verb: "add",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             authorName: "probe",
             content: "ref-emit comment",
@@ -694,11 +695,11 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["list_comments", { input: () => ({ ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
       [
-        "update_comment",
+        "comment",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "comments", commentSeq),
-            status: "resolved",
           }),
         },
       ],

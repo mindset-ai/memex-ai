@@ -222,7 +222,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 3. **Read existing code first.** Use your coding tool's search (grep / ripgrep / editor symbol search) to see what the codebase already does in this area. The dominant source of agent rework is generating from scratch when an answer already exists in the repo.
 4. Mark the task \`in_progress\` via \`update_task(<task-ref>, { status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`update_task\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
 5. **Verify in the shape of the task** before marking \`complete\` — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + behavior unchanged; docs / config / UX need a contextual smoke check. Walk acceptance criteria against the running system, not the diff.
-6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`update_task(<task-ref>, { addBlocker: "D-N" })\`; codebase question → read more code; unanswerable → \`add_comment\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
+6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`update_task(<task-ref>, { addBlocker: "D-N" })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
     },
   },
 
@@ -244,7 +244,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 
 1. Call \`list_comments("<memex>/${docTypePath(s.docType)}/${s.handle}", { mode: 'review' })\` to get every section, decision, and task with open comments, each in full context. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Walk through the ${s.unresolvedComments} unresolved comments one at a time: read the comment, discuss the intent with the user, and make the needed update (edit a section, resolve a decision, update a task, etc.).
-3. When addressed, call \`update_comment(<comment-ref>, { status: 'resolved', resolution })\` with a note describing what was done. \`<comment-ref>\` is the doc ref plus \`/comments/c-N\`.
+3. When addressed, call \`comment({ verb: 'resolve', ref: <comment-ref>, resolution })\` with a note describing what was done. \`<comment-ref>\` is the doc ref plus \`/comments/c-N\`.
 4. Continue until all unresolved comments are closed or the user redirects.`,
   },
 

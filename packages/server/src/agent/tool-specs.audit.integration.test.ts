@@ -343,20 +343,21 @@ describe("audit: argument-coupling enforcement at handler level", () => {
   });
 
   it("add_comment refuses zero targets", async () => {
-    const spec = specByName("add_comment");
+    const spec = specByName("comment");
     await expect(
       spec.handler(
-        { authorName: "tester", content: "zero-target attempt" },
+        { verb: "add", authorName: "tester", content: "zero-target attempt" },
         ctxFor(memexId, userId),
       ),
     ).rejects.toThrow(ValidationError);
   });
 
   it("add_comment refuses two targets", async () => {
-    const spec = specByName("add_comment");
+    const spec = specByName("comment");
     await expect(
       spec.handler(
         {
+          verb: "add",
           sectionId,
           decisionId: "00000000-0000-0000-0000-000000000aaa",
           authorName: "tester",
@@ -586,7 +587,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // render_confirmation) — tool names, not schema fields.
     "add_clause", "edit_clause", "delete_clause",
     "create_standard", "render_confirmation",
-    "add_comment", "list_comments", "update_comment",
+    "comment", "list_comments",
     "list_memexes", "search_memex",
     "assess_spec", "publish_spec",
     "list_repos", "get_repo", "update_repo",
@@ -960,7 +961,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for update_comment + list_comments (so list_comments returns
+    // Comment for comment(verb: "resolve") + list_comments (so list_comments returns
     // at least one line).
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
@@ -1312,9 +1313,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "tasks", taskSeq2) }) },
       ],
       [
-        "add_comment",
+        "comment",
         {
           input: () => ({
+            verb: "add",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             authorName: "probe",
             content: "probe comment body",
@@ -1326,11 +1328,11 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
       ],
       [
-        "update_comment",
+        "comment",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "comments", commentSeq),
-            status: "resolved",
           }),
         },
       ],

@@ -373,7 +373,7 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("add_comment: rejected on Bob's section ref", async () => {
-    await expectRejectionAndNoWrite("add_comment", {
+    await expectRejectionAndNoWrite("comment", { verb: "add",
       ref: bobRef(`specs/${bobSpecHandle}/sections/${bobSectionHandle}`),
       type: "discussion",
       authorName: "Alice",
@@ -382,7 +382,7 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("update_comment: rejected on Bob's comment ref", async () => {
-    await expectRejectionAndNoWrite("update_comment", {
+    await expectRejectionAndNoWrite("comment", { verb: "resolve",
       ref: bobRef(`specs/${bobSpecHandle}/comments/${bobCommentHandle}`),
       status: "resolved",
       resolution: "Alice should not be able to resolve this",

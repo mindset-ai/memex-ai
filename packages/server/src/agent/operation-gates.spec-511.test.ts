@@ -6,11 +6,10 @@
 // moment one is allowed — the issues agent would reach `convert-to-task`'s
 // neighbours, a reviewer allowed `register` would reach `resolve`.
 //
-// NOT tagged to ac-16 yet. Today no real mode allows only SOME verbs of a tool
-// (skills allows all four of skill; every other tool has one verb), so a
-// test over the real modes cannot fail on the claim. The first partial
-// allowance arrives with t-13 (drift keeps `ac`'s accept/reject-supersession but
-// not create); t-13 and the t-14 journey tag ac-16.
+// NOT tagged to ac-16 yet: ac-16 also asks for the copyable handoff on the refusal,
+// asserted per mode, which the t-14 journey delivers. The first real partial
+// allowance is t-12's `comment` in drift mode (resolve, never add), pinned below;
+// t-13 adds more (drift keeps `ac`'s accept/reject-supersession but not create).
 import { operationsOf, toolManifest } from "@memex/shared";
 import { describe, expect, it } from "vitest";
 import { anyOperationAllowed, operationAllowed, operationSet } from "./handlers/tool-contract.js";
@@ -96,6 +95,15 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     });
   }
 
+  it("drift: comment resolves a drift or proposal comment but never posts one (spec-511 t-12)", () => {
+    // Before the fold drift had update_comment and no add_comment at all. One tool
+    // now carries both verbs, so only the per-verb check keeps add out of drift.
+    expect(isToolAllowedInMode("drift", "comment")).toBe(true);
+    expect(isOperationAllowedInMode("drift", "comment", { verb: "resolve", ref: "r" })).toBe(true);
+    expect(isOperationAllowedInMode("drift", "comment", { verb: "add", ref: "r" })).toBe(false);
+    expect(isOperationAllowedInMode("drift", "comment", { ref: "r" })).toBe(false);
+  });
+
   it("spec mode (and no mode) stays unrestricted", () => {
     expect(isOperationAllowedInMode("spec", "delete_task", {})).toBe(true);
     expect(isOperationAllowedInMode(undefined, "delete_task", {})).toBe(true);
@@ -105,7 +113,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
 describe("the reviewer write allow-list decides per (tool, verb) (spec-511 t-8)", () => {
   it("admits the sanctioned writes and refuses the rest of the issue lifecycle", () => {
     expect(isToolAllowedForReviewer("register_issue", { memex: "ns/mx", title: "t" })).toBe(true);
-    expect(isToolAllowedForReviewer("add_comment", { ref: "r" })).toBe(true);
+    expect(isToolAllowedForReviewer("comment", { verb: "add", ref: "r" })).toBe(true);
+    expect(isToolAllowedForReviewer("comment", { verb: "resolve", ref: "r" })).toBe(true);
     expect(isToolAllowedForReviewer("convert_issue_to_task", { ref: "r" })).toBe(false);
     expect(isToolAllowedForReviewer("resolve_issue", { ref: "r" })).toBe(false);
   });

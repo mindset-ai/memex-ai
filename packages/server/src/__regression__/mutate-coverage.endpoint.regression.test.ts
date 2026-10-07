@@ -215,8 +215,11 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "skill_file", action: "updated" },
   ],
   // comments.ts
-  add_comment: [{ entity: "comment", action: "created" }],
-  update_comment: [{ entity: "comment", action: "updated" }],
+  // spec-511 t-12: add (comment/created) and resolve (comment/updated).
+  comment: [
+    { entity: "comment", action: "created" },
+    { entity: "comment", action: "updated" },
+  ],
   // standards.ts — spec-511 t-11: `standard` carries the three verbs below, so its
   // list is their union. flag-drift / propose-change dual-emit: an inner
   // comment.created (from addComment) plus the standard_drift aggregate event for the

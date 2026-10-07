@@ -397,8 +397,8 @@ const uiTools: Tool[] = [
 // rather than forking a parallel rail. [per std-16] the tool contract is single-
 // sourced — this reads the same `toolSpecs` annotations, it does not restate them.
 const REVIEWER_WRITE_ALLOWLIST = operationSet([
-  "add_comment:add",
-  "update_comment:resolve",
+  "comment:add",
+  "comment:resolve",
   // Raise an Issue (spec-112) — a reviewer's sanctioned way to flag a problem
   // (dec-3). The other issue verbs (update/resolve/convert) stay editor-only.
   "register_issue:register",
@@ -464,14 +464,14 @@ export function isReadOnlyTool(name: string): boolean {
 //     rule wording.
 //   - update_section — apply a rule change by editing the Standard's section
 //     (resolves the section by its s-N ref, memex-scoped).
-//   - update_comment — resolve a drift / proposal comment (status='resolved' +
+//   - comment(verb: "resolve") — resolve a drift / proposal comment (with
 //     a resolution note for accept / reject / dismiss), addressed by its c-N ref.
 //   - add_clause / edit_clause / delete_clause (spec-175) — apply a rule change
 //     at clause grain. Standards are clause-backed (spec-150 / spec-161), so
 //     update_section now hard-rejects on a Standard; these are the verbs that
 //     actually let the drift agent edit rule text. The cl-N refs they need are
 //     surfaced inline by get_doc.
-// update_section and update_comment both resolve their target memex-scoped via
+// update_section and comment(verb: "resolve") both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
 const DRIFT_SERVER_TOOLS = operationSet([
@@ -492,7 +492,7 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "get_doc:get",
   "list_comments:list",
   "update_section:update",
-  "update_comment:resolve",
+  "comment:resolve",
   "add_clause:add",
   "edit_clause:edit",
   "delete_clause:delete",
