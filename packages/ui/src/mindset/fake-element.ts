@@ -13,7 +13,9 @@
 import type { MindsetAgentConfig, PageToolDefinition } from './element';
 
 /** One step of a scripted turn: the agent says something, or calls a page tool. */
-export type FakeStep = { say: string } | { tool: string; args?: Record<string, unknown> };
+/** `onlyIfConfirmed` plays the agent's side of propose-then-confirm: the step runs
+ *  only when the most recent render_confirmation answered "confirmed". */
+export type FakeStep = { say: string } | { tool: string; args?: Record<string, unknown>; onlyIfConfirmed?: boolean };
 
 interface FakeControl {
   /** Queue the next turn's steps; each send() consumes one queued turn. */
@@ -59,6 +61,22 @@ class FakeMindsetAgent extends HTMLElement {
     this.transcript = document.createElement('div');
     this.transcript.dataset.testid = 'mindset-fake-transcript';
     this.appendChild(this.transcript);
+    // A bare composer, so a journey types a turn the way a user does in the real
+    // element (whose composer lives in its shadow root).
+    const input = document.createElement('textarea');
+    input.dataset.testid = 'mindset-fake-input';
+    input.setAttribute('aria-label', 'Message the agent');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Send';
+    button.dataset.testid = 'mindset-fake-send';
+    button.addEventListener('click', () => {
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      this.send(text);
+    });
+    this.append(input, button);
   }
 
   configure(config: MindsetAgentConfig): void {
@@ -107,17 +125,20 @@ class FakeMindsetAgent extends HTMLElement {
   private async play(steps: FakeStep[]): Promise<void> {
     this.emit('mindset:runtime-event', { type: 'run_started' });
     let toolCount = 0;
+    let lastConfirmation: string | null = null;
     for (const step of steps) {
       if ('say' in step) {
         this.emit('mindset:runtime-event', { type: 'text_delta', content: step.say });
         this.row('assistant', step.say);
         continue;
       }
+      if (step.onlyIfConfirmed && lastConfirmation !== 'confirmed') continue;
       const tool = this.tools.get(step.tool);
       const id = `fake-call-${++toolCount}`;
       this.emit('mindset:runtime-event', { type: 'tool_start', toolName: step.tool, toolCallId: id });
       const args = step.args ?? {};
       const result = tool ? String(await tool.execute(args)) : `Error: no page tool named ${step.tool}`;
+      if (step.tool === 'render_confirmation') lastConfirmation = result;
       control().toolCalls.push({ name: step.tool, args, result });
       this.row('tool', `${step.tool} → ${result.split('\n\n')[0]}`, step.tool);
       this.emit('mindset:runtime-event', { type: 'tool_end', toolName: step.tool, toolCallId: id, durationMs: 1, isError: result.startsWith('Error:') });

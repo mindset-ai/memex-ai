@@ -125,7 +125,7 @@ export default defineConfig({
           // slug — which breaks CI retries, since seed-org is not idempotent —
           // or a test endpoint that mutates server env, which is worse than the
           // coverage it buys.
-          command: `COST_PANEL_MEMEXES="*" GOOGLE_CLIENT_ID="" DEV_USER_EMAIL="dev@memex.ai" MEMEX_ANTHROPIC_FAKE=1 JOURNEY_PREVIEW_DOMAINS="memex.ai" APP_BASE_URL="http://localhost:${SERVER_PORT}" SLACK_TOKEN_ENCRYPTION="${process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext"}" DATABASE_URL="${DATABASE_URL}" MEMEX_WORKSPACE_ID="${process.env.MEMEX_WORKSPACE_ID ?? ""}" PORT=${SERVER_PORT} pnpm --filter @memex/server dev`,
+          command: `COST_PANEL_MEMEXES="*" GOOGLE_CLIENT_ID="" DEV_USER_EMAIL="dev@memex.ai" MEMEX_ANTHROPIC_FAKE=1 MEMEX_MINDSET_FAKE=1 JOURNEY_PREVIEW_DOMAINS="memex.ai" APP_BASE_URL="http://localhost:${SERVER_PORT}" SLACK_TOKEN_ENCRYPTION="${process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext"}" DATABASE_URL="${DATABASE_URL}" MEMEX_WORKSPACE_ID="${process.env.MEMEX_WORKSPACE_ID ?? ""}" PORT=${SERVER_PORT} pnpm --filter @memex/server dev`,
           url: `http://localhost:${SERVER_PORT}/api/health`,
           reuseExistingServer: !process.env.CI,
           timeout: 60_000,

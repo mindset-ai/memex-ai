@@ -157,7 +157,10 @@ export function MindsetAgentHost({
     const el = ref.current;
     if (state.kind !== 'ready' || !el || !saRef.current) return;
     let cancelled = false;
-    fetchToolDefinitions(mode, { reviewer: saRef.current.reviewer === 'true', tenant })
+    // The FULL surface for the mode, not reviewer-filtered: the posture can change while
+    // the agent is mounted (Reviewing ⇄ Editing), and the server re-derives the reviewer
+    // gate on every call anyway (dec-3). The live posture rides situational awareness.
+    fetchToolDefinitions(mode, { tenant })
       .then((defs) => {
         if (cancelled) return;
         const pageTools = buildPageTools(defs, {

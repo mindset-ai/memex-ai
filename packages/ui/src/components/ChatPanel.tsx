@@ -17,6 +17,7 @@ import { Button } from './ui';
 import { PublicAuthButtons } from './PublicAccessControls';
 import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
 import { orgGuidanceText, useMindsetConfig } from '../mindset/useMindsetConfig';
+import { useDocRole } from '../hooks/useDocRole';
 
 // spec-283: the four Spec review actions, re-homed from the Spec page into the
 // agent's idle/empty state (dec-1…dec-4). The prompts are STATIC scaffold text
@@ -350,14 +351,29 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
           <HeaderControls showClear onClear={clearChat} onCollapse={onCollapse} />
         </div>
         {!scopedMode && !mcpToolCalled && <GroundingLine />}
-        <MindsetAgentHost
-          config={mindsetConfig}
-          mode={activeMode}
-          docId={scopedMode ? null : docId}
-          subject={scopedMode ?? docId ?? ''}
-          pageContext={mindsetPageContext}
-          conversationList={!scopedMode}
-        />
+        {/* spec-585: the Memex-owned openers stay Memex's — the Spec's next step (the
+            gate line's own PhaseDirective, spec-578) and the four Specify review
+            prompts (spec-283), which send through the same bridge as typing. */}
+        {!scopedMode && nextStep && (
+          <div data-testid="assistant-next-step" className="flex-none mx-3 mt-3 rounded-md border border-edge bg-surface px-3 pt-2">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
+            <PhaseDirective gate={nextStep} />
+          </div>
+        )}
+        {!scopedMode && doc?.status === 'specify' && (
+          <div data-testid="agent-review-actions" className="flex-none flex flex-wrap items-center gap-2 px-3 py-2 border-b border-edge">
+            {REVIEW_ACTIONS.map((action) => (
+              <Button key={action.buttonId} type="button" variant="secondary" size="sm" onClick={() => sendReviewPrompt(action.buttonId)}>
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
+        {scopedMode ? (
+          <MindsetAgentHost config={mindsetConfig} mode={scopedMode} subject={scopedMode} pageContext={mindsetPageContext} />
+        ) : (
+          <MindsetSpecAgent config={mindsetConfig} docId={docId!} pageContext={mindsetPageContext} />
+        )}
       </div>
     );
   }
@@ -595,4 +611,25 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
       </div>
     </div>
   );
+}
+
+/** spec-585: the Spec agent on Mindset. Adds the viewer's LIVE posture on the Spec — it
+ *  changes when they switch Reviewing ⇄ Editing or a teammate promotes them — to the
+ *  situational awareness, so the agent's context tracks it. The server gate decides
+ *  what may run regardless (dec-3). */
+function MindsetSpecAgent({
+  config,
+  docId,
+  pageContext,
+}: {
+  config: NonNullable<ReturnType<typeof useMindsetConfig>>;
+  docId: string;
+  pageContext: Record<string, string>;
+}) {
+  const { myRole, loading } = useDocRole(docId);
+  const ctx = useMemo(
+    () => (loading ? pageContext : { ...pageContext, reviewer: String(myRole === 'reviewer') }),
+    [pageContext, myRole, loading],
+  );
+  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} conversationList />;
 }
