@@ -178,7 +178,7 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     expect(sec.isError).toBeFalsy();
     const secRef = `${stdRef}/sections/s-1`;
 
-    const res = await callTool(userId, "add_clause", {
+    const res = await callTool(userId, "clause", { verb: "add",
       ref: secRef,
       body: "A second clause.",
       facets: [],
@@ -189,7 +189,7 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     expect(res.isError, "the clause is committed — the call must not report failure").toBeFalsy();
     expect(text).toMatch(/cl-\d+/);
     expect(text).toContain("do not add it again");
-    expect(text).toContain("edit_clause");
+    expect(text).toContain('clause({verb: "edit"');
     expect(errorSpy.mock.calls.flat().some((a) => a instanceof Error)).toBe(true);
 
     errorSpy.mockRestore();

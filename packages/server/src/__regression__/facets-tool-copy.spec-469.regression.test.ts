@@ -82,8 +82,7 @@ describe("spec-469: facets tool copy leads with the outcome, keeps the facet anc
     expect(argsByName.get("create_decision")).toContain("facetBallot");
     expect(argsByName.get("update_task")).toContain("facetBallot");
     expect(argsByName.get("update_decision")).toContain("facetBallot");
-    expect(argsByName.get("add_clause")).toContain("facets");
-    expect(argsByName.get("edit_clause")).toContain("facets");
+    expect(argsByName.get("clause")).toContain("facets");
   });
 
   it("ac-12: formatRoutedStandards is untouched — empty routing yields no readout, no breadcrumb", () => {

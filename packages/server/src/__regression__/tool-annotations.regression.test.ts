@@ -136,9 +136,10 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "section", verb: "delete", effect: "soft",
     evidence: "services/sections.ts deleteSection → status 'deleted', previousStatus captured, s-N frozen",
     recovery: "section({ verb: 'restore' }) → restoreSection" },
-  { tool: "delete_clause", verb: "delete", effect: "soft-unrestorable",
-    evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', clause_refs dropped; no restoreClause exists",
-    openFinding: "t-12: clause(verb: restore) wired to a new restoreClause" },
+  // t-12 closed the clause finding: clause(verb: restore) is wired to restoreClause.
+  { tool: "clause", verb: "delete", effect: "soft",
+    evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', previousStatus captured, clause_refs dropped, cl-N frozen",
+    recovery: "clause({ verb: 'restore' }) → restoreClause (status, position and clause_refs back)" },
 ];
 
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
@@ -158,8 +159,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "section:edit",
   "section:retitle",
   "section:restore",
-  "add_clause:add",
-  "edit_clause:edit",
+  "clause:add",
+  "clause:edit",
+  "clause:restore",
   "create_decision:create",
   "update_decision:update",
   "resolve_decision:resolve",
@@ -295,9 +297,8 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
 
   it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
-    // t-12's section fold closed delete_section's; the clause one is the clause fold's.
-    expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([
-      "delete_clause:delete",
-    ]);
+    // Both are closed: the section fold wired section(verb: restore), the clause fold
+    // clause(verb: restore). Nothing soft-deleted on the tool surface is unrestorable.
+    expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([]);
   });
 });

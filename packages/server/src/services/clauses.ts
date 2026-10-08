@@ -281,6 +281,22 @@ export async function updateClauseBodyTx(
   return row;
 }
 
+/** Bring one soft-deleted clause back inside the caller's transaction (spec-511 t-12,
+ *  dec-3 c-15). It returns to the status it held and to its old position: the live
+ *  siblings at or after that ordinal move down one first [per dec-5], because a live
+ *  clause may have been inserted there while it was deleted. Its handle mentions,
+ *  dropped by the delete, are materialized again. */
+export async function restoreClauseTx(tx: Tx, clause: StandardClause): Promise<StandardClause> {
+  await shiftPositionsFromTx(tx, clause.sectionId, clause.position);
+  const [row] = await tx
+    .update(standardClauses)
+    .set({ status: clause.previousStatus ?? "active", previousStatus: null, updatedAt: new Date() })
+    .where(eq(standardClauses.id, clause.id))
+    .returning();
+  await syncClauseRefsTx(tx, row); // spec-179: a live clause carries its refs again
+  return row;
+}
+
 /** Soft-delete one clause inside the caller's transaction. No resequencing (spec-150
  *  dec-2): the freed `seq` is frozen and every other `cl-N` handle is untouched. */
 export async function softDeleteClauseTx(
@@ -591,6 +607,47 @@ export async function deleteClause(
   return mutate(ctx, keys, async () =>
     db.transaction(async (tx) => {
       const row = await softDeleteClauseTx(tx, clause);
+      await regenerateSectionContentTx(tx, section, actor);
+      return row;
+    }),
+  ).then((row) => {
+    reembedInBackground(memexId, section.id);
+    return row;
+  });
+}
+
+/**
+ * Restore a soft-deleted clause (spec-511 t-12): the undo of deleteClause. It keeps
+ * its `cl-N`, returns to the status and the place it held, and the section content
+ * regenerates with it. A clause whose section is itself deleted is refused: the
+ * section has to come back first, or the clause would be live inside a hidden section.
+ */
+export async function restoreClause(
+  memexId: string,
+  clauseId: string,
+  ctx: RequestCtx = {},
+): Promise<Mutated<StandardClause>> {
+  const clause = await loadOwnedClause(memexId, clauseId);
+  if (clause.status !== "deleted") {
+    throw new ValidationError("Only deleted clauses can be restored; this one is live.");
+  }
+  const section = await loadOwnedSection(memexId, clause.sectionId);
+  if (section.status === "deleted") {
+    throw new ValidationError(
+      `The clause's section s-${section.seq} is deleted. Restore the section first with section(verb: "restore"), then the clause.`,
+    );
+  }
+
+  const keys = [
+    { memexId, docId: clause.docId, entity: "clause" as const, action: "updated" as const },
+    { memexId, docId: clause.docId, entity: "section" as const, action: "updated" as const },
+  ];
+
+  const actor = await resolveActorColumns(ctx);
+
+  return mutate(ctx, keys, async () =>
+    db.transaction(async (tx) => {
+      const row = await restoreClauseTx(tx, clause);
       await regenerateSectionContentTx(tx, section, actor);
       return row;
     }),

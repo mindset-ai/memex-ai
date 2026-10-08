@@ -221,13 +221,6 @@ const SKIPS = new Map<string, string>([
   // throwaway decision (deleting one mutates shared fixtures); soft-delete
   // behaviour is exercised in decisions.integration (b-97).
   ["delete_decision", "soft-delete — decision-ref emission identical to update_decision (probed); covered by decisions.integration"],
-  // spec-161 clause tools emit the clause `cl-N` ref (standards only); a dedicated
-  // probe would need a throwaway standard + section + clause fixture. The ref-emission
-  // path mirrors the section tools, and the terse cl-N response is asserted directly in
-  // tools.test.ts (ac-11) for all three.
-  ["add_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["edit_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["delete_clause", "soft-delete — emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -293,6 +286,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   // beforeAll (not by the propose probe) so its comment seq is stable regardless of
   // which probes run or in what order.
   let acceptCommentRef: string;
+  // spec-511 t-12: the clause verbs are probed on a section and a clause of their own.
+  let clauseSectionRef: string;
+  let clauseRef: string;
 
   beforeAll(async () => {
     memexId = await makeTestMemex("ref-emit");
@@ -486,6 +482,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         { sectionType: "rule-drift", content: "Original rule body for drift probe." },
         { sectionType: "rule-propose", content: "Original rule body for propose probe." },
         { sectionType: "rule-accept", content: "Original rule body for accept probe." },
+        { sectionType: "rule-clause", content: "Original rule body for clause probes." },
       ],
     });
     cleanup.docs.push(std.id);
@@ -513,6 +510,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       "refemit accept rationale",
     );
     acceptCommentRef = `${stdBase}/comments/c-${acceptProposal.comment.seq}`;
+    const clauseSection = std.sections.find((s) => s.sectionType === "rule-clause")!;
+    clauseSectionRef = `${stdBase}/sections/s-${clauseSection.seq}`;
+    const sharedClause = await createClause(memexId, clauseSection.id, "RefEmit: clause probe body.");
+    clauseRef = `${stdBase}/clauses/cl-${sharedClause.seq}`;
   });
 
   // Build the per-tool case registry. One per shared spec that emits a
@@ -853,6 +854,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
+      // ── Clause verbs (spec-511 t-12) ──
+      // The shared clause is edited, then deleted and restored in that order, so it
+      // ends live with its cl-N unchanged.
+      ["clause:add", { input: () => ({ verb: "add", ref: clauseSectionRef, body: "RefEmit: added clause." }) }],
+      ["clause:edit", { input: () => ({ verb: "edit", ref: clauseRef, body: "RefEmit: edited clause." }) }],
+      ["clause:delete", { input: () => ({ verb: "delete", ref: clauseRef }) }],
+      ["clause:restore", { input: () => ({ verb: "restore", ref: clauseRef }) }],
       // ── AC supersession (spec-566 t-2, ac-18) ──
       // Probed HERE rather than in a parallel check of their own, which is what
       // ac-18 asks for: the criterion goes in as a canonical ac-N ref, the
