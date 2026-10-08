@@ -239,8 +239,9 @@ export async function decomposeSection(
 // write rather than a second copy living in the accept path.
 
 /** Insert one clause inside the caller's transaction. Allocates the doc-wide `seq`
- *  (MAX+1, allocate-once), and for a supplied `position` shifts live siblings out of the
- *  way first [per dec-5] so ordinals stay unique and dense. No position → append. */
+ *  (MAX+1, allocate-once), and for a supplied `position` shifts the siblings at or after
+ *  it out of the way first, deleted ones included [per dec-5], so ordinals stay unique.
+ *  No position → append. */
 export async function insertClauseTx(
   tx: Tx,
   memexId: string,
@@ -285,17 +286,24 @@ export async function updateClauseBodyTx(
  *  clause may have been inserted there while it was deleted. Its handle mentions,
  *  dropped by the delete, are materialized again. */
 export async function restoreClauseTx(tx: Tx, clause: StandardClause): Promise<StandardClause> {
-  // Every row from its position on moves down one, this clause included, which the
-  // update below puts back. Since deleted rows shift with their neighbours, nothing
-  // else should hold that position, but a clause deleted before that rule kept a
-  // frozen one a live clause may since have taken.
-  await shiftPositionsFromTx(tx, clause.sectionId, clause.position);
+  // The position is read again here, under a row lock, rather than taken from
+  // `clause`: that row was loaded before this transaction, and an insert committed in
+  // between moves it (#816 review L1). Every row from that position on then moves
+  // down one, this clause included, and the update puts it back. Since deleted rows
+  // shift with their neighbours, nothing else should hold that position, but a clause
+  // deleted before that rule kept a frozen one a live clause may since have taken.
+  const [current] = await tx
+    .select({ position: standardClauses.position })
+    .from(standardClauses)
+    .where(eq(standardClauses.id, clause.id))
+    .for("update");
+  await shiftPositionsFromTx(tx, clause.sectionId, current.position);
   const [row] = await tx
     .update(standardClauses)
     .set({
       status: clause.previousStatus ?? "active",
       previousStatus: null,
-      position: clause.position,
+      position: current.position,
       updatedAt: new Date(),
     })
     .where(eq(standardClauses.id, clause.id))
