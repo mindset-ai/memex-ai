@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { emitAcEvents } from "../e2e/helpers/emit-ac.js";
 
 // spec-585 t-9 (ac-38): one real read-only turn on memex-skills through the REAL
 // `<mindset-agent>` — the element loads from the Mindset host, the session mints, the
@@ -9,6 +10,16 @@ const NAMESPACE = process.env.LIVE_NAMESPACE ?? "";
 const TOKEN = process.env.LIVE_SESSION_TOKEN ?? "";
 
 test.skip(!process.env.LIVE_BASE_URL || !NAMESPACE, "LIVE_BASE_URL and LIVE_NAMESPACE are required");
+
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status === "skipped") return;
+  await emitAcEvents(
+    ["mindset-prod/memex-building-itself/specs/spec-585/acs/ac-38"],
+    testInfo.status === "passed" ? "pass" : "fail",
+    `packages/ui/e2e-live/mindset-skills.live.spec.ts::${testInfo.title}`,
+    testInfo.duration ?? 0,
+  );
+});
 
 test("the Skills agent answers a real turn by calling a Memex read page tool", async ({ page }) => {
   if (TOKEN) {
