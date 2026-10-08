@@ -83,15 +83,19 @@ async function liveClausesForSection(tx: Tx, sectionId: string): Promise<Standar
 }
 
 /**
- * Make room at `fromPosition` by pushing every LIVE sibling at or after it down one.
+ * Make room at `fromPosition` by pushing every sibling at or after it down one, deleted ones included.
  *
  * spec-530 dec-5 (issue-1, ac-23). Inserting at an occupied ordinal used to simply write
  * the duplicate, and `add_clause`'s optional `position` makes that reachable by any
  * caller. t-4's anchor→ordinal translation hits it on every `add` by construction, since
  * "insert before cl-N" resolves to an ordinal that is by definition already taken.
  *
- * Soft-deleted rows are excluded, matching liveClausesForSection's filter: a deleted
- * clause has no place in the order and must not consume an ordinal.
+ * Soft-deleted rows move too (spec-511 t-12, #815 review M1). A deleted clause is
+ * hidden from composition by liveClausesForSection's filter, but it keeps the
+ * position restoreClause puts it back at. Left behind by an insert ahead of it, that
+ * position would land the restored clause before a neighbour it used to follow.
+ * Every row of the section shifting together keeps each one's place relative to the
+ * others, and keeps positions unique across live and deleted rows alike.
  */
 async function shiftPositionsFromTx(
   tx: Tx,
@@ -101,13 +105,7 @@ async function shiftPositionsFromTx(
   await tx
     .update(standardClauses)
     .set({ position: sql`${standardClauses.position} + 1` })
-    .where(
-      and(
-        eq(standardClauses.sectionId, sectionId),
-        ne(standardClauses.status, "deleted"),
-        gte(standardClauses.position, fromPosition),
-      ),
-    );
+    .where(and(eq(standardClauses.sectionId, sectionId), gte(standardClauses.position, fromPosition)));
 }
 
 async function maxClauseSeqTx(tx: Tx, docId: string): Promise<number> {
@@ -282,15 +280,24 @@ export async function updateClauseBodyTx(
 }
 
 /** Bring one soft-deleted clause back inside the caller's transaction (spec-511 t-12,
- *  dec-3 c-15). It returns to the status it held and to its old position: the live
- *  siblings at or after that ordinal move down one first [per dec-5], because a live
+ *  dec-3 c-15). It returns to the status it held and to its old position: the
+ *  siblings at or after that ordinal move down one first [per dec-5], because a
  *  clause may have been inserted there while it was deleted. Its handle mentions,
  *  dropped by the delete, are materialized again. */
 export async function restoreClauseTx(tx: Tx, clause: StandardClause): Promise<StandardClause> {
+  // Every row from its position on moves down one, this clause included, which the
+  // update below puts back. Since deleted rows shift with their neighbours, nothing
+  // else should hold that position, but a clause deleted before that rule kept a
+  // frozen one a live clause may since have taken.
   await shiftPositionsFromTx(tx, clause.sectionId, clause.position);
   const [row] = await tx
     .update(standardClauses)
-    .set({ status: clause.previousStatus ?? "active", previousStatus: null, updatedAt: new Date() })
+    .set({
+      status: clause.previousStatus ?? "active",
+      previousStatus: null,
+      position: clause.position,
+      updatedAt: new Date(),
+    })
     .where(eq(standardClauses.id, clause.id))
     .returning();
   await syncClauseRefsTx(tx, row); // spec-179: a live clause carries its refs again

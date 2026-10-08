@@ -173,16 +173,16 @@ describe("clause(verb: delete) and clause(verb: restore)", () => {
     expect(await sectionContent(s.id)).toContain("Middle rule.");
   });
 
-  it("restore goes back to its old place even when a clause was inserted there meanwhile", async () => {
+  it("an insert at the deleted clause's slot lands before it, as it would had the clause been live", async () => {
     const s = await seedSection("reclaim");
     const c = await addClause(s.ref, "Second.");
     await call({ verb: "delete", ref: c.ref });
-    // A new clause takes ordinal 2 while the deleted one still holds it on its row.
+    // Inserting at 2 moves every row from 2 on down one, the deleted one included
+    // (#815 review M1), so the restored clause comes back after the newcomer.
     await call({ verb: "add", ref: s.ref, body: "Newcomer.", position: 2 });
     await call({ verb: "restore", ref: c.ref });
-    expect(await liveBodies(s.id)).toEqual(["First reclaim.", "Second.", "Newcomer."]);
-    // dec-5: live ordinals stay unique. Without the shift the two would tie at 2,
-    // and only the seq tiebreaker would decide the order.
+    expect(await liveBodies(s.id)).toEqual(["First reclaim.", "Newcomer.", "Second."]);
+    // dec-5: live ordinals stay unique, so no order is left to the seq tiebreaker.
     const positions = (
       await db
         .select()
@@ -190,6 +190,32 @@ describe("clause(verb: delete) and clause(verb: restore)", () => {
         .where(and(eq(standardClauses.sectionId, s.id), ne(standardClauses.status, "deleted")))
     ).map((r) => r.position);
     expect(new Set(positions).size).toBe(positions.length);
+  });
+
+  it("restore keeps the clause's place relative to its neighbours when a clause was inserted before it meanwhile", async () => {
+    const s = await seedSection("before");
+    await addClause(s.ref, "B.");
+    const c = await addClause(s.ref, "C.");
+    await call({ verb: "delete", ref: c.ref });
+    // An insert ahead of the deleted clause renumbers every live row after it.
+    await call({ verb: "add", ref: s.ref, body: "N.", position: 1 });
+    await call({ verb: "restore", ref: c.ref });
+    expect(await liveBodies(s.id)).toEqual(["N.", "First before.", "B.", "C."]);
+  });
+
+  it("restore puts back a clause whose frozen position a live clause has since taken, ahead of it and without a tie", async () => {
+    const s = await seedSection("legacy");
+    const c = await addClause(s.ref, "Old.");
+    await call({ verb: "delete", ref: c.ref });
+    const frozen = (await clause(c.id)).position;
+    // A clause deleted before deleted rows shifted with their neighbours kept a
+    // frozen position that a live insert could then take. Recreate that state.
+    const live = await addClause(s.ref, "Took its slot.");
+    await db.update(standardClauses).set({ position: frozen }).where(eq(standardClauses.id, live.id));
+    await call({ verb: "restore", ref: c.ref });
+    expect(await liveBodies(s.id)).toEqual(["First legacy.", "Old.", "Took its slot."]);
+    expect((await clause(c.id)).position).toBe(frozen);
+    expect((await clause(live.id)).position).toBe(frozen + 1);
   });
 
   it("restore materializes the clause's handle mentions again, which delete dropped", async () => {
@@ -224,8 +250,24 @@ describe("clause(verb: delete) and clause(verb: restore)", () => {
   it("delete refuses any argument but ref, and leaves the clause live", async () => {
     const s = await seedSection("delete-alone");
     const c = await addClause(s.ref, "Keep me.");
-    await expect(call({ verb: "delete", ref: c.ref, body: "x" })).rejects.toThrow(/does not take `body`/);
+    for (const [arg, value] of [["body", "x"], ["position", 1], ["facets", []], ["testability", { isObligation: true, testable: false }]] as const) {
+      await expect(call({ verb: "delete", ref: c.ref, [arg]: value })).rejects.toThrow(
+        new RegExp(`does not take \`${arg}\``),
+      );
+    }
     expect((await clause(c.id)).status).not.toBe("deleted");
+  });
+
+  it("restore refuses any argument but ref, and leaves the clause deleted", async () => {
+    const s = await seedSection("restore-alone");
+    const c = await addClause(s.ref, "Stay down.");
+    await call({ verb: "delete", ref: c.ref });
+    for (const [arg, value] of [["body", "x"], ["position", 1], ["facets", []], ["testability", { isObligation: true, testable: false }]] as const) {
+      await expect(call({ verb: "restore", ref: c.ref, [arg]: value })).rejects.toThrow(
+        new RegExp(`does not take \`${arg}\``),
+      );
+    }
+    expect((await clause(c.id)).status).toBe("deleted");
   });
 });
 
