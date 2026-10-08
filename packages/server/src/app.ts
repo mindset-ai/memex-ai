@@ -23,6 +23,7 @@ import { docAssigneesRouter } from "./routes/doc-assignees.js";
 import { versionsRouter } from "./routes/versions.js";
 import { executionPlans } from "./routes/execution-plans.js";
 import { llmRouter } from "./routes/llm.js";
+import { mindsetRouter } from "./routes/mindset.js";
 import { docEventsRouter } from "./routes/doc-events.js";
 import { activity } from "./routes/activity.js";
 import { qaReports } from "./routes/qa-reports.js";
@@ -345,6 +346,11 @@ mountFlatApi(app, "orgs", scaffoldRouter);
 app.route("/api/:namespace/:memex/scaffold", personalScaffoldRouter);
 app.use("/api/:namespace/:memex/llm/*", sessionMiddleware);
 app.route("/api/:namespace/:memex/llm", llmRouter);
+// spec-585 (std-11): the in-app agent session route — the only holder of the
+// Mindset org API key. Path-prefixed only (std-5): the session's attribution names
+// the Memex it serves, so there is deliberately no flat /api/mindset mount.
+app.use("/api/:namespace/:memex/mindset/*", sessionMiddleware);
+app.route("/api/:namespace/:memex/mindset", mindsetRouter);
 // Tenancy-scoped membership / admin surfaces — drift fix to t-12. These were
 // previously mounted flat at /api/team, /api/invites, and /api/orgs/current/*
 // but their handlers all read `ctx.currentMemexId`, which memexResolver only

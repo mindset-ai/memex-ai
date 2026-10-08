@@ -252,3 +252,6 @@ export {
   coverageAnnotationSuffix,
 } from './ac-coverage.js';
 export type { CoverageAnnotations } from './ac-coverage.js';
+// spec-585 (dec-4): the one list of Memex's in-app Mindset agents.
+export { MINDSET_AGENTS, mindsetHandleForMode, mindsetAgentByHandle } from './mindset-agents.js';
+export type { MindsetAgentMode, MindsetAgentEntry } from './mindset-agents.js';
