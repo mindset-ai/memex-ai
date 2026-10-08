@@ -68,6 +68,42 @@ describe("standard refuses what the folded schema can no longer require", () => 
     },
   );
 
+  // spec-511 issue-6: flag-drift and propose-change refuse another verb's arguments
+  // too. The MCP schema is loose and the in-app path skips it, so an ignored argument
+  // would let an agent report a change that never landed.
+  it.each([
+    ["flag-drift", "operations", [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }]],
+    ["flag-drift", "rationale", "x"],
+    ["flag-drift", "body", "x"],
+    ["propose-change", "observation", "x"],
+    ["propose-change", "decisionRef", "x"],
+    ["propose-change", "body", "x"],
+  ])("%s refuses a supplied %s instead of ignoring it", async (verb, arg, value) => {
+    const base = verb === "flag-drift"
+      ? { ref: "ns/mx/standards/std-1/sections/s-1", observation: "drifted" }
+      : { operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }] };
+    const { ctx, resolveRef } = untouchableCtx();
+    await expect(standardSpec.handler({ verb, ...base, [arg]: value }, ctx)).rejects.toThrowError(
+      new RegExp(`standard\\(verb: "${verb}"\\)\` does not take \`${arg}\``),
+    );
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it("propose-change refuses a top-level ref and points to operations[].ref", async () => {
+    const { ctx, resolveRef } = untouchableCtx();
+    await expect(
+      standardSpec.handler(
+        {
+          verb: "propose-change",
+          ref: "ns/mx/standards/std-1",
+          operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }],
+        },
+        ctx,
+      ),
+    ).rejects.toThrowError(/does not take `ref`\. Name each target clause as the `ref` of an entry in `operations`\./);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
   // Each verb's body checks the entity kind its ref must resolve to, so feeding one
   // verb the entity another verb wants tells the bodies apart: a swapped dispatch
   // would refuse with the OTHER verb's message.
