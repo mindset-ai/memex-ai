@@ -17,15 +17,26 @@
 //
 // Verifies spec-389 ac-1 (the one visual standard) and ac-4 (the standards +
 // issues agents live on their surfaces).
+//
+// spec-585 REPLACED CLAIMS: each panel now hosts a Mindset agent (the e2e server mounts
+// the fake element). The legacy static intro card (agent-intro-*), the chat-markdown
+// message area and the chat-input textarea belonged to Memex's own renderer and are
+// gone — Mindset's element owns the transcript, its empty state and the composer. The
+// nearest claims asserted instead: the panel hosts the mode's Mindset agent
+// (chat-panel-mindset + <mindset-agent agent="memex-…">), NO turn runs on arrival (no
+// assistant output in the transcript — dec-1's "no money-burning opening turn"), and
+// the agent's composer is live; collapse removes the agent, reopen remounts it.
 
 import { test, expect, tenantPath, type TestResources } from "./helpers/index.js";
 import { seedOrgTenant, type SeededOrgTenant } from "./helpers/retained.js";
 import { emitAcEvents } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
+import { waitForAgent } from "./helpers/mindset-fake.js";
 
 const AC = [
   "mindset-prod/memex-building-itself/specs/spec-389/acs/ac-1",
   "mindset-prod/memex-building-itself/specs/spec-389/acs/ac-4",
+  "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18",
 ];
 
 interface AgentSeed {
@@ -66,15 +77,16 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText("Standards agent")).toBeVisible();
 
-    // It opens with the shared STATIC intro card — and, per dec-1, NO opening LLM
-    // turn: an assistant message would render a chat-markdown block, and there are
-    // none on arrival. The intro persists because the thread is empty.
-    await expect(page.getByTestId("agent-intro-standards")).toBeVisible();
-    await expect(page.getByTestId("chat-markdown")).toHaveCount(0);
+    // It hosts the standards Mindset agent — and, per dec-1, NO opening LLM turn:
+    // the transcript carries no assistant output on arrival.
+    await expect(panel.getByTestId("chat-panel-mindset")).toBeVisible();
+    await waitForAgent(page);
+    await expect(panel.locator("mindset-agent")).toHaveAttribute("agent", "memex-standards");
+    await expect(page.getByTestId("mindset-fake-assistant")).toHaveCount(0);
 
     // The conversation is LIVE on arrival (standards mode binds no doc), so a
     // member can immediately ask about the Standards.
-    await expect(page.getByTestId("chat-input")).toBeEnabled();
+    await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
 
     // The Standards content (the explain target) renders beside it.
     await expect(page.getByTestId("standards-view-toggle")).toBeVisible();
@@ -90,10 +102,12 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText("Issues agent")).toBeVisible();
 
-    // Same shared shell: static intro card, no opening LLM turn, live input.
-    await expect(page.getByTestId("agent-intro-issues")).toBeVisible();
-    await expect(page.getByTestId("chat-markdown")).toHaveCount(0);
-    await expect(page.getByTestId("chat-input")).toBeEnabled();
+    // Same shared shell: the issues Mindset agent, no opening LLM turn, live composer.
+    await expect(panel.getByTestId("chat-panel-mindset")).toBeVisible();
+    await waitForAgent(page);
+    await expect(panel.locator("mindset-agent")).toHaveAttribute("agent", "memex-issues");
+    await expect(page.getByTestId("mindset-fake-assistant")).toHaveCount(0);
+    await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
 
     // The Issues content renders beside it (the page H1, not the "Issues agent"
     // panel heading — hence exact).
@@ -109,16 +123,19 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     const panel = page.getByTestId("standards-assistant-panel");
     await expect(panel).toBeVisible({ timeout: 15_000 });
 
-    // Collapse: the header control closes the panel to its thin strip; the chat
-    // input goes away and the strip takes its place (the kanban Done-column shape).
+    await expect(panel.locator("mindset-agent")).toHaveCount(1, { timeout: 15_000 });
+
+    // Collapse: the header control closes the panel to its thin strip; the agent
+    // goes away and the strip takes its place (the kanban Done-column shape).
     await page.getByTestId("chat-collapse").click();
     const strip = page.getByTestId("standards-assistant-panel-collapsed");
     await expect(strip).toBeVisible();
-    await expect(page.getByTestId("chat-input")).toHaveCount(0);
+    await expect(page.locator("mindset-agent")).toHaveCount(0);
 
-    // Reopen: clicking the strip restores the full panel and its live input.
+    // Reopen: clicking the strip restores the full panel and its live agent.
     await strip.click();
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId("chat-input")).toBeEnabled();
+    await expect(panel.locator("mindset-agent")).toHaveCount(1, { timeout: 15_000 });
+    await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
   });
 });

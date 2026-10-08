@@ -25,6 +25,11 @@
 //
 // Verifies spec-516 ac-22 (this journey exists and covers the flow) and ac-21 (the
 // behaviour it asserts).
+//
+// spec-585: the web agent is a Mindset agent (the e2e server mounts the fake element),
+// so "the agent is there" is the `<mindset-agent>` element in the panel, not Memex's
+// old chat-input textarea — which no longer exists and would make the negative legs
+// pass vacuously.
 
 import { test, expect, tenantPath, type TestResources } from "./helpers/index.js";
 import {
@@ -108,7 +113,8 @@ async function goto(page: Page, seed: DesktopSeed, path: string) {
 
 /** The agent is gone entirely — the panel AND its collapsed strip. */
 async function expectNoAgent(page: Page) {
-  await expect(page.getByTestId("chat-input")).toHaveCount(0);
+  await expect(page.locator("mindset-agent")).toHaveCount(0);
+  await expect(page.getByTestId("chat-panel-mindset")).toHaveCount(0);
   await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
   await expect(page.getByTestId("chat-collapse")).toHaveCount(0);
 }
@@ -129,7 +135,8 @@ test2.describe("Desktop-hosted Spec hides the web agent (spec-516 dec-10)", () =
 
     // The control leg: nothing about the browser experience changes, so if this
     // ever goes red the rule has leaked out of the desktop.
-    await expect(page.getByTestId("chat-input")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("mindset-agent")).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Desktop Spec layout" })).toBeVisible();
   });
 
@@ -172,6 +179,7 @@ test2.describe("Desktop-hosted Spec hides the web agent (spec-516 dec-10)", () =
 
     // dec-10's scope is Spec pages only. If this goes red the change is broader
     // than the decision authorised.
-    await expect(page.getByTestId("chat-input")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("mindset-agent")).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
   });
 });

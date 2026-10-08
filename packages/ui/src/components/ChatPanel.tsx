@@ -355,8 +355,8 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             gate line's own PhaseDirective, spec-578) and the four Specify review
             prompts (spec-283), which send through the same bridge as typing. */}
         {!scopedMode && nextStep && (
-          <div data-testid="assistant-next-step" className="flex-none mx-3 mt-3 rounded-md border border-edge bg-surface px-3 pt-2">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
+          <div data-testid="assistant-next-step" className="chat-bubble flex-none mx-3 mt-3 rounded-md border border-edge bg-surface px-3 pt-2">
+            <p className="chat-bubble-who mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
             <PhaseDirective gate={nextStep} />
           </div>
         )}

@@ -1,31 +1,29 @@
 import { test, expect, tenantPath, sendChat } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
-import {
-  clearAnthropicQueue,
-  queueAnthropicResponse,
-} from "./helpers/anthropic-fake.js";
+import { agentSaid, emitAnnotatedAcs, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 
-// Journey 8: Agent chat streaming + persistence
-// Drives the /api/llm/chat SSE flow end-to-end through the React UI using the Anthropic
-// fake. Verifies that:
-//   1. Text deltas stream into the ChatPanel message area (not batched until completion)
-//   2. The completed turn persists to the conversations + messages tables (tenant-scoped)
+// Journey 8: Agent chat turn + persistence (spec-585: on the Mindset agent)
 //
-// RE-BASE NOTE (spec-172 t-5 / issue-2): the original journey also asserted that
-// "reloading re-hydrates the thread". That is RETIRED behavior — spec-159's
-// ChatContext clears the remote conversation on doc-open (clearConversationRemote)
-// and no longer calls loadConversation on mount: opening a Spec deliberately
-// starts the chat idle/empty. Surfaced as spec-172 issue-2 rather than silently
-// patched; the reload-rehydration assertion is removed here (the streaming +
-// persistence coverage above is what remains true).
+// spec-585 REPLACED CLAIMS. This journey used to prove (1) that SSE text_delta events
+// from /api/llm/chat streamed into Memex's own chat renderer and (2) that the completed
+// turn persisted to Memex's conversations + messages tables. Neither exists on Mindset:
+// the transcript is Mindset's own element (it streams and stores the messages), and
+// Memex keeps only a per-user POINTER to the Mindset conversation (dec-5). The nearest
+// Memex-owned claims, asserted here instead:
+//   1. A message typed into the Spec page's agent reaches the agent and its reply
+//      renders in the docked panel (the round trip through the host).
+//   2. The completed turn's conversation id is persisted server-side as the user's
+//      pointer for (memex-spec, this Spec) — the Mindset-world "the turn persisted".
 //
-// Relies on MEMEX_ANTHROPIC_FAKE=1 being set on the E2E server process (see
-// playwright.config.ts). Queue manipulation happens via POST /api/__test__/anthropic-queue.
+// (RE-BASE NOTE, spec-172 t-5 / issue-2: reload re-hydration was retired long before
+// spec-585; resume-on-reload is now journey-92's claim.)
 
-test("agent chat streams assistant text and persists the turn", async ({
-  page,
-  resources,
-}) => {
+const SPEC585 = "mindset-prod/memex-building-itself/specs/spec-585";
+
+test.afterEach(async ({}, testInfo) => emitAnnotatedAcs(testInfo, "journey-8-agent-chat-streaming.spec.ts"));
+
+test("agent chat answers a turn and persists the conversation pointer", async ({ page, resources }) => {
+  test.info().annotations.push({ type: "ac", description: `${SPEC585}/acs/ac-18` });
   const slug = resources.slug("j8");
   const tenant = await seedOrgTenant({ slug });
   const { docId } = await seedSpec({
@@ -34,57 +32,35 @@ test("agent chat streams assistant text and persists the turn", async ({
     purpose: "Test that the agent can talk to us.",
   });
 
-  // Prime the fake with one response for this single turn. Small per-delta delay so the
-  // SSE flush is observable — 0ms would land as a single React batch and defeat the point.
-  await clearAnthropicQueue();
-  await queueAnthropicResponse({
-    textDeltas: ["The ", "plan ", "looks ", "good."],
-    content: [{ type: "text", text: "The plan looks good." }],
-    stopReason: "end_turn",
-    deltaDelayMs: 30,
-  });
-
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
+  await expect(page.getByText(/Test that the agent can talk to us/)).toBeVisible({ timeout: 15_000 });
+  await waitForAgent(page);
+  await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
 
-  // Wait for the doc (and thus ChatContext's docId wiring) to be ready before
-  // chatting — sending before the agent graph is bound silently no-ops.
-  await expect(page.getByText(/Test that the agent can talk to us/)).toBeVisible({
-    timeout: 15_000,
-  });
-
-  // Send the message deterministically (fill → wait for Send to enable → click;
-  // pressing Enter can race the controlled-input state and silently no-op).
+  await queueAgentTurn(page, [{ say: "The plan looks good." }]);
   await sendChat(page, "What do you think?");
 
-  // Assert the assistant message renders the completed text. We don't try to catch every
-  // intermediate delta (Playwright poll granularity is coarser than the 30ms per delta);
-  // instead we verify the final rendered content, which only arrives if deltas streamed.
-  const chatMarkdown = page.getByTestId("chat-markdown");
-  await expect(chatMarkdown).toHaveText(/The plan looks good\./, {
+  // The user's turn reached the agent, and the reply renders in the docked panel.
+  await expect(page.getByTestId("mindset-fake-user").filter({ hasText: "What do you think?" })).toBeVisible({
     timeout: 10_000,
   });
+  await agentSaid(page, /The plan looks good\./).toBeVisible({ timeout: 10_000 });
 
-  // Streaming indicator should disappear when the turn completes.
-  await expect(page.getByText(/Thinking/i)).toBeHidden({ timeout: 10_000 });
-
-  // saveConversation runs in the background after the turn — poll the API until the
-  // thread is persisted. 2 messages: the user's question + the assistant's reply.
-  // The conversation is persisted under the TENANT-SCOPED llm path the UI uses
-  // (/api/<ns>/<mx>/llm/conversations/:docId — the flat /api/llm read resolves
-  // the dev user's PERSONAL memex, not this seeded org memex, so it would miss
-  // the thread). Hit the API origin directly via the browser context so the dev
-  // session cookie rides along.
+  // The conversation the element announced is stored as this user's pointer for this
+  // Spec's agent — read back from the API, not from page state. Hit the API origin
+  // directly via the browser context so the dev session cookie rides along.
+  await expect(page.locator("mindset-agent")).toHaveAttribute("conversation-id", /^fake-conv-/);
+  const conversationId = await page.locator("mindset-agent").getAttribute("conversation-id");
   const apiBase = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
-  const convPath = `/api/${tenant.namespaceSlug}/${tenant.memexSlug}/llm/conversations/${docId}`;
+  const pointer = `${apiBase}/api/${tenant.namespaceSlug}/${tenant.memexSlug}/mindset/conversation?agent=memex-spec&subject=${docId}`;
   await expect
     .poll(
       async () => {
-        const res = await page.request.get(`${apiBase}${convPath}`);
-        if (!res.ok()) return 0;
-        const body = await res.json();
-        return Array.isArray(body.messages) ? body.messages.length : 0;
+        const res = await page.request.get(pointer);
+        if (!res.ok()) return null;
+        return ((await res.json()) as { conversationId: string | null }).conversationId;
       },
-      { timeout: 10_000 }
+      { timeout: 10_000 },
     )
-    .toBeGreaterThanOrEqual(2);
+    .toBe(conversationId);
 });

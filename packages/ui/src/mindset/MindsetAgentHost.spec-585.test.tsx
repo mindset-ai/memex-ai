@@ -25,18 +25,23 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('./api', () => api);
+// One stable object, like the real ChatContext's useCallback'd functions — a fresh
+// function per render would re-run every effect keyed on it.
+const chat = vi.hoisted(() => ({
+  registerExternalAgent: (a: ExternalAgent) => {
+    bridge.agent = a;
+    return () => {
+      if (bridge.agent === a) bridge.agent = null;
+    };
+  },
+  expectExternalAgent: (e: boolean) => {
+    bridge.expected.push(e);
+  },
+  navigateSurface: () => {},
+  offerToolResult: () => {},
+}));
 vi.mock('../components/ChatContext', () => ({
-  useChat: () => ({
-    registerExternalAgent: (a: ExternalAgent) => {
-      bridge.agent = a;
-      return () => {
-        if (bridge.agent === a) bridge.agent = null;
-      };
-    },
-    expectExternalAgent: (e: boolean) => bridge.expected.push(e),
-    navigateSurface: vi.fn(),
-    offerToolResult: vi.fn(),
-  }),
+  useChat: () => chat,
 }));
 vi.mock('../components/ThemeContext', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
@@ -109,6 +114,19 @@ describe('the ChatContext bridge', () => {
     act(() => bridge.agent!.send('What is open?'));
     await waitFor(() => expect(screen.getByText('Read it.')).toBeTruthy());
     expect(api.executeAgentTool).toHaveBeenCalledWith('spec', 'get_doc', { ref: 'acme/main/specs/spec-7' }, { docId: 'd1', tenant: undefined });
+  });
+
+  // spec-585 t-7 (journey-61): a send queued while the host is still loading (the
+  // post-creation landing seed) must survive loading → ready. Releasing the
+  // expectation on that transition dropped ChatContext's queue, so the landed Spec
+  // agent never got its opening turn. Only unmount (or unavailable) may release it.
+  it('keeps expecting the agent across loading → ready, so a queued send is not dropped', async () => {
+    tagAc(AC(3));
+    const view = await mounted();
+    await waitFor(() => expect(bridge.agent).not.toBeNull());
+    expect(bridge.expected).not.toContain(false);
+    view.unmount();
+    expect(bridge.expected.at(-1)).toBe(false);
   });
 
   it('Clear forgets the pointer and starts a fresh conversation — a new configure() with no id', async () => {

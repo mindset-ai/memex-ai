@@ -1,32 +1,36 @@
 import { test, expect, bareUrl, emitAcEvents } from "./helpers/index.js";
+import type { Page } from "@playwright/test";
 import { seedOrgTenant } from "./helpers/retained.js";
-import {
-  clearAnthropicQueue,
-  queueAnthropicResponse,
-} from "./helpers/anthropic-fake.js";
+import { agentSaid, agentToolCalls, queueAgentTurn, type AgentStep } from "./helpers/mindset-fake.js";
 
 // spec-230 — in-app Spec creation reaches web ↔ MCP parity: a substantial input
 // fleshes out into a RICH, multi-section Spec (sections + decision + AC) and the
 // user lands ON the populated Spec; a vague one-liner stays LIGHT (overview only).
 //
-// The Anthropic SDK is the ONLY faked seam (MEMEX_ANTHROPIC_FAKE=1) — the
-// create_doc / add_section / create_decision / create_ac tools execute for real
-// against a freshly seeded, isolated memex, so the authored sections/decision/AC
-// are genuine server state. Because the memex is fresh, the first created Spec is
-// deterministically `spec-1` (nextSpecHandle is per-memex), which lets us pre-queue
-// the authoring turns with a known ref.
+// spec-585: the New Spec modal now hosts the Mindset creation agent (the e2e server
+// mounts the fake element). The agent is SCRIPTED — its page tools (create_doc /
+// add_section / create_decision / create_ac) execute for real through
+// /agent-tools/execute against a freshly seeded, isolated memex, so the authored
+// sections/decision/AC are genuine server state. Because the memex is fresh, the first
+// created Spec is deterministically `spec-1` (nextSpecHandle is per-memex), which lets
+// us pre-queue the authoring steps with a known ref.
 //
-// Scope boundary (honest): with a faked model the journey proves the PLUMBING —
-// the creation loop continues past create_doc, executes real authoring tools, and
-// the modal lands the user on the populated Spec (rich) vs. stops at a light Spec
-// (vague). The model's input-driven JUDGMENT (deciding a substantial doc warrants
-// richness) is the prompt's job and is pinned by system-prompt.creation-parity
-// (ac-8); it is not faked here.
+// spec-585 REPLACED CLAIM: the legacy modal rendered collapsed "Ran <tool>" markers,
+// which this journey asserted. Mindset renders its own tool rows, so the journey now
+// asserts the page-tool RESULTS the server returned (none an error) and — for the light
+// case — the persisted Spec itself (no body sections), read back from the API.
+//
+// Scope boundary (honest): with a scripted agent the journey proves the PLUMBING —
+// authoring tools run for real past create_doc, and the modal lands the user on the
+// populated Spec (rich) vs. stops at a light Spec (vague). The model's input-driven
+// JUDGMENT (deciding a substantial doc warrants richness) is the prompt's job and is
+// pinned by system-prompt.creation-parity (ac-8); it is not faked here.
 
 const SPEC230 = "mindset-prod/memex-building-itself/specs/spec-230";
 const AC_RICH = `${SPEC230}/acs/ac-11`; // paste → rich, lands on Spec
 const AC_NAV = `${SPEC230}/acs/ac-9`; // loop continues + navigates
 const AC_LIGHT = `${SPEC230}/acs/ac-4`; // vague → light, no stub scaffolding
+const AC_MINDSET = "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18";
 
 const SUBSTANTIAL_DOC = [
   "# Realtime Presence PRD",
@@ -49,19 +53,27 @@ const SUBSTANTIAL_DOC = [
   "- Do we debounce rapid focus/blur churn server-side or client-side?",
 ].join("\n");
 
+/** Open the New Spec modal from the board and send `text` through its agent. */
+async function createThroughModal(page: Page, steps: AgentStep[], text: string): Promise<void> {
+  await page.getByRole("button", { name: "+ New Spec" }).click();
+  const modal = page.getByTestId("new-spec-modal-mindset");
+  await expect(modal).toBeVisible();
+  await queueAgentTurn(page, steps);
+  await modal.getByTestId("mindset-fake-input").fill(text);
+  await modal.getByTestId("mindset-fake-send").click();
+}
+
 test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)", () => {
   test.afterEach(async ({}, testInfo) => {
     await emitAcEvents(
-      [AC_RICH, AC_NAV, AC_LIGHT],
+      [AC_RICH, AC_NAV, AC_LIGHT, AC_MINDSET],
       testInfo.status === "passed" ? "pass" : "fail",
       `packages/ui/e2e/journey-26-creation-parity.spec.ts::${testInfo.title}`,
       testInfo.duration,
     );
   });
 
-  test("a substantial document fleshes out into a rich, multi-section Spec the user lands on", async ({
-    page,
-  }) => {
+  test("a substantial document fleshes out into a rich, multi-section Spec the user lands on", async ({ page }) => {
     const tenant = await seedOrgTenant({
       slug: "spec230-rich",
       ownerEmail: "dev@memex.ai",
@@ -71,132 +83,72 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
 
     // Bootstrap the dev session, then land on the seeded memex's Specs board.
     await page.goto(bareUrl("/"), { waitUntil: "commit" });
-    await page.goto(
-      bareUrl(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs`),
-    );
-    await expect(page.getByRole("heading", { name: "Specs" })).toBeVisible({
-      timeout: 15_000,
-    });
+    await page.goto(bareUrl(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs`));
+    await expect(page.getByRole("heading", { name: "Specs" })).toBeVisible({ timeout: 15_000 });
 
-    // Queue the agent's authoring turns. Turn 1 creates the Spec; turns 2–5 flesh
-    // it out (two body sections + a decision + a scope AC) against the real spec-1;
-    // turn 6 is the closing hand-off text. This is exactly the MCP authoring shape.
-    await clearAnthropicQueue();
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
+    // The agent's authoring run: create the Spec, then flesh it out (two body sections
+    // + a decision + a scope AC) against the real spec-1, then the closing hand-off
+    // text. This is exactly the MCP authoring shape.
+    await createThroughModal(
+      page,
+      [
         {
-          type: "tool_use",
-          id: "c230_create",
-          name: "create_doc",
-          input: {
+          tool: "create_doc",
+          args: {
             title: "Realtime Presence",
-            purpose:
-              "Live presence: show who is viewing a document, in real time, over the existing SSE bus.",
+            purpose: "Live presence: show who is viewing a document, in real time, over the existing SSE bus.",
             docType: "spec",
           },
         },
-      ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
         {
-          type: "tool_use",
-          id: "c230_design",
-          name: "add_section",
-          input: {
+          tool: "add_section",
+          args: {
             ref: specRef,
             sectionType: "design",
             title: "Design",
-            content:
-              "Avatar stack in the doc header; overflow collapses to a +N pill.",
+            content: "Avatar stack in the doc header; overflow collapses to a +N pill.",
           },
         },
-      ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
         {
-          type: "tool_use",
-          id: "c230_arch",
-          name: "add_section",
-          input: {
+          tool: "add_section",
+          args: {
             ref: specRef,
             sectionType: "architecture",
             title: "Architecture",
-            content:
-              "Ephemeral presence channel keyed by docId on the SSE bus; not persisted.",
+            content: "Ephemeral presence channel keyed by docId on the SSE bus; not persisted.",
           },
         },
-      ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
         {
-          type: "tool_use",
-          id: "c230_dec",
-          name: "create_decision",
-          input: {
+          tool: "create_decision",
+          args: {
             ref: specRef,
             title: "Debounce focus/blur churn client-side or server-side?",
             context: "Rapid focus/blur could flood the bus.",
           },
         },
-      ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
         {
-          type: "tool_use",
-          id: "c230_ac",
-          name: "create_ac",
-          input: {
+          tool: "create_ac",
+          args: {
             ref: specRef,
             kind: "scope",
-            statement:
-              "Active viewers' avatars appear in the doc header within one second of joining.",
+            statement: "Active viewers' avatars appear in the doc header within one second of joining.",
           },
         },
+        { say: "Your Spec is ready — I've drafted the Design, Architecture, a decision, and an acceptance criterion." },
       ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: ["Your Spec is ready — I've drafted the Design, Architecture, a decision, and an acceptance criterion."],
-      content: [
-        {
-          type: "text",
-          text: "Your Spec is ready — I've drafted the Design, Architecture, a decision, and an acceptance criterion.",
-        },
-      ],
-      stopReason: "end_turn",
-    });
+      SUBSTANTIAL_DOC,
+    );
 
-    // Open the New Spec modal and hand it the substantial document.
-    await page.getByRole("button", { name: "+ New Spec" }).click();
-    const modalInput = page.getByPlaceholder(/Describe the spec/i);
-    await expect(modalInput).toBeVisible();
-    await modalInput.fill(SUBSTANTIAL_DOC);
-    await modalInput.press("Enter");
-
-    // The loop continues PAST create_doc — every authoring tool ran for real
-    // (collapsed success markers), and none errored.
-    await expect(page.getByText("Ran create_doc")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Ran add_section").first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Ran create_decision")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Ran create_ac")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/^Error:/)).toHaveCount(0);
+    // The run continued PAST create_doc — every authoring tool ran for real, and the
+    // server answered none of them with an error.
+    await agentSaid(page, /Your Spec is ready/).toBeVisible({ timeout: 20_000 });
+    const calls = await agentToolCalls(page);
+    expect(calls.map((c) => c.name)).toEqual(["create_doc", "add_section", "add_section", "create_decision", "create_ac"]);
+    for (const c of calls) expect(c.result, `${c.name} failed`).not.toMatch(/^Error:/);
     await page.screenshot({ path: "test-results/spec230-rich-1-authored.png" });
 
     // No dead-end: a primary "Open Spec" lands the user on the populated Spec.
-    const openSpec = page.getByRole("button", { name: /Open Spec/i });
+    const openSpec = page.getByTestId("new-spec-open");
     await expect(openSpec).toBeVisible({ timeout: 15_000 });
     await openSpec.click();
 
@@ -208,9 +160,7 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
     await page.screenshot({ path: "test-results/spec230-rich-2-populated-spec.png", fullPage: true });
   });
 
-  test("a vague one-liner stays a light Spec — no force-scaffolded stub sections", async ({
-    page,
-  }) => {
+  test("a vague one-liner stays a light Spec — no force-scaffolded stub sections", async ({ page }) => {
     const tenant = await seedOrgTenant({
       slug: "spec230-light",
       ownerEmail: "dev@memex.ai",
@@ -218,53 +168,44 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
     });
 
     await page.goto(bareUrl("/"), { waitUntil: "commit" });
-    await page.goto(
-      bareUrl(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs`),
-    );
-    await expect(page.getByRole("heading", { name: "Specs" })).toBeVisible({
-      timeout: 15_000,
-    });
+    await page.goto(bareUrl(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs`));
+    await expect(page.getByRole("heading", { name: "Specs" })).toBeVisible({ timeout: 15_000 });
 
     // A vague one-liner: the agent creates the Overview and stops — no extra
-    // authoring turns, so no stub sections are force-scaffolded (the spec-5
+    // authoring steps, so no stub sections are force-scaffolded (the spec-5
     // Issue-4 guardrail still holds).
-    await clearAnthropicQueue();
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
+    await createThroughModal(
+      page,
+      [
         {
-          type: "tool_use",
-          id: "c230_light_create",
-          name: "create_doc",
-          input: {
+          tool: "create_doc",
+          args: {
             title: "Maybe improve onboarding",
             purpose: "A vague idea to revisit onboarding at some point.",
             docType: "spec",
           },
         },
+        { say: "Created a light Spec — add detail whenever you're ready." },
       ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: ["Created a light Spec — add detail whenever you're ready."],
-      content: [
-        { type: "text", text: "Created a light Spec — add detail whenever you're ready." },
-      ],
-      stopReason: "end_turn",
-    });
+      "maybe we should improve onboarding someday",
+    );
 
-    await page.getByRole("button", { name: "+ New Spec" }).click();
-    const modalInput = page.getByPlaceholder(/Describe the spec/i);
-    await expect(modalInput).toBeVisible();
-    await modalInput.fill("maybe we should improve onboarding someday");
-    await modalInput.press("Enter");
+    await agentSaid(page, /Created a light Spec/).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("new-spec-open")).toBeVisible({ timeout: 15_000 });
+    const calls = await agentToolCalls(page);
+    expect(calls.map((c) => c.name)).toEqual(["create_doc"]);
+    expect(calls[0].result).not.toMatch(/^Error:/);
 
-    // create_doc ran; the loop did NOT author any sections/decisions/ACs.
-    await expect(page.getByText("Ran create_doc")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("button", { name: /Open Spec/i })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("Ran add_section")).toHaveCount(0);
-    await expect(page.getByText("Ran create_decision")).toHaveCount(0);
-    await expect(page.getByText("Ran create_ac")).toHaveCount(0);
+    // create_doc itself scaffolded nothing beyond the Overview — read the persisted Spec
+    // back from the API (not the modal's state).
+    const apiBase = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
+    const res = await page.request.get(`${apiBase}/api/${tenant.namespaceSlug}/${tenant.memexSlug}/docs/spec-1`);
+    expect(res.ok()).toBeTruthy();
+    const doc = (await res.json()) as { title: string; sections?: { sectionType?: string }[]; decisions?: unknown[] };
+    expect(doc.title).toBe("Maybe improve onboarding");
+    const bodySections = (doc.sections ?? []).filter((s) => s.sectionType && s.sectionType !== "overview");
+    expect(bodySections).toHaveLength(0);
+    expect(doc.decisions ?? []).toHaveLength(0);
     await page.screenshot({ path: "test-results/spec230-light-1-overview-only.png" });
   });
 });

@@ -8,10 +8,13 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // so the map keeps its width, and the Assistant tab brings the conversation back. A
 // reading lens shows the column as before, with no tabs. ("Focus chat" bringing the
 // Assistant forward is pinned by BuildMap.leftColumn.test.)
+//
+// spec-585: the assistant is a Mindset agent (the e2e server mounts the fake element);
+// "the conversation" is its composer (mindset-fake-input), not Memex's old chat-input.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the build lens shares the left column as Assistant | Detail tabs, and a reading lens keeps the column as before";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"] });
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
@@ -37,11 +40,11 @@ test(T1, async ({ page, resources }) => {
   await expect(tabs.getByRole("tab", { name: "Detail" })).toHaveAttribute("aria-selected", "true");
   const detail = page.getByTestId("left-detail").getByRole("region", { name: `dec-${dec.seq}` });
   await expect(detail).toBeVisible();
-  await expect(page.getByTestId("chat-input")).toBeHidden();
+  await expect(page.getByTestId("mindset-fake-input")).toBeHidden();
 
   // The Assistant tab brings the conversation back; the Detail tab the item.
   await tabs.getByRole("tab", { name: "Spec assistant" }).click();
-  await expect(page.getByTestId("chat-input")).toBeVisible();
+  await expect(page.getByTestId("mindset-fake-input")).toBeVisible();
   await tabs.getByRole("tab", { name: "Detail" }).click();
   await expect(detail).toBeVisible();
 
@@ -49,7 +52,7 @@ test(T1, async ({ page, resources }) => {
   await page.getByRole("navigation", { name: /phase levels/i }).getByRole("button", { name: /specify/i }).click();
   await expect(page.getByTestId("specify-lens")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Left column" })).toHaveCount(0);
-  await expect(page.getByTestId("chat-input")).toBeVisible();
+  await expect(page.getByTestId("mindset-fake-input")).toBeVisible({ timeout: 15_000 });
 
   await setSwitch(page, false);
 });

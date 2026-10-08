@@ -262,11 +262,17 @@ export function MindsetAgentHost({
   }, [state.kind, mode, handle, subject, tenant, resume, track]);
 
   // While this host is mounting, sends are queued for it; unavailable releases them.
+  // The release lives in its own unmount-only effect: releasing on every state change
+  // (loading → ready) dropped a send queued during loading — the post-creation landing
+  // seed never reached the landed Spec agent (spec-585 t-7, journey-61).
   useEffect(() => {
     if (!bridge) return;
     expectExternalAgent(state.kind !== 'unavailable');
-    return () => expectExternalAgent(false);
   }, [bridge, state.kind, expectExternalAgent]);
+  useEffect(() => {
+    if (!bridge) return;
+    return () => expectExternalAgent(false);
+  }, [bridge, expectExternalAgent]);
 
   // 5. The agent handle: into ChatContext for the docked panel (sendMessage, opening
   //    turns and Clear reach this agent), and/or to `onReady` for a modal.
