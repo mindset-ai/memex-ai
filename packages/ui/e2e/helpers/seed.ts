@@ -104,6 +104,15 @@ export async function setIdentityConfirmed(email: string, confirmed: boolean): P
 }
 
 /**
+ * spec-584: mark a user as having been shown the first-run intro video, so `/` lands
+ * them on their Memex rather than /welcome. For established fixture users (the shared
+ * dev user); a journey proving the first run itself uses a fresh signup instead.
+ */
+export async function stampIntroVideoSeen(email: string): Promise<void> {
+  await call("POST", "/intro-video-seen", { email });
+}
+
+/**
  * Seed a Spec into a memex through the server's createDocDraft service — so the
  * bus emits `document created` and the SSE-reactive UI sees it like a real Spec.
  * The service mints the handle; we return both the docId (cleanup) and the

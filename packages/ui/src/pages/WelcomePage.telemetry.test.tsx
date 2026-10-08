@@ -19,6 +19,23 @@ vi.mock('../hooks/useTelemetry', () => ({
   useTelemetry: () => ({ track, optedOut: false, setOptOut: vi.fn() }),
 }));
 
+// spec-584: the page reads the session (stamp-on-view + the exit's landing). A
+// mutable stub lets each test choose whether the user has already been welcomed.
+const updateSession = vi.fn();
+const authState: { session: unknown } = { session: null };
+vi.mock('../components/AuthContext', () => ({
+  useAuth: () => ({ session: authState.session, token: 'tok', updateSession }),
+  computeReturnLanding: () => '/ana/personal/home',
+}));
+const markVideoWelcomedApi = vi.fn();
+vi.mock('../api/auth', () => ({
+  markVideoWelcomedApi: (...a: unknown[]) => markVideoWelcomedApi(...a),
+}));
+
+function sessionWith(videoWelcomedAt: string | null) {
+  return { user: { id: 'u1', videoWelcomedAt }, memberships: [] };
+}
+
 import { WelcomePage } from './WelcomePage';
 
 function renderPage(route = '/welcome') {
@@ -233,17 +250,6 @@ describe('WelcomePage — spec-507: single opt-in mode', () => {
     sessionStorage.clear();
   });
 
-  function renderWithSpecs(route = '/welcome') {
-    return render(
-      <MemoryRouter initialEntries={[route]}>
-        <Routes>
-          <Route path="/welcome" element={<WelcomePage />} />
-          <Route path="/specs" element={<div data-testid="specs-board">specs</div>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  }
-
   it('renders no skip link, no × close, and no three-state play button', () => {
     tagAc(AC_ONE_MODE);
     renderPage();
@@ -254,16 +260,9 @@ describe('WelcomePage — spec-507: single opt-in mode', () => {
     expect(screen.getByTestId('welcome-video-back')).toBeInTheDocument();
   });
 
-  it('"Back to Memex" is the single exit and lands on /specs', async () => {
-    tagAc(AC_ONE_MODE);
-    renderWithSpecs();
-    await userEvent.click(screen.getByTestId('welcome-video-back'));
-    expect(screen.getByTestId('specs-board')).toBeInTheDocument();
-  });
-
   it('writes no sessionStorage suppression flag on exit', async () => {
     tagAc(AC_ONE_MODE);
-    renderWithSpecs();
+    renderPage();
     await userEvent.click(screen.getByTestId('welcome-video-back'));
     expect(sessionStorage.getItem('welcomeVideoDismissed')).toBeNull();
   });
@@ -274,5 +273,70 @@ describe('WelcomePage — spec-507: single opt-in mode', () => {
     expect(screen.getByTestId('welcome-video-back')).toBeInTheDocument();
     expect(screen.queryByTestId('welcome-video-cta')).toBeNull();
     expect(screen.queryByTestId('welcome-video-close')).toBeNull();
+  });
+});
+
+// spec-584 dec-1 (ac-8): stamp on VIEW, exit to the user's own Memex.
+const AC_PAGE = 'mindset-prod/memex-building-itself/specs/spec-584/acs/ac-8';
+const AC_EXIT_PERSONAL = 'mindset-prod/memex-building-itself/specs/spec-584/acs/ac-3';
+const AC_ONCE = 'mindset-prod/memex-building-itself/specs/spec-584/acs/ac-2';
+
+describe('WelcomePage — spec-584: shown once, then your own Memex', () => {
+  beforeEach(() => {
+    track.mockClear();
+    updateSession.mockClear();
+    markVideoWelcomedApi.mockReset();
+  });
+
+  function renderWithLanding() {
+    return render(
+      <MemoryRouter initialEntries={['/welcome']}>
+        <Routes>
+          <Route path="/welcome" element={<WelcomePage />} />
+          <Route path="/:ns/:mx/home" element={<div data-testid="own-memex">memex</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('stamps on mount (before any click) and applies the fresh session', async () => {
+    tagAc(AC_PAGE);
+    tagAc(AC_ONCE);
+    authState.session = sessionWith(null);
+    const fresh = sessionWith('2026-10-07T00:00:00.000Z');
+    markVideoWelcomedApi.mockResolvedValue(fresh);
+    renderPage();
+    expect(markVideoWelcomedApi).toHaveBeenCalledTimes(1);
+    expect(markVideoWelcomedApi).toHaveBeenCalledWith('tok');
+    await vi.waitFor(() => expect(updateSession).toHaveBeenCalledWith(fresh));
+  });
+
+  it('does not stamp again for a user who has already been welcomed (menu rewatch)', () => {
+    tagAc(AC_PAGE);
+    authState.session = sessionWith('2026-10-01T00:00:00.000Z');
+    renderPage();
+    expect(markVideoWelcomedApi).not.toHaveBeenCalled();
+  });
+
+  it('a failed stamp still renders the page', async () => {
+    tagAc(AC_PAGE);
+    authState.session = sessionWith(null);
+    markVideoWelcomedApi.mockRejectedValue(new Error('boom'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    renderPage();
+    expect(screen.getByTestId('welcome-video-player')).toBeInTheDocument();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    warn.mockRestore();
+  });
+
+  it('"Continue to Memex" is the single exit and lands on the user\'s own Memex', async () => {
+    tagAc(AC_PAGE);
+    tagAc(AC_EXIT_PERSONAL);
+    authState.session = sessionWith('2026-10-01T00:00:00.000Z');
+    renderWithLanding();
+    const exit = screen.getByTestId('welcome-video-back');
+    expect(exit).toHaveTextContent('Continue to Memex');
+    await userEvent.click(exit);
+    expect(screen.getByTestId('own-memex')).toBeInTheDocument();
   });
 });

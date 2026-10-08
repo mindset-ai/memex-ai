@@ -151,6 +151,18 @@ export async function gotoSpecsBoard(
 }
 
 /**
+ * spec-584: a fresh, unactivated signup is shown the intro video ONCE (RootRedirect →
+ * /welcome) before reaching their own Memex. Journeys that sign up a new user and then
+ * care about what comes AFTER call this right after the name step: it asserts the
+ * first-run video appeared and takes its single exit. Viewing the page stamps
+ * video_welcomed_at server-side, so the video does not appear again for that user.
+ */
+export async function continuePastIntroVideo(page: Page): Promise<void> {
+  await pwExpect(page).toHaveURL(/\/welcome(\?|#|$)/, { timeout: 15_000 });
+  await page.getByTestId("welcome-video-back").click();
+}
+
+/**
  * Switch the viewer's posture on the open Spec from Reviewing → Editing.
  *
  * Post the spec-118/159/182 role redesign, opening a Spec the dev user merely

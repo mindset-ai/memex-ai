@@ -338,9 +338,21 @@ export async function updateAvatarApi(
   return res.json();
 }
 
-// spec-507: dismissWelcomeVideoApi (spec-444) is gone with the gate it served — the
-// video is opt-in now, so there is no dismissal to record. `videoWelcomedAt` stays on
-// the session payload below as history; nothing routes on it (dec-2).
+// spec-584 dec-1: record that the first-run intro video has been shown — stamps
+// users.video_welcomed_at (first stamp wins). Called on VIEW, not dismiss, so the
+// video auto-shows at most once. Returns the fresh session so the caller can
+// updateSession() and RootRedirect stops routing to /welcome straight away.
+export async function markVideoWelcomedApi(token: string | null): Promise<SessionPayload> {
+  const res = await fetchWithRetry(`${BASE_URL}/auth/welcome-video`, {
+    method: 'PATCH',
+    headers: { ...authHeaders(token) },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? body.error ?? `Welcome video stamp failed: ${res.status}`);
+  }
+  return res.json();
+}
 
 // ── Org / Memex creation (doc-15 t-14, doc-19 t-7) ──
 // POST /api/orgs creates an Org + its Namespace + an admin membership. Per dec-1

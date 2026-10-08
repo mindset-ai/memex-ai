@@ -45,6 +45,7 @@ import {
   emitAcEvents,
   getPersonalMemexByEmail,
   tenantPath,
+  continuePastIntroVideo,
 } from "./helpers/index.js";
 
 // packages/server/src/db/default-standards.fixture.ts — DEFAULT_STANDARDS_COUNT. Hard-coded
@@ -118,6 +119,8 @@ test(TITLE, async ({ page, resources }) => {
   await expect(readyBlocker).toHaveCount(0, { timeout: 30_000 });
   await page.getByPlaceholder("Your display name").fill("Empty Board User");
   await page.getByRole("button", { name: /^Continue$/ }).click();
+  // spec-584: a fresh signup sees the intro video once, then reaches their Memex.
+  await continuePastIntroVideo(page);
 
   // spec-498: a fresh user lands on their personal-memex Trails (the /home canonical
   // redirect forwards to /:ns/:mx/trails).

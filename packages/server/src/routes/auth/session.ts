@@ -4,7 +4,7 @@ import {
   MemexAccessError,
   DisabledUserError,
 } from "../../services/auth.js";
-import { setAvatar, updateUserProfile } from "../../services/users.js";
+import { markVideoWelcomed, setAvatar, updateUserProfile } from "../../services/users.js";
 import { sessionMiddleware, type SessionEnv } from "../../middleware/session.js";
 import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
 import { readJsonBody, requireString } from "../validation.js";
@@ -101,6 +101,19 @@ session.patch("/profile/avatar", sessionMiddleware, async (c) => {
     );
   }
   await setAvatar(user.id, fields);
+  const resolved = await resolveSession(user.id, c.get("currentMemexId"));
+  return c.json(resolved);
+});
+
+// PATCH /api/auth/welcome-video
+// Body: (none)
+// spec-584 dec-1: stamp users.video_welcomed_at for the caller (first stamp wins). The
+// first-run router (App.tsx RootRedirect) sends an unactivated user to /welcome only
+// while this is null, and WelcomePage calls it on view — so the video shows once, ever.
+// Returns the refreshed session so the client's copy stops routing to /welcome at once.
+session.patch("/welcome-video", sessionMiddleware, async (c) => {
+  const user = c.get("user");
+  await markVideoWelcomed(user.id);
   const resolved = await resolveSession(user.id, c.get("currentMemexId"));
   return c.json(resolved);
 });

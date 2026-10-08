@@ -28,7 +28,6 @@ const AC_EMAILS_INTACT = "mindset-prod/memex-building-itself/specs/spec-507/acs/
 const ROUTES_DIR = dirname(fileURLToPath(import.meta.url));
 const SERVER_SRC = join(ROUTES_DIR, "..");
 const appSource = readFileSync(join(SERVER_SRC, "app.ts"), "utf8");
-const usersServiceSource = readFileSync(join(SERVER_SRC, "services", "users.ts"), "utf8");
 const testRouterSource = readFileSync(join(ROUTES_DIR, "__test__.ts"), "utf8");
 
 describe("spec-507 ac-11: PATCH /api/welcome-video no longer exists", () => {
@@ -43,10 +42,10 @@ describe("spec-507 ac-11: PATCH /api/welcome-video no longer exists", () => {
     expect(() => readFileSync(join(ROUTES_DIR, "welcome-video.ts"), "utf8")).toThrow();
   });
 
-  it("no longer exposes markVideoWelcomed from the users service", () => {
-    tagAc(AC_ROUTE_GONE);
-    expect(usersServiceSource).not.toContain("markVideoWelcomed");
-  });
+  // spec-584 dec-1 superseded the "markVideoWelcomed is gone" leg: the first-run video
+  // came back as shown-once, stamped on view through PATCH /api/auth/welcome-video
+  // (routes/auth/session.ts). The retired spec-444 router module and its flat mount
+  // stay gone, which the assertions above still pin.
 
   it("drops the /__test__/video-welcomed seeding surface", () => {
     tagAc(AC_ROUTE_GONE);

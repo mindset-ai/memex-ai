@@ -155,14 +155,14 @@ import { ExploreCompanionMount } from './onboarding/ExploreCompanionMount';
 import { DocumentShell } from './components/DocumentShell';
 import { OrgConsentDialog } from './components/OrgConsentDialog';
 import { DesktopMcpStatusSync } from './components/DesktopMcpStatusSync';
-import { parseTenantFromPathname, tenantPathFor } from './utils/tenantUrl';
+import { parseTenantFromPathname } from './utils/tenantUrl';
 import { isOnboardingWizardEnabled } from './onboarding/flag';
 import { isFeatureHidden } from './utils/featureFlags';
 import { probePublicMemex, type PublicMemexProbe } from './api/client';
 import { PublicMemexProvider } from './components/PublicMemexContext';
 import { useTrackRouteChange, useTelemetry, trackAnonymous } from './hooks/useTelemetry';
 import { useStaleTenantForward } from './hooks/useStaleTenantForward';
-import { useShouldLandOnHome, isMcpConnectedCached } from './journeys/landing';
+import { useShouldLandOnHome, isConfirmedUnactivatedCached } from './journeys/landing';
 import { tenantBase } from './api/http';
 import { SearchProvider } from './components/SearchContext';
 import { WhatsNewRibbonConnected } from './components/whats-new/WhatsNewRibbonConnected';
@@ -328,9 +328,9 @@ function TenantLayout() {
     return <VerifyEmailGate />;
   }
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
-  // spec-507: the spec-444 welcome-video gate that used to sit here is GONE. Nothing
-  // routes a user to /welcome any more — the page survives only as an opt-in rewatch
-  // reached from the account menu. Do not reintroduce a redirect here.
+  // spec-507 removed the spec-444 welcome-video gate that sat here, and it stays
+  // gone: deep links never wall. spec-584's shown-once first-run video is routed
+  // from RootRedirect alone (the bare `/` landing), never from a tenant route.
 
   // Membership check: redirect to the user's default tenant when they aren't
   // a member of the URL's namespace/memex. This replaces the host-based
@@ -459,22 +459,21 @@ function RootRedirect() {
   // spec-507: the spec-444 ac-17 re-show ("show the video every session until you
   // create a spec") lived here. It re-walled precisely the cohort that had already
   // bounced, every session. Gone.
-  // spec-502 (ac-1): value-first onboarding. A spec-less new signup lands on the
-  // featured demo Memex (building-itself) FIRST — where the context-aware Explore
-  // companion invites them to "Create your own Memex" — instead of their own empty
-  // board. Gated on the onboarding-wizard kill-switch (dec-5), and only fires when
-  // the server has surfaced a featured demo membership (spec-500) AND the user is
-  // UNACTIVATED — 0 specs AND no MCP (spec-508). landOnHome = !hasSpec; the MCP leg
-  // reads the same journey-state the predicate just cached. The goal is to plant the
-  // wizard's "install an MCP" ask in front of people who haven't yet; a user who has
-  // authored a spec OR already connected an agent falls through to their normal board.
-  const mcpConnected = isMcpConnectedCached();
-  if (landOnHome && !mcpConnected && isOnboardingWizardEnabled(session)) {
-    const featured = session.memberships.find((m) => m.source === 'featured');
-    if (featured) {
-      const mx = featured.memexSlug ?? 'main';
-      return <Navigate to={tenantPathFor(featured.slug, mx, '/home')} replace />;
-    }
+  // spec-584: the simple first run. An UNACTIVATED user (0 specs AND no MCP — the
+  // spec-508 condition) who has never been shown the intro video lands on /welcome
+  // once; WelcomePage stamps video_welcomed_at on view (dec-1), so the next landing
+  // falls through to their own Memex below. This REPLACES the spec-502/508 featured-
+  // demo landing: no one is auto-sent to building-itself any more. Still under the
+  // onboarding-wizard kill-switch, so HIDDEN_FEATURES=onboarding-wizard turns the
+  // first-run video off without a deploy. The unactivated read must be CONFIRMED by
+  // a successful journey-state read: on a failed read we never wall (a returning
+  // engaged user would otherwise meet the video on a blip).
+  if (
+    isConfirmedUnactivatedCached() &&
+    !session.user.videoWelcomedAt &&
+    isOnboardingWizardEnabled(session)
+  ) {
+    return <Navigate to="/welcome" replace />;
   }
   // The global /home (build-prompt hero) is PARKED — the per-memex Brain replaces it as
   // the default surface. The spec-470 dec-9 confirmedSpecLess → /home auto-land is
@@ -520,7 +519,8 @@ export function PostLoginRouter() {
           doesn't get caught by `/:namespace` below and resolved as a "login" namespace. */}
       <Route path="/login" element={<RootRedirect />} />
       <Route path="/onboarding" element={<Onboarding />} />
-      {/* spec-444: full-page welcome video. Standalone (no AppShell) — no FlatShell wrapper. */}
+      {/* spec-444: full-page welcome video. Standalone (no AppShell) — no FlatShell wrapper.
+          spec-584: RootRedirect sends an unactivated user here once (first run). */}
       <Route path="/welcome" element={<WelcomePage />} />
       {/* spec-502: the onboarding wizard. The Explore companion's CTA opens it as a
           large closeable modal (WizardModal) over the live Memex; this standalone

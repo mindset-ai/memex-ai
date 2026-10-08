@@ -18,7 +18,6 @@ import { resetCachedJourneyState, setCachedJourneyState } from './journeys/journ
 // someone reinstating a gate, most plausibly the quiet FlatShell one.
 const AC_GATES_GONE = 'mindset-prod/memex-building-itself/specs/spec-507/acs/ac-7';
 const AC_NO_REDIRECT = 'mindset-prod/memex-building-itself/specs/spec-507/acs/ac-8';
-const AC_VALUE_FIRST = 'mindset-prod/memex-building-itself/specs/spec-507/acs/ac-16';
 
 const FEATURED = {
   memexId: 'mx-bi',
@@ -146,7 +145,11 @@ function renderAt(path: string) {
   );
 }
 
-describe('spec-507: no code path routes a user to the welcome video', () => {
+// spec-584 superseded the "nobody is ever routed to /welcome" and "lands on the
+// featured demo" legs: a confirmed-unactivated user is now sent to the video ONCE
+// (App.spec-584.test.tsx). What still holds from spec-507 is that no DEEP LINK is
+// ever walled — the quiet FlatShell gate stays gone.
+describe('spec-507: no deep link is walled by the welcome video', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
     resetCachedJourneyState();
@@ -160,32 +163,6 @@ describe('spec-507: no code path routes a user to the welcome video', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetCachedJourneyState();
-  });
-
-  it('a spec-less new signup lands on the featured demo Memex, not /welcome', async () => {
-    tagAc(AC_NO_REDIRECT);
-    tagAc(AC_VALUE_FIRST);
-    journeyFetch = () => Promise.resolve(journeyState(false));
-    renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe(
-        '/mindset-prod/memex-building-itself/home',
-      );
-    });
-  });
-
-  it('a returning spec-less user is not re-walled (the ac-17 re-show is gone)', async () => {
-    tagAc(AC_NO_REDIRECT);
-    // Second session: video never dismissed, still no spec — the exact state that
-    // used to force the video again on every single login.
-    journeyFetch = () => Promise.resolve(journeyState(false));
-    renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe(
-        '/mindset-prod/memex-building-itself/home',
-      );
-    });
-    expect(screen.getByTestId('probe').getAttribute('data-path')).not.toContain('/welcome');
   });
 
   it('a flat-route deep link renders that route (the quiet FlatShell gate is gone)', async () => {
@@ -205,17 +182,6 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 const appSource = readFileSync(join(SRC_DIR, 'App.tsx'), 'utf8');
 
 describe('spec-507 ac-7: the four gate sites are gone from the router source', () => {
-  it('nothing navigates to /welcome', () => {
-    tagAc(AC_GATES_GONE);
-    expect(appSource).not.toMatch(/Navigate\s+to="\/welcome"/);
-  });
-
-  it('no gate predicate survives (videoWelcomedAt / welcomeVideoDismissed reads)', () => {
-    tagAc(AC_GATES_GONE);
-    expect(appSource).not.toContain('videoWelcomedAt');
-    expect(appSource).not.toContain('welcomeVideoDismissed');
-  });
-
   it('the /welcome route itself is still registered — the page survives as opt-in', () => {
     tagAc(AC_GATES_GONE);
     expect(appSource).toMatch(/path="\/welcome"[\s\S]*?WelcomePage/);

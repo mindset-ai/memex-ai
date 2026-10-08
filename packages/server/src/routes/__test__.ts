@@ -20,7 +20,7 @@ import {
 } from "../agent/anthropic-fake.js";
 import { db } from "../db/connection.js";
 import { unsubscribeUrl } from "../services/email/unsubscribe-token.js";
-import { isLifecycleEmailUnsubscribed, setAvatar } from "../services/users.js";
+import { isLifecycleEmailUnsubscribed, markVideoWelcomed, setAvatar } from "../services/users.js";
 import {
   users,
   namespaces,
@@ -263,6 +263,23 @@ testOnlyRouter.post("/identity-confirmed", async (c) => {
       updatedAt: new Date(),
     })
     .where(eq(users.id, user.id));
+  return c.json({ ok: true });
+});
+
+// spec-584: record that a user has been shown the first-run intro video, through the
+// real markVideoWelcomed service. globalSetup uses it for the shared dev user, which is
+// an established user, not a first-timer, so `/` must land it on its Memex, not /welcome.
+const introVideoSeenSchema = z.object({ email: z.string().email() });
+
+testOnlyRouter.post("/intro-video-seen", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = introVideoSeenSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const user = await getUserByEmail(parsed.data.email);
+  if (!user) return c.json({ error: `User ${parsed.data.email} not found` }, 404);
+  await markVideoWelcomed(user.id);
   return c.json({ ok: true });
 });
 

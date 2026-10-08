@@ -14,6 +14,7 @@ import {
   ensureUser,
   setUserName,
   setIdentityConfirmed,
+  stampIntroVideoSeen,
   DEV_EMAIL,
   DEV_NAME,
 } from "./helpers/index.js";
@@ -67,6 +68,8 @@ export default async function globalSetup(): Promise<void> {
   // spec-305: needsOnboarding now keys off identity_confirmed_at (not !name), so stamp
   // the dev user identity-confirmed too — otherwise every journey is redirected to /onboarding.
   await setIdentityConfirmed(DEV_EMAIL, true);
-  // spec-507 + spec-508: the welcome-video and voice-greeting pre-stamps that used to
-  // close this function are gone along with the first-run gates they defended against.
+  // spec-584: the dev user is an established user, not a first-timer — record that it
+  // has been shown the intro video so `/` lands it on its Memex, not /welcome. (The
+  // spec-508 voice-greeting pre-stamp stays gone with its gate.)
+  await stampIntroVideoSeen(DEV_EMAIL);
 }

@@ -2,17 +2,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { act } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SessionPayload } from './api/client';
 import type { JourneyStateResponse } from './api/journey';
 import { resetCachedJourneyState } from './journeys/journeyStateCache';
 
-// spec-502 ac-1: value-first onboarding. A spec-less new signup lands on the
-// featured demo Memex (building-itself) FIRST — where the Explore companion invites
-// them to create their own — instead of their own empty board. Gated on the
-// onboarding-wizard kill-switch, and only when the server has surfaced a featured
-// demo membership (spec-500) and the user hasn't authored a spec yet.
-const AC_SEE_IT = 'mindset-prod/memex-building-itself/specs/spec-502/acs/ac-1';
+// spec-584 — the simple first run. RootRedirect sends a CONFIRMED-unactivated user
+// (0 specs AND no MCP) who has never been shown the intro video to /welcome once;
+// everyone else falls through to their own Memex. Nobody is auto-landed on the
+// featured building-itself Memex any more (it is still in the session here, so the
+// tests prove the router ignores it).
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-584/acs/ac-${n}`;
 
 const FEATURED = {
   memexId: 'mx-bi',
@@ -25,7 +29,9 @@ const FEATURED = {
 };
 
 let mockSession: SessionPayload;
-function makeSession(opts: { hiddenFeatures: string[]; withFeatured: boolean }): SessionPayload {
+
+/** A brand-new user: no name-capture pending, but never shown the video. */
+function makeSession(): SessionPayload {
   return {
     user: {
       id: 'u-1',
@@ -44,12 +50,12 @@ function makeSession(opts: { hiddenFeatures: string[]; withFeatured: boolean }):
         kind: 'personal' as const,
         role: 'administrator' as const,
       },
-      ...(opts.withFeatured ? [FEATURED] : []),
+      FEATURED,
     ],
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: opts.hiddenFeatures,
+    hiddenFeatures: [],
   } as unknown as SessionPayload;
 }
 
@@ -104,9 +110,16 @@ vi.mock('./components/AuthContext', async () => {
     }),
   };
 });
-vi.mock('./components/AppShell', () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('./components/ChatContext', () => ({ ChatProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock('./components/AppShell', () => ({
+  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock('./components/ChatContext', () => ({
+  ChatProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 vi.mock('./components/OrgConsentDialog', () => ({ OrgConsentDialog: () => null }));
+vi.mock('./pages/WelcomePage', () => ({
+  WelcomePage: () => <div data-testid="welcome-page" />,
+}));
 
 import { PostLoginRouter } from './App';
 
@@ -127,59 +140,97 @@ function renderAt(path: string) {
   );
 }
 
-describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => {
+const landing = () => screen.queryByTestId('probe')?.getAttribute('data-path');
+
+describe('spec-584: video once, then your own Memex', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
     resetCachedJourneyState();
     fetchJourneyStateApi.mockClear();
     journeyFetch = () => new Promise(() => {});
+    mockSession = makeSession();
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    resetCachedJourneyState();
   });
 
-  it('a spec-less new signup lands on building-itself first', async () => {
-    tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
+  it('a brand-new unactivated user who has never seen the video lands on /welcome', async () => {
+    tagAc(AC(1));
+    tagAc(AC(6));
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe(
-        '/mindset-prod/memex-building-itself/home',
-      );
-    });
+    await waitFor(() => expect(screen.getByTestId('welcome-page')).toBeTruthy());
   });
 
-  it('a user who already has a spec is NOT rerouted (lands on their own board)', async () => {
-    tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
+  it('once welcomed, the same user lands on their own personal Memex — not the video, not building-itself', async () => {
+    tagAc(AC(2));
+    tagAc(AC(3));
+    tagAc(AC(4));
+    tagAc(AC(6));
+    mockSession = { ...mockSession, user: { ...mockSession.user, videoWelcomedAt: '2026-10-07T00:00:00.000Z' } } as SessionPayload;
+    journeyFetch = () => Promise.resolve(journeyState(false));
+    renderAt('/');
+    await waitFor(() => expect(landing()).toBe('/alice/personal/trails'));
+    expect(screen.queryByTestId('welcome-page')).toBeNull();
+  });
+
+  it('a user with a spec is never sent to the video', async () => {
+    tagAc(AC(6));
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
-    });
+    await waitFor(() => expect(landing()).toBe('/alice/personal/trails'));
   });
 
-  it('spec-508: a spec-less but MCP-connected user is NOT rerouted to the demo (lands on their own board)', async () => {
-    tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
-    // Unactivated by spec (hasSpec:false) but already connected an agent — past the
-    // "install an MCP" nudge, so the value-first reroute must NOT fire (spec-508:
-    // land on the demo only when 0 specs AND no MCP).
+  it('a spec-less but MCP-connected user is never sent to the video', async () => {
+    tagAc(AC(6));
     journeyFetch = () => Promise.resolve(journeyState(false, true));
     renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
-    });
+    await waitFor(() => expect(landing()).toBe('/alice/personal/trails'));
   });
 
-  it('the kill-switch flag disables the reroute (falls back to the prior landing)', async () => {
-    tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: ['onboarding-wizard'], withFeatured: true });
+  it('a FAILED journey read never walls — falls through to the own Memex', async () => {
+    tagAc(AC(6));
+    vi.useFakeTimers();
+    try {
+      journeyFetch = () => Promise.reject(new Error('blip'));
+      renderAt('/');
+      await act(async () => {
+        await vi.runAllTimersAsync();
+      });
+      expect(landing()).toBe('/alice/personal/trails');
+      expect(screen.queryByTestId('welcome-page')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the onboarding-wizard kill-switch turns the first-run video off', async () => {
+    tagAc(AC(6));
+    mockSession = { ...mockSession, hiddenFeatures: ['onboarding-wizard'] } as SessionPayload;
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
-    });
+    await waitFor(() => expect(landing()).toBe('/alice/personal/trails'));
+  });
+});
+
+const SRC_DIR = dirname(fileURLToPath(import.meta.url));
+const appSource = readFileSync(join(SRC_DIR, 'App.tsx'), 'utf8');
+const appShellSource = readFileSync(join(SRC_DIR, 'components', 'AppShell.tsx'), 'utf8');
+
+describe('spec-584 ac-4: the router never auto-lands on the featured Memex', () => {
+  it('no RootRedirect branch reads a source===\'featured\' membership', () => {
+    tagAc(AC(4));
+    tagAc(AC(6));
+    expect(appSource).not.toMatch(/m\.source\s*===\s*'featured'/);
+  });
+});
+
+describe('spec-584 ac-5: the video stays reachable from the account menu', () => {
+  it('the "Watch intro video" entry links to the registered /welcome route', () => {
+    tagAc(AC(5));
+    expect(appShellSource).toContain('Watch intro video');
+    expect(appShellSource).toMatch(/to="\/welcome"/);
+    expect(appSource).toMatch(/path="\/welcome"[\s\S]*?WelcomePage/);
   });
 });

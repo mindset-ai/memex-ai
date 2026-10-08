@@ -258,6 +258,19 @@ export async function markLifecycleEmailUnsubscribed(userId: string): Promise<vo
     .where(and(eq(users.id, userId), isNull(users.lifecycleEmailUnsubscribedAt)));
 }
 
+// spec-584 dec-1 — the first-run intro video is shown once, ever. Stamped when the
+// page is VIEWED (not dismissed), so a user who closes the tab mid-video is not walled
+// again next session (the spec-444 ac-17 failure spec-507 removed). Direct users update,
+// no mutate() (users is global/non-RLS; mirrors markLifecycleEmailUnsubscribed). The
+// guarded WHERE only stamps a still-null row, so the first view's timestamp wins.
+export async function markVideoWelcomed(userId: string): Promise<void> {
+  if (!userId) return;
+  await db
+    .update(users)
+    .set({ videoWelcomedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(users.id, userId), isNull(users.videoWelcomedAt)));
+}
+
 // spec-427 t-4 — the pre-send gate read: has this user unsubscribed from lifecycle
 // email? Consumed by sendLifecycleEmail (services/email/lifecycle-send.ts) before any
 // 427 send. A missing user reads as not-unsubscribed (no row → false).

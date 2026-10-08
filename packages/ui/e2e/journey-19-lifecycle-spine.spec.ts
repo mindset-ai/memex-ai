@@ -48,6 +48,7 @@ import {
   seedOpenDecision,
   signupWithToken,
   emitAcEvents,
+  continuePastIntroVideo,
 } from "./helpers/index.js";
 
 const AC13 = ["mindset-prod/memex-building-itself/specs/spec-172/acs/ac-13"];
@@ -263,6 +264,8 @@ test(
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
     await page.getByPlaceholder("Your display name").fill("Spine User");
     await page.getByRole("button", { name: /^Continue$/ }).click();
+    // spec-584: a fresh signup sees the intro video once, then reaches their Memex.
+    await continuePastIntroVideo(page);
 
     // spec-498: every cohort now lands on their personal-memex Trails (the /home
     // canonical redirect forwards to /:ns/:mx/trails). The Specs board stays reachable

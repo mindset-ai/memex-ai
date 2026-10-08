@@ -1,13 +1,14 @@
 // The intro-video page. Originally spec-444's compulsory first-run interstitial;
-// spec-507 retired the gate, so this is now a page you can only arrive at on
-// purpose — the "Watch intro video" entry in the account menu.
+// spec-507 retired that gate. spec-584 brings back a gentler first run: an
+// unactivated user is routed here ONCE (RootRedirect), and this page stamps
+// `video_welcomed_at` when it is viewed — not when it is dismissed — so closing the
+// tab can't re-wall them next session. The "Watch intro video" account-menu entry
+// still reaches it on purpose at any time.
 //
-// That change is why the page has one mode and one exit. Everything that used to
-// soften a wall is gone: the spec-462 three-state play button (it existed because
-// the loud blue CTA was a disguised skip), the "Skip, I'm already familiar with
-// Memex" link, the × session-dismiss, and the `?rewatch=1` branch (every visit is
-// a rewatch now). The page no longer writes `video_welcomed_at` or any
-// sessionStorage suppression flag — nothing reads them for routing.
+// One mode, one exit. Everything that used to soften a wall stays gone: the
+// spec-462 three-state play button, the "Skip, I'm already familiar with Memex"
+// link, the × session-dismiss, and the `?rewatch=1` branch. The exit goes to the
+// user's own landing (personal Memex for a new user), not a bare `/specs`.
 //
 // What stays: the player, the spec-460 book-a-call reveal, and the five
 // onboarding.video_* usage events, which now measure deliberate watches.
@@ -15,6 +16,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTelemetry } from '../hooks/useTelemetry';
+import { useAuth, computeReturnLanding } from '../components/AuthContext';
+import { markVideoWelcomedApi } from '../api/auth';
 
 const VIDEO_URL =
   'https://storage.googleapis.com/memex-ai-prod-app-static/media/welcome-to-memex-v6-1080p.mp4';
@@ -57,6 +60,20 @@ function videoProps(video: HTMLVideoElement | null): {
 export function WelcomePage() {
   const navigate = useNavigate();
   const { track } = useTelemetry(true);
+  const { session, token, updateSession } = useAuth();
+
+  // spec-584 dec-1: stamp on VIEW. Fire-and-forget — the page renders regardless,
+  // and a failed stamp only means the video may auto-show once more. The fresh
+  // session goes into context so RootRedirect stops routing here immediately.
+  const alreadyWelcomed = !!session?.user.videoWelcomedAt;
+  const stampedRef = useRef(false);
+  useEffect(() => {
+    if (!session || alreadyWelcomed || stampedRef.current) return;
+    stampedRef.current = true;
+    markVideoWelcomedApi(token)
+      .then(updateSession)
+      .catch((err) => console.warn('[welcome] video stamp failed', err));
+  }, [session, alreadyWelcomed, token, updateSession]);
 
   // Refs (not state) so the once-per-view guards can be read/written inside stable
   // useCallbacks without re-creating them, and so replay / seek / pause-resume /
@@ -124,8 +141,10 @@ export function WelcomePage() {
 
   const exit = useCallback(() => {
     trackSkip();
-    navigate('/specs', { replace: true });
-  }, [trackSkip, navigate]);
+    // spec-584: to the user's own Memex (computeReturnLanding → personal for a new
+    // user). Falls back to `/`, which RootRedirect resolves the same way.
+    navigate((session && computeReturnLanding(session)) ?? '/', { replace: true });
+  }, [trackSkip, navigate, session]);
 
   return (
     <div className="min-h-screen bg-white flex items-center justify-center px-6 py-10 relative">
@@ -167,7 +186,7 @@ export function WelcomePage() {
             onClick={exit}
             className="w-full py-3 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-base transition-colors"
           >
-            Back to Memex
+            Continue to Memex
           </button>
 
           {/* spec-460 dec-1/dec-7: quiet "book a call" line, hidden until the viewer

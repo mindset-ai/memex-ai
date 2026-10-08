@@ -18,14 +18,15 @@ import { fetchJourneyStateApi, type JourneyStateResponse } from '../api/journey'
 import { getCachedJourneyState, setCachedJourneyState } from './journeyStateCache';
 
 /**
- * spec-508: is the just-assessed user MCP-connected? Reads the same cached journey
- * state `useShouldLandOnHome` populates. RootRedirect pairs this with the spec-less
- * predicate to keep the featured-demo landing to UNACTIVATED users (0 specs AND no
- * MCP). Kept here (not inline in App.tsx) so the router stays free of the journey-
- * cache plumbing — the spec-507 cleanup guard asserts App.tsx never touches it.
+ * spec-584: is the user CONFIRMED unactivated — a successful journey-state read says
+ * 0 specs AND no MCP? Unlike `useShouldLandOnHome`, a failed or missing read answers
+ * false, so a transient blip can never route an established user to the first-run
+ * intro video (most users have never had video_welcomed_at stamped). Reads the cache
+ * `useShouldLandOnHome` populates; kept here so App.tsx stays free of the journey cache.
  */
-export function isMcpConnectedCached(): boolean {
-  return !!getCachedJourneyState()?.milestones.mcpConnected;
+export function isConfirmedUnactivatedCached(): boolean {
+  const s = getCachedJourneyState();
+  return !!s && !s.milestones.hasSpec && !s.milestones.mcpConnected;
 }
 
 /**
@@ -33,9 +34,10 @@ export function isMcpConnectedCached(): boolean {
  *
  * NOTE (spec-461 dec-1): this predicate NO LONGER decides a /home landing — the automatic
  * Home landing was retired, so RootRedirect always lands users on their Specs board. The
- * predicate survives because it still keys two behaviours: the spec-502 value-first
- * landing (a spec-less user goes to the featured demo Memex) and the `graduated`
- * engagement signal on the home.landing_routed telemetry. The name is kept for continuity
+ * predicate survives because it still keys the `graduated` engagement signal on the
+ * home.landing_routed telemetry, and gates RootRedirect's decision render (spec-584's
+ * first-run video reads the confirmed cache via isConfirmedUnactivatedCached instead;
+ * the spec-502 featured-demo landing it used to key is gone). The name is kept for continuity
  * with spec-421; read it as "spec-less?", not "should land on Home".
  *
  * spec-507: it used to key a third — the spec-444 welcome-video re-show gate. That gate
