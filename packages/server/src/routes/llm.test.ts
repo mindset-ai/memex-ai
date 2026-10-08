@@ -73,6 +73,8 @@ vi.mock("../agent/tools.js", () => ({
 // behaviour has its own dedicated suite (services/doc-members.review-overlay.integration.test.ts).
 vi.mock("../services/doc-members.js", () => ({
   resolveRole: vi.fn().mockResolvedValue("editor"),
+  // spec-585 t-3: the done-phase gate reads the bound doc's status; a live Spec here.
+  resolveBoundDocStatus: vi.fn().mockResolvedValue("build"),
 }));
 
 // spec-180: mock resolveIntegrationState so /chat tests don't need DB access.

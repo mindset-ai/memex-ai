@@ -7,15 +7,15 @@ import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resource
 import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-client.js";
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
-import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
-import { verbArgOf } from "@memex/shared";
-import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
+import { getToolDefinitions, getCreationToolDefinitions } from "../agent/tools.js";
+import { agentToolsRouter } from "./agent-tools.js";
+import { logRequest, logResponse, logError, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
-import { canWriteMemex, READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
+import { canWriteMemex } from "../mcp/auth.js";
 import { resolveRole } from "../services/doc-members.js";
 import { vocabForMemex } from "../services/facet-vocab.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
@@ -490,121 +490,12 @@ llmRouter.post("/chat/create", async (c) => {
 });
 
 // ──────────────────────────────────────────────
-// POST /tools/execute — Server tool executor
+// /tools/* — the in-app agent tool surface (spec-585 t-3)
 // ──────────────────────────────────────────────
-
-const toolExecSchema = z.object({
-  toolName: z.string(),
-  input: z.record(z.string(), z.unknown()),
-  /** The doc UUID the chat is bound to. Sent by the in-app React agent;
-   *  omitted during the creation phase. Threaded into the tool ctx so
-   *  `search_memex` can exclude self-hits by default (b-34 T-12). */
-  docId: z.uuid().optional(),
-  /** spec-143 t-4 (dec-6): when `'drift'`, the call is from the drift agent.
-   *  Drift tools are memex-scoped via their input (standardId/sectionId), not
-   *  doc-scoped, so they run with docId null — the doc-based reviewer-role gate
-   *  is skipped. We additionally restrict execution to the drift tool subset so
-   *  a drift-mode call can't reach beyond its surface.
-   *  spec-360 t-1 (dec-1): when `'scaffold'`, the call is from the scaffold
-   *  assistant — memex-scoped, no bound doc, restricted to the scaffold subset.
-   *  spec-389 t-3 (dec-2): `'standards'` / `'issues'` are the new scoped agents,
-   *  each memex-scoped and pinned to its own MODE_TOOLS subset by the gate.
-   *  spec-300 t-15 (dec-23): `'skills'` is pinned to SKILLS_SERVER_TOOLS the same
-   *  way — this enum MUST accept it too, else /tools/execute 400s while /chat works. */
-  mode: z.enum(["drift", "scaffold", "standards", "issues", "skills"]).optional(),
-});
-
-llmRouter.post("/tools/execute", async (c) => {
-  const body = await c.req.json();
-  const parsed = toolExecSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  }
-
-  const { toolName, input, docId, mode } = parsed.data;
-  const user = c.get("user");
-  const userId = user.id;
-  const memexId = requireMemexId(c);
-
-  // spec-126 ac-15/ac-16 — the WRITE-CAPABILITY gate. Enforced INDEPENDENTLY of
-  // role and BEFORE it: a viewer who cannot write the Memex (canWriteMemex →
-  // false: a signed-in non-member on a public Memex, who defaults to `reviewer`
-  // per ac-4) is read-only EVERYWHERE. Every mutating tool is rejected here —
-  // including the reviewer write allow-list (comment:add/comment:resolve/
-  // issue:register) and all state changes — so the allow-list only ever applies
-  // on TOP of write capability (ac-16), never to a non-writer (ac-15). This is
-  // the in-app counterpart of the MCP route's enforceWriteGate (mcp/tools.ts);
-  // spec-111 only wired readOnly into the PROMPT here, not execution (i-1).
-  // Fail closed: a canWriteMemex error resolves to no-write. memexId/userId are
-  // always in scope, so the gate does not depend on a bound doc. [per std-4]
-  // org membership is the write ceiling; [per std-8] a blocked call never reaches
-  // mutate()/the bus.
-  const canWrite = await canWriteMemex(userId, memexId).catch(() => false);
-  if (!canWrite && !isReadOnlyTool(toolName)) {
-    logToolExecution(toolName, input, { error: READ_ONLY_PUBLIC_MESSAGE });
-    return c.json({ error: READ_ONLY_PUBLIC_MESSAGE }, 403);
-  }
-
-  // spec-389 t-3 (dec-2): the per-mode surface gate, generalised from the
-  // drift/scaffold-specific checks into ONE map-driven rule. A scoped mode
-  // (drift / scaffold / standards / issues) is memex-scoped with no bound doc —
-  // the doc-based reviewer-role gate below is skipped (it only fires when docId
-  // is set), so we pin the surface here: only the active mode's MODE_TOOLS
-  // subset may execute, so a scoped-mode call can't reach beyond its function.
-  // `spec` (and an absent mode) is unrestricted here and governed by the
-  // write-capability + reviewer-role gates instead. UI tools never hit this
-  // endpoint (resolved client-side). Fail closed on anything else. [per std-8]
-  // a blocked call never reaches mutate()/the bus.
-  if (mode && !isOperationAllowedInMode(mode, toolName, input)) {
-    // spec-511 t-8: decided per (tool, verb); a refused verb on an otherwise
-    // allowed tool names the verb, so the agent knows what to hand off.
-    // spec-511 t-11: a tool may dispatch on another argument (notify → destination).
-    const verbArg = verbArgOf(toolName);
-    const requested = input[verbArg];
-    const verb =
-      typeof requested === "string" && isToolAllowedInMode(mode, toolName) ? ` (${verbArg}: "${requested}")` : "";
-    const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
-    logToolExecution(toolName, input, { error: message });
-    return c.json({ error: message }, 403);
-  }
-
-  // spec-126 dec-3 — the authoritative review enforcement (ac-6). This is the
-  // single execution chokepoint for the in-app agent's server tools, so the gate
-  // lives here rather than inside executeServerTool (which is exercised directly
-  // by many tests with their own role posture). Role is re-derived SERVER-side
-  // from doc_members, independent of the /chat definition filter, so a hand-
-  // crafted call to a blocked tool is REJECTED before any handler / mutate() /
-  // bus emission (std-8). Allowed tools (read/search/comment) pass (ac-7). No
-  // .catch here: if the role can't be resolved the request errors and nothing
-  // mutates (fail closed).
-  if (docId) {
-    const role = await resolveRole(memexId, docId, userId);
-    if (role === "reviewer" && !isToolAllowedForReviewer(toolName, input)) {
-      const message = `Tool "${toolName}" is not permitted in review mode — reviewers can read, search, comment, @mention, and raise Issues, but cannot make forward-driving changes.`;
-      logToolExecution(toolName, input, { error: message });
-      return c.json({ error: message }, 403);
-    }
-  }
-
-  try {
-    // userId is the UUID — services that write `createdByUserId` (e.g.
-    // createDocDraft, createStandard) need the row id, not the email. The
-    // pre-doc-14 code passed `userEmail || userId` which silently wrote the
-    // email into a UUID column and failed at insert time with
-    // `invalid input syntax for type uuid: "<email>"` for any chat-driven
-    // create_doc call.
-    // spec-126 change-10: pass the acting user's display name so user-authored
-    // artifacts (comments) are attributed to them, not "Memex agent".
-    const userName = user.name ?? user.email;
-    const result = await executeServerTool(memexId, toolName, input, userId, docId, userName);
-    logToolExecution(toolName, input, { result });
-    return c.json({ result });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logToolExecution(toolName, input, { error: message });
-    return c.json({ error: message }, 400);
-  }
-});
+// The gates moved to routes/agent-tools.ts so the legacy engine and the Mindset
+// agents' page tools pass through ONE implementation; this keeps the legacy path
+// (/llm/tools/execute) alive until spec-585 t-8 deletes this router.
+llmRouter.route("/tools", agentToolsRouter);
 
 // ──────────────────────────────────────────────
 // POST /conversations — Save full conversation

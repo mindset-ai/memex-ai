@@ -24,6 +24,7 @@ import { versionsRouter } from "./routes/versions.js";
 import { executionPlans } from "./routes/execution-plans.js";
 import { llmRouter } from "./routes/llm.js";
 import { mindsetRouter } from "./routes/mindset.js";
+import { agentToolsRouter } from "./routes/agent-tools.js";
 import { docEventsRouter } from "./routes/doc-events.js";
 import { activity } from "./routes/activity.js";
 import { qaReports } from "./routes/qa-reports.js";
@@ -351,6 +352,10 @@ app.route("/api/:namespace/:memex/llm", llmRouter);
 // the Memex it serves, so there is deliberately no flat /api/mindset mount.
 app.use("/api/:namespace/:memex/mindset/*", sessionMiddleware);
 app.route("/api/:namespace/:memex/mindset", mindsetRouter);
+// spec-585 t-3 (dec-3): the in-app agent tool surface the Mindset agents' page tools
+// call with the user's own session — every gate re-derived server-side per request.
+app.use("/api/:namespace/:memex/agent-tools/*", sessionMiddleware);
+app.route("/api/:namespace/:memex/agent-tools", agentToolsRouter);
 // Tenancy-scoped membership / admin surfaces — drift fix to t-12. These were
 // previously mounted flat at /api/team, /api/invites, and /api/orgs/current/*
 // but their handlers all read `ctx.currentMemexId`, which memexResolver only

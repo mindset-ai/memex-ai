@@ -587,6 +587,10 @@ const SKILLS_SERVER_TOOLS = operationSet([
 // authoring / curation agent that lives on the Skills page.
 export type AgentMode =
   | "spec"
+  // spec-585 t-3: the New Spec agent. Before spec-585 the creation path ran with NO
+  // mode at /tools/execute and was pinned only by its tool DEFINITIONS; a Mindset
+  // page tool is model-callable by name, so the surface is now pinned at execution.
+  | "creation"
   | "drift"
   | "scaffold"
   | "standards"
@@ -599,7 +603,7 @@ export type AgentMode =
 // broad (every mode keeps search_memex/get_doc); authority is narrow (each mode
 // writes only within its function). This is the source both getToolDefinitions
 // (the definition filter) and /tools/execute (the authoritative gate) consult.
-const MODE_TOOLS: Record<Exclude<AgentMode, "spec">, ReadonlySet<string>> = {
+const MODE_TOOLS: Record<Exclude<AgentMode, "spec" | "creation">, ReadonlySet<string>> = {
   drift: DRIFT_SERVER_TOOLS,
   scaffold: SCAFFOLD_SERVER_TOOLS,
   standards: STANDARDS_SERVER_TOOLS,
@@ -620,6 +624,7 @@ export function getToolDefinitions(opts?: {
 }): Tool[] {
   // spec-389 t-3 (dec-2): the scoped modes filter to their MODE_TOOLS subset;
   // `spec` (and an absent mode) is the unrestricted surface.
+  if (opts?.mode === "creation") return getCreationToolDefinitions();
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
@@ -646,6 +651,7 @@ export function isToolAllowedInMode(
   name: string,
 ): boolean {
   if (!mode || mode === "spec") return true;
+  if (mode === "creation") return creationServerToolNames().has(name);
   return anyOperationAllowed(MODE_TOOLS[mode], name);
 }
 
@@ -659,6 +665,9 @@ export function isOperationAllowedInMode(
   input: Readonly<Record<string, unknown>>,
 ): boolean {
   if (!mode || mode === "spec") return true;
+  // creationServerToolNames() already requires EVERY verb of a tool to be
+  // specify-phase (spec-511 t-8), so tool-level membership is operation-level here.
+  if (mode === "creation") return creationServerToolNames().has(name);
   return operationAllowed(MODE_TOOLS[mode], name, input);
 }
 

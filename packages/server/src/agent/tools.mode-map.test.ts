@@ -55,7 +55,9 @@ const READ_BASE = ["search_memex", "get_doc"];
 
 // The expected server-tool subsets per scoped mode (the render_* UI tools ride
 // along on top and are asserted separately).
-const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
+// spec-585 t-3: `creation` is pinned by the manifest-derived creation surface (asserted in
+// agent-tools.spec-585.test.ts), not by a hand-listed MODE_TOOLS subset.
+const EXPECTED: Record<Exclude<AgentMode, "spec" | "creation">, string[]> = {
   drift: [
     // spec-530 t-4 (ac-13): the apply verb lives in BOTH Standards-handling modes.
     // spec-511 t-11: flag-drift / propose-change / accept-change are verbs of `standard`.
@@ -107,7 +109,7 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
   skills: ["list_skills", "get_skill", "skill", "search_memex", "get_doc"],
 };
 
-const SCOPED_MODES = Object.keys(EXPECTED) as Exclude<AgentMode, "spec">[];
+const SCOPED_MODES = Object.keys(EXPECTED) as Exclude<AgentMode, "spec" | "creation">[];
 
 describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac-9)", () => {
   for (const mode of SCOPED_MODES) {

@@ -1,0 +1,204 @@
+// spec-585 t-3 (dec-3, std-38 cl-6): the in-app agent tool surface gates every call
+// server-side — mode scope, write capability, reviewer role, the done-phase guard and
+// tenancy — and attributes what it writes to the user on the in_app_agent channel.
+//
+// Real Postgres, real handlers. Only canWriteMemex is stubbed (its membership logic has
+// its own suites) so one test can be a writer and the next a non-writer. The route is
+// called directly, the way a tampered page could call it: nothing here goes through a
+// model or a tool definition filter.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
+import { db } from "../db/connection.js";
+import { docSections, documents, memexes, namespaces, users } from "../db/schema.js";
+import { makeTestMemex } from "../services/test-helpers.js";
+import { agentToolsRouter } from "./agent-tools.js";
+
+const canWrite = vi.hoisted(() => ({ value: true }));
+vi.mock("../mcp/auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../mcp/auth.js")>()),
+  canWriteMemex: vi.fn(async () => canWrite.value),
+}));
+
+const SPEC = "mindset-prod/memex-building-itself/specs/spec-585";
+const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
+
+let memexId: string;
+let otherMemexId: string;
+let nsSlug: string;
+let editorId: string;
+let reviewerId: string;
+let specRef: string;
+let specId: string;
+const createdUsers: string[] = [];
+
+function app(userId: string, boundMemex = memexId) {
+  const a = new Hono();
+  a.use(
+    "*",
+    createMiddleware(async (c, next) => {
+      c.set("user" as never, { id: userId, email: `${userId}@example.com`, name: "Agent User", status: "active" });
+      c.set("currentMemexId" as never, boundMemex);
+      await next();
+    }),
+  );
+  a.route("/t", agentToolsRouter);
+  return a;
+}
+
+async function exec(userId: string, body: Record<string, unknown>, boundMemex?: string) {
+  const res = await app(userId, boundMemex).request("/t/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as { result?: string; error?: string } };
+}
+
+async function newUser(): Promise<string> {
+  const [u] = await db.insert(users).values({ email: `agent-tools-${randomUUID()}@example.com` } as never).returning();
+  createdUsers.push(u.id);
+  return u.id;
+}
+
+beforeAll(async () => {
+  memexId = await makeTestMemex("agt");
+  otherMemexId = await makeTestMemex("agt-other");
+  const [row] = await db
+    .select({ ns: namespaces.slug, mx: memexes.slug })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(eq(memexes.id, memexId));
+  nsSlug = `${row.ns}/${row.mx}`;
+  editorId = await newUser();
+  reviewerId = await newUser();
+
+  // The creation agent's surface creates the Spec; its creator is seeded as editor.
+  const created = await exec(editorId, {
+    mode: "creation",
+    toolName: "create_doc",
+    input: { memex: nsSlug, title: "Agent tools gate fixture", purpose: "A Spec the gate tests act on." },
+  });
+  expect(created.status, created.json.error).toBe(200);
+  const handle = /spec-\d+/.exec(created.json.result ?? "")?.[0];
+  expect(handle).toBeTruthy();
+  specRef = `${nsSlug}/specs/${handle}`;
+  const [doc] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.memexId, memexId), eq(documents.handle, handle!)));
+  specId = doc.id;
+});
+
+afterAll(async () => {
+  await db.delete(memexes).where(inArray(memexes.id, [memexId, otherMemexId])).catch(() => {});
+  if (createdUsers.length) await db.delete(users).where(inArray(users.id, createdUsers)).catch(() => {});
+});
+
+describe("mode scope — a tool outside the agent's mode is refused even when called directly", () => {
+  it("the drift agent cannot create a Spec; the issues agent cannot add a section", async () => {
+    tagAc(AC(20));
+    tagAc(AC(4));
+    canWrite.value = true;
+    const drift = await exec(editorId, { mode: "drift", toolName: "create_doc", input: { memex: nsSlug, title: "x", purpose: "y" } });
+    expect(drift.status).toBe(403);
+    expect(drift.json.error).toMatch(/not available in drift mode/);
+    const issues = await exec(editorId, { mode: "issues", toolName: "add_section", input: { ref: specRef, sectionType: "x", content: "y" } });
+    expect(issues.status).toBe(403);
+  });
+
+  it("the creation agent cannot reach build-phase task tools", async () => {
+    tagAc(AC(20));
+    const r = await exec(editorId, { mode: "creation", toolName: "create_task", input: { ref: specRef, title: "t", description: "d" } });
+    expect(r.status).toBe(403);
+    expect(r.json.error).toMatch(/not available in creation mode/);
+  });
+
+  it("an unknown mode is a 400, never a fall-through to the unrestricted surface", async () => {
+    tagAc(AC(20));
+    const r = await exec(editorId, { mode: "anything", toolName: "create_doc", input: {} });
+    expect(r.status).toBe(400);
+  });
+});
+
+describe("write capability, reviewer role, done phase", () => {
+  it("a non-writer is refused every write tool but can still read", async () => {
+    tagAc(AC(21));
+    tagAc(AC(4));
+    canWrite.value = false;
+    const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "nw", content: "x" } });
+    expect(write.status).toBe(403);
+    const read = await exec(editorId, { mode: "spec", docId: specId, toolName: "get_doc", input: { ref: specRef } });
+    expect(read.status).toBe(200);
+    canWrite.value = true;
+  });
+
+  it("a reviewer is held to the reviewer allow-list", async () => {
+    tagAc(AC(21));
+    const r = await exec(reviewerId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "rv", content: "x" } });
+    expect(r.status).toBe(403);
+    expect(r.json.error).toMatch(/review mode/);
+  });
+
+  it("while bound to a done Spec, a mutating tool is refused and a read still answers", async () => {
+    tagAc(AC(21));
+    await db.update(documents).set({ status: "done" }).where(eq(documents.id, specId));
+    try {
+      const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "dn", content: "x" } });
+      expect(write.status).toBe(403);
+      expect(write.json.error).toMatch(/done/);
+      const read = await exec(editorId, { mode: "spec", docId: specId, toolName: "get_doc", input: { ref: specRef } });
+      expect(read.status).toBe(200);
+    } finally {
+      await db.update(documents).set({ status: "specify" }).where(eq(documents.id, specId));
+    }
+  });
+});
+
+describe("tenancy and attribution", () => {
+  it("a doc bound from another Memex is not found, and no tool runs", async () => {
+    tagAc(AC(22));
+    const r = await exec(editorId, { mode: "spec", docId: specId, toolName: "get_doc", input: { ref: specRef } }, otherMemexId);
+    expect(r.status).toBe(404);
+  });
+
+  it("a ref into another tenant's Memex resolves as not found", async () => {
+    tagAc(AC(22));
+    const r = await exec(editorId, { mode: "spec", toolName: "get_doc", input: { ref: specRef } }, otherMemexId);
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/not found/i);
+  });
+
+  it("an agent-made write goes through mutate() stamped in_app_agent with the signed-in user as actor", async () => {
+    tagAc(AC(22));
+    tagAc(AC(4));
+    const r = await exec(editorId, {
+      mode: "spec",
+      docId: specId,
+      toolName: "add_section",
+      input: { ref: specRef, sectionType: "attributed", title: "Attributed", content: "Written by an in-app agent." },
+    });
+    expect(r.status, r.json.error).toBe(200);
+    const [section] = await db
+      .select({ channel: docSections.channel, actor: docSections.actorUserId })
+      .from(docSections)
+      .where(and(eq(docSections.docId, specId), eq(docSections.sectionType, "attributed")));
+    expect(section).toEqual({ channel: "in_app_agent", actor: editorId });
+  });
+});
+
+describe("GET /definitions — the page-tool schemas come from the server", () => {
+  it("serves a mode's surface plus only the host-page tools", async () => {
+    tagAc(AC(25));
+    const res = await app(editorId).request("/t/definitions?mode=issues");
+    const body = (await res.json()) as { tools: { name: string; inputSchema: unknown }[] };
+    const names = body.tools.map((t) => t.name);
+    expect(names).toContain("issue");
+    expect(names).not.toContain("create_doc");
+    expect(names.filter((n) => n.startsWith("render_")).sort()).toEqual(["render_confirmation", "render_handoff", "render_navigate"]);
+    for (const t of body.tools) expect(t.inputSchema).toBeTruthy();
+  });
+});
