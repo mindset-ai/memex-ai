@@ -48,7 +48,7 @@ SHELL := /bin/bash
 #   make typecheck           TypeScript type checking
 # ──────────────────────────────────────────────────────────────
 
-.PHONY: test test-unit test-integration test-api test-security test-perf test-regression test-rls \
+.PHONY: mindset-agents-sync test test-unit test-integration test-api test-security test-perf test-regression test-rls \
         test-server test-ui e2e e2e-cold e2e-preflight smoke smoke-int smoke-prod smoke-int-with-db smoke-prod-with-db \
         dev build db-migrate db-seed typecheck lint \
         check check-url-shape standards-check standards-gen standards-sync affected prove-concurrent help
@@ -404,3 +404,9 @@ standards-gen:
 ## rule becomes visible immediately rather than waiting on prose.
 standards-sync:
 	@node scripts/ci/standards-index.mjs --sync --repo memex-ai
+
+## spec-585: push the in-app agent definitions (packages/server/src/mindset/agents)
+## to a Mindset Environment over the admin MCP. Dry run unless APPLY=1. Needs
+## MINDSET_ORG_API_KEY + MINDSET_ENV in the environment (the key is never printed).
+mindset-agents-sync:
+	@cd packages/server && pnpm exec tsx scripts/mindset-agents-sync.ts $(if $(APPLY),--apply,)
