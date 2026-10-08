@@ -106,7 +106,7 @@ function buildHandoffStub(context: Record<string, unknown>, buttonId: string): s
   ].join('\n');
 }
 
-function PromptDialog({
+export function PromptDialog({
   label,
   prompt,
   onCopy,

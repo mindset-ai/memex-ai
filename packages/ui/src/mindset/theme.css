@@ -1,0 +1,67 @@
+/* spec-585 t-4 (ac-15, std-49): the Mindset `<mindset-agent>` element, themed from
+ * what Memex ships. Memex and the Mindset design system share the `--ch-*` channel
+ * vocabulary (space-separated r g b), so every channel BOTH define is read straight from
+ * Memex's live value — `inherit` takes the computed value from the element's parent,
+ * which carries whatever `:root` / `.dark` set — never a sampled or copied colour.
+ * A document rule on the host wins over the element's own `:host` defaults (CSS
+ * Scoping), which is what makes the override take. Channels Memex does not define keep
+ * the element's own defaults. The element mirrors the theme via `class="dark"`.
+ */
+mindset-agent {
+  display: block;
+  height: 100%;
+  --ch-accent: inherit;
+  --ch-accent-hover: inherit;
+  --ch-agent: inherit;
+  --ch-agent-hover: inherit;
+  --ch-btn-primary: inherit;
+  --ch-btn-primary-hover: inherit;
+  --ch-btn-secondary: inherit;
+  --ch-btn-secondary-hover: inherit;
+  --ch-card-hover: inherit;
+  --ch-chip: inherit;
+  --ch-chip-border: inherit;
+  --ch-chip-text: inherit;
+  --ch-edge: inherit;
+  --ch-edge-strong: inherit;
+  --ch-edge-subtle: inherit;
+  --ch-input: inherit;
+  --ch-on-accent: inherit;
+  --ch-overlay: inherit;
+  --ch-page: inherit;
+  --ch-panel: inherit;
+  --ch-phase-build-bg: inherit;
+  --ch-phase-build-border: inherit;
+  --ch-phase-build-container: inherit;
+  --ch-phase-build-text: inherit;
+  --ch-phase-draft-container: inherit;
+  --ch-phase-specify-bg: inherit;
+  --ch-phase-specify-border: inherit;
+  --ch-phase-specify-container: inherit;
+  --ch-phase-specify-text: inherit;
+  --ch-phase-verify-bg: inherit;
+  --ch-phase-verify-border: inherit;
+  --ch-phase-verify-container: inherit;
+  --ch-phase-verify-text: inherit;
+  --ch-selected: inherit;
+  --ch-status-danger-bg: inherit;
+  --ch-status-danger-border: inherit;
+  --ch-status-danger-text: inherit;
+  --ch-status-info-bg: inherit;
+  --ch-status-info-border: inherit;
+  --ch-status-info-text: inherit;
+  --ch-status-neutral-bg: inherit;
+  --ch-status-neutral-border: inherit;
+  --ch-status-neutral-text: inherit;
+  --ch-status-success-bg: inherit;
+  --ch-status-success-border: inherit;
+  --ch-status-success-text: inherit;
+  --ch-status-warning-bg: inherit;
+  --ch-status-warning-border: inherit;
+  --ch-status-warning-text: inherit;
+  --ch-surface: inherit;
+  --ch-text-heading: inherit;
+  --ch-text-muted: inherit;
+  --ch-text-primary: inherit;
+  --ch-text-secondary: inherit;
+}

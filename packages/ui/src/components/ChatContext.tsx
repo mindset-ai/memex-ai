@@ -151,6 +151,29 @@ interface ChatState {
    *  agent to use render_navigate on items. Off by default, so the tabbed page's
    *  agent is never told to navigate a surface that ignores it. */
   setSpecMapNavigation: (on: boolean) => void;
+  /** spec-585: the active agent mode, for the Mindset host to pick its agent. */
+  agentMode: 'spec' | 'drift' | 'scaffold' | 'standards' | 'issues' | 'skills';
+  /** spec-585 t-4: the Mindset `<mindset-agent>` host registers itself while it is
+   *  mounted, so every existing caller of sendMessage / clearChat / the opening
+   *  turns (Opening*Controllers, ResolveDecisions, review buttons) reaches the
+   *  Mindset agent unchanged. Returns the unregister function. */
+  registerExternalAgent: (agent: ExternalAgent) => () => void;
+  /** spec-585 t-4: the surface WILL mount a Mindset host (its config said so). Sends
+   *  made before the host registers are queued for it rather than falling through to
+   *  the legacy engine — the creation-landing turn fires on mount. */
+  expectExternalAgent: (expected: boolean) => void;
+  /** spec-585 t-4: render_navigate as a Mindset page tool — the same surface
+   *  navigation the legacy engine lifted from its tool_use blocks. */
+  navigateSurface: (target: ScaffoldNavTarget) => void;
+  /** spec-585 t-4: a page-tool result the host has run — lifts a
+   *  propose_scaffold_change proposal into the live preview, as onToolResult did. */
+  offerToolResult: (toolName: string, result: string) => void;
+}
+
+/** spec-585 t-4: what the Mindset host offers the chat context. */
+export interface ExternalAgent {
+  send: (text: string) => void;
+  clear: () => void;
 }
 
 const ChatContext = createContext<ChatState | null>(null);
@@ -200,6 +223,43 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // repeat to the same target still drives the surface effect.
   const [scaffoldNav, setScaffoldNav] = useState<ScaffoldNav | null>(null);
   const scaffoldNavSeqRef = useRef(0);
+  // spec-585 t-4: the mounted Mindset host, when the active surface runs on Mindset.
+  const externalAgentRef = useRef<ExternalAgent | null>(null);
+  const externalExpectedRef = useRef(false);
+  const externalQueueRef = useRef<string[]>([]);
+  const registerExternalAgent = useCallback((agent: ExternalAgent) => {
+    externalAgentRef.current = agent;
+    for (const text of externalQueueRef.current.splice(0)) agent.send(text);
+    return () => {
+      if (externalAgentRef.current === agent) externalAgentRef.current = null;
+    };
+  }, []);
+  const expectExternalAgent = useCallback((expected: boolean) => {
+    externalExpectedRef.current = expected;
+    if (!expected) externalQueueRef.current = [];
+  }, []);
+  /** Route a send to the Mindset host, or queue it for the host about to mount.
+   *  False means the legacy engine handles it. */
+  const sendToExternal = useCallback((text: string): boolean => {
+    if (externalAgentRef.current) {
+      externalAgentRef.current.send(text);
+      return true;
+    }
+    if (externalExpectedRef.current) {
+      externalQueueRef.current.push(text);
+      return true;
+    }
+    return false;
+  }, []);
+  const navigateSurface = useCallback((target: ScaffoldNavTarget) => {
+    scaffoldNavSeqRef.current += 1;
+    setScaffoldNav({ target, seq: scaffoldNavSeqRef.current });
+  }, []);
+  const offerToolResult = useCallback((toolName: string, result: string) => {
+    if (toolName !== 'propose_scaffold_change') return;
+    const proposal = parseScaffoldProposal(result);
+    if (proposal) setScaffoldProposal(proposal);
+  }, []);
   // Track Anthropic-format messages for the graph
   const anthropicMessagesRef = useRef<MessageParam[]>([]);
   // Id of the placeholder assistant message for the CURRENT streaming turn.
@@ -514,6 +574,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (text: string) => {
+      if (sendToExternal(text)) return;
       if (isStreaming) return;
       const currentDocId = docIdRef.current;
 
@@ -576,6 +637,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (agentModeRef.current !== 'scaffold') return;
       const guardKey = 'scaffold';
       if (openingTurnStartedForRef.current === guardKey) return;
+      if (sendToExternal(seed)) {
+        openingTurnStartedForRef.current = guardKey;
+        return;
+      }
       if (isStreaming) return;
       openingTurnStartedForRef.current = guardKey;
 
@@ -627,6 +692,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const currentDocId = docIdRef.current;
       if (!currentDocId) return;
       if (creationLandingStartedForRef.current === currentDocId) return;
+      if (sendToExternal(seed)) {
+        creationLandingStartedForRef.current = currentDocId;
+        return;
+      }
       if (isStreaming) return;
       creationLandingStartedForRef.current = currentDocId;
 
@@ -791,6 +860,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearChat = useCallback(() => {
+    if (externalAgentRef.current) {
+      externalAgentRef.current.clear();
+      return;
+    }
     abortRef.current?.abort();
     setMessages([]);
     setError(null);
@@ -844,6 +917,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setOpenCommentCount,
         setNextStep,
         setSpecMapNavigation,
+        agentMode,
+        registerExternalAgent,
+        expectExternalAgent,
+        navigateSurface,
+        offerToolResult,
       }}
     >
       {children}

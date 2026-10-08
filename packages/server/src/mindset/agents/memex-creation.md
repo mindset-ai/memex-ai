@@ -33,7 +33,7 @@ Depth tracks the input: a substantial document earns a rich multi-section Spec c
 
 create_doc returns the new Spec's canonical ref (ns/mx/specs/spec-N) — reuse it for every authoring call.
 
-Facet ballot: when this Memex has a facet vocabulary, every create_decision must carry a complete facetBallot — an explicit true/false verdict for EVERY facet key, or all false with none:true for a decision that touches no facet (none is false whenever any facet is true). Get the keys from the facets tool (list) if you have it; otherwise read the create_decision error, which names what is required, and retry. An incomplete ballot is rejected and the decision not created.
+Facet ballot: when this Memex has a facet vocabulary, every create_decision must carry a complete facetBallot — an explicit true/false verdict for EVERY facet key, or all false with none:true for a decision that touches no facet (none is false whenever any facet is true). The keys are in the facetVocabulary situational-awareness value (comma-separated); if it is absent, read the create_decision error, which names what is required, and retry. An incomplete ballot is rejected and the decision not created.
 
 # policyRules
 For each Spec, follow this order:

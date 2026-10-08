@@ -1,5 +1,5 @@
 import { PhaseDirective } from './PhaseDirective';
-import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
 import { toButtonPrompt, BASE_SCAFFOLD } from '@memex/shared';
@@ -15,6 +15,8 @@ import { useChatCollapse } from './chat/ChatCollapseContext';
 import { TextArea } from './ui/TextArea';
 import { Button } from './ui';
 import { PublicAuthButtons } from './PublicAccessControls';
+import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
+import { orgGuidanceText, useMindsetConfig } from '../mindset/useMindsetConfig';
 
 // spec-283: the four Spec review actions, re-homed from the Spec page into the
 // agent's idle/empty state (dec-1…dec-4). The prompts are STATIC scaffold text
@@ -224,10 +226,16 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const isCreationLanding = !!docId && docId === landingDocId && !scopedMode;
 
   const landingHandledRef = useRef<string | null>(null);
+  // spec-585: the engine decides where the landing turn goes, so wait for it.
+  const landingConfig = useMindsetConfig();
+  const { expectExternalAgent } = useChat();
   useEffect(() => {
+    if (landingConfig === undefined) return;
     if (!isCreationLanding || !docId) return;
     if (landingHandledRef.current === docId) return;
     landingHandledRef.current = docId;
+    // On Mindset the host may still be mounting: queue the seed for it.
+    expectExternalAgent(landingConfig.engines?.spec === 'mindset');
     // One flagged opening turn → the server's landing recap (no user bubble).
     startCreationLandingTurn?.(CREATION_LANDING_SEED);
     // ac-4: the landing telemetry — low-cardinality props only (phase enum + the
@@ -236,7 +244,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
       phase: doc?.status,
       mcpConnected: mcpToolCalled,
     });
-  }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled]);
+  }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled, landingConfig, expectExternalAgent]);
 
   useEffect(() => {
     if (shouldAutoScroll.current) {
@@ -281,6 +289,23 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
     }
   };
 
+  // spec-585 t-4/t-6: which engine this surface runs on — the server-owned switch.
+  // While it loads, nothing renders (no legacy flash before a Mindset mount).
+  const mindsetConfig = useMindsetConfig();
+  const activeMode = scopedMode ?? 'spec';
+  const onMindset = mindsetConfig?.engines?.[activeMode] === 'mindset' && (!!scopedMode || !!docId);
+  // The page's own situational awareness, merged over the server-derived context:
+  // the focus chips (was the `[Focus: …]` prefix), the landing/return entry, and
+  // Org-appended guidance (dec-7). Strings only.
+  const mindsetPageContext = useMemo(() => {
+    const ctx: Record<string, string> = {};
+    if (contextChips.length > 0) ctx.focus = contextChips.map((c) => c.label).join('; ');
+    if (!scopedMode) ctx.entry = isCreationLanding ? 'landing' : 'return';
+    const guidance = orgGuidanceText(orgBlocks);
+    if (guidance) ctx.orgGuidance = guidance;
+    return ctx;
+  }, [contextChips, scopedMode, isCreationLanding, orgBlocks]);
+
   // spec-111 t-9 / dec-2: anonymous visitors don't get agent access — show a
   // "Sign in to chat" placeholder where the chat UI would be. This is the
   // conversion funnel: visible-but-gated agent next to readable content.
@@ -303,6 +328,36 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             <PublicAuthButtons />
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (mindsetConfig === undefined) {
+    return <div className="flex flex-col h-full bg-surface" data-testid="chat-engine-loading" />;
+  }
+
+  // spec-585 (dec-2, std-38 cl-1): on Mindset the panel keeps its header, rail and
+  // placement, and Mindset's own `<mindset-agent>` renders the conversation.
+  if (onMindset) {
+    return (
+      <div className="flex flex-col h-full bg-surface" data-testid="chat-panel-mindset">
+        <div className="flex-none px-4 py-3 border-b border-edge flex items-center justify-between">
+          {scopedMode ? (
+            <h3 className="text-sm font-medium text-secondary">{SCOPED_HEADINGS[scopedMode]}</h3>
+          ) : (
+            <AssistantHeading />
+          )}
+          <HeaderControls showClear onClear={clearChat} onCollapse={onCollapse} />
+        </div>
+        {!scopedMode && !mcpToolCalled && <GroundingLine />}
+        <MindsetAgentHost
+          config={mindsetConfig}
+          mode={activeMode}
+          docId={scopedMode ? null : docId}
+          subject={scopedMode ?? docId ?? ''}
+          pageContext={mindsetPageContext}
+          conversationList={!scopedMode}
+        />
       </div>
     );
   }
