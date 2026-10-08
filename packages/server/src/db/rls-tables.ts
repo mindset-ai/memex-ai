@@ -24,6 +24,8 @@ export const RLS_TENANT_TABLES: ReadonlySet<string> = new Set([
   // spec-440's context guard for it.
   "ac_first_verified",
   "acs",
+  // spec-585 t-5 — the Mindset agent conversation pointer (migration 0160).
+  "agent_conversations",
   "clause_refs",
   "comment_mentions",
   "decision_facet_ballots",
