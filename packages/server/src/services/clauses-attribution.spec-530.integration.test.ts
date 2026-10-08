@@ -17,7 +17,7 @@ import { db } from "../db/connection.js";
 import { documents, docSections, users } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { addSection } from "./sections.js";
-import { createClause, updateClause, deleteClause } from "./clauses.js";
+import { createClause, updateClause, deleteClause, restoreClause } from "./clauses.js";
 import { makeTestMemex } from "./test-helpers.js";
 import type { RequestCtx } from "./mutate.js";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -133,6 +133,21 @@ describe("spec-530 t-3: clause writes attribute the section row they regenerate"
     await deleteClause(memexId, clauseId, editorCtx());
 
     const row = await sectionRow(sectionId);
+    expect(row.actorUserId).toBe(editor.id);
+    expect(row.actorName).toBe(editor.name);
+    expect(row.channel).toBe("in_app_agent");
+  });
+
+  // spec-511 t-12 (#815 review L1): restore regenerates the section too. The delete is
+  // the AUTHOR's, so only the restore can have stamped the editor.
+  it("restoreClause stamps actor + channel on the regenerated section", async () => {
+    const { sectionId, clauseId } = await seededSection();
+    await deleteClause(memexId, clauseId, { actorUserId: author.id, channel: "rest_ui" });
+
+    await restoreClause(memexId, clauseId, editorCtx());
+
+    const row = await sectionRow(sectionId);
+    expect(row.content).toContain("The original rule.");
     expect(row.actorUserId).toBe(editor.id);
     expect(row.actorName).toBe(editor.name);
     expect(row.channel).toBe("in_app_agent");
