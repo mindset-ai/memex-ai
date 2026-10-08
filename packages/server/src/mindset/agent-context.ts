@@ -1,0 +1,114 @@
+// spec-585 (dec-4, std-11 cl-8): the per-turn context a Mindset agent receives as
+// SITUATIONAL AWARENESS — derived server-side from the authenticated user, never
+// trusted from the client.
+//
+// The legacy engine assembled these facts into its system prompt on every turn
+// (system-prompt.ts / routes/llm.ts). A Mindset agent's prompt is static per
+// published version, so the facts travel instead as `{ key: value }` strings the
+// host page sets on the element. Document BODIES are deliberately absent: the agent
+// pulls them with get_doc (std-11 cl-8). Values are context, not authority — every
+// gate is still re-derived at /agent-tools/execute.
+import type { OpeningTier } from "@memex/shared";
+import { canWriteMemex } from "../mcp/auth.js";
+import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
+import { resolveIntegrationState } from "../agent/integration-state.js";
+import { hasEverUsedMcp } from "../services/mcp-connection.js";
+import { getPhaseHighWaterMark, type PhaseWatermark } from "../services/phase-watermark.js";
+import { vocabForMemex } from "../services/facet-vocab.js";
+
+// spec-482 (t-5) — the signal→tier mapping (pure LOGIC; the tier PROSE lives in the
+// agent definition). Gated by mcpConnected FIRST, then the phaseWatermark ordinal.
+// Each tier teaches at most ONE phase past the user's high-water mark, so a phase
+// already exited is never re-taught.
+export function selectOpeningTier(mcpConnected: boolean, watermark: PhaseWatermark): OpeningTier {
+  if (!mcpConnected) return "mcp_disconnected";
+  switch (watermark) {
+    case "none":
+      return "teach_build";
+    case "specify_build":
+      return "teach_verify";
+    case "build_verify":
+      return "teach_done";
+    case "verify_done":
+      return "experienced";
+  }
+}
+
+// spec-482 (dec-10) — the REAL, env-specific connect values for the disconnected
+// opening tier, derived host-aware. `APP_BASE_URL` is the public host Cloud Run
+// injects per env. The bare `npx -y memex-ai install` is prod; any other host passes
+// `--api-base`. The Spec URL is `${base}/${docRef}` — the canonical ref IS the path
+// (std-2 / std-10). The agent copies these verbatim, never paraphrases them.
+export function deriveConnectMcp(docRef: string): { installCommand: string; mcpUrl: string; specUrl: string } {
+  const base = process.env.APP_BASE_URL ?? "https://int.memex.ai";
+  const apiBaseFlag = base === "https://memex.ai" ? "" : ` --api-base ${base}`;
+  return {
+    installCommand: `npx -y memex-ai install${apiBaseFlag}`,
+    mcpUrl: `${base}/mcp`,
+    specUrl: `${base}/${docRef}`,
+  };
+}
+
+export type AgentContextMode = "spec" | "creation" | "drift" | "scaffold" | "standards" | "issues" | "skills";
+
+/** The situational awareness for one agent, one user, one Memex (and, for the Spec
+ *  agent, one bound Spec). Returns null when the bound Spec is not in this Memex. */
+export async function buildAgentContext(opts: {
+  memexId: string;
+  /** `<namespace>/<memex>` as the user addresses it. */
+  memex: string;
+  userId: string;
+  mode: AgentContextMode;
+  docId?: string;
+}): Promise<Record<string, string> | null> {
+  const { memexId, memex, userId, mode, docId } = opts;
+  const out: Record<string, string> = { memex };
+
+  // Each lookup fails open to its least-privileged / least-experienced default, as
+  // the legacy route did, so one hiccup never blanks the agent.
+  const [canWrite, integrations] = await Promise.all([
+    canWriteMemex(userId, memexId).catch(() => false),
+    resolveIntegrationState(memexId, userId).catch(() => null),
+  ]);
+  out.readOnly = String(!canWrite);
+
+  if (integrations) {
+    out.slack = integrations.slackConnected ? "connected — notify(destination: slack) is ready" : "not connected — notify(destination: slack) will fail";
+    out.discord = integrations.discordAmbiguous
+      ? "configured in several orgs — notify(destination: discord) needs the memex parameter"
+      : integrations.discordConnected
+        ? `connected${integrations.discordChannelName ? ` (#${integrations.discordChannelName})` : ""} — notify(destination: discord) is ready`
+        : "not connected — notify(destination: discord) will fail";
+  }
+
+  if (mode === "spec" && docId) {
+    const bound = await resolveBoundDoc(memexId, docId);
+    if (!bound) return null;
+    const specRef = `${memex}/specs/${bound.handle}`;
+    out.specRef = specRef;
+    out.phase = bound.status;
+    const [role, mcpConnected, watermark] = await Promise.all([
+      resolveRole(memexId, docId, userId).catch(() => "reviewer" as const),
+      hasEverUsedMcp(userId).catch(() => false),
+      getPhaseHighWaterMark(userId).catch(() => "none" as const),
+    ]);
+    out.reviewer = String(role === "reviewer");
+    out.mcpConnected = String(mcpConnected);
+    out.openingTier = selectOpeningTier(mcpConnected, watermark);
+    if (!mcpConnected) {
+      const connect = deriveConnectMcp(specRef);
+      out.connectInstallCommand = connect.installCommand;
+      out.mcpUrl = connect.mcpUrl;
+      out.specUrl = connect.specUrl;
+    }
+  }
+
+  if (mode === "spec" || mode === "creation") {
+    // create_decision hard-requires a complete facet ballot (spec-423 dec-5); the
+    // creation surface has no `facets` tool, so the vocabulary rides context.
+    const vocab = await vocabForMemex(memexId).catch(() => []);
+    if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => f.key).join(", ");
+  }
+
+  return out;
+}

@@ -33,7 +33,8 @@ import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
 import { canWriteMemex, READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
-import { resolveBoundDocStatus, resolveRole } from "../services/doc-members.js";
+import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
+import { buildAgentContext } from "../mindset/agent-context.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 
@@ -57,6 +58,30 @@ agentToolsRouter.get("/definitions", async (c) => {
     .filter((t) => !isUiTool(t.name) || HOST_PAGE_TOOLS.has(t.name))
     .map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.input_schema }));
   return c.json({ mode: mode.data, tools });
+});
+
+// ──────────────────────────────────────────────
+// GET /context?mode=<mode>&docId=<uuid>
+// ──────────────────────────────────────────────
+// The agent's situational awareness, derived server-side for the signed-in user
+// (std-11 cl-8). The host page sets it on the element; values are context, never
+// authority — /execute re-derives every gate regardless.
+
+agentToolsRouter.get("/context", async (c) => {
+  const mode = z.enum(MODES).safeParse(c.req.query("mode") ?? "spec");
+  if (!mode.success) return c.json({ error: "Unknown mode" }, 400);
+  const docId = z.uuid().optional().safeParse(c.req.query("docId") || undefined);
+  if (!docId.success) return c.json({ error: "Invalid docId" }, 400);
+  const context = await buildAgentContext({
+    memexId: requireMemexId(c),
+    memex: `${c.req.param("namespace")}/${c.req.param("memex")}`,
+    userId: c.get("user").id,
+    mode: mode.data,
+    docId: docId.data,
+  });
+  if (!context) return c.json({ error: "Not found" }, 404);
+  c.header("cache-control", "no-store");
+  return c.json({ context });
 });
 
 // ──────────────────────────────────────────────
@@ -110,12 +135,12 @@ agentToolsRouter.post("/execute", async (c) => {
     // client-only doneToolsNode. A closed Spec is reference material: the agent may read
     // and answer, never edit it out from under the user. A doc outside this Memex is
     // not-found (std-7), and no tool runs.
-    const status = await resolveBoundDocStatus(memexId, docId);
-    if (status === null) {
+    const bound = await resolveBoundDoc(memexId, docId);
+    if (bound === null) {
       logToolExecution(toolName, input, { error: "bound document not found" });
       return c.json({ error: "Not found" }, 404);
     }
-    if (status === "done" && !isReadOnlyTool(toolName)) {
+    if (bound.status === "done" && !isReadOnlyTool(toolName)) {
       const message = `This Spec is done (closed). The assistant can read and answer questions about it, but "${toolName}" would change it. Reopening a done Spec is the Spec owner's call.`;
       logToolExecution(toolName, input, { error: message });
       return c.json({ error: message }, 403);

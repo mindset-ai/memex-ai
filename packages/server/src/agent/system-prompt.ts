@@ -25,6 +25,7 @@ import type { IntegrationState } from "./integration-state.js";
 import type { VocabFacet } from "../services/facet-vocab.js";
 import type { PhaseWatermark } from "../services/phase-watermark.js";
 import { loadSkill } from "./skills.js";
+import { selectOpeningTier } from "../mindset/agent-context.js";
 
 // ──────────────────────────────────────────────
 // Prompt assembly: the React system prompt is now
@@ -202,24 +203,8 @@ export interface OpeningPosture {
   connectMcp?: { installCommand: string; mcpUrl: string; specUrl: string };
 }
 
-// spec-482 (t-5) — the signal→tier mapping (pure LOGIC; the tier PROSE lives in the
-// scaffold model, std-15). Gated by mcpConnected FIRST, then the phaseWatermark
-// ordinal. Each tier teaches at most ONE phase past the user's high-water mark, so a
-// phase already exited is never re-taught.
-function selectOpeningTier(mcpConnected: boolean, watermark: PhaseWatermark): OpeningTier {
-  if (!mcpConnected) return "mcp_disconnected";
-  switch (watermark) {
-    case "none":
-      return "teach_build";
-    case "specify_build":
-      return "teach_verify";
-    case "build_verify":
-      return "teach_done";
-    case "verify_done":
-      return "experienced";
-  }
-}
-
+// spec-585: selectOpeningTier moved to mindset/agent-context.ts, where the Mindset
+// agents' situational awareness computes the same tier; the legacy engine reuses it.
 export function buildSystemBlocks(
   documentContext: string,
   phase: SpecPhase,

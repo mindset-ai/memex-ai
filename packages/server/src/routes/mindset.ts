@@ -13,7 +13,7 @@
 // Path-prefixed (std-5): the attribution labels name the Memex the session serves,
 // so there is no flat mount — a call that cannot say which Memex it is for is refused.
 import { Hono } from "hono";
-import { mindsetAgentByHandle } from "@memex/shared";
+import { MINDSET_AGENTS, mindsetAgentByHandle, type MindsetAgentMode } from "@memex/shared";
 import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
@@ -24,7 +24,46 @@ type Env = MemexResolverEnv & SessionEnv;
 
 export const mindsetRouter = new Hono<Env>();
 
+/** spec-585 t-7: the e2e double. With MEMEX_MINDSET_FAKE=1 (never honoured in
+ *  production) the UI loads an in-repo fake `<mindset-agent>` and the session route
+ *  answers a dummy credential without calling Mindset — the Anthropic-fake pattern. */
+export function mindsetFakeEnabled(): boolean {
+  return process.env.MEMEX_MINDSET_FAKE === "1" && process.env.NODE_ENV !== "production";
+}
+
+/** spec-585 t-6 (ac-17): the server-owned per-mode engine switch. Every mode runs on
+ *  Mindset when it is configured, except the modes listed in MINDSET_LEGACY_MODES
+ *  (comma-separated) — the rollback lever, flipped per environment with no code
+ *  deploy. With Mindset unconfigured every mode stays on the legacy engine until the
+ *  legacy engine is removed. */
+function agentEngines(mindsetAvailable: boolean): Record<MindsetAgentMode, "mindset" | "legacy"> {
+  const legacy = new Set((process.env.MINDSET_LEGACY_MODES ?? "").split(",").map((m) => m.trim()).filter(Boolean));
+  const out = {} as Record<MindsetAgentMode, "mindset" | "legacy">;
+  for (const { mode } of MINDSET_AGENTS) out[mode] = mindsetAvailable && !legacy.has(mode) ? "mindset" : "legacy";
+  return out;
+}
+
+// GET /api/<ns>/<mx>/mindset/config — what the UI needs to mount agents: whether
+// Mindset is on, the host to load the SDK from, and which engine each surface uses.
+// Never carries the org key, org slug or Environment.
+mindsetRouter.get("/config", (c) => {
+  const config = mindsetConfig();
+  const fake = mindsetFakeEnabled();
+  const on = fake || config.status === "on";
+  c.header("cache-control", "no-store");
+  return c.json({
+    status: on ? "on" : "off",
+    ...(fake ? { fake: true } : config.status === "on" ? { host: config.host } : {}),
+    engines: agentEngines(on),
+  });
+});
+
 mindsetRouter.get("/session", async (c) => {
+  if (mindsetFakeEnabled()) {
+    if (!mindsetAgentByHandle(c.req.query("agent") ?? "")) return c.json({ error: "Not found" }, 404);
+    c.header("cache-control", "no-store");
+    return c.json({ session: "fake-session", enabledFeatures: [] });
+  }
   const config = mindsetConfig();
   if (config.status === "off") {
     return c.json({ error: "In-app agents are not configured on this server.", code: "mindset_not_configured" }, 503);

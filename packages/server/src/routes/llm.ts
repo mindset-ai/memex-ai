@@ -9,6 +9,7 @@ import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildSta
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { getToolDefinitions, getCreationToolDefinitions } from "../agent/tools.js";
 import { agentToolsRouter } from "./agent-tools.js";
+import { deriveConnectMcp } from "../mindset/agent-context.js";
 import { logRequest, logResponse, logError, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
@@ -41,24 +42,6 @@ import { getPhaseHighWaterMark } from "../services/phase-watermark.js";
 // if latency needs tuning. (Sonnet 5 rejects non-default temperature/top_p/top_k —
 // we set none.)
 const MODEL = "claude-sonnet-5";
-
-// spec-482 (dec-10) — the REAL, env-specific values for the disconnected opening tier's
-// connect-handoff card, derived host-aware (mirrors packages/ui/src/utils/mcpUrl.ts +
-// ConnectAgentStep's unified installer, spec-430). `APP_BASE_URL` is the public host
-// Cloud Run injects per env (same var app.ts uses for install.sh). The bare
-// `npx -y memex-ai install` command is prod; any other host passes `--api-base`. The
-// Spec URL is `${base}/${docRef}` (docRef is the canonical `namespace/memex/specs/spec-N`,
-// which IS the URL path — std-2/std-10). The agent copies each VERBATIM into a step
-// `copy` so the user copies a working installer + a real URL, not an LLM paraphrase.
-function deriveConnectMcp(docRef: string): { installCommand: string; mcpUrl: string; specUrl: string } {
-  const base = process.env.APP_BASE_URL ?? "https://int.memex.ai";
-  const apiBaseFlag = base === "https://memex.ai" ? "" : ` --api-base ${base}`;
-  return {
-    installCommand: `npx -y memex-ai install${apiBaseFlag}`,
-    mcpUrl: `${base}/mcp`,
-    specUrl: `${base}/${docRef}`,
-  };
-}
 
 type Env = MemexResolverEnv & SessionEnv;
 

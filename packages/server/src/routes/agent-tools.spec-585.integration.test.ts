@@ -45,12 +45,12 @@ function app(userId: string, boundMemex = memexId) {
       await next();
     }),
   );
-  a.route("/t", agentToolsRouter);
+  a.route("/api/:namespace/:memex/t", agentToolsRouter);
   return a;
 }
 
 async function exec(userId: string, body: Record<string, unknown>, boundMemex?: string) {
-  const res = await app(userId, boundMemex).request("/t/execute", {
+  const res = await app(userId, boundMemex).request("/api/acme/main/t/execute", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -193,12 +193,60 @@ describe("tenancy and attribution", () => {
 describe("GET /definitions — the page-tool schemas come from the server", () => {
   it("serves a mode's surface plus only the host-page tools", async () => {
     tagAc(AC(25));
-    const res = await app(editorId).request("/t/definitions?mode=issues");
+    const res = await app(editorId).request("/api/acme/main/t/definitions?mode=issues");
     const body = (await res.json()) as { tools: { name: string; inputSchema: unknown }[] };
     const names = body.tools.map((t) => t.name);
     expect(names).toContain("issue");
     expect(names).not.toContain("create_doc");
     expect(names.filter((n) => n.startsWith("render_")).sort()).toEqual(["render_confirmation", "render_handoff", "render_navigate"]);
     for (const t of body.tools) expect(t.inputSchema).toBeTruthy();
+  });
+});
+
+describe("GET /context — the agent's situational awareness, derived server-side", () => {
+  const get = async (userId: string, qs: string, bound?: string) => {
+    const res = await app(userId, bound).request(`/api/${nsSlug}/t/context?${qs}`);
+    return { status: res.status, body: (await res.json()) as { context?: Record<string, string> } };
+  };
+
+  it("gives the Spec agent its Spec, phase, role and connect values — all strings", async () => {
+    tagAc(AC(26));
+    canWrite.value = true;
+    const { status, body } = await get(editorId, `mode=spec&docId=${specId}`);
+    expect(status).toBe(200);
+    const ctx = body.context!;
+    expect(ctx.memex).toBe(nsSlug);
+    expect(ctx.specRef).toBe(specRef);
+    expect(ctx.phase).toBe("specify");
+    expect(ctx.readOnly).toBe("false");
+    expect(ctx.reviewer).toBe("false");
+    // A brand-new user has never used MCP: the disconnected tier carries real values.
+    expect(ctx.mcpConnected).toBe("false");
+    expect(ctx.openingTier).toBe("mcp_disconnected");
+    expect(ctx.connectInstallCommand).toMatch(/^npx -y memex-ai install/);
+    expect(ctx.specUrl.endsWith(`/${specRef}`)).toBe(true);
+    for (const v of Object.values(ctx)) expect(typeof v).toBe("string");
+  });
+
+  it("marks a reviewer and a non-writer from server state, not from the request", async () => {
+    tagAc(AC(26));
+    canWrite.value = false;
+    const { body } = await get(reviewerId, `mode=spec&docId=${specId}&reviewer=false&readOnly=false`);
+    expect(body.context!.reviewer).toBe("true");
+    expect(body.context!.readOnly).toBe("true");
+    canWrite.value = true;
+  });
+
+  it("a scoped agent gets the Memex and no Spec fields", async () => {
+    tagAc(AC(26));
+    const { body } = await get(editorId, "mode=issues");
+    expect(body.context!.memex).toBe(nsSlug);
+    expect(body.context!.specRef).toBeUndefined();
+  });
+
+  it("a Spec bound from another Memex is not found", async () => {
+    tagAc(AC(22));
+    const { status } = await get(editorId, `mode=spec&docId=${specId}`, otherMemexId);
+    expect(status).toBe(404);
   });
 });

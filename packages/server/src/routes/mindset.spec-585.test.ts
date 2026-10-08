@@ -209,3 +209,45 @@ describe("readMindsetConfig — all, none, or refuse", () => {
     }
   });
 });
+
+describe("GET …/mindset/config — the per-mode engine switch", () => {
+  const config = async () => (await makeApp().request("/api/acme/main/mindset/config")).json();
+
+  it("puts every mode on Mindset when it is configured, and carries no secret", async () => {
+    tagAc(AC(17));
+    const body = await config();
+    expect(body.status).toBe("on");
+    expect(body.host).toBe("eu.mindset.ai");
+    expect(Object.values(body.engines)).toEqual(MINDSET_AGENTS.map(() => "mindset"));
+    expect(JSON.stringify(body)).not.toContain(KEY);
+    expect(JSON.stringify(body)).not.toContain("memex-ai");
+  });
+
+  it("MINDSET_LEGACY_MODES flips just the named modes back — the rollback lever", async () => {
+    tagAc(AC(17));
+    vi.stubEnv("MINDSET_LEGACY_MODES", "skills, spec");
+    const { engines } = await config();
+    expect(engines.skills).toBe("legacy");
+    expect(engines.spec).toBe("legacy");
+    expect(engines.drift).toBe("mindset");
+  });
+
+  it("with Mindset unconfigured every surface stays on the legacy engine", async () => {
+    tagAc(AC(17));
+    for (const k of Object.keys(ON_ENV)) vi.stubEnv(k, "");
+    const body = await config();
+    expect(body.status).toBe("off");
+    expect(Object.values(body.engines).every((e) => e === "legacy")).toBe(true);
+  });
+
+  it("the e2e fake is never honoured in production", async () => {
+    tagAc(AC(18));
+    vi.stubEnv("MEMEX_MINDSET_FAKE", "1");
+    expect((await config()).fake).toBe(true);
+    expect(await (await call(makeApp(), "memex-spec")).json()).toEqual({ session: "fake-session", enabledFeatures: [] });
+    vi.stubEnv("NODE_ENV", "production");
+    expect((await config()).fake).toBeUndefined();
+    await call(makeApp(), "memex-spec");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the real route ran
+  });
+});
