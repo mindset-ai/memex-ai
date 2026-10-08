@@ -243,7 +243,7 @@ export async function createDocDraft(
       const firstSectionTitle = isSpecShape ? "Overview" : "Purpose";
 
       // spec-161: a standard is born with NO body section — its content arrives later as
-      // clauses via add_section (clause-first authoring). Every other docType keeps its
+      // clauses via section(verb: "add") (clause-first authoring). Every other docType keeps its
       // first section seeded from `purpose`.
       const isStandard = docType === "standard";
       const rows: {

@@ -165,8 +165,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     const specRef = refForDoc(actor, spec!);
 
     // 2. add_section
-    const addSectionRes = await callTool(actor.user.id, "add_section", {
-      ref: specRef,
+    const addSectionRes = await callTool(actor.user.id, "section", {
+      verb: "add", ref: specRef,
       sectionType: "approach",
       content: "Replace bcrypt with Node scrypt across the auth code paths.",
     });
@@ -369,8 +369,8 @@ describe.skip("Workflow: Standards drift loop", () => {
     expect(planRevisions.some((c) => c.commentType === "plan_revision")).toBe(true);
 
     // 4. update_section — accept the proposal by writing the new content
-    const updateSectionRes = await callTool(actor.user.id, "update_section", {
-      sectionId: doSection!.id,
+    const updateSectionRes = await callTool(actor.user.id, "section", {
+      verb: "update", sectionId: doSection!.id,
       content: "Always use scrypt or argon2id for password hashing.",
     });
     expect(updateSectionRes.isError).toBeFalsy();

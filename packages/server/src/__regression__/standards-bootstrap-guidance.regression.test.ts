@@ -52,7 +52,7 @@ describe("standards-bootstrap guidance topic", () => {
     // reads the facet vocabulary and authors via the documented create flow
     expect(body).toMatch(/facets/);
     expect(body).toContain("create_doc");
-    expect(body).toContain("add_section");
+    expect(body).toContain('section(verb: "add")');
     // each authored clause carries a deliberate facet verdict (rides spec-437's ballot)
     expect(body).toMatch(/deliberate facet verdict/i);
     // evidence discipline: cite the source, never invent

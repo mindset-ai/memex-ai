@@ -619,7 +619,7 @@ docs.post("/sections/:sectionId/split", async (c) => {
 });
 
 // POST /docs/sections/:sectionId — update a section's content. The MCP
-// `update_section` tool exposes the same surface; this REST mirror gives SPA
+// `section(verb: "update")` tool exposes the same surface; this REST mirror gives SPA
 // clients (and the doc-16 reactivity e2e journeys) a uniform write path.
 docs.post("/sections/:sectionId", async (c) => {
   const memexId = requireMemexId(c);

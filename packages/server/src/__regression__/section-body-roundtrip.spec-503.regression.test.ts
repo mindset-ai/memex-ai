@@ -123,8 +123,8 @@ describe("spec-503 roundtrip: get_doc body === stored content", () => {
     expect(start).toBeGreaterThan(-1);
     const copied = rendered.slice(start, start + 'const x: Record<string, number> = { "a": 1 };'.length);
     const sectionRef = `${docRef}/sections/s-${section.seq}`;
-    const result = await spec("edit_section").handler(
-      { ref: sectionRef, oldText: copied, newText: 'const x: Record<string, number> = { "a": 2 };' },
+    const result = await spec("section").handler(
+      { verb: "edit", ref: sectionRef, oldText: copied, newText: 'const x: Record<string, number> = { "a": 2 };' },
       ctx,
     );
     expect(result).toBe(`Section edited: 1 occurrence(s) replaced (ref: ${sectionRef}).`);

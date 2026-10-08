@@ -30,7 +30,7 @@ The new surface (`packages/server/src/mcp/tools.ts`):
 
 - **Workspace:** `list_memexes`
 - **Documents (generic across docType):** `list_docs`, `get_doc`,
-  `create_doc`, `update_doc`, `add_section`, `update_section`
+  `create_doc`, `update_doc`, `section(verb: "add")`, `section(verb: "update")`
 - **Decisions:** `create_decision`, `update_decision`,
   `resolve_decision`, `approve_candidate`, `reject_candidate`
 - **Tasks:** `list_tasks`, `create_task`, `update_task`, `delete_task`
@@ -116,7 +116,7 @@ LLM** must:
 - Match actual API behavior (don't promise inputs/outputs the handler
   doesn't deliver).
 - Surface DB-level constraints that aren't obvious from the schema —
-  e.g. `add_section`'s `(docId, sectionType)` uniqueness rule, the
+  e.g. `section(verb: "add")`'s `(docId, sectionType)` uniqueness rule, the
   immutability of `documents.handle`.
 - For mutation tools, include "Returns the full document state" or the
   equivalent so the agent knows what to do with the result.
@@ -144,7 +144,7 @@ change and confirm coverage of:
 - **Document types** — Spec + Standard + Document defined; legacy
   `strategy` / `mission` / `brief` / `blueprint` references should not appear.
 - **Document Manipulation Guidelines** — rename intents map to
-  `update_doc({ docId, title })`, NEVER `update_section` on the
+  `update_doc({ docId, title })`, NEVER `section(verb: "update")` on the
   Overview body.
 - **Confirm-only-after-success** rule for any tool call.
 - **Creation Workflow** — Overview-only by default (dec-1 Option A

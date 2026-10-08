@@ -310,8 +310,8 @@ describe("mcp/tools: terse-default protects against response overflow (doc-20 t-
 
   it("add_section on a large doc returns < 2KB by default", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("add_section", {
-      ref: refForDoc(largeSpecHandle),
+    const result = await harness.callback("section", {
+      verb: "add", ref: refForDoc(largeSpecHandle),
       sectionType: `probe-section-${Math.random().toString(36).slice(2, 8)}`,
       content: "probe body",
     });
@@ -404,13 +404,13 @@ describe("mcp/tools: verbose:true escape hatch reproduces direct-handler output 
   it("update_section: verbose:true via MCP matches direct-handler verbose:true", async () => {
     const harness = harnessFor(testUserId);
     const ref = refForChild(largeSpecHandle, "sections", aSectionSeq);
-    const viaMcp = await harness.callback("update_section", {
-      ref,
+    const viaMcp = await harness.callback("section", {
+      verb: "update", ref,
       content: "Parity probe body.",
       verbose: true,
     });
-    const viaCtx = await specByName("update_section").handler(
-      { ref, content: "Parity probe body." },
+    const viaCtx = await specByName("section").handler(
+      { verb: "update", ref, content: "Parity probe body." },
       ctxVerbose(memexId),
     );
     // spec-203 ac-15: the footer now rides the single choke point

@@ -11,33 +11,33 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-503/acs
 // bound change is a deliberate two-file edit.
 const MAX_SUMMARY_LEN = 240;
 
-describe('spec-503: edit_section manifest entry + update_section steering', () => {
-  const editEntry = toolManifest.find((e) => e.name === 'edit_section');
-  const updateEntry = toolManifest.find((e) => e.name === 'update_section');
+// spec-511 t-12: edit_section and update_section fold into `section` as its edit and
+// update verbs. The steering they carried moves into the one `section` summary.
+describe('spec-503: the section edit verb + update steering', () => {
+  const entry = toolManifest.find((e) => e.name === 'section');
 
-  it('edit_section is a planning-group mutating verb with the one-pair args shape', () => {
+  it('edit is a planning-group mutating verb of section with the one-pair args shape', () => {
     tagAc(AC(9));
-    expect(editEntry).toBeDefined();
-    expect(editEntry!.group).toBe('planning');
-    expect(editEntry!.readOnlyHint).toBe(false);
-    expect(editEntry!.args).toBe('edit_section(ref, oldText, newText, replaceAll?)');
+    expect(entry).toBeDefined();
+    expect(entry!.group).toBe('planning');
+    expect(entry!.verbs.edit).toEqual({ homePhase: null, readOnly: false, destructive: false });
+    expect(entry!.args).toMatch(/oldText\?, newText\?, replaceAll\?\)$/);
   });
 
-  it('edit_section summary leads with the cost advantage and names the failure remedies', () => {
+  it('the summary carries the edit cost advantage and the replaceAll remedy', () => {
     tagAc(AC(9));
     tagAc(AC(6));
-    const summary = editEntry!.summary;
+    const summary = entry!.summary;
     expect(summary).toMatch(/no body re-emission/i);
     expect(summary).toMatch(/replaceAll/);
     expect(summary.length).toBeLessThanOrEqual(MAX_SUMMARY_LEN);
   });
 
-  it('update_section is marked as full-body replacement and steers to edit_section', () => {
+  it('update is marked as full-body replacement and steers to edit', () => {
     tagAc(AC(9));
     tagAc(AC(6));
-    const summary = updateEntry!.summary;
-    expect(summary).toMatch(/ENTIRE markdown body/);
-    expect(summary).toMatch(/prefer edit_section/);
-    expect(summary.length).toBeLessThanOrEqual(MAX_SUMMARY_LEN);
+    const summary = entry!.summary;
+    expect(summary).toMatch(/update replaces the ENTIRE body/);
+    expect(summary).toMatch(/prefer edit/);
   });
 });

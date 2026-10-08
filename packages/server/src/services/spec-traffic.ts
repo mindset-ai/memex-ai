@@ -42,6 +42,7 @@
 
 import { and, eq } from "drizzle-orm";
 import {
+  resolveOperation,
   toolManifest,
   type ToolManifestEntry,
 } from "@memex/shared";
@@ -186,6 +187,8 @@ export async function runToolWithSpecTraffic(
   const wrappedCtx: ToolCtx = {
     ...ctx,
     footerSlot,
+    // spec-511 t-12: the operation keys the seat's per-operation steer.
+    toolOperation: resolveOperation(spec.name, input)?.key,
     resolveRef: async (ref) => {
       const result = await ctx.resolveRef(ref);
       target = { memexId: result.memexId, docId: result.doc.id };

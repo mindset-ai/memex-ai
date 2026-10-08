@@ -13,7 +13,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-126/acs
 const BLOCKED = [
   "resolve_decision",
   "create_task",
-  "update_section",
+  "section",
   "create_ac",
   "update_doc", // phase moves / publish ride update_doc + publish_spec
   "publish_spec",

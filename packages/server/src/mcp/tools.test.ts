@@ -376,8 +376,7 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("list_docs");
     expect(toolNames).toContain("get_doc");
     expect(toolNames).toContain("update_doc");
-    expect(toolNames).toContain("update_section");
-    expect(toolNames).toContain("add_section");
+    expect(toolNames).toContain("section");
     expect(toolNames).toContain("comment");
     expect(toolNames).toContain("list_comments");
     expect(toolNames).toContain("update_task");
@@ -434,12 +433,12 @@ describe("MCP Server registration", () => {
 
   // t-3: description must surface the (docId, sectionType) uniqueness constraint
   // and give the agent at least one example identifier to pick on first attempt.
-  it("add_section description surfaces the uniqueness constraint and example identifiers", () => {
+  it("section description surfaces add's uniqueness constraint and example identifiers", () => {
     const server = createMcpServer(TEST_USER_ID);
     const tools = (
       server as unknown as { _registeredTools: Record<string, { description?: string }> }
     )._registeredTools;
-    const description = tools.add_section?.description ?? "";
+    const description = tools.section?.description ?? "";
 
     expect(description).toMatch(/unique/i);
     expect(description).toMatch(/sectionType|section_type|section identifier/i);
@@ -641,8 +640,8 @@ describe("MCP Tool handlers via HTTP", () => {
     vi.mocked(addSection).mockResolvedValue(testMutate(makeSection()));
     vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
 
-    await mcpCall("add_section", {
-      ref: TEST_DOC_REF,
+    await mcpCall("section", {
+      verb: "add", ref: TEST_DOC_REF,
       sectionType: "risks",
       content: "Risk content",
     });
@@ -709,7 +708,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_section is blocked on a standard, redirecting to the clause tools", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("update_section", { ref: STANDARD_SECTION_REF, content: "x" });
+    const res = await mcpCall("section", { verb: "update", ref: STANDARD_SECTION_REF, content: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/clause grain/i);
   });
@@ -718,8 +717,8 @@ describe("MCP Tool handlers via HTTP", () => {
     vi.mocked(updateSection).mockResolvedValue(testMutate(makeSection({ content: "Updated" })));
     vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection({ content: "Updated" })], creator: null });
 
-    const response = await mcpCall("update_section", {
-      ref: TEST_SECTION_REF,
+    const response = await mcpCall("section", {
+      verb: "update", ref: TEST_SECTION_REF,
       content: "Updated",
     });
 

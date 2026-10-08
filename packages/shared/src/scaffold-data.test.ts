@@ -184,7 +184,7 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     const text = disciplineText();
     expect(text).toContain("issue({ verb: 'register', type: 'todo' })");
     expect(text).toContain('create_decision');
-    expect(text).toContain('update_section');
+    expect(text).toContain('section(verb: "update")');
     expect(text.toLowerCase()).toContain('parking lot');
   });
 

@@ -141,7 +141,7 @@ Hono Server (packages/server/src/routes/agent.ts)
     |-- Persists messages to Postgres on completion
     v
 Anthropic API (@anthropic-ai/sdk)
-    |-- Server tools: update_section, resolve_decision, create_task, add_comment, etc.
+    |-- Server tools: section(verb: "update"), resolve_decision, create_task, add_comment, etc.
     |   (execute via existing service layer -- no duplication)
     |-- UI tools: render_action_buttons, render_choices, render_confirmation
     |-- System prompt with full document context (cached)
@@ -163,7 +163,7 @@ Full document state (sections with content, decisions with status/resolution, ta
 - Hono SSE endpoint streams Anthropic API response directly to frontend
 - **Text events:** `{type: "text", content: "..."}` — forwarded as they arrive
 - **UI tool events:** `{type: "ui_tool", name: "render_action_buttons", input: {...}}` — rendered as React components in chat
-- **Server tool events:** `{type: "tool_status", name: "update_section", status: "executing"}` — shown as muted status text
+- **Server tool events:** `{type: "tool_status", name: "section", status: "executing"}` — shown as muted status text
 - **Done event:** `{type: "done"}` — close SSE connection
 - Frontend parses MDX component tags progressively — shows skeleton placeholder until self-closing `/>` tag arrives
 

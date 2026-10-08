@@ -7,14 +7,14 @@ import {
 
 // Journey 9: Agent tool execution + SSE propagation
 // Exercises the full tool-use loop through the React UI + real server-side tool handler:
-//   1. Agent turn 1 returns a tool_use block for add_section (server-executed)
+//   1. Agent turn 1 returns a tool_use block for section(verb: "add") (server-executed)
 //   2. Client POSTs to /api/llm/tools/execute → services/sections.ts#addSection runs
 //   3. addSection emits a doc-change event over SSE (routes/doc-events.ts)
 //   4. The open DocDocument page's useDocChangeStream reloads the doc — the new section
 //      appears in the UI WITHOUT a manual page reload
 //   5. Client replays the loop with tool_result → agent turn 2 returns final text
 //
-// This is the test that catches regressions in the SSE payload shape, the add_section
+// This is the test that catches regressions in the SSE payload shape, the section(verb: "add")
 // tool wiring, or the tool-result round-trip between the LangGraph client and the server.
 
 test("agent tool_use creates a section and SSE propagates it to the open doc", async ({
@@ -29,7 +29,7 @@ test("agent tool_use creates a section and SSE propagates it to the open doc", a
     purpose: "Seed purpose text",
   });
 
-  // The add_section tool is keyed by the canonical doc REF, not a raw docId
+  // The section tool (verb add) is keyed by the canonical doc REF, not a raw docId
   // (tool-specs.ts: resolveRefArg). Build it from the tenant slugs + handle.
   const docRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${handle}`;
 
@@ -42,8 +42,9 @@ test("agent tool_use creates a section and SSE propagates it to the open doc", a
       {
         type: "tool_use",
         id: "toolu_j9_add",
-        name: "add_section",
+        name: "section",
         input: {
+          verb: "add",
           ref: docRef,
           sectionType: "approach",
           title: "Approach",
@@ -68,7 +69,7 @@ test("agent tool_use creates a section and SSE propagates it to the open doc", a
     timeout: 15_000,
   });
 
-  // add_section is an editor-only agent tool; the dev user opens a seeded Spec in
+  // section is an editor-only agent tool; the dev user opens a seeded Spec in
   // REVIEW posture (no editor doc_members row). Promote to Editing first.
   await switchToEditing(page);
 

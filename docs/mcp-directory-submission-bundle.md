@@ -272,7 +272,7 @@ Regenerate immediately before submitting:
 `pnpm --filter @memex/server tsx scripts/generate-tool-inventory.ts`
 
 ```
-list_memexes (List Memexes), list_docs (List documents), get_doc (Get document), create_doc (Create document), update_doc (Update document), add_section (Add section), update_section (Update section), create_decision (Create decision), update_decision (Update decision), resolve_decision (Resolve decision), approve_candidate (Approve candidate decision), reject_candidate (Reject candidate decision), list_tasks (List tasks), create_task (Create task), update_task (Update task), delete_task (Delete task), add_comment (Add comment), list_comments (List comments), update_comment (Update comment), assess_brief (Assess Spec), publish_brief (Publish Spec), search_memex (Search Memex), memex__send_slack_message (Send Slack message)
+list_memexes (List Memexes), list_docs (List documents), get_doc (Get document), create_doc (Create document), update_doc (Update document), section(verb: "add") (Add section), section(verb: "update") (Update section), create_decision (Create decision), update_decision (Update decision), resolve_decision (Resolve decision), approve_candidate (Approve candidate decision), reject_candidate (Reject candidate decision), list_tasks (List tasks), create_task (Create task), update_task (Update task), delete_task (Delete task), add_comment (Add comment), list_comments (List comments), update_comment (Update comment), assess_brief (Assess Spec), publish_brief (Publish Spec), search_memex (Search Memex), memex__send_slack_message (Send Slack message)
 ```
 
 *(23 tools. Human-readable names mirror the inventory file; "Assess

@@ -398,15 +398,16 @@ async function createDocToolsNode(
 
   // spec-473: the authoring step batches many blocks into one turn (see
   // creation/system.md step 4). Execute them concurrently to collapse the DB
-  // round-trips — EXCEPT add_section, whose seq becomes the section's display
-  // number. Section seq is allocated MAX+1 at write time, so concurrent inserts
-  // would number sections by whichever write wins the race, scrambling reading
-  // order. Run add_section blocks serially in emit order to keep numbering =
-  // narrative order; everything else (create_ac, create_decision, search_memex…)
-  // races freely. Results are reassembled in the original block order — a
-  // tool_result is required for every tool_use, and order keeps history tidy.
-  const sectionBlocks = serverBlocks.filter((b) => b.name === 'add_section');
-  const parallelBlocks = serverBlocks.filter((b) => b.name !== 'add_section');
+  // round-trips — EXCEPT section writes. section(verb: 'add') allocates the new
+  // section's display position MAX+1 at write time, so concurrent adds would number
+  // sections by whichever write wins the race, scrambling reading order; the other
+  // section verbs (delete / restore) move positions too. spec-511 t-12: every verb of
+  // the `section` tool runs serially in emit order to keep numbering = narrative
+  // order; everything else (create_ac, create_decision, search_memex…) races freely.
+  // Results are reassembled in the original block order — a tool_result is required
+  // for every tool_use, and order keeps history tidy.
+  const sectionBlocks = serverBlocks.filter((b) => b.name === 'section');
+  const parallelBlocks = serverBlocks.filter((b) => b.name !== 'section');
 
   const byId = new Map<string, ContentBlock>();
   // Order-sensitive: sections, one at a time, in the order the model emitted them.

@@ -520,8 +520,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     await expect(
       executeServerTool(
         memexId,
-        "update_section",
-        { ref: archivedSectionRef, content: "an edit that must never land" },
+        "section",
+        { verb: "update", ref: archivedSectionRef, content: "an edit that must never land" },
         devUserId,
       ),
     ).rejects.toThrow(NotFoundError);
@@ -531,8 +531,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     tagAc(AC(3));
     await executeServerTool(
       memexId,
-      "update_section",
-      { ref: archivedSectionRef, content: "an edit that must never land" },
+      "section",
+      { verb: "update", ref: archivedSectionRef, content: "an edit that must never land" },
       devUserId,
     ).catch(() => {});
     const doc = await getDoc(memexId, archivedDocId, { includeArchived: true });
