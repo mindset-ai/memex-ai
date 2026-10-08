@@ -248,7 +248,7 @@ describe("edit_section: standards reject at the clause-grain gate", () => {
         { ref, oldText: "One aspect.", newText: "Another." },
         ctxWithResolver(memexId, userId),
       ),
-    ).rejects.toThrow(/clause grain.*add_clause \/ edit_clause \/ delete_clause/s);
+    ).rejects.toThrow(/clause grain, with clause\(verb: "add" \| "edit" \| "delete"\)/);
   });
 });
 

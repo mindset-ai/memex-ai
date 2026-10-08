@@ -443,7 +443,7 @@ export async function buildStandardsContext(
   }
   lines.push("");
   lines.push(
-    "To author: add structure with `section(verb: 'add')` / `section(verb: 'retitle')`, edit rule text at clause grain with `add_clause` / `edit_clause` / `delete_clause` (Standards are clause-backed), and record a proposed rewording with `standard(verb: \"propose-change\")` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
+    "To author: add structure with `section(verb: 'add')` / `section(verb: 'retitle')`, edit rule text at clause grain with `clause(verb: 'add' | 'edit' | 'delete')` (Standards are clause-backed), and record a proposed rewording with `standard(verb: \"propose-change\")` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };

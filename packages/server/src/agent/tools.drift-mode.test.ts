@@ -43,9 +43,8 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   // section(verb: "update") hard-rejects on a Standard. The clause verbs are how the
   // drift agent actually edits rule text; the cl-N refs they need are surfaced
   // inline by get_doc.
-  "add_clause",
-  "edit_clause",
-  "delete_clause",
+  // spec-511 t-12: clause:add / clause:edit / clause:delete.
+  "clause",
 ];
 
 describe("getToolDefinitions — drift mode subset", () => {

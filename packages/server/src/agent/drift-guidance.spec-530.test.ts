@@ -40,9 +40,7 @@ describe("spec-530 ac-5: the drift agent describes the real surface", () => {
     const prompt = driftPrompt();
 
     // The verbs that actually work on a Standard.
-    expect(prompt).toContain("edit_clause");
-    expect(prompt).toContain("add_clause");
-    expect(prompt).toContain("delete_clause");
+    expect(prompt).toContain("`clause` with verb `edit`, `add` or `delete`");
 
     // And no surviving instruction to apply a proposal with section(verb: "update") — the
     // exact sentence a user watched the agent try and fail on.

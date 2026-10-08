@@ -70,9 +70,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     // spec-511 t-12: only section:update — the gate decides per (tool, verb).
     "section",
     "comment",
-    "add_clause",
-    "edit_clause",
-    "delete_clause",
+    // spec-511 t-12: clause:add / clause:edit / clause:delete.
+    "clause",
   ],
   scaffold: ["propose_scaffold_change", "search_memex", "get_doc"],
   standards: [
@@ -85,9 +84,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "create_standard",
     // spec-511 t-12: section:add / section:retitle / section:update.
     "section",
-    "add_clause",
-    "edit_clause",
-    "delete_clause",
+    // spec-511 t-12: clause:add / clause:edit / clause:delete.
+    "clause",
     // spec-530 t-4 (ac-13): both agents that handle Standards own the apply verb —
     // spec-511 t-11: with flag-drift and propose-change, a verb of `standard`.
     "standard",

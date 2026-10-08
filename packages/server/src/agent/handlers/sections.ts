@@ -27,6 +27,7 @@ import {
   createClause,
   updateClause,
   deleteClause,
+  restoreClause,
 } from "../../services/clauses.js";
 // spec-423 dec-9 — authoring-time clause classification. Validation lives in the
 // NO-LLM facet-vocab.ts and is imported FROM there (never facet-classifier.ts — the
@@ -53,7 +54,7 @@ import {
   type ToolSpec,
 } from "./tool-contract.js";
 
-// spec-560 dec-3/dec-5 — what add_clause / edit_clause say back when a dependent write
+// spec-560 dec-3/dec-5 — what clause add / edit say back when a dependent write
 // fails after the clause itself committed. Same three properties as the facet-ballot
 // warning: the outcome first and plainly, an explicit NEGATIVE retry instruction, and
 // the repair named as a call the agent can make. Lives beside its handler for the same
@@ -65,7 +66,7 @@ function facetPersistWarning(
   what: "facets" | "testability",
 ): string {
   const ref = buildChildRef(slugs, doc as never, { type: "clauses", seq });
-  return ` \u26a0\ufe0f The ${what} for cl-${seq} could not be recorded (the standards database was briefly unavailable). The clause itself is saved \u2014 do not add it again. Re-apply with \`edit_clause({ref: "${ref}", ${what}: \u2026})\`.`;
+  return ` \u26a0\ufe0f The ${what} for cl-${seq} could not be recorded (the standards database was briefly unavailable). The clause itself is saved \u2014 do not add it again. Re-apply with \`clause({verb: "edit", ref: "${ref}", body: <its current text>, ${what}: \u2026})\`.`;
 }
 
 type SectionVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
@@ -148,7 +149,7 @@ const updateVerb: SectionVerb = async (input, ctx) => {
   // spec-161: standards are edited at the clause grain, not as prose blobs.
   if (doc.docType === "standard") {
     throw new ValidationError(
-      'Standards are edited at the clause grain. Use add_clause / edit_clause / delete_clause, not section(verb: "update").',
+      'Standards are edited at the clause grain, with clause(verb: "add" | "edit" | "delete"), not section(verb: "update").',
     );
   }
   const section = await updateSection(memexId, entity.row.id, content, { sectionType, description }, reqCtx(ctx));
@@ -179,7 +180,7 @@ const editVerb: SectionVerb = async (input, ctx) => {
   const { memexId, doc, slugs, entity } = resolved;
   if (doc.docType === "standard") {
     throw new ValidationError(
-      'Standards are edited at the clause grain. Use add_clause / edit_clause / delete_clause, not section(verb: "edit").',
+      'Standards are edited at the clause grain, with clause(verb: "add" | "edit" | "delete"), not section(verb: "edit").',
     );
   }
   const sectionRef = buildChildRef(slugs, doc, { type: "sections", seq: entity.row.seq });
@@ -322,6 +323,173 @@ function siblingHint(verb: string, supplied: readonly string[]): string {
   return "";
 }
 
+// ── clause: a Standard's clauses, by verb (spec-511 t-12) ──────────────
+// add_clause, edit_clause and delete_clause fold into one tool, which also gains
+// restore (dec-3, c-15). The bodies below are those tools' handlers, moved.
+
+const TESTABILITY_SCHEMA = z.object({
+  isObligation: z.boolean(),
+  testable: z.boolean(),
+  archetype: z.enum(TESTABILITY_ARCHETYPES).nullable().optional(),
+});
+
+type TestabilityInput = { isObligation: unknown; testable: unknown; archetype?: unknown };
+
+/** A clause verb takes the clause's own cl-N ref; `add` takes its section's. */
+async function resolveClauseRef(ctx: ToolCtx, ref: string, verb: string) {
+  const resolved = await resolveRefArg(ctx, ref);
+  const { entity } = resolved;
+  if (entity.kind !== "clause") {
+    throw new ValidationError(
+      `clause(verb: "${verb}") expects a clause ref (cl-N); got ${entity.kind}.`,
+    );
+  }
+  return { ...resolved, entity };
+}
+
+const addClauseVerb: SectionVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const body = input.body as string;
+  const position = input.position as number | undefined;
+
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "section") {
+    throw new ValidationError(
+      `clause(verb: "add") expects a standard section ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  if (doc.docType !== "standard") {
+    throw new ValidationError(
+      "Only standards have clauses. This document's section body is edited with section(verb: \"update\").",
+    );
+  }
+  // Validate the facet verdict BEFORE creating the clause, so a rejected verdict
+  // (re-handing the vocabulary) leaves no orphan clause (dec-9). Returns null when
+  // the Memex has no vocabulary (no verdict required).
+  const facetIds = await validateClauseFacets(memexId, input.facets as string[] | undefined);
+  // spec-530 t-3: thread identity so the regenerated section row carries WHO +
+  // HOW [per std-32]. Editing a clause IS editing the Standard's rule text.
+  // spec-151 dec-6: an agent-supplied testability verdict, validated at authoring
+  // time (deterministic, no server-side LLM) BEFORE the write so a malformed
+  // verdict never half-classifies the clause.
+  const addVerdict =
+    input.testability !== undefined
+      ? validateTestabilityVerdict(input.testability as TestabilityInput)
+      : undefined;
+
+  const clause = await createClause(memexId, entity.row.id, body, position, reqCtx(ctx));
+  // spec-560 dec-5 — the clause is committed. These two writes depend on its FK so
+  // they cannot be hoisted; they take the ballot's treatment (succeed, warn, name
+  // the repair) rather than reporting a created clause as a failure. This is the
+  // same two-writes-with-nothing-spanning-them shape as create_task's ballot — the
+  // defect that started this Spec, still live in a second place.
+  let clauseWarning = "";
+  if (facetIds !== null) {
+    const stored = await afterCommit("clause facets (create)", () =>
+      persistClauseFacets(memexId, doc.id, clause.id, facetIds, reqCtx(ctx)),
+    );
+    if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, clause.seq, "facets");
+  }
+  if (addVerdict !== undefined) {
+    const stored = await afterCommit("clause testability (create)", () =>
+      persistClauseTestability(memexId, doc.id, clause.id, addVerdict, reqCtx(ctx)),
+    );
+    if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, clause.seq, "testability");
+  }
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return await formatState(url, state, ctx);
+  }
+  const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
+  return `Added clause cl-${clause.seq} (ref: ${clauseRef}).` + clauseWarning;
+};
+
+const editClauseVerb: SectionVerb = async (input, ctx) => {
+  const body = input.body as string;
+  const { memexId, doc, slugs, entity } = await resolveClauseRef(ctx, input.ref as string, "edit");
+  // spec-560 dec-5 — VALIDATE BEFORE THE WRITE, matching add above, which already
+  // hoists its verdict "so a rejected verdict leaves no orphan clause (dec-9)". This
+  // verb did not: it committed the body edit and then validated, so a malformed
+  // verdict failed the call over a body change that had landed. Hoisted, never
+  // guarded — a wrapped validation is an accepted invalid input.
+  const editFacetIds =
+    input.facets !== undefined
+      ? await validateClauseFacets(memexId, input.facets as string[])
+      : undefined;
+  const editVerdict =
+    input.testability !== undefined
+      ? validateTestabilityVerdict(input.testability as TestabilityInput)
+      : undefined;
+
+  const clause = await updateClause(memexId, entity.row.id, body, reqCtx(ctx));
+  // spec-560 dec-5 — dependent writes: the FK needs the clause row, so these cannot
+  // be hoisted and take the ballot's treatment instead — succeed, warn, name the
+  // repair. The body edit is saved either way.
+  let clauseWarning = "";
+  if (editFacetIds !== null && editFacetIds !== undefined) {
+    const stored = await afterCommit("clause facets (edit)", () =>
+      persistClauseFacets(memexId, doc.id, entity.row.id, editFacetIds, reqCtx(ctx)),
+    );
+    if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, entity.row.seq, "facets");
+  }
+  if (editVerdict !== undefined) {
+    const stored = await afterCommit("clause testability (edit)", () =>
+      persistClauseTestability(memexId, doc.id, entity.row.id, editVerdict, reqCtx(ctx)),
+    );
+    if (!stored.ok)
+      clauseWarning += facetPersistWarning(slugs, doc, entity.row.seq, "testability");
+  }
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return await formatState(url, state, ctx);
+  }
+  const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
+  return `Clause cl-${clause.seq} updated (ref: ${clauseRef}).` + clauseWarning;
+};
+
+const deleteClauseVerb: SectionVerb = async (input, ctx) => {
+  const { memexId, doc, slugs, entity } = await resolveClauseRef(ctx, input.ref as string, "delete");
+  const clause = await deleteClause(memexId, entity.row.id, reqCtx(ctx));
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return await formatState(url, state, ctx);
+  }
+  // spec-511 t-12: the ref the restore takes, as every other clause verb answers with.
+  const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
+  return `Clause cl-${clause.seq} deleted (ref: ${clauseRef}). clause(verb: "restore") brings it back.`;
+};
+
+// spec-511 t-12 (dec-3, c-15): the undo of delete. The clause keeps its cl-N and
+// returns to its status and its place; the section content regenerates with it.
+const restoreClauseVerb: SectionVerb = async (input, ctx) => {
+  const { memexId, doc, slugs, entity } = await resolveClauseRef(ctx, input.ref as string, "restore");
+  const clause = await restoreClause(memexId, entity.row.id, reqCtx(ctx));
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return await formatState(url, state, ctx);
+  }
+  const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
+  return `Clause cl-${clause.seq} restored (ref: ${clauseRef}), back in its place in the section.`;
+};
+
+// As for section: what each verb cannot do without, and what it refuses rather
+// than ignores, checked before any lookup or write. `body` must be present on add
+// and edit but may be empty, as add_clause and edit_clause accepted. `position`
+// is add's alone: edit_clause never took it, so it used to be dropped in silence.
+const CLAUSE_VERBS: Readonly<
+  Record<string, { run: SectionVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  add: { run: addClauseVerb, needs: ["ref"], forbids: [] },
+  edit: { run: editClauseVerb, needs: ["ref"], forbids: ["position"] },
+  delete: { run: deleteClauseVerb, needs: ["ref"], forbids: ["body", "position", "facets", "testability"] },
+  restore: { run: restoreClauseVerb, needs: ["ref"], forbids: ["body", "position", "facets", "testability"] },
+};
+
 export const sectionsTools: ToolSpec[] = [
   {
     name: "section",
@@ -334,7 +502,7 @@ export const sectionsTools: ToolSpec[] = [
       "retitle: change the heading (`title`) and optionally the machine key (`sectionType`); the body is untouched.\n" +
       "delete: soft delete. The section is hidden from get_doc, lists and search but keeps its s-N; the remaining sections renumber so the display stays contiguous.\n" +
       "restore: bring a deleted section back to the status it held, appended at the end of the document.\n" +
-      "Every verb but add takes a SECTION ref. Standards are edited at the clause grain (add_clause / edit_clause / delete_clause). A sectionType collision fails with a readable error.",
+      "Every verb but add takes a SECTION ref. Standards are edited at the clause grain (the clause tool). A sectionType collision fails with a readable error.",
     schema: {
       verb: z
         .enum(["add", "update", "edit", "retitle", "delete", "restore"])
@@ -466,239 +634,82 @@ export const sectionsTools: ToolSpec[] = [
       return `Wrote QA Report "${section.sectionType}" (ref: ${sectionRef}) for ${doc.handle}. Each build session appends a new version — prior reports are preserved.`;
     },
   },
-  // ── Clause CRUD (standards only) ──────────────────────────
+  // ── clause: a Standard's clauses, by verb (standards only) ──────────
   {
-    name: "add_clause",
-    annotations: { title: "Add clause", readOnlyHint: false, destructiveHint: false },
+    name: "clause",
+    annotations: { title: "Clause", readOnlyHint: false, destructiveHint: false },
     description:
-      "Append a clause to a STANDARD section (or insert at a position). A clause is one self-contained aspect — a single rule, definition, or example, not a compound paragraph. Standards only: for other doc types edit the section body with section(verb: 'update'). The new clause gets an allocate-once cl-N handle, returned in the response.",
+      "A STANDARD's clauses, by verb. A clause is one self-contained aspect — a single rule, definition, or example, not a compound paragraph. Standards only: for other doc types edit the section body with section(verb: 'update').\n" +
+      "add: append a clause to the standard SECTION named by `ref` (or insert it at `position`). It gets an allocate-once cl-N handle, returned in the response. `facets` is required where the Memex has a vocabulary.\n" +
+      "edit: replace the body of the clause named by `ref` (its cl-N ref). The section's content (the join of its clauses) is regenerated; the clause keeps its cl-N identity and its place.\n" +
+      "delete: soft delete. The cl-N is frozen (never reused) and siblings are NOT resequenced; the section content is regenerated without it.\n" +
+      "restore: bring a deleted clause back to the status and the place it held. Refused while its section is deleted.",
     schema: {
+      verb: z.enum(["add", "edit", "delete", "restore"]).describe("add | edit | delete | restore."),
       ref: z
         .string()
         .describe(
-          "Canonical ref to the standard SECTION the clause belongs to, e.g. `mindset/main/standards/std-N/sections/s-N`.",
+          "add: the standard SECTION's canonical ref, e.g. `mindset/main/standards/std-N/sections/s-N`. Every other verb: the clause's ref, e.g. `mindset/main/standards/std-N/clauses/cl-N`.",
         ),
-      body: z.string().describe("The clause body — one self-contained aspect, markdown."),
+      body: z
+        .string()
+        .optional()
+        .describe("add / edit (required): the clause body — one self-contained aspect, markdown."),
       position: z
         .number()
         .int()
         .positive()
         .optional()
-        .describe("1-based display position to insert at; omit to append at the end."),
-      // spec-423 dec-9 — REQUIRED facet verdict (where the Memex has a vocabulary): an
-      // array of facet keys this clause governs, or [] for "governs nothing" (a
-      // definition / example / rationale clause). An absent or unknown-key verdict is
-      // rejected with the vocabulary re-handed.
+        .describe("add: 1-based display position to insert at; omit to append at the end."),
+      // spec-423 dec-9 — the facet verdict: an array of facet keys this clause
+      // governs, or [] for "governs nothing" (a definition / example / rationale
+      // clause). On add it is REQUIRED where the Memex has a vocabulary; an absent or
+      // unknown-key verdict is rejected with the vocabulary re-handed. On edit it is
+      // optional: omit to leave the tags unchanged.
       facets: z
         .array(z.string())
         .optional()
         .describe(
-          "The facet keys this clause governs. Required: an array of keys, or [] for \"governs nothing\". Unknown keys are rejected; call the `facets` tool (verb 'list') to read the vocabulary.",
+          "add (required): the facet keys this clause governs — an array of keys, or [] for \"governs nothing\". edit: optional re-classification; omit = tags unchanged. Unknown keys are rejected; call the `facets` tool (verb 'list') to read the vocabulary.",
         ),
       // spec-151 dec-5/dec-6 — OPTIONAL agent-supplied testability verdict (dec-8 pending).
       // The coding agent classifies the clause with the portable classifier and supplies the
       // verdict; the server persists it deterministically (no server-side LLM, std-340 dec-8).
-      // Omit to leave the clause unclassified — the operator gap-backfill fills it later.
-      testability: z
-        .object({
-          isObligation: z.boolean(),
-          testable: z.boolean(),
-          archetype: z.enum(TESTABILITY_ARCHETYPES).nullable().optional(),
-        })
-        .optional()
-        .describe(
-          "Optional testability verdict: { isObligation, testable, archetype }. archetype is required when testable is true. Omit the whole object to leave the clause unclassified for the backfill.",
-        ),
+      // Omit to leave it unclassified on add (the operator gap-backfill fills it later) or
+      // unchanged on edit.
+      testability: TESTABILITY_SCHEMA.optional().describe(
+        "add / edit, optional: { isObligation, testable, archetype }; archetype is required when testable is true. On add, omit to leave the clause unclassified for the backfill; on edit, omit = unchanged, or provide to replace the verdict (e.g. after a body edit changes testability).",
+      ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const ref = input.ref as string;
-      const body = input.body as string;
-      const position = input.position as number | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "section") {
-        throw new ValidationError(
-          `add_clause expects a standard section ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      if (doc.docType !== "standard") {
-        throw new ValidationError(
-          "Only standards have clauses. This document's section body is edited with section(verb: \"update\").",
-        );
-      }
-      // Validate the facet verdict BEFORE creating the clause, so a rejected verdict
-      // (re-handing the vocabulary) leaves no orphan clause (dec-9). Returns null when
-      // the Memex has no vocabulary (no verdict required).
-      const facetIds = await validateClauseFacets(memexId, input.facets as string[] | undefined);
-      // spec-530 t-3: thread identity so the regenerated section row carries WHO +
-      // HOW [per std-32]. Editing a clause IS editing the Standard's rule text.
-      // spec-151 dec-6: an agent-supplied testability verdict, validated at authoring
-      // time (deterministic, no server-side LLM) BEFORE the write so a malformed
-      // verdict never half-classifies the clause.
-      const addVerdict =
-        input.testability !== undefined
-          ? validateTestabilityVerdict(
-              input.testability as {
-                isObligation: unknown;
-                testable: unknown;
-                archetype?: unknown;
-              },
-            )
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const verb =
+        typeof input.verb === "string" && Object.hasOwn(CLAUSE_VERBS, input.verb)
+          ? CLAUSE_VERBS[input.verb]
           : undefined;
-
-      const clause = await createClause(memexId, entity.row.id, body, position, reqCtx(ctx));
-      // spec-560 dec-5 — the clause is committed. These two writes depend on its FK so
-      // they cannot be hoisted; they take the ballot's treatment (succeed, warn, name
-      // the repair) rather than reporting a created clause as a failure. This is the
-      // same two-writes-with-nothing-spanning-them shape as create_task's ballot — the
-      // defect that started this Spec, still live in a second place.
-      let clauseWarning = "";
-      if (facetIds !== null) {
-        const stored = await afterCommit("clause facets (create)", () =>
-          persistClauseFacets(memexId, doc.id, clause.id, facetIds, reqCtx(ctx)),
-        );
-        if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, clause.seq, "facets");
-      }
-      if (addVerdict !== undefined) {
-        const stored = await afterCommit("clause testability (create)", () =>
-          persistClauseTestability(memexId, doc.id, clause.id, addVerdict, reqCtx(ctx)),
-        );
-        if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, clause.seq, "testability");
-      }
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return await formatState(url, state, ctx);
-      }
-      const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
-      return `Added clause cl-${clause.seq} (ref: ${clauseRef}).` + clauseWarning;
-    },
-  },
-  {
-    name: "edit_clause",
-    annotations: { title: "Edit clause", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Edit a STANDARD clause's body by its cl-N ref. Standards only. The section's content (the join of its clauses) is regenerated; the clause keeps its cl-N identity.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the clause, e.g. `mindset/main/standards/std-N/clauses/cl-N`.",
-        ),
-      body: z.string().describe("New clause body — one self-contained aspect, markdown."),
-      // spec-423 dec-9 — OPTIONAL facet verdict on edit. Omit to leave tags unchanged;
-      // provide an array of keys (or [] for "governs nothing") to replace them.
-      facets: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Optional facet re-classification. Omit = tags unchanged; provide an array of keys (or [] for \"governs nothing\") to replace them.",
-        ),
-      // spec-151 dec-5/dec-6 — OPTIONAL testability re-classification on edit. Editing a
-      // clause's body can change its testability, so the agent re-derives and supplies the
-      // fresh verdict; omit to leave the persisted verdict unchanged.
-      testability: z
-        .object({
-          isObligation: z.boolean(),
-          testable: z.boolean(),
-          archetype: z.enum(TESTABILITY_ARCHETYPES).nullable().optional(),
-        })
-        .optional()
-        .describe(
-          "Optional testability re-classification: { isObligation, testable, archetype }. Omit = unchanged; provide to replace the persisted verdict (e.g. after a body edit changes testability).",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const body = input.body as string;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "clause") {
+      if (!verb) {
         throw new ValidationError(
-          `edit_clause expects a clause ref (cl-N); got ${resolved.entity.kind}.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`clause\` — use one of add, edit, delete, restore.`,
         );
       }
-      const { memexId, doc, slugs, entity } = resolved;
-      // spec-560 dec-5 — VALIDATE BEFORE THE WRITE, matching `add_clause` above, which
-      // already hoists its verdict "so a rejected verdict leaves no orphan clause
-      // (dec-9)". This sibling did not: it committed the body edit and then validated,
-      // so a malformed verdict failed the call over a body change that had landed.
-      // Hoisted, never guarded — a wrapped validation is an accepted invalid input.
-      const editFacetIds =
-        input.facets !== undefined
-          ? await validateClauseFacets(memexId, input.facets as string[])
-          : undefined;
-      const editVerdict =
-        input.testability !== undefined
-          ? validateTestabilityVerdict(
-              input.testability as {
-                isObligation: unknown;
-                testable: unknown;
-                archetype?: unknown;
-              },
-            )
-          : undefined;
-
-      const clause = await updateClause(memexId, entity.row.id, body, reqCtx(ctx));
-      // spec-560 dec-5 — dependent writes: the FK needs the clause row, so these cannot
-      // be hoisted and take the ballot's treatment instead — succeed, warn, name the
-      // repair. The body edit is saved either way.
-      let clauseWarning = "";
-      if (editFacetIds !== null && editFacetIds !== undefined) {
-        const stored = await afterCommit("clause facets (edit)", () =>
-          persistClauseFacets(memexId, doc.id, entity.row.id, editFacetIds, reqCtx(ctx)),
-        );
-        if (!stored.ok) clauseWarning += facetPersistWarning(slugs, doc, entity.row.seq, "facets");
-      }
-      if (editVerdict !== undefined) {
-        const stored = await afterCommit("clause testability (edit)", () =>
-          persistClauseTestability(memexId, doc.id, entity.row.id, editVerdict, reqCtx(ctx)),
-        );
-        if (!stored.ok)
-          clauseWarning += facetPersistWarning(slugs, doc, entity.row.seq, "testability");
-      }
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return await formatState(url, state, ctx);
-      }
-      const clauseRef = buildChildRef(slugs, doc, { type: "clauses", seq: clause.seq });
-      return `Clause cl-${clause.seq} updated (ref: ${clauseRef}).` + clauseWarning;
-    },
-  },
-  {
-    name: "delete_clause",
-    annotations: { title: "Delete clause", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Soft-delete a STANDARD clause by its cl-N ref. The cl-N is frozen (never reused) and siblings are NOT resequenced; the section content is regenerated without it. Standards only.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the clause, e.g. `mindset/main/standards/std-N/clauses/cl-N`.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "clause") {
+      const name = input.verb as string;
+      const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
+      if ((name === "add" || name === "edit") && input.body === undefined) missing.push("body");
+      if (missing.length > 0) {
         throw new ValidationError(
-          `delete_clause expects a clause ref (cl-N); got ${resolved.entity.kind}.`,
+          `\`clause(verb: "${name}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
         );
       }
-      const { memexId, doc, entity } = resolved;
-      const clause = await deleteClause(memexId, entity.row.id, reqCtx(ctx));
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return await formatState(url, state, ctx);
+      const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+      if (supplied.length > 0) {
+        const hint =
+          name === "edit" ? " `position` places a new clause; an edited clause keeps its place." : "";
+        throw new ValidationError(
+          `\`clause(verb: "${name}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}.${hint}`,
+        );
       }
-      return `Clause cl-${clause.seq} deleted.`;
+      return verb.run(input, ctx);
     },
   },
 

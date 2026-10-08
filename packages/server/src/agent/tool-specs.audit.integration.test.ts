@@ -583,9 +583,9 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "section",
     // spec-416: clause-grain + creation + gate tool names cross-referenced in
     // create_standard's description (it tells the agent to flesh out the new
-    // standard with add_clause / section(verb: 'add') and to gate through
+    // standard with clause(verb: 'add') / section(verb: 'add') and to gate through
     // render_confirmation) — tool names, not schema fields.
-    "add_clause", "edit_clause", "delete_clause",
+    "clause",
     "create_standard", "render_confirmation",
     "comment", "list_comments",
     "list_memexes", "search_memex",
@@ -825,13 +825,6 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // comment thread expanded inline), not a per-entity confirmation — the terse
   // ref:/no-UUID invariant doesn't apply. Exercised in doc-export.integration.
   ["export_doc", "lossless full-document markdown export, not a per-entity confirmation; covered by doc-export.integration"],
-  // spec-161 clause tools emit the clause `cl-N` ref (standards only). A dedicated
-  // integration probe would need a throwaway standard + section + clause fixture; the
-  // terse cl-N response (and the standards-only cross-redirects) are asserted directly
-  // in tools.test.ts (ac-11) for all three.
-  ["add_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["edit_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["delete_clause", "soft-delete — emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -893,6 +886,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   // beforeAll (not by the propose probe) so its comment seq is stable regardless of
   // which probes run or in what order.
   let acceptCommentRef: string;
+  // spec-511 t-12: the clause verbs are probed on a section and a clause of their own.
+  let clauseSectionRef: string;
+  let clauseRef: string;
 
   beforeAll(async () => {
     memexId = await makeTestMemex("probe-ref");
@@ -1091,6 +1087,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { sectionType: "rule-drift", content: "Original rule body for drift probe." },
         { sectionType: "rule-propose", content: "Original rule body for propose probe." },
         { sectionType: "rule-accept", content: "Original rule body for accept probe." },
+        { sectionType: "rule-clause", content: "Original rule body for clause probes." },
       ],
     });
     cleanup.docs.push(std.id);
@@ -1118,6 +1115,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       "probe accept rationale",
     );
     acceptCommentRef = `${stdBase}/comments/c-${acceptProposal.comment.seq}`;
+    const clauseSection = std.sections.find((s) => s.sectionType === "rule-clause")!;
+    clauseSectionRef = `${stdBase}/sections/s-${clauseSection.seq}`;
+    const sharedClause = await createClause(memexId, clauseSection.id, "Audit: clause probe body.");
+    clauseRef = `${stdBase}/clauses/cl-${sharedClause.seq}`;
   });
 
   type ProbeCase = {
@@ -1502,6 +1503,13 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
+      // ── Clause verbs (spec-511 t-12) ──
+      // The shared clause is edited, then deleted and restored in that order, so it
+      // ends live with its cl-N unchanged.
+      ["clause:add", { input: () => ({ verb: "add", ref: clauseSectionRef, body: "Audit: added clause." }) }],
+      ["clause:edit", { input: () => ({ verb: "edit", ref: clauseRef, body: "Audit: edited clause." }) }],
+      ["clause:delete", { input: () => ({ verb: "delete", ref: clauseRef }) }],
+      ["clause:restore", { input: () => ({ verb: "restore", ref: clauseRef }) }],
       // ── AC supersession (spec-566 t-2, ac-18) ──
       [
         "propose_ac_supersession",

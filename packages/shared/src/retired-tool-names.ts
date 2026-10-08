@@ -357,6 +357,23 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `section({ verb: 'delete', ref })` instead; `section({ verb: 'restore', ref })` undoes it.",
   },
 
+  // ── spec-511 t-12: the three clause writes fold into `clause` ──
+  add_clause: {
+    tool: 'clause',
+    verb: 'add',
+    note: "Use `clause({ verb: 'add', ref, body, facets })` instead, with the standard section's ref.",
+  },
+  edit_clause: {
+    tool: 'clause',
+    verb: 'edit',
+    note: "Use `clause({ verb: 'edit', ref, body })` instead, with the clause's cl-N ref.",
+  },
+  delete_clause: {
+    tool: 'clause',
+    verb: 'delete',
+    note: "Use `clause({ verb: 'delete', ref })` instead; `clause({ verb: 'restore', ref })` undoes it.",
+  },
+
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──
   register_issue: {
     tool: 'issue',

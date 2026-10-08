@@ -29,7 +29,7 @@ const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14'
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
  *  Raised once, 71 → 72, by t-11's skill fold: skill_file is a new tool because a
  *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15). */
-const TOOL_CEILING = 60;
+const TOOL_CEILING = 58;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

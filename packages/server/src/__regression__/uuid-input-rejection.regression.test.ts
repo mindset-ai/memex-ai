@@ -207,6 +207,8 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "section:update": { content: "x" },
   "section:edit": { oldText: "x", newText: "y" },
   "section:retitle": { title: "x" },
+  "clause:add": { body: "x" },
+  "clause:edit": { body: "x" },
   "issue:resolve": { resolution: "resolved" },
   "standard:flag-drift": { observation: "x" },
   // propose-change takes no top-level `ref`: each clause it targets is a ref in `operations`.

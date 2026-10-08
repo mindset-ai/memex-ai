@@ -140,16 +140,17 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       .flatMap((name) => operationsOf(name))
       .sort();
     expect(operations).toEqual([
-      "add_clause:add",
       "approve_candidate:approve",
       "assess_spec:assess",
+      "clause:add",
+      "clause:delete",
+      "clause:edit",
+      "clause:restore",
       "create_ac:create",
       "create_decision:create",
       "create_doc:create",
       "delete_ac:delete",
-      "delete_clause:delete",
       "delete_decision:delete",
-      "edit_clause:edit",
       "get_doc:get",
       "ground_spec:ground",
       "link_ac_to_decision:link",

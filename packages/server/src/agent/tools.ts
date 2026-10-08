@@ -466,7 +466,7 @@ export function isReadOnlyTool(name: string): boolean {
 //     (resolves the section by its s-N ref, memex-scoped).
 //   - comment(verb: "resolve") — resolve a drift / proposal comment (with
 //     a resolution note for accept / reject / dismiss), addressed by its c-N ref.
-//   - add_clause / edit_clause / delete_clause (spec-175) — apply a rule change
+//   - clause(verb: "add" | "edit" | "delete") (spec-175) — apply a rule change
 //     at clause grain. Standards are clause-backed (spec-150 / spec-161), so
 //     section(verb: "update") now hard-rejects on a Standard; these are the verbs that
 //     actually let the drift agent edit rule text. The cl-N refs they need are
@@ -493,9 +493,9 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "list_comments:list",
   "section:update",
   "comment:resolve",
-  "add_clause:add",
-  "edit_clause:edit",
-  "delete_clause:delete",
+  "clause:add",
+  "clause:edit",
+  "clause:delete",
 ]);
 
 // spec-360 t-1/t-3 (dec-1/dec-2/dec-3): the SCAFFOLD assistant's focused server
@@ -532,9 +532,9 @@ const STANDARDS_SERVER_TOOLS = operationSet([
   "section:add",
   "section:retitle",
   "section:update",
-  "add_clause:add",
-  "edit_clause:edit",
-  "delete_clause:delete",
+  "clause:add",
+  "clause:edit",
+  "clause:delete",
   "standard:propose-change",
   // spec-530 t-4 (dec-4/ac-13): both agents that handle Standards own the apply
   // verb — the standards agent authors rules, so it accepts corrections to them too.

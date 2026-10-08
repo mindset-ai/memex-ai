@@ -653,7 +653,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("add_clause creates a clause on a standard section", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(createClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 7 }));
-    const res = await mcpCall("add_clause", { ref: STANDARD_SECTION_REF, body: "New clause.", verbose: false });
+    const res = await mcpCall("clause", { verb: "add", ref: STANDARD_SECTION_REF, body: "New clause.", verbose: false });
     // spec-530 t-3: the trailing RequestCtx is what attributes the section row the
     // write regenerates [per std-32]. Assert the channel rather than accepting
     // anything — an unthreaded ctx is the defect, and it would pass expect.anything().
@@ -669,7 +669,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("add_clause on a non-standard section is rejected with a redirect", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("add_clause", { ref: TEST_SECTION_REF, body: "x" });
+    const res = await mcpCall("clause", { verb: "add", ref: TEST_SECTION_REF, body: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/only standards have clauses/i);
   });
@@ -677,7 +677,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("edit_clause updates a clause by its cl-N ref", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(updateClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 1 }));
-    const res = await mcpCall("edit_clause", { ref: CLAUSE_REF, body: "Edited.", verbose: false });
+    const res = await mcpCall("clause", { verb: "edit", ref: CLAUSE_REF, body: "Edited.", verbose: false });
     expect(updateClause).toHaveBeenCalledWith(
       TEST_MEMEX_ID,
       TEST_CLAUSE_ID,
@@ -689,7 +689,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("edit_clause rejects a non-clause ref", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("edit_clause", { ref: STANDARD_SECTION_REF, body: "x" });
+    const res = await mcpCall("clause", { verb: "edit", ref: STANDARD_SECTION_REF, body: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/expects a clause ref/i);
   });
@@ -697,7 +697,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("delete_clause soft-deletes a clause by its cl-N ref", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(deleteClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 1 }));
-    const res = await mcpCall("delete_clause", { ref: CLAUSE_REF, verbose: false });
+    const res = await mcpCall("clause", { verb: "delete", ref: CLAUSE_REF, verbose: false });
     expect(deleteClause).toHaveBeenCalledWith(
       TEST_MEMEX_ID,
       TEST_CLAUSE_ID,

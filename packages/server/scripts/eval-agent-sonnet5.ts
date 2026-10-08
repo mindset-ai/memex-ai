@@ -57,7 +57,7 @@ function stubResult(name: string, input: Record<string, unknown>): string {
       return "Decision resolved.";
     case "link_ac_to_decision":
       return "Linked AC to decision.";
-    case "add_clause":
+    case "clause":
       return "Clause added to the standard.";
     case "render_confirmation":
       return 'User confirmed: "Yes, go ahead."';

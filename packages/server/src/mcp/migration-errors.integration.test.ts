@@ -27,6 +27,7 @@ const AC_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-1
 
 const D = "acme/main/specs/spec-4";
 const DEC = `${D}/decisions/dec-3`;
+const STD = "acme/main/standards/std-2";
 const TASK = `${D}/tasks/t-1`;
 
 // One representative call per alias, in the argument names its note documents —
@@ -93,6 +94,9 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   edit_section: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega" },
   retitle_section: { ref: `${D}/sections/s-2`, title: "Risks" },
   delete_section: { ref: `${D}/sections/s-2` },
+  add_clause: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [] },
+  edit_clause: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy." },
+  delete_clause: { ref: `${STD}/clauses/cl-2` },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -180,6 +184,9 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   edit_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega", verb: "edit" } },
   retitle_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, title: "Risks", verb: "retitle" } },
   delete_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, verb: "delete" } },
+  add_clause: { tool: "clause", arguments: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [], verb: "add" } },
+  edit_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy.", verb: "edit" } },
+  delete_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, verb: "delete" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

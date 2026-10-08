@@ -94,13 +94,18 @@ const PRE_REFACTOR = {
   //   substitutions applied to the issue-fold text, all 1200 other-tool combinations are
   //   byte-identical (all mapped), and section's 20 equal update_section's with only the
   //   tool rationale swapped for the merged one.
-  combinations: 1220,
+  //   t-12 clause fold: add_clause / edit_clause / delete_clause → clause. Was 1220 /
+  //   11_516_688 / 50aaf467…. With the rename substitutions applied to the section-fold
+  //   text, all 1160 other-tool combinations are byte-identical (all untouched), and
+  //   clause's 20 equal add_clause's with only the tool rationale swapped for the
+  //   merged one.
+  combinations: 1180,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 11_516_688,
-  sha256: '50aaf467578f4465e1bed9a1674e64b251e30bcce8344bb2f7f199a2b9921c46',
+  totalChars: 11_140_030,
+  sha256: 'd0a8ee59c4d2223fae55e6522e507dd24e3bf015e47ac280cbfdcd700a4e02b8',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {
