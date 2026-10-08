@@ -17,7 +17,9 @@ import { MINDSET_AGENTS, mindsetAgentByHandle, type MindsetAgentMode } from "@me
 import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
+import { z } from "zod/v4";
 import { mindsetConfig } from "../mindset/config.js";
+import { clearAgentConversation, getAgentConversation, setAgentConversation } from "../services/agent-conversations.js";
 import { logMindset } from "../mindset/logger.js";
 
 type Env = MemexResolverEnv & SessionEnv;
@@ -106,4 +108,48 @@ mindsetRouter.get("/session", async (c) => {
   logMindset("session.mint.ok", { agent: agent.handle });
   c.header("cache-control", "no-store");
   return c.body(await upstream.arrayBuffer(), 200, { "content-type": "application/json" });
+});
+
+// ──────────────────────────────────────────────
+// /conversation — the resume pointer (spec-585 t-5, dec-5)
+// ──────────────────────────────────────────────
+// GET    ?agent&subject           → { conversationId | null }
+// PUT    { agent, subject, conversationId }
+// DELETE ?agent&subject           (Clear)
+// Always the signed-in user's own pointer; an unknown handle is 404 (std-7).
+
+const subjectSchema = z.string().min(1).max(300);
+const conversationIdSchema = z.string().min(1).max(200).regex(/^[A-Za-z0-9_:.-]+$/);
+
+function pointerKey(c: { get(k: "user"): { id: string } }, memexId: string, agent: string | undefined, subject: unknown) {
+  const entry = mindsetAgentByHandle(agent ?? "");
+  const s = subjectSchema.safeParse(subject);
+  if (!entry || !s.success) return null;
+  return { memexId, userId: c.get("user").id, agentHandle: entry.handle, subjectRef: s.data };
+}
+
+mindsetRouter.get("/conversation", async (c) => {
+  const key = pointerKey(c, requireMemexId(c), c.req.query("agent"), c.req.query("subject"));
+  if (!key) return c.json({ error: "Not found" }, 404);
+  c.header("cache-control", "no-store");
+  return c.json({ conversationId: await getAgentConversation(key) });
+});
+
+mindsetRouter.put("/conversation", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { agent?: string; subject?: unknown; conversationId?: unknown } | null;
+  const key = pointerKey(c, requireMemexId(c), body?.agent, body?.subject);
+  const id = conversationIdSchema.safeParse(body?.conversationId);
+  if (!key) return c.json({ error: "Not found" }, 404);
+  if (!id.success) return c.json({ error: "Invalid conversationId" }, 400);
+  const user = c.get("user");
+  await setAgentConversation({ channel: "rest_ui", actorUserId: user.id, actorName: user.name ?? user.email }, key, id.data);
+  return c.json({ ok: true });
+});
+
+mindsetRouter.delete("/conversation", async (c) => {
+  const key = pointerKey(c, requireMemexId(c), c.req.query("agent"), c.req.query("subject"));
+  if (!key) return c.json({ error: "Not found" }, 404);
+  const user = c.get("user");
+  await clearAgentConversation({ channel: "rest_ui", actorUserId: user.id, actorName: user.name ?? user.email }, key);
+  return c.json({ ok: true });
 });

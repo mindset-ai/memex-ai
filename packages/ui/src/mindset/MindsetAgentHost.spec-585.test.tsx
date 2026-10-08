@@ -19,6 +19,9 @@ const api = vi.hoisted(() => ({
   ]),
   fetchAgentSession: vi.fn(async () => ({ session: 's', enabledFeatures: [] })),
   executeAgentTool: vi.fn(async () => 'spec-7 body'),
+  fetchConversationPointer: vi.fn(async () => null as string | null),
+  saveConversationPointer: vi.fn(async () => {}),
+  clearConversationPointer: vi.fn(async () => {}),
 }));
 
 vi.mock('./api', () => api);
@@ -108,12 +111,48 @@ describe('the ChatContext bridge', () => {
     expect(api.executeAgentTool).toHaveBeenCalledWith('spec', 'get_doc', { ref: 'acme/main/specs/spec-7' }, { docId: 'd1', tenant: undefined });
   });
 
-  it('Clear starts a fresh conversation — a new configure()', async () => {
+  it('Clear forgets the pointer and starts a fresh conversation — a new configure() with no id', async () => {
     tagAc(AC(29));
+    api.fetchConversationPointer.mockResolvedValueOnce('conv-old');
     await mounted();
     await waitFor(() => expect(bridge.agent).not.toBeNull());
     act(() => bridge.agent!.clear());
     await waitFor(() => expect(window.__mindsetFake!.configureCount).toBe(2));
+    expect(api.clearConversationPointer).toHaveBeenCalledWith('memex-spec', 'd1', undefined);
+    expect(document.querySelector('mindset-agent')!.getAttribute('conversation-id')).toBeNull();
+  });
+});
+
+describe('resume (dec-5)', () => {
+  it('mounts with the stored conversation id, so the thread resumes', async () => {
+    tagAc(AC(28));
+    api.fetchConversationPointer.mockResolvedValueOnce('conv-42');
+    await mounted();
+    expect(api.fetchConversationPointer).toHaveBeenCalledWith('memex-spec', 'd1', undefined);
+    expect(document.querySelector('mindset-agent')!.getAttribute('conversation-id')).toBe('conv-42');
+  });
+
+  it('stores every id the element announces, a replacement included', async () => {
+    tagAc(AC(28));
+    await mounted();
+    act(() => {
+      document.querySelector('mindset-agent')!.dispatchEvent(
+        new CustomEvent('mindset:conversation', {
+          detail: { type: 'conversation_id', conversationId: 'conv-new', replacedConversationId: 'conv-old', replacedBecause: 'discarded' },
+          bubbles: true,
+        }),
+      );
+    });
+    await waitFor(() => expect(api.saveConversationPointer).toHaveBeenCalledWith('memex-spec', 'd1', 'conv-new', undefined));
+  });
+
+  it('a one-shot surface (resume off) neither reads nor writes a pointer', async () => {
+    tagAc(AC(28));
+    api.fetchConversationPointer.mockClear();
+    api.saveConversationPointer.mockClear();
+    render(<MindsetAgentHost config={CONFIG} mode="creation" subject="new-spec" resume={false} />);
+    await waitFor(() => expect(window.__mindsetFake?.configureCount).toBe(1));
+    expect(api.fetchConversationPointer).not.toHaveBeenCalled();
   });
 });
 

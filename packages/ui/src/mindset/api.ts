@@ -86,3 +86,28 @@ export async function executeAgentTool(
   if (!res.ok) return `Error: ${body.error ?? `tool call failed (${res.status})`}`;
   return body.result ?? '';
 }
+
+// ── The resume pointer (spec-585 t-5, dec-5) ─────────────────────────────────
+// The signed-in user's own (agent, subject) → Mindset conversation id. Failures are
+// swallowed by the host: losing a pointer costs a fresh thread, never the agent.
+
+export async function fetchConversationPointer(handle: string, subject: string, tenant?: string): Promise<string | null> {
+  const q = new URLSearchParams({ agent: handle, subject });
+  const body = await json<{ conversationId: string | null }>(await fetchOnce(`${base(tenant)}/mindset/conversation?${q}`));
+  return body.conversationId;
+}
+
+export async function saveConversationPointer(handle: string, subject: string, conversationId: string, tenant?: string): Promise<void> {
+  await json(
+    await fetchOnce(`${base(tenant)}/mindset/conversation`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent: handle, subject, conversationId }),
+    }),
+  );
+}
+
+export async function clearConversationPointer(handle: string, subject: string, tenant?: string): Promise<void> {
+  const q = new URLSearchParams({ agent: handle, subject });
+  await json(await fetchOnce(`${base(tenant)}/mindset/conversation?${q}`, { method: 'DELETE' }));
+}

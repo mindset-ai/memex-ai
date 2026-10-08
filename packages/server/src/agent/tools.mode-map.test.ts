@@ -56,7 +56,7 @@ const READ_BASE = ["search_memex", "get_doc"];
 // The expected server-tool subsets per scoped mode (the render_* UI tools ride
 // along on top and are asserted separately).
 // spec-585 t-3: `creation` is pinned by the manifest-derived creation surface (asserted in
-// agent-tools.spec-585.test.ts), not by a hand-listed MODE_TOOLS subset.
+// agent-tools.spec-585.integration.test.ts), not by a hand-listed MODE_TOOLS subset.
 const EXPECTED: Record<Exclude<AgentMode, "spec" | "creation">, string[]> = {
   drift: [
     // spec-530 t-4 (ac-13): the apply verb lives in BOTH Standards-handling modes.

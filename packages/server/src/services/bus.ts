@@ -22,6 +22,9 @@ export type ChangeEntity =
   // Wave 2
   | "standard_drift"
   | "conversation_message"
+  // spec-585 t-5: the per-user Mindset conversation pointer (agent_conversations).
+  // Always written silent — no UI subscriber refetches on it (std-8 silent-allowed).
+  | "agent_conversation"
   // spec-136: the tag catalogue (a per-Memex resource; no docId). Changes to a
   // tag *on a Spec* emit `document` updated instead, so the Spec's card refreshes.
   | "tag"

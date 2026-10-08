@@ -1427,6 +1427,38 @@ export const conversations = pgTable(
   ]
 );
 
+// spec-585 t-5 (dec-5, std-11 cl-9): the ONLY conversation state Memex keeps for
+// its Mindset agents — a pointer from (user, Memex, agent, subject) to the Mindset
+// conversation id the element announced. Mindset holds the conversation itself.
+// Tenant table: RLS ENABLE (never FORCE) on memex_id, policy in the migration
+// [per std-36]. Per-user isolation is the service's: every read and write is keyed
+// on the signed-in user. Bounded growth [per std-39]: at most one row per user per
+// agent per subject, upserted in place; Clear deletes it.
+export const agentConversations = pgTable(
+  "agent_conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentHandle: text("agent_handle").notNull(),
+    /** What the conversation is about: a Spec ref for the Spec agent, the surface
+     *  name for a scoped agent. */
+    subjectRef: text("subject_ref").notNull(),
+    /** Mindset's conversation id — a correlation key, not a credential. */
+    conversationId: text("conversation_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("agent_conversations_subject_unique").on(table.memexId, table.userId, table.agentHandle, table.subjectRef),
+  ],
+);
+
+export type AgentConversation = InferSelectModel<typeof agentConversations>;
+
 export const messages = pgTable("messages", {
   id: uuid("id").primaryKey().defaultRandom(),
   conversationId: uuid("conversation_id")

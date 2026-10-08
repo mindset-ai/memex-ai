@@ -19,7 +19,10 @@ import { PromptDialog } from '../components/PromptButton';
 import { Button } from '../components/ui';
 import { useTelemetry } from '../hooks/useTelemetry';
 import {
+  clearConversationPointer,
   executeAgentTool,
+  fetchConversationPointer,
+  saveConversationPointer,
   fetchAgentContext,
   fetchAgentSession,
   fetchToolDefinitions,
@@ -46,8 +49,9 @@ export interface MindsetAgentHostProps {
   /** The page's own situational awareness (focus, entry, orgGuidance…), merged over
    *  the server-derived context. Values must be strings. */
   pageContext?: Record<string, string>;
-  /** A conversation to resume (dec-5). */
-  conversationId?: string;
+  /** Resume the user's last conversation with this agent about this subject
+   *  (dec-5). Off for a one-shot surface such as the New Spec modal. */
+  resume?: boolean;
   onConversation?: (detail: MindsetConversationDetail) => void;
   /** Called with every page-tool result — the creation flow navigates on create_doc. */
   onToolResult?: (toolName: string, result: string) => void;
@@ -69,7 +73,7 @@ export function MindsetAgentHost({
   docId,
   subject,
   pageContext,
-  conversationId,
+  resume = true,
   onConversation,
   onToolResult,
   conversationList,
@@ -82,6 +86,7 @@ export function MindsetAgentHost({
   const ref = useRef<MindsetAgentElement | null>(null);
   const [state, setState] = useState<HostState>({ kind: 'loading' });
   const [serverContext, setServerContext] = useState<Record<string, string> | null>(null);
+  const [resumeId, setResumeId] = useState<string | undefined>(undefined);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
   // Fresh-conversation key: Clear bumps it, which re-runs configure() without an id.
@@ -106,10 +111,15 @@ export function MindsetAgentHost({
       setState({ kind: 'unavailable' });
       return;
     }
-    Promise.all([loadMindsetElement(config), fetchAgentContext(mode, { docId, tenant })])
-      .then(([, ctx]) => {
+    Promise.all([
+      loadMindsetElement(config),
+      fetchAgentContext(mode, { docId, tenant }),
+      resume ? fetchConversationPointer(handle, subject, tenant).catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([, ctx, pointer]) => {
         if (cancelled) return;
         setServerContext(ctx);
+        setResumeId(pointer ?? undefined);
         setState({ kind: 'ready' });
       })
       .catch((err) => {
@@ -120,7 +130,7 @@ export function MindsetAgentHost({
     return () => {
       cancelled = true;
     };
-  }, [config, mode, docId, tenant, subject]);
+  }, [config, mode, docId, tenant, subject, handle, resume]);
 
   const askConfirm = useCallback(
     (req: ConfirmRequest) => new Promise<boolean>((resolve) => setConfirm({ ...req, resolve })),
@@ -189,7 +199,14 @@ export function MindsetAgentHost({
       const { code } = (e as CustomEvent<MindsetErrorDetail>).detail;
       if (code === 'invalid-auth' || code === 'missing-agent') setState({ kind: 'unavailable' });
     };
-    const onConversationEvent = (e: Event) => live.current.onConversation?.((e as CustomEvent<MindsetConversationDetail>).detail);
+    const onConversationEvent = (e: Event) => {
+      const detail = (e as CustomEvent<MindsetConversationDetail>).detail;
+      // Store whatever the element announced last — a replacement overwrites (dec-5).
+      if (resume && detail?.conversationId) {
+        void saveConversationPointer(handle, subject, detail.conversationId, tenant).catch(() => {});
+      }
+      live.current.onConversation?.(detail);
+    };
     const onRuntime = (e: Event) => {
       const ev = (e as CustomEvent<MindsetRuntimeEvent>).detail;
       if (ev.type === 'run_started') {
@@ -217,7 +234,7 @@ export function MindsetAgentHost({
       el.removeEventListener('mindset:conversation', onConversationEvent);
       el.removeEventListener('mindset:runtime-event', onRuntime);
     };
-  }, [state.kind, mode, handle, track]);
+  }, [state.kind, mode, handle, subject, tenant, resume, track]);
 
   // While this host is mounting, sends are queued for it; unavailable releases them.
   useEffect(() => {
@@ -236,9 +253,12 @@ export function MindsetAgentHost({
           // not configured yet — the user can resend
         }
       },
-      clear: () => setGeneration((g) => g + 1),
+      clear: () => {
+        if (resume) void clearConversationPointer(handle, subject, tenant).catch(() => {});
+        setGeneration((g) => g + 1);
+      },
     });
-  }, [state.kind, registerExternalAgent]);
+  }, [state.kind, registerExternalAgent, resume, handle, subject, tenant]);
 
   if (state.kind === 'unavailable') {
     return (
@@ -263,7 +283,7 @@ export function MindsetAgentHost({
             ref.current = el as MindsetAgentElement | null;
           }}
           agent={handle}
-          conversation-id={generation === 0 ? conversationId : undefined}
+          conversation-id={generation === 0 ? resumeId : undefined}
           conversation-list={conversationList ? '' : undefined}
           className={theme === 'dark' ? 'dark' : undefined}
         />

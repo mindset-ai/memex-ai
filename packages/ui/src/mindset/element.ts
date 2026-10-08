@@ -8,7 +8,7 @@
 import type { DetailedHTMLProps, HTMLAttributes } from 'react';
 import type { MindsetUiConfig } from './api';
 
-/** A page tool, per mindset-four `docs/element-surface.md` (setPageTools). */
+/** A page tool, per the element surface the mindset-four repo documents (setPageTools). */
 export interface PageToolDefinition {
   name: string;
   description: string;
@@ -23,7 +23,7 @@ export interface MindsetAgentConfig {
   situationalAwareness?: Record<string, string>;
 }
 
-/** The element's methods, per `docs/element-surface.md`. */
+/** The element's methods, per the same mindset-four element surface. */
 export type MindsetAgentElement = HTMLElement & {
   configure(config: MindsetAgentConfig): void;
   send(text: string): void;
