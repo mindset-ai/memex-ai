@@ -10,7 +10,7 @@
 //   2. ONE ENFORCEMENT POINT. dec-3's staleness guard and std-8's emit contract are
 //      each enforced here, once, instead of being re-derived by every caller.
 //   3. CORRECTNESS STOPS LIVING IN THE PROMPT. This Spec exists because a prompt
-//      instructed `update_section` on a Standard — a call that has thrown since
+//      instructed `section(verb: "update")` on a Standard — a call that has thrown since
 //      spec-161 — and nothing noticed for months, because nothing executes prose as a
 //      contract. A verb the server owns is testable; a sequence the agent is told to
 //      perform is not.

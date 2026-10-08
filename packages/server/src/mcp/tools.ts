@@ -744,7 +744,7 @@ export async function resolveRefForUser(
       : result.entity.row;
   // spec-178 t-11 / dec-11 (ac-37): a handhold demo spec is inert to the MCP
   // surface — a coding agent must not be able to read it (get_doc/export_doc)
-  // or mutate against it (update_doc, add_section, decision/task writes, …),
+  // or mutate against it (update_doc, section(verb: "add"), decision/task writes, …),
   // and every one of those tools resolves its target ref through here. Treat a
   // demo doc as not-found (std-7: missing, not forbidden) so the agent gets the
   // same answer as for a ref that doesn't exist. The board's REST getDoc path

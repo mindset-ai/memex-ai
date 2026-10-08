@@ -33,13 +33,14 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "search_memex",
   "get_doc",
   // spec-143: the drift agent can now HANDLE drift, not just report it —
-  // list_comments (fetch the c-N ref), update_section (apply a rule change),
-  // comment (resolve a drift / proposal comment — the resolve verb only; spec-511 t-12).
+  // list_comments (fetch the c-N ref), section (apply a rule change — the update verb
+  // only; spec-511 t-12), comment (resolve a drift / proposal comment — the resolve
+  // verb only; spec-511 t-12).
   "list_comments",
-  "update_section",
+  "section",
   "comment",
   // spec-175: Standards are clause-backed (spec-150 / spec-161), so
-  // update_section hard-rejects on a Standard. The clause verbs are how the
+  // section(verb: "update") hard-rejects on a Standard. The clause verbs are how the
   // drift agent actually edits rule text; the cl-N refs they need are surfaced
   // inline by get_doc.
   "add_clause",
@@ -66,9 +67,9 @@ describe("getToolDefinitions — drift mode subset", () => {
     const serverNames = names.filter((n) => !isUiTool(n));
     expect(serverNames.sort()).toEqual([...EXPECTED_DRIFT_SERVER_TOOLS].sort());
 
-    // spec-143: update_section IS now exposed (the drift agent applies rule
+    // spec-143: section (its update verb) IS now exposed (the drift agent applies rule
     // changes), but the broad doc / decision / task / phase verbs are still out.
-    expect(names).toContain("update_section");
+    expect(names).toContain("section");
     expect(names).not.toContain("create_doc");
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");

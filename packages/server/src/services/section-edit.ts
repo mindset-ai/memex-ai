@@ -1,4 +1,4 @@
-// spec-503: the pure literal-edit engine behind the edit_section tool.
+// spec-503: the pure literal-edit engine behind the section(verb: "edit") tool.
 // Literal string semantics only — the ambiguity remedy ("widen oldText until
 // unique") depends on matching being exact, so neither regex interpretation
 // nor String.replace's $-pattern substitution may ever apply here (dec-1).

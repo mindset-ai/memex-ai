@@ -88,6 +88,11 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   unassign_spec: { ref: D, user: "dev@acme.com" },
   claim_spec: { ref: D },
   unclaim_spec: { ref: D },
+  add_section: { ref: D, sectionType: "risks", content: "What can go wrong." },
+  update_section: { ref: `${D}/sections/s-2`, content: "Rewritten." },
+  edit_section: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega" },
+  retitle_section: { ref: `${D}/sections/s-2`, title: "Risks" },
+  delete_section: { ref: `${D}/sections/s-2` },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -102,7 +107,7 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   },
   update_doc_status: { tool: "update_doc", arguments: { ref: D, status: "build" } },
   update_doc_title: { tool: "update_doc", arguments: { ref: D, title: "Renamed" } },
-  update_standard: { tool: "update_section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text." } },
+  update_standard: { tool: "section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text.", verb: "update" } },
   add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
   propose_decision: {
     tool: "create_decision",
@@ -170,6 +175,11 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   unassign_spec: { tool: "role", arguments: { ref: D, user: "dev@acme.com", verb: "unassign" } },
   claim_spec: { tool: "role", arguments: { ref: D, verb: "claim" } },
   unclaim_spec: { tool: "role", arguments: { ref: D, verb: "unclaim" } },
+  add_section: { tool: "section", arguments: { ref: D, sectionType: "risks", content: "What can go wrong.", verb: "add" } },
+  update_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, content: "Rewritten.", verb: "update" } },
+  edit_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega", verb: "edit" } },
+  retitle_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, title: "Risks", verb: "retitle" } },
+  delete_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, verb: "delete" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

@@ -465,11 +465,12 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     expect(end, "could not bound the STEER_BY_TOOL registry").toBeGreaterThan(start);
 
     const registry = src.slice(start, end);
-    const entries = registry.match(/^\s{2}[a-z_]+:/gm) ?? [];
+    // spec-511 t-12: keyed by operation, so an entry is `"tool:verb":`.
+    const entries = registry.match(/^\s{2}"[a-z_]+:[a-z-]+":/gm) ?? [];
     expect(
       entries.length,
       `STEER_BY_TOOL now registers ${entries.length} tools: ${entries.join(" ")} — dec-1 rejected adding one`,
     ).toBe(1);
-    expect(registry, "the single entry is no longer update_section").toMatch(/update_section:/);
+    expect(registry, "the single entry is no longer section:update").toMatch(/"section:update":/);
   });
 });

@@ -177,14 +177,14 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("update_section: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("update_section");
+    const spec = specByName("section");
     const ref = childRef(slugs, docHandle, "sections", sectionSeq);
     const verbose = await spec.handler(
-      { ref, content: "Verbose body." },
+      { verb: "update", ref, content: "Verbose body." },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, content: "Terse body." },
+      { verb: "update", ref, content: "Terse body." },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Section updated/i);
@@ -319,7 +319,7 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("update_section refuses a section ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "sections", sectionBSeq);
     await expect(
-      executeServerTool(accountA, "update_section", { ref, content: "evil" }, userId),
+      executeServerTool(accountA, "section", { verb: "update", ref, content: "evil" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -601,9 +601,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("add_section terse carries `ref:`", async () => {
-    const spec = specByName("add_section");
+    const spec = specByName("section");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), sectionType: "extra-section-xyz", content: "body" },
+      { verb: "add", ref: docRef(slugs, docHandle), sectionType: "extra-section-xyz", content: "body" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Added /);

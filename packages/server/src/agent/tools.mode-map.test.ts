@@ -67,7 +67,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "search_memex",
     "get_doc",
     "list_comments",
-    "update_section",
+    // spec-511 t-12: only section:update — the gate decides per (tool, verb).
+    "section",
     "comment",
     "add_clause",
     "edit_clause",
@@ -82,9 +83,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     // lets the standards agent author a brand-new standard from scratch while
     // remaining structurally unable to mint any other doc type.
     "create_standard",
-    "add_section",
-    "retitle_section",
-    "update_section",
+    // spec-511 t-12: section:add / section:retitle / section:update.
+    "section",
     "add_clause",
     "edit_clause",
     "delete_clause",
@@ -138,7 +138,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
   it("the standards agent can author but cannot reach Spec/task/decision verbs", () => {
     tagAc(AC_MODE_MAP);
     const names = getToolDefinitions({ mode: "standards" }).map((t) => t.name);
-    expect(names).toContain("add_section");
+    expect(names).toContain("section");
     expect(names).toContain("standard");
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");
@@ -193,7 +193,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     const names = getToolDefinitions({ mode: "issues" }).map((t) => t.name);
     expect(names).toContain("issue");
     expect(names).not.toContain("standard");
-    expect(names).not.toContain("update_section");
+    expect(names).not.toContain("section");
     expect(names).not.toContain("create_decision");
   });
 

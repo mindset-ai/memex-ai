@@ -180,8 +180,8 @@ const RUNTIME_CASES: RuntimeCase[] = [
     expected: { entity: "document", action: "created" },
   },
   {
-    tool: "update_section",
-    args: (f) => ({ ref: f.sectionRef, content: "Updated by runtime cov" }),
+    tool: "section",
+    args: (f) => ({ verb: "update", ref: f.sectionRef, content: "Updated by runtime cov" }),
     expected: { entity: "section", action: "updated" },
   },
   {

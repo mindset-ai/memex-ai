@@ -257,6 +257,14 @@ export interface ToolCtx {
    */
   toolName?: string;
   /**
+   * spec-511 t-12: the `"<tool>:<verb>"` operation this call performs, resolved
+   * from the manifest by runToolWithSpecTraffic (the seam both surfaces share).
+   * Keys the per-operation footer steer, so a steer for one verb of a folded tool
+   * never fires on its siblings. Unset outside that seam, and for a verb the tool
+   * does not declare.
+   */
+  toolOperation?: string;
+  /**
    * b-68 t-8 / ac-29: lazy fetcher for the principal's Org's enabled
    * `org_scaffold_additions`, threaded into the nudge channel so
    * `toNudge({ orgBlocks, ... })` can merge Org overlay blocks with the
@@ -603,10 +611,10 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 // optionally asserts the resolved kind matches what the tool expects.
 //
 // Expected kinds for ref-acting tools:
-//   - doc-level CRUD (`get_doc`, `update_doc`, `add_section`, `create_decision`,
+//   - doc-level CRUD (`get_doc`, `update_doc`, `section(verb: "add")`, `create_decision`,
 //     `create_task`, `list_tasks`, `list_comments` with docId, `assess_spec`,
 //     `publish_spec`) expect kind ∈ {spec, doc, standard, execution-plan}.
-//   - section CRUD (`update_section`) expects kind === 'section'.
+//   - section CRUD (`section(verb: "update")`) expects kind === 'section'.
 //   - decision verbs (`update_decision`, `resolve_decision`,
 //     `approve_candidate`, `reject_candidate`) expect kind === 'decision'.
 //   - task verbs (`update_task`, `delete_task`) expect kind === 'task'.

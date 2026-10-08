@@ -580,10 +580,10 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
     "create_task", "update_task", "delete_task", "list_tasks",
-    "add_section", "update_section",
+    "section",
     // spec-416: clause-grain + creation + gate tool names cross-referenced in
     // create_standard's description (it tells the agent to flesh out the new
-    // standard with add_clause / add_section and to gate through
+    // standard with add_clause / section(verb: 'add') and to gate through
     // render_confirmation) — tool names, not schema fields.
     "add_clause", "edit_clause", "delete_clause",
     "create_standard", "render_confirmation",
@@ -667,8 +667,7 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     // Spec-authoring surface present (sections, decisions, ACs).
     for (const t of [
       "create_doc",
-      "add_section",
-      "update_section",
+      "section",
       "create_decision",
       "resolve_decision",
       "create_ac",
@@ -910,7 +909,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .where(eq(documents.id, doc.id));
     const sec = await addSection(memexId, doc.id, "design", "body");
     sectionSeq = sec.seq;
-    // Dedicated throwaway section for the delete_section probe (spec-107).
+    // Dedicated throwaway section for the section:delete / section:restore probes (spec-107).
     // Created last so it holds the highest seq — deleting it resequences no
     // other section, keeping sectionSeq stable for the other section probes.
     const delSec = await addSection(memexId, doc.id, "to-delete", "body");
@@ -1191,9 +1190,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "add_section",
+        "section:add",
         {
           input: () => ({
+            verb: "add",
             ref: docRef(slugs, docHandle),
             sectionType: `probe-section-${Math.random().toString(36).slice(2, 8)}`,
             content: "body",
@@ -1212,9 +1212,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_section",
+        "section:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             content: "new body for probe",
           }),
@@ -1222,11 +1223,12 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       [
         // spec-503: literal find/replace on the shared section. Runs after
-        // update_section set the body to "new body for probe"; the edit keeps
+        // section:update set the body to "new body for probe"; the edit keeps
         // that text present so later probes are unperturbed.
-        "edit_section",
+        "section:edit",
         {
           input: () => ({
+            verb: "edit",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             oldText: "new body for probe",
             newText: "new body for probe (edited)",
@@ -1234,19 +1236,31 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "retitle_section",
+        "section:retitle",
         {
           // Title-only retitle keeps seq/sectionType stable.
           input: () => ({
+            verb: "retitle",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             title: "Probe Retitled",
           }),
         },
       ],
       [
-        "delete_section",
+        "section:delete",
         {
           input: () => ({
+            verb: "delete",
+            ref: childRef(slugs, docHandle, "sections", deleteSectionSeq),
+          }),
+        },
+      ],
+      [
+        // spec-511 t-12: runs after section:delete, so the throwaway section is deleted here.
+        "section:restore",
+        {
+          input: () => ({
+            verb: "restore",
             ref: childRef(slugs, docHandle, "sections", deleteSectionSeq),
           }),
         },

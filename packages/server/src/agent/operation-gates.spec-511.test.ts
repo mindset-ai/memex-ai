@@ -141,7 +141,6 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       .sort();
     expect(operations).toEqual([
       "add_clause:add",
-      "add_section:add",
       "approve_candidate:approve",
       "assess_spec:assess",
       "create_ac:create",
@@ -150,17 +149,20 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "delete_ac:delete",
       "delete_clause:delete",
       "delete_decision:delete",
-      "delete_section:delete",
       "edit_clause:edit",
-      "edit_section:edit",
       "get_doc:get",
       "ground_spec:ground",
       "link_ac_to_decision:link",
       "publish_spec:update",
       "reject_candidate:reject",
       "resolve_decision:resolve",
-      "retitle_section:retitle",
       "search_memex:search",
+      "section:add",
+      "section:delete",
+      "section:edit",
+      "section:restore",
+      "section:retitle",
+      "section:update",
       "set_sensitive:set-sensitive",
       "supersede_spec:supersede",
       "tag:create",
@@ -169,7 +171,6 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "update_ac:update",
       "update_decision:update",
       "update_doc:update",
-      "update_section:update",
     ]);
   });
 });

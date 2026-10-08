@@ -82,8 +82,8 @@ describe("add_section bulk path enforces the facet ballot (spec-437 dec-1)", () 
     await expect(
       executeServerTool(
         memexId,
-        "add_section",
-        { ref: docRef, sectionType: "rule", clauses: ["a rule", "another"] },
+        "section",
+        { verb: "add", ref: docRef, sectionType: "rule", clauses: ["a rule", "another"] },
         userId,
       ),
     ).rejects.toThrow(/facet verdict|xd-security/);
@@ -94,8 +94,8 @@ describe("add_section bulk path enforces the facet ballot (spec-437 dec-1)", () 
     await expect(
       executeServerTool(
         memexId,
-        "add_section",
-        { ref: docRef, sectionType: "rule2", clauses: ["a rule"], clauseFacets: [["made-up"]] },
+        "section",
+        { verb: "add", ref: docRef, sectionType: "rule2", clauses: ["a rule"], clauseFacets: [["made-up"]] },
         userId,
       ),
       // spec-514 dec-2 widened this message: the bulk path now names the offending
@@ -108,9 +108,9 @@ describe("add_section bulk path enforces the facet ballot (spec-437 dec-1)", () 
     tagAc(AC(6));
     await executeServerTool(
       memexId,
-      "add_section",
+      "section",
       {
-        ref: docRef,
+        verb: "add", ref: docRef,
         sectionType: "rule3",
         clauses: ["auth rule", "a definition"],
         clauseFacets: [["xd-security"], []],

@@ -68,7 +68,7 @@ describe("spec-126 review overlay against the real resolveRole", () => {
     const tools = toolNames(getToolDefinitions({ reviewer }));
     // Blocked for the real reviewer:
     expect(tools.has("resolve_decision")).toBe(false);
-    expect(tools.has("update_section")).toBe(false);
+    expect(tools.has("section")).toBe(false);
     expect(tools.has("create_task")).toBe(false);
     // Allowed for the real reviewer:
     expect(tools.has("get_doc")).toBe(true);
@@ -86,6 +86,6 @@ describe("spec-126 review overlay against the real resolveRole", () => {
     const reviewer = role === "reviewer"; // false
     const tools = toolNames(getToolDefinitions({ reviewer }));
     expect(tools.has("resolve_decision")).toBe(true);
-    expect(tools.has("update_section")).toBe(true);
+    expect(tools.has("section")).toBe(true);
   });
 });

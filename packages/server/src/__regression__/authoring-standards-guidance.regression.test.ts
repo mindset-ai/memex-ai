@@ -41,14 +41,14 @@ describe("authoring-standards guidance topic", () => {
     // holding the malformed form in place, so it now requires the doc-type segment.
     expect(body).toMatch(/memex-building-itself\/standards\/std-1\b/);
     // the worked example authors more than one section, including rationale + scope
-    expect((body.match(/add_section/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((body.match(/section\(\{ verb: "add"/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(body).toMatch(/sectionType:\s*"rationale"/);
     expect(body).toMatch(/sectionType:\s*"scope"/);
   });
 
   it("walks the full clause tool flow with a worked example", async () => {
     const { body } = await fetchTopic("authoring-standards");
-    for (const tool of ["create_doc", "add_section", "get_doc", "add_clause", "edit_clause", "delete_clause"]) {
+    for (const tool of ["create_doc", 'section({ verb: "add"', "get_doc", "add_clause", "edit_clause", "delete_clause"]) {
       expect(body, `body should mention ${tool}`).toContain(tool);
     }
     // the example shows clauses[] authoring + that prose content is rejected

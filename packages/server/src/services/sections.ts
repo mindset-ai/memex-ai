@@ -112,12 +112,13 @@ export async function addSection(
           // spec-150 (dec-2): `seq` is the allocate-once identity; `position` is the
           // display order. A freshly appended section sits last in display order
           // (position == seq only until the two diverge through deletes/splits).
-          const position = await nextSeq(
-            docSections,
-            docSections.position,
-            docSections.docId,
-            docId,
-          );
+          // spec-511 t-12: counted over LIVE sections only, as restoreSection does — a
+          // deleted row keeps its stale position, so counting it left a numbering gap.
+          const [{ maxPosition }] = await db
+            .select({ maxPosition: sql<number>`coalesce(max(${docSections.position}), 0)` })
+            .from(docSections)
+            .where(sql`${docSections.docId} = ${docId} AND ${docSections.status} <> 'deleted'`);
+          const position = Number(maxPosition) + 1;
           try {
             const [row] = await db
               .insert(docSections)
@@ -293,7 +294,7 @@ function splitMarkdownByHeadings(content: string): MarkdownChunk[] {
 }
 
 /**
- * Writable section metadata that update_section can set alongside the body.
+ * Writable section metadata that section(verb: "update") can set alongside the body.
  *
  * spec-106 (ac-9, ac-10): the existing free-text `sectionType` machine key and
  * the new `description` are both writable metadata. Each field is optional and
@@ -310,7 +311,7 @@ export async function updateSection(
   sectionId: string,
   content: string,
   // spec-106: optional metadata written in the same mutation as the body so
-  // update_section is the single writable surface for sectionType + description.
+  // section(verb: "update") is the single writable surface for sectionType + description.
   metadata: SectionMetadataPatch = {},
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
@@ -406,13 +407,14 @@ export async function retitleSection(
   sectionId: string,
   title: string,
   sectionType?: string,
+  ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
   const section = await loadOwnedSection(memexId, sectionId);
 
   const rekeying = sectionType !== undefined && sectionType !== section.sectionType;
 
   const updated = await mutate(
-    {},
+    ctx,
     { memexId, docId: section.docId, entity: "section", action: "updated" },
     async () => {
       try {
@@ -422,6 +424,8 @@ export async function retitleSection(
             title,
             ...(sectionType !== undefined ? { sectionType } : {}),
             updatedAt: new Date(),
+            // spec-511 t-12: re-attribute on retitle, as updateSection does [per std-32].
+            ...(await resolveActorColumns(ctx)),
           })
           .where(eq(docSections.id, sectionId))
           .returning();
@@ -463,6 +467,7 @@ export async function retitleSection(
 export async function deleteSection(
   memexId: string,
   sectionId: string,
+  ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
   const section = await loadOwnedSection(memexId, sectionId);
   if (section.status === "deleted") {
@@ -492,7 +497,7 @@ export async function deleteSection(
   ];
 
   return mutate(
-    {},
+    ctx,
     keys,
     async () =>
       db.transaction(async (tx) => {
@@ -505,6 +510,7 @@ export async function deleteSection(
             status: "deleted",
             previousStatus: section.status,
             updatedAt: new Date(),
+            ...(await resolveActorColumns(ctx)),
           })
           .where(eq(docSections.id, sectionId))
           .returning();
@@ -537,6 +543,7 @@ export async function deleteSection(
 export async function restoreSection(
   memexId: string,
   sectionId: string,
+  ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
   const section = await loadOwnedSection(memexId, sectionId);
   if (section.status !== "deleted") {
@@ -546,16 +553,13 @@ export async function restoreSection(
   }
 
   const restored = await mutate(
-    {},
+    ctx,
     { memexId, docId: section.docId, entity: "section", action: "updated" },
     async () => {
-      // Re-append to the display order; identity `seq` stays put.
-      const position = await nextSeq(
-        docSections,
-        docSections.position,
-        docSections.docId,
-        section.docId,
-      );
+      // Re-append to the display order; identity `seq` stays put. spec-511 t-12: the
+      // next position is read in the same statement as the write, and only over LIVE
+      // sections — a deleted row keeps its stale position, so counting it would leave
+      // a gap in the numbering deleteSection keeps contiguous.
       const [row] = await db
         .update(docSections)
         .set({
@@ -563,8 +567,10 @@ export async function restoreSection(
           // 'active' if a legacy delete left it null.
           status: section.previousStatus ?? "active",
           previousStatus: null,
-          position,
+          position: sql`(SELECT coalesce(max(${docSections.position}), 0) + 1 FROM ${docSections}
+            WHERE ${docSections.docId} = ${section.docId} AND ${docSections.status} <> 'deleted')`,
           updatedAt: new Date(),
+          ...(await resolveActorColumns(ctx)),
         })
         .where(eq(docSections.id, sectionId))
         .returning();

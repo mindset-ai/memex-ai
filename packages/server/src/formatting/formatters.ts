@@ -127,7 +127,7 @@ interface AcceptanceCriterion {
  * `target.phase === undefined` base blocks match).
  *
  * `tool` lets the MCP layer pass the name of the tool emitting this response
- * (e.g. `update_section`) so per-tool Org additions can attach to it. `phase`
+ * (e.g. `section`) so per-tool Org additions can attach to it. `phase`
  * is derived from the doc inside `formatSpecGuidance` and need not be passed.
  * `orgBlocks` carries the principal's Org's enabled `org_scaffold_additions`
  * rows, already filtered server-side per b-68 dec-1.
@@ -918,7 +918,7 @@ export function formatReviewComments(
   lines.push("");
   lines.push(
     "For each comment, consider the feedback in context. " +
-    "Use update_section / resolve_decision / update_task({status}) to make changes, " +
+    "Use section(verb: 'update') / resolve_decision / update_task({status}) to make changes, " +
     "then comment({verb: 'resolve', ref, resolution}) describing what was done."
   );
   lines.push("");
@@ -1799,7 +1799,7 @@ function renderSpecPhaseGuidance(
       if (resolvedDecs.length > 0) {
         lines.push(
           `**Recently resolved:** ${resolvedDecs.length} decision${resolvedDecs.length === 1 ? "" : "s"}. ` +
-            "Make sure each is reflected in the Spec narrative — use `update_section` on the affected sections before moving on.",
+            "Make sure each is reflected in the Spec narrative — use `section(verb: 'update')` on the affected sections before moving on.",
         );
         lines.push("");
       }
@@ -1953,7 +1953,7 @@ function formatLegacyDataShapeGuidance(
         lines.push(`- D-${d.seq}: "${d.title}" → resolved: "${d.resolution}"`);
       }
       lines.push("");
-      lines.push("Use `update_section({ref: '<section-ref>', content: '...'})` to incorporate each decision into the relevant sections.");
+      lines.push("Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` to incorporate each decision into the relevant sections.");
       lines.push("Review the sections above and update any that reference or are affected by these decisions.");
       lines.push("");
       lines.push("---");
@@ -1990,7 +1990,7 @@ function formatLegacyDataShapeGuidance(
     lines.push(
       "Go through each section above and update it to incorporate these decisions. " +
       "The approach, scope, architecture, and any other affected sections must reflect " +
-      "the choices made. Use `update_section({ref: '<section-ref>', content: '...'})` for each affected section."
+      "the choices made. Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` for each affected section."
     );
     lines.push("");
     lines.push(
@@ -2022,7 +2022,7 @@ function formatLegacyDataShapeGuidance(
       lines.push(
         `**ACTION REQUIRED after resolving:** Immediately update the ${doc.docType} sections to reflect each decision. ` +
         `Do not continue to the next decision or task until the ${doc.docType} reflects the choice. ` +
-        "Use `update_section({ref: '<section-ref>', content: '...'})` on every affected section."
+        "Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` on every affected section."
       );
       lines.push("");
     }

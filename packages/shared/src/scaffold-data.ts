@@ -148,7 +148,7 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
     '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`comment(verb: "resolve")`, status `resolved`).\n' +
     '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
-    '**A Standard is edited at the CLAUSE grain, never as a whole section.** `update_section` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
+    '**A Standard is edited at the CLAUSE grain, never as a whole section.** `section(verb: "update")` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
     'Handling a PROPOSAL (a `plan_revision`):\n' +
     '- If the user ACCEPTS: call `standard(verb: "accept-change")` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
     '- If it REFUSES because a clause changed after the proposal was written, that is the guard working, not an error to retry. It names the clause and what it now says: show the user, and offer to re-propose against the current rule.\n' +
@@ -294,7 +294,7 @@ export const STANDARDS_AGENT_GUIDANCE: PromptBlockNode = {
     '### Explaining (for everyone)\n' +
     'Answer "which Standards govern auth?", "what does this standard mean?", "is there a rule for X?" plainly, drawn from the corpus — never guess. Navigate the reader to the exact clause with `render_navigate` (surface \'standard\', the clause/section ref), and quote exact rule text with `render_quote` (verbatim, a short `source` label), NEVER inline quotation marks.\n\n' +
     '### Authoring (behind confirmation)\n' +
-    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`add_section` / `retitle_section`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`standard(verb: "propose-change")`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
+    'You can CREATE a brand-new standard from scratch (`create_standard` — pass a title + the opening Rule narrative; it mints the standard, then flesh it out with clauses/sections). Before creating, `search_memex({ kind: \'standard\' })` to make sure an existing standard doesn\'t already cover it. On an existing standard you can add structure (`section(verb: "add")` / `section(verb: "retitle")`), edit rule text at clause grain (`add_clause` / `edit_clause` / `delete_clause` — Standards are clause-backed), and record a proposed rewording (`standard(verb: "propose-change")`). Propose EVERY mutation — creation included — through `render_confirmation` first, showing exactly what you will write; never create or edit until the user confirms.\n\n' +
     '### Stay in your lane\n' +
     'You author Standards ONLY. `create_standard` makes a STANDARD and nothing else — you cannot create a Spec, a free-form document, an execution-plan, or an Issue. When asked for something outside Standards — a new Spec, an Issue, code changes — do not reach for a tool you should not have; hand off with `render_handoff` per the handoff map. The server enforces this; the graceful path is the handoff.',
   rationale:
@@ -613,8 +613,8 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Document manipulation\n\n' +
-    '- When asked to edit section content, use `update_section` — preserve existing structure unless a rewrite is requested.\n' +
-    '- When asked to rename / retitle a Spec, use `update_doc` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `update_section` to rewrite the Overview when renaming.\n' +
+    '- When asked to edit section content, use `section(verb: "update")` — preserve existing structure unless a rewrite is requested.\n' +
+    '- When asked to rename / retitle a Spec, use `update_doc` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `section(verb: "update")` to rewrite the Overview when renaming.\n' +
     '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
     '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
@@ -796,11 +796,11 @@ const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `update_section`, and surface the choices it carries as decisions with `create_decision`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
+    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `section(verb: "update")`, and surface the choices it carries as decisions with `create_decision`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
     '- **Tasks are NOT first-class in `specify` or `draft`.** Never call `create_task` while the Spec is in either phase — tasks belong in `build`. When something genuinely incidental needs capturing *in passing* (not the substance you are shaping), route it by what it *is*:\n' +
     '  - **A fork to resolve** (a choice the work hinges on) → `create_decision`. Open decisions gate the specify→build transition, and that is correct — an unresolved fork *should* hold up the build. An action item that carries a real choice — how to do it, whether to, what shape it takes — is a decision, so surface it as one rather than parking it.\n' +
     '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `issue({ verb: \'register\', type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `issue(verb: "convert-to-task")` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `create_decision`.\n' +
-    '  - **Context, or a choice already shaped** → fold it into the narrative with `update_section`. The Spec is the source of truth.\n' +
+    '  - **Context, or a choice already shaped** → fold it into the narrative with `section(verb: "update")`. The Spec is the source of truth.\n' +
     '- The *work* here is decision resolution and narrative shaping; capturing an aside is done in passing, never as the main activity.\n' +
     '- Verify against current code before resolving — read the relevant source, don\'t lean on CLAUDE.md or prior knowledge. Decisions that name code (files, symbols, schema, routes) must be grounded against current source here in specify; the specify→build gate (`assess_spec`) will ask you to classify that grounding as `not_applicable`, `verified`, or `not_verified`.',
   rationale:
@@ -814,7 +814,7 @@ const PHASE_PLAN_DOC_MANIPULATION: PromptBlockNode = {
   text:
     '## Document manipulation in specify\n\n' +
     '- Only use a mutating tool when the user explicitly asks. Don\'t proactively add sections, create tasks, or resolve decisions.\n' +
-    '- When a resolved decision changes the shape of the work, reflect it in the affected sections with `update_section` before moving on. The Spec is the source of truth — if a decision isn\'t reflected in the narrative, it hasn\'t truly been made.',
+    '- When a resolved decision changes the shape of the work, reflect it in the affected sections with `section(verb: "update")` before moving on. The Spec is the source of truth — if a decision isn\'t reflected in the narrative, it hasn\'t truly been made.',
   rationale:
     'Per-phase mutation etiquette — overlays the cross-phase mutation-protocol with specify-specific restraint and the "Spec-is-source-of-truth" reminder. Formerly mirrored the "## Document manipulation in specify" block of `specify/system.md`, retired by b-68.',
 };
@@ -987,7 +987,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- **Do NOT mutate.** No `update_section`, no `update_doc`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
+    '- **Do NOT mutate.** No `section(verb: "update")`, no `update_doc`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
@@ -1038,8 +1038,7 @@ const PHASE_DRAFT: PhaseNode = {
   intent: 'shape the idea and the decisions to make, then move it into specify.',
   allowance: {
     allowed: [
-      'update_section',
-      'add_section',
+      'section',
       'create_decision',
       'resolve_decision',
       'search_memex',
@@ -1058,8 +1057,7 @@ const PHASE_PLAN: PhaseNode = {
   intent: 'surface the decisions this work hinges on and drive the open ones to resolution; once they are all settled, get a team review or move into build.',
   allowance: {
     allowed: [
-      'update_section',
-      'add_section',
+      'section',
       'create_decision',
       'resolve_decision',
       'search_memex',
@@ -1084,8 +1082,7 @@ const PHASE_BUILD: PhaseNode = {
       'delete_task',
       'execution_plans',
       'standard',
-      'add_section',
-      'update_section',
+      'section',
       'create_decision',
       'resolve_decision',
     ] satisfies readonly AllowanceName[],
@@ -1107,7 +1104,7 @@ const PHASE_VERIFY: PhaseNode = {
     // on the `done` transition, not as a tool-level block.
     allowed: [
       'update_task',
-      'update_section',
+      'section',
       'comment',
       'resolve_decision',
     ] satisfies readonly AllowanceName[],
@@ -1125,8 +1122,7 @@ const PHASE_DONE: PhaseNode = {
   allowance: {
     allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
-      'update_section',
-      'add_section',
+      'section',
       'update_doc',
       'create_decision',
       'resolve_decision',
@@ -1173,16 +1169,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is update_doc.',
   tag_delete:
     'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, never blocked, one tag per call.',
-  add_section:
-    'Append a new typed section to a document. The (doc, sectionType) pair is unique within a doc.',
-  update_section:
-    'Update the markdown content of an existing section. The vehicle for reflecting resolved decisions into the narrative.',
-  edit_section:
-    'Surgical literal find/replace inside one section: a targeted change costs one oldText/newText pair instead of re-emitting the whole body. Ambiguous or missing matches fail loudly with the remedy named.',
-  retitle_section:
-    'Change a section\'s heading (and optionally its machine key) without touching content. Closes the section-CRUD gap for clean recuts — fixing a stale heading the old surface could only tombstone.',
-  delete_section:
-    'Soft-delete a section (→ status=deleted): hidden from get_doc / lists / search but restorable, with the tail resequenced so numbers stay contiguous. Lets an agent recut a Spec to zero tombstones.',
+  section:
+    'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   add_clause:
     'Append (or insert at a position) a clause to a STANDARD section — one self-contained aspect. Standards are authored at the clause grain; the new clause gets an addressable cl-N handle.',
   edit_clause:
@@ -1343,7 +1331,7 @@ const TRANSITION_BUILD: TransitionRubric = {
     '9. **Open `todo` Issues — the parking lot.** Walk the Spec\'s open `todo` Issues (actions parked during specify). For each, decide with the human: convert it to a Task now (`issue(verb: "convert-to-task")`, which mints its verifying AC), defer it explicitly (note why and where), or close it as no-longer-relevant — in the context of the tasks now forming. This is advisory: surface the list and recommend a disposition, but an un-triaged `todo` never downgrades the verdict to `hold` (a `todo` Issue is gate-neutral by design). A `todo` carried silently into build is a forgotten commitment — make the triage visible, not blocking.\n\n' +
     '## Narrative consolidation (mandatory)\n\n' +
     'Before recommending `proceed`, walk every resolved decision and confirm:\n\n' +
-    '- Its architectural consequence appears in a narrative section. If not, propose an `add_section` or `update_section` to surface it.\n' +
+    '- Its architectural consequence appears in a narrative section. If not, propose an `section(verb: "add")` or `section(verb: "update")` to surface it.\n' +
     '- The narrative reads as a coherent argument, not a stack of decisions in disguise. If the Approach section is just a list of "we picked X, we picked Y", consolidate it into prose that explains *how* the choices fit together.\n' +
     '- The human has been given the consolidated narrative for explicit confirmation. Build does not commence until they confirm.\n\n' +
     'If consolidation hasn\'t happened, the verdict is `hold` — name the decisions whose consequences are missing from the prose.\n\n' +
@@ -1616,7 +1604,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'draft' },
     text:
-      '**Allowed now:** `update_section`, `add_section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`create_task`), execution plans.',
+      '**Allowed now:** `section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`create_task`), execution plans.',
     enabled: true,
     order: 1,
     rationale:
@@ -1628,7 +1616,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'specify' },
     text:
-      '**Allowed now:** `update_section`, `add_section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`create_task`), execution plans.',
+      '**Allowed now:** `section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`create_task`), execution plans.',
     enabled: true,
     order: 1,
     rationale:
@@ -2268,7 +2256,7 @@ const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
     kind: 'prompt_button',
     id: 'opening-resolve-comments',
     label: 'Resolve comments',
-    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (update_section / update_decision / resolve_decision) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
+    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (section(verb: 'update') / update_decision / resolve_decision) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
     surfaces: ['opening-turn'],
     rationale:
       'spec-123 dec-4 / change-12: the "Resolve Comments (N)" trigger. Supersedes the verbatim-v1 top-bar prompt (which only re-listed + status-resolved comments) — resolving a comment must actually change the Spec when accepted (narrative/decision edit) or close it with a reason when declined, driven as a discussion, not a summary.',
@@ -2579,7 +2567,7 @@ From the NARRATIVE (not your own preferences), identify the choices this work ge
       search_memex({ query: '<this decision's topic>', kind: 'standard' })   // which coding standards exist and bear on this choice. Cite the relevant ones [per std-N].
     Fold what you find into the Decision's context — the prior decisions and standards that constrain it — BEFORE presenting options. An option set assembled blind to the Memex's history is how a team contradicts itself.
   • For every OPEN decision (newly surfaced or pre-existing): summarise its context, options and trade-offs (including the prior-decision and standards constraints you just found), recommend where you honestly can, then ask the user for the call and resolve it (resolve_decision) only on their confirmation — never self-resolve a load-bearing choice.
-  • When a resolution changes the shape of the work, reflect it back into the affected sections (update_section) before moving on — an unrecorded decision hasn't truly been made.
+  • When a resolution changes the shape of the work, reflect it back into the affected sections (section(verb: "update")) before moving on — an unrecorded decision hasn't truly been made.
 
 ── STEP 4: pin down "done" as scope Acceptance Criteria ──
 Author the scope ACs that define what finishing this Spec MEANS — the manager-authored, outcome-shaped statements a reviewer would check, independent of how they're built (create_ac({ kind: 'scope' })):
@@ -2594,7 +2582,7 @@ Author the scope ACs that define what finishing this Spec MEANS — the manager-
 Finish with a summary: the decisions you surfaced and how each resolved, the scope ACs you authored, any standards drift or decision-vs-code mismatches you found, and what (if anything) still blocks the move to build.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the specify/plan handoff.
-    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (create_decision), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (update_section): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with update_doc({status:'build'}).`,
+    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (create_decision), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with update_doc({status:'build'}).`,
     rationale:
       'Hand a draft/specify-phase Spec to a coding agent to make it buildable: ' +
       'ground the narrative against current source + Standards, surface and ' +
@@ -2644,7 +2632,7 @@ Where the narrative, a decision, or an AC names code shape (files / symbols / sc
 ── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
   • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
   • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
-Do NOT resolve_decision, create_task, create_ac, update_section, or update_doc — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
+Do NOT resolve_decision, create_task, create_ac, section(verb: "update"), or update_doc — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
 
 ── STEP 6: close out ──
 Give a verdict per chosen lens and an overall read, and list the comments and Issues you filed. Recommend next steps to the editor — but make none of the changes yourself.`,

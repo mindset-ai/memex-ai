@@ -236,9 +236,9 @@ describe("spec-514: the reported bug, through the add_section tool (ac-1, ac-2, 
     try {
       await executeServerTool(
         memexId,
-        "add_section",
+        "section",
         {
-          ref: docRef,
+          verb: "add", ref: docRef,
           sectionType: "scope",
           clauses: ["One.", "Two.", "Three.", "Four.", "Five."],
           clauseFacets: [["s514-security"], [], [], []],
@@ -261,9 +261,9 @@ describe("spec-514: the reported bug, through the add_section tool (ac-1, ac-2, 
     // ac-2: the identical call, ballot corrected, now succeeds.
     await executeServerTool(
       memexId,
-      "add_section",
+      "section",
       {
-        ref: docRef,
+        verb: "add", ref: docRef,
         sectionType: "scope",
         clauses: ["One.", "Two.", "Three.", "Four.", "Five."],
         clauseFacets: [["s514-security"], [], [], [], []],

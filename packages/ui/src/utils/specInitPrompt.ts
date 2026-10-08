@@ -180,8 +180,8 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 1. Call \`list_memexes()\` to confirm the workspace, then \`get_doc("<memex>/${docTypePath(s.docType)}/${s.handle}")\` to load the current state (${s.sectionTitles.length} sections, ${s.openDecisions} open decisions). Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Read the existing sections carefully. Identify what's weak, missing, or ambiguous — e.g. unclear goals, hand-waved approach, missing scope, vague success criteria, unspecified non-goals.
 3. Work with the user to evolve the document:
-   - Use \`update_section(<section-ref>, content)\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
-   - Use \`add_section(<doc-ref>, sectionType, content, title?)\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
+   - Use \`section({ verb: "update", ref: <section-ref>, content })\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
+   - Use \`section({ verb: "add", ref: <doc-ref>, sectionType, content, title? })\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
    - When a genuine choice surfaces that would block progress, log it with \`create_decision(<doc-ref>, title, context?)\` rather than hiding it in prose.
    - When concrete work emerges (and you're past planning), capture it with \`create_task(<doc-ref>, ...)\`.
 4. Propose changes before making them — show the user the before/after or the new section content, get agreement, then apply. The document is the source of truth; keep it coherent.`,
@@ -199,7 +199,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
         : `There are ${s.openDecisions} open decisions. Walk them one at a time:
    - Present the title, context, and options (with trade-offs you can infer from the document).
    - When the user picks, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
-   - Then propagate the choice into the spec via \`update_section\` — the document must reflect what was decided.`}
+   - Then propagate the choice into the spec via \`section(verb: "update")\` — the document must reflect what was decided.`}
 4. If a new choice surfaces while resolving another, capture it with \`create_decision\` rather than burying it in prose.
 5. When *every* decision is resolved and the spec is coherent, move to build with \`update_doc("<memex>/${docTypePath(s.docType)}/${s.handle}", { status: "build" })\`. Only then do tasks come into play.`,
   },
