@@ -83,15 +83,19 @@ async function liveClausesForSection(tx: Tx, sectionId: string): Promise<Standar
 }
 
 /**
- * Make room at `fromPosition` by pushing every LIVE sibling at or after it down one.
+ * Make room at `fromPosition` by pushing every sibling at or after it down one, deleted ones included.
  *
  * spec-530 dec-5 (issue-1, ac-23). Inserting at an occupied ordinal used to simply write
  * the duplicate, and `add_clause`'s optional `position` makes that reachable by any
  * caller. t-4's anchor→ordinal translation hits it on every `add` by construction, since
  * "insert before cl-N" resolves to an ordinal that is by definition already taken.
  *
- * Soft-deleted rows are excluded, matching liveClausesForSection's filter: a deleted
- * clause has no place in the order and must not consume an ordinal.
+ * Soft-deleted rows move too (spec-511 t-12, #815 review M1). A deleted clause is
+ * hidden from composition by liveClausesForSection's filter, but it keeps the
+ * position restoreClause puts it back at. Left behind by an insert ahead of it, that
+ * position would land the restored clause before a neighbour it used to follow.
+ * Every row of the section shifting together keeps each one's place relative to the
+ * others, and keeps positions unique across live and deleted rows alike.
  */
 async function shiftPositionsFromTx(
   tx: Tx,
@@ -101,13 +105,7 @@ async function shiftPositionsFromTx(
   await tx
     .update(standardClauses)
     .set({ position: sql`${standardClauses.position} + 1` })
-    .where(
-      and(
-        eq(standardClauses.sectionId, sectionId),
-        ne(standardClauses.status, "deleted"),
-        gte(standardClauses.position, fromPosition),
-      ),
-    );
+    .where(and(eq(standardClauses.sectionId, sectionId), gte(standardClauses.position, fromPosition)));
 }
 
 async function maxClauseSeqTx(tx: Tx, docId: string): Promise<number> {
@@ -241,8 +239,9 @@ export async function decomposeSection(
 // write rather than a second copy living in the accept path.
 
 /** Insert one clause inside the caller's transaction. Allocates the doc-wide `seq`
- *  (MAX+1, allocate-once), and for a supplied `position` shifts live siblings out of the
- *  way first [per dec-5] so ordinals stay unique and dense. No position → append. */
+ *  (MAX+1, allocate-once), and for a supplied `position` shifts the siblings at or after
+ *  it out of the way first, deleted ones included [per dec-5], so ordinals stay unique.
+ *  No position → append. */
 export async function insertClauseTx(
   tx: Tx,
   memexId: string,
@@ -278,6 +277,38 @@ export async function updateClauseBodyTx(
     .where(eq(standardClauses.id, clauseId))
     .returning();
   await syncClauseRefsTx(tx, row); // spec-179: re-derive handle mentions
+  return row;
+}
+
+/** Bring one soft-deleted clause back inside the caller's transaction (spec-511 t-12,
+ *  dec-3 c-15). It returns to the status it held and to its old position: the
+ *  siblings at or after that ordinal move down one first [per dec-5], because a
+ *  clause may have been inserted there while it was deleted. Its handle mentions,
+ *  dropped by the delete, are materialized again. */
+export async function restoreClauseTx(tx: Tx, clause: StandardClause): Promise<StandardClause> {
+  // The position is read again here, under a row lock, rather than taken from
+  // `clause`: that row was loaded before this transaction, and an insert committed in
+  // between moves it (#816 review L1). Every row from that position on then moves
+  // down one, this clause included, and the update puts it back. Since deleted rows
+  // shift with their neighbours, nothing else should hold that position, but a clause
+  // deleted before that rule kept a frozen one a live clause may since have taken.
+  const [current] = await tx
+    .select({ position: standardClauses.position })
+    .from(standardClauses)
+    .where(eq(standardClauses.id, clause.id))
+    .for("update");
+  await shiftPositionsFromTx(tx, clause.sectionId, current.position);
+  const [row] = await tx
+    .update(standardClauses)
+    .set({
+      status: clause.previousStatus ?? "active",
+      previousStatus: null,
+      position: current.position,
+      updatedAt: new Date(),
+    })
+    .where(eq(standardClauses.id, clause.id))
+    .returning();
+  await syncClauseRefsTx(tx, row); // spec-179: a live clause carries its refs again
   return row;
 }
 
@@ -591,6 +622,47 @@ export async function deleteClause(
   return mutate(ctx, keys, async () =>
     db.transaction(async (tx) => {
       const row = await softDeleteClauseTx(tx, clause);
+      await regenerateSectionContentTx(tx, section, actor);
+      return row;
+    }),
+  ).then((row) => {
+    reembedInBackground(memexId, section.id);
+    return row;
+  });
+}
+
+/**
+ * Restore a soft-deleted clause (spec-511 t-12): the undo of deleteClause. It keeps
+ * its `cl-N`, returns to the status and the place it held, and the section content
+ * regenerates with it. A clause whose section is itself deleted is refused: the
+ * section has to come back first, or the clause would be live inside a hidden section.
+ */
+export async function restoreClause(
+  memexId: string,
+  clauseId: string,
+  ctx: RequestCtx = {},
+): Promise<Mutated<StandardClause>> {
+  const clause = await loadOwnedClause(memexId, clauseId);
+  if (clause.status !== "deleted") {
+    throw new ValidationError("Only deleted clauses can be restored; this one is live.");
+  }
+  const section = await loadOwnedSection(memexId, clause.sectionId);
+  if (section.status === "deleted") {
+    throw new ValidationError(
+      `The clause's section s-${section.seq} is deleted. Restore the section first with section(verb: "restore"), then the clause.`,
+    );
+  }
+
+  const keys = [
+    { memexId, docId: clause.docId, entity: "clause" as const, action: "updated" as const },
+    { memexId, docId: clause.docId, entity: "section" as const, action: "updated" as const },
+  ];
+
+  const actor = await resolveActorColumns(ctx);
+
+  return mutate(ctx, keys, async () =>
+    db.transaction(async (tx) => {
+      const row = await restoreClauseTx(tx, clause);
       await regenerateSectionContentTx(tx, section, actor);
       return row;
     }),

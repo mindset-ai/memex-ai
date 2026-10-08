@@ -48,7 +48,7 @@ describe("authoring-standards guidance topic", () => {
 
   it("walks the full clause tool flow with a worked example", async () => {
     const { body } = await fetchTopic("authoring-standards");
-    for (const tool of ["create_doc", 'section({ verb: "add"', "get_doc", "add_clause", "edit_clause", "delete_clause"]) {
+    for (const tool of ["create_doc", 'section({ verb: "add"', "get_doc", 'clause({ verb: "add"', 'clause({ verb: "edit"', 'clause({ verb: "delete"']) {
       expect(body, `body should mention ${tool}`).toContain(tool);
     }
     // the example shows clauses[] authoring + that prose content is rejected

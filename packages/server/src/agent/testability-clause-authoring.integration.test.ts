@@ -34,8 +34,8 @@ let sectionRef: string;
 async function addClause(body: string, testability?: TestabilityVerdict): Promise<string> {
   const out = await executeServerTool(
     memexId,
-    "add_clause",
-    { ref: sectionRef, body, ...(testability ? { testability } : {}) },
+    "clause",
+    { verb: "add", ref: sectionRef, body, ...(testability ? { testability } : {}) },
     userId,
   );
   const seq = out.match(/cl-(\d+)/)![1];
@@ -130,8 +130,8 @@ describe("edit_clause re-derives the persisted verdict (spec-151 ac-15)", () => 
     // Re-classify: a body edit changes the testability verdict.
     await executeServerTool(
       memexId,
-      "edit_clause",
-      { ref: clauseRef, body: "editable rule v2 (now a judgement call)", testability: { isObligation: true, testable: false, archetype: null } },
+      "clause",
+      { verb: "edit", ref: clauseRef, body: "editable rule v2 (now a judgement call)", testability: { isObligation: true, testable: false, archetype: null } },
       userId,
     );
     let [row] = await db.select().from(standardClauses).where(eq(standardClauses.id, clauseId));
@@ -139,7 +139,7 @@ describe("edit_clause re-derives the persisted verdict (spec-151 ac-15)", () => 
     expect(row.archetype).toBeNull();
 
     // Omit testability → verdict unchanged.
-    await executeServerTool(memexId, "edit_clause", { ref: clauseRef, body: "editable rule v3" }, userId);
+    await executeServerTool(memexId, "clause", { verb: "edit", ref: clauseRef, body: "editable rule v3" }, userId);
     [row] = await db.select().from(standardClauses).where(eq(standardClauses.id, clauseId));
     expect(row.testable).toBe(false);
   });

@@ -237,7 +237,7 @@ export async function renderFooterSignal(
       }
       if (signal.docType === "standard") {
         return (
-          `This standard is born with no body section — standards are authored as clauses, not prose. BEFORE adding content, read get_information(topic='authoring-standards') for what makes a good standard and a good clause, plus the full section(verb: "add", clauses) / add_clause / edit_clause / delete_clause flow. Then author the first section via:\n` +
+          `This standard is born with no body section — standards are authored as clauses, not prose. BEFORE adding content, read get_information(topic='authoring-standards') for what makes a good standard and a good clause, plus the full section(verb: "add", clauses) / clause(verb: "add" | "edit" | "delete") flow. Then author the first section via:\n` +
           `  section({ verb: "add", ref: "${signal.docRef}", sectionType: "rule", clauses: ["<one aspect>", "<one aspect>"] })`
         );
       }

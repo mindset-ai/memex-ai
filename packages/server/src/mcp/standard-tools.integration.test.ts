@@ -395,7 +395,7 @@ describe("spec-530 ac-21: clause verbs attribute the section row over MCP", () =
 
   it("edit_clause stamps the calling user and channel='mcp' on the section", async () => {
     tagAc(AC_CLAUSE_ATTRIBUTION);
-    const res = await callTool(actor.user.id, "edit_clause", {
+    const res = await callTool(actor.user.id, "clause", { verb: "edit",
       ref: clauseRef,
       body: "The corrected rule.",
       facets: [],
@@ -412,7 +412,7 @@ describe("spec-530 ac-21: clause verbs attribute the section row over MCP", () =
 
   it("add_clause stamps the calling user and channel='mcp' on the section", async () => {
     tagAc(AC_CLAUSE_ATTRIBUTION);
-    const res = await callTool(actor.user.id, "add_clause", {
+    const res = await callTool(actor.user.id, "clause", { verb: "add",
       ref: sectionRef,
       body: "An added rule.",
       facets: [],

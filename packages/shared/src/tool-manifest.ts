@@ -285,32 +285,21 @@ const TOOL_MANIFEST_ENTRIES = [
       restore: { homePhase: null, readOnly: false, destructive: false },
     },
   },
+  // spec-511 t-12: folded from add_clause / edit_clause / delete_clause (now retired
+  // aliases), plus restore (dec-3, c-15). Soft delete, so it shares the tool [per std-54].
   {
-    name: 'add_clause',
+    name: 'clause',
     summary:
-      'Append (or insert at a position) a clause to a STANDARD section — one self-contained aspect. Standards only; the new clause gets an addressable cl-N handle.',
-    args: 'add_clause(ref, body, position?, facets?, testability?)',
+      "A STANDARD's clauses by verb. add (section ref, body, facets; position? inserts): gets a cl-N. edit (cl-N): the body. delete: soft; the cl-N is never reused. restore: back in its old place.",
+    args: 'clause(verb, ref, body?, position?, facets?, testability?)',
     group: 'planning',
     resource: 'clause',
-    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'edit_clause',
-    summary:
-      "Edit a STANDARD clause's body by its cl-N ref; the section content (the join of its clauses) regenerates. Standards only.",
-    args: 'edit_clause(ref, body, facets?, testability?)',
-    group: 'planning',
-    resource: 'clause',
-    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_clause',
-    summary:
-      'Soft-delete a STANDARD clause by its cl-N ref; the cl-N is frozen (never reused) and siblings are not resequenced. Standards only.',
-    args: 'delete_clause(ref)',
-    group: 'planning',
-    resource: 'clause',
-    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      add: { homePhase: null, readOnly: false, destructive: false },
+      edit: { homePhase: null, readOnly: false, destructive: false },
+      delete: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
     name: 'create_decision',

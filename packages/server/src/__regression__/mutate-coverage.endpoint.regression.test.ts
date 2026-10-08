@@ -117,15 +117,11 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   write_qa_report: [{ entity: "section", action: "created" }],
   // clauses.ts (spec-161) — every clause write dual-emits the clause key and the
   // owning section's `section.updated` (the section's derived content regenerates).
-  add_clause: [
+  // spec-511 t-12: add (clause/created), edit + restore (clause/updated) and delete
+  // (clause/deleted) are verbs of `clause`.
+  clause: [
     { entity: "clause", action: "created" },
-    { entity: "section", action: "updated" },
-  ],
-  edit_clause: [
     { entity: "clause", action: "updated" },
-    { entity: "section", action: "updated" },
-  ],
-  delete_clause: [
     { entity: "clause", action: "deleted" },
     { entity: "section", action: "updated" },
   ],

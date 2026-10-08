@@ -91,6 +91,7 @@ const EVER_SHIPPED: readonly string[] = [
   "assess_spec",
   "assign_spec",
   "claim_spec",
+  "clause",
   "comment",
   "convert_issue_to_task",
   "create_ac",
