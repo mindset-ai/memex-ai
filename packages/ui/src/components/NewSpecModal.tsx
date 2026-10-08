@@ -7,6 +7,11 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
+import { useMindsetConfig } from '../mindset/useMindsetConfig';
+import { extractDocInfo } from '../mindset/createdDoc';
+import type { MindsetUiConfig } from '../mindset/api';
+import type { ExternalAgent } from './ChatContext';
 import { Alert } from './ui/Alert';
 import { useNavigate } from 'react-router-dom';
 import { tenantPath } from '../utils/tenantUrl';
@@ -213,6 +218,9 @@ type DisplayMessage =
 
 export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, autoSend, seedKind = 'idea', specsBasePath, creationTenantBasePath, openOnCreate }: NewSpecModalProps) {
   const { invoke, resume } = useAgentGraph();
+  // spec-585 t-6: the New Spec agent runs on Mindset when the server's switch says so.
+  const mindsetConfig = useMindsetConfig(creationTenantBasePath);
+  const onMindset = mindsetConfig?.engines?.creation === 'mindset';
 
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -563,7 +571,7 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
   // cleared; guarded to fire exactly once per open. `prefill` wins — the two
   // seeding paths never both fire. Placed below dispatchMessage so it's in scope.
   useEffect(() => {
-    if (!open || prefill || !autoSend) return;
+    if (!open || prefill || !autoSend || onMindset) return;
     const seed = seedMessage?.trim();
     if (!seed) return; // empty/whitespace neither opens nor dispatches
     if (autoSentRef.current) return;
@@ -583,7 +591,7 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
         displayText: seed,
       });
     }
-  }, [open, prefill, autoSend, seedKind, seedMessage, dispatchMessage]);
+  }, [open, prefill, autoSend, seedKind, seedMessage, dispatchMessage, onMindset]);
 
   const handleSend = useCallback(async () => {
     if (isStreaming) return;
@@ -741,6 +749,23 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
   };
 
   if (!open) return null;
+  // While the engine is unknown, render nothing rather than flash the legacy modal.
+  if (mindsetConfig === undefined) return null;
+  if (onMindset) {
+    return (
+      <MindsetNewSpec
+        config={mindsetConfig}
+        onClose={handleClose}
+        openSpec={openSpec}
+        prefill={prefill}
+        onCreated={onCreated}
+        seedMessage={autoSend ? seedMessage : undefined}
+        seedKind={seedKind}
+        tenant={creationTenantBasePath}
+        openOnCreate={openOnCreate}
+      />
+    );
+  }
 
   const canSend = (input.trim().length > 0 || pastedContent !== null) && !isStreaming;
   const showEmptyState = messages.length === 0;
@@ -981,5 +1006,125 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
       </div>
     </div>,
     document.body
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// spec-585 t-6 (dec-2): the New Spec flow on Mindset. The same modal chrome; the
+// conversation is the memex-creation agent's own `<mindset-agent>` UI. Seeds (the
+// home hero's sentence or document, an Issue being converted) go to the agent once
+// it is configured; a create_doc result is recognised and, when the run finishes,
+// the user lands on the new Spec with the creationLanding flag (spec-482).
+// ──────────────────────────────────────────────────────────────────────────────
+
+function MindsetNewSpec({
+  config,
+  onClose,
+  openSpec,
+  prefill,
+  onCreated,
+  seedMessage,
+  seedKind,
+  tenant,
+  openOnCreate,
+}: {
+  config: MindsetUiConfig;
+  onClose: () => void;
+  openSpec: (handle: string) => void;
+  prefill?: NewSpecModalProps['prefill'];
+  onCreated?: NewSpecModalProps['onCreated'];
+  seedMessage?: string;
+  seedKind: 'idea' | 'document';
+  tenant?: string;
+  openOnCreate?: boolean;
+}) {
+  // A fresh conversation every time the modal opens (one-shot, no resume).
+  const [subject] = useState(() => `new-spec-${Date.now().toString(36)}`);
+  const [created, setCreated] = useState<{ docId: string; handle: string; title: string } | null>(null);
+  const [runDone, setRunDone] = useState(false);
+  const seededRef = useRef(false);
+
+  const onReady = useCallback(
+    (agent: ExternalAgent) => {
+      if (seededRef.current) return;
+      seededRef.current = true;
+      if (prefill) {
+        const body = prefill.body.trim() ? `${prefill.title.trim()}\n\n${prefill.body.trim()}` : prefill.title.trim();
+        agent.send(
+          `Turn this Issue into a Spec:\n\n${body}\n\n--- (system) ---\nThis Spec is being promoted from an existing Issue. When you call create_doc, pass promoteFromIssueRef: "${prefill.promoteFromIssueRef}" so the new Spec is parented to the Issue's source Spec and the Issue is converted.`,
+        );
+        return;
+      }
+      const seed = seedMessage?.trim();
+      if (seed) agent.send(seedKind === 'document' ? composeDocumentInstruction(seed) : composeSeedInstruction(seed));
+    },
+    [prefill, seedMessage, seedKind],
+  );
+
+  const onToolResult = useCallback(
+    (toolName: string, result: string) => {
+      if (toolName !== 'create_doc') return;
+      const info = extractDocInfo(result);
+      if (!info) return;
+      setCreated(info);
+      setRunDone(false);
+      onCreated?.(info);
+    },
+    [onCreated],
+  );
+
+  // Land on the Spec once the run that created it has finished authoring it.
+  useEffect(() => {
+    if (openOnCreate && created && runDone) openSpec(created.handle);
+  }, [openOnCreate, created, runDone, openSpec]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-[720px] h-[80vh] flex flex-col rounded-xl border border-edge bg-panel shadow-2xl"
+        data-testid="new-spec-modal-mindset"
+      >
+        <div className="flex items-center justify-between px-5 py-3 border-b border-edge flex-none">
+          <h2 className="text-sm font-semibold text-heading">New Spec</h2>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-md text-muted hover:text-primary hover:bg-overlay transition-colors"
+            type="button"
+            aria-label="Close"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <MindsetAgentHost
+          config={config}
+          mode="creation"
+          subject={subject}
+          resume={false}
+          bridge={false}
+          tenant={tenant}
+          onReady={onReady}
+          onToolResult={onToolResult}
+          onRunFinished={() => setRunDone(true)}
+        />
+        {created && runDone && !openOnCreate && (
+          <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-edge flex-none">
+            <p className="text-xs text-secondary">
+              Created <span className="font-medium text-heading">{created.handle}</span> — {created.title}
+            </p>
+            <Button type="button" size="sm" onClick={() => openSpec(created.handle)} data-testid="new-spec-open">
+              Open Spec
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

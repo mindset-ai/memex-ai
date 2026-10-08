@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { vi } from 'vitest';
 // Install Memex AC emission hooks (spec-89): the @memex-ai-ac/vitest
 // package's setup module registers beforeEach/afterEach so any test
 // calling tagAc('<canonical-ac-ref>') POSTs a pass/fail event to the
@@ -73,3 +74,15 @@ const cssHighlights = CSS as unknown as { highlights?: Map<string, unknown> };
 if (!cssHighlights.highlights) {
   cssHighlights.highlights = new Map();
 }
+
+// spec-585: until t-8 deletes the legacy agent engine, unit suites render the LEGACY
+// chat panel and New Spec modal, so the server-owned engine switch is pinned to
+// 'legacy' here (no network in unit tests). The Mindset host is covered by
+// src/mindset/*.spec-585.test.tsx, which drive the host directly, and by e2e.
+vi.mock('../mindset/useMindsetConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../mindset/useMindsetConfig')>()),
+  useMindsetConfig: () => ({
+    status: 'off',
+    engines: { spec: 'legacy', creation: 'legacy', drift: 'legacy', scaffold: 'legacy', standards: 'legacy', issues: 'legacy', skills: 'legacy' },
+  }),
+}));

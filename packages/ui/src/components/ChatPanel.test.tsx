@@ -39,16 +39,6 @@ let mockChatState: {
   nextStep?: import('./PhaseDirective').PhaseGate | null;
 };
 
-// spec-585: these suites cover the LEGACY engine's panel (removed by spec-585 t-8);
-// pin every surface to it so the engine switch never routes them to Mindset.
-vi.mock('../mindset/useMindsetConfig', () => ({
-  useMindsetConfig: () => ({
-    status: 'off',
-    engines: { spec: 'legacy', creation: 'legacy', drift: 'legacy', scaffold: 'legacy', standards: 'legacy', issues: 'legacy', skills: 'legacy' },
-  }),
-  orgGuidanceText: () => undefined,
-}));
-
 vi.mock('./ChatContext', () => ({
   useChat: () => ({
     ...mockChatState,

@@ -929,6 +929,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** spec-585: the chat context when rendered inside a ChatProvider, else null — for a
+ *  component that hands work to the docked agent when there is one. */
+export function useOptionalChat(): ChatState | null {
+  return useContext(ChatContext);
+}
+
 export function useChat() {
   const ctx = useContext(ChatContext);
   if (!ctx) throw new Error('useChat must be used within ChatProvider');

@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { mindsetHandleForMode, type MindsetAgentMode } from '@memex/shared';
-import { useChat } from '../components/ChatContext';
+import { useChat, type ExternalAgent } from '../components/ChatContext';
 import { useTheme } from '../components/ThemeContext';
 import { PromptDialog } from '../components/PromptButton';
 import { Button } from '../components/ui';
@@ -59,6 +59,14 @@ export interface MindsetAgentHostProps {
   conversationList?: boolean;
   /** Tenant API base override (the /home creation flow pins its memex). */
   tenant?: string;
+  /** Register as the page's chat agent in ChatContext (the docked panel). A modal
+   *  host sets false and drives the agent through `onReady` instead, so it never
+   *  steals the panel's sender. */
+  bridge?: boolean;
+  /** The host's send/clear handle, once the element is configured. */
+  onReady?: (agent: ExternalAgent) => void;
+  /** Each completed (or failed / stopped) run. */
+  onRunFinished?: (outcome: 'ok' | 'aborted' | 'error') => void;
 }
 
 type HostState = { kind: 'loading' } | { kind: 'ready' } | { kind: 'unavailable' };
@@ -78,6 +86,9 @@ export function MindsetAgentHost({
   onToolResult,
   conversationList,
   tenant,
+  bridge = true,
+  onReady,
+  onRunFinished,
 }: MindsetAgentHostProps) {
   const handle = mindsetHandleForMode(mode);
   const { registerExternalAgent, expectExternalAgent, navigateSurface, offerToolResult } = useChat();
@@ -91,10 +102,12 @@ export function MindsetAgentHost({
   const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
   // Fresh-conversation key: Clear bumps it, which re-runs configure() without an id.
   const [generation, setGeneration] = useState(0);
+  // Bumped after each configure(): sends are only handed out once the element can take them.
+  const [configured, setConfigured] = useState(0);
 
   // Latest props read by long-lived callbacks without re-configuring.
-  const live = useRef({ docId, onToolResult, onConversation, offerToolResult, navigateSurface });
-  live.current = { docId, onToolResult, onConversation, offerToolResult, navigateSurface };
+  const live = useRef({ docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished });
+  live.current = { docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished };
 
   const situationalAwareness = useMemo(
     () => (serverContext ? { ...serverContext, ...(pageContext ?? {}) } : null),
@@ -163,6 +176,7 @@ export function MindsetAgentHost({
           pageTools,
           situationalAwareness: saRef.current ?? {},
         });
+        setConfigured((c) => c + 1);
       })
       .catch(() => {
         if (!cancelled) setState({ kind: 'unavailable' });
@@ -215,6 +229,7 @@ export function MindsetAgentHost({
       } else if (ev.type === 'tool_start') {
         toolCalls += 1;
       } else if (ev.type === 'run_finished' || ev.type === 'run_error') {
+        live.current.onRunFinished?.(ev.type === 'run_finished' ? 'ok' : ev.aborted === true ? 'aborted' : 'error');
         track('agent.run_finished', {
           mode,
           agent: handle,
@@ -238,14 +253,16 @@ export function MindsetAgentHost({
 
   // While this host is mounting, sends are queued for it; unavailable releases them.
   useEffect(() => {
+    if (!bridge) return;
     expectExternalAgent(state.kind !== 'unavailable');
     return () => expectExternalAgent(false);
-  }, [state.kind, expectExternalAgent]);
+  }, [bridge, state.kind, expectExternalAgent]);
 
-  // 5. The ChatContext bridge: sendMessage / opening turns / Clear reach this agent.
+  // 5. The agent handle: into ChatContext for the docked panel (sendMessage, opening
+  //    turns and Clear reach this agent), and/or to `onReady` for a modal.
   useEffect(() => {
-    if (state.kind !== 'ready') return;
-    return registerExternalAgent({
+    if (state.kind !== 'ready' || configured === 0) return;
+    const agent: ExternalAgent = {
       send: (text) => {
         try {
           ref.current?.send(text);
@@ -257,8 +274,10 @@ export function MindsetAgentHost({
         if (resume) void clearConversationPointer(handle, subject, tenant).catch(() => {});
         setGeneration((g) => g + 1);
       },
-    });
-  }, [state.kind, registerExternalAgent, resume, handle, subject, tenant]);
+    };
+    live.current.onReady?.(agent);
+    return bridge ? registerExternalAgent(agent) : undefined;
+  }, [state.kind, configured, bridge, registerExternalAgent, resume, handle, subject, tenant]);
 
   if (state.kind === 'unavailable') {
     return (
