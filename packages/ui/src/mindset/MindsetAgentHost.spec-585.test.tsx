@@ -183,6 +183,21 @@ describe('telemetry and failure', () => {
     expect(unavailable.textContent).not.toMatch(/mcp|install|connect/i);
   });
 
+  it('a failed turn says so plainly, and the next run clears it', async () => {
+    tagAc(AC(16));
+    await mounted();
+    const el = document.querySelector('mindset-agent')!;
+    act(() => {
+      el.dispatchEvent(new CustomEvent('mindset:error', { detail: { code: 'turn-failed', message: 'x' }, bubbles: true }));
+    });
+    const note = await screen.findByTestId('mindset-turn-failed');
+    expect(note.textContent).not.toMatch(/mcp|install/i);
+    act(() => {
+      el.dispatchEvent(new CustomEvent('mindset:runtime-event', { detail: { type: 'run_started' }, bubbles: true }));
+    });
+    await waitFor(() => expect(screen.queryByTestId('mindset-turn-failed')).toBeNull());
+  });
+
   it('a session/context failure at mount is the unavailable state too', async () => {
     tagAc(AC(16));
     api.fetchAgentContext.mockRejectedValueOnce(new Error('502'));

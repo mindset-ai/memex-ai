@@ -49,6 +49,10 @@ async function main(): Promise<number> {
   }
   if (report.failures.length > 0 || report.humanSteps.length > 0) return 1;
   console.log(`All ${definitions.length} agents are live and embeddable.`);
+  // An org key cannot read org settings, so this is the one readiness fact the sync
+  // cannot check: without a model key for the agents' provider, every turn is refused
+  // (runtime_not_configured). The live smoke (std-17) catches it.
+  console.log("Reminder: the org needs a model key for the agents' model provider (Mindset console → Settings → Model keys).");
   return 0;
 }
 

@@ -100,6 +100,10 @@ export function MindsetAgentHost({
   const [resumeId, setResumeId] = useState<string | undefined>(undefined);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
+  // A turn that failed on the Mindset side (transport, credential, or the run — e.g.
+  // the org has no model key). The element alone can show nothing for it, so the host
+  // says so plainly (std-34); the next completed run clears it.
+  const [turnFailed, setTurnFailed] = useState(false);
   // Fresh-conversation key: Clear bumps it, which re-runs configure() without an id.
   const [generation, setGeneration] = useState(0);
   // Bumped after each configure(): sends are only handed out once the element can take them.
@@ -215,6 +219,7 @@ export function MindsetAgentHost({
     const onError = (e: Event) => {
       const { code } = (e as CustomEvent<MindsetErrorDetail>).detail;
       if (code === 'invalid-auth' || code === 'missing-agent') setState({ kind: 'unavailable' });
+      else if (code === 'turn-failed') setTurnFailed(true);
     };
     const onConversationEvent = (e: Event) => {
       const detail = (e as CustomEvent<MindsetConversationDetail>).detail;
@@ -227,11 +232,13 @@ export function MindsetAgentHost({
     const onRuntime = (e: Event) => {
       const ev = (e as CustomEvent<MindsetRuntimeEvent>).detail;
       if (ev.type === 'run_started') {
+        setTurnFailed(false);
         runStarted = performance.now();
         toolCalls = 0;
       } else if (ev.type === 'tool_start') {
         toolCalls += 1;
       } else if (ev.type === 'run_finished' || ev.type === 'run_error') {
+        if (ev.type === 'run_error' && ev.aborted !== true) setTurnFailed(true);
         live.current.onRunFinished?.(ev.type === 'run_finished' ? 'ok' : ev.aborted === true ? 'aborted' : 'error');
         track('agent.run_finished', {
           mode,
@@ -296,6 +303,11 @@ export function MindsetAgentHost({
       {state.kind === 'loading' && (
         <p className="px-4 py-3 text-sm text-muted" data-testid="mindset-agent-loading">
           Starting the assistant…
+        </p>
+      )}
+      {turnFailed && (
+        <p role="status" data-testid="mindset-turn-failed" className="flex-none px-4 py-2 text-xs text-status-warning-text bg-status-warning-bg border-b border-edge">
+          The assistant couldn&apos;t answer that just now. Try again in a moment.
         </p>
       )}
       {state.kind === 'ready' && (
