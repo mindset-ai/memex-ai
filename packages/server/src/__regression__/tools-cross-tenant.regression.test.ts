@@ -266,7 +266,7 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("add_comment on a foreign section target is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}/sections/${bobSectionHandle}`;
-    await expectRejectionAndNoWrite("add_comment", {
+    await expectRejectionAndNoWrite("comment", { verb: "add",
       ref,
       type: "discussion",
       authorName: "Alice",

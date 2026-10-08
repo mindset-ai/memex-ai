@@ -397,11 +397,11 @@ const uiTools: Tool[] = [
 // rather than forking a parallel rail. [per std-16] the tool contract is single-
 // sourced — this reads the same `toolSpecs` annotations, it does not restate them.
 const REVIEWER_WRITE_ALLOWLIST = operationSet([
-  "add_comment:add",
-  "update_comment:resolve",
+  "comment:add",
+  "comment:resolve",
   // Raise an Issue (spec-112) — a reviewer's sanctioned way to flag a problem
   // (dec-3). The other issue verbs (update/resolve/convert) stay editor-only.
-  "register_issue:register",
+  "issue:register",
   // Slack + Discord messages — external actions, do not mutate the Spec. A
   // reviewer may ping a teammate or send a status update without editor rights.
   "notify:slack",
@@ -413,7 +413,7 @@ const REVIEWER_WRITE_ALLOWLIST = operationSet([
 /** dec-3: may a reviewer invoke this CALL? Read-only tools and the explicit
  *  write allow-list pass; everything else (mutations) is blocked. Unknown tool
  *  names fail closed. spec-511 t-8: the allow-list is checked per (tool, verb),
- *  so folding register_issue into an issue tool cannot hand reviewers its other
+ *  so the folded `issue` tool (spec-511 t-12) cannot hand reviewers its other
  *  verbs. `input` is required — this is the /tools/execute gate, and a call
  *  without its arguments cannot be resolved to a verb. */
 export function isToolAllowedForReviewer(
@@ -464,14 +464,14 @@ export function isReadOnlyTool(name: string): boolean {
 //     rule wording.
 //   - update_section — apply a rule change by editing the Standard's section
 //     (resolves the section by its s-N ref, memex-scoped).
-//   - update_comment — resolve a drift / proposal comment (status='resolved' +
+//   - comment(verb: "resolve") — resolve a drift / proposal comment (with
 //     a resolution note for accept / reject / dismiss), addressed by its c-N ref.
 //   - add_clause / edit_clause / delete_clause (spec-175) — apply a rule change
 //     at clause grain. Standards are clause-backed (spec-150 / spec-161), so
 //     update_section now hard-rejects on a Standard; these are the verbs that
 //     actually let the drift agent edit rule text. The cl-N refs they need are
 //     surfaced inline by get_doc.
-// update_section and update_comment both resolve their target memex-scoped via
+// update_section and comment(verb: "resolve") both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
 const DRIFT_SERVER_TOOLS = operationSet([
@@ -492,7 +492,7 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "get_doc:get",
   "list_comments:list",
   "update_section:update",
-  "update_comment:resolve",
+  "comment:resolve",
   "add_clause:add",
   "edit_clause:edit",
   "delete_clause:delete",
@@ -544,19 +544,19 @@ const STANDARDS_SERVER_TOOLS = operationSet([
 
 // spec-389 t-3 (dec-2): the ISSUES agent's focused server surface. Its whole
 // world is the Issues parking lot — register / triage / resolve, and promote a
-// todo straight to a Task (convert_issue_to_task is the one task-touching verb it
+// todo straight to a Task (issue:convert-to-task is the one task-touching verb it
 // owns, by design). Read/grounding (search_memex / get_doc) lets it ground an
 // issue in the surrounding Specs/Standards before acting. It never reaches the
 // Spec-body / decision / standard-authoring surface.
 const ISSUES_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
-  "register_issue:register",
+  "issue:register",
   "list_issues:list",
   "get_issue:get",
-  "update_issue:update",
-  "resolve_issue:resolve",
-  "convert_issue_to_task:convert-to-task",
+  "issue:update",
+  "issue:resolve",
+  "issue:convert-to-task",
   "search_issues:search",
 ]);
 

@@ -255,10 +255,6 @@ describe("b-68 t-7 ac-23: mcp-descriptions.md files are retired", () => {
         ),
         readOnlyHint: expect.any(Boolean),
         destructiveHint: expect.any(Boolean),
-        homePhase:
-          entry.homePhase === null
-            ? null
-            : expect.stringMatching(/^(specify|build|verify)$/),
         ...(entry.autoAssignExempt !== undefined
           ? { autoAssignExempt: expect.any(Boolean) }
           : {}),

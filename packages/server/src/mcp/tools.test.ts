@@ -378,9 +378,8 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("update_doc");
     expect(toolNames).toContain("update_section");
     expect(toolNames).toContain("add_section");
-    expect(toolNames).toContain("add_comment");
+    expect(toolNames).toContain("comment");
     expect(toolNames).toContain("list_comments");
-    expect(toolNames).toContain("update_comment");
     expect(toolNames).toContain("update_task");
     expect(toolNames).toContain("delete_task");
   });

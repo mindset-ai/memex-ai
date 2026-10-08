@@ -530,8 +530,8 @@ llmRouter.post("/tools/execute", async (c) => {
   // role and BEFORE it: a viewer who cannot write the Memex (canWriteMemex →
   // false: a signed-in non-member on a public Memex, who defaults to `reviewer`
   // per ac-4) is read-only EVERYWHERE. Every mutating tool is rejected here —
-  // including the reviewer write allow-list (add_comment/update_comment/
-  // register_issue) and all state changes — so the allow-list only ever applies
+  // including the reviewer write allow-list (comment:add/comment:resolve/
+  // issue:register) and all state changes — so the allow-list only ever applies
   // on TOP of write capability (ac-16), never to a non-writer (ac-15). This is
   // the in-app counterpart of the MCP route's enforceWriteGate (mcp/tools.ts);
   // spec-111 only wired readOnly into the PROMPT here, not execution (i-1).

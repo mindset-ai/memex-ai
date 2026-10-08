@@ -919,7 +919,7 @@ export function formatReviewComments(
   lines.push(
     "For each comment, consider the feedback in context. " +
     "Use update_section / resolve_decision / update_task({status}) to make changes, " +
-    "then update_comment({ref, status: 'resolved', resolution}) describing what was done."
+    "then comment({verb: 'resolve', ref, resolution}) describing what was done."
   );
   lines.push("");
 
@@ -2241,7 +2241,7 @@ export function formatExecutionPlan(
 
   lines.push("---");
   lines.push(
-    "After submission, post a `readiness_check` typed comment with READY/NOT READY assessment using `add_comment({ref: \"<task-ref>\", type: \"readiness_check\", ...})`.",
+    "After submission, post a `readiness_check` typed comment with READY/NOT READY assessment using `comment({verb: \"add\", ref: \"<task-ref>\", type: \"readiness_check\", ...})`.",
   );
 
   return lines.join("\n").trimEnd();

@@ -8,7 +8,7 @@
 //      → update_doc({status:'build'}) → create_task → update_task → done.
 //
 //   2. Standards drift loop — create_doc(standard) → flag_drift → propose_
-//      standard_change → update_section → update_comment(resolved).
+//      standard_change → update_section → comment(verb: resolve).
 //
 //   3. Cross-Memex isolation — same handle in two Memexes; list_docs / get_doc /
 //      list_comments must filter by memexId. This is the riskiest regression
@@ -375,10 +375,10 @@ describe.skip("Workflow: Standards drift loop", () => {
     });
     expect(updateSectionRes.isError).toBeFalsy();
 
-    // 5. update_comment to resolve the plan_revision (replaces resolve_comment)
+    // 5. comment(verb: "resolve") resolves the plan_revision (replaces resolve_comment)
     const planRev = planRevisions.find((c) => c.commentType === "plan_revision");
     expect(planRev).toBeTruthy();
-    const resolveRes = await callTool(actor.user.id, "update_comment", {
+    const resolveRes = await callTool(actor.user.id, "comment", { verb: "resolve",
       commentId: planRev!.id,
       status: "resolved",
       resolution: "Applied — section updated to allow argon2id.",
@@ -502,12 +502,12 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     expect(sectA).toBeTruthy();
     expect(sectB).toBeTruthy();
 
-    await callTool(userIdMember, "add_comment", {
+    await callTool(userIdMember, "comment", { verb: "add",
       ref: refForSection(actorA, aDoc!, sectA!.seq),
       authorName: "Tester",
       content: "A-only comment",
     });
-    await callTool(userIdMember, "add_comment", {
+    await callTool(userIdMember, "comment", { verb: "add",
       ref: refForSection(actorB, bDoc!, sectB!.seq),
       authorName: "Tester",
       content: "B-only comment",

@@ -265,8 +265,8 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toMatch(/Design/);
     expect(out).toMatch(/Architecture/);
     // Findings are captured as review comments or Issues.
-    expect(out).toMatch(/add_comment\([^)]*type: 'review'|type: 'review'/);
-    expect(out).toMatch(/register_issue/);
+    expect(out).toMatch(/comment\(\{ verb: 'add'[^)]*type: 'review'/);
+    expect(out).toMatch(/issue\(\{ verb: 'register'/);
     // no token left unfilled
     expect(out).not.toMatch(/\{(?:namespace|memex|handle|title|url)\}/);
   });

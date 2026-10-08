@@ -61,9 +61,9 @@ describe("spec-551: the portable-surface enumeration (dec-5)", () => {
 
     expect(toolEntries.length).toBeGreaterThan(50);
     // The tool's own description...
-    expect(toolEntries.some((s) => s.where === "tool:register_issue / description")).toBe(true);
+    expect(toolEntries.some((s) => s.where === "tool:issue / description")).toBe(true);
     // ...and its argument descriptions, which ride the same JSON schema to the client.
-    expect(toolEntries.some((s) => s.where.startsWith("tool:register_issue / arg:"))).toBe(true);
+    expect(toolEntries.some((s) => s.where.startsWith("tool:issue / arg:"))).toBe(true);
   });
 
   it("excludes the metadata fields no reader ever receives (ac-12)", async () => {

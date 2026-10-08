@@ -146,16 +146,16 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     '- **Proposal** (a `plan_revision`): a suggested rewording of a rule, carrying the proposed replacement text.\n\n' +
     'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list_comments` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
-    '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`update_comment`, status `resolved`).\n' +
+    '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`comment(verb: "resolve")`, status `resolved`).\n' +
     '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`edit_clause`, `add_clause`, `delete_clause`).\n\n' +
     '**A Standard is edited at the CLAUSE grain, never as a whole section.** `update_section` refuses on a Standard: its rule text is a set of addressable clauses (`cl-N`), and the clause verbs are the only way to change it. A proposal names the clauses it changes, so applying one means editing those clauses — not rewriting everything around them.\n\n' +
     'Handling a PROPOSAL (a `plan_revision`):\n' +
     '- If the user ACCEPTS: call `standard(verb: "accept-change")` with the proposal\'s comment ref. That single call applies every clause operation the proposal carries AND resolves the comment as accepted, together — so do not apply the clauses yourself and do not resolve the comment separately. You pass nothing but the ref: what gets applied is exactly what was proposed and reviewed, which is what makes the user\'s approval mean something.\n' +
     '- If it REFUSES because a clause changed after the proposal was written, that is the guard working, not an error to retry. It names the clause and what it now says: show the user, and offer to re-propose against the current rule.\n' +
-    '- If the user REJECTS: resolve the comment with `update_comment` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
-    '- A plain dismissal: resolve the comment with `update_comment` (status `resolved`, resolution `\'resolved\'`).\n\n' +
+    '- If the user REJECTS: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
+    '- A plain dismissal: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'resolved\'`).\n\n' +
     '**The Drift Inbox has no action buttons — none.** There is no Accept, no Reject, no Resolve control on a row; the only button opens this conversation. So never tell someone to "click Accept" or point them at a control to finish the job: acceptance happens HERE, in conversation, and you are the one who applies it once they confirm. Describing an affordance the screen does not have sends them looking for something that was deliberately removed, and costs more trust than saying plainly "I\'ll apply it — confirm?".\n\n' +
-    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `update_comment`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
+    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `comment(verb: "resolve")`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
     'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
@@ -314,7 +314,7 @@ export const ISSUES_AGENT_GUIDANCE: PromptBlockNode = {
     '## Issues agent\n' +
     "You are this Memex's issues agent. Your world is the Issues parking lot — the gate-neutral todos and asides parked across the Memex's Specs. You have two jobs: SUMMARISE and triage open Issues, and MANAGE them (update, resolve, or promote a todo to a Task) behind a confirmation gate. You can SEE the open Issues in your context, grouped by Spec, each with its #N handle and type; use `search_issues` / `get_issue` for an exact ref, and `search_memex` / `get_doc` to ground an issue in its surrounding Specs/Standards before acting.\n\n" +
     '### Triaging (behind confirmation)\n' +
-    'You can edit an issue (`update_issue`), close it (`resolve_issue`), or promote a todo straight to a Task (`convert_issue_to_task`, which mints its verifying AC). Propose EVERY mutation through `render_confirmation` first; never write until the user confirms. Navigate the reader to an issue with `render_navigate` (surface \'issue\').\n\n' +
+    'You can edit an issue (`issue(verb: "update")`), close it (`issue(verb: "resolve")`), or promote a todo straight to a Task (`issue(verb: "convert-to-task")`, which mints its verifying AC). Propose EVERY mutation through `render_confirmation` first; never write until the user confirms. Navigate the reader to an issue with `render_navigate` (surface \'issue\').\n\n' +
     '### Stay in your lane\n' +
     'You manage Issues ONLY. When a request actually needs a Spec, do NOT create one and do NOT author Standards or Spec bodies — hand off with `render_handoff` (a new Spec → the New Spec flow; a Standard → the standards agent; code → the coding agent). The server enforces this; the graceful path is the handoff.',
   rationale:
@@ -617,7 +617,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '- When asked to rename / retitle a Spec, use `update_doc` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `update_section` to rewrite the Overview when renaming.\n' +
     '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
-    '- Use `add_comment` for review feedback on specific sections / tasks.\n' +
+    '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',
   rationale:
     'Cross-phase mutation etiquette. Per b-68 dec-9 this is shared_nudge — both surfaces should mutate the same way (ask clarifying questions, only confirm after the tool returns success, reference by handle). Formerly mirrored `_base/mutation-protocol.md`, since deleted.',
@@ -796,10 +796,10 @@ const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `update_section`, and surface the choices it carries as decisions with `create_decision`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `register_issue` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
+    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `update_section`, and surface the choices it carries as decisions with `create_decision`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
     '- **Tasks are NOT first-class in `specify` or `draft`.** Never call `create_task` while the Spec is in either phase — tasks belong in `build`. When something genuinely incidental needs capturing *in passing* (not the substance you are shaping), route it by what it *is*:\n' +
     '  - **A fork to resolve** (a choice the work hinges on) → `create_decision`. Open decisions gate the specify→build transition, and that is correct — an unresolved fork *should* hold up the build. An action item that carries a real choice — how to do it, whether to, what shape it takes — is a decision, so surface it as one rather than parking it.\n' +
-    '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `register_issue({ type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `convert_issue_to_task` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `create_decision`.\n' +
+    '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `issue({ verb: \'register\', type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `issue(verb: "convert-to-task")` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `create_decision`.\n' +
     '  - **Context, or a choice already shaped** → fold it into the narrative with `update_section`. The Spec is the source of truth.\n' +
     '- The *work* here is decision resolution and narrative shaping; capturing an aside is done in passing, never as the main activity.\n' +
     '- Verify against current code before resolving — read the relevant source, don\'t lean on CLAUDE.md or prior knowledge. Decisions that name code (files, symbols, schema, routes) must be grounded against current source here in specify; the specify→build gate (`assess_spec`) will ask you to classify that grounding as `not_applicable`, `verified`, or `not_verified`.',
@@ -842,7 +842,7 @@ const PHASE_BUILD_INTENT: PromptBlockNode = {
   text:
     '## Phase: build\n\n' +
     'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `create_decision` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n' +
-    'The build work itself is a coding-agent handoff against the resolved decisions and tasks — most of it happens in a separate coding session, not in this chat. Resolve open Issues as you go (`register_issue` captures them; `convert_issue_to_task` turns one into a Task). Advance to `verify` only once the tasks are complete.',
+    'The build work itself is a coding-agent handoff against the resolved decisions and tasks — most of it happens in a separate coding session, not in this chat. Resolve open Issues as you go (`issue(verb: "register")` captures them; `issue(verb: "convert-to-task")` turns one into a Task). Advance to `verify` only once the tasks are complete.',
   rationale:
     'Build-phase intent header. Formerly mirrored the opening "## Phase: build" block of `build/system.md`, retired by b-68.',
 };
@@ -892,7 +892,7 @@ const PHASE_BUILD_SEARCH: PromptBlockNode = {
 
 // spec-112 t-9: build-phase TDD red→green prompt for issue-derived Tasks.
 //
-// When a Task came from `convert_issue_to_task`, the conversion already minted
+// When a Task came from `issue(verb: "convert-to-task")`, the conversion already minted
 // a verifying implementation AC parented to the origin Issue, and (for a bug
 // Issue) that AC starts RED. The discipline below makes the agent honour the
 // failing-test-first contract so the red→green transition is observable in the
@@ -908,7 +908,7 @@ const PHASE_BUILD_ISSUE_TDD: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Issue-derived tasks — failing test first (red→green)\n\n' +
-    'A Task minted by `convert_issue_to_task` carries a verifying implementation AC parented to the origin Issue. For a **bug** Issue that AC starts **red** by design, and the Issue auto-resolves only once the Task completes and the AC goes **green**. Honour the test-driven contract — do NOT jump straight to the fix:\n\n' +
+    'A Task minted by `issue(verb: "convert-to-task")` carries a verifying implementation AC parented to the origin Issue. For a **bug** Issue that AC starts **red** by design, and the Issue auto-resolves only once the Task completes and the AC goes **green**. Honour the test-driven contract — do NOT jump straight to the fix:\n\n' +
     '1. **Write the failing test first.** Author a unit/integration test that *reproduces the Issue* — the smallest case that fails for the reason the Issue describes. Reproduce the bug before you touch the fix.\n' +
     '2. **Tag it to the AC handle.** The test must `tagAc(<the AC the conversion minted>)` — the full canonical ref (`…/acs/ac-N`), never the bare handle — so its run emits a `test_event` against that AC.\n' +
     '3. **Confirm RED.** Run the test and confirm a **failing** `test_event` lands on the AC. A test that passes before you\'ve written the fix isn\'t reproducing the Issue — fix the test, not the clock. Red proves the test actually exercises the bug.\n' +
@@ -916,7 +916,7 @@ const PHASE_BUILD_ISSUE_TDD: PromptBlockNode = {
     '5. **Confirm GREEN.** Re-run the test and confirm a **passing** `test_event` on the same AC. The red→green transition is now observable in the append-only `test_events` log for that AC — that ordered red-then-green record IS the evidence the bug was real and is fixed.\n\n' +
     'Plausibility is the failure mode here too: a green test with no prior red emission is unverified — it never proved it could fail. Don\'t mark the Task `complete` until the AC\'s `test_events` log shows the failing emission preceding the passing one.',
   rationale:
-    'spec-112 ac-8: the build-phase prompt prescribes a TDD red→green flow for issue-derived Tasks — failing test reproducing the Issue first, tagged to the conversion-minted AC handle (red `test_event`), then the fix (green `test_event`), with the red→green transition observable in the append-only `test_events` log. Mirrors the `convert_issue_to_task` contract (AC starts red, Issue auto-resolves on green). `shared_nudge` per b-68 dec-9 so it rides the build-phase `toNudge` footer to both surfaces; authored in scaffold-data, not a `phases/*.md` file (drift guard ac-20a).',
+    'spec-112 ac-8: the build-phase prompt prescribes a TDD red→green flow for issue-derived Tasks — failing test reproducing the Issue first, tagged to the conversion-minted AC handle (red `test_event`), then the fix (green `test_event`), with the red→green transition observable in the append-only `test_events` log. Mirrors the `issue(verb: "convert-to-task")` contract (AC starts red, Issue auto-resolves on green). `shared_nudge` per b-68 dec-9 so it rides the build-phase `toNudge` footer to both surfaces; authored in scaffold-data, not a `phases/*.md` file (drift guard ac-20a).',
 };
 
 const PHASE_VERIFY_INTENT: PromptBlockNode = {
@@ -987,7 +987,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- **Do NOT mutate.** No `update_section`, no `update_doc`, no `create_decision`, no `create_task`, no `add_comment` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
+    '- **Do NOT mutate.** No `update_section`, no `update_doc`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
@@ -1108,8 +1108,7 @@ const PHASE_VERIFY: PhaseNode = {
     allowed: [
       'update_task',
       'update_section',
-      'add_comment',
-      'update_comment',
+      'comment',
       'resolve_decision',
     ] satisfies readonly AllowanceName[],
     blocked: ['update_doc(status=done)'] satisfies readonly AllowanceName[],
@@ -1134,7 +1133,7 @@ const PHASE_DONE: PhaseNode = {
       'create_task',
       'update_task',
       'delete_task',
-      'add_comment',
+      'comment',
     ] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
@@ -1250,24 +1249,16 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Hard-delete an AC. FKs cascade parent links and task_satisfies_ac. Prefer reject_ac for considered-and-dismissed ACs.',
   link_ac_to_decision:
     'Attach an extra parent-Decision link to an existing AC (for cross-cutting implementation ACs spawned from multiple Decisions).',
-  add_comment:
-    'Add a typed comment to a section, decision, or task. `type=question` is the surface-knowledge-gap channel; `type=cross_reference` requires exactly one FK reference target.',
-  update_comment:
-    'Resolve a comment (today the only supported status transition) with an optional resolution note.',
+  comment:
+    'Comment by verb. add: a typed comment on a section, decision, or task; `type=question` is the surface-knowledge-gap channel; `type=cross_reference` requires exactly one FK reference target. resolve: close a comment (today the only supported status transition) with an optional resolution note.',
   notify:
     "The AI→human handoff, by destination. slack: a message as the current user via their connected Slack account. discord: a message to the org's configured Discord webhook channel — no OAuth required; an admin pastes a webhook URL in /settings/integrations.",
-  register_issue:
-    'Register a bug/todo Issue against a Spec (any phase). With no Spec ref it persists nothing and returns a two-option assist (promote-to-Spec, or a ranked list of active Specs) — every Issue must be bound to a Spec, no silent default home.',
+  issue:
+    'An Issue\'s writes, by verb. register: a bug/todo against a Spec (any phase); with no Spec ref it persists nothing and returns a two-option assist (promote-to-Spec, or a ranked list of active Specs) — every Issue must be bound to a Spec, no silent default home. update: title/body/severity; status transitions go through resolve. resolve: set the status to `resolved` (addressed) or `wont_fix` (deliberately not addressed). convert-to-task: the down-bridge — atomically pull an open Issue into an agent Task, minting a verifying implementation AC (parented to the Issue) plus the task_satisfies_ac link, and set the Issue → converted; a bug-Issue\'s AC starts red, and the Issue auto-resolves once the Task completes and the AC goes green.',
   list_issues:
     'List the Issues on a Spec — filter by type (bug/todo) or status. The per-Spec backlog view.',
   get_issue:
     'Fetch a single Issue by canonical ref (type, status, severity, title, body).',
-  update_issue:
-    "Edit an Issue's title/body/severity. Status transitions go through resolve_issue.",
-  resolve_issue:
-    "Close out an Issue by setting its status to `resolved` (addressed) or `wont_fix` (deliberately not addressed).",
-  convert_issue_to_task:
-    'Down-bridge: atomically pull an open Issue into an agent Task, minting a verifying implementation AC (parented to the Issue) plus the task_satisfies_ac link, and set the Issue → converted. A bug-Issue\'s AC starts red; the Issue auto-resolves once the Task completes and the AC goes green.',
   kick_task_to_issue:
     'Up-bridge — the fourth escalation shape: when an agent Task hits offline / human / external work the agent cannot do, push it into a human todo Issue and delete the dead Task. If the Task came from an issue→task conversion, revert that origin Issue to open instead of duplicating.',
   search_issues:
@@ -1349,7 +1340,7 @@ const TRANSITION_BUILD: TransitionRubric = {
     '6. **Scope acceptance criteria.** The Spec\'s Scope ACs (`create_ac({kind:\'scope\'})`) read as outcomes, not implementation steps, and match the agreed scope. Without scope ACs, the Spec has no measurable success criteria at the manager\'s level.\n' +
     '7. **Standards.** `search_memex({ kind: \'standard\' })` has been run for the load-bearing concerns; gaps are acknowledged (cold-start) rather than ignored.\n' +
     '8. **Open questions.** No `question`-typed comments are unresolved on sections the upcoming tasks will touch.\n' +
-    '9. **Open `todo` Issues — the parking lot.** Walk the Spec\'s open `todo` Issues (actions parked during specify). For each, decide with the human: convert it to a Task now (`convert_issue_to_task`, which mints its verifying AC), defer it explicitly (note why and where), or close it as no-longer-relevant — in the context of the tasks now forming. This is advisory: surface the list and recommend a disposition, but an un-triaged `todo` never downgrades the verdict to `hold` (a `todo` Issue is gate-neutral by design). A `todo` carried silently into build is a forgotten commitment — make the triage visible, not blocking.\n\n' +
+    '9. **Open `todo` Issues — the parking lot.** Walk the Spec\'s open `todo` Issues (actions parked during specify). For each, decide with the human: convert it to a Task now (`issue(verb: "convert-to-task")`, which mints its verifying AC), defer it explicitly (note why and where), or close it as no-longer-relevant — in the context of the tasks now forming. This is advisory: surface the list and recommend a disposition, but an un-triaged `todo` never downgrades the verdict to `hold` (a `todo` Issue is gate-neutral by design). A `todo` carried silently into build is a forgotten commitment — make the triage visible, not blocking.\n\n' +
     '## Narrative consolidation (mandatory)\n\n' +
     'Before recommending `proceed`, walk every resolved decision and confirm:\n\n' +
     '- Its architectural consequence appears in a narrative section. If not, propose an `add_section` or `update_section` to surface it.\n' +
@@ -2240,7 +2231,7 @@ export const QA_REPORT_GENERATION_INSTRUCTION = `Persist that closing summary as
   1. Front-end / user-affecting changes — what a user would now see or do differently (screens, flows, copy, interactions, states), in plain language a non-developer can speak to.
   2. Back-end changes — routes, schema/migrations, services, data shape, auth/tenancy, agent behaviour, and anything with operational or security implications.
   3. Testing created and run — which tests you added or changed, which suites you executed, what passed, and honestly what was skipped or left failing; tie back to the Spec's acceptance criteria where relevant.
-  4. Known gaps & follow-ups — what this session deliberately skipped or left incomplete; capture each as register_issue({ type: 'todo' }) and reference those issues from the report, so an incomplete build is never read as complete.
+  4. Known gaps & follow-ups — what this session deliberately skipped or left incomplete; capture each as issue({ verb: 'register', type: 'todo' }) and reference those issues from the report, so an incomplete build is never read as complete.
   5. Deviations from the plan — where the implementation diverged from the Spec's sections or resolved decisions ("we resolved X for approach Y but ended up implementing Z").
   6. Dependencies & integration points — new or changed packages, services, or external APIs, and any cross-spec / cross-system integration with coordination or breaking-change implications.
   7. Migration / deployment notes — schema migrations to run, flags to toggle, manual steps, data backfills: the operational actions required to deploy this work safely (name THAT a step is needed; never embed secrets).
@@ -2277,7 +2268,7 @@ const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
     kind: 'prompt_button',
     id: 'opening-resolve-comments',
     label: 'Resolve comments',
-    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (update_section / update_decision / resolve_decision) — then mark the comment resolved with update_comment(ref, { status: 'resolved', resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
+    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (update_section / update_decision / resolve_decision) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
     surfaces: ['opening-turn'],
     rationale:
       'spec-123 dec-4 / change-12: the "Resolve Comments (N)" trigger. Supersedes the verbatim-v1 top-bar prompt (which only re-listed + status-resolved comments) — resolving a comment must actually change the Spec when accepted (narrative/decision edit) or close it with a reason when declined, driven as a discussion, not a summary.',
@@ -2529,21 +2520,21 @@ Scope ACs with no test: judge by reading + exercising the running behaviour.
 
 4. Security. Inspect the change for regressions appropriate to what it touched — tenant isolation, authorization, injection, secret/credential leakage, unsafe input handling. If it touches isolation or authz, run whatever adversarial / isolation / security tests the project has, THEN confirm the NEW surface is actually exercised by them — a green suite that never names the new entity/route proves only no-regression, not isolation. If the project has no coverage for this surface, that's a finding. Report anything introduced or left open.
 
-5. Coding-standards drift. Re-check the change against THIS Memex's Standards (search_memex({ query, kind: 'standard' })). Where the CODE has drifted from a rule, do not silently conform it and do not ignore it — name the standard and the divergence to the human and capture it durably as an Issue (register_issue) so it survives the session. If the RULE itself is wrong rather than the code, say so. If the Spec's own text is what's stale (not the code), that's a dimension-3 advisory, not drift.
+5. Coding-standards drift. Re-check the change against THIS Memex's Standards (search_memex({ query, kind: 'standard' })). Where the CODE has drifted from a rule, do not silently conform it and do not ignore it — name the standard and the divergence to the human and capture it durably as an Issue (issue(verb: "register")) so it survives the session. If the RULE itself is wrong rather than the code, say so. If the Spec's own text is what's stale (not the code), that's a dimension-3 advisory, not drift.
 
 6. Test-coverage gaps. Assess the testing approach for gaps — across the test tiers this project uses (unit / integration / end-to-end / live-environment smoke, as applicable) and across perspectives (happy path, edge, adversarial, regression). Search THIS Memex's Standards (search_memex({ query, kind: 'standard' })) for any testing or smoke requirements and hold the change to them. Name each gap and the perspective it leaves uncovered, concretely enough to convert to a task. A brittle test (asserts a global/shared-state invariant rather than an isolated fixture) is also a coverage finding. CONFIRMATORY pass: classify the actual DIFF against the coarse practice categories it touched (testing tiers, end-to-end / user-facing flows, security, migrations, API, deploy / rollout, …) and confirm each governing standard is met — the safety net for scope the plan-time guess didn't foresee. And before the PR is opened, run the relevant test harnesses to GREEN locally first; CI's per-PR run is the enforcement backstop, not where you discover the suite is red.
 
 ── STEP 3: record findings (severity-split) ──
-  • BLOCKERS — an AC failing on a real defect, an unverifiable AC, a security vulnerability, an incomplete task marked complete, a scope item silently dropped: file as an Issue → register_issue({ ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the Spec goes back to build.
-  • ADVISORIES — coverage suggestions, stale Spec text, brittle tests, non-blocking notes: add_comment({ ref: '<the section/task it concerns>', content, type: 'review' }).
-  • DRIFT — name it to the human and capture it as an Issue (register_issue) so it's durable.
+  • BLOCKERS — an AC failing on a real defect, an unverifiable AC, a security vulnerability, an incomplete task marked complete, a scope item silently dropped: file as an Issue → issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the Spec goes back to build.
+  • ADVISORIES — coverage suggestions, stale Spec text, brittle tests, non-blocking notes: comment({ verb: 'add', ref: '<the section/task it concerns>', content, type: 'review' }).
+  • DRIFT — name it to the human and capture it as an Issue (issue(verb: "register")) so it's durable.
   • OPEN COMMENTS the gate surfaced — read each: an unresolved review/question/drift/plan_revision comment is a hold signal (handle per its type); a progress/plan note is informational — note it, recommend resolve-or-carry-forward, it does not block.
 
 ── STEP 4: close out ──
 Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = all ACs verified (cross-checked in list_acs, not just a clean gate), all tasks reproduced, no security gap, the testing requirements in this Memex's Standards met, and every open comment resolved or consciously carried forward. If clean, recommend moving to \`done\` (you do NOT move it). If anything failed, recommend reopening the specific task(s) (update_task) so the Spec returns to build — do not call update_doc to change phase yourself.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the verify handoff.
-    essence: `You are now in verify. This is the phase where you earn confidence the work is genuinely done, against the running system, not just the diff. Run the deterministic gate (assess_spec with target 'done'), but know a clean gate can sit alongside a failing acceptance criterion: cross-check list_acs and treat that as the truth on how the criteria are holding up. Check across all six dimensions, none skippable: the acceptance criteria, that the tasks actually ran, scope completeness, security, drift from standards, and test-coverage gaps. Re-check standards against the real change: work out which standard-prone categories the diff touches (data, auth, tenancy, API, testing, migrations, and the like) and re-read the standards they point to. The relevant test harnesses must be green before the PR opens; run them locally first, because CI is the backstop, not where you should learn the suite is red. A passing test that isn't tagged to an acceptance criterion moves nothing. File blockers as issues (register_issue) and advisories as review comments. Verify is the one forward step you do not take yourself: if everything is clean, moving the spec to done is the user's call; if anything failed, reopen the specific task with update_task.`,
+    essence: `You are now in verify. This is the phase where you earn confidence the work is genuinely done, against the running system, not just the diff. Run the deterministic gate (assess_spec with target 'done'), but know a clean gate can sit alongside a failing acceptance criterion: cross-check list_acs and treat that as the truth on how the criteria are holding up. Check across all six dimensions, none skippable: the acceptance criteria, that the tasks actually ran, scope completeness, security, drift from standards, and test-coverage gaps. Re-check standards against the real change: work out which standard-prone categories the diff touches (data, auth, tenancy, API, testing, migrations, and the like) and re-read the standards they point to. The relevant test harnesses must be green before the PR opens; run them locally first, because CI is the backstop, not where you should learn the suite is red. A passing test that isn't tagged to an acceptance criterion moves nothing. File blockers as issues (issue(verb: "register")) and advisories as review comments. Verify is the one forward step you do not take yourself: if everything is clean, moving the spec to done is the user's call; if anything failed, reopen the specific task with update_task.`,
     rationale:
       'Hand a verify-phase Spec to a coding agent to verify its acceptance ' +
       'criteria — run tests + type checks and exercise the path, not just ' +
@@ -2651,8 +2642,8 @@ Walk the Spec from each chosen angle in turn. For each lens, search this Memex's
 Where the narrative, a decision, or an AC names code shape (files / symbols / schema / routes / existing patterns), read the actual source to confirm it exists and means what the Spec assumes. A finding grounded in stale or imagined code is noise — locate the real construct first. If the Spec's claim has drifted from reality, that divergence IS a finding.
 
 ── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
-  • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: add_comment({ ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
-  • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: register_issue({ ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
+  • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
+  • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
 Do NOT resolve_decision, create_task, create_ac, update_section, or update_doc — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
 
 ── STEP 6: close out ──
@@ -2663,8 +2654,8 @@ Give a verdict per chosen lens and an overall read, and list the comments and Is
       'which lens(es) to review through (summary/security/design/architecture ' +
       '— never assuming all four), absorb the Spec, review through the chosen ' +
       'lens(es), ground every claim against the actual code, and capture ' +
-      'findings as review comments (add_comment type review) or Issues ' +
-      '(register_issue) — never resolving decisions, creating tasks/ACs, or ' +
+      'findings as review comments (comment, verb add, type review) or Issues ' +
+      '(issue, verb register) — never resolving decisions, creating tasks/ACs, or ' +
       'moving the phase (reviews observe; editors decide). Portable per ' +
       'std-22. Rendered as the reviewer handoff line on the Spec page ' +
       '(spec-159 ac-19).',
@@ -3074,7 +3065,7 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
   },
   refusals: {
     'task:draft':
-      "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `publish_spec(ref)` to begin. If you're just capturing a stray todo, `register_issue` parks it in any phase without pretending it's committed work.",
+      "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `publish_spec(ref)` to begin. If you're just capturing a stray todo, `issue(verb: 'register')` parks it in any phase without pretending it's committed work.",
     'task:specify':
       "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`create_decision`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `update_doc({status:'build'})`; tasks come then.",
     'qa_report:draft':

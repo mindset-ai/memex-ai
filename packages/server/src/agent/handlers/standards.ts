@@ -283,14 +283,24 @@ const acceptChangeVerb: StandardVerb = async (input, ctx) => {
 // What each verb cannot do without, checked before any lookup or write: the folded
 // schema makes them optional (no one verb needs all of them), and the in-app path
 // does not run the zod schema at all (spec-511 issue-5).
-// `forbids` is the other half for accept-change (spec-530 ac-11): it applies exactly
-// what was proposed, so an argument that reads like an edit is refused rather than
-// ignored — ignoring it would let an agent report an edit that never landed.
+// `forbids` is the other half: an argument meant for another verb is refused rather
+// than ignored — ignoring it would let an agent report a change that never landed.
+// accept-change applies exactly what was proposed (spec-530 ac-11), so an argument
+// that reads like an edit is refused; propose-change targets clauses through
+// `operations[].ref`, so a top-level `ref` is refused (spec-511 issue-6).
 const STANDARD_VERBS: Readonly<
   Record<string, { run: StandardVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  "flag-drift": { run: flagDriftVerb, needs: ["ref", "observation"], forbids: [] },
-  "propose-change": { run: proposeChangeVerb, needs: ["operations"], forbids: [] },
+  "flag-drift": {
+    run: flagDriftVerb,
+    needs: ["ref", "observation"],
+    forbids: ["operations", "rationale", "body"],
+  },
+  "propose-change": {
+    run: proposeChangeVerb,
+    needs: ["operations"],
+    forbids: ["ref", "observation", "decisionRef", "body"],
+  },
   "accept-change": {
     run: acceptChangeVerb,
     needs: ["ref"],
@@ -387,7 +397,7 @@ export const standardsTools: ToolSpec[] = [
       "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
       "overwriting, and names the clause and what it now says — relay that and offer to re-propose. Propose this " +
       "through `render_confirmation` FIRST; never apply until the user confirms. To REJECT instead, resolve the " +
-      "comment with `update_comment` (status `resolved`, resolution `'rejected'`).",
+      "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).",
     schema: {
       verb: z
         .enum(["flag-drift", "propose-change", "accept-change"])
@@ -398,7 +408,7 @@ export const standardsTools: ToolSpec[] = [
         .describe(
           "flag-drift: the standard SECTION's canonical ref (`<ns>/<mx>/standards/std-N/sections/s-N`). " +
             "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list_comments " +
-            "emits for a plan_revision). Unused by propose-change. NOT a UUID.",
+            "emits for a plan_revision). Refused by propose-change, whose targets are `operations[].ref`. NOT a UUID.",
         ),
       observation: z
         .string()
@@ -460,10 +470,16 @@ export const standardsTools: ToolSpec[] = [
       }
       const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
       if (supplied.length > 0) {
+        const named = supplied.map((a) => `\`${a}\``).join(", ");
         throw new ValidationError(
-          `\`standard(verb: "${input.verb as string}")\` takes the proposal \`ref\` and nothing else — ` +
-            `remove ${supplied.map((a) => `\`${a}\``).join(", ")}. What lands is exactly what was proposed; ` +
-            `to change it, propose again with \`standard(verb: "propose-change")\`.`,
+          input.verb === "accept-change"
+            ? `\`standard(verb: "accept-change")\` takes the proposal \`ref\` and nothing else — ` +
+                `remove ${named}. What lands is exactly what was proposed; ` +
+                `to change it, propose again with \`standard(verb: "propose-change")\`.`
+            : input.verb === "propose-change" && supplied.includes("ref")
+              ? `\`standard(verb: "propose-change")\` does not take ${named}. ` +
+                  `Name each target clause as the \`ref\` of an entry in \`operations\`.`
+              : `\`standard(verb: "${input.verb as string}")\` does not take ${named}.`,
         );
       }
       return verb.run(input, ctx);

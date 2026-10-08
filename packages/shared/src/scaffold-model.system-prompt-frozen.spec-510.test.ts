@@ -44,8 +44,14 @@ const AC_15 = 'mindset-prod/memex-building-itself/specs/spec-510/acs/ac-15';
  *  footer work reached this channel. Length travels with the hash so a failure
  *  says WHICH WAY the prompt moved, not merely that it did. */
 const FROZEN: Record<Phase, { sha256: string; length: number }> = {
-  draft: { sha256: '1e531c2a0293ad4949b1ce0cdda76324d4a6135fb6024c88136033c069774b36', length: 8824 },
-  specify: { sha256: 'b1cdfca13a7172f8b4c2230d8a46317b4383c512a11e18b0d29db955838f2b31', length: 10583 },
+  // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
+  // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
+  // the old names substituted back it is byte-identical to 1e531c2a… (8824 chars).
+  draft: { sha256: '582180d69f54f097ad5dd9210034b24b10c485cdab1fba8f13d4bd878eece028', length: 8851 },
+  // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
+  // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
+  // the old names substituted back it is byte-identical to b1cdfca1… (10583 chars).
+  specify: { sha256: '9d60c32606426347a3dd815eb5a467af93da2004ec585b2620f622ec639e0ecb', length: 10610 },
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
@@ -53,9 +59,15 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // allowance names `standard(verb: "flag-drift")` / `standard(verb: "propose-change")`.
   // Mapped back to flag_drift / propose_standard_change it is byte-identical to
   // fd08ae7f… (8201 chars).
-  build: { sha256: '0138e50054df259a3ab8e6180b446818dd2f59ecee6dda8f1826ca65303fed99', length: 8228 },
+  // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
+  // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
+  // the old names substituted back it is byte-identical to 0138e500… (8228 chars).
+  build: { sha256: '6019e596f1d59967cb0a1e7d1083e05a8bc62d25a35d2c1900708c8b2e94edb5', length: 8255 },
   verify: { sha256: 'd60e5ce2fe5300b23e3ebc0f20c6b3ecbd015651fd0fc48632ffbe0050dc713f', length: 4415 },
-  done: { sha256: '8dec8548b03d8b8a41b6b89a99af7f58a06f86aa30dd17217a3bb439b9ee41a3', length: 1480 },
+  // Moved DELIBERATELY by spec-511 t-12's comment fold (spec-510 c-35): done names
+  // `comment(verb: "add")` and blocks `comment`. With the old names substituted back it
+  // is byte-identical to 8dec8548… (1480 chars).
+  done: { sha256: '1bb39efc2fae8c03b851588238297fa9bb0936b0a9c2b8900edc886655bc485e', length: 1489 },
 };
 
 const PHASES = Object.keys(FROZEN) as Phase[];

@@ -251,7 +251,8 @@ describe("spec-118 roles + assignment MCP tools", () => {
   it("role with an absent or unknown verb is refused, never dispatched", async () => {
     const { toolSpecs } = await import("../agent/tool-specs.js");
     const role = toolSpecs.find((s) => s.name === "role")!;
-    for (const verb of [undefined, "delete"]) {
+    // Own keys only: a prototype name must be an unknown verb, not Object called as a handler.
+    for (const verb of [undefined, "delete", "constructor", "toString", "__proto__"]) {
       await expect(role.handler({ verb, ref: "x/y/specs/spec-1" }, {} as never)).rejects.toThrowError(
         /Unknown verb .* for `role`/,
       );

@@ -130,7 +130,7 @@ describe("buildDriftContext", () => {
     expect(result.context).toContain("Current rule");
     expect(result.context).toContain("Always X.");
     // The closing note tells the agent the c-N refs are inline and how to act.
-    expect(result.context).toContain("update_comment");
+    expect(result.context).toContain("comment(verb: 'resolve')");
     expect(result.context).toContain("update_section");
     // listDriftInbox is read with the service hard-cap limit.
     expect(listDriftInbox).toHaveBeenCalledWith("mx-uuid", { limit: 200 });

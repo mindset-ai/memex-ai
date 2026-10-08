@@ -58,12 +58,14 @@ async function refusalMessage(
   }
 }
 
-const TASK_TOOLS = [
-  "create_task",
-  "update_task",
-  "delete_task",
-  "convert_issue_to_task",
-  "kick_task_to_issue",
+// The task/bridge operations, as (tool, input). spec-511 t-12: convert-to-task is
+// a verb of `issue`, whose other verbs are gate-neutral — so it is named by verb.
+const TASK_OPS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+  ["create_task", {}],
+  ["update_task", {}],
+  ["delete_task", {}],
+  ["issue", { verb: "convert-to-task" }],
+  ["kick_task_to_issue", {}],
 ];
 
 describe("spec-464 phase gate — ahead-of-phase refusal (ac-2, ac-7, ac-8)", () => {
@@ -78,8 +80,8 @@ describe("spec-464 phase gate — ahead-of-phase refusal (ac-2, ac-7, ac-8)", ()
 
   it("task/bridge tools on a DRAFT Spec are refused with the draft task message (ac-7)", async () => {
     tagAc(AC(7));
-    for (const tool of TASK_TOOLS) {
-      expect(await refusalMessage(tool, "draft")).toBe(
+    for (const [tool, input] of TASK_OPS) {
+      expect(await refusalMessage(tool, "draft", input)).toBe(
         PHASE_GATING_CATALOG.refusals["task:draft"],
       );
     }
@@ -87,8 +89,8 @@ describe("spec-464 phase gate — ahead-of-phase refusal (ac-2, ac-7, ac-8)", ()
 
   it("task/bridge tools on a SPECIFY Spec are refused with the 'reframe as a decision' message (ac-8)", async () => {
     tagAc(AC(8));
-    for (const tool of TASK_TOOLS) {
-      expect(await refusalMessage(tool, "specify")).toBe(
+    for (const [tool, input] of TASK_OPS) {
+      expect(await refusalMessage(tool, "specify", input)).toBe(
         PHASE_GATING_CATALOG.refusals["task:specify"],
       );
     }
@@ -120,8 +122,8 @@ describe("spec-464 phase gate — in-phase & behind pass-through (ac-4, ac-6, ac
 
   it("task/bridge tools on a BUILD Spec run with no out-of-phase guidance (ac-9)", async () => {
     tagAc(AC(9));
-    for (const tool of TASK_TOOLS) {
-      expect(await gate(tool, "build")).toBeNull();
+    for (const [tool, input] of TASK_OPS) {
+      expect(await gate(tool, "build", input)).toBeNull();
     }
   });
 
@@ -220,18 +222,24 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
 
   it("issue lifecycle runs in every phase with no phase change; convert/kick follow task rules (ac-19)", async () => {
     tagAc(AC(19));
-    for (const tool of ["register_issue", "update_issue", "resolve_issue"]) {
-      expect(await gate(tool, "specify")).toBeNull();
+    // spec-511 t-12: one `issue` tool, gated per verb — its gate-neutral verbs run
+    // in every phase while convert-to-task, on the SAME tool, follows task rules.
+    for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
+      for (const verb of ["register", "update", "resolve"]) {
+        expect(await gate("issue", phase, { verb }), `issue:${verb} in ${phase}`).toBeNull();
+      }
     }
-    // convert_issue_to_task / kick_task_to_issue mint or destroy a TASK → task rules.
-    await expect(gate("convert_issue_to_task", "specify")).rejects.toThrow();
+    // convert-to-task / kick_task_to_issue mint or destroy a TASK → task rules.
+    await expect(gate("issue", "specify", { verb: "convert-to-task" })).rejects.toThrow();
+    await expect(gate("issue", "draft", { verb: "convert-to-task" })).rejects.toThrow();
+    expect(await gate("issue", "build", { verb: "convert-to-task" })).toBeNull();
     await expect(gate("kick_task_to_issue", "specify")).rejects.toThrow();
   });
 
   it("phase-control + cross-cutting tools run in every phase with no refusal (ac-20)", async () => {
     tagAc(AC(20));
     for (const phase of ["draft", "specify", "build", "verify"] as SpecPhase[]) {
-      for (const tool of ["update_doc", "publish_spec", "assess_spec", "add_comment", "role"]) {
+      for (const tool of ["update_doc", "publish_spec", "assess_spec", "comment", "role"]) {
         expect(await gate(tool, phase)).toBeNull();
       }
     }
@@ -258,9 +266,10 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
       );
     }
     // Issue + comment tools remain allowed on a done Spec.
-    expect(await gate("register_issue", "done")).toBeNull();
-    expect(await gate("resolve_issue", "done")).toBeNull();
-    expect(await gate("add_comment", "done")).toBeNull();
+    expect(await gate("issue", "done", { verb: "register" })).toBeNull();
+    expect(await gate("issue", "done", { verb: "resolve" })).toBeNull();
+    expect(await gate("comment", "done", { verb: "add" })).toBeNull();
+    expect(await gate("comment", "done", { verb: "resolve" })).toBeNull();
   });
 });
 
@@ -302,7 +311,7 @@ describe("spec-464 phase gate — both agent channels refused identically (ac-23
     expect(await gate("resolve_decision", "build", {}, "in_app_agent")).toBe(
       PHASE_GATING_CATALOG.behindAdvisory.build,
     );
-    expect(await gate("add_comment", "specify", {}, "in_app_agent")).toBeNull();
+    expect(await gate("comment", "specify", { verb: "add" }, "in_app_agent")).toBeNull();
   });
 });
 

@@ -44,6 +44,7 @@ import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
 import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
+import { operationsOf, verbArgOf } from "@memex/shared";
 import { parseRef } from "../services/refs.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { ValidationError, NotFoundError } from "../types/errors.js";
@@ -144,6 +145,17 @@ function ctxForMemex(memexId: string, userId: string): ToolCtx {
 // Tools that don't fit the ref-emission contract — terse output is analysis
 // text or memex-list, not a per-entity confirmation. Each entry names the
 // reason so a future restorer has the context.
+/** A probe table that refuses a repeated key. `new Map([...])` keeps only the last
+ *  entry for a key, so two probes under one tool name silently ran one (#807 review M1). */
+function probeMap<T>(entries: Array<[string, T]>): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const [key, value] of entries) {
+    if (map.has(key)) throw new Error(`duplicate probe key "${key}": key one verb of a folded tool as "tool:verb"`);
+    map.set(key, value);
+  }
+  return map;
+}
+
 const SKIPS = new Map<string, string>([
   // spec-360: propose_scaffold_change is an agent-only (non-MCP) tool that
   // returns a structured PROPOSAL (operation + target/text or block-id +
@@ -358,7 +370,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for update_comment + list_comments.
+    // Comment for comment(verb: "resolve") + list_comments.
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
     });
@@ -512,7 +524,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   // Build the per-tool case registry. One per shared spec that emits a
   // per-entity confirmation.
   function casesByName(): Map<string, ProbeCase & { memexId?: string }> {
-    return new Map<string, ProbeCase & { memexId?: string }>([
+    return probeMap<ProbeCase & { memexId?: string }>([
       ["list_docs", { input: () => ({ memex: `${slugs.namespace}/${slugs.memex}` }) }],
       ["get_doc", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       [
@@ -683,9 +695,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["delete_task", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
       [
-        "add_comment",
+        "comment:add",
         {
           input: () => ({
+            verb: "add",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             authorName: "probe",
             content: "ref-emit comment",
@@ -694,11 +707,11 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["list_comments", { input: () => ({ ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
       [
-        "update_comment",
+        "comment:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "comments", commentSeq),
-            status: "resolved",
           }),
         },
       ],
@@ -736,9 +749,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       // ── Issues (spec-112) ──
       [
-        "register_issue",
+        "issue:register",
         {
           input: () => ({
+            verb: "register",
             spec_ref: refForDoc(slugs, docHandle),
             title: "RefEmit registered issue",
             body: "x",
@@ -749,27 +763,30 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ["list_issues", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       ["get_issue", { input: () => ({ ref: refForChild(slugs, docHandle, "issues", issueSeqForGet) }) }],
       [
-        "update_issue",
+        "issue:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForUpdate),
             severity: "high",
           }),
         },
       ],
       [
-        "resolve_issue",
+        "issue:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForResolve),
             resolution: "wont_fix",
           }),
         },
       ],
       [
-        "convert_issue_to_task",
+        "issue:convert-to-task",
         {
           input: () => ({
+            verb: "convert-to-task",
             ref: refForChild(slugs, docHandle, "issues", issueSeqForConvert),
           }),
         },
@@ -788,14 +805,14 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // emits the affected Spec/entity ref with no raw UUID in the terse body.
       ["get_spec_roles", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       [
-        "role",
+        "role:set",
         { input: () => ({ verb: "set", ref: refForDoc(slugs, docHandle), user: userId, role: "editor" }) },
       ],
-      ["role", { input: () => ({ verb: "assign", ref: refForDoc(slugs, docHandle), user: userId }) }],
-      ["role", { input: () => ({ verb: "unassign", ref: refForDoc(slugs, docHandle), user: userId }) }],
+      ["role:assign", { input: () => ({ verb: "assign", ref: refForDoc(slugs, docHandle), user: userId }) }],
+      ["role:unassign", { input: () => ({ verb: "unassign", ref: refForDoc(slugs, docHandle), user: userId }) }],
       // ── Spec checkout (spec-371) — echo the Spec ref, no UUID; presence-only. ──
-      ["role", { input: () => ({ verb: "claim", ref: refForDoc(slugs, docHandle) }) }],
-      ["role", { input: () => ({ verb: "unclaim", ref: refForDoc(slugs, docHandle) }) }],
+      ["role:claim", { input: () => ({ verb: "claim", ref: refForDoc(slugs, docHandle) }) }],
+      ["role:unclaim", { input: () => ({ verb: "unclaim", ref: refForDoc(slugs, docHandle) }) }],
       // ── Standards drift tools (spec-143 dec-1, ac-14) ──
       // Canonical standard-section `ref` in, `ref:` to the comment under the
       // standard's std-N handle out.
@@ -866,7 +883,15 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     for (const spec of toolSpecs) {
       if (SKIPS.has(spec.name)) continue;
       // A probe key is a tool name, or `tool:verb` for one verb of a folded tool (spec-511).
-      if (![...cases.keys()].some((key) => key.split(":")[0] === spec.name)) missing.push(spec.name);
+      // A tool with several verbs needs a `tool:verb` probe for EACH of them: one probe
+      // for the tool would leave its other verbs unexercised (#807 review M1).
+      const verbKeys = operationsOf(spec.name);
+      const keys = [...cases.keys()];
+      if (verbKeys.length > 1) {
+        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+      } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
+        missing.push(spec.name);
+      }
     }
     expect(
       missing,
@@ -880,6 +905,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const cases = casesByName();
     const failures: string[] = [];
     for (const [name, c] of cases) {
+      // A `tool:verb` key must exercise that verb: its input sends the verb the key
+      // names, so a mislabelled probe cannot satisfy the per-verb completeness check.
+      const [toolName, keyVerb] = name.split(":");
+      if (keyVerb !== undefined && c.input()[verbArgOf(toolName)] !== keyVerb) {
+        failures.push(`${name}: probe input sends ${verbArgOf(toolName)}=${JSON.stringify(c.input()[verbArgOf(toolName)])}, not "${keyVerb}"`);
+        continue;
+      }
       const spec = toolSpecs.find((s) => s.name === name.split(":")[0]);
       if (!spec) {
         failures.push(`${name}: spec not registered`);

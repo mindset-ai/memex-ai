@@ -225,10 +225,9 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { set: { mode: 'review' } },
   },
   resolve_comment: {
-    tool: 'update_comment',
+    tool: 'comment',
     verb: 'resolve',
-    note: "Use `update_comment({ ref, status: 'resolved', resolution })` with the comment's canonical ref.",
-    args: { set: { status: 'resolved' } },
+    note: "Use `comment({ verb: 'resolve', ref, resolution })` with the comment's canonical ref.",
   },
 
   // ── spec lifecycle ──
@@ -329,6 +328,40 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'skill',
     carriesVerb: true,
     note: "Use `skill({ verb, ... })` with the same verb. Removing a file, or overwriting one at an existing path, is now `skill_file({ verb: 'delete' | 'replace', ref, ... })`.",
+  },
+
+  // ── spec-511 t-12: the four Issue writes fold into `issue` ──
+  register_issue: {
+    tool: 'issue',
+    verb: 'register',
+    note: "Use `issue({ verb: 'register', spec_ref, title, body, type })` instead.",
+  },
+  update_issue: {
+    tool: 'issue',
+    verb: 'update',
+    note: "Use `issue({ verb: 'update', ref, title?, body?, severity? })` instead.",
+  },
+  resolve_issue: {
+    tool: 'issue',
+    verb: 'resolve',
+    note: "Use `issue({ verb: 'resolve', ref, resolution })` instead.",
+  },
+  convert_issue_to_task: {
+    tool: 'issue',
+    verb: 'convert-to-task',
+    note: "Use `issue({ verb: 'convert-to-task', ref })` instead.",
+  },
+
+  // ── spec-511 t-12: add_comment / update_comment fold into `comment` ──
+  add_comment: {
+    tool: 'comment',
+    verb: 'add',
+    note: "Use `comment({ verb: 'add', ref, content, type? })` instead.",
+  },
+  update_comment: {
+    tool: 'comment',
+    verb: 'resolve',
+    note: "Use `comment({ verb: 'resolve', ref, resolution? })` instead.",
   },
 
   // ── spec-511 t-11: the role / assignment / checkout tools fold into `role` ──

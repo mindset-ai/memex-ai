@@ -68,7 +68,7 @@ const TASK_OPERATIONS = operationSet([
   "create_task:create",
   "update_task:update",
   "delete_task:delete",
-  "convert_issue_to_task:convert-to-task",
+  "issue:convert-to-task",
   "kick_task_to_issue:kick-from-task",
 ]);
 

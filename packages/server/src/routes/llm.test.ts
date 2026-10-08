@@ -806,15 +806,15 @@ describe("spec-126 review overlay", () => {
   it("/tools/execute lets an allowed tool through for a reviewer (ac-7)", async () => {
     tagAc(AC126(7));
     vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(true); // add_comment allowed (real logic: ac-5)
+    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(true); // comment(verb: "add") allowed (real logic: ac-5)
     vi.mocked(executeServerTool).mockResolvedValue("Comment added.");
 
     const res = await app.request("/llm/tools/execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "add_comment",
-        input: { ref: "x", body: "nice" },
+        toolName: "comment",
+        input: { verb: "add", ref: "x", content: "nice" },
         docId: REVIEW_DOC,
       }),
     });
@@ -895,7 +895,7 @@ describe("spec-126 review overlay", () => {
   // a writing member in reviewer posture (canWrite=true, allow-listed).
   it("/tools/execute blocks the reviewer write allow-list for a non-writer (ac-16)", async () => {
     tagAc(AC126(16));
-    for (const toolName of ["add_comment", "update_comment", "register_issue"]) {
+    for (const toolName of ["comment", "issue"]) {
       vi.clearAllMocks();
       vi.mocked(canWriteMemex).mockResolvedValue(false); // non-member, defaults to reviewer
       vi.mocked(isReadOnlyTool).mockReturnValue(false); // these are mutations
@@ -915,7 +915,7 @@ describe("spec-126 review overlay", () => {
     tagAc(AC126(16));
     vi.mocked(canWriteMemex).mockResolvedValueOnce(true); // org member in reviewer posture
     vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isReadOnlyTool).mockReturnValueOnce(false); // add_comment mutates
+    vi.mocked(isReadOnlyTool).mockReturnValueOnce(false); // comment mutates
     vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(true); // ...but is allow-listed
     vi.mocked(executeServerTool).mockResolvedValue("Comment added.");
 
@@ -923,8 +923,8 @@ describe("spec-126 review overlay", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "add_comment",
-        input: { ref: "x", body: "nice" },
+        toolName: "comment",
+        input: { verb: "add", ref: "x", content: "nice" },
         docId: REVIEW_DOC,
       }),
     });

@@ -1016,8 +1016,8 @@ describe('LangGraph agent graph', () => {
         {
           type: 'tool_use',
           id: 'mut-1',
-          name: 'update_comment',
-          input: { ref: 'ns/mx/standards/std-9/comments/c-3', status: 'resolved', resolution: 'resolved' },
+          name: 'comment',
+          input: { verb: 'resolve', ref: 'ns/mx/standards/std-9/comments/c-3', resolution: 'resolved' },
         },
       ];
       vi.mocked(callLlmProxy).mockReturnValue(
@@ -1071,8 +1071,8 @@ describe('LangGraph agent graph', () => {
         {
           type: 'tool_use',
           id: 'mut-1',
-          name: 'update_comment',
-          input: { ref: 'ns/mx/standards/std-9/comments/c-3', status: 'resolved', resolution: 'resolved' },
+          name: 'comment',
+          input: { verb: 'resolve', ref: 'ns/mx/standards/std-9/comments/c-3', resolution: 'resolved' },
         },
       ];
       const doneTurn: ContentBlock[] = [
@@ -1100,8 +1100,8 @@ describe('LangGraph agent graph', () => {
       // surface (mode 'drift', no bound doc), stamping the distinct resolution.
       expect(executeToolRemote).toHaveBeenCalledTimes(1);
       expect(executeToolRemote).toHaveBeenCalledWith(
-        'update_comment',
-        expect.objectContaining({ resolution: 'resolved' }),
+        'comment',
+        expect.objectContaining({ verb: 'resolve', resolution: 'resolved' }),
         undefined,
         undefined,
         'drift'

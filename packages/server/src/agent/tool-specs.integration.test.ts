@@ -236,9 +236,9 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
     // Need a comment to resolve.
     const note = await addComment(memexId, sectionId, "tester", "x", { type: "discussion" });
     const noteRef = childRef(slugs, docHandle, "comments", note.seq);
-    const spec = specByName("update_comment");
+    const spec = specByName("comment");
     const terse = await spec.handler(
-      { ref: noteRef, status: "resolved", resolution: "fixed" },
+      { verb: "resolve", ref: noteRef, resolution: "fixed" },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Comment resolved/);
@@ -248,7 +248,7 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
     const note2 = await addComment(memexId, sectionId, "tester", "y", { type: "discussion" });
     const note2Ref = childRef(slugs, docHandle, "comments", note2.seq);
     const verbose = await spec.handler(
-      { ref: note2Ref, status: "resolved", resolution: "fixed-verbose" },
+      { verb: "resolve", ref: note2Ref, resolution: "fixed-verbose" },
       ctxFor(memexId, userId, true),
     );
     // Verbose carries the parent doc-status header + the formatted comment.
@@ -347,7 +347,7 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("update_comment refuses a comment ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "comments", commentBSeq);
     await expect(
-      executeServerTool(accountA, "update_comment", { ref, status: "resolved" }, userId),
+      executeServerTool(accountA, "comment", { verb: "resolve", ref, status: "resolved" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 

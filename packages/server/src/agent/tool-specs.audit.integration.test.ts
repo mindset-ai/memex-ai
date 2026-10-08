@@ -56,7 +56,7 @@ import {
   executeServerTool,
 } from "./tools.js";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
-import { operationsOf, retiredToolNames } from "@memex/shared";
+import { operationsOf, retiredToolNames, verbArgOf } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
@@ -343,20 +343,21 @@ describe("audit: argument-coupling enforcement at handler level", () => {
   });
 
   it("add_comment refuses zero targets", async () => {
-    const spec = specByName("add_comment");
+    const spec = specByName("comment");
     await expect(
       spec.handler(
-        { authorName: "tester", content: "zero-target attempt" },
+        { verb: "add", authorName: "tester", content: "zero-target attempt" },
         ctxFor(memexId, userId),
       ),
     ).rejects.toThrow(ValidationError);
   });
 
   it("add_comment refuses two targets", async () => {
-    const spec = specByName("add_comment");
+    const spec = specByName("comment");
     await expect(
       spec.handler(
         {
+          verb: "add",
           sectionId,
           decisionId: "00000000-0000-0000-0000-000000000aaa",
           authorName: "tester",
@@ -586,7 +587,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // render_confirmation) — tool names, not schema fields.
     "add_clause", "edit_clause", "delete_clause",
     "create_standard", "render_confirmation",
-    "add_comment", "list_comments", "update_comment",
+    "comment", "list_comments",
     "list_memexes", "search_memex",
     "assess_spec", "publish_spec",
     "list_repos", "get_repo", "update_repo",
@@ -597,9 +598,8 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // Issue status / type enum values + cross-referenced Issue tool names
     // (spec-112) — claimed in descriptions, not schema fields.
     "wont_fix", "converted", "bug", "todo",
-    "register_issue", "list_issues", "get_issue", "update_issue",
-    "resolve_issue", "search_issues",
-    "convert_issue_to_task", "kick_task_to_issue",
+    "list_issues", "get_issue", "search_issues", "kick_task_to_issue",
+    "convert-to-task",
     // AC primitive vocabulary — VerificationState enum values and the
     // test_events table name; legitimately referenced in AC-related tool
     // descriptions (list_acs, get_ac, etc.) to teach the agent the
@@ -747,6 +747,17 @@ describe("audit: Spec-phase vocabulary is consistent across tools", () => {
 // in SKIP only when its terse output names no affected entity (e.g.
 // "No standards matched ...") or when the fixture would need an ingested
 // repo + symbol graph that this suite doesn't seed.
+
+/** A probe table that refuses a repeated key. `new Map([...])` keeps only the last
+ *  entry for a key, so two probes under one tool name silently ran one (#807 review M1). */
+function probeMap<T>(entries: Array<[string, T]>): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const [key, value] of entries) {
+    if (map.has(key)) throw new Error(`duplicate probe key "${key}": key one verb of a folded tool as "tool:verb"`);
+    map.set(key, value);
+  }
+  return map;
+}
 
 const REF_PROBE_SKIP = new Map<string, string>([
   // SKIP: doc-24 — entries below reference tools commented out (codebase + standards). Restore alongside the tools.
@@ -960,7 +971,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for update_comment + list_comments (so list_comments returns
+    // Comment for comment(verb: "resolve") + list_comments (so list_comments returns
     // at least one line).
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
@@ -1135,7 +1146,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   }
 
   function casesAfterSetup(): Map<string, ProbeCase> {
-    return new Map<string, ProbeCase>([
+    return probeMap<ProbeCase>([
       ["list_docs", { input: () => ({ memex: `${slugs.namespace}/${slugs.memex}` }) }],
       ["get_doc", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
       [
@@ -1312,9 +1323,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "tasks", taskSeq2) }) },
       ],
       [
-        "add_comment",
+        "comment:add",
         {
           input: () => ({
+            verb: "add",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             authorName: "probe",
             content: "probe comment body",
@@ -1326,11 +1338,11 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
       ],
       [
-        "update_comment",
+        "comment:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "comments", commentSeq),
-            status: "resolved",
           }),
         },
       ],
@@ -1380,9 +1392,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       // ── Issues (spec-112) ──
       [
-        "register_issue",
+        "issue:register",
         {
           input: () => ({
+            verb: "register",
             spec_ref: docRef(slugs, docHandle),
             title: "Probe registered issue",
             body: "probe body",
@@ -1396,27 +1409,30 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "issues", issueSeqForGet) }) },
       ],
       [
-        "update_issue",
+        "issue:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "issues", issueSeqForUpdate),
             severity: "high",
           }),
         },
       ],
       [
-        "resolve_issue",
+        "issue:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "issues", issueSeqForResolve),
             resolution: "wont_fix",
           }),
         },
       ],
       [
-        "convert_issue_to_task",
+        "issue:convert-to-task",
         {
           input: () => ({
+            verb: "convert-to-task",
             ref: childRef(slugs, docHandle, "issues", issueSeqForConvert),
           }),
         },
@@ -1433,14 +1449,14 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       // ── Per-Spec roles + assignment (spec-118) ──
       ["get_spec_roles", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
       [
-        "role",
+        "role:set",
         { input: () => ({ verb: "set", ref: docRef(slugs, docHandle), user: userId, role: "editor" }) },
       ],
-      ["role", { input: () => ({ verb: "assign", ref: docRef(slugs, docHandle), user: userId }) }],
-      ["role", { input: () => ({ verb: "unassign", ref: docRef(slugs, docHandle), user: userId }) }],
+      ["role:assign", { input: () => ({ verb: "assign", ref: docRef(slugs, docHandle), user: userId }) }],
+      ["role:unassign", { input: () => ({ verb: "unassign", ref: docRef(slugs, docHandle), user: userId }) }],
       // ── Spec checkout (spec-371) — echo the Spec ref, no UUID; presence-only. ──
-      ["role", { input: () => ({ verb: "claim", ref: docRef(slugs, docHandle) }) }],
-      ["role", { input: () => ({ verb: "unclaim", ref: docRef(slugs, docHandle) }) }],
+      ["role:claim", { input: () => ({ verb: "claim", ref: docRef(slugs, docHandle) }) }],
+      ["role:unclaim", { input: () => ({ verb: "unclaim", ref: docRef(slugs, docHandle) }) }],
       // ── Standards drift tools (spec-143 dec-1, ac-14) ──
       // Both take a canonical standard-section `ref` and emit a `ref:` to the
       // comment that lands under the standard's std-N handle.
@@ -1510,7 +1526,15 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     for (const spec of mcpCatalogSpecs) {
       if (REF_PROBE_SKIP.has(spec.name)) continue;
       // A probe key is a tool name, or `tool:verb` for one verb of a folded tool (spec-511).
-      if (![...cases.keys()].some((key) => key.split(":")[0] === spec.name)) missing.push(spec.name);
+      // A tool with several verbs needs a `tool:verb` probe for EACH of them: one probe
+      // for the tool would leave its other verbs unexercised (#807 review M1).
+      const verbKeys = operationsOf(spec.name);
+      const keys = [...cases.keys()];
+      if (verbKeys.length > 1) {
+        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+      } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
+        missing.push(spec.name);
+      }
     }
     expect(
       missing,
@@ -1526,6 +1550,13 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     const cases = casesAfterSetup();
     const failures: string[] = [];
     for (const [name, c] of cases) {
+      // A `tool:verb` key must exercise that verb: its input sends the verb the key
+      // names, so a mislabelled probe cannot satisfy the per-verb completeness check.
+      const [toolName, keyVerb] = name.split(":");
+      if (keyVerb !== undefined && c.input()[verbArgOf(toolName)] !== keyVerb) {
+        failures.push(`${name}: probe input sends ${verbArgOf(toolName)}=${JSON.stringify(c.input()[verbArgOf(toolName)])}, not "${keyVerb}"`);
+        continue;
+      }
       const spec = specByName(name.split(":")[0]);
       try {
         const ctx = ctxForWithResolver(c.memexId ?? memexId, userId);

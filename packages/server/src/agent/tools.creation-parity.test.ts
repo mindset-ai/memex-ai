@@ -30,7 +30,7 @@ function manifestCreationServerNames(): string[] {
     .filter(
       (e) =>
         e.group === "planning" ||
-        e.homePhase === "specify" ||
+        Object.values(e.verbs).every((v) => v.homePhase === "specify") ||
         CREATION_READ_TOOLS.includes(e.name),
     )
     .map((e) => e.name)

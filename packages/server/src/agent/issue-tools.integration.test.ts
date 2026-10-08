@@ -206,8 +206,8 @@ describe("register_issue without a Spec — homeless assist, persists nothing (a
     tagAc(AC(25));
     const before = await db.select().from(issues);
     const ctx = ctxFor(memexId, USER, false);
-    const out = await spec("register_issue").handler(
-      { title: "Homeless bug", body: "no spec was named", type: "bug" },
+    const out = await spec("issue").handler(
+      { verb: "register", title: "Homeless bug", body: "no spec was named", type: "bug" },
       ctx,
     );
     const after = await db.select().from(issues);
@@ -280,8 +280,8 @@ describe("register_issue resolution branches — promote vs choose (ac-28)", () 
     tagAc(AC(28));
     const before = await db.select().from(issues);
     const ctx = ctxFor(memexId, USER, true);
-    const out = await spec("register_issue").handler(
-      {
+    const out = await spec("issue").handler(
+      { verb: "register",
         title: "Payment retries are flaky",
         body: "Add idempotent retry to the payment path",
         type: "bug",
@@ -314,8 +314,8 @@ describe("register_issue resolution branches — promote vs choose (ac-28)", () 
     const specRef = `${slugs.namespace}/${slugs.memex}/specs/${chosen.handle}`;
 
     const ctx = ctxFor(memexId, USER, false);
-    const out = await spec("register_issue").handler(
-      {
+    const out = await spec("issue").handler(
+      { verb: "register",
         spec_ref: specRef,
         title: "Search returns stale results",
         body: "Index lags behind writes",
@@ -345,8 +345,8 @@ describe("list_issues / get_issue / update_issue / resolve_issue round-trip", ()
     const specRef = `${slugs.namespace}/${slugs.memex}/specs/${home.handle}`;
     const ctx = ctxFor(memexId, USER, false);
 
-    const reg = await spec("register_issue").handler(
-      { spec_ref: specRef, title: "Roundtrip bug", body: "details", type: "bug", severity: "high" },
+    const reg = await spec("issue").handler(
+      { verb: "register", spec_ref: specRef, title: "Roundtrip bug", body: "details", type: "bug", severity: "high" },
       ctx,
     );
     const issueRef = reg.match(/ref: (\S+\/issues\/issue-\d+)/)![1];
@@ -359,14 +359,14 @@ describe("list_issues / get_issue / update_issue / resolve_issue round-trip", ()
     expect(got).toContain("Roundtrip bug");
     expect(got).toContain("details");
 
-    const upd = await spec("update_issue").handler(
-      { ref: issueRef, severity: "critical" },
+    const upd = await spec("issue").handler(
+      { verb: "update", ref: issueRef, severity: "critical" },
       ctx,
     );
     expect(upd).toContain("critical");
 
-    const res = await spec("resolve_issue").handler(
-      { ref: issueRef, resolution: "wont_fix" },
+    const res = await spec("issue").handler(
+      { verb: "resolve", ref: issueRef, resolution: "wont_fix" },
       ctx,
     );
     expect(res).toContain("wont_fix");

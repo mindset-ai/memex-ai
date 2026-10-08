@@ -173,13 +173,13 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // open Spec page see the override count move in real time [std-8].
   override_done_gate: [{ entity: "document", action: "updated" }],
   // issues.ts
-  register_issue: [{ entity: "issue", action: "created" }],
-  update_issue: [{ entity: "issue", action: "updated" }],
-  resolve_issue: [{ entity: "issue", action: "updated" }],
-  convert_issue_to_task: [
+  // spec-511 t-12: register (issue/created), update + resolve (issue/updated) and
+  // convert-to-task (task + ac created, issue updated) are verbs of `issue`.
+  issue: [
+    { entity: "issue", action: "created" },
+    { entity: "issue", action: "updated" },
     { entity: "task", action: "created" },
     { entity: "ac", action: "created" },
-    { entity: "issue", action: "updated" },
   ],
   kick_task_to_issue: [
     { entity: "task", action: "deleted" },
@@ -215,8 +215,11 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "skill_file", action: "updated" },
   ],
   // comments.ts
-  add_comment: [{ entity: "comment", action: "created" }],
-  update_comment: [{ entity: "comment", action: "updated" }],
+  // spec-511 t-12: add (comment/created) and resolve (comment/updated).
+  comment: [
+    { entity: "comment", action: "created" },
+    { entity: "comment", action: "updated" },
+  ],
   // standards.ts — spec-511 t-11: `standard` carries the three verbs below, so its
   // list is their union. flag-drift / propose-change dual-emit: an inner
   // comment.created (from addComment) plus the standard_drift aggregate event for the

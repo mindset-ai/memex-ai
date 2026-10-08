@@ -314,12 +314,17 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
   it("every entry carries a valid homePhase and read-only tools are never gated", () => {
     tagAc(`${SPEC_464}/acs/ac-9`);
     const valid = new Set(["specify", "build", "verify", null]);
+    // spec-511 t-12: the home phase lives on each verb (a tool may mix them).
     for (const e of toolManifest) {
-      expect(valid.has(e.homePhase), `${e.name} has invalid homePhase ${String(e.homePhase)}`).toBe(true);
+      for (const [verb, v] of Object.entries(e.verbs)) {
+        expect(valid.has(v.homePhase), `${e.name}:${verb} has invalid homePhase ${String(v.homePhase)}`).toBe(true);
+        if (v.readOnly) {
+          // A read-only verb is never phase-gated — a non-null home would put it
+          // in the ahead-refuse path, which contradicts "reads run in any phase".
+          expect(v.homePhase, `${e.name}:${verb} is read-only but has homePhase '${String(v.homePhase)}'`).toBeNull();
+        }
+      }
       if (e.readOnlyHint) {
-        // A read-only tool is never phase-gated — a non-null home would put it
-        // in the ahead-refuse path, which contradicts "reads run in any phase".
-        expect(e.homePhase, `${e.name} is read-only but has homePhase '${String(e.homePhase)}'`).toBeNull();
         expect(e.autoAssignExempt, `${e.name} is read-only — autoAssignExempt is meaningless on it`).toBeUndefined();
       }
     }
@@ -331,44 +336,48 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
     tagAc(`${SPEC_464}/acs/ac-9`);
     tagAc(`${SPEC_464}/acs/ac-16`);
     tagAc(`${SPEC_464}/acs/ac-19`);
+    // Per operation (`tool:verb`): spec-511 t-12's `issue` mixes homes, so the
+    // classification is pinned at the grain the phase gate reads.
     const byHome = (phase: string) =>
-      toolManifest.filter((e) => e.homePhase === phase).map((e) => e.name).sort();
+      toolManifest
+        .flatMap((e) => Object.entries(e.verbs).map(([verb, v]) => ({ key: `${e.name}:${verb}`, home: v.homePhase })))
+        .filter((op) => op.home === phase)
+        .map((op) => op.key)
+        .sort();
 
     // dec-4/dec-6: decision authoring/resolution + scope-AC authoring = specify.
     // (create_ac is 'specify' here — the gate elevates it to build only for
     // kind:'implementation'; the manifest value is the scope-AC home.)
     expect(byHome("specify")).toEqual([
-      "approve_candidate",
-      "create_ac",
-      "create_decision",
-      "delete_ac",
-      "delete_decision",
-      "link_ac_to_decision",
-      "reject_candidate",
-      "resolve_decision",
-      "update_ac",
-      "update_decision",
+      "approve_candidate:approve",
+      "create_ac:create",
+      "create_decision:create",
+      "delete_ac:delete",
+      "delete_decision:delete",
+      "link_ac_to_decision:link",
+      "reject_candidate:reject",
+      "resolve_decision:resolve",
+      "update_ac:update",
+      "update_decision:update",
     ]);
 
-    // dec-7/8/9 + dec-14..17: the task/bridge tools, create_task, and
-    // write_qa_report home to build. spec-464 dec-19 moved update_issue /
-    // resolve_issue OUT (gate-neutral, null) — an Issue's whole lifecycle is the
+    // dec-7/8/9 + dec-14..17: the task/bridge operations, create_task, and
+    // write_qa_report home to build. spec-464 dec-19 moved the issue update /
+    // resolve OUT (gate-neutral, null) — an Issue's whole lifecycle is the
     // parking lot; only the TASK-minting bridges (convert/kick) stay build-home.
     expect(byHome("build")).toEqual([
-      "convert_issue_to_task",
-      "create_task",
-      "delete_task",
-      "kick_task_to_issue",
-      "update_task",
-      "write_qa_report",
+      "create_task:create",
+      "delete_task:delete",
+      "issue:convert-to-task",
+      "kick_task_to_issue:kick-from-task",
+      "update_task:update",
+      "write_qa_report:write-qa-report",
     ]);
 
-    // dec-19: register/update/resolve_issue are gate-neutral (null home).
-    for (const name of ["register_issue", "update_issue", "resolve_issue"]) {
-      expect(
-        toolManifest.find((e) => e.name === name)?.homePhase,
-        `${name} must be gate-neutral (null home) per spec-464 dec-19`,
-      ).toBeNull();
+    // dec-19: the issue register / update / resolve verbs are gate-neutral (null home).
+    const issue = toolManifest.find((e) => e.name === "issue")!;
+    for (const verb of ["register", "update", "resolve"] as const) {
+      expect(issue.verbs[verb].homePhase, `issue:${verb} must be gate-neutral (null home) per spec-464 dec-19`).toBeNull();
     }
 
     // No MCP tool homes to verify today: AC verification arrives via

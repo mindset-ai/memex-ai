@@ -339,7 +339,7 @@ export async function buildDriftContext(
     "Each item above carries its comment ref (c-N). The Drift Inbox shows the user the same " +
       'item as "Drift #N" / "Proposed change #N" — "#N" IS c-N, so when the user (or a ' +
       "[Focus: …] prefix) says \"#2\", act on c-2 and call it \"#2\" back to them. To ACT on " +
-      "an item: resolve its comment with `update_comment` using the c-N ref directly; to apply " +
+      "an item: resolve its comment with `comment(verb: 'resolve')` using the c-N ref directly; to apply " +
       "a rule change first call `get_doc` on the Standard to read the section ref (s-N), then " +
       "`update_section`; record a new proposal with `standard(verb: \"propose-change\")` — each gated by " +
       "`render_confirmation` first.",
@@ -501,7 +501,7 @@ export async function buildIssuesContext(
     lines.push("");
   }
   lines.push(
-    "To act: triage with `update_issue`, close with `resolve_issue`, or promote a todo straight to a Task with `convert_issue_to_task` — use `get_issue` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
+    "To act: triage with `issue(verb: 'update')`, close with `issue(verb: 'resolve')`, or promote a todo straight to a Task with `issue(verb: 'convert-to-task')` — use `get_issue` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };
