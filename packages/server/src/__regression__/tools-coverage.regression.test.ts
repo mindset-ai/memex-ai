@@ -143,6 +143,8 @@ describe("regression: agent ↔ MCP tool coverage parity (doc-14 dec-4)", () => 
   });
 
   it("doc-14 cuts: every removed tool name is absent from both surfaces", () => {
+    // spec-511 ac-11: retired names are absent from both registries (MCP + agent).
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-11");
     const mcp = listMcpToolNames();
     const { all: agentAll } = listAgentToolNames();
 
