@@ -24,6 +24,10 @@ import { ARG_MIGRATIONS, REMOVED_TOOL_NAMES, argMigrationErrorMessage } from "./
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
 const AC_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-13";
+// ac-11: a retired name is rewritten before transport and dispatched, with the notice.
+// Per alias entry (generated from retiredToolNames): the translation and the
+// replacement-schema pass. End to end over HTTP: a sample of each alias shape.
+const AC_ALIAS = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-11";
 
 const D = "acme/main/specs/spec-4";
 const DEC = `${D}/decisions/dec-3`;
@@ -205,6 +209,7 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
 
   it.each(ALIASES)("%s: translates to exactly the expected call", (name) => {
     tagAc(AC_ONE_HOP);
+    tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
     if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
     expect({ tool: call.tool, arguments: call.arguments }).toEqual(EXPECTED[name]);
@@ -212,6 +217,7 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
 
   it.each(ALIASES)("%s: the translated call passes the replacement's schema and means its verb", (name) => {
     tagAc(AC_ONE_HOP);
+    tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
     if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
     const spec = toolSpecs.find((s) => s.name === call.tool);
@@ -361,14 +367,17 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   }
 
   it("a pure rename returns the replacement's response, led by the notice", async () => {
+    tagAc(AC_ALIAS);
     await expectSameAs("get_doc_url", { ref: spec }, "get_doc", { ref: spec });
   });
 
   it("an implied argument is injected: list_standards lists standards", async () => {
+    tagAc(AC_ALIAS);
     await expectSameAs("list_standards", { memex }, "list_docs", { memex, docType: "standard" });
   });
 
   it("a derived argument: get_decision_impact reads the decision's parent Spec", async () => {
+    tagAc(AC_ALIAS);
     await expectSameAs("get_decision_impact", { ref: decision }, "get_doc", { ref: spec });
   });
 
@@ -428,6 +437,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("a write through an alias runs the normal mutation path", async () => {
+    tagAc(AC_ALIAS);
     const renamed = await call(token, "update_doc_title", { ref: spec, title: "Renamed through an alias" });
     expect(renamed.isError, renamed.text).toBe(false);
     expect(renamed.text.split("\n")[0]).toBe(noticeOf("update_doc_title", { ref: spec }));
@@ -436,6 +446,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("a failing aliased call still leads with the notice, which is not worded as an error", async () => {
+    tagAc(AC_ALIAS);
     const missing = `${memex}/specs/spec-999999`;
     const res = await call(token, "get_doc_url", { ref: missing });
     expect(res.isError).toBe(true);
@@ -445,6 +456,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("retired names are not on tools/list", async () => {
+    tagAc(AC_ALIAS);
     const body = await rpc(token, "tools/list", {});
     const listed = new Set((body.result?.tools ?? []).map((t) => t.name));
     expect(listed.size).toBeGreaterThan(0);
