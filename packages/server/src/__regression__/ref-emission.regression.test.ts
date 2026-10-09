@@ -165,14 +165,6 @@ const SKIPS = new Map<string, string>([
   // spec-340: the facets list verb returns the vocabulary listing (key/name/description),
   // a discovery output like list_docs — not an entity confirmation, so no `ref:` line.
   ["facets", "facet vocabulary listing — read tool, not entity-acting"],
-  // spec-521 dec-5: supersede_spec IS entity-acting and DOES emit a `ref:` line with no
-  // UUID — but probing it here needs a SECOND Spec ref (the successor), and it changes
-  // what every later read of the subject returns (a supersession lead line), so a probe
-  // on this harness's shared fixture doc would perturb sibling probes (std-37). Its
-  // `ref:`-emission and no-UUID behaviour is asserted directly in
-  // services/supersession.spec-521.integration.test.ts and exercised live over /mcp by
-  // the authed smoke probe.
-  ["supersede_spec", "entity-acting but needs a second Spec ref and alters sibling probes' reads; ref/no-UUID covered by supersession.spec-521.integration.test.ts + authed smoke"],
   // search_memex is the T-8 sister deliverable. It's a discovery tool whose
   // output mirrors list_memexes / list_docs; not an entity-acting tool, so
   // ref emission isn't required. Skip until T-8 confirms the shape.
@@ -254,6 +246,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  let supersedePredHandle: string;
+  let supersedeSuccHandle: string;
   let rejectSupersessionRef: string;
   let resolvedDecSeq: number;
   let candDecSeq1: number;
@@ -419,7 +413,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       else rejectSupersessionRef = ref;
     }
 
-    // spec-566 t-7: `override_done_gate` REFUSES when nothing is blocked, so its
+    // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so its
     // probe needs a Spec holding an unaccepted proposal. Its own doc, because
     // the proposals above are consumed by the accept/reject probes and the
     // remaining ones depend on execution order.
@@ -446,6 +440,17 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       decisionId: gateDec.id,
       rationale: "refemit gate rationale",
     });
+
+    // spec-511 t-12: spec(verb: "supersede") needs a SECOND Spec ref, and it changes
+    // what every later read of its subject returns (a supersession lead line). Its own
+    // pair of docs, so no sibling probe on the shared fixture is perturbed (std-37).
+    // Until the fold it was a documented skip for that reason; a folded tool has to be
+    // probed verb by verb (#807 review M1), so the hazard is avoided, not inherited.
+    const supersedePred = await createDocDraft(memexId, "RefEmit Superseded Doc", "x", "spec");
+    const supersedeSucc = await createDocDraft(memexId, "RefEmit Successor Doc", "x", "spec");
+    supersedePredHandle = supersedePred.handle;
+    supersedeSuccHandle = supersedeSucc.handle;
+    cleanup.docs.push(supersedePred.id, supersedeSucc.id);
 
     // Three Issues on the build Spec for get/update/resolve probes (spec-112).
     const iGet = await createIssue({ memexId, docId, title: "RefEmit issue get", body: "x", type: "bug" });
@@ -574,8 +579,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         // the full write path and emitting the ref line. Flagging it instead
         // would put a warning block at the top of every later read of the shared
         // fixture and perturb sibling probes (std-37) — the same hazard that made
-        // supersede_spec a documented skip above, avoided here rather than
-        // inherited.
+        // supersede_spec a documented skip until spec-511 t-12 gave it its own docs,
+        // avoided here rather than inherited.
         "set_sensitive",
         {
           input: () => ({ ref: refForDoc(slugs, docHandle), sensitive: false }),
@@ -880,12 +885,24 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
       ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
-      // spec-566 t-7: the Spec goes in as a canonical spec-N ref and the
-      // response leads with `ref:` and carries no raw UUID, like every sibling.
+      // spec-511 t-12 (dec-8): spec(verb: supersede | override). The Spec goes in as
+      // a canonical spec-N ref and the response leads with `ref:` and carries no raw
+      // UUID, like every sibling.
       [
-        "override_done_gate",
+        "spec:supersede",
         {
           input: () => ({
+            verb: "supersede",
+            ref: refForDoc(slugs, supersedePredHandle),
+            supersededBy: refForDoc(slugs, supersedeSuccHandle),
+          }),
+        },
+      ],
+      [
+        "spec:override",
+        {
+          input: () => ({
+            verb: "override",
             ref: refForDoc(slugs, overrideGateDocHandle),
             reason: "refemit override reason",
           }),

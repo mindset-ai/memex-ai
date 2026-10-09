@@ -162,7 +162,7 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   expect(refused.body).toContain("DONE_GATE_BLOCKED");
   // The refusal states the outcome: which criterion, and the calls that clear it.
   expect(refused.body).toContain(`ac-${ac.seq}`);
-  expect(refused.body).toContain("override_done_gate");
+  expect(refused.body).toContain("spec({ verb: 'override'");
 
   // The claim is not "it was refused" — it is that the Spec DID NOT CLOSE, read
   // back from the page. A gate that warns and lets the close through satisfies

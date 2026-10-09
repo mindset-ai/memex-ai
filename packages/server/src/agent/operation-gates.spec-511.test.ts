@@ -165,7 +165,14 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "section:retitle",
       "section:update",
       "set_sensitive:set-sensitive",
-      "supersede_spec:supersede",
+      // spec-511 t-12 (dec-8): supersede_spec became spec(verb: supersede), and the
+      // fold brings override in with it (override_done_gate was a 'build' tool, so
+      // outside this surface). Admitted on purpose: on a Spec being created there is
+      // nothing for it to clear, so it refuses; a person can already override from
+      // the board; and the tool tells the agent to propose through render_confirmation
+      // first.
+      "spec:override",
+      "spec:supersede",
       "tag:create",
       "tag:rename",
       "tag_delete:delete",

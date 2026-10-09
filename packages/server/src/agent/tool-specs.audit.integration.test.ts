@@ -773,15 +773,6 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // dec-1 sense. Tested separately via the verbose path and by the
   // per-mode pins.
   ["assess_spec", "returns analysis text keyed on handle, not a per-entity UUID confirmation"],
-  // spec-521 dec-5: supersede_spec needs TWO Spec refs (subject + successor), and it has
-  // a deliberate read-side effect — every subsequent read of the subject leads with a
-  // supersession line. Probing it here would have to supersede one of this harness's
-  // SHARED fixture docs, which would then inject that line into every other probe's
-  // output (the shared-fixture coupling std-37 warns about). Its ref emission and
-  // no-UUID property are covered directly, on both the service and the tool, by
-  // services/supersession.spec-521.integration.test.ts (29 assertions incl. every guard
-  // and every read surface) and by the live-MCP probe in __smoke__/authed.smoke.test.ts.
-  ["supersede_spec", "needs two Spec refs and mutates sibling probes' reads (adds a supersession lead line); covered by supersession.spec-521.integration.test.ts + the authed smoke probe"],
   // spec-340: the facets list verb is a discovery/read tool — output is the facet
   // vocabulary listing (key/name/description), not a per-entity `ref:` confirmation.
   ["facets", "discovery tool — facet vocabulary listing, no per-entity confirmation"],
@@ -866,6 +857,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  let supersedePredHandle: string;
+  let supersedeSuccHandle: string;
   // Issues (spec-112): one each for get/update/resolve probes.
   let issueSeqForGet: number;
   let issueSeqForUpdate: number;
@@ -1023,7 +1016,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       else rejectSupersessionRef = ref;
     }
 
-    // spec-566 t-7: `override_done_gate` REFUSES when nothing is blocked, so the
+    // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so the
     // probe needs a Spec holding an unaccepted proposal — on its own doc,
     // because the proposals above are consumed by the accept/reject probes.
     const gateDoc = await createDocDraft(memexId, "Gate override audit", "p", "spec");
@@ -1049,6 +1042,16 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       decisionId: gateDec.id,
       rationale: "probe gate rationale",
     });
+
+    // spec-511 t-12: spec(verb: "supersede") needs a SECOND Spec ref and changes what
+    // every later read of its subject returns (a supersession lead line). Its own pair
+    // of docs, so no sibling probe on the shared fixture is perturbed (std-37). Until
+    // the fold it was a skip for that reason; a folded tool is probed verb by verb.
+    const supersedePred = await createDocDraft(memexId, "Superseded audit", "p", "spec");
+    const supersedeSucc = await createDocDraft(memexId, "Successor audit", "p", "spec");
+    cleanup.docs.push(supersedePred.id, supersedeSucc.id);
+    supersedePredHandle = supersedePred.handle;
+    supersedeSuccHandle = supersedeSucc.handle;
 
     // Three Issues on the build Spec for the get/update/resolve probes
     // (spec-112). createIssue mints `issue-N` independent of the ac/task/etc. seq
@@ -1524,10 +1527,22 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
       ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
+      // spec-511 t-12 (dec-8): spec(verb: supersede | override).
       [
-        "override_done_gate",
+        "spec:supersede",
         {
           input: () => ({
+            verb: "supersede",
+            ref: `${slugs.namespace}/${slugs.memex}/specs/${supersedePredHandle}`,
+            supersededBy: `${slugs.namespace}/${slugs.memex}/specs/${supersedeSuccHandle}`,
+          }),
+        },
+      ],
+      [
+        "spec:override",
+        {
+          input: () => ({
+            verb: "override",
             ref: `${slugs.namespace}/${slugs.memex}/specs/${overrideGateDocHandle}`,
             reason: "probe override reason",
           }),

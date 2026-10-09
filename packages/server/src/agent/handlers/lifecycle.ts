@@ -20,6 +20,7 @@ import {
   supersedeSpec,
   SUPERSESSION_NOTE_MAX_LENGTH,
 } from "../../services/supersession.js";
+import { overrideDoneGate } from "../../services/done-gate.js";
 import {
   ValidationError,
 } from "../../types/errors.js";
@@ -60,6 +61,7 @@ import {
   isDocLikeKind,
   reqCtx,
   resolveRefArg,
+  type ToolCtx,
   type ToolSpec,
 } from "./tool-contract.js";
 
@@ -75,6 +77,81 @@ async function loadSpec(memexId: string, missionId: string) {
   return doc;
 }
 
+
+type SpecVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+const supersedeVerb: SpecVerb = async (input, ctx) => {
+  const supersededByRef = input.supersededBy as string | null;
+  const note = (input.note as string | undefined) ?? null;
+
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `spec(verb: "supersede") expects a doc-level ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, slugs } = resolved;
+
+  // Resolving the successor through the SAME ctx is what enforces the
+  // same-Memex + caller-is-a-member half of spec-521 ac-15 per surface: each
+  // surface's resolver applies its own tenancy/membership check, and an archived
+  // successor is refused by the dec-1 guard before we even get here. The service
+  // asserts the same-Memex invariant again in code (std-36: RLS is ENABLE not
+  // FORCE, so the policy is not what stands between these rows).
+  let successorDocId: string | null = null;
+  if (supersededByRef !== null) {
+    const successor = await resolveRefArg(ctx, supersededByRef, "supersededBy");
+    if (!isDocLikeKind(successor.entity.kind)) {
+      throw new ValidationError(
+        `supersededBy expects a doc-level ref; got ${successor.entity.kind}.`,
+      );
+    }
+    successorDocId = successor.doc.id;
+  }
+
+  const updated = await supersedeSpec(memexId, resolved.doc.id, successorDocId, note, reqCtx(ctx));
+
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, resolved.doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return await formatState(url, state, ctx);
+  }
+  const freshRef = buildDocRef(slugs, updated);
+  if (successorDocId === null) {
+    return `Spec ref: ${freshRef} is no longer marked superseded.`;
+  }
+  const successorDoc = await getDoc(memexId, successorDocId);
+  return `Spec ref: ${freshRef} is now superseded by ${successorDoc.handle}. Every read of it leads with that pointer; ${successorDoc.handle} carries the mirror.`;
+};
+
+const overrideVerb: SpecVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `spec(verb: "override") expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs } = resolved;
+  const result = await overrideDoneGate(memexId, doc.id, input.reason as string, reqCtx(ctx));
+  const specRef = `${slugs.namespace}/${slugs.memex}/specs/${doc.handle}`;
+  const n = result.overriddenCount;
+  return (
+    `Overrode ref: ${specRef} — the done-gate is clear over ${n} unaccepted supersession proposal${n === 1 ? "" : "s"}. ` +
+    `Your name, the time and your reason are on the record, and the override count now renders beside this Spec's coverage. ` +
+    `A proposal filed after this one re-arms the gate.`
+  );
+};
+
+// What each verb cannot do without, and what it refuses rather than ignores,
+// checked before any lookup or write. supersede_spec required `supersededBy`
+// (null to clear); override_done_gate required `reason`. Neither ever took the
+// other's arguments, so they are refused here, not dropped.
+const SPEC_VERBS: Readonly<
+  Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  supersede: { run: supersedeVerb, needs: ["ref", "supersededBy"], forbids: ["reason"] },
+  override: { run: overrideVerb, needs: ["ref", "reason"], forbids: ["supersededBy", "note"] },
+};
 
 export const lifecycleTools: ToolSpec[] = [
   {
@@ -413,89 +490,75 @@ export const lifecycleTools: ToolSpec[] = [
     },
   },
 
-  // ── Supersession (spec-521 dec-5) ─────────────────────────
-  // Agent-callable BY DESIGN: the agent authoring the successor is the one who knows
-  // the predecessor was absorbed, and making this a tool is what gets the fact
-  // recorded instead of typed into a title. It withholds nothing — full content is
-  // still served under a lead line — which is precisely why it is safe for an agent
-  // to set, where archiving (which withholds) stays human-only (dec-6).
+  // ── spec: a Spec's lifecycle records, by verb (spec-511 t-12, dec-8) ──
+  // Folded from supersede_spec (spec-521 dec-5) and override_done_gate (spec-566),
+  // now retired aliases. Both carry lifecycle intent, so each stays a named verb
+  // [per std-54]. Supersession is agent-callable BY DESIGN: the agent authoring the
+  // successor is the one who knows the predecessor was absorbed, and it withholds
+  // nothing (full content is still served under a lead line), which is why it is
+  // safe for an agent to set while archiving (which withholds) stays human-only.
   {
-    name: "supersede_spec",
-    annotations: { title: "Supersede Spec", readOnlyHint: false, destructiveHint: false },
+    name: "spec",
+    annotations: { title: "Spec", readOnlyHint: false, destructiveHint: false },
     description:
-      "Record that one Spec has been SUPERSEDED by another: it shipped, and a later Spec changed it. " +
-      "Use this when you author or discover a Spec that absorbs, replaces or re-architects an earlier one — instead of noting it in a title or a prose 'Reconciliation with…' section. " +
-      "Non-destructive: the superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor, so nobody reconciles against stale intent. The successor carries the mirror. " +
-      "Pass `supersededBy: null` to CLEAR a pointer recorded in error — one call, no residue. " +
-      "Many Specs may point at one successor; cycles are refused. Doc-level only — an individual decision or section cannot be superseded. " +
-      "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. If you think a Spec's premise is gone, register an Issue against it (type 'todo') while it is still live and let a person decide.",
+      "A Spec's lifecycle records, by verb. Both are on the record and non-destructive.\n" +
+      "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. Use this when you author or discover a Spec that absorbs, replaces or re-architects an earlier one, instead of noting it in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
+      "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. If you think a Spec's premise is gone, register an Issue against it (type 'todo') while it is still live and let a person decide.\n" +
+      "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with accept_ac_supersession or reject_ac_supersession is the ordinary path; reach for this only when neither is right. Refused when nothing is blocked. Propose through `render_confirmation` FIRST.",
     schema: {
+      verb: z.enum(["supersede", "override"]).describe("supersede | override."),
       ref: z
         .string()
-        .describe("Canonical ref to the Spec being superseded, e.g. `mindset/main/specs/spec-N`."),
+        .describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`. NOT a UUID."),
       supersededBy: z
         .string()
         .nullable()
+        .optional()
         .describe(
-          "Canonical ref to the SUCCESSOR Spec — the one that now carries current intent. Must be a Spec in the same Memex, and must not itself be archived or superseded. Pass null to clear an existing supersession record.",
+          "supersede (required): canonical ref to the SUCCESSOR Spec, the one that now carries current intent. Must be a Spec in the same Memex, and must not itself be archived or superseded. Pass null to clear an existing supersession record.",
         ),
       note: z
         .string()
         .optional()
         .describe(
-          `Why it was superseded — a pointer, not an argument (max ${SUPERSESSION_NOTE_MAX_LENGTH} characters). E.g. "absorbed into the channel-aware footer projection".`,
+          `supersede, optional: why it was superseded — a pointer, not an argument (max ${SUPERSESSION_NOTE_MAX_LENGTH} characters). E.g. "absorbed into the channel-aware footer projection".`,
+        ),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          "override (required): why this Spec closes with the rewrite unaccepted. Recorded verbatim against your name — the server never invents one.",
         ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const ref = input.ref as string;
-      const supersededByRef = input.supersededBy as string | null;
-      const note = (input.note as string | undefined) ?? null;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const verb =
+        typeof input.verb === "string" && Object.hasOwn(SPEC_VERBS, input.verb)
+          ? SPEC_VERBS[input.verb]
+          : undefined;
+      if (!verb) {
         throw new ValidationError(
-          `supersede_spec expects a doc-level ref; got ${resolved.entity.kind}.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of supersede, override.`,
         );
       }
-      const { memexId, slugs } = resolved;
-
-      // Resolving the successor through the SAME ctx is what enforces the
-      // same-Memex + caller-is-a-member half of ac-15 per surface: each surface's
-      // resolver applies its own tenancy/membership check, and an archived successor
-      // is refused by the dec-1 guard before we even get here. The service asserts
-      // the same-Memex invariant again in code (std-36: RLS is ENABLE not FORCE, so
-      // the policy is not what stands between these rows).
-      let successorDocId: string | null = null;
-      if (supersededByRef !== null) {
-        const successor = await resolveRefArg(ctx, supersededByRef, "supersededBy");
-        if (!isDocLikeKind(successor.entity.kind)) {
-          throw new ValidationError(
-            `supersededBy expects a doc-level ref; got ${successor.entity.kind}.`,
-          );
-        }
-        successorDocId = successor.doc.id;
-      }
-
-      const updated = await supersedeSpec(
-        memexId,
-        resolved.doc.id,
-        successorDocId,
-        note,
-        reqCtx(ctx),
+      const name = input.verb as string;
+      // `supersededBy: null` is a value (it clears), so only undefined is missing.
+      const missing = verb.needs.filter(
+        (arg) => input[arg] === undefined || (arg !== "supersededBy" && input[arg] === ""),
       );
-
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, resolved.doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return await formatState(url, state, ctx);
+      if (missing.length > 0) {
+        throw new ValidationError(
+          `\`spec(verb: "${name}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
+        );
       }
-      const freshRef = buildDocRef(slugs, updated);
-      if (successorDocId === null) {
-        return `Spec ref: ${freshRef} is no longer marked superseded.`;
+      const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+      if (supplied.length > 0) {
+        throw new ValidationError(
+          `\`spec(verb: "${name}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}.`,
+        );
       }
-      const successorDoc = await getDoc(memexId, successorDocId);
-      return `Spec ref: ${freshRef} is now superseded by ${successorDoc.handle}. Every read of it leads with that pointer; ${successorDoc.handle} carries the mirror.`;
+      return verb.run(input, ctx);
     },
   },
 

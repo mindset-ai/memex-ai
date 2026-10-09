@@ -483,6 +483,8 @@ describe('drift guard — disabled/removed tools never reappear as calls', () =>
     'add_clause',
     'edit_clause',
     'delete_clause',
+    'supersede_spec',
+    'override_done_gate',
     'list_briefs',
     'list_specs',
     'find_symbol',

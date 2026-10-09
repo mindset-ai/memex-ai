@@ -395,15 +395,22 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { 'set-sensitive': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
-    // spec-521 dec-5. homePhase: null — supersession is not phase-bound; a Spec can
-    // be superseded at any point in its life, including after it is done.
-    name: 'supersede_spec',
+    // spec-511 t-12 (dec-8): folded from supersede_spec and override_done_gate (now
+    // retired aliases). Both carry lifecycle intent, so each stays a named verb
+    // [per std-54]; publish_spec and update_doc fold in later, as `update`, once no
+    // 0.2.x checkout plugin arms on update_doc's name. homePhase: null on both:
+    // supersession is not phase-bound (spec-521 dec-5), and override clears the
+    // done-gate whenever it blocks.
+    name: 'spec',
     summary:
-      "Record that one Spec supersedes another. Non-destructive: content is still served, but reads of the superseded Spec lead with a pointer to its successor. supersededBy: null clears it; cycles refused.",
-    args: 'supersede_spec(ref, supersededBy, note?)',
+      "A Spec's lifecycle records by verb. supersede (ref, supersededBy; null clears; note?): its reads lead with the successor. override (ref, reason): close it past an unaccepted AC supersession, on record.",
+    args: 'spec(verb, ref, supersededBy?, note?, reason?)',
     group: 'planning',
     resource: 'spec',
-    verbs: { supersede: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      supersede: { homePhase: null, readOnly: false, destructive: false },
+      override: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
 
   // ── Build phase (build) ───────────────────────────────────
@@ -667,15 +674,6 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'build',
     resource: 'ac',
     verbs: { 'reject-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'override_done_gate',
-    summary:
-      "Close a Spec over an unaccepted supersession proposal, on the record: who, when and why, counted beside its coverage. Deciding the proposal is the ordinary path; this is the sanctioned way past the gate.",
-    args: 'override_done_gate(ref, reason)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'override-done-gate': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'link_ac_to_decision',
