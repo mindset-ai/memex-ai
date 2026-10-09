@@ -374,6 +374,18 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `clause({ verb: 'delete', ref })` instead; `clause({ verb: 'restore', ref })` undoes it.",
   },
 
+  // ── spec-511 t-12 (dec-8): the two lifecycle records fold into `spec` ──
+  supersede_spec: {
+    tool: 'spec',
+    verb: 'supersede',
+    note: "Use `spec({ verb: 'supersede', ref, supersededBy, note })` instead; `supersededBy: null` clears it.",
+  },
+  override_done_gate: {
+    tool: 'spec',
+    verb: 'override',
+    note: "Use `spec({ verb: 'override', ref, reason })` instead.",
+  },
+
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──
   register_issue: {
     tool: 'issue',

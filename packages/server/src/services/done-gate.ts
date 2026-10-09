@@ -134,7 +134,7 @@ export function formatDoneGateRefusal(specRef: string, blockers: GateBlocker[]):
     `  accept_ac_supersession({ ref: '${specRef}/acs/ac-${blockers[0]!.acSeq}' })\n` +
     `  reject_ac_supersession({ ref: '${specRef}/acs/ac-${blockers[0]!.acSeq}' })\n\n` +
     `Or proceed anyway on the record — who, when and why are kept and counted beside this Spec's coverage:\n` +
-    `  override_done_gate({ ref: '${specRef}', reason: '...' })`
+    `  spec({ verb: 'override', ref: '${specRef}', reason: '...' })`
   );
 }
 

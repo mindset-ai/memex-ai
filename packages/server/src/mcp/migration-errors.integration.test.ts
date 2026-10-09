@@ -97,6 +97,8 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   add_clause: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [] },
   edit_clause: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy." },
   delete_clause: { ref: `${STD}/clauses/cl-2` },
+  supersede_spec: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9." },
+  override_done_gate: { ref: D, reason: "The rewrite was agreed out of band." },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -187,6 +189,8 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   add_clause: { tool: "clause", arguments: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [], verb: "add" } },
   edit_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy.", verb: "edit" } },
   delete_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, verb: "delete" } },
+  supersede_spec: { tool: "spec", arguments: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9.", verb: "supersede" } },
+  override_done_gate: { tool: "spec", arguments: { ref: D, reason: "The rewrite was agreed out of band.", verb: "override" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)
