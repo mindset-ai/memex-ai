@@ -63,6 +63,19 @@ describe("spec-511: the out-of-date checkout plugin notice", () => {
     expect(await pluginUpdateNoticeFor(userId, session())).toContain("claude plugin update");
   });
 
+  it("asks the agent to relay it to the user word for word, refreshing the marketplace first", async () => {
+    // Prod, 2026-10-07 to 10-09: the notice reached one 0.2.x user's agent in 14
+    // sessions and was never passed on. Advice reads as optional; an instruction
+    // with the text to say does not leave the agent the choice of paraphrase.
+    const notice = await pluginUpdateNoticeFor(await userWithKey({ version: null, usedDaysAgo: 1 }), session());
+    expect(notice).toContain("relay this to the user word for word");
+    const marketplace = notice!.indexOf("claude plugin marketplace update memex");
+    const update = notice!.indexOf("claude plugin update memex-checkout@memex");
+    expect(marketplace).toBeGreaterThan(-1);
+    expect(marketplace).toBeLessThan(update);
+    expect(update).toBeLessThan(notice!.indexOf("/reload-plugins"));
+  });
+
   it("the once-per-session claim holds across instances: another process deciding afresh is refused", async () => {
     // A second user in the SAME session misses this process's per-session cache, so
     // it reaches the shared claim — which the first user's notice already took.
