@@ -99,13 +99,18 @@ const PRE_REFACTOR = {
   //   text, all 1160 other-tool combinations are byte-identical (all untouched), and
   //   clause's 20 equal add_clause's with only the tool rationale swapped for the
   //   merged one.
-  combinations: 1180,
+  //   t-12 spec fold (dec-8): supersede_spec / override_done_gate → spec. Was 1180 /
+  //   11_140_030 / d0a8ee59…. With no substitution at all, the 1140 other-tool
+  //   combinations are byte-identical to develop's, and spec's 20 equal
+  //   supersede_spec's with only the name and the tool rationale swapped for the
+  //   merged one. The ac-15 phase prompts are unchanged.
+  combinations: 1160,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 11_140_030,
-  sha256: 'd0a8ee59c4d2223fae55e6522e507dd24e3bf015e47ac280cbfdcd700a4e02b8',
+  totalChars: 10_951_421,
+  sha256: '4a411e6aadb25cc024625dc71beaa34c835e2c75239643d82138496b60121ca4',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

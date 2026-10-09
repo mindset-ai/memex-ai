@@ -7,7 +7,7 @@
 // recorded in the SUCCESSOR's title while the predecessor stayed active,
 // hand-written "Reconciliation with spec-N" sections, an "On Ice" tag), which is the
 // tell that the model was missing a primitive. People were already typing this fact;
-// supersede_spec catches the keystroke as data.
+// spec(verb: "supersede") catches the keystroke as data.
 //
 // WHY IT IS AGENT-CALLABLE WHILE ARCHIVING IS NOT (dec-6). Supersession WITHHOLDS
 // NOTHING — it adds a pointer, serves the full content, and clears with one call.

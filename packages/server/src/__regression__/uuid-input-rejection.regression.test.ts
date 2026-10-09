@@ -215,6 +215,9 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "standard:propose-change": { ref: undefined, operations: [{ op: "delete", ref: FAKE_UUID }] },
   // register refuses `ref`: the Spec it homes the Issue on rides `spec_ref`.
   "issue:register": { ref: undefined, spec_ref: FAKE_UUID, title: "x", body: "x", type: "bug" },
+  // supersede needs a successor (null clears, so it reaches the ref guard without one).
+  "spec:supersede": { supersededBy: null },
+  "spec:override": { reason: "x" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */

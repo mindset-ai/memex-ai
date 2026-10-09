@@ -85,10 +85,12 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // mutate() per std-8, so the byline control and the title banner both pick the
   // change up live off the bus rather than on a refresh.
   set_sensitive: [{ entity: "document", action: "updated" }],
-  // spec-521 dec-5: supersede_spec writes the three supersession columns on
-  // `documents` (or nulls them when clearing) → document/updated. std-8: it goes
-  // through mutate() so the Spec page picks the banner up live off the bus.
-  supersede_spec: [{ entity: "document", action: "updated" }],
+  // spec-511 t-12 (dec-8): spec(verb: supersede | override). supersede (spec-521
+  // dec-5) writes the three supersession columns on `documents` (or nulls them when
+  // clearing); override (spec-566 t-7, dec-7 / dec-10) writes the journal row inside
+  // the mutate() callback and emits on the owning Spec. Both → document/updated
+  // [std-8], so the Spec page and the board pick them up live off the bus.
+  spec: [{ entity: "document", action: "updated" }],
   // tags (spec-418) — agent/handlers/tags.ts curation tools call the tags service.
   // createTag emits one tag event; rename/delete additionally fan out one
   // document.updated per carrying Spec (dec-4), all inside a single mutate().
@@ -166,10 +168,6 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "comment", action: "updated" },
   ],
   reject_ac_supersession: [{ entity: "comment", action: "updated" }],
-  // spec-566 t-7 (dec-7 / dec-10): the override writes the journal row inside
-  // the mutate() callback and emits on the owning Spec, so the board and any
-  // open Spec page see the override count move in real time [std-8].
-  override_done_gate: [{ entity: "document", action: "updated" }],
   // issues.ts
   // spec-511 t-12: register (issue/created), update + resolve (issue/updated) and
   // convert-to-task (task + ac created, issue updated) are verbs of `issue`.

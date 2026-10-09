@@ -152,7 +152,7 @@ describe("spec-566 ac-20 — the gate refuses, and says what clears it", () => {
     // proceeds anyway.
     expect(message).toContain("accept_ac_supersession");
     expect(message).toContain("reject_ac_supersession");
-    expect(message).toContain("override_done_gate");
+    expect(message).toContain("spec({ verb: 'override'");
   });
 
   it("carries the typed discriminator, not a bare error [ac-29, server half]", async () => {

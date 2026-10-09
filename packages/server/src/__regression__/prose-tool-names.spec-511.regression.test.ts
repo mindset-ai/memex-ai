@@ -155,6 +155,7 @@ const EVER_SHIPPED: readonly string[] = [
   "set_spec_role",
   "skill",
   "skill_file",
+  "spec",
   "standard",
   "supersede_spec",
   "tag",

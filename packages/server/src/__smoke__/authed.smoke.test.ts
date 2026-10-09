@@ -597,8 +597,10 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const succRef = parseRef(mcpTextPayload(succ.body));
       expect(succRef).toBeTruthy();
 
-      // SET — the tool exists on the deployed surface and accepts a ref pair + note.
-      const set = await callMcpTool("supersede_spec", {
+      // SET — the tool exists on the deployed surface and accepts a ref pair + note
+      // (spec(verb: "supersede") since spec-511 t-12; supersede_spec is its alias).
+      const set = await callMcpTool("spec", {
+        verb: "supersede",
         ref: predRef!,
         supersededBy: succRef!,
         note: "absorbed by the smoke successor",
@@ -622,14 +624,16 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(readSucc).toContain("Replaces ");
 
       // GUARD — a cycle is refused on the live surface, not just in unit tests.
-      const cycle = await callMcpTool("supersede_spec", {
+      const cycle = await callMcpTool("spec", {
+        verb: "supersede",
         ref: succRef!,
         supersededBy: predRef!,
       });
       expect(!!cycle.body.error || cycle.body.result?.isError === true).toBe(true);
 
       // CLEAR — one call removes the pointer and the lead line with it.
-      const cleared = await callMcpTool("supersede_spec", {
+      const cleared = await callMcpTool("spec", {
+        verb: "supersede",
         ref: predRef!,
         supersededBy: null,
       });
