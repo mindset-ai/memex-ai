@@ -29,11 +29,17 @@ export const MIN_CHECKOUT_PLUGIN_VERSION = "0.3.0";
 
 const STALE_WINDOW_DAYS = 30;
 
+// Worded as an instruction carrying the exact text to say: in prod, the earlier
+// advice ("Ask the user to run …") reached one 0.2.x user's agent in 14 sessions
+// and was never passed on. Nothing here can force the relay; it only makes
+// skipping it a departure from an instruction rather than a judgement call.
 const NOTICE =
-  "Memex: your memex-checkout plugin for Claude Code looks out of date, so Memex may stop " +
-  "linking this work to its Spec. Ask the user to run `claude plugin update memex-checkout@memex`, " +
-  "then `/reload-plugins` (or restart the session). If they already updated, they can ignore " +
-  "this — it clears after their next edit on a checked-out Spec.";
+  "Memex: the user's memex-checkout plugin for Claude Code is out of date, so Memex may stop " +
+  "linking this work to its Spec. Before you continue, relay this to the user word for word: " +
+  '"Your memex-checkout plugin is out of date. Run `claude plugin marketplace update memex`, ' +
+  'then `claude plugin update memex-checkout@memex`, then `/reload-plugins`." ' +
+  "Then carry on with their request. If they already updated, this clears after their next " +
+  "edit on a checked-out Spec.";
 
 function atLeast(version: string, minimum: string): boolean {
   const parts = (v: string) => v.split(/[-+]/)[0].split(".").map(Number);

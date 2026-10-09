@@ -78,7 +78,7 @@ describe("spec-511: the out-of-date plugin notice on /mcp", () => {
   it("leads the first response of a session for a 0.2.0 plugin user, and only the first", async () => {
     const session = `pun-${randomUUID()}`;
     const first = await firstText(stale.token, session, stale.memex);
-    expect(first.split("\n")[0]).toMatch(/^Memex: your memex-checkout plugin for Claude Code looks out of date/);
+    expect(first.split("\n")[0]).toMatch(/^Memex: the user's memex-checkout plugin for Claude Code is out of date/);
     expect(first).toContain("claude plugin update memex-checkout@memex");
     const second = await firstText(stale.token, session, stale.memex);
     expect(second).not.toContain("memex-checkout plugin");
