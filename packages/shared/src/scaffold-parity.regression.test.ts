@@ -68,11 +68,11 @@ const ORG_FIXTURE: readonly GuidanceBlock[] = [
   {
     kind: 'guidance_block',
     source: 'org',
-    target: { tool: 'create_task' },
+    target: { tool: 'task' },
     text: 'ORG-TOOL-CREATE_TASK-1',
     enabled: true,
     order: 1,
-    rationale: 'fixture — tool=create_task org block',
+    rationale: 'fixture — tool=task org block',
     orgId: 'org-fixture',
     authorId: 'user-fixture',
   },
@@ -80,11 +80,11 @@ const ORG_FIXTURE: readonly GuidanceBlock[] = [
   {
     kind: 'guidance_block',
     source: 'org',
-    target: { tool: 'create_task', phase: 'build' },
+    target: { tool: 'task', phase: 'build' },
     text: 'ORG-TOOL-PHASE-CREATE_TASK-BUILD-1',
     enabled: true,
     order: 2,
-    rationale: 'fixture — (tool=create_task, phase=build) org block',
+    rationale: 'fixture — (tool=task, phase=build) org block',
     orgId: 'org-fixture',
     authorId: 'user-fixture',
   },
@@ -131,7 +131,7 @@ const RUBRIC_ORG_FIXTURE: readonly GuidanceBlock[] = [
   {
     kind: 'guidance_block',
     source: 'org',
-    target: { tool: 'create_task' },
+    target: { tool: 'task' },
     text: 'ORG-TOOL-LEAK-CANDIDATE-1',
     enabled: true,
     order: 1,
@@ -277,15 +277,15 @@ describe('toNudge Org-block targeting (ac-30)', () => {
           phase: phaseNode.phase,
           orgBlocks: [...ORG_FIXTURE],
         });
-        if (toolNode.name === 'create_task') {
+        if (toolNode.name === 'task') {
           expect(
             out,
-            `tool=create_task org block missing from (tool=create_task, phase=${phaseNode.phase})`,
+            `tool=task org block missing from (tool=task, phase=${phaseNode.phase})`,
           ).toContain('ORG-TOOL-CREATE_TASK-1');
         } else {
           expect(
             out,
-            `tool=create_task org block leaked into (tool=${toolNode.name}, phase=${phaseNode.phase})`,
+            `tool=task org block leaked into (tool=${toolNode.name}, phase=${phaseNode.phase})`,
           ).not.toContain('ORG-TOOL-CREATE_TASK-1');
         }
       }
@@ -304,13 +304,13 @@ describe('toNudge Org-block targeting (ac-30)', () => {
           orgBlocks: [...ORG_FIXTURE],
         });
         const expectHit =
-          toolNode.name === 'create_task' && phaseNode.phase === 'build';
+          toolNode.name === 'task' && phaseNode.phase === 'build';
         if (expectHit) {
           expect(out).toContain('ORG-TOOL-PHASE-CREATE_TASK-BUILD-1');
         } else {
           expect(
             out,
-            `(tool=create_task, phase=build) org block leaked into ` +
+            `(tool=task, phase=build) org block leaked into ` +
               `(tool=${toolNode.name}, phase=${phaseNode.phase})`,
           ).not.toContain('ORG-TOOL-PHASE-CREATE_TASK-BUILD-1');
         }

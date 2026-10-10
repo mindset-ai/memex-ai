@@ -183,7 +183,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
    - Use \`section({ verb: "update", ref: <section-ref>, content })\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
    - Use \`section({ verb: "add", ref: <doc-ref>, sectionType, content, title? })\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
    - When a genuine choice surfaces that would block progress, log it with \`create_decision(<doc-ref>, title, context?)\` rather than hiding it in prose.
-   - When concrete work emerges (and you're past planning), capture it with \`create_task(<doc-ref>, ...)\`.
+   - When concrete work emerges (and you're past planning), capture it with \`task({ verb: "create", ref: <doc-ref>, ... })\`.
 4. Propose changes before making them — show the user the before/after or the new section content, get agreement, then apply. The document is the source of truth; keep it coherent.`,
   },
 
@@ -220,9 +220,9 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 1. Call \`list_tasks("<memex>/${docTypePath(s.docType)}/${s.handle}", { readyOnly: true })\` — currently ${s.readyTasks} ready. Pick the top one (or ask if several are equally viable). Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. **Search standards before writing code.** \`search_memex({ memex: "<namespace>/<memex>", query: "...", kind: 'standard' })\` for the domain or rule the task touches; read each match with \`get_doc(<standard-ref>)\`. **If nothing matches:** note the gap. Once the pattern stabilises, create the standard with \`create_doc({ memex, title, sections, docType: 'standard' })\` so the next agent inherits the rule — don't bake the choice silently into code.
 3. **Read existing code first.** Use your coding tool's search (grep / ripgrep / editor symbol search) to see what the codebase already does in this area. The dominant source of agent rework is generating from scratch when an answer already exists in the repo.
-4. Mark the task \`in_progress\` via \`update_task(<task-ref>, { status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`update_task\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
+4. Mark the task \`in_progress\` via \`task({ verb: "update", ref: <task-ref>, status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`update_task\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
 5. **Verify in the shape of the task** before marking \`complete\` — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + behavior unchanged; docs / config / UX need a contextual smoke check. Walk acceptance criteria against the running system, not the diff.
-6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`update_task(<task-ref>, { addBlocker: "D-N" })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
+6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`task({ verb: "update", ref: <task-ref>, addBlockerRef: <dec-ref> })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
     },
   },
 

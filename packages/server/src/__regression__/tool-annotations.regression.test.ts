@@ -102,7 +102,7 @@ interface AuditRow {
   openFinding?: string;
 }
 const DELETE_AUDIT: readonly AuditRow[] = [
-  { tool: "delete_task", verb: "delete", effect: "hard",
+  { tool: "task_delete", verb: "delete", effect: "hard",
     evidence: "services/tasks.ts deleteTask → db.delete(tasks); FK cascade drops deps, AC links, facet ballots and task-anchored comments" },
   { tool: "kick_task_to_issue", verb: "kick-from-task", effect: "hard",
     evidence: "services/issues.ts kickTaskToIssue → tx.delete(tasks), same cascade; only title + reason survive in the Issue" },
@@ -171,8 +171,8 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "set_sensitive:set-sensitive",
   "spec:update",
   "spec:supersede",
-  "create_task:create",
-  "update_task:update",
+  "task:create",
+  "task:update",
   "write_qa_report:write-qa-report",
   "standard:flag-drift",
   "standard:propose-change",

@@ -685,9 +685,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["list_tasks", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       [
-        "create_task",
+        "task:create",
         {
           input: () => ({
+            verb: "create",
             ref: refForDoc(slugs, docHandle),
             title: "RefEmit new task",
             description: "x",
@@ -695,15 +696,16 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_task",
+        "task:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "tasks", taskSeq1),
             status: "in_progress",
           }),
         },
       ],
-      ["delete_task", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
+      ["task_delete", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
       [
         "comment:add",
         {

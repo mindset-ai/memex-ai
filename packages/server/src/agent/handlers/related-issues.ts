@@ -106,6 +106,6 @@ export function relatedIssuesNudge(
   return (
     `\n\nRelated Issues (informational — may inform this decision; nothing was changed):\n` +
     lines.join("\n") +
-    `\nReview with \`get_issue({ ref: '<one of the above>' })\`; pull one into the work with \`create_task\` if it bears on this decision.`
+    `\nReview with \`get_issue({ ref: '<one of the above>' })\`; pull one into the work with \`task({ verb: 'create' })\` if it bears on this decision.`
   );
 }

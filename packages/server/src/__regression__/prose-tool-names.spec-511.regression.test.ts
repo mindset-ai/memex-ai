@@ -62,6 +62,9 @@ interface Prose {
 const NOT_TOOLS: Record<string, string> = {
   set_config: "Postgres function called in db/connection.ts SQL",
   create_new: "a render_choices option value in the creation prompt",
+  // spec-511 t-13: task_delete made `task` a tool prefix, so this backticked table name
+  // now reads as a candidate.
+  task_satisfies_ac: "the task ↔ AC link table, named in the decisions-need-acs guidance",
 };
 
 // Source files left out of part 3, each with the reason and the way out.
@@ -160,6 +163,8 @@ const EVER_SHIPPED: readonly string[] = [
   "supersede_spec",
   "tag",
   "tag_delete",
+  "task",
+  "task_delete",
   "unassign_spec",
   "unclaim_spec",
   "update_ac",

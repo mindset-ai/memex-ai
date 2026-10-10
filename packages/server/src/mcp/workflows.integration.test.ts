@@ -236,7 +236,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     }
 
     // 8. create_task with acceptance criteria
-    const createTaskRes = await callTool(actor.user.id, "create_task", {
+    const createTaskRes = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Wire scrypt verifier",
       description: "Replace bcrypt.compare with the new scrypt path.",
@@ -252,7 +253,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     expect(t).toBeTruthy();
 
     // 9. update_task({status:'in_progress'})
-    const inProgRes = await callTool(actor.user.id, "update_task", {
+    const inProgRes = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec!, t!.seq),
       status: "in_progress",
     });
@@ -261,7 +263,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     expect(tInProgress!.status).toBe("in_progress");
 
     // 10. update_task({status:'complete'})
-    const completeRes = await callTool(actor.user.id, "update_task", {
+    const completeRes = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec!, t!.seq),
       status: "complete",
     });
@@ -573,13 +576,15 @@ describe("update_task completion nudge", () => {
     // spec-485 ac-9: this file no longer asserts the removed build→verify
     // auto-promote; the completion nudge (separate path) is the sole signal.
     tagAc("mindset-prod/memex-building-itself/specs/spec-485/acs/ac-9");
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Standalone nudge task",
       description: "No dependents — nudge should appear without unblocked-dependents hint.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "Standalone nudge task") });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "complete",
     });
@@ -590,24 +595,28 @@ describe("update_task completion nudge", () => {
   });
 
   it("emits the nudge after the unblocked-dependents hint when blockers exist", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Upstream nudge task",
       description: "Will be completed to unblock downstream.",
     });
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Downstream nudge task",
       description: "Blocked by upstream.",
     });
     const upstream = await db.query.tasks.findFirst({ where: eq(tasks.title, "Upstream nudge task") });
     const downstream = await db.query.tasks.findFirst({ where: eq(tasks.title, "Downstream nudge task") });
-    await callTool(actor.user.id, "update_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, downstream!.seq),
       addBlockerRef: refForTask(actor, spec, upstream!.seq),
     });
 
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, upstream!.seq),
       status: "complete",
     });
@@ -620,13 +629,15 @@ describe("update_task completion nudge", () => {
   });
 
   it("does NOT emit the nudge on status=in_progress", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "In-progress nudge task",
       description: "Negative case for the nudge.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "In-progress nudge task") });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "in_progress",
     });
@@ -635,17 +646,20 @@ describe("update_task completion nudge", () => {
   });
 
   it("does NOT emit the nudge on status=not_started", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Reset nudge task",
       description: "Move forward then back to not_started.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "Reset nudge task") });
-    await callTool(actor.user.id, "update_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "in_progress",
     });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "not_started",
     });

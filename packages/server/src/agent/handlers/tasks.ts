@@ -35,7 +35,7 @@ async function describeServedSet(
   }
   const hasAcs = await afterCommit("create_task servesAcs nudge", () => specHasActiveAcs(memexId, docId));
   return hasAcs.ok && hasAcs.value
-    ? " — serves no acceptance criterion: name them with servesAcs (update_task can still add them)."
+    ? " — serves no acceptance criterion: name them with servesAcs (task(verb: 'update') can still add them)."
     : "";
 }
 
@@ -83,6 +83,7 @@ import {
   isDocLikeKind,
   reqCtx,
   resolveRefArg,
+  type ToolCtx,
   type ToolSpec,
   contentOptionalsOf,
 } from "./tool-contract.js";
@@ -129,6 +130,355 @@ async function findNewlyUnblockedDependents(
     .map((t) => ({ id: t.id, seq: t.seq }));
 }
 
+type TaskVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+const createVerb: TaskVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const title = input.title as string;
+  const description = input.description as string;
+  const acceptanceCriteria = input.acceptanceCriteria as
+    | Array<{ description: string; done: boolean }>
+    | undefined;
+  // The shared schema lets update clear with null; create has nothing to clear.
+  const sectionRef = (input.sectionRef ?? undefined) as string | undefined;
+
+  const resolved = await resolveRefArg(ctx, ref);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `task(verb: "create") expects a doc-level ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs } = resolved;
+  // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53): a refused ref
+  // must leave no task behind.
+  const servesAcRefs = input.servesAcs as string[] | undefined;
+  const servesAcIds =
+    servesAcRefs !== undefined
+      ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
+      : undefined;
+  // FACET BALLOT — REQUIRED where the Memex has a facet vocabulary (re-tightened from
+  // the spec-423 dec-5 optional relaxation). ABSENT ballot + non-empty vocab → hard
+  // fail with a re-handing remediation error (BEFORE creating, so no orphan task);
+  // PROVIDED ballot → validate strictly (re-hand on an invalid one). An empty-vocab
+  // Memex (bare test fixtures) needs no ballot. The channel tailors the error: only a
+  // non-in-app caller gets the "reload your MCP server" branch.
+  const hasBallot = input.facetBallot !== undefined;
+  const ballot = parseBallotArg(input.facetBallot);
+  const vocab = await requireBallotForMemex(
+    memexId,
+    // spec-499 dec-2 — see the matching call in handlers/decisions.ts: argument
+    // NAMES only, so an absent ballot can be diagnosed rather than merely reported.
+    { provided: hasBallot, ballot, receivedArgNames: Object.keys(input) },
+    {
+      noun: "task",
+      channel: ctx.channel,
+      // spec-565 ac-4 — DERIVED from create_task's own schema (below), never hand-listed:
+      // a literal here goes stale the day the verb gains an optional, and the
+      // refusal would then describe a contract that no longer exists.
+      declaredOptionals: CREATE_TASK_OPTIONALS,
+    },
+  );
+  const task = await createTask(
+    memexId,
+    doc.id,
+    title,
+    description,
+    acceptanceCriteria,
+    sectionRef,
+    reqCtx(ctx),
+    { servesAcIds },
+  );
+  const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: task.seq });
+  // spec-579: the task is committed; what follows only describes it, so a failed read
+  // degrades to no line rather than reporting the create as failed (std-53).
+  const servesSuffix = await describeServedSet(task.id, servesAcIds !== undefined, memexId, doc.id);
+  // Store + route the ballot only when one was provided (the top-K governing-standards
+  // readout is its payoff); an absent ballot contributes no facet routing.
+  const readout = hasBallot
+    ? await storeRouteAndReadout({
+        memexId,
+        specDocId: doc.id,
+        noun: "task",
+        rowId: task.id,
+        ownerRef: taskRef,
+        queryText: `${title}\n${description}`,
+        ballot,
+        vocab,
+        ctx: reqCtx(ctx),
+        // spec-560 dec-3: declared, never defaulted (std-50).
+        writeKind: "create",
+      })
+    : "";
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, doc.id);
+    const url = await ctx.workspaceUrl(memexId);
+    return (await formatState(url, state, ctx)) + readout;
+  }
+  return `Task created: ref: ${taskRef} "${task.title}"${servesSuffix}${readout}`;
+};
+
+const updateVerb: TaskVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const status = input.status as string | undefined;
+  const title = input.title as string | undefined;
+  const description = input.description as string | undefined;
+  const acceptanceCriteria = input.acceptanceCriteria as
+    | Array<{ description: string; done: boolean }>
+    | undefined;
+  const sectionRef = input.sectionRef as string | null | undefined;
+  const addBRef = input.addBlockerRef as string | undefined;
+  const rmBRef = input.removeBlockerRef as string | undefined;
+
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "task") {
+    throw new ValidationError(
+      `task(verb: "update") expects a task ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const taskUuid = entity.row.id;
+  // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53).
+  const servesAcRefs = input.servesAcs as string[] | undefined;
+  const servesAcIds =
+    servesAcRefs !== undefined
+      ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
+      : undefined;
+
+  // Resolve a blocker ref → service-layer handle string. The blocker must
+  // live in the same parent doc as the task; the service rejects cross-doc
+  // blockers via its `getDecision/getTask(docId)` lookup, but we double-
+  // check here so the error surfaces at the boundary.
+  const resolveBlockerRef = async (
+    blockerRef: string,
+    argName: string,
+  ): Promise<string> => {
+    const br = await resolveRefArg(ctx, blockerRef, argName);
+    if (br.doc.id !== doc.id) {
+      throw new ValidationError(
+        `${argName} must point to an entity in the same parent doc.`,
+      );
+    }
+    if (br.entity.kind === "decision") {
+      return `D-${br.entity.row.seq}`;
+    }
+    if (br.entity.kind === "task") {
+      return `T-${br.entity.row.seq}`;
+    }
+    throw new ValidationError(
+      `${argName} must resolve to a decision or task; got ${br.entity.kind}.`,
+    );
+  };
+
+  const messages: string[] = [];
+  // dec-10: the routed-standards footer re-surfaced when a task goes in_progress,
+  // and again (retrospective-audit framing) when it completes. Mutually exclusive —
+  // `status` is a single value — so at most one is non-empty per call.
+  let inProgressReadout = "";
+  let completedReadout = "";
+  // spec-445 dec-1 — the facet-edit readout, re-surfaced when the ballot is re-cast.
+  let facetEditReadout = "";
+  // spec-560 dec-5 — VALIDATE BEFORE THE WRITE. This used to sit below the field
+  // update, so `update_task({title, facetBallot: <invalid>})` committed the title
+  // and THEN threw: the caller was told the call failed over an edit that landed.
+  // The fix is the ordering, never a guard — wrapping validation would make an
+  // invalid ballot silently accepted, which is spec-499's contract inverted.
+  // `add_clause` (sections.ts) already had this right and said so; its sibling
+  // `edit_clause` did not, and neither did this.
+  const editBallot =
+    input.facetBallot !== undefined ? parseBallotArg(input.facetBallot) : undefined;
+  const editVocab =
+    editBallot !== undefined
+      // spec-565 dec-1: guarded on the ballot being present, so the absent-ballot
+      // diagnosis is unreachable here and `declaredOptionals` would be a value this
+      // site could never use. Validate-only entry point.
+      ? await validateBallotForMemex(memexId, editBallot)
+      : undefined;
+  if (
+    title !== undefined ||
+    description !== undefined ||
+    acceptanceCriteria !== undefined ||
+    sectionRef !== undefined ||
+    servesAcIds !== undefined
+  ) {
+    const updated = await updateTask(memexId, taskUuid, {
+      title,
+      description,
+      acceptanceCriteria,
+      sectionRef,
+      servesAcIds,
+    }, reqCtx(ctx));
+    const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
+    const echoed =
+      servesAcIds !== undefined
+        ? await afterCommit("update_task served-ACs echo", () => servedAcHandles(taskUuid))
+        : undefined;
+    const servesSuffix = echoed?.ok ? ` Task ${servesLine(echoed.value)}.` : "";
+    messages.push(`Task ref: ${taskRef} fields updated.${servesSuffix}`);
+  }
+  // spec-445 dec-1 — edit the task's facet classification through this existing tool:
+  // a COMPLETE verdict REPLACES the stored ballot (task_facet_ballots upserts one per
+  // task) and re-surfaces the governing standards — the same validate+store+route path
+  // create_task takes. Omitted → facets unchanged; a vocab-less Memex is a no-op.
+  if (editBallot !== undefined) {
+    const ballot = editBallot;
+    const vocab = editVocab ?? [];
+    if (vocab.length > 0) {
+      const fresh = await getTask(memexId, taskUuid);
+      const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
+      facetEditReadout = await storeRouteAndReadout({
+        memexId,
+        specDocId: doc.id,
+        noun: "task",
+        rowId: taskUuid,
+        ownerRef: taskRef,
+        queryText: `${fresh.title}\n${fresh.description}`,
+        ballot,
+        vocab,
+        ctx: reqCtx(ctx),
+        // spec-560 dec-3: declared, never defaulted (std-50).
+        writeKind: "recast",
+      });
+      messages.push(`Task ref: ${taskRef} facets updated.`);
+    }
+  }
+  if (status !== undefined) {
+    const updated = await updateTaskStatus(memexId, taskUuid, status, reqCtx(ctx));
+    // dec-10: at the moment execution begins, re-surface the governing standards —
+    // re-derived from the task's STORED ballot over the CURRENT standards corpus
+    // (no new ballot). Often a fresh session picks the task up here with none of the
+    // creation context. Advisory + non-blocking: a routing failure never fails the
+    // update, and a task with no ballot surfaces nothing.
+    if (status === "in_progress") {
+      try {
+        const facetKeys = await taskBallotTrueFacets(taskUuid);
+        if (facetKeys.length > 0) {
+          const fresh = await getTask(memexId, taskUuid);
+          const inProgRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
+          inProgressReadout = await routeAndReadout({
+            memexId,
+            ownerRef: inProgRef,
+            noun: "task",
+            queryText: `${fresh.title}\n${fresh.description}`,
+            facetKeys,
+            occasion: "in_progress",
+          });
+        }
+      } catch {
+        // advisory — never fail update_task on a routing hiccup.
+      }
+    }
+    let unblockedHint = "";
+    // Per dec-1: when completing a task unblocks dependents, name them so
+    // the agent skips the follow-up `list_tasks(readyOnly:true)` call. This
+    // is RESULT-REPORTING (a fact about what the call did), so it stays in
+    // the handler. The "leave a progress comment" STEER is guidance, owned by
+    // composeGuidanceEnvelope — we signal the event, not the words.
+    if (status === "complete") {
+      // spec-560 dec-2: the completion is already committed. This read only
+      // enriches the sentence, so it must not be able to report the completion as
+      // failed — worst case the agent runs list_tasks(readyOnly) itself, which is
+      // exactly the call this hint exists to save.
+      const unblocked = await afterCommit("update_task unblocked-dependents", () =>
+        findNewlyUnblockedDependents(memexId, taskUuid),
+      );
+      if (unblocked.ok && unblocked.value.length > 0) {
+        unblockedHint = ` Unblocked dependents: ${unblocked.value
+          .map((u) => `t-${u.seq}`)
+          .join(", ")}.`;
+      }
+      if (ctx.footerSlot) {
+        // spec-219 comb-through: park the build-completion picture so the
+        // footer can push toward verify the moment the last task is done
+        // (the build->verify analogue of create_ac's build-push).
+        // spec-560 dec-2: deferred — the read runs behind afterCommit in the seat.
+        ctx.footerSlot.compute = async () => {
+          const open = (await listTasks(memexId, doc.id)).filter(
+            (t) => t.status !== "complete",
+          ).length;
+          return { kind: "task_completed", allComplete: open === 0, remaining: open };
+        };
+      }
+      // The retrospective-audit nag (mechanism 1): re-surface the governing
+      // standards at the last checkpoint before the work ships, framed as
+      // "re-read your diff against these and fix drift now". Same routing as
+      // in_progress — the task's STORED ballot over the CURRENT corpus, no new
+      // ballot — only the occasion (and thus the preamble) differs. Advisory +
+      // non-blocking: a routing failure never fails the completion.
+      // KNOWN-WASTEFUL / cache-later: create → in_progress → complete each
+      // re-derive the same sections (same ballot, same-ish query). A routing
+      // cache is the intended fix; deliberately deferred to ship the mechanism.
+      try {
+        const facetKeys = await taskBallotTrueFacets(taskUuid);
+        if (facetKeys.length > 0) {
+          const fresh = await getTask(memexId, taskUuid);
+          const doneRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
+          completedReadout = await routeAndReadout({
+            memexId,
+            ownerRef: doneRef,
+            noun: "task",
+            queryText: `${fresh.title}\n${fresh.description}`,
+            facetKeys,
+            occasion: "completed",
+          });
+        }
+      } catch {
+        // advisory — never fail update_task on a routing hiccup.
+      }
+    }
+    const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
+    messages.push(
+      `Task ref: ${taskRef} status → "${updated.status}".${unblockedHint}`,
+    );
+  }
+  if (addBRef !== undefined) {
+    const handle = await resolveBlockerRef(addBRef, "addBlockerRef");
+    await addBlocker(memexId, taskUuid, handle);
+    const fresh = await getTask(memexId, taskUuid);
+    const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
+    messages.push(
+      `Blocker ${handle} added to ref: ${taskRef} ${formatTaskReadyMarker(fresh)}.`,
+    );
+  }
+  if (rmBRef !== undefined) {
+    const handle = await resolveBlockerRef(rmBRef, "removeBlockerRef");
+    await removeBlocker(memexId, taskUuid, handle);
+    const fresh = await getTask(memexId, taskUuid);
+    const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
+    messages.push(
+      `Blocker ${handle} removed from ref: ${taskRef} ${formatTaskReadyMarker(fresh)}.`,
+    );
+  }
+
+  if (ctx.verbose) {
+    const fresh = await getTask(memexId, taskUuid);
+    const state = await fullDocState(memexId, fresh.docId);
+    const url = await ctx.workspaceUrl(memexId);
+    // spec-219 Phase 2 (sole-author): the completion steer is already
+    // signalled above (kind:'task_completed'); composeGuidanceEnvelope owns
+    // the prose for terse AND verbose. Nothing to park here.
+    return (await formatState(url, state, ctx)) + inProgressReadout + completedReadout + facetEditReadout;
+  }
+
+  if (messages.length === 0) {
+    return "No-op: pass at least one of status, title, description, acceptanceCriteria, sectionRef, servesAcs, facetBallot, addBlockerRef, removeBlockerRef.";
+  }
+  return messages.join(" ") + inProgressReadout + completedReadout + facetEditReadout;
+};
+
+// spec-511 t-13: what each verb cannot do without, and what it refuses rather than
+// ignores, checked before any lookup or write. create_task required ref, title and
+// description; update_task required only ref and runs its own "at least one change"
+// rule. create never took a status or a blocker, so those are refused, not dropped.
+const TASK_VERBS: Readonly<
+  Record<string, { run: TaskVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  create: {
+    run: createVerb,
+    needs: ["ref", "title", "description"],
+    forbids: ["status", "addBlockerRef", "removeBlockerRef"],
+  },
+  update: { run: updateVerb, needs: ["ref"], forbids: [] },
+};
 
 export const tasksTools: ToolSpec[] = [
   {
@@ -214,176 +564,71 @@ export const tasksTools: ToolSpec[] = [
         .join("\n");
     },
   },
+  // spec-511 t-13: folded from create_task and update_task (retired aliases). The hard
+  // delete keeps a tool of its own, task_delete, so its destructiveHint does not ride
+  // on the additive verbs [per std-54].
   {
-    name: "create_task",
-    annotations: { title: "Create task", readOnlyHint: false, destructiveHint: false },
+    name: "task",
+    annotations: { title: "Task", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create a task. Build-phase only — see the two non-negotiable rules in the MCP instructions (tasks only in 'build', resolve open decisions first; a 'decide/choose/figure out/pick' title is a decision-in-disguise → use create_decision instead). Include acceptance criteria.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the parent document, e.g. `mindset/main/specs/spec-N`.",
-        ),
-      title: z.string().describe("Concrete unit of work — outcome, not a research/decide verb."),
-      description: z.string().describe("What the task delivers and any constraints the implementer needs."),
-      acceptanceCriteria: z
-        .array(z.object({ description: z.string(), done: z.boolean().default(false) }))
-        .optional()
-        .describe("Checklist items that gate completion. Each {description, done?:false}."),
-      sectionRef: z.string().optional().describe("Section type this task delivers against."),
-      servesAcs: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "The Spec's acceptance criteria this task makes true, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
-        ),
-      // spec-423 dec-5 — the forced facet ballot. A COMPLETE verdict over the Memex's
-      // facet vocabulary: an explicit true/false for each facet, or none:true for
-      // honest no-facet work. REQUIRED where the Memex has a vocabulary (create_task
-      // FAILS without it); an empty, contradictory, incomplete, or unknown-key ballot is
-      // rejected with the vocabulary re-handed (call the `facets` tool, verb 'list').
-      facetBallot: z
-        .object({
-          verdict: z.record(z.string(), z.boolean()).describe("Complete map: facet slug → true/false."),
-          none: z.boolean().describe("true = this work governs no facet (every verdict false)."),
-        })
-        .optional()
-        .describe(
-          "REQUIRED where this Memex has a facet vocabulary: create_task FAILS without a complete ballot. The facets this work touches, which surface the standards governing it. First call the `facets` tool (verb:'list') to read the vocabulary, then pass a true/false verdict for EVERY facet, or none:true for honest no-facet work.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const title = input.title as string;
-      const description = input.description as string;
-      const acceptanceCriteria = input.acceptanceCriteria as
-        | Array<{ description: string; done: boolean }>
-        | undefined;
-      const sectionRef = input.sectionRef as string | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `create_task expects a doc-level ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-      // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53): a refused ref
-      // must leave no task behind.
-      const servesAcRefs = input.servesAcs as string[] | undefined;
-      const servesAcIds =
-        servesAcRefs !== undefined
-          ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
-          : undefined;
-      // FACET BALLOT — REQUIRED where the Memex has a facet vocabulary (re-tightened from
-      // the spec-423 dec-5 optional relaxation). ABSENT ballot + non-empty vocab → hard
-      // fail with a re-handing remediation error (BEFORE creating, so no orphan task);
-      // PROVIDED ballot → validate strictly (re-hand on an invalid one). An empty-vocab
-      // Memex (bare test fixtures) needs no ballot. The channel tailors the error: only a
-      // non-in-app caller gets the "reload your MCP server" branch.
-      const hasBallot = input.facetBallot !== undefined;
-      const ballot = parseBallotArg(input.facetBallot);
-      const vocab = await requireBallotForMemex(
-        memexId,
-        // spec-499 dec-2 — see the matching call in handlers/decisions.ts: argument
-        // NAMES only, so an absent ballot can be diagnosed rather than merely reported.
-        { provided: hasBallot, ballot, receivedArgNames: Object.keys(input) },
-        {
-          noun: "task",
-          channel: ctx.channel,
-          // spec-565 ac-4 — DERIVED from create_task's own schema (below), never hand-listed:
-          // a literal here goes stale the day the verb gains an optional, and the
-          // refusal would then describe a contract that no longer exists.
-          declaredOptionals: CREATE_TASK_OPTIONALS,
-        },
-      );
-      const task = await createTask(
-        memexId,
-        doc.id,
-        title,
-        description,
-        acceptanceCriteria,
-        sectionRef,
-        reqCtx(ctx),
-        { servesAcIds },
-      );
-      const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: task.seq });
-      // spec-579: the task is committed; what follows only describes it, so a failed read
-      // degrades to no line rather than reporting the create as failed (std-53).
-      const servesSuffix = await describeServedSet(task.id, servesAcIds !== undefined, memexId, doc.id);
-      // Store + route the ballot only when one was provided (the top-K governing-standards
-      // readout is its payoff); an absent ballot contributes no facet routing.
-      const readout = hasBallot
-        ? await storeRouteAndReadout({
-            memexId,
-            specDocId: doc.id,
-            noun: "task",
-            rowId: task.id,
-            ownerRef: taskRef,
-            queryText: `${title}\n${description}`,
-            ballot,
-            vocab,
-            ctx: reqCtx(ctx),
-            // spec-560 dec-3: declared, never defaulted (std-50).
-            writeKind: "create",
-          })
-        : "";
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return (await formatState(url, state, ctx)) + readout;
-      }
-      return `Task created: ref: ${taskRef} "${task.title}"${servesSuffix}${readout}`;
-    },
-  },
-  {
-    name: "update_task",
-    annotations: { title: "Update task", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Update a task. Pass only the fields you want to change. Replaces update_task_status, add_blocker, remove_blocker.\n" +
+      "A task, by verb. Tasks are build-phase only — see the two non-negotiable rules in the MCP instructions.\n" +
+      "create: a task under the document `ref`, with `title` and `description` (both required). Resolve open decisions first; a 'decide/choose/figure out/pick' title is a decision-in-disguise → use create_decision instead. Include acceptance criteria.\n" +
+      "update: the task `ref`; pass only the fields you want to change.\n" +
       "  - **status**: 'not_started' | 'in_progress' | 'complete'. Completing may unblock dependents.\n" +
       "  - **addBlockerRef**: canonical ref to a decision or task in the same parent doc.\n" +
       "  - **removeBlockerRef**: canonical ref to a decision or task in the same parent doc.\n" +
       "  - **title / description / acceptanceCriteria / sectionRef**: in-place edits.\n" +
       "Multiple fields can be set in one call (e.g. status + acceptanceCriteria for verification).\n" +
-      "When transitioning to `status: 'in_progress'` on a Spec in build, MUST call `get_information(topic='ac-emission')` first if you haven't already this session — that's the moment you're about to write code + tests, and the AC tagging mechanic is non-obvious.",
+      "When transitioning to `status: 'in_progress'` on a Spec in build, MUST call `get_information(topic='ac-emission')` first if you haven't already this session — that's the moment you're about to write code + tests, and the AC tagging mechanic is non-obvious.\n" +
+      "Deleting a task is a separate tool, task_delete.",
     schema: {
+      verb: z.enum(["create", "update"]).describe("create | update."),
       ref: z
         .string()
         .describe(
-          "Canonical ref to the task, e.g. `mindset/main/specs/spec-N/tasks/t-N`.",
+          "create: canonical ref to the parent document, e.g. `mindset/main/specs/spec-N`. update: canonical ref to the task, e.g. `mindset/main/specs/spec-N/tasks/t-N`.",
         ),
-      status: z.enum(TASK_STATUS).optional().describe("'not_started' | 'in_progress' | 'complete'. Completing may unblock dependents."),
-      title: z.string().optional().describe("Replace the task title."),
-      description: z.string().optional().describe("Replace the task description."),
+      title: z
+        .string()
+        .optional()
+        .describe("create (required): concrete unit of work — outcome, not a research/decide verb. update: replace the title."),
+      description: z
+        .string()
+        .optional()
+        .describe("create (required): what the task delivers and any constraints the implementer needs. update: replace the description."),
+      status: z.enum(TASK_STATUS).optional().describe("update: 'not_started' | 'in_progress' | 'complete'. Completing may unblock dependents."),
       acceptanceCriteria: z
         .array(z.object({ description: z.string(), done: z.boolean().default(false) }))
         .optional()
-        .describe("Replace the acceptance-criteria checklist (each item: {description, done?:false})."),
-      sectionRef: z.string().nullable().optional().describe("Section type this task delivers against. Pass null to clear."),
+        .describe("Checklist items that gate completion. Each {description, done?:false}. update: replaces the checklist."),
+      sectionRef: z
+        .string()
+        .nullable()
+        .optional()
+        .describe("Section type this task delivers against. update: pass null to clear."),
       servesAcs: z
         .array(z.string())
         .optional()
         .describe(
-          "The Spec's acceptance criteria this task makes true — REPLACES the current set; [] clears it; omit to leave it unchanged —, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
+          "The Spec's acceptance criteria this task makes true, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). update: REPLACES the current set; [] clears it; omit to leave it unchanged. Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
         ),
       addBlockerRef: z
         .string()
         .optional()
         .describe(
-          "Canonical ref to a decision or task in the same parent doc, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
+          "update: canonical ref to a decision or task in the same parent doc, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
         ),
       removeBlockerRef: z
         .string()
         .optional()
         .describe(
-          "Canonical ref to a decision or task in the same parent doc, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
+          "update: canonical ref to a decision or task in the same parent doc, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
         ),
-      // spec-445 dec-1 — edit a task's facet classification through this existing tool
-      // (no bespoke facet tool). A COMPLETE verdict REPLACES the stored ballot and
-      // re-surfaces the governing standards; omit to leave facets unchanged.
+      // spec-423 dec-5 — the forced facet ballot on create; spec-445 dec-1 — the re-cast
+      // on update. A COMPLETE verdict over the Memex's facet vocabulary: an explicit
+      // true/false for each facet, or none:true for honest no-facet work. An empty,
+      // contradictory, incomplete, or unknown-key ballot is rejected with the vocabulary
+      // re-handed (call the `facets` tool, verb 'list').
       facetBallot: z
         .object({
           verdict: z.record(z.string(), z.boolean()).describe("Complete map: facet slug → true/false."),
@@ -391,260 +636,41 @@ export const tasksTools: ToolSpec[] = [
         })
         .optional()
         .describe(
-          "OPTIONAL. Re-cast this task's facet classification: a COMPLETE verdict over the Memex's facet vocabulary (a true/false for EVERY facet, or none:true) that REPLACES the stored ballot and re-surfaces the governing standards. Omit to leave facets unchanged. Call the `facets` tool (verb:'list') first to read the vocabulary.",
+          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot. update: OPTIONAL; REPLACES the stored ballot and re-surfaces the governing standards; omit to leave facets unchanged. The facets this work touches surface the standards governing it. First call the `facets` tool (verb:'list') to read the vocabulary, then pass a true/false verdict for EVERY facet, or none:true for honest no-facet work.",
         ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const ref = input.ref as string;
-      const status = input.status as string | undefined;
-      const title = input.title as string | undefined;
-      const description = input.description as string | undefined;
-      const acceptanceCriteria = input.acceptanceCriteria as
-        | Array<{ description: string; done: boolean }>
-        | undefined;
-      const sectionRef = input.sectionRef as string | null | undefined;
-      const addBRef = input.addBlockerRef as string | undefined;
-      const rmBRef = input.removeBlockerRef as string | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "task") {
-        throw new ValidationError(
-          `update_task expects a task ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const taskUuid = entity.row.id;
-      // spec-579 dec-3 — validate servesAcs BEFORE any write (std-53).
-      const servesAcRefs = input.servesAcs as string[] | undefined;
-      const servesAcIds =
-        servesAcRefs !== undefined
-          ? await resolveServedAcIds(memexId, doc.id, buildDocRef(slugs, doc), servesAcRefs)
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      // The in-app path does not run the zod schema, so this check is the one that holds.
+      const verb =
+        typeof input.verb === "string" && Object.hasOwn(TASK_VERBS, input.verb)
+          ? TASK_VERBS[input.verb]
           : undefined;
-
-      // Resolve a blocker ref → service-layer handle string. The blocker must
-      // live in the same parent doc as the task; the service rejects cross-doc
-      // blockers via its `getDecision/getTask(docId)` lookup, but we double-
-      // check here so the error surfaces at the boundary.
-      const resolveBlockerRef = async (
-        blockerRef: string,
-        argName: string,
-      ): Promise<string> => {
-        const br = await resolveRefArg(ctx, blockerRef, argName);
-        if (br.doc.id !== doc.id) {
-          throw new ValidationError(
-            `${argName} must point to an entity in the same parent doc.`,
-          );
-        }
-        if (br.entity.kind === "decision") {
-          return `D-${br.entity.row.seq}`;
-        }
-        if (br.entity.kind === "task") {
-          return `T-${br.entity.row.seq}`;
-        }
+      if (!verb) {
         throw new ValidationError(
-          `${argName} must resolve to a decision or task; got ${br.entity.kind}.`,
-        );
-      };
-
-      const messages: string[] = [];
-      // dec-10: the routed-standards footer re-surfaced when a task goes in_progress,
-      // and again (retrospective-audit framing) when it completes. Mutually exclusive —
-      // `status` is a single value — so at most one is non-empty per call.
-      let inProgressReadout = "";
-      let completedReadout = "";
-      // spec-445 dec-1 — the facet-edit readout, re-surfaced when the ballot is re-cast.
-      let facetEditReadout = "";
-      // spec-560 dec-5 — VALIDATE BEFORE THE WRITE. This used to sit below the field
-      // update, so `update_task({title, facetBallot: <invalid>})` committed the title
-      // and THEN threw: the caller was told the call failed over an edit that landed.
-      // The fix is the ordering, never a guard — wrapping validation would make an
-      // invalid ballot silently accepted, which is spec-499's contract inverted.
-      // `add_clause` (sections.ts) already had this right and said so; its sibling
-      // `edit_clause` did not, and neither did this.
-      const editBallot =
-        input.facetBallot !== undefined ? parseBallotArg(input.facetBallot) : undefined;
-      const editVocab =
-        editBallot !== undefined
-          // spec-565 dec-1: guarded on the ballot being present, so the absent-ballot
-          // diagnosis is unreachable here and `declaredOptionals` would be a value this
-          // site could never use. Validate-only entry point.
-          ? await validateBallotForMemex(memexId, editBallot)
-          : undefined;
-      if (
-        title !== undefined ||
-        description !== undefined ||
-        acceptanceCriteria !== undefined ||
-        sectionRef !== undefined ||
-        servesAcIds !== undefined
-      ) {
-        const updated = await updateTask(memexId, taskUuid, {
-          title,
-          description,
-          acceptanceCriteria,
-          sectionRef,
-          servesAcIds,
-        }, reqCtx(ctx));
-        const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
-        const echoed =
-          servesAcIds !== undefined
-            ? await afterCommit("update_task served-ACs echo", () => servedAcHandles(taskUuid))
-            : undefined;
-        const servesSuffix = echoed?.ok ? ` Task ${servesLine(echoed.value)}.` : "";
-        messages.push(`Task ref: ${taskRef} fields updated.${servesSuffix}`);
-      }
-      // spec-445 dec-1 — edit the task's facet classification through this existing tool:
-      // a COMPLETE verdict REPLACES the stored ballot (task_facet_ballots upserts one per
-      // task) and re-surfaces the governing standards — the same validate+store+route path
-      // create_task takes. Omitted → facets unchanged; a vocab-less Memex is a no-op.
-      if (editBallot !== undefined) {
-        const ballot = editBallot;
-        const vocab = editVocab ?? [];
-        if (vocab.length > 0) {
-          const fresh = await getTask(memexId, taskUuid);
-          const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
-          facetEditReadout = await storeRouteAndReadout({
-            memexId,
-            specDocId: doc.id,
-            noun: "task",
-            rowId: taskUuid,
-            ownerRef: taskRef,
-            queryText: `${fresh.title}\n${fresh.description}`,
-            ballot,
-            vocab,
-            ctx: reqCtx(ctx),
-            // spec-560 dec-3: declared, never defaulted (std-50).
-            writeKind: "recast",
-          });
-          messages.push(`Task ref: ${taskRef} facets updated.`);
-        }
-      }
-      if (status !== undefined) {
-        const updated = await updateTaskStatus(memexId, taskUuid, status, reqCtx(ctx));
-        // dec-10: at the moment execution begins, re-surface the governing standards —
-        // re-derived from the task's STORED ballot over the CURRENT standards corpus
-        // (no new ballot). Often a fresh session picks the task up here with none of the
-        // creation context. Advisory + non-blocking: a routing failure never fails the
-        // update, and a task with no ballot surfaces nothing.
-        if (status === "in_progress") {
-          try {
-            const facetKeys = await taskBallotTrueFacets(taskUuid);
-            if (facetKeys.length > 0) {
-              const fresh = await getTask(memexId, taskUuid);
-              const inProgRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
-              inProgressReadout = await routeAndReadout({
-                memexId,
-                ownerRef: inProgRef,
-                noun: "task",
-                queryText: `${fresh.title}\n${fresh.description}`,
-                facetKeys,
-                occasion: "in_progress",
-              });
-            }
-          } catch {
-            // advisory — never fail update_task on a routing hiccup.
-          }
-        }
-        let unblockedHint = "";
-        // Per dec-1: when completing a task unblocks dependents, name them so
-        // the agent skips the follow-up `list_tasks(readyOnly:true)` call. This
-        // is RESULT-REPORTING (a fact about what the call did), so it stays in
-        // the handler. The "leave a progress comment" STEER is guidance, owned by
-        // composeGuidanceEnvelope — we signal the event, not the words.
-        if (status === "complete") {
-          // spec-560 dec-2: the completion is already committed. This read only
-          // enriches the sentence, so it must not be able to report the completion as
-          // failed — worst case the agent runs list_tasks(readyOnly) itself, which is
-          // exactly the call this hint exists to save.
-          const unblocked = await afterCommit("update_task unblocked-dependents", () =>
-            findNewlyUnblockedDependents(memexId, taskUuid),
-          );
-          if (unblocked.ok && unblocked.value.length > 0) {
-            unblockedHint = ` Unblocked dependents: ${unblocked.value
-              .map((u) => `t-${u.seq}`)
-              .join(", ")}.`;
-          }
-          if (ctx.footerSlot) {
-            // spec-219 comb-through: park the build-completion picture so the
-            // footer can push toward verify the moment the last task is done
-            // (the build->verify analogue of create_ac's build-push).
-            // spec-560 dec-2: deferred — the read runs behind afterCommit in the seat.
-            ctx.footerSlot.compute = async () => {
-              const open = (await listTasks(memexId, doc.id)).filter(
-                (t) => t.status !== "complete",
-              ).length;
-              return { kind: "task_completed", allComplete: open === 0, remaining: open };
-            };
-          }
-          // The retrospective-audit nag (mechanism 1): re-surface the governing
-          // standards at the last checkpoint before the work ships, framed as
-          // "re-read your diff against these and fix drift now". Same routing as
-          // in_progress — the task's STORED ballot over the CURRENT corpus, no new
-          // ballot — only the occasion (and thus the preamble) differs. Advisory +
-          // non-blocking: a routing failure never fails the completion.
-          // KNOWN-WASTEFUL / cache-later: create → in_progress → complete each
-          // re-derive the same sections (same ballot, same-ish query). A routing
-          // cache is the intended fix; deliberately deferred to ship the mechanism.
-          try {
-            const facetKeys = await taskBallotTrueFacets(taskUuid);
-            if (facetKeys.length > 0) {
-              const fresh = await getTask(memexId, taskUuid);
-              const doneRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
-              completedReadout = await routeAndReadout({
-                memexId,
-                ownerRef: doneRef,
-                noun: "task",
-                queryText: `${fresh.title}\n${fresh.description}`,
-                facetKeys,
-                occasion: "completed",
-              });
-            }
-          } catch {
-            // advisory — never fail update_task on a routing hiccup.
-          }
-        }
-        const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: updated.seq });
-        messages.push(
-          `Task ref: ${taskRef} status → "${updated.status}".${unblockedHint}`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`task\` — use "create" or "update" (deleting is task_delete).`,
         );
       }
-      if (addBRef !== undefined) {
-        const handle = await resolveBlockerRef(addBRef, "addBlockerRef");
-        await addBlocker(memexId, taskUuid, handle);
-        const fresh = await getTask(memexId, taskUuid);
-        const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
-        messages.push(
-          `Blocker ${handle} added to ref: ${taskRef} ${formatTaskReadyMarker(fresh)}.`,
+      const name = input.verb as string;
+      const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
+      if (missing.length > 0) {
+        throw new ValidationError(
+          `\`task(verb: "${name}")\` needs ${missing.map((a) => `\`${a}\``).join(" and ")}.`,
         );
       }
-      if (rmBRef !== undefined) {
-        const handle = await resolveBlockerRef(rmBRef, "removeBlockerRef");
-        await removeBlocker(memexId, taskUuid, handle);
-        const fresh = await getTask(memexId, taskUuid);
-        const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: fresh.seq });
-        messages.push(
-          `Blocker ${handle} removed from ref: ${taskRef} ${formatTaskReadyMarker(fresh)}.`,
+      const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+      if (supplied.length > 0) {
+        throw new ValidationError(
+          `\`task(verb: "${name}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}.`,
         );
       }
-
-      if (ctx.verbose) {
-        const fresh = await getTask(memexId, taskUuid);
-        const state = await fullDocState(memexId, fresh.docId);
-        const url = await ctx.workspaceUrl(memexId);
-        // spec-219 Phase 2 (sole-author): the completion steer is already
-        // signalled above (kind:'task_completed'); composeGuidanceEnvelope owns
-        // the prose for terse AND verbose. Nothing to park here.
-        return (await formatState(url, state, ctx)) + inProgressReadout + completedReadout + facetEditReadout;
-      }
-
-      if (messages.length === 0) {
-        return "No-op: pass at least one of status, title, description, acceptanceCriteria, sectionRef, servesAcs, facetBallot, addBlockerRef, removeBlockerRef.";
-      }
-      return messages.join(" ") + inProgressReadout + completedReadout + facetEditReadout;
+      return verb.run(input, ctx);
     },
   },
+  // spec-511 t-13: was delete_task (a retired alias).
   {
-    name: "delete_task",
+    name: "task_delete",
     annotations: { title: "Delete task", readOnlyHint: false, destructiveHint: true },
     description: "Delete a task. Also removes its blockers and dependencies.",
     schema: {
@@ -660,7 +686,7 @@ export const tasksTools: ToolSpec[] = [
       const resolved = await resolveRefArg(ctx, ref);
       if (resolved.entity.kind !== "task") {
         throw new ValidationError(
-          `delete_task expects a task ref; got ${resolved.entity.kind}.`,
+          `task_delete expects a task ref; got ${resolved.entity.kind}.`,
         );
       }
       const { memexId, doc, slugs, entity } = resolved;
@@ -679,15 +705,17 @@ export const tasksTools: ToolSpec[] = [
 ];
 
 /**
- * spec-565 ac-4 — create_task's CONTENT-bearing optionals, derived from the schema the tool
- * actually publishes rather than hand-listed beside it. Add an optional to the schema
- * above and the ballot refusal names it automatically; a literal would have gone stale
- * silently and left the message describing a contract that no longer exists.
+ * spec-565 ac-4 — task(verb: "create")'s CONTENT-bearing optionals, derived from the
+ * schema the tool actually publishes rather than hand-listed beside it. Add an optional
+ * to the schema above and the ballot refusal names it automatically; a literal would
+ * have gone stale silently and left the message describing a contract that no longer
+ * exists. spec-511 t-13: the schema is shared by both verbs now, so what `create`
+ * requires (`needs`) or refuses (`forbids`) is subtracted — both are declared data.
  *
  * Declared after `tasksTools` on purpose: it reads that array's live schema object.
  * Initialised at module load, consumed inside the handler at call time, so the
  * ordering is sound. `contentOptionalsOf` owns the `verbose` exclusion (tool-contract).
  */
 const CREATE_TASK_OPTIONALS: readonly string[] = contentOptionalsOf(
-  tasksTools.find((s) => s.name === "create_task")!.schema,
-);
+  tasksTools.find((s) => s.name === "task")!.schema,
+).filter((arg) => !TASK_VERBS.create.needs.includes(arg) && !TASK_VERBS.create.forbids.includes(arg));

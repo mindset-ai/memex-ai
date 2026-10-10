@@ -140,13 +140,14 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   await expect(card(column("Specify"))).not.toBeVisible();
 
   // ── 4. Build-home MCP traffic ahead of phase is REFUSED (ac-2) ────────────
-  // update_task is home 'build'; on a draft Spec it is refused with no write and
+  // task(verb: "update") is home 'build'; on a draft Spec it is refused with no write and
   // no phase move.
-  const refused = await mcpToolCall(page.request, "update_task", {
+  const refused = await mcpToolCall(page.request, "task", {
+    verb: "update",
     ref: taskRef,
     title: "Wire the queue — implementation begins",
   });
-  expect(refused.isError, "update_task ahead of build must be refused").toBeTruthy();
+  expect(refused.isError, "task(verb: update) ahead of build must be refused").toBeTruthy();
 
   // The card is still in Draft — the refusal moved nothing.
   await expect(card(column("Draft"))).toBeVisible({ timeout: 15_000 });

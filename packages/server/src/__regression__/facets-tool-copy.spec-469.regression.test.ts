@@ -78,9 +78,8 @@ describe("spec-469: facets tool copy leads with the outcome, keeps the facet anc
     expect(facetsTools[0].name).toBe("facets");
     expect(facetsManifest!.args).toBe("facets(verb, memex?)");
     // the retained param / arg still present on the five other facet-bearing tools
-    expect(argsByName.get("create_task")).toContain("facetBallot");
+    expect(argsByName.get("task")).toContain("facetBallot");
     expect(argsByName.get("create_decision")).toContain("facetBallot");
-    expect(argsByName.get("update_task")).toContain("facetBallot");
     expect(argsByName.get("update_decision")).toContain("facetBallot");
     expect(argsByName.get("clause")).toContain("facets");
   });

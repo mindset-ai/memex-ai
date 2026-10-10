@@ -106,6 +106,9 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   update_doc: { ref: D, status: "build", title: "Renamed", tags: ["bug"] },
   // No status: the old name defaulted to specify, and only ever moved a draft.
   publish_spec: { ref: D },
+  create_task: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`] },
+  update_task: { ref: TASK, status: "in_progress", addBlockerRef: DEC },
+  delete_task: { ref: TASK },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -130,10 +133,10 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   get_decision_impact: { tool: "get_doc", arguments: { ref: D } },
   affected_by_decision: { tool: "search_memex", arguments: { memex: "acme/main", query: "dec-3", kind: "standard" } },
   search_standards: { tool: "search_memex", arguments: { memex: "acme/main", query: "retries", kind: "standard" } },
-  add_draft_task: { tool: "create_task", arguments: { ref: D, title: "Ship it", description: "Do the work." } },
-  update_task_status: { tool: "update_task", arguments: { ref: TASK, status: "complete" } },
-  add_blocker: { tool: "update_task", arguments: { ref: TASK, addBlockerRef: DEC } },
-  remove_blocker: { tool: "update_task", arguments: { ref: TASK, removeBlockerRef: DEC } },
+  add_draft_task: { tool: "task", arguments: { ref: D, title: "Ship it", description: "Do the work.", verb: "create" } },
+  update_task_status: { tool: "task", arguments: { ref: TASK, status: "complete", verb: "update" } },
+  add_blocker: { tool: "task", arguments: { ref: TASK, addBlockerRef: DEC, verb: "update" } },
+  remove_blocker: { tool: "task", arguments: { ref: TASK, removeBlockerRef: DEC, verb: "update" } },
   promote_task: { tool: "create_doc", arguments: { promoteFromTaskRef: TASK, title: "Child spec", docType: "spec" } },
   get_ready_tasks: { tool: "list_tasks", arguments: { ref: D, readyOnly: true } },
   get_dependents: { tool: "get_doc", arguments: { ref: D } },
@@ -200,6 +203,12 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   override_done_gate: { tool: "spec", arguments: { ref: D, reason: "The rewrite was agreed out of band.", verb: "override" } },
   update_doc: { tool: "spec", arguments: { ref: D, status: "build", title: "Renamed", tags: ["bug"], verb: "update" } },
   publish_spec: { tool: "spec", arguments: { ref: D, status: "specify", from: "draft", verb: "update" } },
+  create_task: {
+    tool: "task",
+    arguments: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`], verb: "create" },
+  },
+  update_task: { tool: "task", arguments: { ref: TASK, status: "in_progress", addBlockerRef: DEC, verb: "update" } },
+  delete_task: { tool: "task_delete", arguments: { ref: TASK } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

@@ -109,7 +109,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
   it("update_task rejects an incomplete ballot and leaves the title unchanged", async () => {
     tagAc(AC(17));
 
-    const create = await callTool(userId, "create_task", {
+    const create = await callTool(userId, "task", {
+      verb: "create",
       ref: specRef,
       title: "ORIGINAL TITLE",
       description: "Something checkable.",
@@ -121,7 +122,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
     const taskRef = `${specRef}/tasks/t-${row!.seq}`;
 
     // An incomplete verdict: a vocabulary exists, so this must be rejected.
-    const res = await callTool(userId, "update_task", {
+    const res = await callTool(userId, "task", {
+      verb: "update",
       ref: taskRef,
       title: "MUTATED TITLE",
       facetBallot: { verdict: { architecture: true }, none: false },
@@ -141,7 +143,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
     const row = await db.query.tasks.findFirst({ where: eq(tasks.docId, docId) });
     const taskRef = `${specRef}/tasks/t-${row!.seq}`;
 
-    const res = await callTool(userId, "update_task", {
+    const res = await callTool(userId, "task", {
+      verb: "update",
       ref: taskRef,
       title: "PROPERLY UPDATED",
       facetBallot: { verdict: {}, none: true },

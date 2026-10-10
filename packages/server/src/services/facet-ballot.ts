@@ -194,10 +194,10 @@ function requireLead(
     declaredOptionals: readonly string[];
   },
 ): string {
-  // The ballot is forced at the CREATE site for both nouns (create_task / create_decision);
+  // The ballot is forced at the CREATE site for both nouns (task create / create_decision);
   // resolve_decision only ever VALIDATES a provided ballot, so it never reaches this
   // absent-branch. Name the create tool so the remediation points at the right call.
-  const tool = opts.noun === "task" ? "create_task" : "create_decision";
+  const tool = opts.noun === "task" ? 'task(verb: "create")' : "create_decision";
   const verb = "created";
   const received = opts.receivedArgNames ?? [];
   const preamble =

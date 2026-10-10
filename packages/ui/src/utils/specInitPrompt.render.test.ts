@@ -353,7 +353,7 @@ describe('renderSpecInitPrompt — execute mode phase gate', () => {
       // The execute focus body walks the build loop tools.
       const focus = focusBlock(out);
       expect(focus, `status ${status} should walk list_tasks`).toContain('list_tasks(');
-      expect(focus).toContain('update_task(');
+      expect(focus).toContain('task({ verb: "update"');
       expect(focus).toContain('search_memex(');
     }
   });

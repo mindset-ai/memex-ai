@@ -130,7 +130,7 @@ test("a signed-in non-member's direct write to the featured Memex is server-reje
   const writeRes = await request.post(
     `${API_URL}/api/${b.namespaceSlug}/${b.memexSlug}/llm/tools/execute`,
     {
-      data: { toolName: "create_task", input: { title: "should be blocked" } },
+      data: { toolName: "task", input: { verb: "create", title: "should be blocked" } },
       headers: { "Content-Type": "application/json" },
     },
   );

@@ -51,8 +51,8 @@ function stubResult(name: string, input: Record<string, unknown>): string {
       return `Created decision "${label}".`;
     case "create_ac":
       return "Created acceptance criterion.";
-    case "create_task":
-      return `Created task t-1 "${label}".`;
+    case "task":
+      return input.verb === "update" ? "Task updated." : `Created task t-1 "${label}".`;
     case "resolve_decision":
       return "Decision resolved.";
     case "link_ac_to_decision":

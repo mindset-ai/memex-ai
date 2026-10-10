@@ -69,9 +69,9 @@ const NARRATIVE_SECTION_OPERATIONS = operationSet([
 // The task/bridge operations (home 'build'). convert-to-task / kick-from-task
 // mint or destroy a TASK, so they follow the task rules, not the issue rules (dec-19).
 const TASK_OPERATIONS = operationSet([
-  "create_task:create",
-  "update_task:update",
-  "delete_task:delete",
+  "task:create",
+  "task:update",
+  "task_delete:delete",
   "issue:convert-to-task",
   "kick_task_to_issue:kick-from-task",
 ]);

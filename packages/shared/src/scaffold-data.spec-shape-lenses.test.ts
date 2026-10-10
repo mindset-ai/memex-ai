@@ -200,7 +200,7 @@ describe("spec-106 t-2: targeting in BASE_SCAFFOLD baseGuidance (ac-11)", () => 
     // unrelated build-phase tool call. Proves the targeting is scoped, not global.
     const buildNudge = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: "update_task",
+      tool: "task",
       phase: "build",
     });
     expect(buildNudge).not.toContain(LENS_BLOCK!.text);

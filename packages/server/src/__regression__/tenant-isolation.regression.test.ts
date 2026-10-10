@@ -353,7 +353,8 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("create_task: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("create_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "create",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice creating a task in Bob's spec",
       description: "should be rejected before reaching the DB",
@@ -361,14 +362,15 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("update_task: rejected on Bob's task ref", async () => {
-    await expectRejectionAndNoWrite("update_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}/tasks/${bobTaskHandle}`),
       status: "complete",
     });
   });
 
   it("delete_task: rejected on Bob's task ref", async () => {
-    await expectRejectionAndNoWrite("delete_task", {
+    await expectRejectionAndNoWrite("task_delete", {
       ref: bobRef(`specs/${bobSpecHandle}/tasks/${bobTaskHandle}`),
     });
   });
