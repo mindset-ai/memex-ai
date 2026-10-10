@@ -28,9 +28,9 @@ import {
 //      render_handoff, whose Copy button copies the prompt.
 //
 // The agent's turns are scripted by the Anthropic fake, so this pins the gate and the
-// handoff surface, not the model's choice to hand off. The per-mode, per-verb sweep
-// (every scoped mode) is the unit test operation-gates.spec-511.test.ts, also tagged
-// to ac-16.
+// handoff surface, not the model's choice to hand off. What drives that choice is the
+// shared handoff map in every scoped prompt; operation-gates.spec-511.test.ts pins it
+// per mode, with the per-mode, per-verb refusal table, both also tagged to ac-16.
 
 const AC_16 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-16";
 
@@ -182,5 +182,5 @@ test("the standards agent retitles a section but is refused deleting it, with a 
   // fresh load from the API rather than chat state.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(RULE)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(NEW_TITLE).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: NEW_TITLE })).toBeVisible();
 });
