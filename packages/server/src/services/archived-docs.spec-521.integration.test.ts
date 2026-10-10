@@ -557,8 +557,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     tagAc(AC(3));
     const err = await executeServerTool(
       memexId,
-      "update_doc",
-      { ref: archivedRef, status: "verify" },
+      "spec",
+      { verb: "update", ref: archivedRef, status: "verify" },
       devUserId,
     ).catch((e: Error) => e);
     expect(err).toBeInstanceOf(ArchivedDocError);

@@ -562,9 +562,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   it("update_doc(status) terse appends Phase / Allowed now line", async () => {
     const m = await createDocDraft(memexId, "Phase doc", "x", "spec");
     cleanup.docs.push(m.id);
-    const spec = specByName("update_doc");
+    const spec = specByName("spec");
     const out = await spec.handler(
-      { ref: docRef(slugs, m.handle), status: "specify" },
+      { verb: "update", ref: docRef(slugs, m.handle), status: "specify" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/ref: /);
@@ -576,12 +576,13 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   it("publish_spec terse appends Phase / Allowed now line", async () => {
     const m = await createDocDraft(memexId, "Publishable", "x", "spec");
     cleanup.docs.push(m.id);
-    const spec = specByName("publish_spec");
+    // spec-511 t-12 (dec-9): the publish_spec alias's translation, called directly.
+    const spec = specByName("spec");
     const out = await spec.handler(
-      { ref: docRef(slugs, m.handle) },
+      { verb: "update", ref: docRef(slugs, m.handle), status: "specify", from: "draft" },
       ctxFor(memexId, userId, false),
     );
-    expect(out).toMatch(/Spec ref: .* published/);
+    expect(out).toMatch(/ref: .* updated/);
     expect(out).not.toMatch(UUID_RE);
     expect(out).toMatch(/Phase: specify/);
   });

@@ -215,7 +215,6 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "get_doc:get",
       "ground_spec:ground",
       "link_ac_to_decision:link",
-      "publish_spec:update",
       "reject_candidate:reject",
       "resolve_decision:resolve",
       "search_memex:search",
@@ -236,12 +235,14 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // tells the agent to propose through render_confirmation first.
       "spec:override",
       "spec:supersede",
+      // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became
+      // spec(verb: update). Both were on this surface, so the one verb is too.
+      "spec:update",
       "tag:create",
       "tag:rename",
       "tag_delete:delete",
       "update_ac:update",
       "update_decision:update",
-      "update_doc:update",
     ]);
   });
 });

@@ -10,8 +10,8 @@ import {
   buildDocRef,
 } from "../../mcp/refs.js";
 import {
+  DOC_STATUSES,
   getDoc,
-  updateDocStatus,
   groundSpec,
   setSensitive,
   clearSensitive,
@@ -21,12 +21,10 @@ import {
   SUPERSESSION_NOTE_MAX_LENGTH,
 } from "../../services/supersession.js";
 import { overrideDoneGate } from "../../services/done-gate.js";
+import { updateDocVerb } from "./docs.js";
 import {
   ValidationError,
 } from "../../types/errors.js";
-import {
-  formatTerseSpecPhase,
-} from "../../formatting/formatters.js";
 import {
   searchMemex,
   formatSearchResults,
@@ -144,13 +142,26 @@ const overrideVerb: SpecVerb = async (input, ctx) => {
 
 // What each verb cannot do without, and what it refuses rather than ignores,
 // checked before any lookup or write. supersede_spec required `supersededBy`
-// (null to clear); override_done_gate required `reason`. Neither ever took the
-// other's arguments, so they are refused here, not dropped.
+// (null to clear); override_done_gate required `reason`; update_doc required only
+// `ref` and checks its own "at least one change" rule. None ever took another's
+// arguments, so they are refused here, not dropped. `reason` is shared: override
+// requires it, update reads it when a move reopens a closed Spec.
+const UPDATE_ONLY_ARGS = ["status", "from", "title", "tags", "removeTags"] as const;
+
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  supersede: { run: supersedeVerb, needs: ["ref", "supersededBy"], forbids: ["reason"] },
-  override: { run: overrideVerb, needs: ["ref", "reason"], forbids: ["supersededBy", "note"] },
+  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note"] },
+  supersede: {
+    run: supersedeVerb,
+    needs: ["ref", "supersededBy"],
+    forbids: ["reason", ...UPDATE_ONLY_ARGS],
+  },
+  override: {
+    run: overrideVerb,
+    needs: ["ref", "reason"],
+    forbids: ["supersededBy", "note", ...UPDATE_ONLY_ARGS],
+  },
 };
 
 export const lifecycleTools: ToolSpec[] = [
@@ -160,7 +171,7 @@ export const lifecycleTools: ToolSpec[] = [
     description:
       "Run a deterministic Spec assessment. Replaces assess_phase_transition / assess_narrative_freshness / assess_comments_status / mark_narrative_consolidated.\n" +
       "Modes:\n" +
-      "  - **phase**: readiness check before forward Spec transitions. Returns the rubric for `target` (specify/build/verify/done) plus a fact sheet (open decisions, incomplete tasks, ready-vs-blocked, drift, narrative coverage). Call BEFORE update_doc({status:<target>}) on any forward move.\n" +
+      "  - **phase**: readiness check before forward Spec transitions. Returns the rubric for `target` (specify/build/verify/done) plus a fact sheet (open decisions, incomplete tasks, ready-vs-blocked, drift, narrative coverage). Call BEFORE spec({verb:'update', status:<target>}) on any forward move.\n" +
       "  - **narrative**: freshness check — decisions / sections changed since the last consolidation. Use at specify→build before re-walking the narrative.\n" +
       "  - **comments**: open-comments survey (oldest-first, per-type breakdown). Useful at any phase transition.\n" +
       "  - **consolidate**: stamps `narrativeLastConsolidatedAt = now()`. Call AFTER walking the narrative-freshness output with the user and updating prose inline.\n" +
@@ -274,77 +285,6 @@ export const lifecycleTools: ToolSpec[] = [
       // mode === "consolidate"
       const result = await markNarrativeConsolidated(memexId, missionUuid);
       return `Narrative consolidated for Spec ${result.specHandle} at ${result.consolidatedAt.toISOString()}.`;
-    },
-  },
-  {
-    name: "publish_spec",
-    annotations: { title: "Publish Spec", readOnlyHint: false, destructiveHint: false },
-    description:
-      'Transition a Spec out of draft. Defaults to "specify" status. Pass `status` to override. Run `assess_spec({mode:\'phase\'})` first for any forward move past specify. Re-publishing an already-published Spec is a no-op success; to move a published Spec to another phase use update_doc({status}).',
-    schema: {
-      ref: z
-        .string()
-        .describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-      status: z.enum(["specify", "build", "verify", "done"]).optional().describe("Target lifecycle status. Defaults to 'specify'."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const status = input.status as string | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `publish_spec expects a doc-level ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, slugs } = resolved;
-      const missionUuid = resolved.doc.id;
-      const doc = await loadSpec(memexId, missionUuid);
-      if (doc.status !== "draft") {
-        // spec-511 ac-6: re-publishing is a no-op, not a failure — an agent that
-        // retries a publish (or never saw the first one land) gets the state it
-        // asked for. Asking for a DIFFERENT phase is a phase move, which stays
-        // update_doc's job (it carries the readiness discipline).
-        if (status === undefined || status === doc.status) {
-          if (ctx.verbose) {
-            const state = await fullDocState(memexId, doc.id);
-            return await formatState(await ctx.workspaceUrl(memexId), state, ctx);
-          }
-          const phaseLine = formatTerseSpecPhase(doc.status) ?? "";
-          return `Spec ref: ${buildDocRef(slugs, doc)} is already published to "${doc.status}" — nothing changed. ${phaseLine}`.trim();
-        }
-        throw new ValidationError(
-          `Spec ${doc.handle} is already published (current status: ${doc.status}). Use update_doc({status}) to change status further.`,
-        );
-      }
-      const beforeStatus = doc.status;
-      const target = status ?? "specify";
-      // spec-122 dec-2/dec-5: thread the activity contract onto the publish
-      // transition so Pulse attributes the phase move to the human + surface.
-      await updateDocStatus(memexId, doc.id, target, { ctx: reqCtx(ctx) });
-      // spec-219 Phase 2 (sole-author): signal the transition; composeGuidanceEnvelope
-      // owns the transition guidance prose.
-      if (ctx.footerSlot) {
-        ctx.footerSlot.signal = {
-          kind: "doc_transition",
-          beforeStatus,
-          target,
-          docType: doc.docType,
-        };
-      }
-
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, doc.id);
-        const url = await ctx.workspaceUrl(memexId);
-        return await formatState(url, state, ctx);
-      }
-      const fresh = await getDoc(memexId, doc.id);
-      // Per dec-1 / t-8: replace the best-effort `nudge` with the deterministic
-      // phase header so the agent always learns the new "Allowed now".
-      const phaseLine = formatTerseSpecPhase(fresh.status) ?? "";
-      const freshRef = buildDocRef(slugs, fresh);
-      return `Spec ref: ${freshRef} published to "${fresh.status}". ${phaseLine}`.trim();
     },
   },
   {
@@ -490,10 +430,12 @@ export const lifecycleTools: ToolSpec[] = [
     },
   },
 
-  // ── spec: a Spec's lifecycle records, by verb (spec-511 t-12, dec-8) ──
+  // ── spec: a document's lifecycle, by verb (spec-511 t-12, dec-8) ──
   // Folded from supersede_spec (spec-521 dec-5) and override_done_gate (spec-566),
-  // now retired aliases. Both carry lifecycle intent, so each stays a named verb
-  // [per std-54]. Supersession is agent-callable BY DESIGN: the agent authoring the
+  // then update_doc and publish_spec, all now retired aliases. supersede and
+  // override carry lifecycle intent, so each stays a named verb [per std-54];
+  // publish is a status write and folds into update, `from` keeping its meaning
+  // (dec-9). Supersession is agent-callable BY DESIGN: the agent authoring the
   // successor is the one who knows the predecessor was absorbed, and it withholds
   // nothing (full content is still served under a lead line), which is why it is
   // safe for an agent to set while archiving (which withholds) stays human-only.
@@ -501,15 +443,36 @@ export const lifecycleTools: ToolSpec[] = [
     name: "spec",
     annotations: { title: "Spec", readOnlyHint: false, destructiveHint: false },
     description:
-      "A Spec's lifecycle records, by verb. Both are on the record and non-destructive.\n" +
+      "A document's lifecycle, by verb. Every verb is on the record and non-destructive.\n" +
+      "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through draft → specify → build → verify → done; backward moves and pauses are supported. Run `assess_spec({mode:'phase', target:<phase>})` BEFORE any forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged — `from: 'draft'` publishes a draft and never walks a published Spec back. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
       "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. Use this when you author or discover a Spec that absorbs, replaces or re-architects an earlier one, instead of noting it in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
       "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. If you think a Spec's premise is gone, register an Issue against it (type 'todo') while it is still live and let a person decide.\n" +
       "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with accept_ac_supersession or reject_ac_supersession is the ordinary path; reach for this only when neither is right. Refused when nothing is blocked. Propose through `render_confirmation` FIRST.",
     schema: {
-      verb: z.enum(["supersede", "override"]).describe("supersede | override."),
+      verb: z.enum(["update", "supersede", "override"]).describe("update | supersede | override."),
       ref: z
         .string()
-        .describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`. NOT a UUID."),
+        .describe(
+          "Canonical ref to the document, e.g. `mindset/main/specs/spec-N` (update also takes a Standard or document ref). NOT a UUID.",
+        ),
+      status: z.enum(DOC_STATUSES).optional().describe("update: the new lifecycle status."),
+      from: z
+        .enum(DOC_STATUSES)
+        .optional()
+        .describe(
+          "update, with `status`: move only if the document is in this status now. Already at `status` → nothing changes; anywhere else → refused, nothing written.",
+        ),
+      title: z.string().optional().describe("update: new title (1-500 chars, trimmed)."),
+      tags: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "update: tags to ADD — `scope::value` (e.g. `priority::high`) or flat (e.g. `bug`). Scoped tags are mutually exclusive within their scope; new tags are created on first use.",
+        ),
+      removeTags: z
+        .array(z.string())
+        .optional()
+        .describe("update: tags to REMOVE, same string form. Removing an absent tag is a no-op."),
       supersededBy: z
         .string()
         .nullable()
@@ -527,7 +490,9 @@ export const lifecycleTools: ToolSpec[] = [
         .string()
         .optional()
         .describe(
-          "override (required): why this Spec closes with the rewrite unaccepted. Recorded verbatim against your name — the server never invents one.",
+          // No Spec handle here [per std-22 / spec-551 ac-10]: the tool surface
+          // ships to arbitrary codebases.
+          "override (required): why this Spec closes with the rewrite unaccepted. update: WHY a closed Spec is being reopened, required only when `status` moves a Spec out of 'done'. Recorded verbatim against your name — the server never invents one.",
         ),
       verbose: VERBOSE_FIELD,
     },
@@ -539,7 +504,7 @@ export const lifecycleTools: ToolSpec[] = [
           : undefined;
       if (!verb) {
         throw new ValidationError(
-          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of supersede, override.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of update, supersede, override.`,
         );
       }
       const name = input.verb as string;

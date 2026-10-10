@@ -85,7 +85,7 @@ describe("update_task footer: progress note + verify-push on the last task", () 
     })).footer ?? "";
     expect(mid).toContain("comment for whoever picks this up next");
     expect(mid).toContain("1 task still open");
-    expect(mid).not.toContain("update_doc");
+    expect(mid).not.toContain("verb:'update'");
 
     // complete t2 (the last): the verify-push fires
     const last = splitToolResult(await callTool(actor.user.id, "update_task", {
@@ -93,6 +93,6 @@ describe("update_task footer: progress note + verify-push on the last task", () 
       status: "complete",
     })).footer ?? "";
     expect(last).toContain("That was the last task");
-    expect(last).toContain("update_doc({status:'verify'})");
+    expect(last).toContain("spec({verb:'update', status:'verify'})");
   });
 });

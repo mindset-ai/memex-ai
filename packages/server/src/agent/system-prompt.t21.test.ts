@@ -108,7 +108,9 @@ describe.skip("t-21 Issue 7 — agent has knowledge of Spec / Standard / Documen
 
   it("agent server tools include update_doc (consolidated from update_doc_title / update_doc_status)", () => {
     const names = getToolDefinitions().map((t) => t.name);
-    expect(names).toContain("update_doc");
+    // spec-511 t-12: update_doc itself folded into spec(verb: "update").
+    expect(names).toContain("spec");
+    expect(names).not.toContain("update_doc");
     // doc-14: legacy update_doc_title and update_doc_status folded into update_doc({title?, status?}).
     expect(names).not.toContain("rename_doc");
     expect(names).not.toContain("update_doc_title");

@@ -159,7 +159,8 @@ describe("ac-8 — a handler hands the seat a structured signal via the slot", (
     await db.update(documents).set({ status: "specify" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
 
-    const res = await callTool(actor.user.id, "update_doc", {
+    const res = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref,
       status: "build",
       tags: ["priority::high"],

@@ -136,7 +136,8 @@ describe("spec-181 ac-9: MCP HTTP endpoint returns the structured plan→specify
   it("update_doc({status:'plan'}) returns the structured rename error (no generic Zod enum error)", async () => {
     tagAc(AC_9);
     tagAc("mindset-prod/memex-building-itself/specs/spec-181/acs/ac-3");
-    const { isError, text } = await callToolHttp(token.raw, 181001, "update_doc", {
+    const { isError, text } = await callToolHttp(token.raw, 181001, "spec", {
+      verb: "update",
       ref: "anyns/anymemex/specs/spec-1",
       status: "plan",
     });

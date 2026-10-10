@@ -16,7 +16,7 @@
 //
 // `updateDocStatus` is where phases move, and the Done screen's Reopen button
 // calls exactly that (`DocDocument.tsx`). A separate verb that recorded a reason
-// would leave `update_doc`, the kanban drag out of Done, and that button as the
+// would leave `spec(verb: update)`, the kanban drag out of Done, and that button as the
 // unrecorded paths — the same failure in a new place. dec-10 settled this shape
 // for the done-gate; this is its mirror, and the refusal is typed for the same
 // reason: the board must be able to prompt rather than roll the card back.
@@ -73,7 +73,7 @@ export function formatReopenRefusal(specRef: string): string {
     `and the reason is what separates that from quietly editing what was already certified. ` +
     `Your name, the time and your words are kept, and the reopen count renders beside this ` +
     `Spec's coverage from then on.\n\n` +
-    `  update_doc({ ref: '${specRef}', status: 'verify', reason: '...' })`
+    `  spec({ verb: 'update', ref: '${specRef}', status: 'verify', reason: '...' })`
   );
 }
 

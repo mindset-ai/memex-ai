@@ -1464,6 +1464,21 @@ export { DOC_STATUSES, SPEC_STATUSES, type DocStatus, type SpecStatus };
 // `opts.narrative` overrides the default status_changed prose so automatic
 // transitions read as auto-advanced rather than humanly moved. Both
 // optional — existing callers are unchanged.
+// spec-511 dec-9: the refusal of a `from`-guarded move. `current` is null when the
+// document left `expected` between the read and the write.
+function statusPreconditionError(
+  handle: string,
+  current: string | null,
+  expected: string,
+): ValidationError {
+  const where =
+    current === null ? `moved out of "${expected}" while this call ran` : `is in "${current}", not "${expected}"`;
+  return new ValidationError(
+    `${handle} ${where}, so its status was not changed. ` +
+      "To move it from where it is now, call spec({ verb: \"update\" }) without `from`.",
+  );
+}
+
 export async function updateDocStatus(
   memexId: string,
   id: string,
@@ -1478,6 +1493,12 @@ export async function updateDocStatus(
      * when, and only when, the move leaves `done` on a Spec; ignored otherwise.
      */
     reason?: string;
+    /**
+     * spec-511 dec-9 — move only if the document is in this status now. Checked
+     * before the write and again in its WHERE clause, so a concurrent move between
+     * the read and the write is refused rather than overwritten.
+     */
+    expectedStatus?: string;
   } = {},
 ): Promise<Mutated<Doc>> {
   if (!(DOC_STATUSES as readonly string[]).includes(status)) {
@@ -1491,6 +1512,9 @@ export async function updateDocStatus(
   });
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
+  }
+  if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
+    throw statusPreconditionError(doc.handle, doc.status, opts.expectedStatus);
   }
 
   // spec-449 dec-3: Standards have no status lifecycle — a Standard is in force
@@ -1583,6 +1607,13 @@ export async function updateDocStatus(
   }
 
   const reopenActor = reopening ? await resolveActorColumns(opts.ctx ?? {}) : null;
+  // The row's id scopes the write; an expected status narrows it further, so a
+  // move that raced this one matches no row and is refused, writing nothing.
+  const statusWhere = and(
+    eq(documents.id, id),
+    eq(documents.memexId, memexId),
+    opts.expectedStatus !== undefined ? eq(documents.status, opts.expectedStatus) : undefined,
+  );
 
   const updated = await mutate(
     opts.ctx ?? {},
@@ -1597,16 +1628,22 @@ export async function updateDocStatus(
         const [row] = await db
           .update(documents)
           .set({ status, statusChangedAt: new Date() })
-          .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
+          .where(statusWhere)
           .returning();
+        if (!row && opts.expectedStatus !== undefined) {
+          throw statusPreconditionError(doc.handle, null, opts.expectedStatus);
+        }
         return row;
       }
       return db.transaction(async (tx) => {
         const [row] = await tx
           .update(documents)
           .set({ status, statusChangedAt: new Date() })
-          .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
+          .where(statusWhere)
           .returning();
+        if (!row && opts.expectedStatus !== undefined) {
+          throw statusPreconditionError(doc.handle, null, opts.expectedStatus);
+        }
         await recordLifecycleEvent(
           {
             memexId,

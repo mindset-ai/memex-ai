@@ -197,7 +197,7 @@ export interface InjectedBlock {
 // spec-136 t-4: one-line tag strip for a doc-state header. Renders structured
 // tags back to their `scope::value`/flat string form via the canonical
 // formatTag, so the agent sees exactly the strings it would pass back to
-// update_doc({tags}). Returns null when the Spec carries no tags (no line).
+// spec({verb: 'update', tags}). Returns null when the Spec carries no tags (no line).
 function formatTagStrip(tags: Tag[] | undefined): string | null {
   if (!tags || tags.length === 0) return null;
   return `Tags: ${tags.map(formatTag).join(", ")}`;
@@ -1610,7 +1610,7 @@ function renderHeaderLine(phase: SpecPhase): string {
 }
 
 /**
- * Per dec-1 of doc-20: terse `update_doc` / `publish_spec` responses
+ * Per dec-1 of doc-20: terse `spec(verb: update)` (formerly update_doc / publish_spec) responses
  * include a one-line phase summary so the agent doesn't need a follow-up
  * `assess_spec` call to learn what's allowed at the new phase. Returns
  * `null` if the status isn't a Spec phase (no header to render).
@@ -1809,7 +1809,7 @@ function renderSpecPhaseGuidance(
           "All decisions resolved. Once the narrative reflects them, advance to `build`:",
         );
         lines.push("```");
-        lines.push(`update_doc({ref: "<doc-ref>", status: "build"})`);
+        lines.push(`spec({verb: "update", ref: "<doc-ref>", status: "build"})`);
         lines.push("```");
       } else if (decs.length === 0) {
         lines.push(
@@ -1870,7 +1870,7 @@ function renderSpecPhaseGuidance(
       ) {
         lines.push("All tasks complete. Move to `verify` for acceptance:");
         lines.push("```");
-        lines.push(`update_doc({ref: "<doc-ref>", status: "verify"})`);
+        lines.push(`spec({verb: "update", ref: "<doc-ref>", status: "verify"})`);
         lines.push("```");
       }
 

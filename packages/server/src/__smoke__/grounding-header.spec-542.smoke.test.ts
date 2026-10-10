@@ -134,7 +134,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
 
     afterAll(async () => {
       for (const ref of createdDocRefs.splice(0)) {
-        await callMcpTool("update_doc", { ref, status: "done" }).catch(() => {});
+        await callMcpTool("spec", { verb: "update", ref, status: "done" }).catch(() => {});
       }
     });
 

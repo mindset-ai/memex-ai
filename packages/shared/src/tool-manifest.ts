@@ -45,7 +45,7 @@ export interface VerbSpec {
   //   'verify'  — reserved; no tool homes here today (verify-class arrives via
   //               POST /api/test-events, wired server-side).
   //   null      — NEVER gated: all read-only tools, plus mutators that manage
-  //               the lifecycle (update_doc / publish_spec / assess_spec /
+  //               the lifecycle (spec / assess_spec /
   //               ground_spec), shape narrative (sections), park issues
   //               (register/update/resolve_issue — dec-19 gate-neutral), the
   //               emission tools (provision_ac_emission / discontinue_test_events
@@ -75,7 +75,7 @@ export interface ToolManifestDeclaration {
   // tool acts on and each key of `verbs` an operation on it — named for the
   // TARGET surface (spec-472 s-10), so an aliased call and its verb-tool
   // equivalent resolve to the same (resource, verb) once t-11…t-15 fold them
-  // (ac-13). e.g. publish_spec is (spec, update): dec-7 folds publish into update.
+  // (ac-13). e.g. the retired publish_spec is (spec, update): dec-7 folds publish into update.
   resource: string;
   verbs: Readonly<Record<string, VerbSpec>>;
   // spec-189 dec-6/dec-5 corollary: mutating tools whose JOB is managing the
@@ -229,18 +229,9 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'spec',
     verbs: { create: { homePhase: null, readOnly: false, destructive: false } },
   },
-  {
-    name: 'update_doc',
-    summary:
-      "Update a document's status, title, and/or tags; transitions a Spec through draft→specify→build→verify→done.",
-    args: 'update_doc(ref, status?, reason?, title?, tags?, removeTags?)',
-    group: 'planning',
-    resource: 'spec',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
   // spec-418 t-4: tag-catalogue curation. These manage the Memex's tag VOCABULARY
   // itself (create / rename / delete a `scope::value`/flat tag), distinct from
-  // update_doc's tags/removeTags which attach an existing tag to one Spec. Thin
+  // spec(verb: update)'s tags/removeTags which attach an existing tag to one Spec. Thin
   // wrappers over the same tags-service functions REST calls. trafficClass null —
   // curating the shared vocabulary never drives a Spec's phase.
   // spec-511 t-11: folded from create_tag / rename_tag / delete_tag (now retired
@@ -365,15 +356,6 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { assess: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
-    name: 'publish_spec',
-    summary:
-      "Transition a Spec out of draft (defaults to 'specify'); re-publishing is a no-op, other phase moves use update_doc.",
-    args: 'publish_spec(ref, status?)',
-    group: 'planning',
-    resource: 'spec',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
     name: 'ground_spec',
     summary:
       'Mark a Spec code-grounded (decisions verified against current source); MCP-only, requires codebase_present. Stamps who/when as a verification badge.',
@@ -395,19 +377,21 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { 'set-sensitive': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
-    // spec-511 t-12 (dec-8): folded from supersede_spec and override_done_gate (now
-    // retired aliases). Both carry lifecycle intent, so each stays a named verb
-    // [per std-54]; publish_spec and update_doc fold in later, as `update`, once no
-    // 0.2.x checkout plugin arms on update_doc's name. homePhase: null on both:
-    // supersession is not phase-bound (spec-521 dec-5), and override clears the
-    // done-gate whenever it blocks.
+    // spec-511 t-12 (dec-8): folded from supersede_spec and override_done_gate, then
+    // from update_doc and publish_spec (all retired aliases). supersede and override
+    // carry lifecycle intent, so each stays a named verb [per std-54]; publish is a
+    // status write, so it folds into `update` (spec-472 dec-7), and `from` keeps its
+    // draft-only, idempotent meaning (dec-9). homePhase: null on every verb: phase
+    // moves manage the lifecycle, supersession is not phase-bound (spec-521 dec-5),
+    // and override clears the done-gate whenever it blocks.
     name: 'spec',
     summary:
-      "A Spec's lifecycle records by verb. supersede (ref, supersededBy; null clears; note?): its reads lead with the successor. override (ref, reason): close it past an unaccepted AC supersession, on record.",
-    args: 'spec(verb, ref, supersededBy?, note?, reason?)',
+      "A document's lifecycle by verb. update: status, title, tags; `from` moves only from that status. supersede (supersededBy; null clears): reads lead with the successor. override (reason): pass the done-gate, on record.",
+    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?)',
     group: 'planning',
     resource: 'spec',
     verbs: {
+      update: { homePhase: null, readOnly: false, destructive: false },
       supersede: { homePhase: null, readOnly: false, destructive: false },
       override: { homePhase: null, readOnly: false, destructive: false },
     },

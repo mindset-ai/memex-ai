@@ -375,7 +375,7 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("create_doc");
     expect(toolNames).toContain("list_docs");
     expect(toolNames).toContain("get_doc");
-    expect(toolNames).toContain("update_doc");
+    expect(toolNames).toContain("spec");
     expect(toolNames).toContain("section");
     expect(toolNames).toContain("comment");
     expect(toolNames).toContain("list_comments");
@@ -603,14 +603,14 @@ describe("MCP Tool handlers via HTTP", () => {
       sections: [makeSection()],
     });
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, status: "review" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, status: "review" });
 
     expect(updateDocStatus).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, "review", expect.anything());
     expect(response.result.content[0].text).toContain("[REVIEW]");
   });
 
   it("update_doc rejects invalid status before reaching handler", async () => {
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, status: "active" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, status: "active" });
     expect(response.error ?? response.result?.isError).toBeTruthy();
   });
 
@@ -621,7 +621,7 @@ describe("MCP Tool handlers via HTTP", () => {
       sections: [makeSection()],
     });
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, title: "Renamed" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, title: "Renamed" });
 
     expect(updateDocTitle).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, "Renamed");
     expect(response.result.content[0].text).toContain("Renamed");
@@ -630,7 +630,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("update_doc({title}) surfaces NotFoundError as MCP error", async () => {
     vi.mocked(updateDocTitle).mockRejectedValue(new NotFoundError("Document xyz not found"));
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, title: "Hi" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, title: "Hi" });
 
     expect(response.result.isError).toBe(true);
     expect(response.result.content[0].text).toContain("Not found");

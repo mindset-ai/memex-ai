@@ -103,6 +103,9 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   delete_clause: { ref: `${STD}/clauses/cl-2` },
   supersede_spec: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9." },
   override_done_gate: { ref: D, reason: "The rewrite was agreed out of band." },
+  update_doc: { ref: D, status: "build", title: "Renamed", tags: ["bug"] },
+  // No status: the old name defaulted to specify, and only ever moved a draft.
+  publish_spec: { ref: D },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -115,8 +118,8 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     tool: "create_doc",
     arguments: { memex: "acme/main", title: "Retries", purpose: "Why retries are bounded", docType: "standard" },
   },
-  update_doc_status: { tool: "update_doc", arguments: { ref: D, status: "build" } },
-  update_doc_title: { tool: "update_doc", arguments: { ref: D, title: "Renamed" } },
+  update_doc_status: { tool: "spec", arguments: { ref: D, status: "build", verb: "update" } },
+  update_doc_title: { tool: "spec", arguments: { ref: D, title: "Renamed", verb: "update" } },
   update_standard: { tool: "section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text.", verb: "update" } },
   add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
   propose_decision: {
@@ -195,6 +198,8 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   delete_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, verb: "delete" } },
   supersede_spec: { tool: "spec", arguments: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9.", verb: "supersede" } },
   override_done_gate: { tool: "spec", arguments: { ref: D, reason: "The rewrite was agreed out of band.", verb: "override" } },
+  update_doc: { tool: "spec", arguments: { ref: D, status: "build", title: "Renamed", tags: ["bug"], verb: "update" } },
+  publish_spec: { tool: "spec", arguments: { ref: D, status: "specify", from: "draft", verb: "update" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

@@ -813,7 +813,7 @@ function buildAgentCtx(
     userId,
     userName,
     // spec-156 ac-19: this is the React in-app agent surface. Threaded into
-    // any handler that derives a mutate() channel from ctx (update_doc's tag
+    // any handler that derives a mutate() channel from ctx (spec(verb: update)'s tag
     // writes) so Pulse attributes agent-driven activity correctly.
     channel: "in_app_agent",
     // spec-510 t-10 (ac-22): this surface's cadence key. `sessionId` above is

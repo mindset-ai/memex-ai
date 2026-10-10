@@ -149,7 +149,7 @@ const flagDriftVerb: StandardVerb = async (input, ctx) => {
   // spec-156 W2 (FINDING 3): thread the invoking surface so the
   // standard_drift event is attributed to the actor (mcp vs in_app_agent)
   // instead of falling back to channel 'server' / actorKind 'system'.
-  // Same idiom as the update_doc tag path above (tagCtx).
+  // Same idiom as the spec(verb: update) tag path (tagCtx).
   const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId }, {
     channel: ctx.channel ?? "mcp",
   });

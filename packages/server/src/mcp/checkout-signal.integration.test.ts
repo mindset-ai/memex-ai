@@ -158,7 +158,7 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
   });
 
   it("a failed mutation carries no signal", async () => {
-    const r = await call(token, "update_doc", { ref: `${memex}/specs/spec-999999`, title: "x" });
+    const r = await call(token, "spec", { verb: "update", ref: `${memex}/specs/spec-999999`, title: "x" });
     expect(r.isError).toBe(true);
     expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
   });

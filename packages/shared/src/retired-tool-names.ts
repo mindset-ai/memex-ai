@@ -22,12 +22,18 @@ import { operationsOf, verbArgOf, type ToolName } from './tool-manifest.js';
 
 /**
  * How an alias's arguments become the replacement's. Applied in this order:
- * `derive` (reads `ref`), then `rename`, then `set` — `set` wins, because it is
- * what the old name MEANT (e.g. `list_standards` always lists standards).
+ * `derive` (reads `ref`), then `rename`, then `default`, then `set` — `set` wins,
+ * because it is what the old name MEANT (e.g. `list_standards` always lists
+ * standards).
  */
 export interface RetiredArgTranslation {
   /** Arguments the old name implied, injected over whatever the caller sent. */
   set?: Readonly<Record<string, unknown>>;
+  /**
+   * Arguments the old name defaulted, applied only where the caller sent none
+   * (e.g. `publish_spec` without a status meant `specify`).
+   */
+  default?: Readonly<Record<string, unknown>>;
   /** Old argument name → new argument name. */
   rename?: Readonly<Record<string, string>>;
   /**
@@ -105,14 +111,14 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { rename: { description: 'purpose' }, set: { docType: 'standard' } },
   },
   update_doc_status: {
-    tool: 'update_doc',
+    tool: 'spec',
     verb: 'update',
-    note: 'Use `update_doc({ ref, status })` with a canonical doc ref.',
+    note: "Use `spec({ verb: 'update', ref, status })` with a canonical doc ref.",
   },
   update_doc_title: {
-    tool: 'update_doc',
+    tool: 'spec',
     verb: 'update',
-    note: 'Use `update_doc({ ref, title })` with a canonical doc ref.',
+    note: "Use `spec({ verb: 'update', ref, title })` with a canonical doc ref.",
   },
   update_standard: {
     tool: 'section',
@@ -374,7 +380,7 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `clause({ verb: 'delete', ref })` instead; `clause({ verb: 'restore', ref })` undoes it.",
   },
 
-  // ── spec-511 t-12 (dec-8): the two lifecycle records fold into `spec` ──
+  // ── spec-511 t-12 (dec-8): the lifecycle tools fold into `spec` ──
   supersede_spec: {
     tool: 'spec',
     verb: 'supersede',
@@ -384,6 +390,20 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'spec',
     verb: 'override',
     note: "Use `spec({ verb: 'override', ref, reason })` instead.",
+  },
+  update_doc: {
+    tool: 'spec',
+    verb: 'update',
+    note: "Use `spec({ verb: 'update', ref, status?, title?, tags?, removeTags? })` instead.",
+  },
+  // publish_spec only ever moved a Spec out of draft, and re-publishing was a no-op.
+  // `from: 'draft'` keeps both: a Spec already at the target is left alone, and one
+  // in any other phase is refused rather than walked back (dec-9).
+  publish_spec: {
+    tool: 'spec',
+    verb: 'update',
+    note: "Use `spec({ verb: 'update', ref, status: 'specify', from: 'draft' })` instead.",
+    args: { default: { status: 'specify' }, set: { from: 'draft' } },
   },
 
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──
@@ -524,6 +544,9 @@ function translateArgs(
     const { [from]: value, ...rest } = out;
     out = { ...rest, [to]: value };
   }
+  for (const [key, value] of Object.entries(translation?.default ?? {})) {
+    if (out[key] === undefined) out = { ...out, [key]: value };
+  }
   return { ...out, ...(translation?.set ?? {}) };
 }
 
@@ -564,6 +587,9 @@ function deprecationNotice(oldName: string, entry: RetiredToolAlias): string {
   const implied = [
     ...(multiVerb(entry.tool) ? [`${verbArgOf(entry.tool)}: ${JSON.stringify(entry.verb)}`] : []),
     ...Object.entries(entry.args?.set ?? {}).map(([k, v]) => `${k}: ${JSON.stringify(v)}`),
+    ...Object.entries(entry.args?.default ?? {}).map(
+      ([k, v]) => `${k}: ${JSON.stringify(v)} unless given`,
+    ),
   ];
   const call = implied.length > 0 ? `${entry.tool}(${implied.join(', ')})` : entry.tool;
   return `${oldName} is now ${call} — this name keeps working for now.`;

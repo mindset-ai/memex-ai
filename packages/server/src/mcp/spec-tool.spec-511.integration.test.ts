@@ -1,16 +1,17 @@
 // spec-511 t-12 (dec-8): supersede_spec and override_done_gate fold into one `spec`
 // tool, verbs supersede and override. Both carry lifecycle intent, so each stays a
-// named verb [per std-54]. publish_spec and update_doc are NOT folded yet: update_doc
-// is in the 0.2.x checkout plugin's ARMING_TOOLS, so both wait for that plugin to be
-// gone and then fold in together as `spec(verb: update)`. Each verb refuses the other's
-// arguments instead of dropping them, and the in-app path does not run the zod schema
-// (spec-511 issue-5), so the handler checks what each verb needs itself. Exercised
-// through executeServerTool, and every refusal is checked against the stored rows.
+// named verb [per std-54]. update_doc and publish_spec then fold in together as
+// `spec(verb: update)`; `from` keeps publish's meaning — out of draft only, a
+// re-publish a no-op — without a verb of its own (dec-9). Each verb refuses the
+// others' arguments instead of dropping them, and the in-app path does not run the
+// zod schema (spec-511 issue-5), so the handler checks what each verb needs itself.
+// Exercised through executeServerTool, and every refusal is checked against the
+// stored rows.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { retiredToolNames, toolManifest } from "@memex/shared";
+import { resolveRetiredCall, retiredToolNames, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { documents, memexes, specLifecycleEvents } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
@@ -24,6 +25,8 @@ import { executeServerTool } from "../agent/tools.js";
 import { toolSpecs } from "../agent/tool-specs.js";
 
 const AC_21 = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-21";
+const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-6";
+const AC_FROM = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-22";
 
 let memexId: string;
 let slug: string;
@@ -47,6 +50,18 @@ async function makeBlockedSpec(title: string): Promise<{ id: string; ref: string
   return spec;
 }
 
+const stored = async (id: string) => {
+  const row = await db.query.documents.findFirst({ where: eq(documents.id, id) });
+  return { status: row!.status, title: row!.title, changedAt: row!.statusChangedAt?.getTime() ?? null };
+};
+
+/** What a publish_spec call now dispatches, exactly as the alias layer rewrites it. */
+function publishCall(args: Record<string, unknown>): Record<string, unknown> {
+  const resolved = resolveRetiredCall("publish_spec", args);
+  if (resolved?.kind !== "dispatch" || resolved.tool !== "spec") throw new Error("publish_spec does not dispatch to spec");
+  return resolved.arguments;
+}
+
 const supersession = async (id: string) => {
   const row = await db.query.documents.findFirst({ where: eq(documents.id, id) });
   return { by: row!.supersededByDocId, note: row!.supersessionNote };
@@ -65,29 +80,24 @@ afterAll(async () => {
 });
 
 describe("the spec tool's surface (ac-21)", () => {
-  it("one `spec` tool with exactly supersede and override; the old names alias to it; publish_spec and update_doc stay", () => {
+  it("one `spec` tool with exactly update, supersede and override; the four old names alias to it", () => {
     tagAc(AC_21);
     const entry = toolManifest.find((e) => e.name === "spec");
-    expect(Object.keys(entry!.verbs).sort()).toEqual(["override", "supersede"]);
+    expect(Object.keys(entry!.verbs).sort()).toEqual(["override", "supersede", "update"]);
     expect(toolSpecs.find((s) => s.name === "spec")).toBeDefined();
 
     expect(retiredToolNames.supersede_spec).toMatchObject({ tool: "spec", verb: "supersede" });
     expect(retiredToolNames.override_done_gate).toMatchObject({ tool: "spec", verb: "override" });
-    for (const gone of ["supersede_spec", "override_done_gate"]) {
+    expect(retiredToolNames.update_doc).toMatchObject({ tool: "spec", verb: "update" });
+    expect(retiredToolNames.publish_spec).toMatchObject({ tool: "spec", verb: "update" });
+    for (const gone of ["supersede_spec", "override_done_gate", "update_doc", "publish_spec"]) {
       expect(toolManifest.some((e) => e.name === gone), `${gone} is still a live tool`).toBe(false);
-    }
-
-    // dec-8: update_doc is in the 0.2.x plugin's ARMING_TOOLS, so it and publish_spec
-    // fold later, together, and stay live tools until then.
-    for (const live of ["publish_spec", "update_doc"]) {
-      expect(toolManifest.some((e) => e.name === live), `${live} must stay a live tool`).toBe(true);
-      expect(Object.hasOwn(retiredToolNames, live), `${live} must not be retired yet`).toBe(false);
     }
   });
 
   it("refuses an unknown verb, prototype keys included", async () => {
     const a = await makeSpec("Unknown verb");
-    for (const verb of ["update", "publish", "constructor", "__proto__", undefined]) {
+    for (const verb of ["publish", "constructor", "__proto__", undefined]) {
       await expect(call({ verb, ref: a.ref })).rejects.toThrow(/Unknown verb .* for `spec`/);
     }
   });
@@ -162,5 +172,119 @@ describe("spec(verb: override)", () => {
     }
     expect(await listDoneGateBlockers(memexId, s.id)).toHaveLength(1);
     expect(await supersession(s.id)).toEqual({ by: null, note: null });
+  });
+});
+
+describe("spec(verb: update)", () => {
+  it("moves the status, renames, and answers with the document's ref", async () => {
+    tagAc(AC_21);
+    const a = await makeSpec("Plain update");
+    const out = await call({ verb: "update", ref: a.ref, status: "specify", title: "Plain update, renamed" });
+    expect(out).toContain(`ref: ${a.ref} updated.`);
+    expect(await stored(a.id)).toMatchObject({ status: "specify", title: "Plain update, renamed" });
+  });
+
+  it("from: moves a document that is in that status", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_21);
+    const a = await makeSpec("From draft");
+    const out = await call({ verb: "update", ref: a.ref, status: "build", from: "draft" });
+    expect(out).toContain(`ref: ${a.ref} updated.`);
+    expect((await stored(a.id)).status).toBe("build");
+  });
+
+  it("from: a document already at the target is left alone, and the call succeeds", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_21);
+    tagAc(AC_REPUBLISH);
+    const a = await makeSpec("Already there");
+    await call({ verb: "update", ref: a.ref, status: "specify" });
+    const before = await stored(a.id);
+    const out = await call({ verb: "update", ref: a.ref, status: "specify", from: "draft" });
+    expect(out).toMatch(/is already "specify" — nothing changed/);
+    expect(await stored(a.id)).toEqual(before);
+  });
+
+  it("from: a document anywhere else is refused, and nothing is written — not even the title", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_21);
+    tagAc(AC_REPUBLISH);
+    const a = await makeSpec("Elsewhere");
+    await call({ verb: "update", ref: a.ref, status: "build" });
+    const before = await stored(a.id);
+    await expect(
+      call({ verb: "update", ref: a.ref, status: "specify", from: "draft", title: "Must not land" }),
+    ).rejects.toThrow(/is in "build", not "draft", so its status was not changed.*without `from`/s);
+    expect(await stored(a.id)).toEqual(before);
+  });
+
+  it("from: two moves racing out of the same status — exactly one lands", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_21);
+    const a = await makeSpec("Race");
+    const results = await Promise.allSettled([
+      call({ verb: "update", ref: a.ref, status: "build", from: "draft" }),
+      call({ verb: "update", ref: a.ref, status: "verify", from: "draft" }),
+    ]);
+    const landed = results.flatMap((r, i) => (r.status === "fulfilled" ? [["build", "verify"][i]] : []));
+    expect(landed).toHaveLength(1);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/so its status was not changed/);
+    expect((await stored(a.id)).status).toBe(landed[0]);
+  });
+
+  it("from without a status is refused before any lookup", async () => {
+    tagAc(AC_FROM);
+    await expect(call({ verb: "update", ref: "no/such/specs/spec-0", from: "draft", title: "x" })).rejects.toThrow(
+      /takes `from` only with a `status`/,
+    );
+  });
+
+  it("refuses supersede's and override's own arguments, and writes nothing", async () => {
+    const a = await makeSpec("Stray update args");
+    for (const extra of [{ supersededBy: null }, { note: "x" }]) {
+      await expect(call({ verb: "update", ref: a.ref, status: "build", ...extra })).rejects.toThrow(
+        /`spec\(verb: "update"\)` does not take `(supersededBy|note)`/,
+      );
+    }
+    for (const extra of [{ status: "build" }, { from: "draft" }, { title: "x" }, { tags: ["x"] }, { removeTags: ["x"] }]) {
+      await expect(call({ verb: "supersede", ref: a.ref, supersededBy: null, ...extra })).rejects.toThrow(
+        /`spec\(verb: "supersede"\)` does not take/,
+      );
+    }
+    expect((await stored(a.id)).status).toBe("draft");
+  });
+});
+
+describe("the publish_spec alias keeps what it meant (dec-9)", () => {
+  it("publishes a draft to specify by default, and a re-publish changes nothing", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_21);
+    tagAc(AC_REPUBLISH);
+    const a = await makeSpec("Alias publish");
+    expect(await call(publishCall({ ref: a.ref }))).toContain(`ref: ${a.ref} updated.`);
+    const before = await stored(a.id);
+    expect(before.status).toBe("specify");
+    expect(await call(publishCall({ ref: a.ref }))).toMatch(/nothing changed/);
+    expect(await stored(a.id)).toEqual(before);
+  });
+
+  it("never walks a published Spec back", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_REPUBLISH);
+    const a = await makeSpec("Alias no walk-back");
+    await call({ verb: "update", ref: a.ref, status: "build" });
+    await expect(call(publishCall({ ref: a.ref }))).rejects.toThrow(/is in "build", not "draft"/);
+    expect((await stored(a.id)).status).toBe("build");
+  });
+
+  it("refuses a Standard plainly, and leaves it as it was", async () => {
+    tagAc(AC_FROM);
+    tagAc(AC_REPUBLISH);
+    const std = await createDocDraft(memexId, "Alias on a standard", "purpose", "standard");
+    const ref = `${slug}/main/standards/${std.handle}`;
+    const before = await stored(std.id);
+    await expect(call(publishCall({ ref }))).rejects.toThrow(/not "draft", so its status was not changed/);
+    expect(await stored(std.id)).toEqual(before);
   });
 });

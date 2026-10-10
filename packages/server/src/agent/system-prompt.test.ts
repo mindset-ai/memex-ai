@@ -77,7 +77,7 @@ describe("buildSystemBlocks", () => {
     for (const phase of phases) {
       const text = buildSystemBlocks("ctx", phase)[0].text;
       expect(text).toContain(
-        "Never call `publish_spec` to move the phase backwards on your own. The user owns phase transitions in both directions.",
+        "Never call `spec(verb: \"update\")` to move the phase backwards on your own. The user owns phase transitions in both directions.",
       );
       expect(text).toContain(
         "Closing a Spec to `done` is the human's call. Never autonomously transition to `done`. When verification is complete, hand off explicitly.",
