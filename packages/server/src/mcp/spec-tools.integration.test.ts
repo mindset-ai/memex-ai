@@ -303,8 +303,9 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(after!.statusChangedAt?.getTime()).toBe(before!.statusChangedAt?.getTime());
   });
 
-  it("publish_spec asking an already-published Spec for a different phase is refused, naming the unguarded move", async () => {
-    tagAc(AC_REPUBLISH);
+  // Not tagged ac-6: it asserts a refusal, which dec-9 chose over ac-6's quiet no-op
+  // for a Spec past draft (#824 review M1; ac-6 superseded by c-31).
+  it("publish_spec asking an already-published Spec for a different phase is refused, and nothing changes", async () => {
     const doc = await createDocDraft(actor.account.id, "PublishedElsewhere", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
