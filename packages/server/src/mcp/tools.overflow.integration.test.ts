@@ -333,7 +333,8 @@ describe("mcp/tools: terse-default protects against response overflow (doc-20 t-
 
   it("update_doc(title) on a large doc returns < 2KB by default", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("update_doc", {
+    const result = await harness.callback("spec", {
+      verb: "update",
       ref: refForDoc(largeSpecHandle),
       title: "Large Spec Fixture (renamed by probe)",
     });

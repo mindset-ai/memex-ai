@@ -131,8 +131,8 @@ describe("spec-156 ac-19: update_doc tag-write channel follows the invoking cont
     tagAc(AC_19);
     tagAc("mindset-prod/memex-building-itself/specs/spec-156/acs/ac-2"); // scope ac-2: channel-attribution finding
     const received = captureTagEvents();
-    await specByName("update_doc").handler(
-      { ref, tags: ["agentwrote"] },
+    await specByName("spec").handler(
+      { verb: "update", ref, tags: ["agentwrote"] },
       ctxFor(memexId, userId, "in_app_agent"),
     );
     expect(received.length).toBeGreaterThanOrEqual(1);
@@ -142,8 +142,8 @@ describe("spec-156 ac-19: update_doc tag-write channel follows the invoking cont
   it("mcp ctx → tag write emits channel 'mcp'", async () => {
     tagAc(AC_19);
     const received = captureTagEvents();
-    await specByName("update_doc").handler(
-      { ref, tags: ["mcpwrote"] },
+    await specByName("spec").handler(
+      { verb: "update", ref, tags: ["mcpwrote"] },
       ctxFor(memexId, userId, "mcp"),
     );
     expect(received.length).toBeGreaterThanOrEqual(1);
@@ -153,8 +153,8 @@ describe("spec-156 ac-19: update_doc tag-write channel follows the invoking cont
   it("ctx with no channel set → defaults to 'mcp' (preserves the historic MCP behaviour)", async () => {
     tagAc(AC_19);
     const received = captureTagEvents();
-    await specByName("update_doc").handler(
-      { ref, removeTags: ["mcpwrote"] },
+    await specByName("spec").handler(
+      { verb: "update", ref, removeTags: ["mcpwrote"] },
       ctxFor(memexId, userId, undefined),
     );
     expect(received.length).toBeGreaterThanOrEqual(1);

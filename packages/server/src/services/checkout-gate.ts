@@ -45,7 +45,9 @@ import {
 // edit OF the work. It changes no Spec content, it is idempotent, and anyone with
 // write access can reverse it.
 export const GATED_SPEC_OPERATIONS = operationSet([
-  "update_doc:update", // phase move + title/tags
+  // phase move + title/tags. spec-511 t-12: update_doc's verb, and the retired
+  // publish_spec now lands here too, so publishing a draft is gated like any move.
+  "spec:update",
   "section:update",
   // spec-511 t-12: edit (spec-503's edit_section, never added here when it shipped)
   // and restore edit the Spec's body like update / delete do.

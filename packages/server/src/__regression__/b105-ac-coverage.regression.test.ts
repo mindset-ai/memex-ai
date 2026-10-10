@@ -22,6 +22,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { createMcpServer } from "../mcp/tools.js";
 import { rewriteBriefPathToSpec } from "../services/redirects.js";
+import { resolveRetiredCall } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -184,7 +185,14 @@ describe("b-105 ac coverage: file / DB / git invariants", () => {
     expect(tools, "MCP server has no _registeredTools map").toBeTruthy();
     const names = Object.keys(tools ?? {});
     expect(names).toContain("assess_spec");
-    expect(names).toContain("publish_spec");
+    // spec-511 t-12 (dec-9): publish_spec folded into spec(verb: "update"); the
+    // old name still answers, as an alias that publishes out of draft.
+    expect(names).toContain("spec");
+    expect(resolveRetiredCall("publish_spec", { ref: "a/b/specs/spec-1" })).toMatchObject({
+      kind: "dispatch",
+      tool: "spec",
+      arguments: { verb: "update", status: "specify", from: "draft" },
+    });
     expect(names).not.toContain("assess_brief");
     expect(names).not.toContain("publish_brief");
   });

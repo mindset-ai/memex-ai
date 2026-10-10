@@ -573,7 +573,7 @@ const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
     '- [Focus: Decision D-1] → the user is asking about this specific decision\n' +
     '- No focus prefix → general question about the document\n\n' +
     'Cross-phase invariants:\n' +
-    '- Never call `publish_spec` to move the phase backwards on your own. The user owns phase transitions in both directions.\n' +
+    '- Never call `spec(verb: "update")` to move the phase backwards on your own. The user owns phase transitions in both directions.\n' +
     '- Closing a Spec to `done` is the human\'s call. Never autonomously transition to `done`. When verification is complete, hand off explicitly.\n\n' +
     '## Tone and Style\n' +
     '- Keep it short. Short sentences. No filler or preamble.\n' +
@@ -614,7 +614,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
   text:
     '## Document manipulation\n\n' +
     '- When asked to edit section content, use `section(verb: "update")` — preserve existing structure unless a rewrite is requested.\n' +
-    '- When asked to rename / retitle a Spec, use `update_doc` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `section(verb: "update")` to rewrite the Overview when renaming.\n' +
+    '- When asked to rename / retitle a Spec, use `spec(verb: "update")` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `section(verb: "update")` to rewrite the Overview when renaming.\n' +
     '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
     '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
@@ -938,7 +938,7 @@ const PHASE_VERIFY_DISCIPLINE: PromptBlockNode = {
   text:
     '## Phase discipline\n\n' +
     '- Validation and revision are allowed. Tasks can still be updated (e.g. re-opened) if verification reveals incomplete work.\n' +
-    '- **Human-only:** moving to `done`. Do not call `update_doc` with `status: "done"` — only humans close a Spec. When verification is complete, hand off explicitly.\n' +
+    '- **Human-only:** moving to `done`. Do not call `spec(verb: "update")` with `status: "done"` — only humans close a Spec. When verification is complete, hand off explicitly.\n' +
     '- "Plausibility is the failure mode." Walk the running system, not the diff — vague claims of completion are a hold signal.\n' +
     '- If a task\'s acceptance criteria fail, move the Spec back to `build` rather than papering over the gap in verify.',
   rationale:
@@ -987,7 +987,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- **Do NOT mutate.** No `section(verb: "update")`, no `update_doc`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
+    '- **Do NOT mutate.** No `section(verb: "update")`, no `spec(verb: "update")`, no `create_decision`, no `create_task`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
@@ -1030,7 +1030,11 @@ const REACT_ONLY_BLOCK_IDS = [
 // spec-511 t-1 (ac-17): what a phase allowance may name — a real tool, or one of
 // the two pseudo-entries the allowance prose has always carried. A renamed tool
 // fails the typecheck here rather than leaving a phase allowing a ghost.
-type AllowanceName = ToolName | 'execution_plans' | 'update_doc(status=done)';
+type AllowanceName =
+  | ToolName
+  | 'execution_plans'
+  | 'spec(verb: "update")'
+  | 'spec(verb: "update", status: "done")';
 
 const PHASE_DRAFT: PhaseNode = {
   kind: 'phase',
@@ -1108,7 +1112,7 @@ const PHASE_VERIFY: PhaseNode = {
       'comment',
       'resolve_decision',
     ] satisfies readonly AllowanceName[],
-    blocked: ['update_doc(status=done)'] satisfies readonly AllowanceName[],
+    blocked: ['spec(verb: "update", status: "done")'] satisfies readonly AllowanceName[],
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc'],
   rationale:
@@ -1123,7 +1127,7 @@ const PHASE_DONE: PhaseNode = {
     allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
       'section',
-      'update_doc',
+      'spec(verb: "update")',
       'create_decision',
       'resolve_decision',
       'create_task',
@@ -1163,10 +1167,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Semantic + full-text search across Specs, Standards, docs, Decisions. Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
-  update_doc:
-    'Status + title mutations. Drives Specs through the draft→specify→build→verify→done lifecycle.',
   tag:
-    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is update_doc.',
+    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
     'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, never blocked, one tag per call.',
   section:
@@ -1187,14 +1189,12 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Reject a candidate decision; the reason is preserved as the resolution.',
   assess_spec:
     'Deterministic Spec assessment — phase rubric, narrative freshness, comments survey, or consolidate. Called before any forward phase move.',
-  publish_spec:
-    'Transition a Spec out of draft. Re-publishing is a no-op; moving a published Spec to another phase is update_doc; the user owns the phase transition in both directions.',
   ground_spec:
     'Mark a Spec code-grounded after verifying its resolved decisions against current source. MCP-only, requires codebase_present; stamps who/when as a verification badge.',
   set_sensitive:
     'spec-535: mark a Spec as delicate or complex so someone is contacted before it changes, or clear that mark. Advisory only — it refuses nothing on any surface; a flagged Spec stays fully readable and writable, and the flag exists so a reader (or an agent about to edit) sees the warning before it starts, which is the same job the checkout line already does. Whoever sets it becomes the contact, so there is nobody to nominate, and there is no reason field: this Memex is published publicly, and a free-text "why is this dangerous" box is a leak surface. Deliberately outside the checkout gate — gating it would mean an agent noticing danger while a colleague works must seize their checkout to post the warning about them.',
   spec:
-    "A Spec's lifecycle records, by verb (spec-511 dec-8). supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with accept_ac_supersession or reject_ac_supersession is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
+    "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with accept_ac_supersession or reject_ac_supersession is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
   create_task:
     'Create a build-phase task. Refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`.',
   update_task:
@@ -1303,7 +1303,7 @@ const TRANSITION_PLAN: TransitionRubric = {
     '- **hold** — material concerns; recommend deferring until <list>.\n\n' +
     'The human decides whether to transition; you provide the read.',
   rationale:
-    'No `specify/transitions.md` exists in the codebase today — the draft→specify rubric is implied by `publish_spec` semantics + the former `phaseIntentLine`. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
+    'No `specify/transitions.md` exists in the codebase today — the draft→specify rubric is implied by the draft→specify move (`spec(verb: update)`) + the former `phaseIntentLine`. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
 };
 
 const TRANSITION_BUILD: TransitionRubric = {
@@ -1410,7 +1410,7 @@ const TRANSITION_DONE: TransitionRubric = {
     '- **proceed-with-caveats** — transition is fine but flag <list>.\n' +
     '- **hold** — material concerns; recommend deferring until <list>.\n\n' +
     'Always cite specific facts ("one task has acceptance criteria item 2 unchecked", "1 drift comment open on the Architecture section") rather than vague claims.\n\n' +
-    'End with an explicit hand-off: *"Closing this Spec to `done` is your call. Here is the read."* Then stop. Never call `update_doc({ ref: specRef, status: "done" })` from agent context.',
+    'End with an explicit hand-off: *"Closing this Spec to `done` is your call. Here is the read."* Then stop. Never call `spec({ verb: "update", ref: specRef, status: "done" })` from agent context.',
   rationale:
     'Verify→done gate. Formerly mirrored `verify/transitions.md` (retired by b-68) — done is the human\'s call, the agent provides a factual read and never self-closes.',
 };
@@ -1696,7 +1696,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'verify' },
     text:
-      'Build is done. **Verify in the shape of the task** — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + no behavior delta; docs / config / UX changes need a contextual smoke check. Walk each acceptance criterion against the running system, not against the diff. Move back to `build` if anything fails.\n\n**Human-only:** moving to `done`. Do not call `update_doc` with `status: "done"` — only humans close a Spec.',
+      'Build is done. **Verify in the shape of the task** — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + no behavior delta; docs / config / UX changes need a contextual smoke check. Walk each acceptance criterion against the running system, not against the diff. Move back to `build` if anything fails.\n\n**Human-only:** moving to `done`. Do not call `spec(verb: "update")` with `status: "done"` — only humans close a Spec.',
     enabled: true,
     order: 2,
     rationale:
@@ -2344,8 +2344,8 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     // the in-chat essence a chat-driven agent gets on every spec-tool response.
     // spec-219 comb-through: de-jargoned + active. Orients the agent to the build
     // phase (its main home is now the doc_transition footer, on entry); the agent
-    // MOVES the spec forward (update_doc), it doesn't just recommend. Token-free.
-    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (create_task), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with update_doc({status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with create_decision rather than inventing the answer.`,
+    // MOVES the spec forward (spec(verb: "update")), it doesn't just recommend. Token-free.
+    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (create_task), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with spec({verb:'update', status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with create_decision rather than inventing the answer.`,
     rationale:
       'Hand a build-phase Spec to a coding agent to build it end-to-end: ground the resolved decisions against current source, derive the task graph from the narrative, implement and verify in the shape of each task, persist the closing summary as the Spec\'s QA Report (write_qa_report, spec-260 — versioned per session, grounded in the session\'s real changes), and recommend `verify` (never close — that is the human\'s call). Portable per std-22 — every tooling-specific step gated on "if the project has it"; the QA-report instruction is VCS-agnostic ("the changes you made this session"). Authored and hardened via spec-149 across four read-only dry-runs; STEP 6 added by spec-260. Rendered as the build "Build handoff" action on the opening turn.',
   },
@@ -2450,8 +2450,8 @@ Set which repositories this Standard binds. The attribution decides which repo's
 
 Attribution is a set of FLAT tags — one per repository, no scope:
 
-    update_doc({ ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai'] })
-    update_doc({ ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai', 'memex-clients'] })
+    spec({ verb: 'update', ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai'] })
+    spec({ verb: 'update', ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai', 'memex-clients'] })
 
 Use flat labels, NOT a scoped \`repo::memex-ai\` form. A scoped tag is mutually exclusive within its scope, so applying \`repo::memex-clients\` DROPS any existing \`repo::memex-ai\` — a Standard binding both repositories would silently lose half its attribution. Flat labels coexist. Use \`removeTags\` to take one away.
 
@@ -2513,7 +2513,7 @@ Scope ACs with no test: judge by reading + exercising the running behaviour.
   • OPEN COMMENTS the gate surfaced — read each: an unresolved review/question/drift/plan_revision comment is a hold signal (handle per its type); a progress/plan note is informational — note it, recommend resolve-or-carry-forward, it does not block.
 
 ── STEP 4: close out ──
-Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = all ACs verified (cross-checked in list_acs, not just a clean gate), all tasks reproduced, no security gap, the testing requirements in this Memex's Standards met, and every open comment resolved or consciously carried forward. If clean, recommend moving to \`done\` (you do NOT move it). If anything failed, recommend reopening the specific task(s) (update_task) so the Spec returns to build — do not call update_doc to change phase yourself.`,
+Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = all ACs verified (cross-checked in list_acs, not just a clean gate), all tasks reproduced, no security gap, the testing requirements in this Memex's Standards met, and every open comment resolved or consciously carried forward. If clean, recommend moving to \`done\` (you do NOT move it). If anything failed, recommend reopening the specific task(s) (update_task) so the Spec returns to build — do not call spec(verb: 'update') to change phase yourself.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the verify handoff.
     essence: `You are now in verify. This is the phase where you earn confidence the work is genuinely done, against the running system, not just the diff. Run the deterministic gate (assess_spec with target 'done'), but know a clean gate can sit alongside a failing acceptance criterion: cross-check list_acs and treat that as the truth on how the criteria are holding up. Check across all six dimensions, none skippable: the acceptance criteria, that the tasks actually ran, scope completeness, security, drift from standards, and test-coverage gaps. Re-check standards against the real change: work out which standard-prone categories the diff touches (data, auth, tenancy, API, testing, migrations, and the like) and re-read the standards they point to. The relevant test harnesses must be green before the PR opens; run them locally first, because CI is the backstop, not where you should learn the suite is red. A passing test that isn't tagged to an acceptance criterion moves nothing. File blockers as issues (issue(verb: "register")) and advisories as review comments. Verify is the one forward step you do not take yourself: if everything is clean, moving the spec to done is the user's call; if anything failed, reopen the specific task with update_task.`,
@@ -2576,7 +2576,7 @@ Author the scope ACs that define what finishing this Spec MEANS — the manager-
 Finish with a summary: the decisions you surfaced and how each resolved, the scope ACs you authored, any standards drift or decision-vs-code mismatches you found, and what (if anything) still blocks the move to build.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the specify/plan handoff.
-    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (create_decision), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with update_doc({status:'build'}).`,
+    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (create_decision), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with spec({verb:'update', status:'build'}).`,
     rationale:
       'Hand a draft/specify-phase Spec to a coding agent to make it buildable: ' +
       'ground the narrative against current source + Standards, surface and ' +
@@ -2626,7 +2626,7 @@ Where the narrative, a decision, or an AC names code shape (files / symbols / sc
 ── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
   • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
   • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
-Do NOT resolve_decision, create_task, create_ac, section(verb: "update"), or update_doc — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
+Do NOT resolve_decision, create_task, create_ac, section(verb: "update"), or spec(verb: "update") — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
 
 ── STEP 6: close out ──
 Give a verdict per chosen lens and an overall read, and list the comments and Issues you filed. Recommend next steps to the editor — but make none of the changes yourself.`,
@@ -2919,7 +2919,7 @@ export const GUIDANCE_RECOVERY_TOPIC_PROSE = {
 
 export const GET_PROMPT_PROSE = {
   /** dec-4: the one-line pointer that rides the handoff-essence footer sites
-   *  (get_doc essence line, assess_spec phase-mode footer, update_doc
+   *  (get_doc essence line, assess_spec phase-mode footer, spec(verb: update)
    *  forward-transition footer). Token-free like the essence itself — the
    *  footer header already carries the Spec ref. */
   pointer:
@@ -3008,7 +3008,7 @@ Return the clauses in order.`;
 //
 // Every refusal follows the same four beats (Design s-3): name where you are →
 // name the tool's home → redirect the intent to in-phase work → give the
-// one-call escape (publish_spec / update_doc).
+// one-call escape (spec(verb: update)).
 // ──────────────────────────────────────────────────────────────────────────
 
 /** The gate-relevant grouping of a mutating tool. `planning` tools (decisions +
@@ -3047,22 +3047,22 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
   },
   refusals: {
     'task:draft':
-      "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `publish_spec(ref)` to begin. If you're just capturing a stray todo, `issue(verb: 'register')` parks it in any phase without pretending it's committed work.",
+      "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `spec({verb:'update', ref, status:'specify'})` to begin. If you're just capturing a stray todo, `issue(verb: 'register')` parks it in any phase without pretending it's committed work.",
     'task:specify':
-      "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`create_decision`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `update_doc({status:'build'})`; tasks come then.",
+      "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`create_decision`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `spec({verb:'update', status:'build'})`; tasks come then.",
     'qa_report:draft':
       "⛔ Out of phase. A QA report is the **build → verify** hand-off — it records what a finished build changed. This Spec is a draft; nothing has been built yet.",
     'qa_report:specify':
       "⛔ Out of phase. A QA report is the **build → verify** hand-off. You're in **specify** and nothing has been built. Resolve the decisions, move to build, implement, *then* verify.",
   },
   draftPlanningNudge:
-    "✅ Recorded. Heads-up: decisions and acceptance criteria are the heart of the **specify** phase — this Spec is still a draft. When you're ready to work them properly, publish it with `publish_spec(ref)` so its phase reflects what you're doing. (No move made — recorded here as-is.)",
+    "✅ Recorded. Heads-up: decisions and acceptance criteria are the heart of the **specify** phase — this Spec is still a draft. When you're ready to work them properly, publish it with `spec({verb:'update', ref, status:'specify'})` so its phase reflects what you're doing. (No move made — recorded here as-is.)",
   doneReopen:
-    "⛔ This Spec is **done** — closed and verified. If you're working on it again, reopen it explicitly first with `update_doc({status:'build'})` (or the right phase); that keeps the record honest instead of mutating a closed Spec silently.",
+    "⛔ This Spec is **done** — closed and verified. If you're working on it again, reopen it explicitly first with `spec({verb:'update', status:'build'})` (or the right phase); that keeps the record honest instead of mutating a closed Spec silently.",
   behindAdvisory: {
     build:
       'ℹ️ Recording earlier-phase work during **build** — fine if scope genuinely shifted. If it changes the plan, revisit the affected tasks.',
     verify:
-      "ℹ️ You're reopening earlier-phase work while in **verify**. If a check failed and you're fixing it, move the Spec back with `update_doc({status:'build'})` so the board reflects reality, then return to verify.",
+      "ℹ️ You're reopening earlier-phase work while in **verify**. If a check failed and you're fixing it, move the Spec back with `spec({verb:'update', status:'build'})` so the board reflects reality, then return to verify.",
   },
 };

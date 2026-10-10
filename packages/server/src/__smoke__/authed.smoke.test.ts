@@ -324,8 +324,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(docRef, "create_doc should return a canonical ref").toBeTruthy();
 
       // Move to build so a task can be created (tasks are build-phase only).
-      await callMcpTool("update_doc", { ref: docRef!, status: "specify" });
-      await callMcpTool("update_doc", { ref: docRef!, status: "build" });
+      await callMcpTool("spec", { verb: "update", ref: docRef!, status: "specify" });
+      await callMcpTool("spec", { verb: "update", ref: docRef!, status: "build" });
 
       // CREATE the deletable entity — a task on the throwaway doc. The facet ballot was
       // RE-TIGHTENED (spec-423 ac-2/ac-13, extended by spec-445): where the Memex has a

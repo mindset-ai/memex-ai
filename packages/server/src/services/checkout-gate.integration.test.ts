@@ -59,7 +59,7 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
     const u = await upsertUserByEmail("dev@memex.ai");
     const docId = await makeTestSpec(memexId);
     await stampCheckout({ docId, userId: u.id, thread: "old-conv", now: ago(5 * 60_000) });
-    await enforceCheckoutGate("update_doc", { ref: "spec-1" }, ctxFor(u.id, "new-conv", docId));
+    await enforceCheckoutGate("spec", { verb: "update", ref: "spec-1" }, ctxFor(u.id, "new-conv", docId));
     expect((await getCheckout(docId))?.thread).toBe("new-conv");
   });
 

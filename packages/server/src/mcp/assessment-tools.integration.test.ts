@@ -284,7 +284,8 @@ describe("Assessment MCP tools (post-doc-14)", () => {
         const m = await createDocDraft(actor.account.id, "CGNeverBlocks", "P", "spec");
         created.docs.push(m.id);
         // Move from draft → specify first so specify → build is a legal forward move.
-        const planResult = await callTool(actor.user.id, "update_doc", {
+        const planResult = await callTool(actor.user.id, "spec", {
+          verb: "update",
           ref: refFor(actor, m),
           status: "specify",
         });
@@ -298,7 +299,8 @@ describe("Assessment MCP tools (post-doc-14)", () => {
         });
         expect(assess.isError).toBeFalsy();
 
-        const buildResult = await callTool(actor.user.id, "update_doc", {
+        const buildResult = await callTool(actor.user.id, "spec", {
+          verb: "update",
           ref: refFor(actor, m),
           status: "build",
         });

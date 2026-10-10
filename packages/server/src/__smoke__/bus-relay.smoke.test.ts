@@ -206,7 +206,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN || !SMOKE_SESSION_TOKEN)(
       try {
         // update_doc accepts status/title/tags — a title rename is the least
         // intrusive mutation that still emits document.updated.
-        const updated = await callMcpTool("update_doc", {
+        const updated = await callMcpTool("spec", {
+          verb: "update",
           ref: createdRef!,
           title: `${title} (relay-sse-marker)`,
         });
@@ -276,7 +277,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN || !SMOKE_SESSION_TOKEN)(
       try {
         for (let round = 1; round <= ROUNDS; round++) {
           await sampleOrigin();
-          const updated = await callMcpTool("update_doc", {
+          const updated = await callMcpTool("spec", {
+            verb: "update",
             ref: ref!,
             title: `[smoke] relay-sse-multi ${stamp} r${round}/${ROUNDS}`,
           });

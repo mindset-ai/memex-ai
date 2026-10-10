@@ -7,7 +7,7 @@
 // These are THIN wrappers over the SAME services/tags.ts curation functions the
 // REST routes (t-3) call (ac-21): createTag / renameTag / deleteTag. The handlers
 // resolve the workspace via ctx, parse the tag identity from a `scope::value`/flat
-// STRING (parseTagInput — the same convention update_doc's tag strings use), and
+// STRING (parseTagInput — the same convention spec(verb: update)'s tag strings use), and
 // for rename/delete resolve the existing catalogue row CASE-INSENSITIVELY (findTagCI;
 // NotFoundError if absent). CI resolution is mandatory here (dec-8): the agent names a
 // tag from memory in arbitrary casing, and the 0125 CI unique index guarantees exactly
@@ -90,7 +90,7 @@ export const tagsTools: ToolSpec[] = [
       "(e.g. `bug`); names are case-insensitive.\n" +
       "- create: coin a new tag, e.g. tag({ verb: 'create', tag: 'priority::high' }). Refuses, " +
       "naming the existing tag, rather than minting a near-duplicate. This only coins the tag in the " +
-      "catalogue; attaching a tag to a Spec is a separate action (update_doc).\n" +
+      "catalogue; attaching a tag to a Spec is a separate action (spec(verb: \"update\"), tags).\n" +
       "- rename: supply `newTag`, e.g. tag({ verb: 'rename', tag: 'bug', newTag: 'kind::bug' }). The " +
       "new name is reflected on every Spec that carried the tag, in one operation. It refuses WITHOUT " +
       "changing anything when the new name would duplicate another tag, or would leave any Spec " +

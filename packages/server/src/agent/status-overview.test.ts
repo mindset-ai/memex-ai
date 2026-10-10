@@ -123,7 +123,7 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
     tagAc(AC(5));
     expect(
       composeStatusOverview(facts({ phase: "specify", scopeAcsActive: 3 })),
-    ).toContain("Next: move to build (update_doc status:build).");
+    ).toContain("Next: move to build (spec({verb:'update', status:'build'})).");
   });
 
   it("build: no tasks → break the narrative into tasks", () => {
@@ -152,7 +152,7 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
     const line = composeStatusOverview(facts({ phase: "done", tasksTotal: 2, acsTotal: 2 }));
     expect(line).toContain("· done ·");
     expect(line).toContain(
-      "Next: none — spec is done (reopen with update_doc only if something must change).",
+      "Next: none — spec is done (reopen with spec(verb: update) only if something must change).",
     );
   });
 });

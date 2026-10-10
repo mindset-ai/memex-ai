@@ -56,7 +56,7 @@ import {
   executeServerTool,
 } from "./tools.js";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
-import { operationsOf, retiredToolNames, verbArgOf } from "@memex/shared";
+import { operationsOf, resolveRetiredCall, retiredToolNames, verbArgOf } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
@@ -308,15 +308,16 @@ describe("audit: declared defaults match runtime behaviour", () => {
   });
 
   it("publish_spec with no status defaults to 'specify'", async () => {
-    // publish_spec description: "Defaults to specify status."
+    // The retired publish_spec's declared default ("Defaults to specify status")
+    // now lives in its alias translation (spec-511 t-12, dec-9).
     const doc = await createDocDraft(memexId, "Publish-default audit", "p", "spec");
     cleanup.docs.push(doc.id);
     const slugs = await slugsFor(memexId);
-    const spec = specByName("publish_spec");
-    await spec.handler(
-      { ref: `${slugs.namespace}/${slugs.memex}/specs/${doc.handle}` },
-      ctxForWithResolver(memexId, userId),
-    );
+    const call = resolveRetiredCall("publish_spec", {
+      ref: `${slugs.namespace}/${slugs.memex}/specs/${doc.handle}`,
+    });
+    if (call?.kind !== "dispatch") throw new Error("publish_spec is not an alias");
+    await specByName(call.tool).handler(call.arguments, ctxForWithResolver(memexId, userId));
     const fresh = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
     expect(fresh!.status).toBe("specify");
   });
@@ -416,10 +417,12 @@ describe("audit: argument-coupling enforcement at handler level", () => {
 
 describe("audit: zod enum tightness", () => {
   it("update_doc.status rejects values outside the declared enum", () => {
-    const spec = specByName("update_doc");
+    const spec = specByName("spec");
     const obj = z.object(spec.schema);
-    const bad = obj.safeParse({ docId: "x", status: "invented-status" });
-    expect(bad.success, `update_doc accepted an unknown status string`).toBe(false);
+    const bad = obj.safeParse({ verb: "update", ref: "x", status: "invented-status" });
+    expect(bad.success, `spec accepted an unknown status string`).toBe(false);
+    const badFrom = obj.safeParse({ verb: "update", ref: "x", status: "build", from: "invented" });
+    expect(badFrom.success, `spec accepted an unknown from status`).toBe(false);
   });
 
   it("create_decision.status rejects values outside ['open', 'candidate']", () => {
@@ -576,7 +579,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // Doc types
     "spec", "standard", "document", "execution_plan",
     // Other tool names referenced cross-tool (we test those separately)
-    "list_docs", "get_doc", "create_doc", "update_doc",
+    "list_docs", "get_doc", "create_doc",
     "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
     "create_task", "update_task", "delete_task", "list_tasks",
@@ -589,7 +592,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "create_standard", "render_confirmation",
     "comment", "list_comments",
     "list_memexes", "search_memex",
-    "assess_spec", "publish_spec",
+    "assess_spec",
     "list_repos", "get_repo", "update_repo",
     "list_symbols", "get_symbol", "get_file", "code_search",
     "approve_candidate", "reject_candidate",
@@ -691,8 +694,8 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
 // Probe 11: Spec-phase vocabulary agrees across tools
 // ──────────────────────────────────────────────────────────────────────────
 //
-// `update_doc.status`, `publish_spec.status`, and `assess_spec.target`
-// all gate forward Spec moves. If they ever disagree on the canonical
+// `spec.status` (verb update) and `assess_spec.target` both gate forward Spec
+// moves; `publish_spec.status` did too until spec-511 t-12 folded it into spec. If they ever disagree on the canonical
 // phase vocabulary, an LLM-emitted call that worked on one tool fails on
 // another with a confusing zod error.
 
@@ -709,26 +712,21 @@ describe("audit: Spec-phase vocabulary is consistent across tools", () => {
     return json.properties?.[field]?.enum ?? null;
   }
 
-  it("publish_spec.status and assess_spec.target use the same forward-phase set", () => {
-    const publishStatus = enumValues(specByName("publish_spec"), "status");
+  it("assess_spec.target names the forward-phase set", () => {
     const assessTarget = enumValues(specByName("assess_spec"), "target");
-    expect(publishStatus, "publish_spec.status enum is missing").not.toBeNull();
     expect(assessTarget, "assess_spec.target enum is missing").not.toBeNull();
     // Forward phase vocabulary: specify / build / verify / done.
     const expected = ["specify", "build", "verify", "done"].sort();
-    expect((publishStatus ?? []).sort()).toEqual(expected);
     expect((assessTarget ?? []).sort()).toEqual(expected);
   });
 
-  it("update_doc.status accepts every forward phase publish_spec accepts", () => {
-    const publishStatus = new Set(enumValues(specByName("publish_spec"), "status") ?? []);
-    const docStatus = new Set(enumValues(specByName("update_doc"), "status") ?? []);
-    const missing = [...publishStatus].filter((s) => !docStatus.has(s));
-    expect(missing, missing.length === 0
-      ? ""
-      : `update_doc.status must accept every status publish_spec can produce; ` +
-        `missing: ${missing.join(", ")}`,
-    ).toEqual([]);
+  it("spec.status and spec.from accept every forward phase assess_spec targets", () => {
+    const assessTarget = enumValues(specByName("assess_spec"), "target") ?? [];
+    for (const field of ["status", "from"]) {
+      const values = new Set(enumValues(specByName("spec"), field) ?? []);
+      const missing = assessTarget.filter((s) => !values.has(s));
+      expect(missing, `spec.${field} is missing: ${missing.join(", ")}`).toEqual([]);
+    }
   });
 });
 
@@ -835,7 +833,6 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   let userId: string;
   let slugs: { namespace: string; memex: string };
   let docHandle: string;
-  let docInDraftHandle: string;
   let sectionSeq: number;
   let deleteSectionSeq: number;
   let openDecisionSeq: number;
@@ -903,11 +900,6 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     // other section, keeping sectionSeq stable for the other section probes.
     const delSec = await addSection(memexId, doc.id, "to-delete", "body");
     deleteSectionSeq = delSec.seq;
-
-    // Spec still in draft (for publish_spec).
-    const draft = await createDocDraft(memexId, "Draft Doc", "x", "spec");
-    docInDraftHandle = draft.handle;
-    cleanup.docs.push(draft.id);
 
     // Open decision for resolve_decision; resolved decision for
     // update_decision (reopen); two candidate decisions for approve /
@@ -1072,7 +1064,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeqForKick = tKick.seq;
 
-    // Separate memex for the update_doc probe — its memex-scoped doc.
+    // Separate memex for the spec:update probe — its memex-scoped doc.
     memexIdForUpdate = await makeTestMemex("probe-ref-upd");
     cleanup.memexes.push(memexIdForUpdate);
     slugsForUpdate = await slugsFor(memexIdForUpdate);
@@ -1164,9 +1156,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_doc",
+        "spec:update",
         {
           input: () => ({
+            verb: "update",
             ref: docRef(slugsForUpdate, docHandleForUpdate),
             title: "Renamed for probe",
           }),
@@ -1363,10 +1356,6 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
             ref: childRef(slugs, docHandle, "comments", commentSeq),
           }),
         },
-      ],
-      [
-        "publish_spec",
-        { input: () => ({ ref: docRef(slugs, docInDraftHandle) }) },
       ],
       [
         "create_ac",

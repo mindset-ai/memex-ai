@@ -237,7 +237,6 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   let slugs: { namespace: string; memex: string };
   let docHandle: string;
   let docId: string;
-  let docInDraftHandle: string;
   let sectionSeq: number;
   let openDecSeq: number;
   let openDecId: string;
@@ -306,11 +305,6 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .where(eq(documents.id, doc.id));
     const sec = await addSection(memexId, doc.id, "design", "body");
     sectionSeq = sec.seq;
-
-    // Draft spec for publish_spec.
-    const draft = await createDocDraft(memexId, "RefEmit Draft", "x", "spec");
-    docInDraftHandle = draft.handle;
-    cleanup.docs.push(draft.id);
 
     // Decisions: open, resolved, two candidates.
     const [openDec] = await db
@@ -470,7 +464,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     taskSeqForKick = tKick.seq;
 
-    // Separate memex for the update_doc probe.
+    // Separate memex for the spec:update probe.
     memexIdForUpd = await makeTestMemex("ref-emit-upd");
     cleanup.memexes.push(memexIdForUpd);
     slugsForUpd = await slugsFor(memexIdForUpd);
@@ -552,9 +546,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_doc",
+        "spec:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForDoc(slugsForUpd, docHandleForUpd),
             title: "Renamed-for-ref-emit",
           }),
@@ -730,7 +725,6 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["publish_spec", { input: () => ({ ref: refForDoc(slugs, docInDraftHandle) }) }],
       [
         "create_ac",
         {

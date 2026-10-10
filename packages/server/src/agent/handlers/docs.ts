@@ -118,6 +118,133 @@ async function stampDocViewFromMcp(
   }
 }
 
+// spec-511 t-12 (dec-8): the body of the retired update_doc, now
+// spec(verb: "update"). It serves every doc-like kind, as update_doc did — a
+// Standard's tags and a document's title included. The publish_spec alias reaches
+// it with `from: 'draft'` (dec-9).
+export async function updateDocVerb(
+  input: Record<string, unknown>,
+  ctx: ToolCtx,
+): Promise<string> {
+  const ref = input.ref as string;
+  const status = input.status as string | undefined;
+  const title = input.title as string | undefined;
+  const tagsToAdd = input.tags as string[] | undefined;
+  const tagsToRemove = input.removeTags as string[] | undefined;
+  const from = input.from as string | undefined;
+
+  const hasTagWork =
+    (tagsToAdd && tagsToAdd.length > 0) || (tagsToRemove && tagsToRemove.length > 0);
+  if (status === undefined && title === undefined && !hasTagWork) {
+    throw new ValidationError(
+      'spec(verb: "update") requires at least one of: status, title, tags, removeTags.',
+    );
+  }
+  // dec-9: `from` guards a status move, so it means nothing without one. Refused
+  // before any lookup [per std-53].
+  if (from !== undefined && status === undefined) {
+    throw new ValidationError('spec(verb: "update") takes `from` only with a `status` to move to.');
+  }
+  const resolved = await resolveRefArg(ctx, ref);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `spec(verb: "update") expects a doc-level ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc: before, slugs } = resolved;
+
+  // dec-9: a document already at the target status is left alone under `from`
+  // (the retired publish_spec's re-publish no-op, ac-6); one anywhere other than
+  // `from` is refused by updateDocStatus before anything is written.
+  const statusSettled = from !== undefined && before.status === status;
+  if (status !== undefined && !statusSettled) {
+    // spec-122 dec-2/dec-5: thread the activity contract (WHO + HOW) onto the
+    // status transition so Pulse attributes the phase move to the human +
+    // surface.
+    await updateDocStatus(memexId, before.id, status, {
+      ctx: reqCtx(ctx),
+      // spec-566 t-8 (dec-9): the service requires this for one move only —
+      // leaving `done` — and refuses, typed, without it.
+      reason: input.reason as string | undefined,
+      expectedStatus: from,
+    });
+    // spec-219 Phase 2 (sole-author): the transition guidance (assess_spec
+    // tip + coverage nudge) is owned by composeGuidanceEnvelope; signal the
+    // transition, don't author it here.
+    if (ctx.footerSlot) {
+      ctx.footerSlot.signal = {
+        kind: "doc_transition",
+        beforeStatus: before.status,
+        target: status,
+        docType: before.docType,
+      };
+    }
+  }
+  if (title !== undefined) {
+    await updateDocTitle(memexId, before.id, title);
+  }
+  // Tag writes route through the tags service (never raw inserts): applyTagString
+  // handles create-or-pick + per-scope mutual exclusivity; removeTagString resolves
+  // the existing tag and drops the link (no-op if absent). Attribution: the link's
+  // added_by is ctx.userId (mirrors the assign handler), and the channel records
+  // the actor *kind* on the bus event → activity_log (spec-122).
+  // spec-156 ac-19: derive the channel from the invoking surface instead of
+  // hardcoding `mcp` — the in-app agent path sets `in_app_agent`, so Pulse
+  // attributes agent-driven tagging correctly. Defaults to `mcp` for the MCP
+  // surface (and any ctx that doesn't set it).
+  const tagCtx = { channel: ctx.channel ?? "mcp", userId: ctx.userId };
+  const appliedTags: string[] = [];
+  const removedTags: string[] = [];
+  if (tagsToAdd) {
+    for (const raw of tagsToAdd) {
+      const tag = await applyTagString(tagCtx, memexId, before.id, raw, ctx.userId);
+      appliedTags.push(formatTag(tag));
+    }
+  }
+  if (tagsToRemove) {
+    for (const raw of tagsToRemove) {
+      const tag = await removeTagString(tagCtx, memexId, before.id, raw);
+      if (tag) removedTags.push(formatTag(tag));
+    }
+  }
+
+  // spec-448 t-5 (ac-8, ac-37): this handler mutated the doc (status/title/
+  // tags), so stamp the caller's doc_views marker. `before.version` is the
+  // doc's current version — none of status/title/tag writes touch
+  // `documents.version` (only cutVersion does), so no re-fetch is needed.
+  await stampDocViewFromMcp(memexId, before.id, before.version, ctx);
+
+  // One-line summary of any tag mutation, shared by both response shapes so
+  // the agent learns what landed without a follow-up get_doc.
+  const tagParts: string[] = [];
+  if (appliedTags.length > 0) tagParts.push(`tagged ${appliedTags.join(", ")}`);
+  if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
+  const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
+
+  if (ctx.verbose) {
+    const state = await fullDocState(memexId, before.id);
+    const url = await ctx.workspaceUrl(memexId);
+    // spec-219 Phase 2 (sole-author): the transition guidance is signalled
+    // above; composeGuidanceEnvelope authors it. `tagSuffix` is a FACT
+    // (result-reporting), so it rides the body, not the footer.
+    const body = await formatState(url, state, ctx);
+    return tagSuffix ? `${body}\n${tagSuffix.trim()}` : body;
+  }
+  const fresh = await getDoc(memexId, before.id);
+  // Per dec-1: on a status change include the deterministic phase header so
+  // the agent learns the new "Allowed now" without another assess_spec.
+  const phaseLine =
+    status !== undefined && fresh.docType === "spec"
+      ? formatTerseSpecPhase(fresh.status)
+      : null;
+  const phaseSuffix = phaseLine ? ` ${phaseLine}` : "";
+  const freshRef = buildDocRef(slugs, fresh);
+  if (statusSettled && title === undefined && !hasTagWork) {
+    return `ref: ${freshRef} is already "${fresh.status}" — nothing changed.${phaseSuffix}`;
+  }
+  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
+}
+
 export const docsTools: ToolSpec[] = [
   {
     name: "get_information",
@@ -682,154 +809,5 @@ export const docsTools: ToolSpec[] = [
       return `Spec created: ref: ${docRef} "${doc.title}".`;
     },
   },
-  {
-    name: "update_doc",
-    annotations: { title: "Update document", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Update a document's status, title, and/or tags. Pass only the fields you want to change. " +
-      "**status** transitions a Spec through draft → specify → build → verify → done; backward moves and pauses are supported. Run `assess_spec({mode:'phase', target:<phase>})` BEFORE any forward Spec transition past specify — it returns the rubric + a fact sheet of open decisions / incomplete work / drift. Closing to 'done' is the user's call. " +
-      "**title** renames the document (handle stays immutable). " +
-      "**tags** adds tags to the Spec — array of `scope::value` (e.g. `priority::high`) or flat (e.g. `bug`) strings; a scoped tag is mutually exclusive within its scope (applying `priority::high` drops any other `priority::*`). New tags are created on first use. " +
-      "**removeTags** removes the given tags from the Spec (same string form); removing a tag the Spec doesn't carry is a no-op. " +
-      "Replaces update_doc_status, update_doc_title.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the document, e.g. `mindset/main/specs/spec-N` or `mindset/main/docs/doc-N`.",
-        ),
-      status: z.enum(DOC_STATUSES).optional().describe("New lifecycle status (spec/document)."),
-      reason: z
-        .string()
-        .optional()
-        .describe(
-          // No Spec handle here [per std-22 / spec-551 ac-10]: the tool surface
-          // ships to arbitrary codebases, where a handle from THIS repo resolves
-          // to nothing. The portability scan caught it.
-          "WHY a CLOSED Spec is being reopened. Required only when `status` moves a Spec out of 'done' — reopening is a recorded act, kept against your name and counted beside the Spec's coverage. Ignored for every other transition.",
-        ),
-      title: z.string().optional().describe("New title (1-500 chars, trimmed)."),
-      tags: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Tags to ADD to the Spec — `scope::value` (e.g. `priority::high`) or flat (e.g. `bug`) strings. " +
-            "Scoped tags are mutually exclusive within their scope; new tags are created on first use.",
-        ),
-      removeTags: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Tags to REMOVE from the Spec — same `scope::value`/flat string form. Removing an absent tag is a no-op.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const status = input.status as string | undefined;
-      const title = input.title as string | undefined;
-      const tagsToAdd = input.tags as string[] | undefined;
-      const tagsToRemove = input.removeTags as string[] | undefined;
-
-      const hasTagWork =
-        (tagsToAdd && tagsToAdd.length > 0) || (tagsToRemove && tagsToRemove.length > 0);
-      if (status === undefined && title === undefined && !hasTagWork) {
-        throw new ValidationError(
-          "update_doc requires at least one of: status, title, tags, removeTags.",
-        );
-      }
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `update_doc expects a doc-level ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc: before, slugs } = resolved;
-
-      if (status !== undefined) {
-        // spec-122 dec-2/dec-5: thread the activity contract (WHO + HOW) onto the
-        // status transition so Pulse attributes the phase move to the human +
-        // surface.
-        await updateDocStatus(memexId, before.id, status, {
-          ctx: reqCtx(ctx),
-          // spec-566 t-8 (dec-9): the service requires this for one move only —
-          // leaving `done` — and refuses, typed, without it.
-          reason: input.reason as string | undefined,
-        });
-        // spec-219 Phase 2 (sole-author): the transition guidance (assess_spec
-        // tip + coverage nudge) is owned by composeGuidanceEnvelope; signal the
-        // transition, don't author it here.
-        if (ctx.footerSlot) {
-          ctx.footerSlot.signal = {
-            kind: "doc_transition",
-            beforeStatus: before.status,
-            target: status,
-            docType: before.docType,
-          };
-        }
-      }
-      if (title !== undefined) {
-        await updateDocTitle(memexId, before.id, title);
-      }
-      // Tag writes route through the tags service (never raw inserts): applyTagString
-      // handles create-or-pick + per-scope mutual exclusivity; removeTagString resolves
-      // the existing tag and drops the link (no-op if absent). Attribution: the link's
-      // added_by is ctx.userId (mirrors the assign handler), and the channel records
-      // the actor *kind* on the bus event → activity_log (spec-122).
-      // spec-156 ac-19: derive the channel from the invoking surface instead of
-      // hardcoding `mcp` — the in-app agent path sets `in_app_agent`, so Pulse
-      // attributes agent-driven tagging correctly. Defaults to `mcp` for the MCP
-      // surface (and any ctx that doesn't set it).
-      const tagCtx = { channel: ctx.channel ?? "mcp", userId: ctx.userId };
-      const appliedTags: string[] = [];
-      const removedTags: string[] = [];
-      if (tagsToAdd) {
-        for (const raw of tagsToAdd) {
-          const tag = await applyTagString(tagCtx, memexId, before.id, raw, ctx.userId);
-          appliedTags.push(formatTag(tag));
-        }
-      }
-      if (tagsToRemove) {
-        for (const raw of tagsToRemove) {
-          const tag = await removeTagString(tagCtx, memexId, before.id, raw);
-          if (tag) removedTags.push(formatTag(tag));
-        }
-      }
-
-      // spec-448 t-5 (ac-8, ac-37): this handler mutated the doc (status/title/
-      // tags), so stamp the caller's doc_views marker. `before.version` is the
-      // doc's current version — none of status/title/tag writes touch
-      // `documents.version` (only cutVersion does), so no re-fetch is needed.
-      await stampDocViewFromMcp(memexId, before.id, before.version, ctx);
-
-      // One-line summary of any tag mutation, shared by both response shapes so
-      // the agent learns what landed without a follow-up get_doc.
-      const tagParts: string[] = [];
-      if (appliedTags.length > 0) tagParts.push(`tagged ${appliedTags.join(", ")}`);
-      if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
-      const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
-
-      if (ctx.verbose) {
-        const state = await fullDocState(memexId, before.id);
-        const url = await ctx.workspaceUrl(memexId);
-        // spec-219 Phase 2 (sole-author): the transition guidance is signalled
-        // above; composeGuidanceEnvelope authors it. `tagSuffix` is a FACT
-        // (result-reporting), so it rides the body, not the footer.
-        const body = await formatState(url, state, ctx);
-        return tagSuffix ? `${body}\n${tagSuffix.trim()}` : body;
-      }
-      const fresh = await getDoc(memexId, before.id);
-      // Per dec-1: on a status change include the deterministic phase header so
-      // the agent learns the new "Allowed now" without another assess_spec.
-      const phaseLine =
-        status !== undefined && fresh.docType === "spec"
-          ? formatTerseSpecPhase(fresh.status)
-          : null;
-      const phaseSuffix = phaseLine ? ` ${phaseLine}` : "";
-      const freshRef = buildDocRef(slugs, fresh);
-      return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
-    },
-  },
-
   // ── Section CRUD ──────────────────────────────────────────
 ];

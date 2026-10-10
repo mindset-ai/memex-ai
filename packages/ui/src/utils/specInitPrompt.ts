@@ -158,7 +158,7 @@ Memex-scoped tools (those that operate on a workspace rather than a specific ent
 
 (Standards verbs are temporarily disabled — there's no tool to flag drift against a rule or propose a change to one yet. Stay watchful for standards drift anyway: if a rule is wrong, or existing code diverges from one, surface it to the user and capture a decision. When **no rule exists yet** for an area and a pattern stabilises, write one with \`create_doc({ memex, title, sections, docType: 'standard' })\`.)`;
 
-const TOOLS_OUTRO = `**Phase transitions are agent-driven except one:** \`verify\` → \`done\` is human-only — never call \`update_doc\` with \`status: "done"\`.
+const TOOLS_OUTRO = `**Phase transitions are agent-driven except one:** \`verify\` → \`done\` is human-only — never call \`spec\` with \`verb: "update", status: "done"\`.
 
 **On errors:** if a tool rejects a UUID with *"UUID inputs no longer accepted; pass the ref"*, you're using a legacy identifier — fetch the parent with \`get_doc\` (or \`list_docs\`), then call again with the canonical \`ref\`.`;
 
@@ -201,7 +201,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
    - When the user picks, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
    - Then propagate the choice into the spec via \`section(verb: "update")\` — the document must reflect what was decided.`}
 4. If a new choice surfaces while resolving another, capture it with \`create_decision\` rather than burying it in prose.
-5. When *every* decision is resolved and the spec is coherent, move to build with \`update_doc("<memex>/${docTypePath(s.docType)}/${s.handle}", { status: "build" })\`. Only then do tasks come into play.`,
+5. When *every* decision is resolved and the spec is coherent, move to build with \`spec({ verb: "update", ref: "<memex>/${docTypePath(s.docType)}/${s.handle}", status: "build" })\`. Only then do tasks come into play.`,
   },
 
   execute: {
