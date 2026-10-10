@@ -132,7 +132,7 @@ describe("create_ac implementation footer: coverage-aware build push", () => {
     expect(gap).toContain("1 of 2 resolved decisions");
     expect(gap).toContain(`${d2} (no implementation ACs yet)`);
     expect(gap).toContain("Stay in specify");
-    expect(gap).not.toContain("update_doc");
+    expect(gap).not.toContain("verb:'update'");
 
     // cover dec-2: the build push fires
     const push = splitToolResult(await callTool(actor.user.id, "create_ac", {
@@ -141,6 +141,6 @@ describe("create_ac implementation footer: coverage-aware build push", () => {
     })).footer ?? "";
     expect(push).toContain("closes the last gap");
     expect(push).toContain("move to build, before you write any code");
-    expect(push).toContain("update_doc({status:'build'})");
+    expect(push).toContain("spec({verb:'update', status:'build'})");
   });
 });

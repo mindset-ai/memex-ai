@@ -234,7 +234,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("update_doc on a foreign spec ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}`;
-    await expectRejectionAndNoWrite("update_doc", {
+    await expectRejectionAndNoWrite("spec", {
+      verb: "update",
       ref,
       title: "Alice trying to rename Bob's spec",
     });

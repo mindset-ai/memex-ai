@@ -20,6 +20,7 @@ import { upsertUserByEmail } from "../../services/users.js";
 import { createDocDraft } from "../../services/documents.js";
 import { memexSlugsById } from "../../mcp/refs.js";
 import { docsTools } from "./docs.js";
+import { lifecycleTools } from "./lifecycle.js";
 import type {
   ResolvedRef,
   ToolCtx,
@@ -30,7 +31,7 @@ const AC_37 = "mindset-prod/memex-building-itself/specs/spec-448/acs/ac-37";
 
 const runId = `${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-const updateDocTool = docsTools.find((t) => t.name === "update_doc")!;
+const specTool = lifecycleTools.find((t) => t.name === "spec")!;
 const getDocTool = docsTools.find((t) => t.name === "get_doc")!;
 const createDocTool = docsTools.find((t) => t.name === "create_doc")!;
 
@@ -115,7 +116,7 @@ describe("spec-448 t-5: MCP doc handlers stamp doc_views (ac-8, ac-37)", () => {
 
     const doc = await loadDoc();
     const ctx = makeCtx(mutatorUserId);
-    const out = await updateDocTool.handler({ ref: "unused-stub-ref", title: "Renamed via MCP test" }, ctx);
+    const out = await specTool.handler({ verb: "update", ref: "unused-stub-ref", title: "Renamed via MCP test" }, ctx);
     expect(typeof out).toBe("string");
 
     const rows = await db.select().from(docViews).where(eq(docViews.userId, mutatorUserId));

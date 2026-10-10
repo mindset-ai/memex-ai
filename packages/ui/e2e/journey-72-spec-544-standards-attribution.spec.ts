@@ -157,7 +157,7 @@ test(TITLE, async ({ page, resources }) => {
   // cl-1: no MCP vocabulary in the copy a person reads. An instruction a human
   // cannot follow is the trust drain cl-8 records.
   const visible = (await page.locator("main").innerText()).toLowerCase();
-  for (const leak of ["update_doc", "get_information", "search_memex", "removetags"]) {
+  for (const leak of ["update_doc", "spec({", "get_information", "search_memex", "removetags"]) {
     expect(visible, `on-screen copy must not contain "${leak}"`).not.toContain(leak);
   }
 

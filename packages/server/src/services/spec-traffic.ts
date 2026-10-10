@@ -1,7 +1,7 @@
 // spec-464: the agent tool seam — auto-assignment + presence (NO phase advancement).
 //
 // spec-464 dec-1 REMOVED traffic-driven phase advancement. A Spec's phase now
-// changes ONLY via an explicit publish_spec/update_doc call or a human web-UI
+// changes ONLY via an explicit spec(verb: update) call or a human web-UI
 // move — no tool call moves a Spec as a side effect. The former spec-189
 // mechanism (the tool's `trafficClass` feeding `nextPhaseForTraffic`) is gone;
 // instead, ahead-of-phase agent calls are REFUSED at the tool seam
@@ -141,7 +141,7 @@ export async function observeSpecTraffic(event: SpecTrafficEvent): Promise<void>
 
     // ── Phase advancement: REMOVED (spec-464 dec-1) ───────────────────
     // Traffic-driven auto-advancement (spec-189) is gone. A Spec's phase now
-    // changes ONLY via an explicit publish_spec/update_doc call or a human
+    // changes ONLY via an explicit spec(verb: update) call or a human
     // web-UI move — no tool call moves a Spec as a side effect. This was the
     // "nobody moved it" complaint (Petya spec-4, Jonathan spec-172, ViperPro
     // spec-13) and it completes the arc spec-327/342/295 began. Presence +

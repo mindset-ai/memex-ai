@@ -55,6 +55,7 @@ describe('spec-544: the detail page wires the handoff and inlines no prose (ac-2
     // instruction they cannot follow and concludes the product is broken).
     for (const leak of [
       'update_doc',
+      "spec({",
       "get_information(",
       'search_memex(',
       'removeTags',

@@ -15,8 +15,7 @@ const BLOCKED = [
   "create_task",
   "section",
   "create_ac",
-  "update_doc", // phase moves / publish ride update_doc + publish_spec
-  "publish_spec",
+  "spec", // phase moves and publish ride spec(verb: "update") (spec-511 t-12)
 ];
 // The reviewer's permitted surface (dec-3): read/search + comment + raise Issue.
 const ALLOWED = ["get_doc", "search_memex", "comment", "issue"];

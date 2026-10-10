@@ -72,9 +72,8 @@ interface ToolMutation {
 const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // documents.ts
   create_doc: [{ entity: "document", action: "created" }],
-  update_doc: [{ entity: "document", action: "updated" }],
-  // narrative + spec lifecycle (b-105: publish_brief → publish_spec)
-  publish_spec: [{ entity: "document", action: "updated" }],
+  // narrative + spec lifecycle: update_doc and publish_spec (b-105: publish_brief →
+  // publish_spec) fold into spec(verb: update) — see `spec` below.
   // assess_spec: mode='consolidate' stamps narrativeLastConsolidatedAt via
   // markNarrativeConsolidated → document/updated (the other modes are read-only).
   assess_spec: [{ entity: "document", action: "updated" }],
@@ -85,7 +84,9 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // mutate() per std-8, so the byline control and the title banner both pick the
   // change up live off the bus rather than on a refresh.
   set_sensitive: [{ entity: "document", action: "updated" }],
-  // spec-511 t-12 (dec-8): spec(verb: supersede | override). supersede (spec-521
+  // spec-511 t-12 (dec-8): spec(verb: update | supersede | override). update is the
+  // retired update_doc / publish_spec (updateDocStatus / updateDocTitle / the tags
+  // service, each through mutate()). supersede (spec-521
   // dec-5) writes the three supersession columns on `documents` (or nulls them when
   // clearing); override (spec-566 t-7, dec-7 / dec-10) writes the journal row inside
   // the mutate() callback and emits on the owning Spec. Both → document/updated

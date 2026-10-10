@@ -136,7 +136,7 @@ describe("composeGuidanceEnvelope is the sole author of platform guidance", () =
 
   it("update_doc (forward transition) body carries no handler-authored guidance", async () => {
     const { ref } = await freshSpec("Sole-author update_doc probe", "specify");
-    const out = await callTool(actor.user.id, "update_doc", { ref, status: "build" });
+    const out = await callTool(actor.user.id, "spec", { verb: "update", ref, status: "build" });
     assertNoHandlerGuidance(out, "update_doc");
   });
 

@@ -36,10 +36,10 @@ describe('spec-544 — the attribution Prompt Button (ac-20)', () => {
     tagAc(AC20);
     const label = node()!.label;
 
-    // cl-4: the highlighted link text says what the prompt DOES. "Run update_doc"
+    // cl-4: the highlighted link text says what the prompt DOES. "Run spec(verb: update)"
     // would be the agent-facing leak cl-1 forbids.
     expect(label.toLowerCase()).toMatch(/attribut/);
-    for (const leak of ['update_doc', 'get_information', 'search_memex', 'MCP', '()']) {
+    for (const leak of ['spec(', 'get_information', 'search_memex', 'MCP', '()']) {
       expect(label, `the label must not contain "${leak}"`).not.toContain(leak);
     }
   });
@@ -50,7 +50,7 @@ describe('spec-544 — the attribution Prompt Button (ac-20)', () => {
 
     // The prompt is agent-facing — this is the one place cl-3 permits the tool
     // name.
-    expect(text).toContain('update_doc');
+    expect(text).toContain("spec({ verb: 'update'");
     expect(text).toMatch(/memex-ai/);
     expect(text).toMatch(/memex-clients/);
 

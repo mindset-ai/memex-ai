@@ -113,8 +113,8 @@ describe("spec-156 ac-15: emitMcpActivity (MCP read/advisory emission helper)", 
     const received: ChangeEvent[] = [];
     bus.subscribe({}, (e) => received.push(e));
 
-    // update_doc is a mutating tool (readOnlyHint:false) → deriveActivity null.
-    emitMcpActivity(specByName("update_doc"), "m1", "u1", {
+    // spec is a mutating tool (readOnlyHint:false) → deriveActivity null.
+    emitMcpActivity(specByName("spec"), "m1", "u1", {
       ref: "ns/mx/specs/spec-7",
       status: "build",
     });

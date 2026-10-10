@@ -295,7 +295,8 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("update_doc: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("update_doc", {
+    await expectRejectionAndNoWrite("spec", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice renaming Bob's spec",
     });

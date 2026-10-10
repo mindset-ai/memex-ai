@@ -533,7 +533,7 @@ export function createMcpServer(
           // stateless/test paths, which the seat reads as "emit in full".
           cadenceKey: mcpCadenceKey(sessionId),
           // spec-156 ac-19: this is the MCP surface. Handlers that derive a
-          // mutate() channel from ctx (update_doc's tag writes) read this so
+          // mutate() channel from ctx (spec(verb: update)'s tag writes) read this so
           // Pulse attributes MCP-driven activity to the `mcp` channel.
           channel: "mcp",
           resolveMemex: async (memex) => {
@@ -744,7 +744,7 @@ export async function resolveRefForUser(
       : result.entity.row;
   // spec-178 t-11 / dec-11 (ac-37): a handhold demo spec is inert to the MCP
   // surface — a coding agent must not be able to read it (get_doc/export_doc)
-  // or mutate against it (update_doc, section(verb: "add"), decision/task writes, …),
+  // or mutate against it (spec(verb: "update"), section(verb: "add"), decision/task writes, …),
   // and every one of those tools resolves its target ref through here. Treat a
   // demo doc as not-found (std-7: missing, not forbidden) so the agent gets the
   // same answer as for a ref that doesn't exist. The board's REST getDoc path

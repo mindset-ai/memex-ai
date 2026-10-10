@@ -317,7 +317,7 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     const mentions = corpus.flatMap((p) => mentionsIn(p.text, live));
     expect(mentions.length).toBeGreaterThan(300);
     expect(mentions).toContain("create_ac");
-    expect(mentions).toContain("update_doc");
+    expect(mentions).toContain("get_doc");
   });
 
   it("no prose names a tool that does not exist on the surface it reaches", () => {

@@ -175,7 +175,7 @@ export interface ToolCtx {
    * spec-156 ac-19: the surface invoking this handler — `mcp` for the MCP
    * server wrap (`mcp/tools.ts`), `in_app_agent` for the React agent loop
    * (`agent/tools.ts` → `buildAgentCtx`). Handlers that thread a channel into a
-   * downstream `mutate()`/`RequestCtx` (e.g. update_doc's tag writes) MUST read
+   * downstream `mutate()`/`RequestCtx` (e.g. spec(verb: update)'s tag writes) MUST read
    * it here instead of hardcoding — otherwise Pulse misattributes agent-driven
    * activity as MCP. Optional + defaults to `mcp` at the call site so the many
    * hand-rolled test ctxes (which never set it) keep their historic behaviour.
@@ -611,9 +611,9 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 // optionally asserts the resolved kind matches what the tool expects.
 //
 // Expected kinds for ref-acting tools:
-//   - doc-level CRUD (`get_doc`, `update_doc`, `section(verb: "add")`, `create_decision`,
-//     `create_task`, `list_tasks`, `list_comments` with docId, `assess_spec`,
-//     `publish_spec`) expect kind ∈ {spec, doc, standard, execution-plan}.
+//   - doc-level CRUD (`get_doc`, `spec`, `section(verb: "add")`, `create_decision`,
+//     `create_task`, `list_tasks`, `list_comments` with docId, `assess_spec`)
+//     expect kind ∈ {spec, doc, standard, execution-plan}.
 //   - section CRUD (`section(verb: "update")`) expects kind === 'section'.
 //   - decision verbs (`update_decision`, `resolve_decision`,
 //     `approve_candidate`, `reject_candidate`) expect kind === 'decision'.

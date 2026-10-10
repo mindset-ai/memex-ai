@@ -218,6 +218,7 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   // supersede needs a successor (null clears, so it reaches the ref guard without one).
   "spec:supersede": { supersededBy: null },
   "spec:override": { reason: "x" },
+  "spec:update": { title: "x" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */
@@ -244,9 +245,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   // order, so missing required fields would yield a zod error before the
   // ref guard fires.
   switch (name) {
-    case "update_doc":
-      base.title = "x";
-      break;
     case "create_decision":
       base.title = "x";
       break;

@@ -103,7 +103,7 @@ interface GuidanceEnvelope {
  * t-3 — what the tool just did); the seat owns STEERING (this registry + the
  * phase guidance — where to go next). A steer here MUST COMPLEMENT, never echo,
  * the handler's slot nugget (ac-12) — so a tool that already parks a slot steer
- * (update_task's completion nudge, update_doc / publish_spec transition nudges)
+ * (update_task's completion nudge, spec(verb: update) transition nudges)
  * deliberately has NO entry here. Phase 2 migrates the remaining scattered
  * per-tool steers (create_doc's scope-AC push, resolve_decision's impl-AC push,
  * …) into this one map; this is the seam they land on.
@@ -194,7 +194,7 @@ export async function renderFooterSignal(
       if (signal.allComplete) {
         return (
           `${COMPLETION_NUDGE}\n\n` +
-          `That was the last task. Once the tests are green, move the spec to verify with update_doc({status:'verify'}).`
+          `That was the last task. Once the tests are green, move the spec to verify with spec({verb:'update', status:'verify'}).`
         );
       }
       const r = signal.remaining;
@@ -214,7 +214,7 @@ export async function renderFooterSignal(
       if (target === "done") {
         return (
           `This spec is now done: closed and read-only for normal work. ` +
-          `Reopen it (update_doc) only if something genuinely needs to change.`
+          `Reopen it (spec(verb: "update")) only if something genuinely needs to change.`
         );
       }
       return undefined;
@@ -275,7 +275,7 @@ export async function renderFooterSignal(
           `That closes the last gap: all ${cov.resolvedCount} resolved decisions now have implementation ACs and ` +
           `nothing is open. This is the moment to move to build, before you write any code, so the spec's phase ` +
           `matches what you are about to do. Run assess_spec({mode:'phase', target:'build'}); unless it flags ` +
-          `something, advance now with update_doc({status:'build'}).`
+          `something, advance now with spec({verb:'update', status:'build'}).`
         );
       }
       const n = signal.sameKindCount;
@@ -838,7 +838,7 @@ function statusNextAction(f: StatusFacts): string {
       if (f.scopeAcsActive === 0) {
         return `pin down what "done" means as scope ACs (create_ac kind:scope)`;
       }
-      return "move to build (update_doc status:build)";
+      return "move to build (spec({verb:'update', status:'build'}))";
     }
     case "build": {
       if (f.tasksTotal === 0) {
@@ -850,7 +850,7 @@ function statusNextAction(f: StatusFacts): string {
       if (f.untestedAcs.length > 0) {
         return `write the tagged test for ${f.untestedAcs[0]}`;
       }
-      return "move to verify (update_doc status:verify)";
+      return "move to verify (spec({verb:'update', status:'verify'}))";
     }
     case "verify": {
       if (f.untestedAcs.length > 0) {
@@ -859,7 +859,7 @@ function statusNextAction(f: StatusFacts): string {
       return "run assess_spec target:done, then hand to a human to sign off";
     }
     case "done":
-      return "none — spec is done (reopen with update_doc only if something must change)";
+      return "none — spec is done (reopen with spec(verb: update) only if something must change)";
   }
 }
 

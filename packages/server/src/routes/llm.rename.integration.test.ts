@@ -133,16 +133,18 @@ describe("doc-14: update_doc({title}) tool registration (renamed from update_doc
   it("getToolDefinitions() includes update_doc", () => {
     const tools = getToolDefinitions();
     const names = tools.map((t) => t.name);
-    expect(names).toContain("update_doc");
-    // doc-14: update_doc_title folded into update_doc({title}).
+    // spec-511 t-12: update_doc folded into spec(verb: "update"), as update_doc_title
+    // had folded into update_doc({title}) under doc-14.
+    expect(names).toContain("spec");
+    expect(names).not.toContain("update_doc");
     expect(names).not.toContain("update_doc_title");
     expect(names).not.toContain("rename_doc");
   });
 
   it("update_doc tool requires ref (post-b-36 T-6: single canonical ref input)", () => {
-    const tool = getToolDefinitions().find((t) => t.name === "update_doc");
+    const tool = getToolDefinitions().find((t) => t.name === "spec");
     expect(tool).toBeDefined();
-    expect(tool!.input_schema.required).toEqual(["ref"]);
+    expect(tool!.input_schema.required).toEqual(["verb", "ref"]);
     expect(tool!.input_schema.properties).toHaveProperty("ref");
     expect(tool!.input_schema.properties).toHaveProperty("title");
     expect(tool!.input_schema.properties).toHaveProperty("status");
@@ -162,8 +164,8 @@ describe("doc-14: rename request → update_doc({title}) tool_use → title upda
         {
           type: "tool_use",
           id: "toolu_01RENAME",
-          name: "update_doc",
-          input: { ref: docRef, title: newTitle },
+          name: "spec",
+          input: { verb: "update", ref: docRef, title: newTitle },
         },
       ],
       stopReason: "tool_use",
@@ -179,15 +181,15 @@ describe("doc-14: rename request → update_doc({title}) tool_use → title upda
     });
     expect(chatRes.status).toBe(200);
     const sseText = await chatRes.text();
-    expect(sseText).toContain("update_doc");
+    expect(sseText).toContain('"spec"');
     expect(sseText).toContain("message_complete");
 
     const execRes = await app.request("/llm/tools/execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "update_doc",
-        input: { ref: docRef, title: newTitle },
+        toolName: "spec",
+        input: { verb: "update", ref: docRef, title: newTitle },
       }),
     });
     expect(execRes.status).toBe(200);

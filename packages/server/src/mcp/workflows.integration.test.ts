@@ -4,8 +4,8 @@
 // 32-tool MCP surface. Three workflows:
 //
 //   1. Spec lifecycle — create_doc(spec) → add_section → create_decision
-//      → resolve_decision → update_doc({status:'specify'}) → assess_spec
-//      → update_doc({status:'build'}) → create_task → update_task → done.
+//      → resolve_decision → spec({verb:'update', status:'specify'}) → assess_spec
+//      → spec({verb:'update', status:'build'}) → create_task → update_task → done.
 //
 //   2. Standards drift loop — create_doc(standard) → flag_drift → propose_
 //      standard_change → update_section → comment(verb: resolve).
@@ -197,8 +197,9 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(allResolved.every((d) => d.status === "resolved")).toBe(true);
 
-    // 5. update_doc({status:'specify'}) — bump out of draft
-    const planRes = await callTool(actor.user.id, "update_doc", {
+    // 5. spec({verb:'update', status:'specify'}) — bump out of draft
+    const planRes = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: specRef,
       status: "specify",
     });
@@ -212,8 +213,9 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(assessBuildRes.isError).toBeFalsy();
 
-    // 7. update_doc({status:'build'})
-    const buildRes = await callTool(actor.user.id, "update_doc", {
+    // 7. spec({verb:'update', status:'build'})
+    const buildRes = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: specRef,
       status: "build",
     });
@@ -273,8 +275,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(assessVerifyRes.isError).toBeFalsy();
 
-    // 12. update_doc({status:'verify'})
-    const verifyRes = await callTool(actor.user.id, "update_doc", { ref: specRef, status: "verify" });
+    // 12. spec({verb:'update', status:'verify'})
+    const verifyRes = await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "verify" });
     expect(verifyRes.isError).toBeFalsy();
 
     // 12b. spec-391: the verify→done gate BLOCKS on any untested/failing active
@@ -294,8 +296,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
       );
     }
 
-    // 12c. update_doc({status:'done'}) — now clear of the gate.
-    const doneRes = await callTool(actor.user.id, "update_doc", { ref: specRef, status: "done" });
+    // 12c. spec({verb:'update', status:'done'}) — now clear of the gate.
+    const doneRes = await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "done" });
     expect(doneRes.isError).toBeFalsy();
 
     const final = await db.query.documents.findFirst({ where: eq(documents.id, spec!.id) });
@@ -428,7 +430,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(aDoc).toBeTruthy();
     created.docs.push(aDoc!.id);
-    await callTool(userIdMember, "publish_spec", { ref: refForDoc(actorA, aDoc!) });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorA, aDoc!), status: "specify", from: "draft" });
 
     const bRes = await callTool(userIdMember, "create_doc", {
       memex: `${actorB.account.slug}/main`,
@@ -442,7 +444,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(bDoc).toBeTruthy();
     created.docs.push(bDoc!.id);
-    await callTool(userIdMember, "publish_spec", { ref: refForDoc(actorB, bDoc!) });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorB, bDoc!), status: "specify", from: "draft" });
 
     // The handles can collide because they're per-account. Verify we got both
     // missions and they have different account ids.
@@ -555,8 +557,8 @@ describe("update_task completion nudge", () => {
       ref: refForDecision(actor, spec, dec!.seq),
       resolution: "Resolved for setup.",
     });
-    await callTool(actor.user.id, "update_doc", { ref: specRef, status: "specify" });
-    await callTool(actor.user.id, "update_doc", { ref: specRef, status: "build" });
+    await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "specify" });
+    await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "build" });
   });
 
   beforeEach(async () => {

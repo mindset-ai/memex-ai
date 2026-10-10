@@ -145,13 +145,12 @@ const DELETE_AUDIT: readonly AuditRow[] = [
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
 // flips a status, and removes no row a tool cannot bring back. Listing it here
 // is a claim that someone read its service — the audit traced spec:supersede,
-// update_doc, update_issue, convert_issue_to_task, reject_candidate and the
+// spec:update (update_doc's, and publish_spec's, updateDocStatus), update_issue, convert_issue_to_task, reject_candidate and the
 // role verbs; the rest were classified from the service each handler names.
 // `role:unassign` deletes a doc_assignees link that `role:assign` re-creates.
 // A new mutating verb must land in DELETE_AUDIT or here (M1, #777 review).
 const ADDITIVE: ReadonlySet<string> = new Set([
   "create_doc:create",
-  "update_doc:update",
   "tag:create",
   "tag:rename",
   "section:add",
@@ -168,9 +167,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "approve_candidate:approve",
   "reject_candidate:reject",
   "assess_spec:assess",
-  "publish_spec:update",
   "ground_spec:ground",
   "set_sensitive:set-sensitive",
+  "spec:update",
   "spec:supersede",
   "create_task:create",
   "update_task:update",
