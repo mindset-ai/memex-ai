@@ -8,7 +8,7 @@
 // Exercised through executeServerTool, and every refusal is checked against the
 // stored rows.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { resolveRetiredCall, retiredToolNames, toolManifest } from "@memex/shared";
@@ -214,7 +214,7 @@ describe("spec(verb: update)", () => {
     const before = await stored(a.id);
     await expect(
       call({ verb: "update", ref: a.ref, status: "specify", from: "draft", title: "Must not land" }),
-    ).rejects.toThrow(/is in "build", not "draft", so its status was not changed.*without `from`/s);
+    ).rejects.toThrow(/is in "build", not "draft", so nothing was changed/);
     expect(await stored(a.id)).toEqual(before);
   });
 
@@ -229,8 +229,42 @@ describe("spec(verb: update)", () => {
     const landed = results.flatMap((r, i) => (r.status === "fulfilled" ? [["build", "verify"][i]] : []));
     expect(landed).toHaveLength(1);
     const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
-    expect(String(refused.reason)).toMatch(/so its status was not changed/);
+    expect(String(refused.reason)).toMatch(/so nothing was changed/);
     expect((await stored(a.id)).status).toBe(landed[0]);
+  });
+
+  it("from: a move whose document left `from` between the read and the write is refused, writing nothing", async () => {
+    tagAc(AC_FROM);
+    const a = await makeSpec("Raced");
+    await updateDocStatus(memexId, a.id, "verify");
+    // The read sees the status the racing move found; the row already holds the
+    // racer's result. Only the write's WHERE clause can catch this.
+    const findFirst = db.query.documents.findFirst.bind(db.query.documents);
+    const spy = vi
+      .spyOn(db.query.documents, "findFirst")
+      .mockImplementationOnce((async (args: Parameters<typeof findFirst>[0]) => {
+        const row = await findFirst(args);
+        return row ? { ...row, status: "draft" } : row;
+      }) as typeof findFirst);
+    try {
+      await expect(updateDocStatus(memexId, a.id, "build", { expectedStatus: "draft" })).rejects.toThrow(
+        /moved out of "draft" while this call ran, so nothing was changed/,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await stored(a.id)).status).toBe("verify");
+  });
+
+  it("from: at the target, the title and tags sent alongside still land", async () => {
+    tagAc(AC_FROM);
+    const a = await makeSpec("Settled with title");
+    await call({ verb: "update", ref: a.ref, status: "specify" });
+    const before = await stored(a.id);
+    const out = await call({ verb: "update", ref: a.ref, status: "specify", from: "draft", title: "Retitled while settled" });
+    expect(out).toContain(`ref: ${a.ref} updated.`);
+    expect(out).not.toMatch(/nothing changed/);
+    expect(await stored(a.id)).toEqual({ ...before, title: "Retitled while settled" });
   });
 
   it("from without a status is refused before any lookup", async () => {
@@ -267,6 +301,13 @@ describe("the publish_spec alias keeps what it meant (dec-9)", () => {
     expect(before.status).toBe("specify");
     expect(await call(publishCall({ ref: a.ref }))).toMatch(/nothing changed/);
     expect(await stored(a.id)).toEqual(before);
+  });
+
+  it("an explicit status overrides the default: a draft publishes straight to build", async () => {
+    tagAc(AC_FROM);
+    const a = await makeSpec("Alias explicit status");
+    await call(publishCall({ ref: a.ref, status: "build" }));
+    expect((await stored(a.id)).status).toBe("build");
   });
 
   it("never walks a published Spec back", async () => {

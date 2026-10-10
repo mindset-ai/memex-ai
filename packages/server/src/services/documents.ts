@@ -1473,9 +1473,11 @@ function statusPreconditionError(
 ): ValidationError {
   const where =
     current === null ? `moved out of "${expected}" while this call ran` : `is in "${current}", not "${expected}"`;
+  // No retry advice: `from` exists to stop a move from anywhere but `expected`, so
+  // pointing the caller at the unguarded move would steer it into exactly that.
   return new ValidationError(
-    `${handle} ${where}, so its status was not changed. ` +
-      "To move it from where it is now, call spec({ verb: \"update\" }) without `from`.",
+    `${handle} ${where}, so nothing was changed. ` +
+      "Read its current status before deciding whether any move is still wanted.",
   );
 }
 
@@ -1528,7 +1530,7 @@ export async function updateDocStatus(
     );
   }
   // After the Standard rule, so a Standard gets that plain refusal rather than one
-  // telling the caller to retry without `from` (spec-511 dec-9).
+  // about `from` (spec-511 dec-9).
   if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
     throw statusPreconditionError(doc.handle, doc.status, opts.expectedStatus);
   }

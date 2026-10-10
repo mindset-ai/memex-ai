@@ -313,7 +313,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const move = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, status: "build" });
 
     expect(move.isError).toBe(true);
-    expect(move.content[0].text).toMatch(/is in "specify", not "draft".*without `from`/s);
+    expect(move.content[0].text).toMatch(/is in "specify", not "draft", so nothing was changed/);
     const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
     expect(after!.status).toBe("specify");
   });
