@@ -6,21 +6,26 @@
 // moment one is allowed — the issues agent would reach `convert-to-task`'s
 // neighbours, a reviewer allowed `register` would reach `resolve`.
 //
-// NOT tagged to ac-16 yet: ac-16 also asks for the copyable handoff on the refusal,
-// asserted per mode, which the t-14 journey delivers. The first real partial
-// allowance is t-12's `comment` in drift mode (resolve, never add), pinned below;
-// t-13 adds more (drift keeps `ac`'s accept/reject-supersession but not create).
-import { operationsOf, toolManifest } from "@memex/shared";
+// ac-16 is proven in two halves: the per-mode table below pins which verbs each
+// scoped mode refuses on a tool it otherwise allows, and journey-96 drives one such
+// refusal through /llm/tools/execute to the copyable handoff. t-13 adds partial
+// allowances (drift keeps `ac`'s accept/reject-supersession but not create).
+import { operationsOf, SHARED_HANDOFF_GUIDANCE, toolManifest, verbArgOf } from "@memex/shared";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { describe, expect, it } from "vitest";
 import { anyOperationAllowed, operationAllowed, operationSet } from "./handlers/tool-contract.js";
 import {
   type AgentMode,
   getCreationToolDefinitions,
+  getToolDefinitions,
   isOperationAllowedInMode,
   isToolAllowedForReviewer,
   isToolAllowedInMode,
 } from "./tools.js";
+import { buildSystemBlocks } from "./system-prompt.js";
 import { toolSpecs } from "./tool-specs.js";
+
+const AC_MODE_VERB_GATE = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-16";
 
 const SCOPED_MODES: readonly Exclude<AgentMode, "spec">[] = [
   "drift",
@@ -79,7 +84,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
           expect(isOperationAllowedInMode(mode, spec.name, {}), spec.name).toBe(true);
           continue;
         }
-        const admitted = verbs.filter((verb) => isOperationAllowedInMode(mode, spec.name, { verb }));
+        const admitted = verbs.filter((verb) => isOperationAllowedInMode(mode, spec.name, { [verbArgOf(spec.name)]: verb }));
         expect(admitted.length, `${mode}: ${spec.name} is visible but admits no verb`).toBeGreaterThan(0);
       }
     });
@@ -89,7 +94,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       expect(hidden.length, `${mode} hides nothing`).toBeGreaterThan(0);
       for (const entry of hidden) {
         for (const verb of Object.keys(entry.verbs)) {
-          expect(isOperationAllowedInMode(mode, entry.name, { verb }), `${mode}: ${entry.name}:${verb}`).toBe(false);
+          expect(isOperationAllowedInMode(mode, entry.name, { [verbArgOf(entry.name)]: verb }), `${mode}: ${entry.name}:${verb}`).toBe(false);
         }
       }
     });
@@ -103,6 +108,62 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     expect(isOperationAllowedInMode("drift", "comment", { verb: "add", ref: "r" })).toBe(false);
     expect(isOperationAllowedInMode("drift", "comment", { ref: "r" })).toBe(false);
   });
+
+  // ac-16, per mode: every tool a mode admits only in part, with the verbs it keeps
+  // and the verbs it refuses. A mode absent from a row admits every verb of every
+  // tool it sees. Changing a mode's reach means changing this table on purpose.
+  const PARTIAL_ALLOWANCES: Record<
+    Exclude<AgentMode, "spec">,
+    Record<string, { admitted: string[]; refused: string[] }>
+  > = {
+    drift: {
+      section: { admitted: ["update"], refused: ["add", "edit", "retitle", "delete", "restore"] },
+      clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
+      comment: { admitted: ["resolve"], refused: ["add"] },
+    },
+    scaffold: {},
+    standards: {
+      section: { admitted: ["add", "update", "retitle"], refused: ["edit", "delete", "restore"] },
+      clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
+    },
+    issues: {},
+    skills: {},
+  };
+
+  for (const mode of SCOPED_MODES) {
+    it(`${mode}: a verb outside the mode is refused even where another verb of the same tool is allowed`, () => {
+      tagAc(AC_MODE_VERB_GATE);
+      const partial: Record<string, { admitted: string[]; refused: string[] }> = {};
+      for (const spec of toolSpecs.filter((s) => isToolAllowedInMode(mode, s.name))) {
+        const verbs = operationsOf(spec.name).map((key) => key.slice(spec.name.length + 1));
+        const admitted = verbs.filter((verb) => isOperationAllowedInMode(mode, spec.name, { [verbArgOf(spec.name)]: verb }));
+        const refused = verbs.filter((verb) => !admitted.includes(verb));
+        if (refused.length > 0) partial[spec.name] = { admitted, refused };
+      }
+      expect(partial).toEqual(PARTIAL_ALLOWANCES[mode]);
+    });
+  }
+
+  // ac-16's other half, per mode: what turns a refusal into a handoff in production is
+  // the prompt, not the gate. Every scoped agent is offered render_handoff and told,
+  // by the shared handoff map, to use it for anything outside its function.
+  for (const mode of SCOPED_MODES) {
+    it(`${mode}: the agent is offered render_handoff and its prompt carries the shared handoff map`, () => {
+      tagAc(AC_MODE_VERB_GATE);
+      expect(getToolDefinitions({ mode }).map((tool) => tool.name)).toContain("render_handoff");
+      const [instructions] = buildSystemBlocks(
+        "ctx",
+        "specify",
+        false,
+        false,
+        mode === "drift",
+        undefined,
+        mode === "scaffold",
+        mode === "drift" || mode === "scaffold" ? undefined : mode,
+      );
+      expect((instructions as { text: string }).text).toContain(SHARED_HANDOFF_GUIDANCE.text);
+    });
+  }
 
   it("spec mode (and no mode) stays unrestricted", () => {
     expect(isOperationAllowedInMode("spec", "delete_task", {})).toBe(true);

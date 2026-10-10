@@ -298,6 +298,11 @@ export function buildSystemBlocks(
       ? `${withDrift}\n\n${ISSUES_BLOCK}\n\n${HANDOFF_BLOCK}`
       : scopedMode === "skills"
       ? `${withDrift}\n\n${SKILLS_MODE_BLOCK}\n\n${HANDOFF_BLOCK}`
+      : // spec-511 t-14 (ac-16): drift and scaffold are scoped too, and their
+        // MODE_TOOLS gate refuses just the same; without the map they met a 403
+        // with no instruction to hand off [per std-38].
+        driftMode || scaffoldMode
+      ? `${withDrift}\n\n${HANDOFF_BLOCK}`
       : withDrift;
   // spec-300 t-7 (dec-7 / dec-20 / dec-2): the PRIMARY in-app agent — the doc/spec
   // agent, no scoped mode — is the one that dispatches skills; append the
