@@ -277,9 +277,11 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(reload!.status).toBe("specify");
   });
 
-  // spec-511 ac-6: publishing something already published succeeds quietly —
+  // spec-511 ac-23 (was ac-6): publishing something already at its target succeeds quietly —
   // no error, no write — instead of reporting a failure for a no-op.
-  const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-6";
+  // ac-23 superseded ac-6 under dec-9 (c-31): a re-publish at the target is quiet, one
+  // past draft is refused unchanged, a standard fails plainly.
+  const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-23";
 
   it("publish_spec on an already-published Spec succeeds without writing", async () => {
     tagAc(AC_REPUBLISH);
@@ -303,9 +305,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(after!.statusChangedAt?.getTime()).toBe(before!.statusChangedAt?.getTime());
   });
 
-  // Not tagged ac-6: it asserts a refusal, which dec-9 chose over ac-6's quiet no-op
-  // for a Spec past draft (#824 review M1; ac-6 superseded by c-31).
   it("publish_spec asking an already-published Spec for a different phase is refused, and nothing changes", async () => {
+    tagAc(AC_REPUBLISH);
     const doc = await createDocDraft(actor.account.id, "PublishedElsewhere", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
@@ -333,7 +334,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(verbose.content[0].text).not.toMatch(/nothing changed/);
   });
 
-  // ac-6's second half is about spec operations in general, not publish alone:
+  // ac-23's last clause is about spec operations in general, not publish alone:
   // pin the ones that load a Spec through the same guard.
   it.each([
     ["assess_spec", { mode: "phase", target: "build" }],
