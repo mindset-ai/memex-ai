@@ -208,7 +208,6 @@ describe("spec(verb: update)", () => {
   it("from: a document anywhere else is refused, and nothing is written — not even the title", async () => {
     tagAc(AC_FROM);
     tagAc(AC_21);
-    tagAc(AC_REPUBLISH);
     const a = await makeSpec("Elsewhere");
     await call({ verb: "update", ref: a.ref, status: "build" });
     const before = await stored(a.id);
@@ -256,7 +255,7 @@ describe("spec(verb: update)", () => {
     expect((await stored(a.id)).status).toBe("verify");
   });
 
-  it("from: at the target, the title and tags sent alongside still land", async () => {
+  it("from: at the target, a title sent alongside still lands", async () => {
     tagAc(AC_FROM);
     const a = await makeSpec("Settled with title");
     await call({ verb: "update", ref: a.ref, status: "specify" });
@@ -311,8 +310,9 @@ describe("the publish_spec alias keeps what it meant (dec-9)", () => {
   });
 
   it("never walks a published Spec back", async () => {
+    // Refused, not a quiet no-op: the owner's call on dec-9 (#824 review M1), which
+    // supersedes ac-6's "already published succeeds quietly" for a Spec past draft.
     tagAc(AC_FROM);
-    tagAc(AC_REPUBLISH);
     const a = await makeSpec("Alias no walk-back");
     await call({ verb: "update", ref: a.ref, status: "build" });
     await expect(call(publishCall({ ref: a.ref }))).rejects.toThrow(/is in "build", not "draft"/);
