@@ -284,7 +284,7 @@ describe("the publish_spec alias keeps what it meant (dec-9)", () => {
     const std = await createDocDraft(memexId, "Alias on a standard", "purpose", "standard");
     const ref = `${slug}/main/standards/${std.handle}`;
     const before = await stored(std.id);
-    await expect(call(publishCall({ ref }))).rejects.toThrow(/not "draft", so its status was not changed/);
+    await expect(call(publishCall({ ref }))).rejects.toThrow(/Standards have no status lifecycle/);
     expect(await stored(std.id)).toEqual(before);
   });
 });

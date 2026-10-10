@@ -1513,9 +1513,6 @@ export async function updateDocStatus(
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
-  if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
-    throw statusPreconditionError(doc.handle, doc.status, opts.expectedStatus);
-  }
 
   // spec-449 dec-3: Standards have no status lifecycle — a Standard is in force
   // the moment it exists (born 'approved'; see createDocDraft / createStandard).
@@ -1529,6 +1526,11 @@ export async function updateDocStatus(
     throw new ValidationError(
       `Standards have no status lifecycle; the status of ${doc.handle} cannot be changed.`,
     );
+  }
+  // After the Standard rule, so a Standard gets that plain refusal rather than one
+  // telling the caller to retry without `from` (spec-511 dec-9).
+  if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
+    throw statusPreconditionError(doc.handle, doc.status, opts.expectedStatus);
   }
 
   // Advancement stays advisory (spec-12 soft-guidance, doc-12 dec-6): the

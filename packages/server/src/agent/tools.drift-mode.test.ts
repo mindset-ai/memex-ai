@@ -72,7 +72,8 @@ describe("getToolDefinitions — drift mode subset", () => {
     expect(names).not.toContain("create_doc");
     expect(names).not.toContain("create_task");
     expect(names).not.toContain("resolve_decision");
-    expect(names).not.toContain("publish_spec");
+    // spec-511 t-12: phase moves ride spec(verb: "update"), so `spec` is the phase verb.
+    expect(names).not.toContain("spec");
   });
 
   it("the default (no mode) tool surface is broader than the drift subset", () => {

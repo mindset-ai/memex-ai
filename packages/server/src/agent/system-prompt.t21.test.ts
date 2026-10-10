@@ -34,7 +34,8 @@ describe("t-21 Issue 1 — system prompt routes rename to update_doc({title})", 
     const text = blocks.map((b) => b.text).join("\n");
     // mutation-protocol is `shared_nudge` per dec-9 — `update_doc({title})`
     // rename guidance rides the nudge channel, not the React system prompt.
-    expect(text).not.toContain("update_doc");
+    // spec-511 t-12: the rename tool is now spec(verb: "update").
+    expect(text).not.toContain("{ ref, title }");
     expect(text).not.toMatch(/rename|retitle/i);
   });
 });
