@@ -150,6 +150,7 @@ export function nudgeInputFor(
   return {
     dataset: BASE_SCAFFOLD,
     tool: nudge?.tool,
+    operation: nudge?.operation,
     phase,
     // spec-542: the grounding claim is state-keyed in the Scaffold, so the
     // caller has to say WHICH state. Passing nothing emits no claim, which is
@@ -162,6 +163,9 @@ export function nudgeInputFor(
 
 export interface NudgeContext {
   tool?: string;
+  // spec-511 t-13: the `"<tool>:<verb>"` operation, so an Org addition that
+  // targets a retired name (create_task → task:create) fires on its verb only.
+  operation?: string;
   orgBlocks?: readonly GuidanceBlock[];
   // spec-203 Layer 2 (dec-2): when set, the footer emits this pre-resolved FULL
   // handoff (the interpolated copy-button prompt) in place of the compressed

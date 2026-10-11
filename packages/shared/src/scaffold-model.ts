@@ -19,6 +19,7 @@
 
 import type { ToolManifestEntry } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
+import { retiredToolNames } from './retired-tool-names.js';
 
 // ──────────────────────────────────────────────────────────────────────────
 // Phase + transition vocabulary. spec-355 dry-1: `Phase` IS the canonical
@@ -340,6 +341,11 @@ export interface ToNudgeInput {
    *  orient response that isn't tool-scoped) — only `target.tool === undefined`
    *  base blocks contribute. */
   tool?: string;
+  /** The `"<tool>:<verb>"` operation the call performs (spec-511 t-13). Only a
+   *  target that names a RETIRED tool reads it: `create_task` now means
+   *  `task:create`, so it must not fire on `task:update`. Undefined matches no
+   *  such target. */
+  operation?: string;
   /** The Spec phase at call time. Undefined for tools that resolve no Spec
    *  (e.g. `list_memexes`) — falls through to phase-agnostic content per
    *  b-68 D-7. */
@@ -579,9 +585,9 @@ export function toNudge(input: ToNudgeInput): string {
  *  boundary [per std-15] — a session argument here would drag that scope in and
  *  break the React path, which has no session at all. */
 export function toNudgeBlocks(input: ToNudgeInput): readonly GuidanceBlock[] {
-  const { dataset, tool, phase, grounding, channel, orgBlocks } = input;
+  const { dataset, tool, operation, phase, grounding, channel, orgBlocks } = input;
   const matches = (block: GuidanceBlock): boolean =>
-    matchesNudgeTarget(block.target, { tool, phase, grounding, channel });
+    matchesNudgeTarget(block.target, { tool, operation, phase, grounding, channel });
 
   const base = filterAndSort(dataset.baseGuidance, (b) => b.source === 'base' && matches(b));
   const org = filterAndSort(orgBlocks ?? [], (b) => b.source === 'org' && b.enabled && matches(b));
@@ -698,6 +704,21 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
 // ──────────────────────────────────────────────────────────────────────────
 
 /**
+ * spec-511 t-13: an Org addition stores its target tool by name, and folds retire
+ * names. A retired name is read through the alias table, so an addition written
+ * against `create_task` keeps firing on `task:create` and on no sibling verb. A
+ * rename (the caller carries the verb) matches every verb of its new tool.
+ */
+function toolTargetMatches(name: string, context: { tool?: string; operation?: string }): boolean {
+  const alias = Object.hasOwn(retiredToolNames, name)
+    ? retiredToolNames[name as keyof typeof retiredToolNames]
+    : undefined;
+  if (alias?.tool == null) return name === context.tool;
+  if (alias.tool !== context.tool) return false;
+  return !('verb' in alias) || context.operation === `${alias.tool}:${alias.verb}`;
+}
+
+/**
  * A nudge target matches a (tool, phase) context when every dimension present
  * on the target equals the context's value for that dimension. Absent target
  * dimensions match every value (b-68 D-1).
@@ -710,12 +731,12 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
  */
 function matchesNudgeTarget(
   target: GuidanceTarget,
-  context: { tool?: string; phase?: Phase; grounding?: GroundingState; channel?: GuidanceChannel },
+  context: { tool?: string; operation?: string; phase?: Phase; grounding?: GroundingState; channel?: GuidanceChannel },
 ): boolean {
   if (target.transition !== undefined) return false;
   if (target.button !== undefined) return false;
   if (target.phase !== undefined && target.phase !== context.phase) return false;
-  if (target.tool !== undefined && target.tool !== context.tool) return false;
+  if (target.tool !== undefined && !toolTargetMatches(target.tool, context)) return false;
   // spec-542: written in the same shape as the two clauses above, which is what
   // makes it correct in both directions from one line — an untargeted block
   // still matches every state (back-compat for the other global blocks), and a

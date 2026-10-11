@@ -523,6 +523,7 @@ export async function composeGuidanceEnvelope(
         toNudgeBlocks(
           nudgeInputFor(state.doc, phase, {
             tool: ctx.toolName,
+            operation: ctx.toolOperation,
             orgBlocks,
             // spec-510 t-5: the seat reads ctx.channel for the first time here.
             channel: ctx.channel,
@@ -534,7 +535,7 @@ export async function composeGuidanceEnvelope(
       );
       const nudge =
         ctx.toolName || orgBlocks || fullHandoff || cadenced
-          ? { tool: ctx.toolName, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel }
+          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel }
           : undefined;
       let acVerifications: AcWithVerification[] | undefined;
       if (phase === "build") {
