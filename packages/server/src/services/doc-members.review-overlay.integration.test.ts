@@ -69,7 +69,7 @@ describe("spec-126 review overlay against the real resolveRole", () => {
     // Blocked for the real reviewer:
     expect(tools.has("resolve_decision")).toBe(false);
     expect(tools.has("section")).toBe(false);
-    expect(tools.has("create_task")).toBe(false);
+    expect(tools.has("task")).toBe(false);
     // Allowed for the real reviewer:
     expect(tools.has("get_doc")).toBe(true);
     expect(tools.has("comment")).toBe(true);

@@ -1,6 +1,6 @@
 // spec-579 t-4 — read-only chips for a recorded link: the ACs a task serves (on a task
 // row) or the tasks serving an AC (on an AC row). Linking is coding-agent work over
-// MCP (create_task / update_task servesAcs); tasks have no web write action (spec-247),
+// MCP (task create / update servesAcs); tasks have no web write action (spec-247),
 // so these chips offer no control and need no handoff (std-34). Renders nothing when
 // there is no link.
 export function LinkChips({ label, handles, testId }: { label: string; handles: string[]; testId: string }) {

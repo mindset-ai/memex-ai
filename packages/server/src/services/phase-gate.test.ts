@@ -61,9 +61,9 @@ async function refusalMessage(
 // The task/bridge operations, as (tool, input). spec-511 t-12: convert-to-task is
 // a verb of `issue`, whose other verbs are gate-neutral — so it is named by verb.
 const TASK_OPS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
-  ["create_task", {}],
-  ["update_task", {}],
-  ["delete_task", {}],
+  ["task", { verb: "create" }],
+  ["task", { verb: "update" }],
+  ["task_delete", {}],
   ["issue", { verb: "convert-to-task" }],
   ["kick_task_to_issue", {}],
 ];
@@ -71,11 +71,11 @@ const TASK_OPS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
 describe("spec-464 phase gate — ahead-of-phase refusal (ac-2, ac-7, ac-8)", () => {
   it("an ahead-of-phase mcp call is refused with the teaching string and no write; the gate is the seam's decision (ac-2)", async () => {
     tagAc(AC(2));
-    // create_task is home 'build'; on a specify Spec that is ahead → refused.
-    await expect(gate("create_task", "specify")).rejects.toThrow();
+    // task create is home 'build'; on a specify Spec that is ahead → refused.
+    await expect(gate("task", "specify", { verb: "create" })).rejects.toThrow();
     // in_app_agent is refused identically (dec-23); rest_ui never routes through
     // this seam (channel is typed mcp|in_app_agent), so it is structurally exempt.
-    await expect(gate("create_task", "specify", {}, "in_app_agent")).rejects.toThrow();
+    await expect(gate("task", "specify", { verb: "create" }, "in_app_agent")).rejects.toThrow();
   });
 
   it("task/bridge tools on a DRAFT Spec are refused with the draft task message (ac-7)", async () => {
@@ -258,7 +258,7 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
       ["create_decision", {}],
       ["create_ac", { kind: "scope" }],
       ["create_ac", { kind: "implementation" }],
-      ["update_task", {}],
+      ["task", { verb: "update" }],
       ["section", { verb: "update", }],
       ["write_qa_report", {}],
     ] as Array<[string, Record<string, unknown>]>) {
@@ -304,8 +304,8 @@ describe("spec-464 phase gate — link_ac_to_decision is gated via its ac_ref/de
 describe("spec-464 phase gate — both agent channels refused identically (ac-23)", () => {
   it("an ahead-of-phase in_app_agent call is refused identically to mcp; behind/cross-cutting in_app_agent calls succeed (ac-23)", async () => {
     tagAc(AC(23));
-    const mcpMsg = await refusalMessage("create_task", "specify", {}, "mcp");
-    const inAppMsg = await refusalMessage("create_task", "specify", {}, "in_app_agent");
+    const mcpMsg = await refusalMessage("task", "specify", { verb: "create" }, "mcp");
+    const inAppMsg = await refusalMessage("task", "specify", { verb: "create" }, "in_app_agent");
     expect(inAppMsg).toBe(mcpMsg);
     expect(inAppMsg).toBe(PHASE_GATING_CATALOG.refusals["task:specify"]);
     // Behind + cross-cutting in_app_agent calls are not refused.
@@ -322,7 +322,7 @@ describe("spec-464 phase gate — teaching prose is sourced from the scaffold ca
     // Byte-for-byte identity proves the gate reads the scaffold catalog as its
     // single teaching-prose source (dec-24): change the catalog string and the
     // refusal changes with no gate edit.
-    expect(await refusalMessage("create_task", "specify")).toBe(
+    expect(await refusalMessage("task", "specify", { verb: "create" })).toBe(
       PHASE_GATING_CATALOG.refusals["task:specify"],
     );
     expect(await refusalMessage("write_qa_report", "draft")).toBe(

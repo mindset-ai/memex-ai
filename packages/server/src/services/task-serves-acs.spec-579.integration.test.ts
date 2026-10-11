@@ -111,7 +111,8 @@ describe("spec-579 ac-6: servesAcs is stored, replaced, cleared or left alone", 
   it("create_task stores one link per AC and echoes the set", async () => {
     tagAc(`${AC}/ac-6`);
     tagAc(`${AC}/ac-1`);
-    const out = await call("create_task", {
+    const out = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Linked on create",
       description: "d",
@@ -127,14 +128,14 @@ describe("spec-579 ac-6: servesAcs is stored, replaced, cleared or left alone", 
     const t = await taskBySeq(1);
     const taskRef = `${specRef}/tasks/t-1`;
 
-    const replaced = await call("update_task", { ref: taskRef, servesAcs: [acRef(3)] });
+    const replaced = await call("task", { verb: "update", ref: taskRef, servesAcs: [acRef(3)] });
     expect(replaced).toMatch(/serves ac-3/);
     expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
 
-    await call("update_task", { ref: taskRef, title: "Renamed" });
+    await call("task", { verb: "update", ref: taskRef, title: "Renamed" });
     expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
 
-    const cleared = await call("update_task", { ref: taskRef, servesAcs: [] });
+    const cleared = await call("task", { verb: "update", ref: taskRef, servesAcs: [] });
     expect(cleared).toMatch(/serves no acceptance criterion/);
     expect(await linkedAcIds(t.id)).toEqual([]);
   });
@@ -145,7 +146,8 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
     tagAc(`${AC}/ac-8`);
     tagAc(`${AC}/ac-1`);
     const before = await db.select().from(tasks).where(eq(tasks.docId, specId));
-    const err = await call("create_task", {
+    const err = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Should not exist",
       description: "d",
@@ -166,12 +168,12 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
 
   it("a refused update leaves the task and its links untouched", async () => {
     tagAc(`${AC}/ac-8`);
-    await call("create_task", { ref: specRef, title: "Keeps its links", description: "d", servesAcs: [acRef(2)] });
+    await call("task", { verb: "create", ref: specRef, title: "Keeps its links", description: "d", servesAcs: [acRef(2)] });
     const t = (await db.select().from(tasks).where(eq(tasks.docId, specId))).find(
       (x) => x.title === "Keeps its links",
     )!;
     await expect(
-      call("update_task", { ref: `${specRef}/tasks/t-${t.seq}`, title: "Changed?", servesAcs: [acRef(99)] }),
+      call("task", { verb: "update", ref: `${specRef}/tasks/t-${t.seq}`, title: "Changed?", servesAcs: [acRef(99)] }),
     ).rejects.toThrow(/not found on this spec/i);
     const reread = await taskBySeq(t.seq);
     expect(reread.title).toBe("Keeps its links");
@@ -180,7 +182,8 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
 
   it("superseding a linked AC keeps its links and gives the successor none", async () => {
     tagAc(`${AC}/ac-8`);
-    const created = await call("create_task", {
+    const created = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Serves what gets superseded",
       description: "d",
@@ -210,7 +213,7 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
 describe("spec-579 ac-4: nothing links a task silently", () => {
   it("a task created without servesAcs has no link", async () => {
     tagAc(`${AC}/ac-4`);
-    await call("create_task", { ref: specRef, title: "Unlinked", description: "d" });
+    await call("task", { verb: "create", ref: specRef, title: "Unlinked", description: "d" });
     const t = (await db.select().from(tasks).where(eq(tasks.docId, specId))).find((x) => x.title === "Unlinked")!;
     expect(await linkedAcIds(t.id)).toEqual([]);
   });
@@ -237,7 +240,8 @@ describe("spec-579 ac-7 / ac-2: both reads carry the link, in both directions", 
   it("the task read lists served ACs and the AC read lists serving tasks", async () => {
     tagAc(`${AC}/ac-7`);
     tagAc(`${AC}/ac-2`);
-    const out = await call("create_task", {
+    const out = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Read-back task",
       description: "d",
@@ -279,11 +283,12 @@ describe("spec-579 ac-9 / ac-3: an unlinked new task is nudged, and agents are a
   it("nudges only when the Spec has active ACs and servesAcs was omitted", async () => {
     tagAc(`${AC}/ac-9`);
     tagAc(`${AC}/ac-3`);
-    const nudged = await call("create_task", { ref: specRef, title: "Forgot the link", description: "d" });
+    const nudged = await call("task", { verb: "create", ref: specRef, title: "Forgot the link", description: "d" });
     expect(nudged).toMatch(/serves no acceptance criterion/);
     expect(nudged).toMatch(/servesAcs/);
 
-    const linked = await call("create_task", {
+    const linked = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Remembered",
       description: "d",
@@ -294,7 +299,8 @@ describe("spec-579 ac-9 / ac-3: an unlinked new task is nudged, and agents are a
     await db
       .insert(documents)
       .values({ memexId, handle: "spec-3", title: "No criteria yet", docType: "spec", status: "build" });
-    const bare = await call("create_task", {
+    const bare = await call("task", {
+      verb: "create",
       ref: `${uniq}/main/specs/spec-3`,
       title: "Nothing to serve",
       description: "d",
@@ -307,7 +313,7 @@ describe("spec-579 ac-9 / ac-3: an unlinked new task is nudged, and agents are a
     tagAc(`${AC}/ac-3`);
     const build = toHandoffEssence(BASE_SCAFFOLD, "build") ?? "";
     expect(build).toMatch(/servesAcs/);
-    const createTask = toolManifest.find((t) => t.name === "create_task")!;
+    const createTask = toolManifest.find((t) => t.name === "task")!;
     expect(createTask.args).toMatch(/servesAcs\?/);
     expect(createTask.summary).toMatch(/servesAcs/);
   });
@@ -327,18 +333,18 @@ describe("review H1/M1: a converted Issue resolves on ITS verifying AC, whatever
   it("replacing the task's served set with another AC does not move the verdict", async () => {
     tagAc(`${AC}/ac-6`);
     const c = await convertedTask("Converted, relinked elsewhere");
-    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [acRef(1)] });
+    await call("task", { verb: "update", ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [acRef(1)] });
     await seedTestEvent({ subjectRef: acRef(1), status: "fail", testIdentifier: "x::other" });
     await seedTestEvent({ subjectRef: c.verifyingRef, status: "pass", testIdentifier: "x::verifying" });
-    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
+    await call("task", { verb: "update", ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
     expect(await issueStatus(c.issueId)).toBe("resolved");
   });
 
   it("clearing the served set does not strand the Issue, on either trigger", async () => {
     tagAc(`${AC}/ac-6`);
     const c = await convertedTask("Converted, links cleared");
-    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [] });
-    await call("update_task", { ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
+    await call("task", { verb: "update", ref: `${specRef}/tasks/t-${c.task.seq}`, servesAcs: [] });
+    await call("task", { verb: "update", ref: `${specRef}/tasks/t-${c.task.seq}`, status: "complete" });
     expect(await issueStatus(c.issueId)).toBe("converted"); // no pass yet: stays open-ish
     await seedTestEvent({ subjectRef: c.verifyingRef, status: "pass", testIdentifier: "x::verifying2" });
     // The ingestion trigger, which maps the AC back to its Issue.
@@ -350,7 +356,7 @@ describe("review H1/M1: a converted Issue resolves on ITS verifying AC, whatever
 describe("review M2: tasks a version cut retired are not listed as serving", () => {
   it("the AC read leaves out retired tasks", async () => {
     tagAc(`${AC}/ac-7`);
-    const out = await call("create_task", { ref: specRef, title: "Soon retired", description: "d", servesAcs: [acRef(2)] });
+    const out = await call("task", { verb: "create", ref: specRef, title: "Soon retired", description: "d", servesAcs: [acRef(2)] });
     const seq = Number(out.match(/tasks\/t-(\d+)/)![1]);
     const t = await taskBySeq(seq);
     await db.update(tasks).set({ retiredAtVersion: 1 }).where(eq(tasks.id, t.id));
@@ -363,7 +369,8 @@ describe("review L1: replacing the set keeps history links; Serves shows what is
   it("a superseded AC's link survives a replace and is not listed as served", async () => {
     tagAc(`${AC}/ac-8`);
     const x = await createAc({ memexId, briefId: specId, kind: "implementation", statement: "To be reworded" });
-    const out = await call("create_task", {
+    const out = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Serves one that changes",
       description: "d",
@@ -380,7 +387,7 @@ describe("review L1: replacing the set keeps history links; Serves shows what is
     });
     await acceptAcSupersession(memexId, comment.id);
 
-    const echoed = await call("update_task", { ref: `${specRef}/tasks/t-${seq}`, servesAcs: [acRef(2)] });
+    const echoed = await call("task", { verb: "update", ref: `${specRef}/tasks/t-${seq}`, servesAcs: [acRef(2)] });
     expect(echoed).toMatch(/serves ac-2\./);
     expect(await linkedAcIds(t.id)).toEqual([acIds[2], x.id].sort());
     const listed = (await listTasks(memexId, specId)).find((r) => r.id === t.id)!;
@@ -393,7 +400,8 @@ describe("review L1: replacing the set keeps history links; Serves shows what is
 describe("review cosmetic: AC refs parse exactly", () => {
   it("refuses ac-0x1 and a spaced handle", async () => {
     tagAc(`${AC}/ac-8`);
-    const err = await call("create_task", {
+    const err = await call("task", {
+      verb: "create",
       ref: specRef,
       title: "Odd refs",
       description: "d",

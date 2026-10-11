@@ -140,7 +140,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
     expect(toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org })).toContain('BTN-ONLY');
 
     // ...and NOT leaked into the agent nudge channel (button-only target, phase/tool absent).
-    const nudge = toNudge({ dataset, tool: 'create_task', phase: 'build', orgBlocks: org });
+    const nudge = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks: org });
     expect(nudge).not.toContain('BTN-ONLY');
   });
 });
@@ -286,7 +286,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
 
     // Explicit "do NOT" gate on every editor-side mutation.
     expect(out).toMatch(/resolve_decision/);
-    expect(out).toMatch(/create_task/);
+    expect(out).toContain('task(verb: "create")');
     expect(out).toMatch(/create_ac/);
     expect(out).toMatch(/Do NOT/);
     // The framing that draws the line: reviews observe, editors decide.

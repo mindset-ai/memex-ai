@@ -83,7 +83,8 @@ describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () =>
 
   it("preserves undeclared arguments on create_task too, not just create_decision (ac-5)", async () => {
     tagAc(AC(5));
-    const result = await parseAsSdk("create_task", {
+    const result = await parseAsSdk("task", {
+      verb: "create",
       ref: "ns/main/specs/spec-1",
       title: "T",
       description: "d",
@@ -142,11 +143,14 @@ describe("spec-499 dec-1 — the published tool contract is unchanged", () => {
     expect(schema.required).toEqual(["ref", "title"]);
   });
 
-  it("create_task still declares facetBallot and keeps its required set (ac-6)", () => {
+  // spec-511 t-13: create_task folded into task(verb: "create"). One schema serves create
+  // and update, so title/description are no longer schema-required: the handler refuses a
+  // create without them, before any lookup (task-tool.spec-511 integration test).
+  it("task still declares facetBallot and requires its verb and ref (ac-6)", () => {
     tagAc(AC(6));
-    const schema = publishedSchema("create_task");
+    const schema = publishedSchema("task");
     expect(schema.properties).toHaveProperty("facetBallot");
-    expect(schema.required).toEqual(["ref", "title", "description"]);
+    expect(schema.required).toEqual(["verb", "ref"]);
   });
 });
 

@@ -128,15 +128,17 @@ function secondMaps(file: string, code: string): string[] {
 
 describe("the name → (resource, verb) mapping has one home (spec-511 t-7, dec-4)", () => {
   it("finds a second map: retired-name keys, Map entries, tool→verb objects or strings, and operation rows", () => {
+    // The live-name lines (3, 5, 6, 8) use tools no fold retires; create_task and
+    // update_task served here until spec-511 t-13 retired them.
     const fixture = [
       `const OLD = { add_draft_task: { tool: "create_task" }, update_task_status: { tool: "update_task" } };`,
       `const OLD_MAP = new Map([["add_blocker", "update_task"], ["remove_blocker", "update_task"]]);`,
-      `const OPS = { create_task: { resource: "task", verb: "create" }, update_task: { verb: "update" } };`,
+      `const OPS = { ground_spec: { resource: "spec", verb: "ground" }, write_qa_report: { verb: "write-qa-report" } };`,
       `const ONE = { add_blocker: "fine — one name is a mention, not a map" };`,
-      `const MODES = { create_task: true, update_task: true }; // live-name allow-list, not an operation map`,
-      `const VERB_OF = { create_task: "create", update_task: "update" };`,
+      `const MODES = { ground_spec: true, write_qa_report: true }; // live-name allow-list, not an operation map`,
+      `const VERB_OF = { ground_spec: "ground", write_qa_report: "write-qa-report" };`,
       `const ROWS = [{ from: "add_blocker", to: "update_task", verb: "update" }, { from: "remove_blocker", to: "update_task", verb: "update" }];`,
-      `const LABELS = { create_task: "Create a task", update_task: "Update a task" }; // prose, not verbs`,
+      `const LABELS = { ground_spec: "Ground a Spec", write_qa_report: "Write a QA report" }; // prose, not verbs`,
     ].join("\n");
     expect(secondMaps("fixture.ts", fixture)).toEqual([
       "fixture.ts:1: object keyed by retired tool names (2)",

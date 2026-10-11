@@ -546,8 +546,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     await expect(
       executeServerTool(
         memexId,
-        "create_task",
-        { ref: archivedRef, title: "should not exist", description: "nope" },
+        "task",
+        { verb: "create", ref: archivedRef, title: "should not exist", description: "nope" },
         devUserId,
       ),
     ).rejects.toThrow(ArchivedDocError);

@@ -76,7 +76,7 @@ const createdTaskRefs: string[] = [];
 
 async function deleteTaskQuiet(ref: string): Promise<void> {
   try {
-    await callMcpTool("delete_task", { ref });
+    await callMcpTool("task_delete", { ref });
   } catch {
     // Idempotent teardown: a task already gone (or never created) is fine.
   }
@@ -333,7 +333,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // ballot-less create correctly errors. This isn't a routing test, so cast the honest
       // no-facet ballot (none:true). Do NOT drop the ballot to "test the relaxed path" — the
       // relaxed path no longer exists.
-      const taskRes = await callMcpTool("create_task", {
+      const taskRes = await callMcpTool("task", {
+        verb: "create",
         ref: docRef!,
         title: "smoke throwaway task",
         description: "Created and deleted by the post-deploy smoke journey.",
@@ -351,7 +352,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(readText).toContain(title);
 
       // DELETE — the genuine destructive primitive; removes the task we created.
-      const delRes = await callMcpTool("delete_task", { ref: taskRef! });
+      const delRes = await callMcpTool("task_delete", { ref: taskRef! });
       expect(delRes.body.result?.isError).toBeFalsy();
       // Mark swept so afterAll doesn't try again.
       createdTaskRefs.splice(createdTaskRefs.indexOf(taskRef!), 1);
@@ -476,7 +477,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // ahead of build is REFUSED on the live /mcp seam — no task, no phase move.
       // A VALID ballot is supplied so the ONLY thing that can fail is the gate,
       // not input validation; the refusal names `build` as the task's home.
-      const task = await callMcpTool("create_task", {
+      const task = await callMcpTool("task", {
+        verb: "create",
         ref: specRef!,
         title: "[smoke] spec-464 ahead-of-phase task",
         description: "Should be refused on a draft Spec by the phase gate.",

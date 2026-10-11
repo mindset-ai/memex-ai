@@ -175,14 +175,16 @@ describe("ac-12 — the seat's footer does not echo a handler's result nugget", 
     created.docs.push(doc.id);
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const specRef = `${actor.nsSlug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Lone task",
       description: "Delivers something checkable.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.docId, doc.id) });
 
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: `${specRef}/tasks/t-${task!.seq}`,
       status: "complete",
       verbose: true,

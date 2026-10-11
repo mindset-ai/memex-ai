@@ -167,24 +167,24 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── tasks ──
   add_draft_task: {
-    tool: 'create_task',
+    tool: 'task',
     verb: 'create',
-    note: "Use `create_task({ ref, title, description, acceptanceCriteria, sectionRef })` with the parent doc's canonical ref.",
+    note: "Use `task({ verb: 'create', ref, title, description, acceptanceCriteria, sectionRef })` with the parent doc's canonical ref.",
   },
   update_task_status: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, status: 'not_started' | 'in_progress' | 'complete' })` with the task's canonical ref.",
+    note: "Use `task({ verb: 'update', ref, status: 'not_started' | 'in_progress' | 'complete' })` with the task's canonical ref.",
   },
   add_blocker: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, addBlockerRef: '<canonical decision or task ref>' })` instead.",
+    note: "Use `task({ verb: 'update', ref, addBlockerRef: '<canonical decision or task ref>' })` instead.",
   },
   remove_blocker: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, removeBlockerRef: '<canonical decision or task ref>' })` instead.",
+    note: "Use `task({ verb: 'update', ref, removeBlockerRef: '<canonical decision or task ref>' })` instead.",
   },
   promote_task: {
     tool: 'create_doc',
@@ -404,6 +404,23 @@ const RETIRED_TOOL_DECLARATIONS = {
     verb: 'update',
     note: "Use `spec({ verb: 'update', ref, status: 'specify', from: 'draft' })` instead.",
     args: { default: { status: 'specify' }, set: { from: 'draft' } },
+  },
+
+  // ── spec-511 t-13: create_task / update_task fold into `task`; the hard delete keeps its own ──
+  create_task: {
+    tool: 'task',
+    verb: 'create',
+    note: "Use `task({ verb: 'create', ref, title, description })` with the parent doc's canonical ref.",
+  },
+  update_task: {
+    tool: 'task',
+    verb: 'update',
+    note: "Use `task({ verb: 'update', ref, status?, title?, servesAcs?, addBlockerRef?, ... })` with the task's canonical ref.",
+  },
+  delete_task: {
+    tool: 'task_delete',
+    verb: 'delete',
+    note: 'Use `task_delete({ ref })` with the task\'s canonical ref.',
   },
 
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──

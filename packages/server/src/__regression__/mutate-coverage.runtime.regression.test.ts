@@ -190,8 +190,8 @@ const RUNTIME_CASES: RuntimeCase[] = [
     expected: { entity: "decision", action: "updated" },
   },
   {
-    tool: "update_task",
-    args: (f) => ({ ref: f.taskRef, title: "Updated runtime cov task" }),
+    tool: "task",
+    args: (f) => ({ verb: "update", ref: f.taskRef, title: "Updated runtime cov task" }),
     expected: { entity: "task", action: "updated" },
   },
   {

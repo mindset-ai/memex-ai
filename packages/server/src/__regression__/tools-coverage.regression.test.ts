@@ -363,16 +363,16 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
       "update_decision:update",
     ]);
 
-    // dec-7/8/9 + dec-14..17: the task/bridge operations, create_task, and
+    // dec-7/8/9 + dec-14..17: the task/bridge operations, task create, and
     // write_qa_report home to build. spec-464 dec-19 moved the issue update /
     // resolve OUT (gate-neutral, null) — an Issue's whole lifecycle is the
     // parking lot; only the TASK-minting bridges (convert/kick) stay build-home.
     expect(byHome("build")).toEqual([
-      "create_task:create",
-      "delete_task:delete",
       "issue:convert-to-task",
       "kick_task_to_issue:kick-from-task",
-      "update_task:update",
+      "task:create",
+      "task:update",
+      "task_delete:delete",
       "write_qa_report:write-qa-report",
     ]);
 

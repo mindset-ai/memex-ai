@@ -111,7 +111,7 @@ function ctxFor(userId: string, memexId: string): ToolCtx {
 
 const ADD = {
   operation: "add",
-  target: { tool: "create_task", phase: "build" },
+  target: { tool: "task", phase: "build" },
   text: "Every build task must carry at least one acceptance criterion.",
   rationale: "Org house rule: no untested build work.",
 };
@@ -178,7 +178,7 @@ describe("spec-360 t-3: validate-and-pushback in the handler (ac-12)", () => {
     const admin = await seedUser();
     await grant(admin, orgId, "administrator");
     const result = await proposeSpec.handler(
-      { operation: "add", target: { tool: "create_task", phase: "specify" }, text: "x", rationale: "y" },
+      { operation: "add", target: { tool: "task", phase: "specify" }, text: "x", rationale: "y" },
       ctxFor(admin, memexId),
     );
     expect(parseScaffoldProposal(result)).toBeNull();
@@ -301,7 +301,7 @@ describe("spec-360 t-4: the approve path round-trips through scaffold-additions.
       {
         orgId,
         authorId: admin,
-        target: { tool: "create_task", phase: "build" },
+        target: { tool: "task", phase: "build" },
         text: "Carry an AC on every build task.",
         rationale: "house rule",
       },

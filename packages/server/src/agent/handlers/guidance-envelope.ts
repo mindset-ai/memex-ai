@@ -103,7 +103,7 @@ interface GuidanceEnvelope {
  * t-3 — what the tool just did); the seat owns STEERING (this registry + the
  * phase guidance — where to go next). A steer here MUST COMPLEMENT, never echo,
  * the handler's slot nugget (ac-12) — so a tool that already parks a slot steer
- * (update_task's completion nudge, spec(verb: update) transition nudges)
+ * (task(verb: update)'s completion nudge, spec(verb: update) transition nudges)
  * deliberately has NO entry here. Phase 2 migrates the remaining scattered
  * per-tool steers (create_doc's scope-AC push, resolve_decision's impl-AC push,
  * …) into this one map; this is the seam they land on.
@@ -523,6 +523,7 @@ export async function composeGuidanceEnvelope(
         toNudgeBlocks(
           nudgeInputFor(state.doc, phase, {
             tool: ctx.toolName,
+            operation: ctx.toolOperation,
             orgBlocks,
             // spec-510 t-5: the seat reads ctx.channel for the first time here.
             channel: ctx.channel,
@@ -534,7 +535,7 @@ export async function composeGuidanceEnvelope(
       );
       const nudge =
         ctx.toolName || orgBlocks || fullHandoff || cadenced
-          ? { tool: ctx.toolName, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel }
+          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel }
           : undefined;
       let acVerifications: AcWithVerification[] | undefined;
       if (phase === "build") {
@@ -842,7 +843,7 @@ function statusNextAction(f: StatusFacts): string {
     }
     case "build": {
       if (f.tasksTotal === 0) {
-        return "break the narrative into tasks (create_task)";
+        return 'break the narrative into tasks (task(verb: "create"))';
       }
       if (f.incompleteTasks.length > 0) {
         return `complete ${f.incompleteTasks[0]}`;

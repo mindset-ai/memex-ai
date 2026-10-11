@@ -50,14 +50,20 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): the allowance and
   // prose name `section` / section(verb: …). With the old names substituted back it is
   // byte-identical to 582180d6… (8851 chars).
-  draft: { sha256: 'fdf5580471b2b66b000780dbe062f4443cea2f52e3ee03f8b9d9647e683b1dcc', length: 8856 },
+  // Moved DELIBERATELY by spec-511 t-13's task fold (spec-510 c-35): create_task /
+  // update_task / delete_task are named as task(verb: …) / task_delete. With the old names
+  // substituted back it is byte-identical to fdf55804… (8856 chars).
+  draft: { sha256: '51c305b87dd571f89c1be64ca5a5f34fe86c07d1ba8160e125b3736a12338397', length: 8874 },
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to b1cdfca1… (10583 chars).
   // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): the allowance and
   // prose name `section` / section(verb: …). With the old names substituted back it is
   // byte-identical to 9d60c326… (10610 chars).
-  specify: { sha256: '1aa8fe0e60731b02e8b40a76bc61f40a06ba83339492feddb6ff05bcdaf0aa54', length: 10615 },
+  // Moved DELIBERATELY by spec-511 t-13's task fold (spec-510 c-35): create_task /
+  // update_task / delete_task are named as task(verb: …) / task_delete. With the old names
+  // substituted back it is byte-identical to 1aa8fe0e… (10615 chars).
+  specify: { sha256: '88d8ae44bb98498177799c543fd50d4e2f1ebfda61bf40ee0874959165e9c142', length: 10633 },
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
@@ -68,7 +74,10 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to 0138e500… (8228 chars).
-  build: { sha256: '6019e596f1d59967cb0a1e7d1083e05a8bc62d25a35d2c1900708c8b2e94edb5', length: 8255 },
+  // Moved DELIBERATELY by spec-511 t-13's task fold (spec-510 c-35): create_task /
+  // update_task / delete_task are named as task(verb: …) / task_delete. With the old names
+  // substituted back it is byte-identical to 6019e596… (8255 chars).
+  build: { sha256: '02f22c4735c24c99764d99cd248a681fc3af4ef990c0af37b540619086486cef', length: 8273 },
   // Moved DELIBERATELY by spec-511 t-12's spec update fold (spec-510 c-35): the blocked
   // allowance and the human-only line name `spec(verb: "update")` for update_doc. With the
   // old names substituted back it is byte-identical to d60e5ce2… (4415 chars).
@@ -82,7 +91,10 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-12's spec update fold (spec-510 c-35): done blocks
   // and names `spec(verb: "update")` for update_doc. With the old names substituted back
   // it is byte-identical to 4b3adcf3… (1498 chars).
-  done: { sha256: '0c169b08b292d5f4413d5a4f2c566d65730869c3887bfa1206fcaf30f306985c', length: 1508 },
+  // Moved DELIBERATELY by spec-511 t-13's task fold (spec-510 c-35): create_task /
+  // update_task / delete_task are named as task(verb: …) / task_delete. With the old names
+  // substituted back it is byte-identical to 0c169b08… (1508 chars).
+  done: { sha256: '7cd95bf17d2572f079016cc3f96e5aa09cd2e9a6221ad888840edb3db1cf6902', length: 1517 },
 };
 
 const PHASES = Object.keys(FROZEN) as Phase[];
