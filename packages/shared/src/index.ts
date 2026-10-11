@@ -67,6 +67,10 @@ export {
   toButtonPrompt,
   toHandoffEssence,
   HANDOFF_BUTTON_BY_PHASE,
+  // spec-511 t-13: how a stored target tool name reads after a fold, shared with
+  // the Scaffold editor so it shows an addition where the runtime fires it.
+  resolveTargetTool,
+  toolTargetMatches,
 } from './scaffold-model.js';
 export type {
   Phase,
@@ -96,6 +100,7 @@ export type {
   ToNudgeInput,
   ToRubricInput,
   ToButtonPromptInput,
+  ResolvedTargetTool,
 } from './scaffold-model.js';
 
 // b-68 t-2: the BASE scaffold dataset (typed records that replaced the former

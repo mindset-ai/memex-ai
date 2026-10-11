@@ -46,7 +46,7 @@ const phases: PhaseNode[] = [phase('draft'), phase('specify'), phase('build'), p
 
 const tools: ToolNode[] = [
   { kind: 'tool', name: 'update_section', summary: 'Edit a section.', args: '(id, content)', group: 'planning', rationale: 'update_section rationale.' },
-  { kind: 'tool', name: 'create_task', summary: 'Create a build task.', args: '(ref, title)', group: 'build', rationale: 'create_task rationale.' },
+  { kind: 'tool', name: 'task', summary: 'Create a build task.', args: '(ref, title)', group: 'build', rationale: 'task rationale.' },
 ];
 
 const transitions: TransitionRubric[] = [
@@ -59,7 +59,7 @@ const transitions: TransitionRubric[] = [
 const baseGuidance: GuidanceBlock[] = [
   { kind: 'guidance_block', source: 'base', target: {}, text: 'BASE GLOBAL BLOCK.', enabled: true, order: 0, rationale: 'Base global rationale.' },
   { kind: 'guidance_block', source: 'base', target: { phase: 'build' }, text: 'BASE BUILD STAGE.', enabled: true, order: 1, rationale: 'Base build rationale.' },
-  { kind: 'guidance_block', source: 'base', target: { tool: 'create_task', phase: 'build' }, text: 'BASE CREATE_TASK NUDGE.', enabled: true, order: 2, rationale: 'Base nudge rationale.' },
+  { kind: 'guidance_block', source: 'base', target: { tool: 'task', phase: 'build' }, text: 'BASE CREATE_TASK NUDGE.', enabled: true, order: 2, rationale: 'Base nudge rationale.' },
 ];
 
 // id 'opening-build-handoff' is the real build handoff (HANDOFF_BUTTON_BY_PHASE);
@@ -259,7 +259,7 @@ describe('ScaffoldInspect — composed segments, no Live preview (ac-10)', () =>
     renderPage();
     const user = userEvent.setup();
     await openBuildPhase(user);
-    await user.click(screen.getByTestId('scaffold-tool-create_task'));
+    await user.click(screen.getByTestId('scaffold-tool-task'));
     const detail = screen.getByTestId('scaffold-circumstance-nudge');
     const segments = within(detail).getAllByTestId('scaffold-segment');
     const sources = segments.map((s) => s.getAttribute('data-source'));
@@ -267,6 +267,28 @@ describe('ScaffoldInspect — composed segments, no Live preview (ac-10)', () =>
     // The old monolithic preview testids are gone.
     expect(screen.queryByTestId('scaffold-phase-live-preview-text')).not.toBeInTheDocument();
     expect(detail).toHaveTextContent('BASE CREATE_TASK NUDGE.');
+  });
+
+  // spec-511 t-13: an Org row still targeting a folded tool by its OLD name fires
+  // at runtime on task:create. The editor shows it under the `task` chip, counted
+  // and labelled with its verb, with its controls — or no admin could reach it.
+  it('an org addition targeting a retired tool name shows under its replacement, labelled with the verb', async () => {
+    const orgRetired: GuidanceBlock & { id: string } = {
+      kind: 'guidance_block', source: 'org', target: { tool: 'create_task', phase: 'build' }, text: 'ORG ON CREATE ONLY.',
+      enabled: true, order: 0, rationale: 'r', id: 'org-r', orgId: 'org-uuid', authorId: 'user-1', updatedAt: '2026-06-03T00:00:00Z',
+    };
+    fetchScaffoldMock.mockResolvedValue({ base: dataset, org: [orgRetired] });
+    setupAuth('administrator');
+    renderPage();
+    const user = userEvent.setup();
+    await openBuildPhase(user);
+    const chip = screen.getByTestId('scaffold-tool-task');
+    expect(chip).toHaveTextContent('●1');
+    await user.click(chip);
+    const detail = screen.getByTestId('scaffold-circumstance-nudge');
+    expect(detail).toHaveTextContent('ORG ON CREATE ONLY.');
+    expect(within(detail).getByTestId('scaffold-org-verb')).toHaveTextContent('only on verb: create');
+    expect(within(detail).getByTestId('scaffold-org-toggle-org-r')).toBeInTheDocument();
   });
 
   it('an org segment carries inline toggle, edit, and delete controls (admin)', async () => {
@@ -332,7 +354,7 @@ describe('ScaffoldInspect — in-context authoring (ac-11)', () => {
     tagAc(ac(3)); // scope: in-context add with derived target composes live
     setupAuth('administrator');
     const newBlock: GuidanceBlock & { id: string } = {
-      kind: 'guidance_block', source: 'org', target: { tool: 'create_task', phase: 'build' },
+      kind: 'guidance_block', source: 'org', target: { tool: 'task', phase: 'build' },
       text: 'NEW INLINE NUDGE.', enabled: true, order: 9, rationale: 'why', id: 'org-new', orgId: 'org-uuid',
     };
     fetchScaffoldMock.mockResolvedValueOnce({ base: dataset, org: [orgGlobal, orgBuildStage] });
@@ -342,13 +364,13 @@ describe('ScaffoldInspect — in-context authoring (ac-11)', () => {
     renderPage();
     const user = userEvent.setup();
     await openBuildPhase(user);
-    await user.click(screen.getByTestId('scaffold-tool-create_task'));
+    await user.click(screen.getByTestId('scaffold-tool-task'));
     const detail = screen.getByTestId('scaffold-circumstance-nudge');
 
     await user.click(within(detail).getByTestId('scaffold-add-here-trigger'));
     // Target stated in plain language — no raw dimension dropdowns.
     expect(screen.getByTestId('scaffold-add-here-target-summary')).toHaveTextContent(
-      'when create_task runs during build',
+      'when task runs during build',
     );
     expect(screen.getByTestId('scaffold-add-here-broaden')).toBeInTheDocument();
 
@@ -359,7 +381,7 @@ describe('ScaffoldInspect — in-context authoring (ac-11)', () => {
     await waitFor(() =>
       expect(createScaffoldAdditionMock).toHaveBeenCalledWith(
         { kind: 'org', orgId: 'org-uuid' },
-        expect.objectContaining({ target: { tool: 'create_task', phase: 'build' }, text: 'NEW INLINE NUDGE.' }),
+        expect.objectContaining({ target: { tool: 'task', phase: 'build' }, text: 'NEW INLINE NUDGE.' }),
       ),
     );
     await waitFor(() =>
@@ -444,7 +466,7 @@ describe('ScaffoldInspect — auth (ac-7, ac-14)', () => {
     renderPage('/alice/personal/scaffold');
     const user = userEvent.setup();
     await openBuildPhase(user);
-    await user.click(screen.getByTestId('scaffold-tool-create_task'));
+    await user.click(screen.getByTestId('scaffold-tool-task'));
     await user.click(screen.getAllByTestId('scaffold-add-here-trigger')[0]);
     await user.type(screen.getByTestId('scaffold-add-here-text'), 'PERSONAL NUDGE.');
     await user.type(screen.getByTestId('scaffold-add-here-rationale'), 'mine');
@@ -503,10 +525,10 @@ describe('spec-360: a pending proposal renders composed on the surface (ac-9 / a
     setupAuth('administrator');
     setupChat({
       operation: 'add',
-      target: { tool: 'create_task', phase: 'build' },
+      target: { tool: 'task', phase: 'build' },
       text: 'Carry an AC on every build task.',
       rationale: 'house rule',
-      summary: 'Add org guidance when create_task runs during build.',
+      summary: 'Add org guidance when task runs during build.',
     });
     renderPage();
     // The review card is composed in place…
@@ -775,7 +797,7 @@ describe('spec-360 issue-10: a MANUAL add asks the assistant to review it', () =
     tagAc(sc(12));
     setupAuth('administrator');
     const newBlock: GuidanceBlock & { id: string } = {
-      kind: 'guidance_block', source: 'org', target: { tool: 'create_task', phase: 'build' },
+      kind: 'guidance_block', source: 'org', target: { tool: 'task', phase: 'build' },
       text: 'NEW INLINE NUDGE.', enabled: true, order: 9, rationale: 'why', id: 'org-new', orgId: 'org-uuid',
     };
     fetchScaffoldMock.mockResolvedValueOnce({ base: dataset, org: [orgGlobal, orgBuildStage] });
@@ -785,7 +807,7 @@ describe('spec-360 issue-10: a MANUAL add asks the assistant to review it', () =
     renderPage();
     const user = userEvent.setup();
     await openBuildPhase(user);
-    await user.click(screen.getByTestId('scaffold-tool-create_task'));
+    await user.click(screen.getByTestId('scaffold-tool-task'));
     const detail = screen.getByTestId('scaffold-circumstance-nudge');
     await user.click(within(detail).getByTestId('scaffold-add-here-trigger'));
     await user.type(screen.getByTestId('scaffold-add-here-text'), 'NEW INLINE NUDGE.');

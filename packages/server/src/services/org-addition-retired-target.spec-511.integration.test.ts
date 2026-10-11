@@ -5,6 +5,7 @@
 // such row in prod). The matcher now reads a retired name through the alias table:
 // create_task means task:create, so it fires on that verb and on no sibling.
 
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -32,8 +33,13 @@ afterAll(async () => {
 
 interface ToolResult { isError?: boolean; content: Array<{ type: string; text: string }> }
 
-async function callTool(userId: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
-  const server = createMcpServer(userId);
+async function callTool(
+  userId: string,
+  name: string,
+  args: Record<string, unknown>,
+  sessionId?: string,
+): Promise<ToolResult> {
+  const server = createMcpServer(userId, undefined, sessionId);
   const registry = (
     server as unknown as { _registeredTools: Record<string, { handler: (a: Record<string, unknown>, e: unknown) => Promise<ToolResult> }> }
   )._registeredTools;
@@ -45,6 +51,8 @@ async function callTool(userId: string, name: string, args: Record<string, unkno
 let userId: string;
 let orgId: string;
 let specRef: string;
+let oldName: string;
+let newName: string;
 
 beforeAll(async () => {
   const sub = `s511oa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
@@ -62,6 +70,8 @@ beforeAll(async () => {
   created.docs.push(doc.id);
   await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
   specRef = `${ns.slug}/main/specs/${doc.handle}`;
+  oldName = await addition("create_task");
+  newName = await addition("task");
 });
 
 async function addition(tool: string): Promise<string> {
@@ -78,25 +88,32 @@ async function addition(tool: string): Promise<string> {
   return sentinel;
 }
 
-async function footerOf(args: Record<string, unknown>): Promise<string> {
-  const res = await callTool(userId, "task", { ...args, verbose: true });
+// A session id gives the call a cadence key, which is what prod MCP calls carry:
+// the guidance then composes on the cadenced path, not the stateless fallback.
+// A fresh session per call, so every block is on first sight and emitted in full.
+async function footerOf(args: Record<string, unknown>, withSession: boolean): Promise<string> {
+  const res = await callTool(userId, "task", { ...args, verbose: true }, withSession ? randomUUID() : undefined);
   expect(res.isError, res.content.map((c) => c.text).join("\n")).toBeFalsy();
   return splitToolResult(res.content.map((c) => c.text).join("\n")).footer ?? "";
 }
 
 describe("an Org addition that targets a folded tool name keeps firing", () => {
-  it("create_task fires on task(verb: create) and not on task(verb: update); `task` fires on both", async () => {
+  it.each([
+    ["a stateless call", false],
+    ["an MCP session (cadenced path)", true],
+  ])("on %s: create_task fires on task(verb: create) and not on update; `task` fires on both", async (_label, withSession) => {
     tagAc(AC_ALIAS);
-    const oldName = await addition("create_task");
-    const newName = await addition("task");
+    // The additions are shared across cases (the Org-blocks read is cached, so
+    // rows recreated per case would be read stale); only the task resets.
+    await db.delete(tasks).where(eq(tasks.docId, created.docs[0]));
 
-    const onCreate = await footerOf({ verb: "create", ref: specRef, title: "T", description: "D" });
+    const onCreate = await footerOf({ verb: "create", ref: specRef, title: "T", description: "D" }, withSession);
     // The positive control first: the footer carries Org additions at all.
     expect(onCreate).toContain(newName);
     expect(onCreate).toContain(oldName);
 
     const [row] = await db.select().from(tasks).where(eq(tasks.docId, created.docs[0]));
-    const onUpdate = await footerOf({ verb: "update", ref: `${specRef}/tasks/t-${row.seq}`, title: "T2" });
+    const onUpdate = await footerOf({ verb: "update", ref: `${specRef}/tasks/t-${row.seq}`, title: "T2" }, withSession);
     expect(onUpdate).toContain(newName);
     expect(onUpdate).not.toContain(oldName);
   });

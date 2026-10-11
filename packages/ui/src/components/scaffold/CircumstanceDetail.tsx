@@ -216,7 +216,14 @@ function OrgSegment({
       className="rounded-lg border border-amber-400/40 bg-surface p-4 space-y-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-500">Your org</span>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-500">
+          Your org
+          {segment.verb ? (
+            <span data-testid="scaffold-org-verb" className="ml-2 normal-case font-normal text-secondary">
+              only on verb: {segment.verb}
+            </span>
+          ) : null}
+        </span>
         {isAdmin && id ? (
           <div className="flex items-center gap-2 text-xs">
             {onToggle ? (

@@ -703,19 +703,35 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
 // Internal helpers.
 // ──────────────────────────────────────────────────────────────────────────
 
+/** What a stored target tool name means today (spec-511 t-13). */
+export interface ResolvedTargetTool {
+  /** The live tool the name dispatches to. */
+  tool: string;
+  /** Set when the name means ONE verb of that tool (create_task → create). */
+  verb?: string;
+}
+
 /**
  * spec-511 t-13: an Org addition stores its target tool by name, and folds retire
- * names. A retired name is read through the alias table, so an addition written
- * against `create_task` keeps firing on `task:create` and on no sibling verb. A
- * rename (the caller carries the verb) matches every verb of its new tool.
+ * names. A retired name is read through the alias table: `create_task` means
+ * `task` + verb `create`; a rename that carries the verb means every verb of its
+ * new tool; a tombstone means nothing (null). Any other name is itself. Pure, so
+ * the runtime matcher and the Scaffold editor read a target the same way.
  */
-function toolTargetMatches(name: string, context: { tool?: string; operation?: string }): boolean {
-  const alias = Object.hasOwn(retiredToolNames, name)
-    ? retiredToolNames[name as keyof typeof retiredToolNames]
-    : undefined;
-  if (alias?.tool == null) return name === context.tool;
-  if (alias.tool !== context.tool) return false;
-  return !('verb' in alias) || context.operation === `${alias.tool}:${alias.verb}`;
+export function resolveTargetTool(name: string): ResolvedTargetTool | null {
+  if (!Object.hasOwn(retiredToolNames, name)) return { tool: name };
+  const declared = retiredToolNames[name as keyof typeof retiredToolNames];
+  if (declared.tool === null) return null;
+  return 'verb' in declared ? { tool: declared.tool, verb: declared.verb } : { tool: declared.tool };
+}
+
+/** Does a stored target tool name match the dispatching (tool, operation)? A
+ *  verb-scoped target needs the operation; a caller that cannot say which verb
+ *  asserts nothing. */
+export function toolTargetMatches(name: string, context: { tool?: string; operation?: string }): boolean {
+  const resolved = resolveTargetTool(name);
+  if (resolved === null || resolved.tool !== context.tool) return false;
+  return resolved.verb === undefined || context.operation === `${resolved.tool}:${resolved.verb}`;
 }
 
 /**
