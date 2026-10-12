@@ -40,7 +40,7 @@ export type AcStatusForReadiness = 'proposed' | 'active' | 'rejected' | 'superse
 /**
  * spec-569 dec-1. The narrative-freshness view of one acceptance criterion.
  * `updatedAt` alone cannot express the rule — it is stamped equally by
- * supersession, by `update_ac`, and by the spec-188 manual-verification
+ * supersession, by `ac(verb: "update")`, and by the spec-188 manual-verification
  * overlay, all of which leave `status = 'active'`. Status is what separates a
  * criterion whose MEANING changed from a human clicking "verified by hand".
  */
@@ -145,7 +145,7 @@ export function countStaleDecisions(
  * `superseded` — retired and replaced; its whole purpose is that the meaning moved.
  * `rejected`   — killed outright; the prose describes a commitment that no longer exists.
  *
- * Deliberately EXCLUDED: `update_ac` (a rewritten statement does invalidate
+ * Deliberately EXCLUDED: `ac(verb: "update")` (a rewritten statement does invalidate
  * prose, but it is indistinguishable at the column level from the routine
  * acceptance writes, and separating it costs a new column plus a migration —
  * its own Spec), and every spec-188 acceptance-overlay write, which is the

@@ -26,10 +26,9 @@ const SAMPLE_TOOLS = [
   'list_memexes',
   'task',
   'update_section',
-  'create_decision',
-  'resolve_decision',
+  'decision',
   'assess_spec',
-  'create_ac',
+  'ac',
   'comment',
 ] as const;
 

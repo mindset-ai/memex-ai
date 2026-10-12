@@ -695,9 +695,9 @@ export const decisions = pgTable(
     source: text("source").notNull().default("human"),
     resolution: text("resolution"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    // Captures the status held at the moment delete_decision was called (b-97).
+    // Captures the status held at the moment decision(verb: "delete") was called (b-97).
     // Non-null exactly when `status='deleted'`; cleared on restore via
-    // update_decision. Lets the restore path return the decision to its prior
+    // decision(verb: "update"). Lets the restore path return the decision to its prior
     // state without the caller having to remember it.
     previousStatus: text("previous_status"),
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
@@ -3861,7 +3861,7 @@ export const decisionFacetBallots = pgTable(
 );
 
 // Append-only routing telemetry (dec-4). One row per routing call on create_task /
-// resolve_decision: query, the full candidate set with ALL scores + surfaced flag,
+// decision(verb: "resolve"): query, the full candidate set with ALL scores + surfaced flag,
 // the top-K cut, ranker provenance, owning ref, timestamp. OFF the SSE bus
 // (telemetry-log posture, std-8 silent-allowed). The substrate to tune K and
 // rebuild a clean relevance gold set from real traffic.

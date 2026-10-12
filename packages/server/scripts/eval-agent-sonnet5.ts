@@ -47,16 +47,14 @@ function stubResult(name: string, input: Record<string, unknown>): string {
       return 'Created Spec "spec-eval" (ref: mindset-prod/memex-building-itself/specs/spec-eval). Now populate it with sections, decisions, and acceptance criteria.';
     case "section":
       return input.verb === "update" ? "Section updated." : `Added section "${label || "section"}".`;
-    case "create_decision":
-      return `Created decision "${label}".`;
-    case "create_ac":
-      return "Created acceptance criterion.";
+    case "decision":
+      if (input.verb === "create") return `Created decision "${label}".`;
+      return `Decision ${({ update: "updated", delete: "deleted", resolve: "resolved", approve: "approved", reject: "rejected" } as Record<string, string>)[String(input.verb)] ?? "updated"}.`;
+    case "ac":
+      if (input.verb === "link") return "Linked AC to decision.";
+      return input.verb === "update" ? "AC updated." : "Created acceptance criterion.";
     case "task":
       return input.verb === "update" ? "Task updated." : `Created task t-1 "${label}".`;
-    case "resolve_decision":
-      return "Decision resolved.";
-    case "link_ac_to_decision":
-      return "Linked AC to decision.";
     case "clause":
       return "Clause added to the standard.";
     case "render_confirmation":

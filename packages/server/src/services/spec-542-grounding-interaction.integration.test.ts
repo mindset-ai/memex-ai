@@ -235,14 +235,16 @@ describe("spec-542 ac-4 — the grounding push carries state the agent can act o
     const ungroundedSpec = await specWithDecision("Ungrounded Interaction Spec", false);
 
     const groundedOut = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: groundedSpec.decRef,
         resolution: "Settled against current source.",
         verbose: true,
       }),
     );
     const ungroundedOut = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: ungroundedSpec.decRef,
         resolution: "Settled against current source.",
         verbose: true,
@@ -316,7 +318,8 @@ describe("spec-542 ac-4 — the grounding push carries state the agent can act o
 
     const mk = async (ref: string) =>
       textOf(
-        await callTool(actor.user.id, "create_ac", {
+        await callTool(actor.user.id, "ac", {
+          verb: "create",
           ref,
           kind: "scope",
           statement: "The interaction is proven rather than assumed.",

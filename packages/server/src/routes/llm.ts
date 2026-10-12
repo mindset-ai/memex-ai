@@ -35,7 +35,7 @@ import { getPhaseHighWaterMark } from "../services/phase-watermark.js";
 // tried { type: 'disabled' } to preserve 4.5's no-thinking latency, but Sonnet 5's
 // own guidance is that WITH THINKING OFF it reaches for tools less readily — and
 // this entire surface is tool-driven (search_memex → create_doc → section(verb: 'add') /
-// create_decision / create_ac; resolve_decision; create_task; …). Reliable
+// decision(verb: "create") / ac(verb: "create"); decision(verb: "resolve"); create_task; …). Reliable
 // tool-calling matters more than the latency saving, so adaptive thinking is on;
 // effort is left at Sonnet 5's default. Dial depth down via output_config.effort
 // if latency needs tuning. (Sonnet 5 rejects non-default temperature/top_p/top_k —
@@ -361,10 +361,12 @@ function toolProgressLabel(name: string, input: Record<string, unknown>): string
       return input.verb === "add"
         ? `${clip(s(input.title) || s(input.sectionType) || "section")} section`
         : name;
-    case "create_decision":
-      return `Decision — ${clip(s(input.title) || "decision")}`;
-    case "create_ac":
-      return `Criterion — ${clip(s(input.statement) || "acceptance criterion")}`;
+    case "decision":
+      // spec-511 t-13: the creation turn only creates decisions; any other verb keeps the plain label.
+      return input.verb === "create" ? `Decision — ${clip(s(input.title) || "decision")}` : name;
+    case "ac":
+      // spec-511 t-13: the creation turn only creates criteria; any other verb keeps the plain label.
+      return input.verb === "create" ? `Criterion — ${clip(s(input.statement) || "acceptance criterion")}` : name;
     default:
       return name;
   }
@@ -398,7 +400,7 @@ llmRouter.post("/chat/create", async (c) => {
   }
 
   // spec-473: inject this Memex's facet vocabulary so the creation agent can cast the
-  // complete facet ballot that `create_decision` hard-requires (spec-423 dec-5). The
+  // complete facet ballot that `decision(verb: "create")` hard-requires (spec-423 dec-5). The
   // creation surface omits the `facets` tool (to keep step-4 authoring one batched
   // turn), so without this the agent can't comply and every decision is rejected.
   // Best-effort: on any resolution/load hiccup, fall back to no facet block (the prior
@@ -432,7 +434,7 @@ llmRouter.post("/chat/create", async (c) => {
       const anthropicStream = anthropic.messages.stream({
         model: MODEL,
         // spec-473: raised from 4096 so the batched authoring turn (many
-        // section(verb: 'add') / create_decision / create_ac blocks emitted at once —
+        // section(verb: 'add') / decision(verb: "create") / ac(verb: "create") blocks emitted at once —
         // see creation/system.md step 4) has room to fan out without truncating.
         max_tokens: 8192,
         // Adaptive thinking on — keeps Sonnet 5 reaching for tools. See MODEL note.

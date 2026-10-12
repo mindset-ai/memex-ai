@@ -129,16 +129,14 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "section", action: "updated" },
   ],
   // decisions.ts
-  create_decision: [{ entity: "decision", action: "created" }],
-  update_decision: [{ entity: "decision", action: "updated" }],
-  delete_decision: [{ entity: "decision", action: "updated" }], // soft-delete → status update
-  // spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
-  resolve_decision: [
+  // spec-511 t-13: the six decision writes are verbs of `decision`. create emits
+  // decision/created; update, delete (soft → status update), approve and reject emit
+  // decision/updated; spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
+  decision: [
+    { entity: "decision", action: "created" },
     { entity: "decision", action: "updated" },
     { entity: "decision", action: "resolved" },
   ],
-  approve_candidate: [{ entity: "decision", action: "updated" }],
-  reject_candidate: [{ entity: "decision", action: "updated" }],
   // tasks.ts
   // spec-511 t-13: create (task/created) and update (task/updated) are verbs of `task`.
   task: [
@@ -147,31 +145,30 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   ],
   task_delete: [{ entity: "task", action: "deleted" }],
   // acs.ts
-  create_ac: [{ entity: "ac", action: "created" }],
+  // spec-511 t-13: create (ac/created), update and link (ac/updated) are verbs of `ac`.
+  ac: [
+    { entity: "ac", action: "created" },
+    { entity: "ac", action: "updated" },
+  ],
   // spec-234: provision_ac_emission mints an emission key → memex_emission_key.created
   // on the bus (the same mutate() path mintEmissionKey uses for the Settings-UI mint).
   provision_ac_emission: [{ entity: "memex_emission_key", action: "created" }],
-  update_ac: [{ entity: "ac", action: "updated" }],
-  delete_ac: [{ entity: "ac", action: "deleted" }],
-  link_ac_to_decision: [{ entity: "ac", action: "updated" }],
+  ac_delete: [{ entity: "ac", action: "deleted" }],
   // spec-127 / spec-358: hard-delete retirement of orphaned test-events emits ac:updated.
-  discontinue_test_events: [{ entity: "ac", action: "updated" }],
+  ac_discontinue_events: [{ entity: "ac", action: "updated" }],
   // spec-566 t-2 — AC supersession. Propose touches nothing about the criterion
   // (ac-7), but the coverage surfaces must still re-read to show the pending
   // proposal, hence `ac updated` and not silence. Accept emits `ac updated` for the
   // retirement, `ac created` for the successor the proposal carried, and `comment
   // updated` so the open Drift Inbox row clears — all from ONE mutate() around one
   // transaction, mirroring standard(verb: "accept-change") below.
-  propose_ac_supersession: [
+  // spec-511 t-13: propose / accept / reject are verbs of `ac_supersession`.
+  ac_supersession: [
     { entity: "ac", action: "updated" },
     { entity: "comment", action: "created" },
-  ],
-  accept_ac_supersession: [
-    { entity: "ac", action: "updated" },
     { entity: "ac", action: "created" },
     { entity: "comment", action: "updated" },
   ],
-  reject_ac_supersession: [{ entity: "comment", action: "updated" }],
   // issues.ts
   // spec-511 t-12: register (issue/created), update + resolve (issue/updated) and
   // convert-to-task (task + ac created, issue updated) are verbs of `issue`.

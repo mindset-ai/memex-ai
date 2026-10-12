@@ -182,7 +182,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 3. Work with the user to evolve the document:
    - Use \`section({ verb: "update", ref: <section-ref>, content })\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
    - Use \`section({ verb: "add", ref: <doc-ref>, sectionType, content, title? })\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
-   - When a genuine choice surfaces that would block progress, log it with \`create_decision(<doc-ref>, title, context?)\` rather than hiding it in prose.
+   - When a genuine choice surfaces that would block progress, log it with \`decision({ verb: "create", ref: <doc-ref>, title, context? })\` rather than hiding it in prose.
    - When concrete work emerges (and you're past planning), capture it with \`task({ verb: "create", ref: <doc-ref>, ... })\`.
 4. Propose changes before making them — show the user the before/after or the new section content, get agreement, then apply. The document is the source of truth; keep it coherent.`,
   },
@@ -198,9 +198,9 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
         ? 'There are no open decisions. Make sure the spec narrative is coherent and complete, then move to `build` so tasks can be created.'
         : `There are ${s.openDecisions} open decisions. Walk them one at a time:
    - Present the title, context, and options (with trade-offs you can infer from the document).
-   - When the user picks, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
+   - When the user picks, call \`decision({ verb: "resolve", ref: <decision-ref>, resolution })\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
    - Then propagate the choice into the spec via \`section(verb: "update")\` — the document must reflect what was decided.`}
-4. If a new choice surfaces while resolving another, capture it with \`create_decision\` rather than burying it in prose.
+4. If a new choice surfaces while resolving another, capture it with \`decision(verb: "create")\` rather than burying it in prose.
 5. When *every* decision is resolved and the spec is coherent, move to build with \`spec({ verb: "update", ref: "<memex>/${docTypePath(s.docType)}/${s.handle}", status: "build" })\`. Only then do tasks come into play.`,
   },
 
@@ -222,7 +222,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 3. **Read existing code first.** Use your coding tool's search (grep / ripgrep / editor symbol search) to see what the codebase already does in this area. The dominant source of agent rework is generating from scratch when an answer already exists in the repo.
 4. Mark the task \`in_progress\` via \`task({ verb: "update", ref: <task-ref>, status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`task({ verb: "update" })\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
 5. **Verify in the shape of the task** before marking \`complete\` — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + behavior unchanged; docs / config / UX need a contextual smoke check. Walk acceptance criteria against the running system, not the diff.
-6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`task({ verb: "update", ref: <task-ref>, addBlockerRef: <dec-ref> })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
+6. Move on to the next ready task. **If stuck:** decision in disguise → \`decision(verb: "create")\` + \`task({ verb: "update", ref: <task-ref>, addBlockerRef: <dec-ref> })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
     },
   },
 
@@ -233,8 +233,8 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 
 1. Call \`get_doc("<memex>/${docTypePath(s.docType)}/${s.handle}")\` to load the current state and list the ${s.openDecisions} open decisions. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Walk through them one at a time: present the title, context, and options — including any trade-offs you can infer from the document.
-3. When the user decides, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note capturing what was chosen and why. \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
-4. Continue until all open decisions are resolved or the user stops. If resolving a decision exposes a new unknown, create another decision with \`create_decision\` rather than glossing over it.`,
+3. When the user decides, call \`decision({ verb: "resolve", ref: <decision-ref>, resolution })\` with a concise note capturing what was chosen and why. \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
+4. Continue until all open decisions are resolved or the user stops. If resolving a decision exposes a new unknown, create another decision with \`decision(verb: "create")\` rather than glossing over it.`,
   },
 
   comments: {

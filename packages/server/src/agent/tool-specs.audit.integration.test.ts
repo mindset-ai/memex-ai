@@ -425,11 +425,14 @@ describe("audit: zod enum tightness", () => {
     expect(badFrom.success, `spec accepted an unknown from status`).toBe(false);
   });
 
-  it("create_decision.status rejects values outside ['open', 'candidate']", () => {
-    const spec = specByName("create_decision");
+  // spec-511 t-13: the shared enum is update's four targets; create's narrower
+  // open/candidate is the handler's refusal (decision-tool.spec-511.integration).
+  it("decision.status rejects values outside its four live statuses", () => {
+    const spec = specByName("decision");
     const obj = z.object(spec.schema);
     const bad = obj.safeParse({
-      docId: "x",
+      verb: "create",
+      ref: "x",
       title: "y",
       status: "deferred",
     });
@@ -580,7 +583,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "spec", "standard", "document", "execution_plan",
     // Other tool names referenced cross-tool (we test those separately)
     "list_docs", "get_doc", "create_doc",
-    "create_decision", "resolve_decision", "update_decision", "delete_decision",
+    "decision", "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
     "task", "task_delete", "list_tasks",
     "section",
@@ -612,7 +615,9 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // descriptions (test_identifier is a schema field on discontinue but a bare
     // domain term in get_test_matrix's description; the tool names cross-
     // reference each other).
-    "test_identifier", "get_test_matrix", "discontinue_test_events",
+    "test_identifier", "get_test_matrix", "discontinue_test_events", "ac_discontinue_events",
+    // spec-511 t-13: the AC tools cross-reference each other.
+    "ac", "ac_delete", "ac_supersession",
     // Other commonly-quoted miscellany
     "memex", "type", "true", "false", "null", "options", "now",
     "RRF", "FTS",
@@ -671,10 +676,8 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     for (const t of [
       "create_doc",
       "section",
-      "create_decision",
-      "resolve_decision",
-      "create_ac",
-      "link_ac_to_decision",
+      "decision",
+      "ac",
       "search_memex",
       "get_doc",
     ]) {
@@ -808,7 +811,7 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // ref-emission is asserted directly in mcp/test-event-tools.integration. A
   // dedicated probe here would need a throwaway AC + seeded test_events fixture.
   ["get_test_matrix", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
-  ["discontinue_test_events", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
+  ["ac_discontinue_events", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
   // export_doc (spec-100) returns a lossless full-document markdown export (every
   // comment thread expanded inline), not a per-entity confirmation — the terse
   // ref:/no-UUID invariant doesn't apply. Exercised in doc-export.integration.
@@ -1262,47 +1265,52 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "create_decision",
-        { input: () => ({ ref: docRef(slugs, docHandle), title: "Probe Q" }) },
+        "decision:create",
+        { input: () => ({ verb: "create", ref: docRef(slugs, docHandle), title: "Probe Q" }) },
       ],
       [
-        "update_decision",
+        "decision:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "decisions", resolvedDecisionSeq),
             status: "open",
           }),
         },
       ],
       [
-        "delete_decision",
+        "decision:delete",
         {
           input: () => ({
+            verb: "delete",
             ref: childRef(slugs, docHandle, "decisions", deleteDecisionSeq),
           }),
         },
       ],
       [
-        "resolve_decision",
+        "decision:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
             resolution: "Probe answer.",
           }),
         },
       ],
       [
-        "approve_candidate",
+        "decision:approve",
         {
           input: () => ({
+            verb: "approve",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq1),
           }),
         },
       ],
       [
-        "reject_candidate",
+        "decision:reject",
         {
           input: () => ({
+            verb: "reject",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq2),
             reason: "probe-reject",
           }),
@@ -1359,9 +1367,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "create_ac",
+        "ac:create",
         {
           input: () => ({
+            verb: "create",
             ref: docRef(slugs, docHandle),
             kind: "scope",
             statement: "probe create_ac",
@@ -1377,23 +1386,25 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { input: () => ({ ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
       ],
       [
-        "update_ac",
+        "ac:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "acs", acSeqForUpdate),
             statement: "probe update_ac (updated)",
           }),
         },
       ],
       [
-        "delete_ac",
+        "ac_delete",
         { input: () => ({ ref: childRef(slugs, docHandle, "acs", acSeqForDelete) }) },
       ],
       [
-        "link_ac_to_decision",
+        "ac:link",
         {
           input: () => ({
-            ac_ref: childRef(slugs, docHandle, "acs", acSeqForLink),
+            verb: "link",
+            ref: childRef(slugs, docHandle, "acs", acSeqForLink),
             decision_ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
           }),
         },
@@ -1505,9 +1516,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ["clause:restore", { input: () => ({ verb: "restore", ref: clauseRef }) }],
       // ── AC supersession (spec-566 t-2, ac-18) ──
       [
-        "propose_ac_supersession",
+        "ac_supersession:propose",
         {
           input: () => ({
+            verb: "propose",
             ref: childRef(slugs, docHandle, "acs", acSeqForSupersede),
             decision_ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
             proposed_statement: "Probe: proposed superseding statement.",
@@ -1515,8 +1527,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           }),
         },
       ],
-      ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
-      ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
+      ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
+      ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
       // spec-511 t-12 (dec-8): spec(verb: supersede | override).
       [
         "spec:supersede",

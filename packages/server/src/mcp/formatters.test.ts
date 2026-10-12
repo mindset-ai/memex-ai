@@ -179,7 +179,7 @@ describe("formatFullDocState", () => {
     const result = formatSpecGuidance(doc, [], []);
 
     expect(result).toContain("Next: Identify Decisions");
-    expect(result).toContain("create_decision");
+    expect(result).toContain('decision({verb: "create"');
   });
 
   it("shows legacy Phase 2 guidance for a Spec with an unknown status (open decisions)", () => {

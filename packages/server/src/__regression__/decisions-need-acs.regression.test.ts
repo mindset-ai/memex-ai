@@ -81,11 +81,11 @@ describe("Channel A — resolve_decision JIT nudge (behavioural: renderFooterSig
     expect(nudge).toMatch(/create the implementation acceptance criteria/i);
   });
 
-  it("shows the create_ac syntax with parent_decision_ref pre-filled to the dec ref", async () => {
+  it("shows the ac(verb: create) syntax with parent_decision_ref pre-filled to the dec ref", async () => {
     tagAc(AC(4));
     const nudge = await renderResolvedNudge();
     expect(nudge).toMatch(
-      /create_ac\(\{[^}]*kind:\s*'implementation'[^}]*parent_decision_ref:/,
+      /\bac\(\{ ?verb: ["']create["'][^}]*kind:\s*'implementation'[^}]*parent_decision_ref:/,
     );
     // The nudge threads the ACTUAL decision ref it was called with — proof it's
     // the runtime producer, not a static template a grep would also match.
@@ -120,7 +120,7 @@ describe("Channel B — guidance topic body", () => {
   });
 
   it("when_to_read points at the resolve_decision moment", () => {
-    expect(topic.when_to_read).toMatch(/resolve_decision/);
+    expect(topic.when_to_read).toMatch(/decision\(verb: 'resolve'\)/);
     expect(topic.when_to_read).toMatch(/assess_spec/);
   });
 

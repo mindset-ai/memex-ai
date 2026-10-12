@@ -664,7 +664,7 @@ function nudgeNakedDecisions(
   return [
     `Resolved decisions without implementation ACs: ${handles}. ` +
       `Specify→build is a hold until each has ≥1 active implementation AC linked via ` +
-      `\`create_ac({ kind: 'implementation', parent_decision_ref: '<dec-ref>', ... })\`. ` +
+      `\`ac({ verb: "create", kind: 'implementation', parent_decision_ref: '<dec-ref>', ... })\`. ` +
       `See \`get_information(topic='decisions-need-acs')\`.`,
   ];
 }

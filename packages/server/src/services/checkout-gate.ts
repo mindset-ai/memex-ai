@@ -56,12 +56,12 @@ export const GATED_SPEC_OPERATIONS = operationSet([
   "section:retitle",
   "section:delete",
   "section:restore",
-  "create_decision:create",
-  "update_decision:update",
-  "resolve_decision:resolve",
-  "delete_decision:delete",
-  "approve_candidate:approve",
-  "reject_candidate:reject",
+  "decision:create",
+  "decision:update",
+  "decision:resolve",
+  "decision:delete",
+  "decision:approve",
+  "decision:reject",
   "clause:add",
   "clause:edit",
   "clause:delete",
@@ -69,10 +69,10 @@ export const GATED_SPEC_OPERATIONS = operationSet([
   "task:create",
   "task:update",
   "task_delete:delete",
-  "create_ac:create",
-  "update_ac:update",
-  "delete_ac:delete",
-  "link_ac_to_decision:link",
+  "ac:create",
+  "ac:update",
+  "ac_delete:delete",
+  "ac:link",
   "write_qa_report:write-qa-report",
   "ground_spec:ground",
 ]);
@@ -146,7 +146,7 @@ export async function enforceCheckoutGate(
     /* advisory checkout stamp — swallow; the mutation proceeds regardless */
   }
   // spec-511: the Spec this call checked out — what the checkout signal names.
-  // Not "the last ref the handler resolved": create_ac and link_ac_to_decision
+  // Not "the last ref the handler resolved": ac(verb: "create") and ac(verb: "link")
   // resolve a second Spec's decision after this one.
   return buildDocRef(resolved.slugs, resolved.doc);
 }

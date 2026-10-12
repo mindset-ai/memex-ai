@@ -28,8 +28,13 @@ const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14'
 /** The most tools the MCP surface may declare. Set to the measured count on
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
  *  Raised once, 71 → 72, by t-11's skill fold: skill_file is a new tool because a
- *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15). */
-const TOOL_CEILING = 54;
+ *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15).
+ *  54 → 49 by t-13's decision fold: six soft decision tools became one.
+ *  49 → 45 by t-13's AC fold: eight AC tools became ac, ac_supersession, ac_delete
+ *  and ac_discontinue_events. This is t-13's final value, deliberately with no
+ *  headroom: the ceiling only ratchets down, and a spare slot would let a tool
+ *  land without the reason std-54 asks the raising PR to state. */
+const TOOL_CEILING = 45;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

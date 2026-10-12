@@ -274,7 +274,7 @@ export async function updateAc(
     );
     throw new ValidationError(
       alsoSatisfied
-        ? "This Spec is closed and the criterion has already been verified, so its statement is frozen twice over. Reopen the Spec to make it editable again, then change this criterion with propose_ac_supersession — reopening alone will not unlock a verified criterion."
+        ? "This Spec is closed and the criterion has already been verified, so its statement is frozen twice over. Reopen the Spec to make it editable again, then change this criterion with ac_supersession(verb: 'propose') — reopening alone will not unlock a verified criterion."
         : "This Spec is closed, so its criteria are frozen — a closed Spec's record of what was accepted must not change after the fact. Reopen the Spec if the criterion genuinely needs to change; the reopen is recorded with its reason.",
     );
   }
@@ -284,7 +284,7 @@ export async function updateAc(
     // cheapest way to clear dec-7's done-gate is to edit the criterion until it
     // is true, and every other guard passes vacuously.
     throw new ValidationError(
-      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. Use propose_ac_supersession, which records the decision that authorises the change and leaves the original statement intact.",
+      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. Use ac_supersession(verb: 'propose'), which records the decision that authorises the change and leaves the original statement intact.",
     );
   }
 
@@ -486,7 +486,7 @@ interface BriefSlugs {
  *
  * spec-566 t-3 added `docStatus` to the SAME row rather than to a second query:
  * dec-9's guard needs the phase and dec-8's needs the ref, and both run on one
- * `update_ac` call. One more column on a join that already happens costs nothing;
+ * `ac(verb: "update")` call. One more column on a join that already happens costs nothing;
  * a second round trip on the write path would [per std-39].
  */
 async function resolveBriefContext(
@@ -1350,7 +1350,7 @@ export async function discontinueTestEventsForAc(
 // The soft-hide / restore pair (spec-127) was the last writer of
 // `test_events.hidden`. spec-358 removes it: orphan retirement now goes
 // through `discontinueTestEventsForAc` above (hard delete), the same thing the
-// UI `DeleteTestEventsButton` and the MCP `discontinue_test_events` tool do.
+// UI `DeleteTestEventsButton` and the MCP `ac_discontinue_events` tool do.
 // Nothing writes `hidden=true` anymore — the column is frozen at its current
 // contents (dec-2) and every reader that excludes historical hidden rows is
 // kept. The only thing given up is reversibility/audit of an orphan retirement

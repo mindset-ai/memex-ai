@@ -163,7 +163,7 @@ describe("ac-7 — no new tool/flag; verbose stays full state; read-path only", 
     // create_decision is a mutation; its footer is its own result-reporting, not
     // the status overview census.
     const footer = footerOf(
-      await callTool("create_decision", { ref: specRef, title: "A fork created via MCP." }),
+      await callTool("decision", { verb: "create", ref: specRef, title: "A fork created via MCP." }),
     );
     expect(footer).not.toMatch(/· decisions: \d+ \(\d+ unresolved\) · tasks:/);
   });

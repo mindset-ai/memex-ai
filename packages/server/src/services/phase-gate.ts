@@ -49,8 +49,9 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 
 // spec-511 t-8 (dec-6): every rule below is decided per OPERATION — the
 // `"<tool>:<verb>"` the call performs, with that verb's own homePhase — never per
-// tool name, so a fold that puts verbs of different phases in one tool (t-13's
-// `ac`: create 'specify', discontinue-events null) keeps each verb's gate.
+// tool name, so a fold that puts verbs of different phases in one tool keeps each
+// verb's gate. (t-13 kept `ac` all-specify anyway, for the creation surface: the
+// home-null supersession verbs went to ac_supersession.)
 
 // dec-18: narrative section operations are NEVER ahead-gated (they run in every
 // working phase), but the done-reopen rule (dec-22) DOES apply to them — so
@@ -108,8 +109,8 @@ function gatedOperationOf(
  *  spec-464 dec-10/11 (revised): implementation ACs are authored in `specify`
  *  like decisions and scope ACs — the platform's specify→build readiness gate
  *  REQUIRES an implementation AC per resolved decision BEFORE the build move
- *  (assess_spec rubric + spec-391 + the create_ac coverage footer), so refusing
- *  them ahead of build would make that gate unsatisfiable. So `create_ac` is a
+ *  (assess_spec rubric + spec-391 + the ac(verb: "create") coverage footer), so refusing
+ *  them ahead of build would make that gate unsatisfiable. So `ac(verb: "create")` is a
  *  planning tool for both kinds; only tasks and the QA report are build-home. */
 function groupOf(operation: string): PhaseGateGroup {
   if (TASK_OPERATIONS.has(operation)) return "task";
@@ -139,10 +140,10 @@ export async function enforcePhaseGate(
   // structurally exempt — the always-open escape valve (ctx.channel is typed
   // 'mcp' | 'in_app_agent' | undefined here, never 'rest_ui').
 
-  // Most gated tools take `ref`; link_ac_to_decision takes `ac_ref`/`decision_ref`
-  // (no `ref`). Resolve whichever ref-shaped arg is present so that tool isn't
-  // silently skipped — both of its refs point into the same Spec, so either
-  // yields the right doc + phase.
+  // Most gated tools take `ref`; link_ac_to_decision took `ac_ref`/`decision_ref`
+  // (no `ref`), so whichever ref-shaped arg is present is resolved. spec-511 t-13:
+  // ac(verb: "link") takes the AC as `ref` (the alias renames ac_ref), so `ref`
+  // now covers it; the fallbacks stay for a call that names only decision_ref.
   const ref = [input.ref, input.ac_ref, input.decision_ref].find(
     (v): v is string => typeof v === "string" && v.length > 0,
   );
@@ -185,11 +186,11 @@ export async function enforcePhaseGate(
   }
 
   // BEHIND home (home earlier than current) → allowed, never a refusal, no phase
-  // change. The QA report is in-phase from build onward (dec-16/17) and create_ac
+  // change. The QA report is in-phase from build onward (dec-16/17) and ac(verb: "create")
   // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
   // late scope tweaks), so neither gets a note. Tasks and the decision tools may
   // get a soft advisory when revisited late (dec-21).
   const group = groupOf(operation.key);
-  if (group === "qa_report" || operation.key === "create_ac:create") return null;
+  if (group === "qa_report" || operation.key === "ac:create") return null;
   return PHASE_GATING_CATALOG.behindAdvisory[current] ?? null;
 }

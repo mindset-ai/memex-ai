@@ -588,8 +588,8 @@ function indentBlock(text: string): string {
 }
 
 /**
- * Render the surfaced standards as the payoff readout appended to the create_decision /
- * create_task / resolve_decision response (occasion 'created'), the update_task →
+ * Render the surfaced standards as the payoff readout appended to the decision(verb: "create") /
+ * create_task / decision(verb: "resolve") response (occasion 'created'), the update_task →
  * in_progress response (occasion 'in_progress', dec-10), or the update_task → complete
  * response (occasion 'completed' — the retrospective-audit nag). Inlines the implicated
  * section text with full genealogy (exact standard + clause refs + a get_doc ref for

@@ -203,7 +203,7 @@ async function main() {
         title: "Approach",
         content:
           "The reviewer can call list_docs, get_doc, list_tasks, task(verb: update) (any status), " +
-          "comment(verb: add) with each commentType, create_decision, and resolve_decision against " +
+          "comment(verb: add) with each commentType, decision(verb: 'create'), and decision(verb: 'resolve') against " +
           "this Spec. Nothing destructive happens to other users.",
         seq: 2,
         position: 2,

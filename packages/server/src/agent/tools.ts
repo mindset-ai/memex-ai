@@ -486,8 +486,8 @@ const DRIFT_SERVER_TOOLS = operationSet([
   // drift agent is the surface a user accepts one from — the Drift Inbox has no
   // action controls (spec-143 dec-3), which makes this conversation the only path,
   // exactly as it already is for standards proposals.
-  "accept_ac_supersession:accept-supersession",
-  "reject_ac_supersession:reject-supersession",
+  "ac_supersession:accept",
+  "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
   "list_comments:list",
@@ -688,8 +688,8 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
  *  spec-authoring surface = every tool whose manifest `group` is 'planning'
  *  (sections / decisions / doc lifecycle) OR with a verb whose `homePhase` is 'specify'
- *  (decision + AC authoring — this pulls create_ac / update_ac / delete_ac /
- *  link_ac_to_decision out of the 'build' group), plus the read tools above.
+ *  (decision + AC authoring — this pulls ac(verb: "create") / ac(verb: "update") / ac_delete /
+ *  ac(verb: "link") out of the 'build' group), plus the read tools above.
  *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
  *  authors a Spec's plan, it does not run the build. */

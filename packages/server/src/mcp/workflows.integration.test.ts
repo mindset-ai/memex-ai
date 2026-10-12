@@ -173,7 +173,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     expect(addSectionRes.isError).toBeFalsy();
 
     // 3. create_decision (status open is default)
-    const createDecRes = await callTool(actor.user.id, "create_decision", {
+    const createDecRes = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref: specRef,
       title: "Migration cutover approach",
       context: "Big-bang vs gradual rollout.",
@@ -186,7 +187,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
 
     // 4. resolve_decision (resolve them all so build is unblocked)
     for (const d of allDecs) {
-      const resolveRes = await callTool(actor.user.id, "resolve_decision", {
+      const resolveRes = await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: refForDecision(actor, spec!, d.seq),
         resolution: `Resolved: ${d.title}`,
       });
@@ -226,7 +228,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     // one per resolved decision, to close the spec-391 build→verify naked-decision
     // gate the way a real caller does.
     for (const d of allResolved) {
-      const acRes = await callTool(actor.user.id, "create_ac", {
+      const acRes = await callTool(actor.user.id, "ac", {
+        verb: "create",
         ref: specRef,
         kind: "implementation",
         statement: `Implementation AC proving ${d.title}`,
@@ -556,7 +559,8 @@ describe("update_task completion nudge", () => {
     created.docs.push(spec.id);
 
     const dec = await db.query.decisions.findFirst({ where: eq(decisions.docId, spec.id) });
-    await callTool(actor.user.id, "resolve_decision", {
+    await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: refForDecision(actor, spec, dec!.seq),
       resolution: "Resolved for setup.",
     });

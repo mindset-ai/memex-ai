@@ -107,9 +107,8 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     // propose_decision folded into create_decision({status:'candidate'}).
-    expect(names).toContain("create_decision");
-    expect(names).toContain("approve_candidate");
-    expect(names).toContain("reject_candidate");
+    // spec-511 t-13: create, approve and reject are verbs of `decision`.
+    expect(names).toContain("decision");
     // get_decision_impact was dropped — get_doc carries the same blocked-tasks info.
   });
 
@@ -117,7 +116,8 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
     const doc = await createDocDraft(actor.account.id, "Candidate Spec", "P", "spec");
     created.docs.push(doc.id);
 
-    const result = await callTool(actor.user.id, "create_decision", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref: refForSpec(actor, doc),
       title: "Cache invalidation approach?",
       context: "Conversation surfaced two viable approaches",
@@ -147,7 +147,8 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
       source: "agent",
     });
 
-    const result = await callTool(actor.user.id, "approve_candidate", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "approve",
       ref: refForDecision(actor, doc, candidate.seq),
     });
     expect(result.isError).toBeFalsy();
@@ -161,9 +162,9 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
     const dec = await proposeDecision(actor.account.id, doc.id, { title: "Q?", source: "agent" });
     const decRef = refForDecision(actor, doc, dec.seq);
     // Approve once → open
-    await callTool(actor.user.id, "approve_candidate", { ref: decRef });
+    await callTool(actor.user.id, "decision", { verb: "approve", ref: decRef });
     // Approve again → fail
-    const second = await callTool(actor.user.id, "approve_candidate", { ref: decRef });
+    const second = await callTool(actor.user.id, "decision", { verb: "approve", ref: decRef });
     expect(second.isError).toBe(true);
     expect(second.content[0].text).toMatch(/Only candidate decisions/);
   });
@@ -176,7 +177,8 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
       source: "agent",
     });
 
-    const result = await callTool(actor.user.id, "reject_candidate", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "reject",
       ref: refForDecision(actor, doc, candidate.seq),
       reason: "Single-path action — not actually a decision",
     });
@@ -203,7 +205,8 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
       ],
     });
     void setDecisionOptions; // keep import live for the helper signature in case API changes
-    await callTool(actor.user.id, "approve_candidate", {
+    await callTool(actor.user.id, "decision", {
+      verb: "approve",
       ref: refForDecision(actor, doc, candidate.seq),
     });
     const item = await createTask(actor.account.id, doc.id, "Build A or B", "Desc");
@@ -229,9 +232,10 @@ describe("Decision extraction MCP tools (post-doc-14)", () => {
       ],
     });
     const decRef = refForDecision(actor, doc, candidate.seq);
-    await callTool(actor.user.id, "approve_candidate", { ref: decRef });
+    await callTool(actor.user.id, "decision", { verb: "approve", ref: decRef });
 
-    const result = await callTool(actor.user.id, "resolve_decision", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: decRef,
       resolution: "Going with A",
       chosenOptionIndex: 0,

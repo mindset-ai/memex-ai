@@ -117,7 +117,7 @@ describe("ac-14 — the footer rides terse Spec-resolving responses", () => {
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
     // Author an AC (active, untested) so the nag has something to say.
-    await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "A checkable outcome." });
+    await callTool(actor.user.id, "ac", { verb: "create", ref, kind: "scope", statement: "A checkable outcome." });
 
     const res = await callTool(actor.user.id, "get_doc", { ref });
     const footer = splitToolResult(res.content.map((c) => c.text).join("\n")).footer ?? "";

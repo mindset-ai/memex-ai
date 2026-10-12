@@ -119,7 +119,7 @@ describe("ref-keyed test-event MCP tools (spec-127 dec-2)", () => {
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     expect(names).toContain("get_test_matrix");
-    expect(names).toContain("discontinue_test_events");
+    expect(names).toContain("ac_discontinue_events");
     // spec-358 dec-1: the soft-hide/restore pair is gone.
     expect(names).not.toContain("restore_test_events");
   });
@@ -156,7 +156,7 @@ describe("ref-keyed test-event MCP tools (spec-127 dec-2)", () => {
     const tid = "tests/gone.test.ts::renamed away";
     await seedTestEvent({ subjectRef: uid, status: "fail", testIdentifier: tid });
 
-    const out = text(await callTool(actor.user.id, "discontinue_test_events", { ref: acRef, test_identifier: tid, reason: "renamed away in the repo" }));
+    const out = text(await callTool(actor.user.id, "ac_discontinue_events", { ref: acRef, test_identifier: tid, reason: "renamed away in the repo" }));
     expect(out).toContain(`ref: ${acRef}`);
     expect(out).toContain("retired (hard-deleted) 1 emission");
     // Verdict cleared: the only (failing) identifier's events are gone → untested.
@@ -187,7 +187,7 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     const out = text(await callTool(actor.user.id, "get_ac", { ref: acRef }));
     expect(out).toContain("failing");
     expect(out).toContain(tid);
-    expect(out).toContain("discontinue_test_events");
+    expect(out).toContain("ac_discontinue_events");
     expect(out).toContain("orphaned-test-events");
   });
 
@@ -196,7 +196,7 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     const { acRef, uid } = await seedAcWithRef("clean AC");
     await seedTestEvent({ subjectRef: uid, status: "pass", testIdentifier: "tests/clean.test.ts::ok" });
     const out = text(await callTool(actor.user.id, "get_ac", { ref: acRef }));
-    expect(out).not.toContain("discontinue_test_events");
+    expect(out).not.toContain("ac_discontinue_events");
   });
 
   it("list_acs surfaces failing ACs with their pinning identifiers and the retire path [ac-6]", async () => {
@@ -208,14 +208,14 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     const out = text(await callTool(actor.user.id, "list_acs", { ref: specRef }));
     expect(out).toContain("failing AC");
     expect(out).toContain(tid);
-    expect(out).toContain("discontinue_test_events");
+    expect(out).toContain("ac_discontinue_events");
     expect(out).toContain("orphaned-test-events");
   });
 
   it("get_information exposes the orphaned-test-events topic naming the retire tool [ac-6]", async () => {
     tagAc(`${SPEC}/acs/ac-6`);
     const out = text(await callTool(actor.user.id, "get_information", { topic: "orphaned-test-events" }));
-    expect(out).toContain("discontinue_test_events");
+    expect(out).toContain("ac_discontinue_events");
     // spec-358: the restore tool is gone; the topic must not point at it.
     expect(out).not.toContain("restore_test_events");
     expect(out.toLowerCase()).toContain("orphan");

@@ -1,6 +1,6 @@
 // spec-566 t-8 (dec-9) — reopening a closed Spec is an attributed act.
 //
-// dec-9 froze a done Spec's criteria (t-3's second `update_ac` guard) and named
+// dec-9 froze a done Spec's criteria (t-3's second `ac(verb: "update")` guard) and named
 // reopening as the sanctioned way back in. Reopening already worked — phases
 // move — so what this adds is not the capability but the COST: a reason, an
 // actor, and a count that shows.

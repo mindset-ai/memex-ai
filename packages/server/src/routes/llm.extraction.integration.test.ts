@@ -150,12 +150,12 @@ describe("t-12 wiring: propose_decision is in the tool definitions on every turn
   it("getToolDefinitions() includes propose_decision", () => {
     const tools = getToolDefinitions();
     const names = tools.map((t) => t.name);
-    expect(names).toContain("create_decision");
+    expect(names).toContain("decision");
   });
 
   it("propose_decision tool schema declares snake_case `trade_offs` (per dec-8)", () => {
     const tools = getToolDefinitions();
-    const tool = tools.find((t) => t.name === "create_decision");
+    const tool = tools.find((t) => t.name === "decision");
     expect(tool).toBeDefined();
     const optionsProp = tool!.input_schema.properties.options as {
       items?: { properties?: Record<string, unknown> };
@@ -177,8 +177,9 @@ describe("t-12 wiring: decision-shape user message → propose_decision tool_use
         {
           type: "tool_use",
           id: "toolu_01PROP",
-          name: "create_decision",
+          name: "decision",
           input: {
+            verb: "create",
             ref: docRef,
             title: "Should we use Postgres or DynamoDB for the catalog?",
             context: "We need durable storage for catalog rows. Two paths considered.",
@@ -218,7 +219,7 @@ describe("t-12 wiring: decision-shape user message → propose_decision tool_use
     expect(chatRes.status).toBe(200);
     // Drain the SSE body to ensure the chat handler completes (logging fires here).
     const sseText = await chatRes.text();
-    expect(sseText).toContain("create_decision");
+    expect(sseText).toMatch(/"name":\s*"decision"/);
     expect(sseText).toContain("message_complete");
 
     // Step 2: the React UI's follow-up — POST the tool_use to /tools/execute.
@@ -226,8 +227,9 @@ describe("t-12 wiring: decision-shape user message → propose_decision tool_use
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "create_decision",
+        toolName: "decision",
         input: {
+          verb: "create",
           ref: docRef,
           title: "Should we use Postgres or DynamoDB for the catalog?",
           context: "We need durable storage for catalog rows. Two paths considered.",
@@ -291,7 +293,7 @@ describe("t-12 wiring: decision-shape user message → propose_decision tool_use
     });
     expect(res.status).toBe(200);
     const sseText = await res.text();
-    expect(sseText).not.toContain("create_decision");
+    expect(sseText).not.toMatch(/"name":\s*"decision"/);
     expect(sseText).toContain("message_complete");
 
     // The chat round-trip alone never creates a row, but assert the count is unchanged
@@ -311,8 +313,9 @@ describe("t-12 wiring: decision-shape user message → propose_decision tool_use
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "create_decision",
+        toolName: "decision",
         input: {
+          verb: "create",
           ref: docRef,
           title: "Source-stamping check",
           context: "x",

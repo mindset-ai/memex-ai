@@ -324,7 +324,8 @@ describe("mcp/tools: terse-default protects against response overflow (doc-20 t-
 
   it("resolve_decision on a large doc returns < 2KB by default", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("resolve_decision", {
+    const result = await harness.callback("decision", {
+      verb: "resolve",
       ref: refForChild(largeSpecHandle, "decisions", aDecisionSeq),
       resolution: "Probe resolution.",
     });

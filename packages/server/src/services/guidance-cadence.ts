@@ -67,7 +67,7 @@ function log(...args: unknown[]): void {
  * compaction is driven by transcript volume. Time is wrong because an idle
  * session has forgotten nothing. Call count is wrong because per-call variance
  * is extreme — one measured `get_doc` returned 92,070 chars, worth ~300
- * `create_ac` calls.
+ * `ac(verb: "create")` calls.
  *
  * Deliberately GENEROUS on first release: re-showing guidance costs bytes, but
  * never re-showing it costs an agent that has silently lost its steering. The

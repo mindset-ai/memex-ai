@@ -195,7 +195,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toContain('Status: specify');
     expect(out).toContain("ref: 'ns/mx/specs/spec-9'");
     // It directs the agent to surface/resolve Decisions and author scope ACs.
-    expect(out).toMatch(/create_decision/);
+    expect(out).toMatch(/decision\(verb: "create"\)/);
     expect(out).toMatch(/kind: 'scope'/);
     // It must NOT push the agent into building / creating tasks (that's `build`).
     expect(out).toMatch(/do NOT write product code|create tasks/i);
@@ -285,9 +285,9 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
       }) ?? '';
 
     // Explicit "do NOT" gate on every editor-side mutation.
-    expect(out).toMatch(/resolve_decision/);
+    expect(out).toMatch(/decision\(verb: "resolve"\)/);
     expect(out).toContain('task(verb: "create")');
-    expect(out).toMatch(/create_ac/);
+    expect(out).toMatch(/ac\(verb: "create"\)/);
     expect(out).toMatch(/Do NOT/);
     // The framing that draws the line: reviews observe, editors decide.
     expect(out).toMatch(/reviewing observes; editing decides|reviews observe; editors decide|observe.*decide/i);

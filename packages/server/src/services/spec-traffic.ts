@@ -217,9 +217,10 @@ export async function runToolWithSpecTraffic(
   // reached on success — a throwing handler (a gate refusal included) signals
   // nothing, so the plugin never arms on a failure.
   // The ref is the Spec the gate checked out for a mutation — never "the last ref
-  // the handler resolved", which for create_ac / link_ac_to_decision is another
+  // the handler resolved", which for ac(verb: "create") / ac(verb: "link") is another
   // Spec's decision — and the claimed Spec for an explicit claim / unclaim. No
-  // checkout happened → no signal (link_ac_to_decision carries no `ref`).
+  // checkout happened → no signal. (link_ac_to_decision carried no `ref`, so it never
+  // checked out; ac(verb: "link") takes the AC as `ref` and does, since spec-511 t-13.)
   const checkoutEffect = checkoutEffectOf(spec.name, input);
   const signalRef = checkoutEffect && isCheckoutGated(spec.name, input) ? checkedOutRef : targetSpecRef;
   if (checkoutEffect && signalRef) ctx.onCheckoutSignal?.({ action: checkoutEffect, ref: signalRef });

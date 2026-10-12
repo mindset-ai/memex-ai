@@ -350,7 +350,7 @@ function shouldContinueCreate(state: AgentStateType): 'createDocTools' | '__end_
 // createDocToolsNode can dispatch a batched authoring turn concurrently — the
 // server allocates per-doc seqs under `withSeqRetry` (services/shared/sequence.ts),
 // which already tolerates N racing creates on the UNIQUE(doc_id, seq) constraint,
-// so parallel create_ac / create_decision writes are safe by construction.
+// so parallel ac(verb: "create") / decision(verb: "create") writes are safe by construction.
 async function runServerToolBlock(
   block: ToolUseBlock,
   callbacks: AgentCallbacks | undefined,
@@ -403,7 +403,7 @@ async function createDocToolsNode(
   // sections by whichever write wins the race, scrambling reading order; the other
   // section verbs (delete / restore) move positions too. spec-511 t-12: every verb of
   // the `section` tool runs serially in emit order to keep numbering = narrative
-  // order; everything else (create_ac, create_decision, search_memex…) races freely.
+  // order; everything else (ac(verb: "create"), decision(verb: "create"), search_memex…) races freely.
   // Results are reassembled in the original block order — a tool_result is required
   // for every tool_use, and order keeps history tidy.
   const sectionBlocks = serverBlocks.filter((b) => b.name === 'section');

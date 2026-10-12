@@ -113,13 +113,25 @@ const PRE_REFACTOR = {
   //   "update") / task_delete. Was 1120 / 10_592_803 / b3511dd6…. With the old names
   //   mapped back, all 1060 other-tool combinations are byte-identical to develop's, and
   //   task's 20 equal both create_task's and update_task's, task_delete's 20 delete_task's.
-  combinations: 1100,
+  //   t-13 decision fold: create_decision / update_decision / delete_decision /
+  //   resolve_decision / approve_candidate / reject_candidate → decision(verb: …). Was
+  //   1100 / 10_417_934 / af263cad…. With the old names mapped back, all 980 other-tool
+  //   combinations are byte-identical to develop's, and decision's 20 equal each of the
+  //   six old tools' 20 with only the tool's own name masked.
+  //   t-13 AC fold: create_ac / update_ac / link_ac_to_decision → ac(verb: …),
+  //   propose_ / accept_ / reject_ac_supersession → ac_supersession(verb: …), delete_ac →
+  //   ac_delete, discontinue_test_events → ac_discontinue_events. Was 1000 / 9_501_909 /
+  //   bcd99582…. No nudge text changed: all 920 combinations are byte-identical to their
+  //   counterparts in the decision fold with no name substitution or masking, and each new
+  //   tool's 20 equal its old tools' 20. Only the count, total and hash moved: four fewer
+  //   tools, 80 fewer combinations. The ac-15 phase prompts are unchanged.
+  combinations: 920,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 10_417_934,
-  sha256: 'af263cad11cc1abf67959a4608d9b0ef381f720609faa2b20397f58fc144c86f',
+  totalChars: 8_743_341,
+  sha256: 'aaf0ac9635de4b24f3aa4c17863695893d0585fb08f00ddd33fd02ba714735a8',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

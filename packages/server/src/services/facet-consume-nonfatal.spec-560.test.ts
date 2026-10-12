@@ -106,10 +106,10 @@ describe("spec-560: a post-commit step never reports the committed write as fail
     expect(out.toLowerCase()).toMatch(/do not create it again/);
     // The repair must be a call it can make, and the verb is per-noun.
     expect(out).toContain('task({verb: "update"');
-    expect(out).not.toContain("update_decision");
+    expect(out).not.toContain("decision({verb");
   });
 
-  it("names update_decision when the noun is a decision", async () => {
+  it("names decision(verb: update) when the noun is a decision", async () => {
     tagAc(AC(12));
     storeDecisionBallot.mockRejectedValue(connectTimeout());
 
@@ -117,7 +117,7 @@ describe("spec-560: a post-commit step never reports the committed write as fail
       args({ noun: "decision", ownerRef: `${SPEC}/decisions/dec-3` }),
     );
 
-    expect(out).toContain("update_decision");
+    expect(out).toContain('decision({verb: "update"');
     expect(out).not.toContain("task({verb");
   });
 

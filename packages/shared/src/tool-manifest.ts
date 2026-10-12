@@ -293,58 +293,25 @@ const TOOL_MANIFEST_ENTRIES = [
     },
   },
   {
-    name: 'create_decision',
+    // spec-511 t-13: folded from create_decision, update_decision, delete_decision,
+    // resolve_decision, approve_candidate and reject_candidate (retired aliases). Every
+    // verb is a soft transition (delete is a status, restorable through update), so none
+    // carries a destructiveHint and they share one tool [per std-54]. approve/reject stay
+    // named verbs (spec-472 dec-7).
+    name: 'decision',
     summary:
-      "Create a decision on a document; status='candidate' records an agent-extracted candidate awaiting review.",
-    args: 'create_decision(ref, title, context?, status?, options?, facetBallot?)',
+      "A decision by verb. create (doc ref, title): status='candidate' for an agent-extracted one. update: edit in place, reopen, or restore. resolve: record the choice. approve/reject: a candidate. delete: soft.",
+    args: 'decision(verb, ref, title?, context?, status?, options?, resolution?, chosenOptionIndex?, reason?, facetBallot?)',
     group: 'planning',
     resource: 'decision',
-    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_decision',
-    summary:
-      "Two modes: edit-in-place (title/context/resolution/chosenOptionIndex/facetBallot on any status) OR reopen (status='open' on a resolved decision). One per call; resolve_decision is the named verb for new resolutions.",
-    args: 'update_decision(ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_decision',
-    summary:
-      "Soft-delete a decision (status=deleted): hidden from get_doc, default lists and UI tabs, still queryable with ?include=deleted. No hard delete - update_decision restores it. For a decision created in error (b-97).",
-    args: 'delete_decision(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'resolve_decision',
-    summary:
-      'Resolve a decision; may unblock waiting tasks. chosenOptionIndex marks a structured option — resolution is then optional (defaults to its label). Re-resolving updates the choice in place.',
-    args: 'resolve_decision(ref, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { resolve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'approve_candidate',
-    summary:
-      'Approve a candidate decision, transitioning it from status=candidate to status=open.',
-    args: 'approve_candidate(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { approve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'reject_candidate',
-    summary:
-      'Reject a candidate decision (→ status=rejected); the reason is preserved as the resolution.',
-    args: 'reject_candidate(ref, reason)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { reject: { homePhase: 'specify', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'specify', readOnly: false, destructive: false },
+      update: { homePhase: 'specify', readOnly: false, destructive: false },
+      delete: { homePhase: 'specify', readOnly: false, destructive: false },
+      resolve: { homePhase: 'specify', readOnly: false, destructive: false },
+      approve: { homePhase: 'specify', readOnly: false, destructive: false },
+      reject: { homePhase: 'specify', readOnly: false, destructive: false },
+    },
   },
   {
     name: 'assess_spec',
@@ -460,7 +427,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'facets',
     summary:
-      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / create_decision; Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / decision(verb: 'create'); Memex surfaces the governing standard sections.",
     args: 'facets(verb, memex?)',
     group: 'read',
     resource: 'facet',
@@ -506,8 +473,6 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
 
-
-
   {
     name: 'kick_task_to_issue',
     summary:
@@ -551,21 +516,58 @@ const TOOL_MANIFEST_ENTRIES = [
 
   // ── Acceptance Criteria (specify + build) ─────────────────
   {
-    name: 'create_ac',
+    // spec-511 t-13: folded from create_ac, update_ac and link_ac_to_decision (retired
+    // aliases). All three verbs are home to specify, so the in-app creation surface
+    // keeps the tool (creationServerToolNames admits a tool only when EVERY verb is a
+    // specify verb). spec-464 dec-5/dec-6 + dec-10/11 (revised): BOTH AC kinds are
+    // authored in specify. Scope ACs pin what "done" means; implementation ACs pin what
+    // proves each resolved decision — and the specify→build readiness gate (assess_spec
+    // + spec-391 + the create coverage footer) REQUIRES an implementation AC per
+    // resolved decision BEFORE the build move, so gating impl-AC creation ahead of build
+    // would make that gate unsatisfiable. No per-kind elevation.
+    name: 'ac',
     summary:
-      "Create an Acceptance Criterion under a Spec. kind='scope' (manager-authored, plain-English; parent=spec) or 'implementation' (agent-spawned from a resolved Decision; technical; pass parent_decision_ref).",
-    args: "create_ac(ref, kind, statement, status?, parent_decision_ref?)",
+      "An acceptance criterion by verb. create (Spec ref, kind, statement): scope, or implementation with parent_decision_ref. update (AC ref): the statement, refused once verified. link: add a parent decision.",
+    args: 'ac(verb, ref, kind?, statement?, status?, parent_decision_ref?, decision_ref?)',
     group: 'build',
-    // spec-464 dec-5/dec-6 + dec-10/11 (revised): BOTH AC kinds are authored in
-    // specify. Scope ACs pin what "done" means; implementation ACs pin what
-    // proves each resolved decision — and the specify→build readiness gate
-    // (assess_spec + spec-391 + the create_ac coverage footer) REQUIRES an
-    // implementation AC per resolved decision BEFORE the build move, so gating
-    // impl-AC creation ahead of build would make that gate unsatisfiable. Home is
-    // 'specify' for both kinds; no per-kind elevation.
     resource: 'ac',
-    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'specify', readOnly: false, destructive: false },
+      update: { homePhase: 'specify', readOnly: false, destructive: false },
+      link: { homePhase: 'specify', readOnly: false, destructive: false },
+    },
   },
+
+  {
+    // spec-511 t-13: was delete_ac (a retired alias). A hard delete keeps a tool of its
+    // own, so its destructiveHint never rides on the additive verbs [per std-54].
+    name: 'ac_delete',
+    summary:
+      "Hard-delete an AC by ref; FKs cascade its parent links and task links. For accidents or duplicates — retire a considered criterion with ac_supersession(verb: 'propose') instead.",
+    args: 'ac_delete(ref)',
+    group: 'build',
+    resource: 'ac',
+    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: true } },
+  },
+
+  {
+    // spec-511 t-13: folded from propose_ac_supersession, accept_ac_supersession and
+    // reject_ac_supersession (retired aliases). A tool of its own, not verbs of `ac`:
+    // their home is null, and one off-phase verb on `ac` would drop the whole tool from
+    // the in-app creation surface.
+    name: 'ac_supersession',
+    summary:
+      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing until a human accepts. accept / reject (the proposal's comment ref): retire it, or close the proposal.",
+    args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?)',
+    group: 'build',
+    resource: 'ac',
+    verbs: {
+      propose: { homePhase: null, readOnly: false, destructive: false },
+      accept: { homePhase: null, readOnly: false, destructive: false },
+      reject: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+
   {
     name: 'list_acs',
     summary: 'List ACs on a Spec, optionally filtered by kind or status.',
@@ -604,67 +606,15 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
-    name: 'discontinue_test_events',
+    // spec-511 t-13: was discontinue_test_events (a retired alias), renamed into the
+    // ac_ family. Destructive, so a tool of its own [per std-54].
+    name: 'ac_discontinue_events',
     summary:
       "Hard-delete an orphaned test_identifier on an AC - a renamed test whose stale fail pins the AC red. Removes its emissions and summary, keeping a receipt of who, when, why and the commit. Reason required. Irreversible.",
-    args: 'discontinue_test_events(ref, test_identifier, reason)',
+    args: 'ac_discontinue_events(ref, test_identifier, reason)',
     group: 'build',
     resource: 'ac',
     verbs: { 'discontinue-events': { homePhase: null, readOnly: false, destructive: true } },
-  },
-  {
-    name: 'update_ac',
-    summary:
-      "Update an AC statement by ref. Statement only - kind is fixed at creation, status moves via accept_ac / reject_ac. Refuses a criterion that already reads as satisfied; use propose_ac_supersession instead.",
-    args: 'update_ac(ref, statement)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_ac',
-    summary:
-      'Hard-delete an AC by ref. FKs cascade parent links and task_satisfies_ac. Prefer reject_ac for considered-and-dismissed ACs.',
-    args: 'delete_ac(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: true } },
-  },
-  {
-    name: 'propose_ac_supersession',
-    summary:
-      "Propose that an acceptance criterion be superseded - for when later work REVERSES it rather than rewriting it. Nothing changes until a human accepts in the Drift Inbox. Names the superseding decision.",
-    args: 'propose_ac_supersession(ref, decision_ref, proposed_statement?, rationale?)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'propose-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'accept_ac_supersession',
-    summary:
-      "Accept an open supersession proposal: the criterion retires with its statement PRESERVED verbatim, and any replacement starts under the superseding decision with no evidence, so tests must earn its verdict anew.",
-    args: 'accept_ac_supersession(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'accept-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'reject_ac_supersession',
-    summary:
-      "Decline an open supersession proposal. The criterion is untouched; only the proposal closes, resolved 'rejected'.",
-    args: 'reject_ac_supersession(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'reject-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'link_ac_to_decision',
-    summary:
-      "Attach a parent-Decision link to an existing AC (for cross-cutting Implementation ACs spawned from multiple Decisions). Typical Decision-spawned ACs use create_ac's parent_decision_ref instead.",
-    args: 'link_ac_to_decision(ac_ref, decision_ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { link: { homePhase: 'specify', readOnly: false, destructive: false } },
   },
 
   // ── Skills (spec-300) ─────────────────────────────────────

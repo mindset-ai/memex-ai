@@ -32,7 +32,7 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-219/acs/ac-${n}`;
 
 // A distinctive fragment of the section:update steer (STEER_BY_TOOL).
-const SECTION_STEER = "capture it with create_decision";
+const SECTION_STEER = "capture it with decision(verb: 'create')";
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 
@@ -154,7 +154,7 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     created.docs.push(doc.id);
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "An outcome to verify." });
+    await callTool(actor.user.id, "ac", { verb: "create", ref, kind: "scope", statement: "An outcome to verify." });
     const buildFooter = splitToolResult(textOf(await callTool(actor.user.id, "get_doc", { ref }))).footer ?? "";
     expect(buildFooter).toMatch(/untested acceptance criteri/i);
 
@@ -164,7 +164,7 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     const sectionFooter = splitToolResult(
       textOf(await callTool(actor.user.id, "section", { verb: "update", ref: sectionRef, content: "Edited.", verbose: true })),
     ).footer ?? "";
-    expect(sectionFooter).toContain("create_decision");
+    expect(sectionFooter).toContain(SECTION_STEER);
   });
 });
 

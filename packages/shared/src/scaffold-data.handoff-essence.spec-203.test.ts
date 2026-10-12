@@ -37,7 +37,7 @@ describe('toHandoffEssence', () => {
   it('returns the specify handoff essence for the specify phase', () => {
     const essence = toHandoffEssence(BASE_SCAFFOLD, 'specify');
     expect(essence).toContain('You are now in specify');
-    expect(essence).toContain('create_decision');
+    expect(essence).toContain('decision(verb: "create")');
     expect(essence).toContain('scope acceptance criteria');
   });
 

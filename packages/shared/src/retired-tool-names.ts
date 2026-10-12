@@ -128,20 +128,20 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── decisions ──
   add_draft_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context })` with the parent doc's canonical ref.",
   },
   propose_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
     args: { set: { status: 'candidate' } },
   },
   reopen_decision: {
-    tool: 'update_decision',
+    tool: 'decision',
     verb: 'update',
-    note: "Use `update_decision({ ref, status: 'open' })` with the decision's canonical ref.",
+    note: "Use `decision({ verb: 'update', ref, status: 'open' })` with the decision's canonical ref.",
     args: { set: { status: 'open' } },
   },
   get_decision_impact: {
@@ -421,6 +421,82 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'task_delete',
     verb: 'delete',
     note: 'Use `task_delete({ ref })` with the task\'s canonical ref.',
+  },
+
+  // ── spec-511 t-13: the six decision writes fold into `decision` (all soft, one tool) ──
+  create_decision: {
+    tool: 'decision',
+    verb: 'create',
+    note: "Use `decision({ verb: 'create', ref, title, context?, status?, options?, facetBallot? })` with the parent doc's canonical ref.",
+  },
+  update_decision: {
+    tool: 'decision',
+    verb: 'update',
+    note: "Use `decision({ verb: 'update', ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot? })` with the decision's canonical ref.",
+  },
+  delete_decision: {
+    tool: 'decision',
+    verb: 'delete',
+    note: "Use `decision({ verb: 'delete', ref })` with the decision's canonical ref.",
+  },
+  resolve_decision: {
+    tool: 'decision',
+    verb: 'resolve',
+    note: "Use `decision({ verb: 'resolve', ref, resolution?, chosenOptionIndex? })` with the decision's canonical ref.",
+  },
+  approve_candidate: {
+    tool: 'decision',
+    verb: 'approve',
+    note: "Use `decision({ verb: 'approve', ref })` with the candidate decision's canonical ref.",
+  },
+  reject_candidate: {
+    tool: 'decision',
+    verb: 'reject',
+    note: "Use `decision({ verb: 'reject', ref, reason })` with the candidate decision's canonical ref.",
+  },
+
+  // ── spec-511 t-13: the AC writes fold into `ac` (specify verbs), `ac_supersession`
+  // (home null), and two destructive tools of their own ──
+  create_ac: {
+    tool: 'ac',
+    verb: 'create',
+    note: "Use `ac({ verb: 'create', ref, kind, statement, status?, parent_decision_ref? })` with the parent Spec's canonical ref.",
+  },
+  update_ac: {
+    tool: 'ac',
+    verb: 'update',
+    note: "Use `ac({ verb: 'update', ref, statement })` with the AC's canonical ref.",
+  },
+  link_ac_to_decision: {
+    tool: 'ac',
+    verb: 'link',
+    note: "Use `ac({ verb: 'link', ref, decision_ref })` with the AC's canonical ref as `ref`.",
+    args: { rename: { ac_ref: 'ref' } },
+  },
+  delete_ac: {
+    tool: 'ac_delete',
+    verb: 'delete',
+    note: "Use `ac_delete({ ref })` with the AC's canonical ref.",
+  },
+  propose_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'propose',
+    note: "Use `ac_supersession({ verb: 'propose', ref, decision_ref, proposed_statement?, rationale? })` with the AC's canonical ref.",
+  },
+  accept_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'accept',
+    note: "Use `ac_supersession({ verb: 'accept', ref })` with the proposal comment's canonical ref (c-N).",
+  },
+  reject_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'reject',
+    note: "Use `ac_supersession({ verb: 'reject', ref })` with the proposal comment's canonical ref (c-N).",
+  },
+  discontinue_test_events: {
+    tool: 'ac_discontinue_events',
+    verb: 'discontinue-events',
+    note: "Use `ac_discontinue_events({ ref, test_identifier, reason })` with the AC's canonical ref.",
   },
 
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──

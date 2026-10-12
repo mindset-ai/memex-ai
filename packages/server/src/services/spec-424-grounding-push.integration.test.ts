@@ -85,7 +85,7 @@ const READ_THE_SOURCE_DUPLICATE = /read the source behind/i;
 const PRIOR_DECISION_SEARCH = /kind:\s*['"]decision['"]/i;
 
 /** The impl-AC push that must keep LEADING the nugget (ac-9). */
-const AC_PUSH = /create the implementation acceptance criteria|create_ac\(/;
+const AC_PUSH = /create the implementation acceptance criteria|\bac\(\{ ?verb: ["']create["']/;
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 
@@ -214,7 +214,8 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
 
     const spec = await specWithDecisions("Push Basic", 1);
     const out = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: spec.decRefs[0],
         resolution: "Settled, with reasons.",
       }),
@@ -265,17 +266,20 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     const spec = await specWithDecisions("Push First And Last", 3);
 
     const first = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: spec.decRefs[0],
         resolution: "The first fork, settled.",
       }),
     );
-    await callTool(actor.user.id, "resolve_decision", {
+    await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: spec.decRefs[1],
       resolution: "The middle fork, settled.",
     });
     const last = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: spec.decRefs[2],
         resolution: "The last fork, settled.",
       }),
@@ -296,7 +300,8 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     // create-ACs prose.
     const bare = await specWithDecisions("Push No Linked ACs", 1);
     const bareOut = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: bare.decRefs[0],
         resolution: "Settled, no ACs linked yet.",
       }),
@@ -307,14 +312,16 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     // line to the create-ACs literal would silently skip this branch — which is
     // the branch a Spec reaches once it is actually progressing.
     const withAc = await specWithDecisions("Push With Linked ACs", 1);
-    await callTool(actor.user.id, "create_ac", {
+    await callTool(actor.user.id, "ac", {
+      verb: "create",
       ref: withAc.ref,
       kind: "implementation",
       parent_decision_ref: withAc.decRefs[0],
       statement: "The mechanism behaves as the decision says.",
     });
     const withAcOut = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: withAc.decRefs[0],
         resolution: "Settled, with an AC already linked.",
       }),
@@ -332,7 +339,8 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     for (const grounding of ["none", "grounded"] as const) {
       const spec = await specWithDecisions(`Push State ${grounding}`, 1, grounding);
       const out = textOf(
-        await callTool(actor.user.id, "resolve_decision", {
+        await callTool(actor.user.id, "decision", {
+          verb: "resolve",
           ref: spec.decRefs[0],
           resolution: "Settled.",
         }),
@@ -402,7 +410,8 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     // The nugget it extends is still intact and still first.
     const spec = await specWithDecisions("Push Seat", 1);
     const out = textOf(
-      await callTool(actor.user.id, "resolve_decision", {
+      await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: spec.decRefs[0],
         resolution: "Settled.",
       }),
