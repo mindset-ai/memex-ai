@@ -128,20 +128,20 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── decisions ──
   add_draft_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context })` with the parent doc's canonical ref.",
   },
   propose_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
     args: { set: { status: 'candidate' } },
   },
   reopen_decision: {
-    tool: 'update_decision',
+    tool: 'decision',
     verb: 'update',
-    note: "Use `update_decision({ ref, status: 'open' })` with the decision's canonical ref.",
+    note: "Use `decision({ verb: 'update', ref, status: 'open' })` with the decision's canonical ref.",
     args: { set: { status: 'open' } },
   },
   get_decision_impact: {
@@ -421,6 +421,38 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'task_delete',
     verb: 'delete',
     note: 'Use `task_delete({ ref })` with the task\'s canonical ref.',
+  },
+
+  // ── spec-511 t-13: the six decision writes fold into `decision` (all soft, one tool) ──
+  create_decision: {
+    tool: 'decision',
+    verb: 'create',
+    note: "Use `decision({ verb: 'create', ref, title, context?, status?, options?, facetBallot? })` with the parent doc's canonical ref.",
+  },
+  update_decision: {
+    tool: 'decision',
+    verb: 'update',
+    note: "Use `decision({ verb: 'update', ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot? })` with the decision's canonical ref.",
+  },
+  delete_decision: {
+    tool: 'decision',
+    verb: 'delete',
+    note: "Use `decision({ verb: 'delete', ref })` with the decision's canonical ref.",
+  },
+  resolve_decision: {
+    tool: 'decision',
+    verb: 'resolve',
+    note: "Use `decision({ verb: 'resolve', ref, resolution?, chosenOptionIndex? })` with the decision's canonical ref.",
+  },
+  approve_candidate: {
+    tool: 'decision',
+    verb: 'approve',
+    note: "Use `decision({ verb: 'approve', ref })` with the candidate decision's canonical ref.",
+  },
+  reject_candidate: {
+    tool: 'decision',
+    verb: 'reject',
+    note: "Use `decision({ verb: 'reject', ref, reason })` with the candidate decision's canonical ref.",
   },
 
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──

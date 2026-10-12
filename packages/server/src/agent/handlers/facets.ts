@@ -27,7 +27,7 @@ export const facetsTools: ToolSpec[] = [
     // anchor so the copy stays connected to the retained param and tables
     // (dec-1 keeps both) — without it the agent meets an undefined `facetBallot`.
     description:
-      "Check which parts of your Standards apply to a piece of work. Lists the topics your Standards are tagged by (security, db-migrations, e2e-testing, and so on). Internally these are your Memex's facets: you cast them as the facetBallot argument on task(verb: 'create') / create_decision, and Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work. Lists the topics your Standards are tagged by (security, db-migrations, e2e-testing, and so on). Internally these are your Memex's facets: you cast them as the facetBallot argument on task(verb: 'create') / decision(verb: 'create'), and Memex surfaces the governing standard sections.",
     schema: {
       verb: z
         .enum(["list"])

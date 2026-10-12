@@ -45,8 +45,7 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     for (const t of [
       "create_doc",
       "section",
-      "create_decision",
-      "resolve_decision",
+      "decision",
       "create_ac",
       "update_ac",
       "link_ac_to_decision",
@@ -88,7 +87,7 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     // Pre-spec-230 the creation surface was exactly create_doc + add_section +
     // search_memex. Parity means decision + AC authoring are now reachable.
     expect(serverNames.length).toBeGreaterThan(3);
-    expect(serverNames).toContain("create_decision");
+    expect(serverNames).toContain("decision");
     expect(serverNames).toContain("create_ac");
   });
 

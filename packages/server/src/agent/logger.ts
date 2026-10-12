@@ -129,12 +129,12 @@ export function logError(label: string, err: unknown): void {
 
 /**
  * Logs a per-turn observation of whether the agent emitted a candidate-decision
- * `create_decision` tool_use block (status='candidate') in this round-trip.
+ * `decision` tool_use block (verb='create', status='candidate') in this round-trip.
  * Greppable: `extraction:fired` / `extraction:skipped`. Helpful for tracing why
  * a candidate decision did or did not appear after a chat turn.
  *
  * Per doc-14 the legacy `propose_decision` tool was folded into
- * `create_decision({ status: 'candidate', options })`.
+ * `decision({ verb: 'create', status: 'candidate', options })`.
  */
 export function logExtractionOutcome(
   label: string,
@@ -146,14 +146,14 @@ export function logExtractionOutcome(
   const docTag = context.docId ?? "none";
   const proposeBlocks = final.content.filter(
     (b): b is Extract<Message["content"][number], { type: "tool_use" }> => {
-      if (b.type !== "tool_use" || b.name !== "create_decision") return false;
+      if (b.type !== "tool_use" || b.name !== "decision") return false;
       const input = (b.input ?? {}) as Record<string, unknown>;
-      return input.status === "candidate";
+      return input.verb === "create" && input.status === "candidate";
     },
   );
   if (proposeBlocks.length === 0) {
     emit(
-      `\n┌─ [AGENT ${label}] ${ts} — extraction:skipped doc=${docTag}\n  (no candidate create_decision call)\n└─ (end extraction:skipped)\n`
+      `\n┌─ [AGENT ${label}] ${ts} — extraction:skipped doc=${docTag}\n  (no candidate decision(verb: \"create\") call)\n└─ (end extraction:skipped)\n`
     );
     return;
   }

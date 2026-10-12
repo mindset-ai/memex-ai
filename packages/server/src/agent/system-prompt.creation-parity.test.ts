@@ -47,7 +47,7 @@ describe("creation prompt — Overview-only decree removed (spec-230 t-2)", () =
     expect(text).toMatch(/vague idea|keep it light|stays? (a )?light/i);
     // The agent is told to author beyond create_doc.
     expect(text).toMatch(/section\(verb: "add"\)/);
-    expect(text).toMatch(/create_decision/);
+    expect(text).toMatch(/decision\(verb: "create"\)/);
     expect(text).toMatch(/create_ac/);
   });
 

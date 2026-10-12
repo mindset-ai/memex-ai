@@ -260,7 +260,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("resolve_decision on a foreign decision ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}/decisions/${bobDecisionHandle}`;
-    await expectRejectionAndNoWrite("resolve_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "resolve",
       ref,
       resolution: "Alice trying to resolve Bob's decision",
     });

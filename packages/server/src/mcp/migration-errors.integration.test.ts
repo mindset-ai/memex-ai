@@ -109,6 +109,18 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   create_task: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`] },
   update_task: { ref: TASK, status: "in_progress", addBlockerRef: DEC },
   delete_task: { ref: TASK },
+  create_decision: {
+    ref: D,
+    title: "Which store?",
+    context: "Two candidates.",
+    status: "candidate",
+    options: [{ label: "Postgres", trade_offs: "One more table." }],
+  },
+  update_decision: { ref: DEC, title: "Which store, really?" },
+  delete_decision: { ref: DEC },
+  resolve_decision: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0 },
+  approve_candidate: { ref: DEC },
+  reject_candidate: { ref: DEC, reason: "Not a real fork." },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -124,12 +136,12 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   update_doc_status: { tool: "spec", arguments: { ref: D, status: "build", verb: "update" } },
   update_doc_title: { tool: "spec", arguments: { ref: D, title: "Renamed", verb: "update" } },
   update_standard: { tool: "section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text.", verb: "update" } },
-  add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
+  add_draft_decision: { tool: "decision", arguments: { ref: D, title: "Which store?", context: "Two candidates.", verb: "create" } },
   propose_decision: {
-    tool: "create_decision",
-    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate" },
+    tool: "decision",
+    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate", verb: "create" },
   },
-  reopen_decision: { tool: "update_decision", arguments: { ref: DEC, status: "open" } },
+  reopen_decision: { tool: "decision", arguments: { ref: DEC, status: "open", verb: "update" } },
   get_decision_impact: { tool: "get_doc", arguments: { ref: D } },
   affected_by_decision: { tool: "search_memex", arguments: { memex: "acme/main", query: "dec-3", kind: "standard" } },
   search_standards: { tool: "search_memex", arguments: { memex: "acme/main", query: "retries", kind: "standard" } },
@@ -209,6 +221,22 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   },
   update_task: { tool: "task", arguments: { ref: TASK, status: "in_progress", addBlockerRef: DEC, verb: "update" } },
   delete_task: { tool: "task_delete", arguments: { ref: TASK } },
+  create_decision: {
+    tool: "decision",
+    arguments: {
+      ref: D,
+      title: "Which store?",
+      context: "Two candidates.",
+      status: "candidate",
+      options: [{ label: "Postgres", trade_offs: "One more table." }],
+      verb: "create",
+    },
+  },
+  update_decision: { tool: "decision", arguments: { ref: DEC, title: "Which store, really?", verb: "update" } },
+  delete_decision: { tool: "decision", arguments: { ref: DEC, verb: "delete" } },
+  resolve_decision: { tool: "decision", arguments: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0, verb: "resolve" } },
+  approve_candidate: { tool: "decision", arguments: { ref: DEC, verb: "approve" } },
+  reject_candidate: { tool: "decision", arguments: { ref: DEC, reason: "Not a real fork.", verb: "reject" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)
@@ -368,7 +396,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
     const doc = await call(token, "create_doc", { memex, title: "Alias fixture", purpose: "Exercise retired names." });
     expect(doc.isError, doc.text).toBe(false);
     spec = doc.text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
-    const dec = await call(token, "create_decision", { ref: spec, title: "Which store?", context: "Two candidates." });
+    const dec = await call(token, "decision", { verb: "create", ref: spec, title: "Which store?", context: "Two candidates." });
     expect(dec.isError, dec.text).toBe(false);
     decision = dec.text.match(new RegExp(`${spec}/decisions/dec-\\d+`))![0];
   });

@@ -20,6 +20,7 @@ import { describe, it, expect } from "vitest";
 import type { ZodTypeAny } from "zod";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { toolSpecs } from "./tool-specs.js";
+import { toolManifest } from "@memex/shared";
 
 const SERVICES_DIR = join(__dirname, "..", "services");
 
@@ -70,45 +71,45 @@ describe("b-97 ac-5 — no hard-delete code path for decisions", () => {
   });
 });
 
-describe("b-97 ac-6 — delete_decision uses the same auth gate as existing decision verbs", () => {
-  it("delete_decision is registered with no extra middleware/auth flags at the spec level", () => {
+describe("b-97 ac-6 — delete uses the same auth gate as the other decision verbs", () => {
+  it("delete is a verb of the one decision tool, beside update and resolve (spec-511 t-13)", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-6");
 
     // ac-6 says: the auth bar for delete + restore must be the same as the
     // rest of the decision verbs (any active member, gated by the existing
-    // memexId scoping). At the ToolSpec level, that means delete_decision has
-    // the same shape as resolve_decision / update_decision: no extra fields,
-    // no opt-in capability flag, just `ref` + `verbose`. Any deviation here
-    // would imply a route-level or middleware-level gate is being added —
-    // which would break the dec-3 commitment.
-    const del = toolSpecs.find((s) => s.name === "delete_decision");
-    const update = toolSpecs.find((s) => s.name === "update_decision");
-    const resolve = toolSpecs.find((s) => s.name === "resolve_decision");
-
-    expect(del).toBeDefined();
-    expect(update).toBeDefined();
-    expect(resolve).toBeDefined();
-
-    // The annotations shape is the per-tool auth surface. Compare flags
-    // structurally — readOnlyHint must be false for all three (they all
-    // mutate), destructiveHint differs (delete is destructive, the others
-    // aren't). No `requiresOwner` / `requiresAdmin` flag exists on any of
-    // them; if one did, it'd show up here and the assertion would fail.
-    const delKeys = Object.keys(del!.annotations).sort();
-    const updateKeys = Object.keys(update!.annotations).sort();
-    expect(delKeys).toEqual(updateKeys);
+    // memexId scoping). Since spec-511 t-13 that holds by construction: delete,
+    // update and resolve are verbs of ONE ToolSpec, so they share its annotations
+    // and its handler entry. No `requiresOwner` / `requiresAdmin` flag exists on
+    // it; if one did, it would show up in the annotation keys below.
+    const decision = toolSpecs.find((s) => s.name === "decision");
+    expect(decision).toBeDefined();
+    expect(Object.keys(decision!.annotations).sort()).toEqual(["destructiveHint", "readOnlyHint", "title"]);
+    const verbs = toolManifest.find((e) => e.name === "decision")!.verbs;
+    expect(Object.keys(verbs)).toEqual(expect.arrayContaining(["delete", "update", "resolve"]));
   });
 
-  it("delete_decision schema is the minimal { ref, verbose } shape — no extra auth fields", () => {
+  it("the decision schema carries no auth field", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-6");
-    const del = toolSpecs.find((s) => s.name === "delete_decision");
-    expect(del).toBeDefined();
-    const fieldNames = Object.keys(del!.schema).sort();
-    expect(fieldNames).toEqual(["ref", "verbose"]);
+    const decision = toolSpecs.find((s) => s.name === "decision");
+    expect(decision).toBeDefined();
+    const fieldNames = Object.keys(decision!.schema).sort();
+    expect(fieldNames).toEqual([
+      "chosenOptionIndex",
+      "context",
+      "facetBallot",
+      "options",
+      "reason",
+      "ref",
+      "resolution",
+      "status",
+      "title",
+      "verb",
+      "verbose",
+    ]);
   });
 });
 
-describe("b-97 ac-7 — restore is via update_decision, not a dedicated restore_decision tool", () => {
+describe("b-97 ac-7 — restore is via decision(verb: update), not a dedicated restore_decision tool", () => {
   it("no restore_decision tool is registered", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-7");
     // Widened to string: restore_decision is (correctly) not a ServerToolName,
@@ -117,9 +118,9 @@ describe("b-97 ac-7 — restore is via update_decision, not a dedicated restore_
     expect(restoreTool).toBeUndefined();
   });
 
-  it("update_decision schema accepts the four restorable statuses", () => {
+  it("the decision schema's status accepts the four restorable statuses", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-7");
-    const update = toolSpecs.find((s) => s.name === "update_decision");
+    const update = toolSpecs.find((s) => s.name === "decision");
     expect(update).toBeDefined();
     // ZodRawShape erases the value-type at the index signature; cast to the
     // generic ZodTypeAny so .parse() type-checks. The schema is a plain zod
@@ -131,9 +132,9 @@ describe("b-97 ac-7 — restore is via update_decision, not a dedicated restore_
     expect(() => statusSchema.parse("rejected")).not.toThrow();
   });
 
-  it("update_decision schema rejects status='deleted' (delete is delete_decision's job)", () => {
+  it("the decision schema's status rejects 'deleted' (that is the delete verb's job)", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-97/acs/ac-7");
-    const update = toolSpecs.find((s) => s.name === "update_decision");
+    const update = toolSpecs.find((s) => s.name === "decision");
     expect(update).toBeDefined();
     const statusSchema = update!.schema.status as unknown as ZodTypeAny;
     expect(() => statusSchema.parse("deleted")).toThrow();

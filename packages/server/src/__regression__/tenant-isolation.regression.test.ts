@@ -318,35 +318,39 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("create_decision: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("create_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "create",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice creating a decision in Bob's spec",
     });
   });
 
   it("update_decision: rejected on Bob's decision ref", async () => {
-    await expectRejectionAndNoWrite("update_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobDecHandle}`),
       status: "open",
     });
   });
 
   it("resolve_decision: rejected on Bob's decision ref", async () => {
-    await expectRejectionAndNoWrite("resolve_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "resolve",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobDecHandle}`),
       resolution: "Alice resolving Bob's decision",
     });
   });
 
   it("approve_candidate: rejected on Bob's candidate decision ref", async () => {
-    await expectRejectionAndNoWrite("approve_candidate", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "approve",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobCandidateDecHandle}`),
-      resolution: "Alice approving Bob's candidate",
     });
   });
 
   it("reject_candidate: rejected on Bob's candidate decision ref", async () => {
-    await expectRejectionAndNoWrite("reject_candidate", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "reject",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobCandidateDecHandle}`),
       reason: "Alice should not be able to reject this",
     });

@@ -131,7 +131,7 @@ export async function createDecision(
   ctx: RequestCtx = {},
 ): Promise<Mutated<Decision>> {
   await assertDocInAccount(memexId, docId);
-  // createDecision is the direct (REST + create_decision MCP) path. Default 'human'
+  // createDecision is the direct (REST + decision(verb: "create") MCP) path. Default 'human'
   // since the typical caller is the human authoring tool; agent-driven creation
   // flows through proposeDecision which sets 'agent' explicitly.
   // b-38 F-3 — wrap allocator + insert in withSeqRetry so concurrent createDecision
@@ -715,7 +715,7 @@ export async function resolveDecision(
   // throwing there was the dominant resolve_decision failure (88% of its errors
   // on prod). Drop the index and resolve on the prose instead. An index on a
   // decision that DOES have options is still validated (out-of-bounds errors).
-  // Scoped here only — validateChosenIndex and update_decision are untouched.
+  // Scoped here only — validateChosenIndex and decision(verb: "update") are untouched.
   const hasOptions =
     Array.isArray(decision.options) && (decision.options as DecisionOption[]).length > 0;
   const effectiveChosenIndex = hasOptions ? chosenOptionIndex : undefined;
@@ -882,11 +882,11 @@ export async function reopenDecision(
 // ── Soft delete + restore (b-97) ────────────────────────────
 // Decisions are never row-deleted from the table — that would lose
 // title/context/options/resolution, all of which are crafted by a human or
-// agent and expensive to recreate. Instead `delete_decision` transitions the
+// agent and expensive to recreate. Instead `decision(verb: "delete")` transitions the
 // row to `status='deleted'`, captures the prior status in `previousStatus`,
 // and listDecisions filters those rows out of the default read path so
 // `get_doc` markdown and the REST decision list stop surfacing them.
-// Restore is a status transition back via update_decision; the prior status
+// Restore is a status transition back via decision(verb: "update"); the prior status
 // rides on `previousStatus` so the caller doesn't have to remember it.
 // See dec-2..dec-4 of b-97 for the design choices behind this shape.
 

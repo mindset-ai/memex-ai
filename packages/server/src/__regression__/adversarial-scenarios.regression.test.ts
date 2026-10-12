@@ -210,8 +210,8 @@ describe("S3 — cross-Spec dec-N scoping (dec-1 in two specs, same memex)", () 
       id: 1,
       method: "tools/call",
       params: {
-        name: "resolve_decision",
-        arguments: { ref: decRef, resolution: "Resolved in A only" },
+        name: "decision",
+        arguments: { verb: "resolve", ref: decRef, resolution: "Resolved in A only" },
       },
     });
     expect(res.status).toBe(200);
@@ -242,8 +242,8 @@ describe("S3 — cross-Spec dec-N scoping (dec-1 in two specs, same memex)", () 
       id: 2,
       method: "tools/call",
       params: {
-        name: "resolve_decision",
-        arguments: { ref: decRef, resolution: "Resolved in B" },
+        name: "decision",
+        arguments: { verb: "resolve", ref: decRef, resolution: "Resolved in B" },
       },
     });
     expect(res.status).toBe(200);

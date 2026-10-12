@@ -141,7 +141,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
     expect(names).toContain("section");
-    expect(names).toContain("create_decision");
+    expect(names).toContain("decision");
     expect(names).toContain("task");
   });
 
@@ -223,7 +223,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
   it("add_draft_decision creates an open decision (via create_decision)", async () => {
     const doc = await createDocDraft(actor.account.id, "DecsDraft", "P", "spec");
     created.docs.push(doc.id);
-    const result = await callTool(actor.user.id, "create_decision", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref: `${actor.account.slug}/main/specs/${doc.handle}`,
       title: "Cache layer?",
       context: "A vs B",
@@ -357,7 +358,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const doc = await createDocDraft(actor.account.id, "StatusOne", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_decision", {
+    await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref,
       title: "Q?",
     });

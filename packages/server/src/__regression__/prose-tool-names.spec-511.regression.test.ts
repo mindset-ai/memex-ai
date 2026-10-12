@@ -103,6 +103,7 @@ const EVER_SHIPPED: readonly string[] = [
   "create_standard",
   "create_tag",
   "create_task",
+  "decision",
   "delete_ac",
   "delete_clause",
   "delete_decision",

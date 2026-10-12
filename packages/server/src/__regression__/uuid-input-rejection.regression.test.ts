@@ -222,6 +222,10 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "task:create": { title: "x", description: "x" },
   // At least one mutating field — status keeps the spec happy.
   "task:update": { status: "in_progress" },
+  "decision:create": { title: "x" },
+  "decision:update": { status: "open" },
+  "decision:resolve": { resolution: "x" },
+  "decision:reject": { reason: "x" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */
@@ -248,18 +252,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   // order, so missing required fields would yield a zod error before the
   // ref guard fires.
   switch (name) {
-    case "create_decision":
-      base.title = "x";
-      break;
-    case "update_decision":
-      base.status = "open";
-      break;
-    case "resolve_decision":
-      base.resolution = "x";
-      break;
-    case "reject_candidate":
-      base.reason = "x";
-      break;
     case "list_comments":
       // no extra required fields
       break;

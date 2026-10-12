@@ -89,7 +89,7 @@ const DECISIONS_SUMMARY = (decisions: Decision[], task: Task) => {
   if (decisions.length === 0) {
     return `## Decisions on this spec
 
-No decisions have been recorded yet. If you discover a real choice while working, capture it with \`create_decision\` rather than burying it in code.`;
+No decisions have been recorded yet. If you discover a real choice while working, capture it with \`decision(verb: "create")\` rather than burying it in code.`;
   }
 
   const resolved = decisions.filter((d) => d.status === 'resolved');
@@ -178,7 +178,7 @@ const HOW_TO_START = (doc: DocWithGraph, task: Task) => {
 8. While implementing:
    - Tick acceptance criteria via \`task({ verb: "update", ref: "${taskRef}", acceptanceCriteria: [...] })\` as each one **actually passes** — not before.
    - **Stay watchful for standards drift.** If existing code diverges from a standard, or a rule itself looks wrong or stale, surface it to the user and capture a decision — don't silently code around it. (Tools for flagging drift / proposing a rule change are temporarily disabled.)
-   - If a real choice surfaces, file it with \`create_decision(<doc-ref>, ...)\` and \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\` — never guess.
+   - If a real choice surfaces, file it with \`decision({ verb: "create", ref: <doc-ref>, ... })\` and \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\` — never guess.
 9. **Verify in the shape of this task before declaring done.** What "verified" means depends on what changed:
    - **Behavior change (feature, bugfix):** type checks pass with zero errors; the test suite passes; the new code path is exercised by a test or integration check; nothing downstream is visibly broken.
    - **Refactor (no intended behavior change):** type checks pass; test suite passes; observable behavior unchanged (spot-check or run the affected end-to-end path).
@@ -190,7 +190,7 @@ const HOW_TO_START = (doc: DocWithGraph, task: Task) => {
 ## When something goes sideways
 
 **Stuck on how to do this.** Surface — don't fake forward motion. Three patterns:
-- **Stuck on a design choice?** That's a decision in disguise. Capture it with \`create_decision(<doc-ref>, ...)\`, link it as a blocker with \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\`, and stop.
+- **Stuck on a design choice?** That's a decision in disguise. Capture it with \`decision({ verb: "create", ref: <doc-ref>, ... })\`, link it as a blocker with \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\`, and stop.
 - **Stuck on "how does this codebase do X?"** Read more. Your coding tool's search (grep / ripgrep / editor symbol search) first; generation last.
 - **Stuck on something the codebase can't answer?** Add a \`question\`-typed comment via \`comment({ verb: "add", ref: "${taskRef}", ... })\` naming what you don't know, and surface to the user. Don't grind for an hour producing plausible-looking code.
 

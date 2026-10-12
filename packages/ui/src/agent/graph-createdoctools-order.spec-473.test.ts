@@ -51,13 +51,13 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
     'runs add_section serially in emit order, fans out the rest in parallel, and reassembles results in emit order',
     async () => {
       // A mixed authoring turn in a known emit order:
-      //   section#A, create_decision#B, section#C, create_ac#D, section#E (all verb add)
+      //   section#A, decision#B (verb create), section#C, create_ac#D, section#E (all verb add)
       // Each block carries a unique `marker` in its input so the mocked executor
       // can identify it, and the block `id` == marker so we can match
       // tool_use_id → tool_result in the reassembled output.
       const authoringTurn: ContentBlock[] = [
         { type: 'tool_use', id: 'A', name: 'section', input: { verb: 'add', marker: 'A', title: 'Sec A' } },
-        { type: 'tool_use', id: 'B', name: 'create_decision', input: { marker: 'B' } },
+        { type: 'tool_use', id: 'B', name: 'decision', input: { verb: 'create', marker: 'B' } },
         { type: 'tool_use', id: 'C', name: 'section', input: { verb: 'add', marker: 'C', title: 'Sec C' } },
         { type: 'tool_use', id: 'D', name: 'create_ac', input: { marker: 'D' } },
         { type: 'tool_use', id: 'E', name: 'section', input: { verb: 'add', marker: 'E', title: 'Sec E' } },
@@ -93,7 +93,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
       let maxParallel = 0;
 
       // Deferred that the parallel `create_ac` (D) fires when it STARTS; the
-      // parallel `create_decision` (B) waits on it. Under the correct
+      // parallel `decision` (B) waits on it. Under the correct
       // Promise.all fan-out both are dispatched together, so B sees D start and
       // proceeds. If the non-section blocks were awaited serially instead, B
       // would block forever waiting for D → the test times out and fails.

@@ -213,7 +213,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     );
     let res: ToolResult;
     try {
-      res = await callMcp(actor.member.id, "create_decision", {
+      res = await callMcp(actor.member.id, "decision", {
+        verb: "create",
         ref: spec.ref,
         title: "Which storage engine?",
       });
@@ -290,7 +291,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
   it("a done Spec refuses primitive mutations reopen-first (phase stays done); issues still run (ac-22)", async () => {
     tagAc(AC(22));
     const spec = await makeSpec("done stays done", "done");
-    const refused = await callMcp(actor.member.id, "create_decision", {
+    const refused = await callMcp(actor.member.id, "decision", {
+      verb: "create",
       ref: spec.ref,
       title: "Post-close decision",
     });
@@ -328,8 +330,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     const draft = await makeSpec("in_app_agent decision on draft");
     const text = await executeServerTool(
       actor.memexId,
-      "create_decision",
-      { ref: draft.ref, title: "Decision from the in-app agent" },
+      "decision",
+      { verb: "create", ref: draft.ref, title: "Decision from the in-app agent" },
       actor.member.id,
     );
     expect(text).toBeTruthy();
@@ -377,7 +379,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     tagAc(AA(10));
     const viaRest = await makeSpec("rest_ui observer inert");
     await observeSpecTraffic({
-      toolName: "create_decision",
+      toolName: "decision",
       channel: "rest_ui",
       userId: actor.member.id,
       memexId: actor.memexId,
@@ -415,11 +417,11 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     // spec-371: rapid cross-user edits collide on the checkout gate unless each
     // user explicitly takes it over first (role(verb: "claim") is never gated).
     await callMcp(actor.member.id, "role", { verb: "claim", ref: spec.ref });
-    await callMcp(actor.member.id, "create_decision", { ref: spec.ref, title: "One" });
+    await callMcp(actor.member.id, "decision", { verb: "create", ref: spec.ref, title: "One" });
     await callMcp(actor.owner.id, "role", { verb: "claim", ref: spec.ref });
-    await callMcp(actor.owner.id, "create_decision", { ref: spec.ref, title: "Two" });
+    await callMcp(actor.owner.id, "decision", { verb: "create", ref: spec.ref, title: "Two" });
     await callMcp(actor.member.id, "role", { verb: "claim", ref: spec.ref });
-    await callMcp(actor.member.id, "create_decision", { ref: spec.ref, title: "Three" });
+    await callMcp(actor.member.id, "decision", { verb: "create", ref: spec.ref, title: "Three" });
     const ids = await assigneeIds(spec.id);
     expect(ids).toContain(actor.member.id);
     expect(ids).toContain(actor.owner.id);

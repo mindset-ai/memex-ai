@@ -782,7 +782,7 @@ const PHASE_PLAN_INTENT: PromptBlockNode = {
     '- **draft** — Private authoring. The user is sketching purpose and shape. Help them clarify the overview, frame the problem, and surface what\'s still vague. Edit sections; surface decisions when choices appear. Don\'t create tasks.\n' +
     '- **specify** — Shaping the narrative and resolving decisions before execution. Surface decisions, capture context, drive them to resolution. Edit sections to reflect resolutions. Don\'t create tasks.\n\n' +
     'What to do next depends on the decision state:\n' +
-    '- **No decisions yet** — surface the decisions this work hinges on; capture the choices that have been hand-waved as `create_decision`.\n' +
+    '- **No decisions yet** — surface the decisions this work hinges on; capture the choices that have been hand-waved as `decision(verb: "create")`.\n' +
     '- **Open decisions remain** — drive each unresolved decision to resolution: summarise its context, options and trade-offs, recommend where you can, and resolve it on the user\'s call.\n' +
     '- **All decisions resolved** — the spec is settled. Make sure each resolution is reflected in the narrative, then point the user at a team review (share the Spec) or moving into `build`.\n\n' +
     'Before advancing specify→build, walk the user through any open comments (`assess_spec({mode:\'comments\'})` lists them oldest-first, with WHO raised each and how stale it is) — answer the questions, fold accepted notes into the narrative, and resolve them, just as you walk decision/narrative freshness before a forward move. Open comments do not block the build transition; flag them and let the human decide.',
@@ -796,10 +796,10 @@ const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `section(verb: "update")`, and surface the choices it carries as decisions with `create_decision`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
+    '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `section(verb: "update")`, and surface the choices it carries as decisions with `decision(verb: "create")`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
     '- **Tasks are NOT first-class in `specify` or `draft`.** Never call `task(verb: "create")` while the Spec is in either phase — tasks belong in `build`. When something genuinely incidental needs capturing *in passing* (not the substance you are shaping), route it by what it *is*:\n' +
-    '  - **A fork to resolve** (a choice the work hinges on) → `create_decision`. Open decisions gate the specify→build transition, and that is correct — an unresolved fork *should* hold up the build. An action item that carries a real choice — how to do it, whether to, what shape it takes — is a decision, so surface it as one rather than parking it.\n' +
-    '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `issue({ verb: \'register\', type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `issue(verb: "convert-to-task")` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `create_decision`.\n' +
+    '  - **A fork to resolve** (a choice the work hinges on) → `decision(verb: "create")`. Open decisions gate the specify→build transition, and that is correct — an unresolved fork *should* hold up the build. An action item that carries a real choice — how to do it, whether to, what shape it takes — is a decision, so surface it as one rather than parking it.\n' +
+    '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `issue({ verb: \'register\', type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `issue(verb: "convert-to-task")` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `decision(verb: "create")`.\n' +
     '  - **Context, or a choice already shaped** → fold it into the narrative with `section(verb: "update")`. The Spec is the source of truth.\n' +
     '- The *work* here is decision resolution and narrative shaping; capturing an aside is done in passing, never as the main activity.\n' +
     '- Verify against current code before resolving — read the relevant source, don\'t lean on CLAUDE.md or prior knowledge. Decisions that name code (files, symbols, schema, routes) must be grounded against current source here in specify; the specify→build gate (`assess_spec`) will ask you to classify that grounding as `not_applicable`, `verified`, or `not_verified`.',
@@ -841,7 +841,7 @@ const PHASE_BUILD_INTENT: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase: build\n\n' +
-    'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `create_decision` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n' +
+    'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `decision(verb: "create")` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n' +
     'The build work itself is a coding-agent handoff against the resolved decisions and tasks — most of it happens in a separate coding session, not in this chat. Resolve open Issues as you go (`issue(verb: "register")` captures them; `issue(verb: "convert-to-task")` turns one into a Task). Advance to `verify` only once the tasks are complete.',
   rationale:
     'Build-phase intent header. Formerly mirrored the opening "## Phase: build" block of `build/system.md`, retired by b-68.',
@@ -871,7 +871,7 @@ const PHASE_BUILD_DOC_MANIPULATION: PromptBlockNode = {
   text:
     '## Document manipulation in build\n\n' +
     '- Executing ready tasks is the job here — pick them up and run them, ticking acceptance criteria, without asking for per-action confirmation. For ad-hoc edits outside an active task, confirm first as usual.\n' +
-    '- If a mid-build decision surfaces, capture it with `create_decision` — and if the work depends on it, consider stepping back to `specify` until it is resolved.',
+    '- If a mid-build decision surfaces, capture it with `decision(verb: "create")` — and if the work depends on it, consider stepping back to `specify` until it is resolved.',
   rationale:
     'Build-phase mutation etiquette — overrides the cross-phase confirm-first rule for in-task work. Formerly mirrored the "## Document manipulation in build" block of `build/system.md`, retired by b-68.',
 };
@@ -987,7 +987,7 @@ const PHASE_DONE_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- **Do NOT mutate.** No `section(verb: "update")`, no `spec(verb: "update")`, no `create_decision`, no `task(verb: "create")`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
+    '- **Do NOT mutate.** No `section(verb: "update")`, no `spec(verb: "update")`, no `decision(verb: "create")`, no `task(verb: "create")`, no `comment(verb: "add")` of substantive content. The Spec has been signed off; new work belongs in a new Spec.\n' +
     '- If the user wants to make a change to a `done` Spec, surface that the Spec is closed and ask whether they want to reopen it (their call — a human reopens, the agent does not).\n' +
     '- Read freely. `get_doc`, `search_memex`, and other read-only tools are fine — `done` Specs are valuable as orientation for adjacent work.',
   rationale:
@@ -1035,7 +1035,9 @@ type AllowanceName =
   | 'execution_plans'
   | 'spec(verb: "update")'
   | 'spec(verb: "update", status: "done")'
-  | 'task(verb: "update")';
+  | 'task(verb: "update")'
+  | 'decision(verb: "create")'
+  | 'decision(verb: "resolve")';
 
 const PHASE_DRAFT: PhaseNode = {
   kind: 'phase',
@@ -1044,8 +1046,8 @@ const PHASE_DRAFT: PhaseNode = {
   allowance: {
     allowed: [
       'section',
-      'create_decision',
-      'resolve_decision',
+      'decision(verb: "create")',
+      'decision(verb: "resolve")',
       'search_memex',
       'get_doc',
     ] satisfies readonly AllowanceName[],
@@ -1063,8 +1065,8 @@ const PHASE_PLAN: PhaseNode = {
   allowance: {
     allowed: [
       'section',
-      'create_decision',
-      'resolve_decision',
+      'decision(verb: "create")',
+      'decision(verb: "resolve")',
       'search_memex',
       'get_doc',
     ] satisfies readonly AllowanceName[],
@@ -1087,8 +1089,8 @@ const PHASE_BUILD: PhaseNode = {
       'execution_plans',
       'standard',
       'section',
-      'create_decision',
-      'resolve_decision',
+      'decision(verb: "create")',
+      'decision(verb: "resolve")',
     ] satisfies readonly AllowanceName[],
     blocked: [] satisfies readonly AllowanceName[],
   },
@@ -1110,7 +1112,7 @@ const PHASE_VERIFY: PhaseNode = {
       'task(verb: "update")',
       'section',
       'comment',
-      'resolve_decision',
+      'decision(verb: "resolve")',
     ] satisfies readonly AllowanceName[],
     blocked: ['spec(verb: "update", status: "done")'] satisfies readonly AllowanceName[],
   },
@@ -1128,8 +1130,8 @@ const PHASE_DONE: PhaseNode = {
     blocked: [
       'section',
       'spec(verb: "update")',
-      'create_decision',
-      'resolve_decision',
+      'decision(verb: "create")',
+      'decision(verb: "resolve")',
       'task',
       'task_delete',
       'comment',
@@ -1174,18 +1176,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   clause:
     "A STANDARD's clauses by verb, the grain a Standard is authored at. add appends (or inserts at a position) one self-contained aspect and returns its addressable cl-N handle; edit replaces a clause's body by its cl-N while the section content (the join of its clauses) regenerates and the clause keeps its identity; delete is a soft delete, the cl-N frozen (never reused) and siblings not resequenced; restore undoes it, back in its old place. Standards only.",
-  create_decision:
-    'Record an open question or candidate. `status=candidate` is for agent-extracted candidates that need human review before becoming open decisions.',
-  update_decision:
-    'Edit-in-place or reopen modes on a decision. One mode per call — resolve_decision is the named verb for new resolutions.',
-  delete_decision:
-    'Soft-delete a decision (→ status=deleted): hidden from get_doc and the default list, but restorable via update_decision. Use when a decision was created in error.',
-  resolve_decision:
-    'Resolve an open decision with an explanation. May unblock waiting tasks. chosenOptionIndex marks a structured option selection.',
-  approve_candidate:
-    'Approve a candidate decision so it transitions from `candidate` to `open` and joins the planning surface.',
-  reject_candidate:
-    'Reject a candidate decision; the reason is preserved as the resolution.',
+  decision:
+    'A decision by verb (spec-511 t-13). create records an open question, or a candidate (`status=candidate`) for agent-extracted forks that need human review before becoming open decisions. update edits in place or reopens, one mode per call; resolve is the verb for new resolutions and may unblock waiting tasks, chosenOptionIndex marking a structured option. approve moves a candidate to `open` and onto the planning surface; reject keeps the reason as the resolution. delete is soft (→ status=deleted): hidden from get_doc and the default list, restorable via update — for a decision created in error. All six verbs are soft, so they share one tool (std-54).',
   assess_spec:
     'Deterministic Spec assessment — phase rubric, narrative freshness, comments survey, or consolidate. Called before any forward phase move.',
   ground_spec:
@@ -1312,7 +1304,7 @@ const TRANSITION_BUILD: TransitionRubric = {
     'This is the heaviest of the three reviews: build is where commitments crystallise into tasks, so anything unresolved here becomes expensive to undo.\n\n' +
     '## What to inspect\n\n' +
     '1. **Decisions.** Every open decision is either resolved, OR explicitly deferred. Note: deferred decisions should appear in Out-of-Scope or be tagged in the narrative — not silently left open.\n' +
-    '2. **Candidate decisions.** Any candidate decisions (created via `create_decision({ status: \'candidate\', options })`) still pending should be approved or rejected before build. A pending candidate means a real choice is in limbo.\n' +
+    '2. **Candidate decisions.** Any candidate decisions (created via `decision({ verb: "create", status: \'candidate\', options })`) still pending should be approved or rejected before build. A pending candidate means a real choice is in limbo.\n' +
     '3. **Narrative coverage.** Each resolved decision\'s architectural consequence is reflected somewhere in a narrative section (Architecture, Approach, Design, etc.). A decision that resolves invisibly — no trace in the prose — will not survive the next reader.\n' +
     '4. **Implementation ACs per resolved decision.** Every resolved decision has ≥1 active implementation AC linked back to it via `ac_parent_links`. The decision says *what we chose*; the implementation AC(s) say *what proves we honoured the choice*. A resolved decision with zero implementation ACs is a commitment without a verification path — name it in the verdict and recommend `hold` until ACs are authored. The `resolvedDecisionAcCoverage` fact sheet line lists which decisions are naked. See `get_information(topic=\'decisions-need-acs\')` for the discipline.\n' +
     '5. **UX shape.** If the Spec has a user-facing surface, Design (or equivalent) describes the flow concretely enough that a task could be derived from it. Vague gestures ("we\'ll figure out the UI") are a hold signal.\n' +
@@ -1595,7 +1587,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'draft' },
     text:
-      '**Allowed now:** `section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`task(verb: "create")`), execution plans.',
+      '**Allowed now:** `section`, `decision(verb: "create")` (incl. status=\'candidate\'), `decision(verb: "resolve")`, `search_memex`, `get_doc`. **Blocked now:** task creation (`task(verb: "create")`), execution plans.',
     enabled: true,
     order: 1,
     rationale:
@@ -1607,7 +1599,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'specify' },
     text:
-      '**Allowed now:** `section`, `create_decision` (incl. status=\'candidate\'), `resolve_decision`, `search_memex`, `get_doc`. **Blocked now:** task creation (`task(verb: "create")`), execution plans.',
+      '**Allowed now:** `section`, `decision(verb: "create")` (incl. status=\'candidate\'), `decision(verb: "resolve")`, `search_memex`, `get_doc`. **Blocked now:** task creation (`task(verb: "create")`), execution plans.',
     enabled: true,
     order: 1,
     rationale:
@@ -1681,7 +1673,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'build' },
     text:
-      'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, and tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `create_decision` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n**Standards discipline applies in build:** search before you write, **stay watchful as you implement** (drift often surfaces mid-change, not at the start), flag drift when you see it, propose changes when a rule is wrong. If `search_memex({ query, kind: \'standard\' })` returns nothing for the area you\'re working in, note the gap — once the pattern stabilises, create the standard with `create_doc(title, sections, docType: \'standard\')` so the next agent inherits the rule.\n\n**AC verification nag + sketches (active in build):** while any of this Spec\'s ACs are `untested` or `failing`, every tool response carries a footer listing them — an AC clears only when a tagged test *passes* (`tagAc(...)`); a `failing` AC needs the code or the test fixed, not a new test. And when you resolve a decision, its response sketches the test shape for each linked implementation AC — write the verification then, while the decision is warm, and the nag never appears.',
+      'This Spec is in execution. Tasks are first-class. Pick up ready tasks, run them, and tick acceptance criteria as you go. If a new decision surfaces mid-build, capture it with `decision(verb: "create")` and consider whether the Spec needs to step back to `specify` until the decision is settled.\n\n**Standards discipline applies in build:** search before you write, **stay watchful as you implement** (drift often surfaces mid-change, not at the start), flag drift when you see it, propose changes when a rule is wrong. If `search_memex({ query, kind: \'standard\' })` returns nothing for the area you\'re working in, note the gap — once the pattern stabilises, create the standard with `create_doc(title, sections, docType: \'standard\')` so the next agent inherits the rule.\n\n**AC verification nag + sketches (active in build):** while any of this Spec\'s ACs are `untested` or `failing`, every tool response carries a footer listing them — an AC clears only when a tagged test *passes* (`tagAc(...)`); a `failing` AC needs the code or the test fixed, not a new test. And when you resolve a decision, its response sketches the test shape for each linked implementation AC — write the verification then, while the decision is warm, and the nag never appears.',
     enabled: true,
     order: 2,
     rationale:
@@ -2238,7 +2230,7 @@ const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
     id: 'opening-resolve-decisions',
     label: 'Resolve decisions',
     // VERBATIM the prompt ResolveDecisionsButton sends today (spec-123 ac-11).
-    text: 'Walk through the open decisions on this Spec with me. For each one, summarise the context, options and trade-offs, recommend if you can, then ask me for the call and call resolve_decision when I confirm.',
+    text: 'Walk through the open decisions on this Spec with me. For each one, summarise the context, options and trade-offs, recommend if you can, then ask me for the call and call decision(verb: "resolve") when I confirm.',
     surfaces: ['opening-turn'],
     rationale:
       'spec-123 dec-4/ac-11: the specify "Resolve decisions (N)" trigger. Verbatim the text the top-bar ResolveDecisionsButton injects today; relocated into the Scaffold so it has one home (std-15/std-16).',
@@ -2247,7 +2239,7 @@ const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
     kind: 'prompt_button',
     id: 'opening-resolve-comments',
     label: 'Resolve comments',
-    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (section(verb: 'update') / update_decision / resolve_decision) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
+    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (section(verb: 'update') / decision(verb: 'update') / decision(verb: 'resolve')) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
     surfaces: ['opening-turn'],
     rationale:
       'spec-123 dec-4 / change-12: the "Resolve Comments (N)" trigger. Supersedes the verbatim-v1 top-bar prompt (which only re-listed + status-resolved comments) — resolving a comment must actually change the Spec when accepted (narrative/decision edit) or close it with a reason when declined, driven as a discussion, not a summary.',
@@ -2305,7 +2297,7 @@ STANDARDS. For every load-bearing concern the Spec touches (data, auth, tenancy,
 
 ── STEP 3: derive the task graph ──
 From the NARRATIVE (not the bare decision list), decompose the work into concrete, outcome-shaped tasks and create them (task(verb: "create") — build only):
-  • Title each by its outcome, not "investigate/decide X" — a decide-task is an unresolved decision (→ create_decision), not work.
+  • Title each by its outcome, not "investigate/decide X" — a decide-task is an unresolved decision (→ decision(verb: "create")), not work.
   • Cover EVERYTHING: every scope AC and every resolved decision honoured by ≥1 task.
   • Name the acceptance criteria each task makes true with servesAcs (their canonical refs) on task(verb: "create") — the Spec records the link from there; an "ac-N" mentioned in a description is not read.
   • Every resolved decision needs ≥1 acceptance criterion that pins down how it will be proven. For a decision yielding a testable mechanism, author an implementation AC (create_ac({ kind: 'implementation', parent_decision_ref: '...' })) — and if you introduce a new primitive, author an AC for THAT primitive specifically. For a decision yielding a non-mechanical outcome (prose, policy, copy, config), author an AC stating the observable property and mark it for reviewed verification rather than a tagged test.
@@ -2323,7 +2315,7 @@ Per-task discipline (identical whether you run serially or in parallel):
        • a docs / prose / prompt / config / data task → a contextual smoke check that actually exercises the artifact against its real use (run the doc's commands, render the config, execute the prompt against a live example), not a hollow string-match test.
      Choose the lightest check that would actually catch the failure; never manufacture a thin test just to flip a badge. If you're unsure whether a task is behaviour or prose, treat it as behaviour — test-first.
   4. Run whatever verification the project has — its tests, plus its build / type / lint checks if it has them — and exercise the changed path where one exists. COMPLETE only when that verification actually RAN clean (re-read list_acs to confirm any tagged AC went green), then task(verb: "update", ... complete).
-  5. A fork the plan didn't settle → STOP, create_decision (step back to \`specify\` if load-bearing). Don't invent the answer.
+  5. A fork the plan didn't settle → STOP, decision(verb: "create") (step back to \`specify\` if load-bearing). Don't invent the answer.
 
 PARALLELISE ONLY WHEN IT PAYS. If you can spawn sub-agents / run workflows AND this project's version control supports isolated working copies (e.g. git worktrees), you may fan independent tasks out across parallel sub-agents, each in its own isolated worktree, then reconcile in dependency order. Partition the parallel set by TOUCHED-FILE DISJOINTNESS, not dependency edges alone: two logically independent tasks that write the same file MUST run sequentially in one worktree — only fan out slices that are both dependency-free AND file-disjoint. Without worktree-style isolation, or below ~3 disjoint slices, work sequentially. Dependency-chained tasks always run in sequence.
 
@@ -2342,7 +2334,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     // spec-219 comb-through: de-jargoned + active. Orients the agent to the build
     // phase (its main home is now the doc_transition footer, on entry); the agent
     // MOVES the spec forward (spec(verb: "update")), it doesn't just recommend. Token-free.
-    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (task(verb: "create")), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with spec({verb:'update', status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with create_decision rather than inventing the answer.`,
+    essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (task(verb: "create")), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with spec({verb:'update', status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with decision(verb: "create") rather than inventing the answer.`,
     rationale:
       'Hand a build-phase Spec to a coding agent to build it end-to-end: ground the resolved decisions against current source, derive the task graph from the narrative, implement and verify in the shape of each task, persist the closing summary as the Spec\'s QA Report (write_qa_report, spec-260 — versioned per session, grounded in the session\'s real changes), and recommend `verify` (never close — that is the human\'s call). Portable per std-22 — every tooling-specific step gated on "if the project has it"; the QA-report instruction is VCS-agnostic ("the changes you made this session"). Authored and hardened via spec-149 across four read-only dry-runs; STEP 6 added by spec-260. Rendered as the build "Build handoff" action on the opening turn.',
   },
@@ -2551,13 +2543,13 @@ STANDARDS. For every load-bearing concern the Spec touches (data, auth, tenancy,
 Do this as a PREDICTIVE pass: classify the work AHEAD against the coarse practice categories it touches (testing tiers, end-to-end / user-facing flows, security, DB schema & migrations, API contracts, deploy / rollout, code style, observability, accessibility, docs, dependencies, …) and pull each governing standard in so the rules SHAPE the plan — surfacing the journey / test / migration work this Spec must own now, not after the diff. A category with no standard simply means none exists yet — proceed; ensuring coverage is admin / setup governance, not your chore, and you never author a standard to fill the gap.
 
 ── STEP 3: surface and resolve the Decisions ──
-From the NARRATIVE (not your own preferences), identify the choices this work genuinely hinges on and capture each as a Decision (create_decision):
+From the NARRATIVE (not your own preferences), identify the choices this work genuinely hinges on and capture each as a Decision (decision(verb: "create")):
   • Frame each Decision around a real fork — its context, the options, and the trade-offs. A "decision" with only one viable answer is narrative, not a decision; fold it into the section prose instead.
   • PER DECISION, before discussing it (mandatory — once per decision, not once per Spec), ground the choice in the Memex's history:
       search_memex({ query: '<this decision's topic>', kind: 'decision' })   // what has ALREADY been decided — on this Spec or any other. Prior resolutions are constraints: build on them, and contradict one only deliberately and say so.
       search_memex({ query: '<this decision's topic>', kind: 'standard' })   // which coding standards exist and bear on this choice. Cite the relevant ones [per std-N].
     Fold what you find into the Decision's context — the prior decisions and standards that constrain it — BEFORE presenting options. An option set assembled blind to the Memex's history is how a team contradicts itself.
-  • For every OPEN decision (newly surfaced or pre-existing): summarise its context, options and trade-offs (including the prior-decision and standards constraints you just found), recommend where you honestly can, then ask the user for the call and resolve it (resolve_decision) only on their confirmation — never self-resolve a load-bearing choice.
+  • For every OPEN decision (newly surfaced or pre-existing): summarise its context, options and trade-offs (including the prior-decision and standards constraints you just found), recommend where you honestly can, then ask the user for the call and resolve it (decision(verb: "resolve")) only on their confirmation — never self-resolve a load-bearing choice.
   • When a resolution changes the shape of the work, reflect it back into the affected sections (section(verb: "update")) before moving on — an unrecorded decision hasn't truly been made.
 
 ── STEP 4: pin down "done" as scope Acceptance Criteria ──
@@ -2573,7 +2565,7 @@ Author the scope ACs that define what finishing this Spec MEANS — the manager-
 Finish with a summary: the decisions you surfaced and how each resolved, the scope ACs you authored, any standards drift or decision-vs-code mismatches you found, and what (if anything) still blocks the move to build.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the specify/plan handoff.
-    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (create_decision), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with spec({verb:'update', status:'build'}).`,
+    essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (decision(verb: "create")), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (create_ac with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with spec({verb:'update', status:'build'}).`,
     rationale:
       'Hand a draft/specify-phase Spec to a coding agent to make it buildable: ' +
       'ground the narrative against current source + Standards, surface and ' +
@@ -2623,7 +2615,7 @@ Where the narrative, a decision, or an AC names code shape (files / symbols / sc
 ── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
   • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
   • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
-Do NOT resolve_decision, task(verb: "create"), create_ac, section(verb: "update"), or spec(verb: "update") — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
+Do NOT decision(verb: "resolve"), task(verb: "create"), create_ac, section(verb: "update"), or spec(verb: "update") — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
 
 ── STEP 6: close out ──
 Give a verdict per chosen lens and an overall read, and list the comments and Issues you filed. Recommend next steps to the editor — but make none of the changes yourself.`,
@@ -2676,7 +2668,7 @@ Wire this Spec's acceptance criteria to real tests in this codebase. ACs are com
 Spec {handle} "{title}"
 URL: {url}
 
-Walk me through this Spec's CANDIDATE decisions — choices an agent extracted that need human confirmation before they become real, open decisions. For each candidate: summarise the question, the options and their trade-offs, ground it against the current code where it names code shape, and recommend whether it is a genuine decision worth keeping. Then, on my explicit call per candidate, either approve_candidate (it becomes an open decision) or reject_candidate with my reason. Do NOT resolve anything in this pass — confirming a decision exists and answering it are separate steps, and I answer open decisions myself on the Spec page.`,
+Walk me through this Spec's CANDIDATE decisions — choices an agent extracted that need human confirmation before they become real, open decisions. For each candidate: summarise the question, the options and their trade-offs, ground it against the current code where it names code shape, and recommend whether it is a genuine decision worth keeping. Then, on my explicit call per candidate, either decision(verb: "approve") (it becomes an open decision) or decision(verb: "reject") with my reason. Do NOT resolve anything in this pass — confirming a decision exists and answering it are separate steps, and I answer open decisions myself on the Spec page.`,
     surfaces: ['decision-panel'],
     rationale:
       'spec-247 dec-6 / ac-21: candidate curation (approve/reject) is ' +
@@ -3046,7 +3038,7 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
     'task:draft':
       "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `spec({verb:'update', ref, status:'specify'})` to begin. If you're just capturing a stray todo, `issue(verb: 'register')` parks it in any phase without pretending it's committed work.",
     'task:specify':
-      "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`create_decision`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `spec({verb:'update', status:'build'})`; tasks come then.",
+      "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`decision(verb: 'create')`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `spec({verb:'update', status:'build'})`; tasks come then.",
     'qa_report:draft':
       "⛔ Out of phase. A QA report is the **build → verify** hand-off — it records what a finished build changed. This Spec is a draft; nothing has been built yet.",
     'qa_report:specify':

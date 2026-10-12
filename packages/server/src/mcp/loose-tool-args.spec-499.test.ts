@@ -65,7 +65,8 @@ const COMPLETE_BALLOT = { none: false, verdict: { "xc-security": true, "xc-perf"
 describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () => {
   it("keeps an argument the schema doesn't declare instead of stripping it (ac-5)", async () => {
     tagAc(AC(5));
-    const result = await parseAsSdk("create_decision", {
+    const result = await parseAsSdk("decision", {
+      verb: "create",
       ref: "ns/main/specs/spec-1",
       title: "T",
       // The exact shape that used to vanish: a complete ballot under a near-miss name.
@@ -81,7 +82,7 @@ describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () =>
     expect(result.data.title).toBe("T");
   });
 
-  it("preserves undeclared arguments on create_task too, not just create_decision (ac-5)", async () => {
+  it("preserves undeclared arguments on task too, not just decision (ac-5)", async () => {
     tagAc(AC(5));
     const result = await parseAsSdk("task", {
       verb: "create",
@@ -97,7 +98,8 @@ describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () =>
 
   it("still accepts a correctly-named ballot unchanged (ac-4)", async () => {
     tagAc(AC(4));
-    const result = await parseAsSdk("create_decision", {
+    const result = await parseAsSdk("decision", {
+      verb: "create",
       ref: "ns/main/specs/spec-1",
       title: "T",
       facetBallot: COMPLETE_BALLOT,
@@ -111,14 +113,16 @@ describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () =>
     tagAc(AC(4));
     // Guards the boundary of the change: a stringified ballot must keep failing loudly
     // at the SDK, which is why it never reaches the "none was supplied" branch at all.
-    const stringified = await parseAsSdk("create_decision", {
+    const stringified = await parseAsSdk("decision", {
+      verb: "create",
       ref: "ns/main/specs/spec-1",
       title: "T",
       facetBallot: JSON.stringify(COMPLETE_BALLOT),
     });
     expect(stringified.success).toBe(false);
 
-    const badVerdictType = await parseAsSdk("create_decision", {
+    const badVerdictType = await parseAsSdk("decision", {
+      verb: "create",
       ref: "ns/main/specs/spec-1",
       title: "T",
       facetBallot: { none: false, verdict: { "xc-security": "true" } },
@@ -128,19 +132,22 @@ describe("spec-499 dec-1 — undeclared arguments survive MCP validation", () =>
 
   it("still REJECTS a call missing a genuinely required argument (ac-4)", async () => {
     tagAc(AC(4));
-    const result = await parseAsSdk("create_decision", { title: "no ref" });
+    const result = await parseAsSdk("decision", { verb: "create", title: "no ref" });
     expect(result.success).toBe(false);
   });
 });
 
 describe("spec-499 dec-1 — the published tool contract is unchanged", () => {
-  it("create_decision still declares facetBallot and still requires exactly [ref, title] (ac-6)", () => {
+  // spec-511 t-13: create_decision folded into decision(verb: "create"). One schema serves
+  // all six verbs, so title is no longer schema-required: the handler refuses a create
+  // without it, before any lookup (decision-tool.spec-511 integration test).
+  it("decision still declares facetBallot and requires its verb and ref (ac-6)", () => {
     tagAc(AC(6));
-    const schema = publishedSchema("create_decision");
+    const schema = publishedSchema("decision");
     expect(schema.properties).toHaveProperty("facetBallot");
     // Requiredness is what models actually condition on — the loose change must not
     // touch it in either direction.
-    expect(schema.required).toEqual(["ref", "title"]);
+    expect(schema.required).toEqual(["verb", "ref"]);
   });
 
   // spec-511 t-13: create_task folded into task(verb: "create"). One schema serves create

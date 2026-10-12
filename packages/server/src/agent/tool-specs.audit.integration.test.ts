@@ -425,11 +425,14 @@ describe("audit: zod enum tightness", () => {
     expect(badFrom.success, `spec accepted an unknown from status`).toBe(false);
   });
 
-  it("create_decision.status rejects values outside ['open', 'candidate']", () => {
-    const spec = specByName("create_decision");
+  // spec-511 t-13: the shared enum is update's four targets; create's narrower
+  // open/candidate is the handler's refusal (decision-tool.spec-511.integration).
+  it("decision.status rejects values outside its four live statuses", () => {
+    const spec = specByName("decision");
     const obj = z.object(spec.schema);
     const bad = obj.safeParse({
-      docId: "x",
+      verb: "create",
+      ref: "x",
       title: "y",
       status: "deferred",
     });
@@ -580,7 +583,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "spec", "standard", "document", "execution_plan",
     // Other tool names referenced cross-tool (we test those separately)
     "list_docs", "get_doc", "create_doc",
-    "create_decision", "resolve_decision", "update_decision", "delete_decision",
+    "decision", "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
     "task", "task_delete", "list_tasks",
     "section",
@@ -671,8 +674,7 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     for (const t of [
       "create_doc",
       "section",
-      "create_decision",
-      "resolve_decision",
+      "decision",
       "create_ac",
       "link_ac_to_decision",
       "search_memex",
@@ -1262,47 +1264,52 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "create_decision",
-        { input: () => ({ ref: docRef(slugs, docHandle), title: "Probe Q" }) },
+        "decision:create",
+        { input: () => ({ verb: "create", ref: docRef(slugs, docHandle), title: "Probe Q" }) },
       ],
       [
-        "update_decision",
+        "decision:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "decisions", resolvedDecisionSeq),
             status: "open",
           }),
         },
       ],
       [
-        "delete_decision",
+        "decision:delete",
         {
           input: () => ({
+            verb: "delete",
             ref: childRef(slugs, docHandle, "decisions", deleteDecisionSeq),
           }),
         },
       ],
       [
-        "resolve_decision",
+        "decision:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
             resolution: "Probe answer.",
           }),
         },
       ],
       [
-        "approve_candidate",
+        "decision:approve",
         {
           input: () => ({
+            verb: "approve",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq1),
           }),
         },
       ],
       [
-        "reject_candidate",
+        "decision:reject",
         {
           input: () => ({
+            verb: "reject",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq2),
             reason: "probe-reject",
           }),

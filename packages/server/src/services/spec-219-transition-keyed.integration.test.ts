@@ -32,7 +32,7 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-219/acs/ac-${n}`;
 
 // A distinctive fragment of the section:update steer (STEER_BY_TOOL).
-const SECTION_STEER = "capture it with create_decision";
+const SECTION_STEER = "capture it with decision(verb: 'create')";
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 
@@ -164,7 +164,7 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     const sectionFooter = splitToolResult(
       textOf(await callTool(actor.user.id, "section", { verb: "update", ref: sectionRef, content: "Edited.", verbose: true })),
     ).footer ?? "";
-    expect(sectionFooter).toContain("create_decision");
+    expect(sectionFooter).toContain(SECTION_STEER);
   });
 });
 

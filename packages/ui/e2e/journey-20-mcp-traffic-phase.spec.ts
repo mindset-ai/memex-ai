@@ -124,13 +124,14 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   await expect(card(column("Draft"))).toBeVisible({ timeout: 15_000 });
 
   // ── 3. Specify-class MCP traffic does NOT move the card (ac-1) ────────────
-  // create_decision on a draft Spec is allowed (with a publish nudge) but must
+  // decision(verb: "create") on a draft Spec is allowed (with a publish nudge) but must
   // NOT advance the phase — spec-464 dec-1. The caller is still auto-assigned.
-  const decRes = await mcpToolCall(page.request, "create_decision", {
+  const decRes = await mcpToolCall(page.request, "decision", {
+    verb: "create",
     ref: specRef,
     title: "Which queue do we use?",
   });
-  expect(decRes.isError, `create_decision should succeed: ${decRes.text}`).toBeFalsy();
+  expect(decRes.isError, `decision(verb: "create") should succeed: ${decRes.text}`).toBeFalsy();
 
   // The auto-assign avatar appears on the (still-Draft) card, proving the tool
   // ran — yet the card has NOT left Draft.

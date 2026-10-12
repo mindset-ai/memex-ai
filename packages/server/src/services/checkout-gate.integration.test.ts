@@ -70,7 +70,7 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
     const me = await upsertUserByEmail("me@example.com");
     const docId = await makeTestSpec(memexId);
     await stampCheckout({ docId, userId: pete.id, thread: "pete", now: ago(CHECKOUT_COLLISION_WINDOW_MS + 60_000) });
-    await enforceCheckoutGate("create_decision", { ref: "spec-1" }, ctxFor(me.id, "mine", docId));
+    await enforceCheckoutGate("decision", { verb: "create", ref: "spec-1" }, ctxFor(me.id, "mine", docId));
     expect((await getCheckout(docId))?.userId).toBe(me.id);
   });
 

@@ -236,7 +236,7 @@ describe('GuidanceBlock shape matches dec-2 record (ac-7)', () => {
     tagAc(AC(7));
 
     const block = makeOrgBlock({
-      target: { tool: 'create_decision' },
+      target: { tool: 'decision' },
       text: 'Link a Linear ticket if one exists.',
       orgId: 'mindset-prod',
       authorId: 'user-42',

@@ -145,7 +145,7 @@ decisionsRouter.post("/:id/reopen", async (c) => {
 
 // t-16: approve/reject endpoints for the candidate workflow. These wrap the
 // strict-transition service helpers from t-5 (`candidate → open` / `candidate
-// → rejected`). Existing MCP tools (`approve_candidate`, `reject_candidate`)
+// → rejected`). Existing MCP tools (`decision(verb: "approve")`, `decision(verb: "reject")`)
 // already cover the agent surface; these REST endpoints back the human-
 // reviewer UI in the candidate decisions tab.
 decisionsRouter.post("/:id/approve", async (c) => {
