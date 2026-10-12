@@ -87,6 +87,9 @@ export interface ToolManifestDeclaration {
   // = `verb`. `notify` picks its operation by `destination` (slack | discord) —
   // spec-511 c-1 kept `channel` out because it already names the agent surface.
   verbArg?: string;
+  // spec-511 t-15: the verb a dispatched call performs when its verb argument is
+  // omitted (`get` reads `content`). Absent = the verb argument is required.
+  defaultVerb?: string;
 }
 
 export interface ToolManifestEntry extends ToolManifestDeclaration {
@@ -162,25 +165,26 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
-    // spec-263 dec-3/dec-4: the when-to-call lives in the summary, not just the
-    // what — the tool meets the agent at the handoff moments (orienting on a
-    // Spec, landing in a new phase).
-    name: 'get_prompt',
+    // spec-511 t-15 (dec-11): one read for every ref, folded from get_ac, get_issue,
+    // get_test_matrix, export_doc, get_prompt and get_spec_roles (retired aliases).
+    // The operation is chosen by `view` (verbArg), `content` when omitted; the
+    // (view, ref kind) pairs a call may make are the server's GET_VIEWS table.
+    // get_doc, list_docs and search_memex stay named (s-1's hybrid).
+    name: 'get',
     summary:
-      "Get the handoff prompt for a Spec's current phase — the exact text the web UI's copy-prompt button produces (specify/build/verify; draft/done carry none). Call after orienting on a Spec or right after a phase transition.",
-    args: 'get_prompt(ref)',
+      "Read by canonical ref. view: content (default: the doc, or the child the ref names), tests (AC test digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles.",
+    args: 'get(ref, view?)',
     group: 'read',
-    resource: 'prompt',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'export_doc',
-    summary:
-      'Export a spec as lossless markdown with every comment thread expanded inline at its anchor (for paste into an external LLM/editor).',
-    args: 'export_doc(ref)',
-    group: 'read',
-    resource: 'doc',
-    verbs: { export: { homePhase: null, readOnly: true, destructive: false } },
+    resource: 'ref',
+    verbArg: 'view',
+    defaultVerb: 'content',
+    verbs: {
+      content: { homePhase: null, readOnly: true, destructive: false },
+      tests: { homePhase: null, readOnly: true, destructive: false },
+      export: { homePhase: null, readOnly: true, destructive: false },
+      prompt: { homePhase: null, readOnly: true, destructive: false },
+      roles: { homePhase: null, readOnly: true, destructive: false },
+    },
   },
   {
     name: 'list_tasks',
@@ -464,14 +468,6 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'issue',
     verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
   },
-  {
-    name: 'get_issue',
-    summary: 'Get a single Issue by canonical ref (returns type, status, severity, title, body).',
-    args: 'get_issue(ref)',
-    group: 'build',
-    resource: 'issue',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
 
   {
     name: 'kick_task_to_issue',
@@ -491,7 +487,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'role',
     summary:
-      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get_spec_roles.",
+      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get(view: 'roles').",
     args: 'role(verb, ref, user?, role?)',
     group: 'build',
     resource: 'role',
@@ -503,15 +499,6 @@ const TOOL_MANIFEST_ENTRIES = [
       unclaim: { homePhase: null, readOnly: false, destructive: false },
     },
     autoAssignExempt: true,
-  },
-  {
-    name: 'get_spec_roles',
-    summary:
-      "List a Spec's editors (reviewers are implicit and not enumerated) and report the caller's own resolved role. Read-only.",
-    args: 'get_spec_roles(ref)',
-    group: 'read',
-    resource: 'role',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
 
   // ── Acceptance Criteria (specify + build) ─────────────────
@@ -587,23 +574,6 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'build',
     resource: 'ac',
     verbs: { 'provision-emission': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'get_ac',
-    summary: 'Get a single AC by canonical ref (returns kind, status, statement).',
-    args: 'get_ac(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'get_test_matrix',
-    summary:
-      "Read an AC's per-test_identifier test-event digest by ref: latest status, emission count, and PINNING/retired flags. Use to find which identifier holds an AC red before retiring an orphan.",
-    args: 'get_test_matrix(ref)',
-    group: 'build',
-    resource: 'test-matrix',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
     // spec-511 t-13: was discontinue_test_events (a retired alias), renamed into the
@@ -740,7 +710,7 @@ export function resolveOperation(
   const entry = manifestByName.get(toolName);
   if (!entry) return null;
   const verbs = Object.keys(entry.verbs);
-  const verb = verbs.length === 1 ? verbs[0] : input[verbArgOf(toolName)];
+  const verb = verbs.length === 1 ? verbs[0] : (input[verbArgOf(toolName)] ?? entry.defaultVerb);
   if (typeof verb !== 'string' || !Object.hasOwn(entry.verbs, verb)) return null;
   return {
     key: `${toolName}:${verb}` as ToolOperation,

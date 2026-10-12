@@ -52,7 +52,8 @@ describe("ac-3 — terse embedded nudges KEPT", () => {
 describe("ac-3 — verbose blocks CHANGED (centralized), not dropped", () => {
   it("the get_doc coverage header is now seat-composed (verbose && get_doc)", () => {
     tagAc(AC(3));
-    expect(toolSpecs).toMatch(/ctx\.toolName === "get_doc"[\s\S]*?formatCoverageHeader\(/);
+    // spec-511 t-15: keyed on readTool (ctx.readAs ?? ctx.toolName).
+    expect(toolSpecs).toMatch(/readTool === "get_doc"[\s\S]*?formatCoverageHeader\(/);
   });
   it("the handler footer nudges route through the footer slot as structured signals", () => {
     tagAc(AC(3));

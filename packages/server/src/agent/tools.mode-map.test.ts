@@ -95,7 +95,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "get_doc",
     "issue",
     "list_issues",
-    "get_issue",
+    // spec-511 t-15: get_issue is get(view: content) — see operation-gates for the verb.
+    "get",
     "search_issues",
   ],
   // spec-300 t-15 (dec-23, ac-50): the SKILLS agent's subset — the read/grounding

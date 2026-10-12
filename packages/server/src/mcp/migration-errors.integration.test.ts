@@ -129,6 +129,13 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   accept_ac_supersession: { ref: `${D}/comments/c-4` },
   reject_ac_supersession: { ref: `${D}/comments/c-4` },
   discontinue_test_events: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
+  // spec-511 t-15: the read tail folds into get(ref, view)
+  get_ac: { ref: `${D}/acs/ac-2` },
+  get_issue: { ref: `${D}/issues/issue-1` },
+  get_test_matrix: { ref: `${D}/acs/ac-2` },
+  export_doc: { ref: D },
+  get_prompt: { ref: D },
+  get_spec_roles: { ref: D },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -263,6 +270,12 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     tool: "ac_discontinue_events",
     arguments: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
   },
+  get_ac: { tool: "get", arguments: { ref: `${D}/acs/ac-2`, view: "content" } },
+  get_issue: { tool: "get", arguments: { ref: `${D}/issues/issue-1`, view: "content" } },
+  get_test_matrix: { tool: "get", arguments: { ref: `${D}/acs/ac-2`, view: "tests" } },
+  export_doc: { tool: "get", arguments: { ref: D, view: "export" } },
+  get_prompt: { tool: "get", arguments: { ref: D, view: "prompt" } },
+  get_spec_roles: { tool: "get", arguments: { ref: D, view: "roles" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

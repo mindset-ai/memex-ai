@@ -184,14 +184,14 @@ const SKIPS = new Map<string, string>([
   // emit no UUID; that ref-emission is asserted directly in
   // mcp/test-event-tools.integration. A dedicated probe here would need a
   // throwaway AC + seeded test_events fixture.
-  ["get_test_matrix", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
   ["ac_discontinue_events", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
   // get_information returns prose (topic index or topic body), never an entity ref.
   ["get_information", "Read-only guidance tool — returns markdown prose, not a memex entity ref"],
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff
   // explanation) — prompt prose interpolated from slugs/handles, never a UUID.
   // Output asserted byte-for-byte in agent/get-prompt.spec-263.integration.
-  ["get_prompt", "Read-only prompt tool — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
+  // spec-511 t-15: get_prompt is get(view: prompt); skipped per operation.
+  ["get:prompt", "Read-only prompt view — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
   // provision_ac_emission (spec-234) returns a raw emission key + the integration
   // guidance markdown — deliberately NOT a terse `ref:` confirmation. Exercised in
   // agent/spec-234-provision-ac-emission.integration.
@@ -206,7 +206,8 @@ const SKIPS = new Map<string, string>([
   // comment thread expanded inline), not a terse per-entity confirmation — the
   // b-36 D-8 ref:/no-UUID terseness invariant doesn't apply. Exercised in
   // doc-export.integration.
-  ["export_doc", "lossless full-document markdown export, not a terse entity confirmation; covered by doc-export.integration"],
+  // spec-511 t-15: export_doc is get(view: export); skipped per operation.
+  ["get:export", "lossless full-document markdown export, not a terse entity confirmation; covered by doc-export.integration"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -751,7 +752,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       ["list_acs", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
-      ["get_ac", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
+      // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
+      ["get:content", { input: () => ({ view: "content", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
+      ["get:tests", { input: () => ({ view: "tests", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
       [
         "ac:update",
         {
@@ -787,7 +790,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       ["list_issues", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
-      ["get_issue", { input: () => ({ ref: refForChild(slugs, docHandle, "issues", issueSeqForGet) }) }],
+      // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
+      // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [
         "issue:update",
         {
@@ -829,7 +833,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // ── Per-Spec roles + assignment (spec-118) ──
       // All four take a Spec ref + (for the user-acting three) a user id. Each
       // emits the affected Spec/entity ref with no raw UUID in the terse body.
-      ["get_spec_roles", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
+      ["get:roles", { input: () => ({ view: "roles", ref: refForDoc(slugs, docHandle) }) }],
       [
         "role:set",
         { input: () => ({ verb: "set", ref: refForDoc(slugs, docHandle), user: userId, role: "editor" }) },
@@ -934,7 +938,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       const verbKeys = operationsOf(spec.name);
       const keys = [...cases.keys()];
       if (verbKeys.length > 1) {
-        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+        // spec-511 t-15: one verb may be skipped on its own (`get:prompt`), with its reason.
+        for (const key of verbKeys) if (!keys.includes(key) && !SKIPS.has(key)) missing.push(key);
       } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
         missing.push(spec.name);
       }

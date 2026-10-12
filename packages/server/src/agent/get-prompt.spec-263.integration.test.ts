@@ -152,7 +152,7 @@ describe("get_prompt — current-phase handoff selection (ac-6)", () => {
     tagAc(AC(6));
     expect(HANDOFF_BUTTON_BY_PHASE[phase]).toBe(buttonId);
     const doc = await makeSpec(`GetPrompt ${phase} Spec`, phase);
-    const out = await spec("get_prompt").handler({ ref: specRef(doc.handle) }, ctxFor());
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor());
 
     const expected = toButtonPrompt({
       dataset: BASE_SCAFFOLD,
@@ -181,7 +181,7 @@ describe("get_prompt — no-handoff phases explain themselves (ac-7, ac-4)", () 
       tagAc(AC(7));
       tagAc(AC(4));
       const doc = await makeSpec(`GetPrompt ${phase} Spec`, phase);
-      const out = await spec("get_prompt").handler({ ref: specRef(doc.handle) }, ctxFor());
+      const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor());
       expect(out.length).toBeGreaterThan(0);
       expect(out).toBe(GET_PROMPT_PROSE.noHandoff(phase));
       // Names the valid states so an agent can relay it usefully.
@@ -194,8 +194,10 @@ describe("get_prompt — no-handoff phases explain themselves (ac-7, ac-4)", () 
 
   it("accepts no phase/buttonId override arguments (ref + shared verbose only)", () => {
     tagAc(AC(7));
-    const fields = Object.keys(spec("get_prompt").schema);
-    expect(fields.sort()).toEqual(["ref", "verbose"]);
+    // spec-511 t-15: the prompt read is get(view: prompt); get takes ref + view +
+    // the shared verbose, and no phase/buttonId override.
+    const fields = Object.keys(spec("get").schema);
+    expect(fields.sort()).toEqual(["ref", "verbose", "view"]);
   });
 });
 
@@ -221,7 +223,7 @@ describe("get_prompt — Org appends + byte-parity with the UI button (ac-8, ac-
     tagAc(AC(8));
     const doc = await makeSpec("GetPrompt Org Spec", "build");
     const org = [orgBlock("opening-build-handoff", "ORG-APPEND-263: follow the acme deploy rules.")];
-    const out = await spec("get_prompt").handler({ ref: specRef(doc.handle) }, ctxFor(org));
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
     expect(out).toContain("ORG-APPEND-263: follow the acme deploy rules.");
   });
 
@@ -231,7 +233,7 @@ describe("get_prompt — Org appends + byte-parity with the UI button (ac-8, ac-
     tagAc(AC(3));
     const doc = await makeSpec("GetPrompt Parity Spec", "verify");
     const org = [orgBlock("verify-spec", "ORG-APPEND-263: verify against staging first.")];
-    const out = await spec("get_prompt").handler({ ref: specRef(doc.handle) }, ctxFor(org));
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
 
     // EXACTLY what PromptButton.tsx produces: toButtonPrompt over the same
     // scaffold dataset, node, interpolation context, and orgBlocks.
@@ -255,24 +257,25 @@ describe("get_prompt — manifest + catalogue registration (ac-10, ac-5, ac-1)",
   it("is in the @memex/shared manifest as a read-only read-group tool", () => {
     tagAc(AC(10));
     tagAc(AC(5));
-    const entry = toolManifest.find((e) => e.name === "get_prompt");
+    // spec-511 t-15: get_prompt is now get's `prompt` view (a retired alias).
+    const entry = toolManifest.find((e) => e.name === "get");
     expect(entry).toBeDefined();
     expect(entry?.group).toBe("read");
     expect(entry?.readOnlyHint).toBe(true);
-    expect(entry?.verbs.get.homePhase).toBeNull();
+    expect(entry?.verbs.prompt.homePhase).toBeNull();
   });
 
   it("a matching ToolSpec is registered (read-only annotations) and callable end-to-end", async () => {
     tagAc(AC(10));
     tagAc(AC(5));
     tagAc(AC(1));
-    const s = spec("get_prompt");
+    const s = spec("get");
     expect(s.annotations.readOnlyHint).toBe(true);
     expect(s.annotations.destructiveHint).toBe(false);
     // Callable without the web UI: resolves the Spec and returns the
     // current-phase handoff, ready to act on.
     const doc = await makeSpec("GetPrompt MCP Spec", "build");
-    const out = await s.handler({ ref: specRef(doc.handle) }, ctxFor());
+    const out = await s.handler({ ref: specRef(doc.handle), view: "prompt" }, ctxFor());
     expect(out).toBe(
       toButtonPrompt({
         dataset: BASE_SCAFFOLD,
@@ -287,11 +290,10 @@ describe("get_prompt — manifest + catalogue registration (ac-10, ac-5, ac-1)",
     const doc = await createDocDraft(memexId, "GetPrompt Standard", "a standard", "standard");
     createdDocIds.push(doc.id);
     await expect(
-      spec("get_prompt").handler(
-        { ref: `${slugs.namespace}/${slugs.memex}/standards/${doc.handle}` },
+      spec("get").handler({ view: "prompt", ref: `${slugs.namespace}/${slugs.memex}/standards/${doc.handle}` },
         ctxFor(),
       ),
-    ).rejects.toThrow(/Spec/);
+    ).rejects.toThrow(/does not apply to a Standard ref/);
   });
 });
 
@@ -385,10 +387,10 @@ describe("get_prompt pointer rides the handoff essence at the footer moments (ac
     expect(footer).toContain(POINTER);
   });
 
-  it("get_prompt's own response footer does NOT point at itself", async () => {
+  it("the prompt read's own response footer does NOT point at itself", async () => {
     tagAc(AC(11));
     const doc = await makeSpec("Pointer Self Spec", "build");
-    const ctx: ToolCtx = { ...ctxFor(), toolName: "get_prompt" };
+    const ctx: ToolCtx = { ...ctxFor(), toolName: "get", toolOperation: "get:prompt" };
     const env = await composeGuidanceEnvelope(memexId, doc.id, ctx);
     expect(env.footer ?? "").not.toContain(POINTER);
   });
@@ -418,7 +420,7 @@ describe("get_prompt — documentation + prose home (ac-12)", () => {
       "utf8",
     );
     const topic = JSON.parse(raw) as { body: string };
-    expect(topic.body).toContain("get_prompt");
+    expect(topic.body).toContain("view: 'prompt'");
     // Documents the semantics, not just the name: current phase + the same
     // text as the web UI's copy-prompt button.
     expect(topic.body.toLowerCase()).toContain("copy-prompt button");
@@ -426,7 +428,7 @@ describe("get_prompt — documentation + prose home (ac-12)", () => {
 
   it("the manifest description states when to call it", () => {
     tagAc(AC(12));
-    const entry = toolManifest.find((e) => e.name === "get_prompt");
+    const entry = toolManifest.find((e) => e.name === "get");
     expect(entry?.summary).toMatch(/after orienting on a Spec/i);
     expect(entry?.summary).toMatch(/phase transition/i);
   });
@@ -435,7 +437,7 @@ describe("get_prompt — documentation + prose home (ac-12)", () => {
     tagAc(AC(12));
     // The pointer and no-handoff prose the server sites consume are the
     // GET_PROMPT_PROSE exports — single home per std-15/std-23.
-    expect(GET_PROMPT_PROSE.pointer).toContain("get_prompt");
+    expect(GET_PROMPT_PROSE.pointer).toContain("view: 'prompt'");
     expect(GET_PROMPT_PROSE.noHandoff("draft")).toContain("specify");
   });
 });

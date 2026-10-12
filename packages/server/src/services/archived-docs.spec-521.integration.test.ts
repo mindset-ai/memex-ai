@@ -192,13 +192,13 @@ describe("ac-1 — child refs under an archived Spec are unreachable to agents",
   it("in-app agent surface: get_ac on an archived Spec's AC is refused", async () => {
     tagAc(AC(1));
     await expect(
-      executeServerTool(memexId, "get_ac", { ref: archivedAcRef }, devUserId),
+      executeServerTool(memexId, "get", { ref: archivedAcRef }, devUserId),
     ).rejects.toThrow(NotFoundError);
   });
 
   it("in-app agent surface: get_ac on a LIVE Spec's AC still returns the AC", async () => {
     tagAc(AC(1));
-    const out = await executeServerTool(memexId, "get_ac", { ref: liveAcRef }, devUserId);
+    const out = await executeServerTool(memexId, "get", { ref: liveAcRef }, devUserId);
     expect(out).toContain("A live acceptance criterion.");
   });
 
@@ -214,7 +214,7 @@ describe("ac-1 — child refs under an archived Spec are unreachable to agents",
     const mcpErr = await resolveRefForUser(devUserId, archivedAcRef).catch((e: Error) => e);
     const agentErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);
@@ -275,13 +275,13 @@ describe("ac-12 — an archived Spec's child ref is indistinguishable from one t
     const ghostRef = `${nsSlug}/main/specs/${NEVER_EXISTED_HANDLE}/acs/ac-1`;
     const archivedErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);
     const ghostErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: ghostRef },
       devUserId,
     ).catch((e: Error) => e);
@@ -296,7 +296,7 @@ describe("ac-12 — an archived Spec's child ref is indistinguishable from one t
     const mcpErr = await resolveRefForUser(devUserId, archivedAcRef).catch((e: Error) => e);
     const agentErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);

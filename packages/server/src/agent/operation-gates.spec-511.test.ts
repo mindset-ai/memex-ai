@@ -128,7 +128,9 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       section: { admitted: ["add", "update", "retitle"], refused: ["edit", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
     },
-    issues: {},
+    // spec-511 t-15: get_issue folded into get; the issues agent reads by
+    // content, never the test matrix, an export, the prompt or the roles.
+    issues: { get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles"] } },
     skills: {},
   };
 

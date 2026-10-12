@@ -260,6 +260,7 @@ describe("b-68 t-7 ac-23: mcp-descriptions.md files are retired", () => {
           : {}),
         // spec-511 t-11: the argument a verb tool dispatches on — phase-agnostic.
         ...(entry.verbArg !== undefined ? { verbArg: expect.any(String) } : {}),
+        ...(entry.defaultVerb !== undefined ? { defaultVerb: expect.any(String) } : {}),
       });
     }
   });
