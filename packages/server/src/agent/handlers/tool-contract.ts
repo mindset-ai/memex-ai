@@ -513,9 +513,10 @@ export interface ToolSpec {
   handler: (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
 }
 
-/** spec-511 t-15: a read `get(ref, view)` dispatches to — a former tool's body,
- *  kept whole so each view answers exactly as the tool it replaced. */
-export type ReadView = Omit<ToolSpec, "name">;
+/** spec-511 t-15: a read `get(ref, view)` dispatches to — a former tool's
+ *  handler, unchanged, so each view answers exactly as the tool it replaced. Its
+ *  name, annotations and schema left with the tool: `get` declares its own. */
+export type ReadView = Pick<ToolSpec, "handler">;
 
 // ══════════════════════════════════════
 // Shared description fragments

@@ -476,14 +476,6 @@ export const issuesTools: ToolSpec[] = [
  *  `get_issue` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const issueContentView: ReadView = {
-  annotations: { title: "Get issue", readOnlyHint: true, destructiveHint: false },
-  description:
-    "Get a single Issue by canonical ref. Returns the type, status, severity, title, and " +
-    "(in verbose mode) the body.",
-  schema: {
-    ref: z.string().describe("Canonical ref to the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);

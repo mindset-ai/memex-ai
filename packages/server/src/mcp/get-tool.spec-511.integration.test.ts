@@ -23,6 +23,10 @@ const AC_SUBREF = `${SPEC}/acs/ac-19`;
 const AC_HINT = `${SPEC}/acs/ac-25`;
 const AC_PARITY = `${SPEC}/acs/ac-26`;
 const AC_VIEWS = `${SPEC}/acs/ac-28`;
+const AC_NO_ORIENT = `${SPEC}/acs/ac-18`;
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** The spec-249 status overview leads with `decisions: N (M unresolved) · tasks: …`. */
+const OVERVIEW = /decisions: \d+ \(\d+ unresolved\) · tasks:/;
 const AC_ALIAS = `${SPEC}/acs/ac-11`;
 
 const FOLDED: Record<string, string> = {
@@ -114,10 +118,19 @@ describe("get(view: content) answers exactly as get_doc for the same ref (ac-19,
     tagAc(AC_PARITY);
     const ref = `${specRef}${suffix}`;
     for (const verbose of [undefined, true]) {
-      const viaGet = await body("get", { ref, verbose });
-      expect(viaGet, `${ref} verbose=${verbose}`).toBe(await body("get_doc", { ref, verbose }));
-      expect(viaGet.length).toBeGreaterThan(0);
+      // The WHOLE response, footer included: get_doc's orient overview and ACTIVITY
+      // block ride the footer, and get must carry them exactly as get_doc does.
+      const viaGet = await call("get", { ref, verbose });
+      expect(viaGet, `${ref} verbose=${verbose}`).toBe(await call("get_doc", { ref, verbose }));
+      expect(splitToolResult(viaGet).body.length).toBeGreaterThan(0);
     }
+  });
+
+  it("the document read carries get_doc's orient overview and ACTIVITY block", async () => {
+    tagAc(AC_PARITY);
+    const footer = splitToolResult(await call("get", { ref: specRef })).footer ?? "";
+    expect(footer).toMatch(OVERVIEW);
+    expect(footer).toContain("── ACTIVITY ──");
   });
 
   it("a sub-ref returns the child, not the document", async () => {
@@ -132,7 +145,11 @@ describe("each folded read is a view of get (ac-28)", () => {
   it("content on an AC ref and an Issue ref", async () => {
     tagAc(AC_VIEWS);
     expect(await body("get", { ref: `${specRef}/acs/ac-1` })).toContain('[scope, active] "Rows are cached."');
-    expect(await body("get", { ref: `${specRef}/issues/issue-1` })).toContain("Check eviction");
+    const issue = await body("get", { ref: `${specRef}/issues/issue-1` });
+    expect(issue).toContain("Check eviction");
+    // The terse read names the Issue by ref and never leaks its UUID (b-36 D-8).
+    expect(issue).toContain(`ref: ${specRef}/issues/issue-1`);
+    expect(issue).not.toMatch(UUID_RE);
   });
 
   it("tests on an AC ref is the per-identifier digest", async () => {
@@ -169,6 +186,21 @@ describe("each folded read is a view of get (ac-28)", () => {
     expect(await body(resolved.tool, resolved.arguments)).toBe(
       await body("get", { ref: `${specRef}/acs/ac-1`, view: "tests" }),
     );
+  });
+});
+
+describe("no view but a document read gains the orient overview (ac-18)", () => {
+  it.each([
+    ["content on an AC", "/acs/ac-1", undefined],
+    ["content on an Issue", "/issues/issue-1", undefined],
+    ["tests on an AC", "/acs/ac-1", "tests"],
+    ["roles on the Spec", "", "roles"],
+  ])("%s", async (_label, suffix, view) => {
+    tagAc(AC_NO_ORIENT);
+    const res = await call("get", { ref: `${specRef}${suffix}`, view });
+    expect(res).not.toMatch(OVERVIEW);
+    // The control: the same Spec's document read does carry it.
+    expect(await call("get_doc", { ref: specRef })).toMatch(OVERVIEW);
   });
 });
 

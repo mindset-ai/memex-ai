@@ -846,16 +846,6 @@ export const acsTools: ToolSpec[] = [
  *  `get_ac` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const acContentView: ReadView = {
-  annotations: { title: "Get acceptance criterion", readOnlyHint: true, destructiveHint: false },
-  description:
-    "Get a single AC by canonical ref. Returns the kind, status, statement, " +
-    "and (in verbose mode) the full record.",
-  schema: {
-    ref: z.string().describe(
-      "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-    ),
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);
@@ -900,27 +890,6 @@ export const acContentView: ReadView = {
  *  `get_test_matrix` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const testsView: ReadView = {
-  annotations: {
-    title: "Read an AC's test-event matrix",
-    readOnlyHint: true,
-    destructiveHint: false,
-  },
-  description:
-    "Read the per-`test_identifier` test-event digest for one AC, keyed by its " +
-    "canonical ref. One row per identifier: latest (non-hidden) status, last run " +
-    "time, emission count, and two flags — `PINNING red` (this identifier's latest " +
-    "emission is fail/error, so it holds the AC red) and `retired (hidden)` (a legacy " +
-    "hidden row, invisible to the verdict — kept for audit; the column is frozen). " +
-    "Use this when an AC reads `failing`/`stale` " +
-    "to find WHICH identifier is responsible — then, if you renamed/deleted that test " +
-    "in the codebase, retire its orphan with `ac_discontinue_events`. See " +
-    "`get_information(topic='orphaned-test-events')`.",
-  schema: {
-    ref: z.string().describe(
-      "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-    ),
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);

@@ -731,20 +731,6 @@ export const docsTools: ToolSpec[] = [
  *  `get_prompt` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const promptView: ReadView = {
-  // spec-263 — the phase handoff prompt, fetched from inside the coding
-  // session. Same scaffold node, same composition path, same Org appends as
-  // the web UI's copy-prompt button: the two surfaces cannot drift (std-23).
-  annotations: { title: "Get handoff prompt", readOnlyHint: true, destructiveHint: false },
-  description:
-    "Get the handoff prompt for a Spec's CURRENT phase — the exact text the web UI's copy-prompt button produces (specify → plan handoff, build → build handoff, verify → verify handoff), composed from the shared Scaffold with your Org's additions included. " +
-    "Call it after orienting on a Spec or right after a phase transition, when you need the full handoff prompt to act on. " +
-    "Phases with no handoff (draft, done) return an explanation, never an error. Spec-only.",
-  schema: {
-    ref: z
-      .string()
-      .describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);
@@ -795,18 +781,6 @@ export const promptView: ReadView = {
  *  `export_doc` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const exportView: ReadView = {
-  annotations: { title: "Export document (lossless markdown)", readOnlyHint: true, destructiveHint: false },
-  description:
-    "Export a Spec as lossless markdown with every comment thread expanded inline at its anchor position (HTML-comment-delimited block-quotes). Floating comments are appended per section. This is the form to paste into an external LLM/editor, or hand to a colleague, without losing the conversation. `ref` is a doc-level canonical ref.",
-  schema: {
-    ref: z
-      .string()
-      .describe("Canonical ref to the document to export, e.g. `mindset/main/specs/spec-N`."),
-    // Carried for parity with the shared verbose contract (doc-20 t-10): every
-    // tool exposes VERBOSE_FIELD by identity. export_doc is always lossless, so
-    // the flag is a no-op here, but the field must be present for the audit.
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);

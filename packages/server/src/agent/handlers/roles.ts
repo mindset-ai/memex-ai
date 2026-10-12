@@ -215,15 +215,6 @@ export const rolesTools: ToolSpec[] = [
  *  `get_spec_roles` tool, now a retired alias of `get`. Unchanged, so the view returns
  *  exactly what the tool did. */
 export const rolesView: ReadView = {
-  annotations: { title: "Get Spec roles", readOnlyHint: true, destructiveHint: false },
-  description:
-    "List the editors of a Spec (the elevated members) and report the caller's own resolved role. " +
-    "Reviewers are implicit — they hold no row, so they are not enumerated; a Spec with no editors " +
-    "lists none. Read-only: querying never writes a member row.",
-  schema: {
-    ref: z.string().describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-    verbose: VERBOSE_FIELD,
-  },
   async handler(input, ctx) {
     const ref = input.ref as string;
     const resolved = await resolveRefArg(ctx, ref);
