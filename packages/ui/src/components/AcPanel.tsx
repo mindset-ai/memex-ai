@@ -776,7 +776,7 @@ export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, prompt
             </ul>
             <p className="text-muted">
               Ask the embedded agent to draft Scope ACs from this Spec's
-              purpose, or use <code>create_ac</code> from any MCP client.
+              purpose, or use <code>ac(verb: "create")</code> from any MCP client.
             </p>
           </div>
         </div>

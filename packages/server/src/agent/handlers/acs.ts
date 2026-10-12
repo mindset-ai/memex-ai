@@ -52,6 +52,7 @@ import {
   isDocLikeKind,
   reqCtx,
   resolveRefArg,
+  type ToolCtx,
   type ToolSpec,
 } from "./tool-contract.js";
 
@@ -78,133 +79,341 @@ async function verificationStateForAc(
 }
 
 
+type AcVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+const acCreateVerb: AcVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const kind = input.kind as AcKind;
+  const statement = input.statement as string;
+  const status = (input.status as AcStatus | undefined) ?? "active";
+  const parentDecisionRef = input.parent_decision_ref as string | undefined;
+
+  const resolved = await resolveRefArg(ctx, ref);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `\`ac(verb: "create")\` expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs } = resolved;
+
+  // Resolve optional parent Decision ref to its UUID.
+  // The parent-kind discriminator is the DB `ac_parent_links.parent_kind`
+  // value (CHECK IN ('brief','decision')); it stays "brief" — see
+  // services/acs.ts ParentKind. Not the product noun.
+  let parent: { kind: "brief" | "decision"; id: string } | undefined;
+  if (parentDecisionRef) {
+    const parentResolved = await resolveRefArg(ctx, parentDecisionRef, "parent_decision_ref");
+    if (parentResolved.entity.kind !== "decision") {
+      throw new ValidationError(
+        `parent_decision_ref expects a decision ref; got ${parentResolved.entity.kind}.`,
+      );
+    }
+    parent = { kind: "decision", id: parentResolved.entity.row.id };
+  } else if (kind === "scope") {
+    // Scope AC default parent: the Spec itself, so blast-radius cascades work.
+    parent = { kind: "brief", id: doc.id };
+  }
+
+  const ac = await createAc({
+    memexId,
+    briefId: doc.id,
+    kind,
+    statement,
+    status,
+    parent,
+  }, reqCtx(ctx));
+
+  // spec-219 comb-through: count-aware AC call-to-action. The handler parks
+  // DATA only; renderFooterSignal owns every word. For implementation ACs it
+  // also parks the build-gate picture (resolved-decision coverage + open
+  // decisions) so the footer can push toward build the moment it's earned —
+  // the only phone-home Memex has for "stop lingering in specify while code is
+  // being written". Sourced from the rubric's own coverage helper so the
+  // footer and assess_spec speak with one voice. Net-new guidance.
+  // spec-560 dec-2: DEFERRED, not computed here. These three reads happen after
+  // `createAc` committed, and they exist only to decorate the footer — so a
+  // transient in any of them used to turn a created AC into `Unexpected server
+  // error` (ac-10). Parking a thunk moves them behind composeGuidanceEnvelope's
+  // `afterCommit`; the closure keeps `doc` and `kind` without threading context.
+  if (ctx.footerSlot) {
+    ctx.footerSlot.compute = async () => {
+      const sameKind = await listAcsForBrief(memexId, doc.id, { kind, status: "active" });
+      let coverage:
+        | { phase: string; resolvedCount: number; uncovered: string[]; open: string[] }
+        | undefined;
+      if (kind === "implementation") {
+        const [allDecs, cov] = await Promise.all([
+          listDecisions(memexId, doc.id),
+          listResolvedDecisionImplAcCoverage(memexId, doc.id),
+        ]);
+        coverage = {
+          phase: doc.status,
+          resolvedCount: cov.length,
+          uncovered: cov
+            .filter((c) => c.implementationAcCount === 0)
+            .map((c) => c.decisionHandle),
+          open: allDecs.filter((d) => d.status === "open").map((d) => `dec-${d.seq}`),
+        };
+      }
+      return {
+        kind: "ac_created",
+        acKind: kind,
+        sameKindCount: sameKind.length,
+        coverage,
+      };
+    };
+  }
+
+  const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
+  if (ctx.verbose) {
+    return `Created AC ${acRef} (${kind}, status=${status}): "${statement}"` +
+      (parent ? ` linked to ${parent.kind}` : "");
+  }
+  return `ref: ${acRef} [${kind}, ${status}]`;
+};
+
+const acUpdateVerb: AcVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const statement = input.statement as string;
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "ac") {
+    throw new ValidationError(
+      `\`ac(verb: "update")\` expects an ac ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const ac = await updateAc(memexId, entity.row.id, statement, reqCtx(ctx));
+  const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
+  if (ctx.verbose) {
+    return `Updated ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"`;
+  }
+  return `Updated ref: ${acRef} [${ac.kind}, ${ac.status}]`;
+};
+
+const acLinkVerb: AcVerb = async (input, ctx) => {
+  const acRefArg = input.ref as string;
+  const decisionRef = input.decision_ref as string;
+
+  const acResolved = await resolveRefArg(ctx, acRefArg, "ref");
+  if (acResolved.entity.kind !== "ac") {
+    throw new ValidationError(
+      `\`ac(verb: "link")\` expects an ac ref; got ${acResolved.entity.kind}.`,
+    );
+  }
+  const parentResolved = await resolveRefArg(ctx, decisionRef, "decision_ref");
+  if (parentResolved.entity.kind !== "decision") {
+    throw new ValidationError(
+      `decision_ref expects a decision ref; got ${parentResolved.entity.kind}.`,
+    );
+  }
+  await linkAcToParent(acResolved.memexId, acResolved.entity.row.id, {
+    kind: "decision",
+    id: parentResolved.entity.row.id,
+  });
+  const acRefOut = buildChildRef(acResolved.slugs, acResolved.doc, {
+    type: "acs",
+    seq: acResolved.entity.row.seq,
+  });
+  const decRefOut = buildChildRef(parentResolved.slugs, parentResolved.doc, {
+    type: "decisions",
+    seq: parentResolved.entity.row.seq,
+  });
+  return `Linked ref: ${acRefOut} to ref: ${decRefOut}`;
+};
+
+const supersessionProposeVerb: AcVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "ac") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "propose")\` expects an ac ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  // std-10: the decision is addressed by its canonical dec-N ref, and
+  // resolveRefArg is what rejects a raw UUID at the boundary — the same guard
+  // the `ref` argument gets, rather than a parallel check of our own (ac-18).
+  const resolvedDecision = await resolveRefArg(ctx, input.decision_ref as string);
+  if (resolvedDecision.entity.kind !== "decision") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "propose")\` expects a decision ref for decision_ref; got ${resolvedDecision.entity.kind}.`,
+    );
+  }
+
+  const { memexId, doc, slugs, entity } = resolved;
+  const result = await proposeAcSupersession(
+    {
+      memexId,
+      acId: entity.row.id,
+      decisionId: resolvedDecision.entity.row.id,
+      proposedStatement: (input.proposed_statement as string | undefined) ?? null,
+      rationale: input.rationale as string | undefined,
+    },
+    reqCtx(ctx),
+  );
+  const commentRef = buildChildRef(slugs, doc, {
+    type: "comments",
+    seq: result.comment.seq,
+  });
+  return (
+    `Supersession PROPOSED (ref: ${commentRef}) — nothing has changed yet. ` +
+    `The criterion still reads as it did and keeps its current verdict; a human accepts it with ac_supersession({ verb: 'accept', ref: '${commentRef}' }).`
+  );
+};
+
+const supersessionAcceptVerb: AcVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "comment") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "accept")\` takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${input.ref as string}".`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const result = await acceptAcSupersession(memexId, entity.row.id, reqCtx(ctx));
+  const retiredRef = buildChildRef(slugs, doc, {
+    type: "acs",
+    seq: result.superseded.seq,
+  });
+  if (!result.successor) {
+    return `Superseded ref: ${retiredRef} — retired with no replacement. Its statement is preserved as written.`;
+  }
+  const successorRef = buildChildRef(slugs, doc, {
+    type: "acs",
+    seq: result.successor.seq,
+  });
+  return (
+    `Superseded ref: ${retiredRef} (statement preserved as written) and created ref: ${successorRef} in its place. ` +
+    `${successorRef} is UNTESTED — it earns its own verdict; the old evidence stays attached to the criterion that earned it.`
+  );
+};
+
+const supersessionRejectVerb: AcVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "comment") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "reject")\` takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${input.ref as string}".`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const comment = await rejectAcSupersession(memexId, entity.row.id, reqCtx(ctx));
+  const commentRef = buildChildRef(slugs, doc, { type: "comments", seq: comment.seq });
+  return `Rejected ref: ${commentRef}. The criterion is unchanged.`;
+};
+
+// spec-511 t-13: what each verb cannot do without, and what it refuses rather than
+// ignores, checked before any lookup or write. One schema serves a tool's verbs, and
+// the in-app path does not run zod, so an argument another verb owns would otherwise
+// reach a verb that drops it in silence. update_ac and link_ac_to_decision each
+// required their two arguments; create_ac required ref, kind and statement.
+const AC_VERBS: Readonly<
+  Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  create: { run: acCreateVerb, needs: ["ref", "kind", "statement"], forbids: ["decision_ref"] },
+  update: {
+    run: acUpdateVerb,
+    needs: ["ref", "statement"],
+    forbids: ["kind", "status", "parent_decision_ref", "decision_ref"],
+  },
+  link: {
+    run: acLinkVerb,
+    needs: ["ref", "decision_ref"],
+    forbids: ["kind", "statement", "status", "parent_decision_ref"],
+  },
+};
+
+// propose names the AC and the superseding decision; accept and reject take the
+// proposal's comment ref "and nothing else, so what lands is exactly what was reviewed".
+const SUPERSESSION_VERBS: Readonly<
+  Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>
+> = {
+  propose: { run: supersessionProposeVerb, needs: ["ref", "decision_ref"], forbids: [] },
+  accept: {
+    run: supersessionAcceptVerb,
+    needs: ["ref"],
+    forbids: ["decision_ref", "proposed_statement", "rationale"],
+  },
+  reject: {
+    run: supersessionRejectVerb,
+    needs: ["ref"],
+    forbids: ["decision_ref", "proposed_statement", "rationale"],
+  },
+};
+
+/** An argument name as inline code. Not a nested template literal: the b-68 drift guard
+ *  scans backtick spans with a regex that a literal inside a literal desynchronises. */
+const asCode = (arg: string): string => ["`", arg, "`"].join("");
+
+/** Dispatch one call through a verb table: the verb must be an own key, every `needs`
+ *  argument present and non-empty, no `forbids` argument supplied. */
+function runVerb(
+  tool: string,
+  table: Readonly<Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>>,
+  input: Record<string, unknown>,
+  ctx: ToolCtx,
+): Promise<string> {
+  // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+  // The in-app path does not run the zod schema, so this check is the one that holds.
+  const verb =
+    typeof input.verb === "string" && Object.hasOwn(table, input.verb) ? table[input.verb] : undefined;
+  if (!verb) {
+    throw new ValidationError(
+      `Unknown verb ${JSON.stringify(input.verb)} for \`${tool}\` — use one of ${Object.keys(table).join(", ")}.`,
+    );
+  }
+  const name = input.verb as string;
+  const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
+  if (missing.length > 0) {
+    throw new ValidationError(
+      `\`${tool}(verb: "${name}")\` needs ${missing.map(asCode).join(" and ")}.`,
+    );
+  }
+  const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
+  if (supplied.length > 0) {
+    throw new ValidationError(
+      `\`${tool}(verb: "${name}")\` does not take ${supplied.map(asCode).join(", ")}.`,
+    );
+  }
+  return verb.run(input, ctx);
+}
+
 export const acsTools: ToolSpec[] = [
   {
-    name: "create_ac",
-    annotations: { title: "Create acceptance criterion", readOnlyHint: false, destructiveHint: false },
+    // spec-511 t-13: folded from create_ac, update_ac and link_ac_to_decision (retired
+    // aliases). Every verb is home to specify, so the in-app creation surface keeps it.
+    name: "ac",
+    annotations: { title: "Acceptance criterion", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create an acceptance criterion (AC) under a Spec. Two flavours: " +
-      "`kind: 'scope'` for manager-authored plain-English outcome commitments " +
-      "(typically authored with the Spec and rendered with the Spec body), and " +
-      "`kind: 'implementation'` for technical assertions spawned from a resolved " +
-      "Decision (typically auto-accepted; pass `parent_decision_ref` to link). " +
-      "ACs are addressable as `ac-N` and have zero or more tests in the codebase " +
-      "that emit pass/fail events to POST /api/test-events tagged with the AC handle. " +
-      "Before you write the verifying test for an implementation-kind AC you create here, " +
-      "MUST call `get_information(topic='ac-emission')` if you haven't already — the " +
-      "test-tagging mechanism is silent and undetectable if skipped.",
+      "An acceptance criterion (AC) on a Spec, by verb.\n" +
+      "  - **create** (Spec ref, kind, statement): two flavours. `kind: 'scope'` for manager-authored plain-English outcome commitments (typically authored with the Spec and rendered with the Spec body); `kind: 'implementation'` for technical assertions spawned from a resolved Decision (typically auto-accepted; pass `parent_decision_ref` to link). ACs are addressable as `ac-N` and have zero or more tests in the codebase that emit pass/fail events to POST /api/test-events tagged with the AC handle. Before you write the verifying test for an implementation-kind AC you create here, MUST call `get_information(topic='ac-emission')` if you haven't already — the test-tagging mechanism is silent and undetectable if skipped.\n" +
+      "  - **update** (AC ref, statement): the statement text only; kind is fixed at creation. Use it to polish wording, sharpen falsifiability, or fix typos while a criterion is still unsatisfied. REFUSES a criterion that already reads as satisfied — one verified by a passing test, or manually accepted — because editing it would retroactively change what those passing tests proved. Route that change through `ac_supersession(verb: 'propose')`, which records the decision authorising it and leaves the original statement intact.\n" +
+      "  - **link** (AC ref, decision_ref): add a parent-Decision link to an existing AC, for one associated with a Decision that wasn't its origin (e.g. cross-cutting implementation ACs spawned from multiple Decisions). For a typical Decision-spawned AC, pass `parent_decision_ref` to create instead.",
     schema: {
+      verb: z.enum(["create", "update", "link"]).describe("create | update | link."),
       ref: z.string().describe(
-        "Canonical ref to the parent Spec, e.g. `mindset/main/specs/spec-N`.",
+        "create: canonical ref to the parent Spec, e.g. `mindset/main/specs/spec-N`. update / link: canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
       ),
-      kind: z.enum(["scope", "implementation"]).describe(
-        "AC flavour: 'scope' for manager-authored outcome commitments, " +
+      kind: z.enum(["scope", "implementation"]).optional().describe(
+        "create (required): 'scope' for manager-authored outcome commitments, " +
         "'implementation' for agent-spawned technical assertions.",
       ),
-      statement: z.string().describe(
-        "The forward-facing statement of what the system must do. Plain English " +
-        "for scope; technical/mechanism-shaped for implementation.",
+      statement: z.string().optional().describe(
+        "create / update (required): the forward-facing statement of what the system must do. " +
+        "Plain English for scope; technical/mechanism-shaped for implementation. Must be non-empty.",
       ),
       status: z.enum(["proposed", "active"]).optional().describe(
-        "Initial status. Default 'active' (the auto-accept path). Use 'proposed' " +
+        "create: initial status. Default 'active' (the auto-accept path). Use 'proposed' " +
         "for ACs that need explicit human review before they take effect.",
       ),
       parent_decision_ref: z.string().optional().describe(
-        "Optional canonical ref to a parent Decision (for Implementation ACs), " +
+        "create: optional canonical ref to a parent Decision (for Implementation ACs), " +
         "e.g. `mindset/main/specs/spec-N/decisions/dec-N`. If omitted, no Decision " +
         "parent is recorded; for Scope ACs, the AC's parent is the Spec itself.",
+      ),
+      decision_ref: z.string().optional().describe(
+        "link (required): canonical ref to the parent Decision to add, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
       ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const ref = input.ref as string;
-      const kind = input.kind as AcKind;
-      const statement = input.statement as string;
-      const status = (input.status as AcStatus | undefined) ?? "active";
-      const parentDecisionRef = input.parent_decision_ref as string | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `create_ac expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-
-      // Resolve optional parent Decision ref to its UUID.
-      // The parent-kind discriminator is the DB `ac_parent_links.parent_kind`
-      // value (CHECK IN ('brief','decision')); it stays "brief" — see
-      // services/acs.ts ParentKind. Not the product noun.
-      let parent: { kind: "brief" | "decision"; id: string } | undefined;
-      if (parentDecisionRef) {
-        const parentResolved = await resolveRefArg(ctx, parentDecisionRef, "parent_decision_ref");
-        if (parentResolved.entity.kind !== "decision") {
-          throw new ValidationError(
-            `parent_decision_ref expects a decision ref; got ${parentResolved.entity.kind}.`,
-          );
-        }
-        parent = { kind: "decision", id: parentResolved.entity.row.id };
-      } else if (kind === "scope") {
-        // Scope AC default parent: the Spec itself, so blast-radius cascades work.
-        parent = { kind: "brief", id: doc.id };
-      }
-
-      const ac = await createAc({
-        memexId,
-        briefId: doc.id,
-        kind,
-        statement,
-        status,
-        parent,
-      }, reqCtx(ctx));
-
-      // spec-219 comb-through: count-aware AC call-to-action. The handler parks
-      // DATA only; renderFooterSignal owns every word. For implementation ACs it
-      // also parks the build-gate picture (resolved-decision coverage + open
-      // decisions) so the footer can push toward build the moment it's earned —
-      // the only phone-home Memex has for "stop lingering in specify while code is
-      // being written". Sourced from the rubric's own coverage helper so the
-      // footer and assess_spec speak with one voice. Net-new guidance.
-      // spec-560 dec-2: DEFERRED, not computed here. These three reads happen after
-      // `createAc` committed, and they exist only to decorate the footer — so a
-      // transient in any of them used to turn a created AC into `Unexpected server
-      // error` (ac-10). Parking a thunk moves them behind composeGuidanceEnvelope's
-      // `afterCommit`; the closure keeps `doc` and `kind` without threading context.
-      if (ctx.footerSlot) {
-        ctx.footerSlot.compute = async () => {
-          const sameKind = await listAcsForBrief(memexId, doc.id, { kind, status: "active" });
-          let coverage:
-            | { phase: string; resolvedCount: number; uncovered: string[]; open: string[] }
-            | undefined;
-          if (kind === "implementation") {
-            const [allDecs, cov] = await Promise.all([
-              listDecisions(memexId, doc.id),
-              listResolvedDecisionImplAcCoverage(memexId, doc.id),
-            ]);
-            coverage = {
-              phase: doc.status,
-              resolvedCount: cov.length,
-              uncovered: cov
-                .filter((c) => c.implementationAcCount === 0)
-                .map((c) => c.decisionHandle),
-              open: allDecs.filter((d) => d.status === "open").map((d) => `dec-${d.seq}`),
-            };
-          }
-          return {
-            kind: "ac_created",
-            acKind: kind,
-            sameKindCount: sameKind.length,
-            coverage,
-          };
-        };
-      }
-
-      const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
-      if (ctx.verbose) {
-        return `Created AC ${acRef} (${kind}, status=${status}): "${statement}"` +
-          (parent ? ` linked to ${parent.kind}` : "");
-      }
-      return `ref: ${acRef} [${kind}, ${status}]`;
+      return runVerb("ac", AC_VERBS, input, ctx);
     },
   },
   {
@@ -445,7 +654,7 @@ export const acsTools: ToolSpec[] = [
           const handles = naked.map((c) => c.decisionHandle).join(", ");
           tailParts.push(
             `${naked.length} resolved decision${naked.length === 1 ? "" : "s"} (${handles}) ${naked.length === 1 ? "has" : "have"} no implementation AC. ` +
-              `Author at least one via \`create_ac({kind:'implementation', parent_decision_ref:'<dec-ref>', ...})\` before specify→build. ` +
+              `Author at least one via \`ac({verb: 'create', kind:'implementation', parent_decision_ref:'<dec-ref>', ...})\` before specify→build. ` +
               `See \`get_information(topic='decisions-need-acs')\` for the discipline.`,
           );
         }
@@ -471,7 +680,7 @@ export const acsTools: ToolSpec[] = [
         });
         tailParts.push(
           `${failingRows.length} failing AC${failingRows.length === 1 ? "" : "s"} — if a pinning test was renamed/deleted in the codebase, ` +
-            `it's an orphan: retire it with \`discontinue_test_events(ref, test_identifier)\` (inspect first with \`get_test_matrix(ref)\`). ` +
+            `it's an orphan: retire it with \`ac_discontinue_events(ref, test_identifier)\` (inspect first with \`get_test_matrix(ref)\`). ` +
             `See \`get_information(topic='orphaned-test-events')\`.\n${pinLines.join("\n")}`,
         );
       }
@@ -518,7 +727,7 @@ export const acsTools: ToolSpec[] = [
             .join(", ");
           orphanHint =
             `\n⚠ This AC reads failing — pinned by ${ids}. If a pinning test was renamed/deleted in the codebase, ` +
-            `it's an orphan: retire it with \`discontinue_test_events(ref="${acRef}", test_identifier=…)\` ` +
+            `it's an orphan: retire it with \`ac_discontinue_events(ref="${acRef}", test_identifier=…)\` ` +
             `(inspect with \`get_test_matrix(ref="${acRef}")\`). See \`get_information(topic='orphaned-test-events')\`.`;
         }
       } catch {
@@ -546,7 +755,7 @@ export const acsTools: ToolSpec[] = [
       "hidden row, invisible to the verdict — kept for audit; the column is frozen). " +
       "Use this when an AC reads `failing`/`stale` " +
       "to find WHICH identifier is responsible — then, if you renamed/deleted that test " +
-      "in the codebase, retire its orphan with `discontinue_test_events`. See " +
+      "in the codebase, retire its orphan with `ac_discontinue_events`. See " +
       "`get_information(topic='orphaned-test-events')`.",
     schema: {
       ref: z.string().describe(
@@ -582,7 +791,8 @@ export const acsTools: ToolSpec[] = [
     },
   },
   {
-    name: "discontinue_test_events",
+    // spec-511 t-13: was discontinue_test_events (a retired alias), renamed into the ac_ family.
+    name: "ac_discontinue_events",
     annotations: {
       title: "Discontinue (hard-delete) an orphaned test_identifier",
       readOnlyHint: false,
@@ -619,7 +829,7 @@ export const acsTools: ToolSpec[] = [
       const resolved = await resolveRefArg(ctx, ref);
       if (resolved.entity.kind !== "ac") {
         throw new ValidationError(
-          `discontinue_test_events expects an ac ref; got ${resolved.entity.kind}.`,
+          `ac_discontinue_events expects an ac ref; got ${resolved.entity.kind}.`,
         );
       }
       const testIdentifier = input.test_identifier as string;
@@ -653,99 +863,14 @@ export const acsTools: ToolSpec[] = [
     },
   },
   {
-    name: "link_ac_to_decision",
-    annotations: { title: "Link AC to a parent Decision", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Add a parent-Decision link to an existing AC. Used when an AC needs to be " +
-      "associated with a Decision that wasn't its origin (e.g. cross-cutting " +
-      "Implementation ACs spawned from multiple Decisions). For typical " +
-      "Decision-spawned ACs, pass the parent_decision_ref argument to create_ac instead.",
-    schema: {
-      ac_ref: z.string().describe(
-        "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-      ),
-      decision_ref: z.string().describe(
-        "Canonical ref to the parent Decision, e.g. `mindset/main/specs/spec-N/decisions/dec-N`.",
-      ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const acRefArg = input.ac_ref as string;
-      const decisionRef = input.decision_ref as string;
-
-      const acResolved = await resolveRefArg(ctx, acRefArg, "ac_ref");
-      if (acResolved.entity.kind !== "ac") {
-        throw new ValidationError(
-          `ac_ref expects an ac ref; got ${acResolved.entity.kind}.`,
-        );
-      }
-      const parentResolved = await resolveRefArg(ctx, decisionRef, "decision_ref");
-      if (parentResolved.entity.kind !== "decision") {
-        throw new ValidationError(
-          `decision_ref expects a decision ref; got ${parentResolved.entity.kind}.`,
-        );
-      }
-      await linkAcToParent(acResolved.memexId, acResolved.entity.row.id, {
-        kind: "decision",
-        id: parentResolved.entity.row.id,
-      });
-      const acRefOut = buildChildRef(acResolved.slugs, acResolved.doc, {
-        type: "acs",
-        seq: acResolved.entity.row.seq,
-      });
-      const decRefOut = buildChildRef(parentResolved.slugs, parentResolved.doc, {
-        type: "decisions",
-        seq: parentResolved.entity.row.seq,
-      });
-      return `Linked ref: ${acRefOut} to ref: ${decRefOut}`;
-    },
-  },
-  {
-    name: "update_ac",
-    annotations: { title: "Update AC statement", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Update the statement text of an existing AC. Only the statement is " +
-      "mutable here; kind is fixed at creation, and status transitions go " +
-      "through accept_ac / reject_ac. Use this to polish wording, sharpen " +
-      "falsifiability, or fix typos while a criterion is still unsatisfied. " +
-      "REFUSES a criterion that already reads as satisfied — one verified by a " +
-      "passing test, or manually accepted — because editing it would " +
-      "retroactively change what those passing tests proved. Route that change " +
-      "through propose_ac_supersession, which records the decision authorising " +
-      "it and leaves the original statement intact.",
-    schema: {
-      ref: z.string().describe(
-        "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-      ),
-      statement: z.string().describe("New statement text. Must be non-empty."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const statement = input.statement as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "ac") {
-        throw new ValidationError(
-          `update_ac expects an ac ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const ac = await updateAc(memexId, entity.row.id, statement, reqCtx(ctx));
-      const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
-      if (ctx.verbose) {
-        return `Updated ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"`;
-      }
-      return `Updated ref: ${acRef} [${ac.kind}, ${ac.status}]`;
-    },
-  },
-  {
-    name: "delete_ac",
+    // spec-511 t-13: was delete_ac (a retired alias); a hard delete keeps a tool of its own [per std-54].
+    name: "ac_delete",
     annotations: { title: "Delete AC", readOnlyHint: false, destructiveHint: true },
     description:
       "Hard-delete an AC. FK cascades remove its parent links and any " +
-      "task_satisfies_ac rows pointing at it. Prefer reject_ac (status " +
-      "transition, preserves history) over delete for ACs that were " +
-      "considered and dismissed; delete is for accidents or duplicates.",
+      "task_satisfies_ac rows pointing at it. Delete is for accidents or duplicates; " +
+      "retire a criterion that was considered and is now reversed with " +
+      "ac_supersession(verb: 'propose'), which keeps its statement and history.",
     schema: {
       ref: z.string().describe(
         "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
@@ -757,7 +882,7 @@ export const acsTools: ToolSpec[] = [
       const resolved = await resolveRefArg(ctx, ref);
       if (resolved.entity.kind !== "ac") {
         throw new ValidationError(
-          `delete_ac expects an ac ref; got ${resolved.entity.kind}.`,
+          `ac_delete expects an ac ref; got ${resolved.entity.kind}.`,
         );
       }
       const { memexId, doc, slugs, entity } = resolved;
@@ -772,137 +897,45 @@ export const acsTools: ToolSpec[] = [
 
   // ── AC supersession (spec-566 t-2, dec-1 option C) ───────
   //
-  // The price of changing a criterion's meaning. `update_ac` above stays the free
+  // The price of changing a criterion's meaning. `ac(verb: "update")` above stays the free
   // call for polishing wording; these three are what a MATERIAL change costs — a
   // proposal a human accepts, in the same Drift Inbox queue standards proposals
   // already use. Every one of them is a `render_confirmation` act, never something
   // the agent completes on its own.
   {
-    name: "propose_ac_supersession",
-    annotations: { title: "Propose AC supersession", readOnlyHint: false, destructiveHint: false },
+    // spec-511 t-13: folded from propose_ac_supersession, accept_ac_supersession and
+    // reject_ac_supersession (retired aliases). A tool of its own rather than verbs of
+    // `ac`: their home is null, and one off-phase verb would drop `ac` from the in-app
+    // creation surface.
+    name: "ac_supersession",
+    annotations: { title: "AC supersession", readOnlyHint: false, destructiveHint: false },
     description:
-      "Propose that an acceptance criterion be superseded — the call to make when later work REVERSES a criterion, rather than rewriting it with update_ac. " +
-      "This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. " +
-      "You must name the superseding decision (`decision_ref`) — a reversal with no recorded reason is exactly what this verb exists to prevent — and you never supply the criterion's current text: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. " +
-      "Omit `proposed_statement` to retire a criterion with no replacement. Propose this through `render_confirmation` FIRST and never call it until the user confirms.",
+      "Reverse an acceptance criterion on the record, by verb. Every verb is a `render_confirmation` act: propose it FIRST and never call it until the user confirms.\n" +
+      "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. You must name the superseding decision (`decision_ref`) — a reversal with no recorded reason is exactly what this verb exists to prevent — and you never supply the criterion's current text: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement.\n" +
+      "  - **accept** (the proposal's comment ref): the criterion is retired — its statement PRESERVED verbatim, its status set to superseded — and, where the proposal carried one, a replacement criterion is created under the superseding decision with no test evidence of its own, so the tests must earn its verdict against the new text. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written.\n" +
+      "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.",
     schema: {
+      verb: z.enum(["propose", "accept", "reject"]).describe("propose | accept | reject."),
       ref: z
         .string()
-        .describe("Canonical ref to the criterion, e.g. `<ns>/<mx>/specs/spec-N/acs/ac-N`. NOT a UUID."),
+        .describe(
+          "propose: canonical ref to the criterion, e.g. `<ns>/<mx>/specs/spec-N/acs/ac-N`. accept / reject: canonical ref to the proposal comment, e.g. `<ns>/<mx>/specs/spec-N/comments/c-N`. NOT a UUID.",
+        ),
       decision_ref: z
         .string()
+        .optional()
         .describe(
-          "Canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. Mandatory. NOT a UUID.",
+          "propose (required): canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. NOT a UUID.",
         ),
       proposed_statement: z
         .string()
         .optional()
-        .describe("The replacement statement. Omit to supersede with no successor."),
-      rationale: z.string().optional().describe("Why the criterion is being reversed."),
+        .describe("propose: the replacement statement. Omit to supersede with no successor."),
+      rationale: z.string().optional().describe("propose: why the criterion is being reversed."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const resolved = await resolveRefArg(ctx, input.ref as string);
-      if (resolved.entity.kind !== "ac") {
-        throw new ValidationError(
-          `propose_ac_supersession expects an ac ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      // std-10: the decision is addressed by its canonical dec-N ref, and
-      // resolveRefArg is what rejects a raw UUID at the boundary — the same guard
-      // the `ref` argument gets, rather than a parallel check of our own (ac-18).
-      const resolvedDecision = await resolveRefArg(ctx, input.decision_ref as string);
-      if (resolvedDecision.entity.kind !== "decision") {
-        throw new ValidationError(
-          `propose_ac_supersession expects a decision ref for decision_ref; got ${resolvedDecision.entity.kind}.`,
-        );
-      }
-
-      const { memexId, doc, slugs, entity } = resolved;
-      const result = await proposeAcSupersession(
-        {
-          memexId,
-          acId: entity.row.id,
-          decisionId: resolvedDecision.entity.row.id,
-          proposedStatement: (input.proposed_statement as string | undefined) ?? null,
-          rationale: input.rationale as string | undefined,
-        },
-        reqCtx(ctx),
-      );
-      const commentRef = buildChildRef(slugs, doc, {
-        type: "comments",
-        seq: result.comment.seq,
-      });
-      return (
-        `Supersession PROPOSED (ref: ${commentRef}) — nothing has changed yet. ` +
-        `The criterion still reads as it did and keeps its current verdict; a human accepts it with accept_ac_supersession(${commentRef}).`
-      );
-    },
-  },
-  {
-    name: "accept_ac_supersession",
-    annotations: { title: "Accept AC supersession", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Accept an open supersession proposal. The criterion is retired — its statement PRESERVED verbatim, its status set to superseded — and, where the proposal carried one, a replacement criterion is created under the superseding decision with no test evidence of its own, so the tests must earn its verdict against the new text. All of it in one transaction. " +
-      "Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written. Propose through `render_confirmation` FIRST.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the proposal comment, e.g. `<ns>/<mx>/specs/spec-N/comments/c-N`. NOT a UUID.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const resolved = await resolveRefArg(ctx, input.ref as string);
-      if (resolved.entity.kind !== "comment") {
-        throw new ValidationError(
-          `accept_ac_supersession takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${input.ref as string}".`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const result = await acceptAcSupersession(memexId, entity.row.id, reqCtx(ctx));
-      const retiredRef = buildChildRef(slugs, doc, {
-        type: "acs",
-        seq: result.superseded.seq,
-      });
-      if (!result.successor) {
-        return `Superseded ref: ${retiredRef} — retired with no replacement. Its statement is preserved as written.`;
-      }
-      const successorRef = buildChildRef(slugs, doc, {
-        type: "acs",
-        seq: result.successor.seq,
-      });
-      return (
-        `Superseded ref: ${retiredRef} (statement preserved as written) and created ref: ${successorRef} in its place. ` +
-        `${successorRef} is UNTESTED — it earns its own verdict; the old evidence stays attached to the criterion that earned it.`
-      );
-    },
-  },
-  {
-    name: "reject_ac_supersession",
-    annotations: { title: "Reject AC supersession", readOnlyHint: false, destructiveHint: false },
-    description:
-      "Decline an open supersession proposal. The criterion is untouched; only the proposal closes, resolved 'rejected'. Propose through `render_confirmation` FIRST.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the proposal comment, e.g. `<ns>/<mx>/specs/spec-N/comments/c-N`. NOT a UUID.",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const resolved = await resolveRefArg(ctx, input.ref as string);
-      if (resolved.entity.kind !== "comment") {
-        throw new ValidationError(
-          `reject_ac_supersession takes a proposal comment ref (c-N); got ${resolved.entity.kind} for "${input.ref as string}".`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const comment = await rejectAcSupersession(memexId, entity.row.id, reqCtx(ctx));
-      const commentRef = buildChildRef(slugs, doc, { type: "comments", seq: comment.seq });
-      return `Rejected ref: ${commentRef}. The criterion is unchanged.`;
+      return runVerb("ac_supersession", SUPERSESSION_VERBS, input, ctx);
     },
   },
 

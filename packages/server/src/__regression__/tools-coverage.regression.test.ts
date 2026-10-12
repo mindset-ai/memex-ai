@@ -348,19 +348,19 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
         .sort();
 
     // dec-4/dec-6: decision authoring/resolution + scope-AC authoring = specify.
-    // (create_ac is 'specify' here — the gate elevates it to build only for
+    // (ac:create is 'specify' here — the gate elevates it to build only for
     // kind:'implementation'; the manifest value is the scope-AC home.)
     expect(byHome("specify")).toEqual([
-      "create_ac:create",
+      "ac:create",
+      "ac:link",
+      "ac:update",
+      "ac_delete:delete",
       "decision:approve",
       "decision:create",
       "decision:delete",
       "decision:reject",
       "decision:resolve",
       "decision:update",
-      "delete_ac:delete",
-      "link_ac_to_decision:link",
-      "update_ac:update",
     ]);
 
     // dec-7/8/9 + dec-14..17: the task/bridge operations, task create, and

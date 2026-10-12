@@ -24,22 +24,24 @@ import { toolSpecs } from "./tool-specs.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-566";
 
-describe("spec-566 issue-4 — update_ac's contract states the refusal it performs", () => {
+// spec-511 t-13: update_ac is ac(verb: "update"), and the supersession verbs are
+// ac_supersession(verb: …). The contract is the same; it now lives in the `ac` tool.
+describe("spec-566 issue-4 — ac(verb: update)'s contract states the refusal it performs", () => {
   it("the MCP description names the refusal condition AND the path through it", () => {
     tagAc(`${SPEC}/acs/ac-30`);
 
-    const spec = toolSpecs.find((s) => s.name === "update_ac");
+    const spec = toolSpecs.find((s) => s.name === "ac");
     // Vacuity guard: every assertion below is about this object. If the tool
     // were renamed, `undefined?.description` would quietly satisfy nothing.
-    expect(spec, "update_ac must be a registered tool spec").toBeTruthy();
+    expect(spec, "ac must be a registered tool spec").toBeTruthy();
     const description = spec!.description;
-    expect(typeof description, "update_ac must carry a description").toBe("string");
+    expect(typeof description, "ac must carry a description").toBe("string");
 
     // THE CLAIM, half one: the description says an already-satisfied criterion
     // is refused. An agent that reads only this must not plan a free edit.
     expect(
       description,
-      "update_ac's description must say a verified / already-satisfied criterion is refused",
+      "ac's description must say a verified / already-satisfied criterion is refused",
     ).toMatch(/verified|already reads as satisfied|already satisfied/i);
     expect(
       description,
@@ -50,22 +52,21 @@ describe("spec-566 issue-4 — update_ac's contract states the refusal it perfor
     // "This is refused" alone is a defect report, not a contract.
     expect(
       description,
-      "update_ac's description must name propose_ac_supersession as the path",
-    ).toContain("propose_ac_supersession");
+      "ac's description must name ac_supersession(verb: 'propose') as the path",
+    ).toContain("ac_supersession(verb: 'propose')");
   });
 
   it("drops the stale '(when exposed)' hedge — the supersession verbs ARE exposed", () => {
     tagAc(`${SPEC}/acs/ac-30`);
 
-    const spec = toolSpecs.find((s) => s.name === "update_ac");
-    expect(spec, "update_ac must be a registered tool spec").toBeTruthy();
+    const spec = toolSpecs.find((s) => s.name === "ac");
+    expect(spec, "ac must be a registered tool spec").toBeTruthy();
 
     // Precondition asserted, not assumed: the hedge is only stale BECAUSE these
     // are registered. Without this, the assertion below would pass on a surface
     // that never shipped them.
     const names = toolSpecs.map((s) => s.name);
-    expect(names).toContain("accept_ac_supersession");
-    expect(names).toContain("reject_ac_supersession");
+    expect(names).toContain("ac_supersession");
 
     expect(
       spec!.description,
@@ -76,8 +77,8 @@ describe("spec-566 issue-4 — update_ac's contract states the refusal it perfor
   it("the shared manifest summary agrees — one contract, two renderings [std-16]", () => {
     tagAc(`${SPEC}/acs/ac-30`);
 
-    const entry = toolManifest.find((t) => t.name === "update_ac");
-    expect(entry, "update_ac must be in the shared tool manifest").toBeTruthy();
+    const entry = toolManifest.find((t) => t.name === "ac");
+    expect(entry, "ac must be in the shared tool manifest").toBeTruthy();
 
     // The manifest is what reaches a coding agent through the scaffold, so a
     // summary that still promises a free edit reintroduces the defect by the

@@ -287,7 +287,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     // Explicit "do NOT" gate on every editor-side mutation.
     expect(out).toMatch(/decision\(verb: "resolve"\)/);
     expect(out).toContain('task(verb: "create")');
-    expect(out).toMatch(/create_ac/);
+    expect(out).toMatch(/ac\(verb: "create"\)/);
     expect(out).toMatch(/Do NOT/);
     // The framing that draws the line: reviews observe, editors decide.
     expect(out).toMatch(/reviewing observes; editing decides|reviews observe; editors decide|observe.*decide/i);

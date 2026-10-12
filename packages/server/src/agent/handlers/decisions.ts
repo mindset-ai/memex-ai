@@ -317,7 +317,7 @@ const updateVerb: DecisionVerb = async (input, ctx) => {
 };
 
 // Soft-delete (→ status=deleted), reversible via update — so NOT destructive in the
-// irreversible sense (cf. task_delete / delete_ac, which are hard deletes).
+// irreversible sense (cf. task_delete / ac_delete, which are hard deletes).
 const deleteVerb: DecisionVerb = async (input, ctx) => {
   const ref = input.ref as string;
   const resolved = await resolveRefArg(ctx, ref);
@@ -411,7 +411,7 @@ const resolveVerb: DecisionVerb = async (input, ctx) => {
     }
   }
   // JIT nudge: a resolved decision is a commitment without a verification
-  // path until its implementation AC(s) exist. Surface the create_ac
+  // path until its implementation AC(s) exist. Surface the ac(verb: "create")
   // syntax at exactly the moment the decision flips so the next move is
   // obvious. The full rationale lives in the `decisions-need-acs`
   // guidance topic — cited here so a confused agent can read once and

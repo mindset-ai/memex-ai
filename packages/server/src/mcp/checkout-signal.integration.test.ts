@@ -132,7 +132,8 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
     });
 
     it("create_ac on Spec A with a parent decision in Spec B signals A, the Spec it checked out", async () => {
-      const r = await call(token, "create_ac", {
+      const r = await call(token, "ac", {
+        verb: "create",
         ref: spec,
         kind: "scope",
         statement: "The fixture holds.",
@@ -143,10 +144,13 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
       expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
     });
 
-    it("link_ac_to_decision checks nothing out (it carries no ref), so it signals nothing", async () => {
-      const r = await call(token, "link_ac_to_decision", { ac_ref: ac, decision_ref: otherDecision });
+    // spec-511 t-13: link_ac_to_decision carried no `ref`, so it checked nothing out and
+    // signalled nothing. ac(verb: "link") takes the AC as `ref`: it checks out the AC's
+    // own Spec, and the signal names that Spec, never the linked decision's.
+    it("ac(verb: link) checks out the AC's Spec and names it, not the decision's", async () => {
+      const r = await call(token, "ac", { verb: "link", ref: ac, decision_ref: otherDecision });
       expect(r.isError, r.content[0]?.text).toBe(false);
-      expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
+      expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
     });
   });
 

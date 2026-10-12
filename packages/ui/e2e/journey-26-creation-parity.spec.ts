@@ -10,7 +10,7 @@ import {
 // user lands ON the populated Spec; a vague one-liner stays LIGHT (overview only).
 //
 // The Anthropic SDK is the ONLY faked seam (MEMEX_ANTHROPIC_FAKE=1) — the
-// create_doc / section(verb: "add") / decision(verb: "create") / create_ac tools execute for real
+// create_doc / section(verb: "add") / decision(verb: "create") / ac(verb: "create") tools execute for real
 // against a freshly seeded, isolated memex, so the authored sections/decision/AC
 // are genuine server state. Because the memex is fresh, the first created Spec is
 // deterministically `spec-1` (nextSpecHandle is per-memex), which lets us pre-queue
@@ -160,8 +160,9 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
         {
           type: "tool_use",
           id: "c230_ac",
-          name: "create_ac",
+          name: "ac",
           input: {
+            verb: "create",
             ref: specRef,
             kind: "scope",
             statement:
@@ -194,7 +195,7 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
     await expect(page.getByText("Ran create_doc")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Ran section").first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Ran decision")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Ran create_ac")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Ran ac", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/^Error:/)).toHaveCount(0);
     await page.screenshot({ path: "test-results/spec230-rich-1-authored.png" });
 
@@ -267,7 +268,7 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
     await expect(page.getByRole("button", { name: /Open Spec/i })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Ran section")).toHaveCount(0);
     await expect(page.getByText("Ran decision")).toHaveCount(0);
-    await expect(page.getByText("Ran create_ac")).toHaveCount(0);
+    await expect(page.getByText("Ran ac", { exact: true })).toHaveCount(0);
     await page.screenshot({ path: "test-results/spec230-light-1-overview-only.png" });
   });
 });

@@ -65,6 +65,11 @@ const NOT_TOOLS: Record<string, string> = {
   // spec-511 t-13: task_delete made `task` a tool prefix, so this backticked table name
   // now reads as a candidate.
   task_satisfies_ac: "the task ↔ AC link table, named in the decisions-need-acs guidance",
+  // spec-511 t-13: ac_delete / ac_supersession made `ac` a tool prefix, so these
+  // backticked table and column names now read as candidates.
+  ac_parent_links: "the AC ↔ parent link table, named in the decisions-need-acs guidance and the scaffold",
+  ac_uid: "the AC's stable id field, named in the ac-emission guidance",
+  ac_set: "a SQL CTE name in services/acs.ts",
 };
 
 // Source files left out of part 3, each with the reason and the way out.
@@ -85,6 +90,10 @@ const MCP_CODE_DIRS = ["mcp/", "formatting/", "agent/handlers/"];
 // (#773 review: `code_search` passed for exactly that reason). The last test below
 // fails when a live tool is missing from this list.
 const EVER_SHIPPED: readonly string[] = [
+  "ac",
+  "ac_delete",
+  "ac_discontinue_events",
+  "ac_supersession",
   "accept_ac_supersession",
   "accept_standard_change",
   "add_clause",
@@ -322,7 +331,7 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     // Positive control: a scan that extracts nothing passes vacuously.
     const mentions = corpus.flatMap((p) => mentionsIn(p.text, live));
     expect(mentions.length).toBeGreaterThan(300);
-    expect(mentions).toContain("create_ac");
+    expect(mentions).toContain("search_memex");
     expect(mentions).toContain("get_doc");
   });
 
@@ -335,14 +344,14 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
   it("a renamed tool's old name in prose fails — the rename case this test exists for", () => {
     tagAc(AC_PROSE_NAMES);
     const afterRename = resolverFor(
-      new Set([...liveMcp].filter((name) => name !== "create_ac")),
-      new Set([...retired, "create_ac"]),
+      new Set([...liveMcp].filter((name) => name !== "search_memex")),
+      new Set([...retired, "search_memex"]),
     );
 
     const findings = staleMentions(corpus, afterRename);
 
     expect(findings.length).toBeGreaterThan(0);
-    expect(findings.every((f) => f.startsWith("create_ac — "))).toBe(true);
+    expect(findings.every((f) => f.startsWith("search_memex — "))).toBe(true);
   });
 
   it("flags a misspelt tool, and an in-app-only tool named in MCP prose", () => {

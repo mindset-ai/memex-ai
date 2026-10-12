@@ -46,9 +46,8 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
       "create_doc",
       "section",
       "decision",
-      "create_ac",
-      "update_ac",
-      "link_ac_to_decision",
+      "ac",
+      "ac_delete",
       "search_memex",
       "get_doc",
     ]) {
@@ -88,7 +87,10 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     // search_memex. Parity means decision + AC authoring are now reachable.
     expect(serverNames.length).toBeGreaterThan(3);
     expect(serverNames).toContain("decision");
-    expect(serverNames).toContain("create_ac");
+    expect(serverNames).toContain("ac");
+    // spec-511 t-13: the supersession verbs (home null) live in ac_supersession, off
+    // this surface, so `ac` stays on it.
+    expect(serverNames).not.toContain("ac_supersession");
   });
 
   it("the last tool carries a cache_control breakpoint (prompt-cache parity)", () => {

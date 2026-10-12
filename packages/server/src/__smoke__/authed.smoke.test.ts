@@ -235,7 +235,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const docRef = parseRef(mcpTextPayload(createdDoc.body));
       expect(docRef).toBeTruthy();
 
-      const acRes = await callMcpTool("create_ac", {
+      const acRes = await callMcpTool("ac", {
+        verb: "create",
         ref: docRef!,
         kind: "scope",
         statement: "Smoke probe: AC endpoint returns the snapshot shape.",

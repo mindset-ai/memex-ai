@@ -62,8 +62,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "standard",
     // spec-566 t-2 (dec-1 option C): AC supersessions share the Drift Inbox queue,
     // so the drift agent owns their accept/reject too.
-    "accept_ac_supersession",
-    "reject_ac_supersession",
+    // spec-511 t-13: verbs of ac_supersession; the gate admits accept and reject only.
+    "ac_supersession",
     "search_memex",
     "get_doc",
     "list_comments",

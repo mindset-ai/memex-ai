@@ -28,7 +28,7 @@ const SAMPLE_TOOLS = [
   'update_section',
   'decision',
   'assess_spec',
-  'create_ac',
+  'ac',
   'comment',
 ] as const;
 

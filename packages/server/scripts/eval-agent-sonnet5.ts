@@ -50,12 +50,11 @@ function stubResult(name: string, input: Record<string, unknown>): string {
     case "decision":
       if (input.verb === "create") return `Created decision "${label}".`;
       return `Decision ${({ update: "updated", delete: "deleted", resolve: "resolved", approve: "approved", reject: "rejected" } as Record<string, string>)[String(input.verb)] ?? "updated"}.`;
-    case "create_ac":
-      return "Created acceptance criterion.";
+    case "ac":
+      if (input.verb === "link") return "Linked AC to decision.";
+      return input.verb === "update" ? "AC updated." : "Created acceptance criterion.";
     case "task":
       return input.verb === "update" ? "Task updated." : `Created task t-1 "${label}".`;
-    case "link_ac_to_decision":
-      return "Linked AC to decision.";
     case "clause":
       return "Clause added to the standard.";
     case "render_confirmation":

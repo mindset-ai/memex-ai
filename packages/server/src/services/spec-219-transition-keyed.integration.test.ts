@@ -154,7 +154,7 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     created.docs.push(doc.id);
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "An outcome to verify." });
+    await callTool(actor.user.id, "ac", { verb: "create", ref, kind: "scope", statement: "An outcome to verify." });
     const buildFooter = splitToolResult(textOf(await callTool(actor.user.id, "get_doc", { ref }))).footer ?? "";
     expect(buildFooter).toMatch(/untested acceptance criteri/i);
 

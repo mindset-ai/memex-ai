@@ -28,8 +28,8 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "standard",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
   // drift agent is the surface a user accepts one from too.
-  "accept_ac_supersession",
-  "reject_ac_supersession",
+  // spec-511 t-13: verbs of ac_supersession; the gate admits accept and reject only.
+  "ac_supersession",
   "search_memex",
   "get_doc",
   // spec-143: the drift agent can now HANDLE drift, not just report it —

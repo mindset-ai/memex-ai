@@ -43,7 +43,7 @@ The two reasons we went with `get_information` over skills:
 
 2. **MCP-native, not Claude-Code-native.** The Memex server is consumed by multiple MCP clients (Claude Code today, but Anthropic Connectors and others over time). `get_information` is a plain MCP tool that works the same way on every client. Skills are a Claude Code feature; other clients wouldn't see them.
 
-The cost we pay: agents have to take one extra step (call the index, decide what to read, fetch the body) instead of having each topic announce itself. That cost is offset by activation-moment nudges in tool descriptions and tool responses — when `create_ac` is called in build, its response can say "see `get_information({topic:'ac-emission'})`" — which is the same nudge mechanism a skill would have used.
+The cost we pay: agents have to take one extra step (call the index, decide what to read, fetch the body) instead of having each topic announce itself. That cost is offset by activation-moment nudges in tool descriptions and tool responses — when `ac(verb: "create")` is called in build, its response can say "see `get_information({topic:'ac-emission'})`" — which is the same nudge mechanism a skill would have used.
 
 **This is a hypothesis, not a settled decision.** If we find that agents reliably skip the index call and never pull topics, the right move is to revisit. Test both approaches if/when the question reopens. Specifically:
 

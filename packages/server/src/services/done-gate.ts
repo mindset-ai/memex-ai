@@ -6,7 +6,7 @@
 //
 // ── The condition is deliberately simple ──
 //
-// dec-8 chose to close the second door (`update_ac` refuses on a verified
+// dec-8 chose to close the second door (`ac(verb: "update")` refuses on a verified
 // criterion) rather than build a change detector, so this gate asks exactly one
 // question: does the Spec hold a supersession proposal no human has accepted or
 // rejected? No prior statement text, no hash, no verification-relative timestamp
@@ -131,8 +131,9 @@ export function formatDoneGateRefusal(specRef: string, blockers: GateBlocker[]):
     `proposal no one has accepted.\n\n${named}\n\n` +
     `Closing now would certify ${one ? "a criterion" : "criteria"} whose rewrite was never agreed. ` +
     `Clear it by deciding the proposal:\n` +
-    `  accept_ac_supersession({ ref: '${specRef}/acs/ac-${blockers[0]!.acSeq}' })\n` +
-    `  reject_ac_supersession({ ref: '${specRef}/acs/ac-${blockers[0]!.acSeq}' })\n\n` +
+    // The proposal is decided by ITS comment ref (c-N); an AC ref is refused by both verbs.
+    `  ac_supersession({ verb: 'accept', ref: '${specRef}/comments/c-${blockers[0]!.commentSeq}' })\n` +
+    `  ac_supersession({ verb: 'reject', ref: '${specRef}/comments/c-${blockers[0]!.commentSeq}' })\n\n` +
     `Or proceed anyway on the record — who, when and why are kept and counted beside this Spec's coverage:\n` +
     `  spec({ verb: 'override', ref: '${specRef}', reason: '...' })`
   );

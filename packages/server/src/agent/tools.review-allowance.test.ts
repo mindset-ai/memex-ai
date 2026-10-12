@@ -14,7 +14,7 @@ const BLOCKED = [
   "decision",
   "task",
   "section",
-  "create_ac",
+  "ac",
   "spec", // phase moves and publish ride spec(verb: "update") (spec-511 t-12)
 ];
 // The reviewer's permitted surface (dec-3): read/search + comment + raise Issue.
