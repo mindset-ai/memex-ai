@@ -31,7 +31,9 @@ const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14'
  *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15).
  *  54 → 49 by t-13's decision fold: six soft decision tools became one.
  *  49 → 45 by t-13's AC fold: eight AC tools became ac, ac_supersession, ac_delete
- *  and ac_discontinue_events. */
+ *  and ac_discontinue_events. This is t-13's final value, deliberately with no
+ *  headroom: the ceiling only ratchets down, and a spare slot would let a tool
+ *  land without the reason std-54 asks the raising PR to state. */
 const TOOL_CEILING = 45;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
