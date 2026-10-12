@@ -174,7 +174,7 @@ describe("task(verb: update)", () => {
 
 describe("the old names keep working through the alias layer (ac-11)", () => {
   it("create_task, update_task and delete_task reach the same rows as the new names", async () => {
-    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ALIAS);
     const spec = await makeSpec("Aliases");
     await runRetired("create_task", { ref: spec.ref, title: "Old create", description: "d" });

@@ -256,7 +256,7 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
 
 describe("the old names keep working through the alias layer (ac-11)", () => {
   it("create_ac, update_ac, link_ac_to_decision (ac_ref renamed to ref) and delete_ac reach the same rows", async () => {
-    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ALIAS);
     const spec = await makeSpec("Aliases");
     const dec = await withDecision(spec);
@@ -272,7 +272,7 @@ describe("the old names keep working through the alias layer (ac-11)", () => {
   });
 
   it("the three supersession names reach the same proposal flow", async () => {
-    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ALIAS);
     const spec = await makeSpec("Supersession aliases");
     const dec = await withDecision(spec);
