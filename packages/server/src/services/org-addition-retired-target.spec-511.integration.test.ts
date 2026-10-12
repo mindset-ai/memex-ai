@@ -103,6 +103,7 @@ describe("an Org addition that targets a folded tool name keeps firing", () => {
     ["an MCP session (cadenced path)", true],
   ])("on %s: create_task fires on task(verb: create) and not on update; `task` fires on both", async (_label, withSession) => {
     tagAc(AC_ALIAS);
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // an Org's own added guidance keeps working (scope)
     // The additions are shared across cases (the Org-blocks read is cached, so
     // rows recreated per case would be read stale); only the task resets.
     await db.delete(tasks).where(eq(tasks.docId, created.docs[0]));

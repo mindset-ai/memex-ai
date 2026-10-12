@@ -24,6 +24,10 @@ import { describe, expect, it } from 'vitest';
 import { toolManifest } from './tool-manifest.js';
 
 const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14';
+// The scope outcome: adding tools past an agreed count fails the build until the
+// limit is deliberately raised, and the failure cites the standard (std-54) that
+// says when a new tool is justified and why the rule exists.
+const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-5';
 
 /** The most tools the MCP surface may declare. Set to the measured count on
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
@@ -52,11 +56,13 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
 
   it('the manifest stays within TOOL_CEILING', () => {
     tagAc(AC_CEILING);
+    tagAc(AC_NO_REGROWTH);
     expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
   });
 
   it('one tool past the ceiling fails, naming every tool and the remedy', () => {
     tagAc(AC_CEILING);
+    tagAc(AC_NO_REGROWTH);
     const message = ceilingViolation([...names, 'one_more_tool'], TOOL_CEILING);
 
     expect(message).toContain(`declares ${names.length + 1} tools; the ceiling is ${TOOL_CEILING}`);

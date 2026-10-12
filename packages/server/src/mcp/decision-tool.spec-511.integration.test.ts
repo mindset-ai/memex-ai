@@ -241,6 +241,7 @@ describe("the other five verbs", () => {
 
 describe("the old names keep working through the alias layer (ac-11)", () => {
   it("all six old names reach the same rows as the new verbs", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
     tagAc(AC_ALIAS);
     const spec = await makeSpec("Aliases");
     const dec = (n: number) => `${spec.ref}/decisions/dec-${n}`;

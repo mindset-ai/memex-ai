@@ -276,6 +276,7 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
   });
 
   it.each(ALIASES)("%s: translates to exactly the expected call", (name) => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
     tagAc(AC_ONE_HOP);
     tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
@@ -284,6 +285,7 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
   });
 
   it.each(ALIASES)("%s: the translated call passes the replacement's schema and means its verb", (name) => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
     tagAc(AC_ONE_HOP);
     tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
@@ -435,6 +437,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   }
 
   it("a pure rename returns the replacement's response, led by the notice", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-3"); // every old name still works (scope)
     tagAc(AC_ALIAS);
     await expectSameAs("get_doc_url", { ref: spec }, "get_doc", { ref: spec });
   });
