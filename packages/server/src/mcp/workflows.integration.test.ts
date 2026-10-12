@@ -228,7 +228,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     // one per resolved decision, to close the spec-391 build→verify naked-decision
     // gate the way a real caller does.
     for (const d of allResolved) {
-      const acRes = await callTool(actor.user.id, "create_ac", {
+      const acRes = await callTool(actor.user.id, "ac", {
+        verb: "create",
         ref: specRef,
         kind: "implementation",
         statement: `Implementation AC proving ${d.title}`,

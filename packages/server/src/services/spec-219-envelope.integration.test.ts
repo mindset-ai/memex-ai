@@ -149,7 +149,7 @@ describe("ac-1 — all platform guidance is composed in ONE place, addressed by 
   it("the envelope is assembled once per response and varies by tool and by phase", async () => {
     tagAc(AC(1));
     const { id, ref } = await buildSpec("One-Place Addressed Spec");
-    await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "An outcome." });
+    await callTool(actor.user.id, "ac", { verb: "create", ref, kind: "scope", statement: "An outcome." });
 
     const build = textOf(await callTool(actor.user.id, "get_doc", { ref, verbose: true }));
     // ONE composed envelope (a single delimiter), header above + footer below.
@@ -175,7 +175,8 @@ describe("ac-10 — the coverage header is verbose + get_doc only, no header del
   it("verbose get_doc on a Spec with active ACs prepends **AC coverage:** above the body", async () => {
     tagAc(AC(10));
     const { ref } = await buildSpec("Coverage Header Spec");
-    await callTool(actor.user.id, "create_ac", {
+    await callTool(actor.user.id, "ac", {
+      verb: "create",
       ref,
       kind: "scope",
       statement: "A checkable outcome.",
@@ -208,7 +209,8 @@ describe("ac-10 — the coverage header is verbose + get_doc only, no header del
   it("the header is get_doc-only: another verbose tool on the same Spec gets no coverage header", async () => {
     tagAc(AC(10));
     const { ref } = await buildSpec("Tool-Gated Header Spec");
-    await callTool(actor.user.id, "create_ac", {
+    await callTool(actor.user.id, "ac", {
+      verb: "create",
       ref,
       kind: "scope",
       statement: "Another outcome.",
@@ -221,7 +223,8 @@ describe("ac-10 — the coverage header is verbose + get_doc only, no header del
   it("the header is verbose-only: terse get_doc emits no coverage header", async () => {
     tagAc(AC(10));
     const { ref } = await buildSpec("Terse No Header Spec");
-    await callTool(actor.user.id, "create_ac", {
+    await callTool(actor.user.id, "ac", {
+      verb: "create",
       ref,
       kind: "scope",
       statement: "Yet another outcome.",

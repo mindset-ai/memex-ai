@@ -59,7 +59,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
         { type: 'tool_use', id: 'A', name: 'section', input: { verb: 'add', marker: 'A', title: 'Sec A' } },
         { type: 'tool_use', id: 'B', name: 'decision', input: { verb: 'create', marker: 'B' } },
         { type: 'tool_use', id: 'C', name: 'section', input: { verb: 'add', marker: 'C', title: 'Sec C' } },
-        { type: 'tool_use', id: 'D', name: 'create_ac', input: { marker: 'D' } },
+        { type: 'tool_use', id: 'D', name: 'ac', input: { verb: 'create', marker: 'D' } },
         { type: 'tool_use', id: 'E', name: 'section', input: { verb: 'add', marker: 'E', title: 'Sec E' } },
       ];
       const EMIT_ORDER = ['A', 'B', 'C', 'D', 'E'];
@@ -115,7 +115,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
         } else {
           activeParallel++;
           maxParallel = Math.max(maxParallel, activeParallel);
-          if (name === 'create_ac') {
+          if (name === 'ac') {
             // D announces it has started so B (waiting) can continue.
             signalDStarted();
             await tick(0);

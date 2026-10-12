@@ -118,7 +118,7 @@ describe("spec-566 t-3 — update_ac refuses a criterion that already reads as s
     // std-53: the refusal states the OUTCOME and names the call that clears it.
     // "This criterion is verified" would be a defect report, not a message.
     await expect(updateAc(memexId, acId, "a quietly easier claim")).rejects.toThrow(
-      /propose_ac_supersession/,
+      /ac_supersession\(verb: 'propose'\)/,
     );
 
     // And nothing was written on the way to refusing.

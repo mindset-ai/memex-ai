@@ -29,8 +29,10 @@ const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14'
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
  *  Raised once, 71 → 72, by t-11's skill fold: skill_file is a new tool because a
  *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15).
- *  54 → 49 by t-13's decision fold: six soft decision tools became one. */
-const TOOL_CEILING = 49;
+ *  54 → 49 by t-13's decision fold: six soft decision tools became one.
+ *  49 → 45 by t-13's AC fold: eight AC tools became ac, ac_supersession, ac_delete
+ *  and ac_discontinue_events. */
+const TOOL_CEILING = 45;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

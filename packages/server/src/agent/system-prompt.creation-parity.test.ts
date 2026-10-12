@@ -48,7 +48,7 @@ describe("creation prompt — Overview-only decree removed (spec-230 t-2)", () =
     // The agent is told to author beyond create_doc.
     expect(text).toMatch(/section\(verb: "add"\)/);
     expect(text).toMatch(/decision\(verb: "create"\)/);
-    expect(text).toMatch(/create_ac/);
+    expect(text).toMatch(/\bac\(verb: "create"\)/);
   });
 
   it("the role prompt keeps the spec-5 Issue-4 guardrail (no silent over-scaffolding)", () => {

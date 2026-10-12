@@ -185,7 +185,7 @@ const SKIPS = new Map<string, string>([
   // mcp/test-event-tools.integration. A dedicated probe here would need a
   // throwaway AC + seeded test_events fixture.
   ["get_test_matrix", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
-  ["discontinue_test_events", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
+  ["ac_discontinue_events", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
   // get_information returns prose (topic index or topic body), never an entity ref.
   ["get_information", "Read-only guidance tool — returns markdown prose, not a memex entity ref"],
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff
@@ -740,9 +740,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "create_ac",
+        "ac:create",
         {
           input: () => ({
+            verb: "create",
             ref: refForDoc(slugs, docHandle),
             kind: "scope",
             statement: "probe create_ac",
@@ -752,20 +753,22 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ["list_acs", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       ["get_ac", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
       [
-        "update_ac",
+        "ac:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "acs", acSeqForUpdate),
             statement: "probe update_ac (updated)",
           }),
         },
       ],
-      ["delete_ac", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForDelete) }) }],
+      ["ac_delete", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForDelete) }) }],
       [
-        "link_ac_to_decision",
+        "ac:link",
         {
           input: () => ({
-            ac_ref: refForChild(slugs, docHandle, "acs", acSeqForLink),
+            verb: "link",
+            ref: refForChild(slugs, docHandle, "acs", acSeqForLink),
             decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
           }),
         },
@@ -881,9 +884,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // with a `ref:` and carries no raw UUID. The sibling
       // uuid-input-rejection gate covers the `ref` argument for all three.
       [
-        "propose_ac_supersession",
+        "ac_supersession:propose",
         {
           input: () => ({
+            verb: "propose",
             ref: refForChild(slugs, docHandle, "acs", acSeqForSupersede),
             decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
             proposed_statement: "RefEmit: proposed superseding statement.",
@@ -891,8 +895,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
-      ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
+      ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
+      ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
       // spec-511 t-12 (dec-8): spec(verb: supersede | override). The Spec goes in as
       // a canonical spec-N ref and the response leads with `ref:` and carries no raw
       // UUID, like every sibling.

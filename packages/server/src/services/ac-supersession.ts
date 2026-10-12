@@ -1,7 +1,7 @@
 // spec-566 t-2 (dec-1 option C) — the supersession verb.
 //
 // This Spec exists because rewriting an acceptance criterion is cheaper than
-// satisfying it: one untraced `update_ac` call and the red badge is green. The
+// satisfying it: one untraced `ac(verb: "update")` call and the red badge is green. The
 // verb here is the price. It does NOT change the criterion — it files a proposal
 // that a human accepts, in the same queue standards proposals already use.
 //

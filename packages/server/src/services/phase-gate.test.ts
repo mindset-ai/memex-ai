@@ -107,10 +107,11 @@ describe("spec-464 phase gate — in-phase & behind pass-through (ac-4, ac-6, ac
 
   it("scope-AC tools on a SPECIFY Spec run with no out-of-phase guidance (ac-6)", async () => {
     tagAc(AC(6));
-    expect(await gate("create_ac", "specify", { kind: "scope" })).toBeNull();
-    for (const tool of ["update_ac", "delete_ac", "link_ac_to_decision"]) {
-      expect(await gate(tool, "specify")).toBeNull();
+    expect(await gate("ac", "specify", { verb: "create", kind: "scope" })).toBeNull();
+    for (const verb of ["update", "link"]) {
+      expect(await gate("ac", "specify", { verb })).toBeNull();
     }
+    expect(await gate("ac_delete", "specify")).toBeNull();
   });
 
   it("task/bridge tools on a BUILD Spec run with no out-of-phase guidance (ac-9)", async () => {
@@ -136,29 +137,29 @@ describe("spec-464 phase gate — implementation-AC creation & emission tools (a
     // dec-10 (revised, Option A): impl ACs are authored in specify like decisions
     // — the specify→build readiness gate requires them before build, so they are
     // never hard-refused ahead of build. On a draft they carry the publish nudge.
-    expect(await gate("create_ac", "draft", { kind: "implementation" })).toBe(
+    expect(await gate("ac", "draft", { verb: "create", kind: "implementation" })).toBe(
       PHASE_GATING_CATALOG.draftPlanningNudge,
     );
     expect(await gate("provision_ac_emission", "draft")).toBeNull();
-    expect(await gate("discontinue_test_events", "draft")).toBeNull();
+    expect(await gate("ac_discontinue_events", "draft")).toBeNull();
   });
 
   it("create_ac(kind:implementation) on SPECIFY is in-phase (allowed, no guidance); emission tools ungated (ac-11)", async () => {
     tagAc(AC(11));
-    expect(await gate("create_ac", "specify", { kind: "implementation" })).toBeNull();
+    expect(await gate("ac", "specify", { verb: "create", kind: "implementation" })).toBeNull();
     expect(await gate("provision_ac_emission", "specify")).toBeNull();
-    expect(await gate("discontinue_test_events", "specify")).toBeNull();
+    expect(await gate("ac_discontinue_events", "specify")).toBeNull();
   });
 
   it("create_ac(kind:implementation) + emission tools run on a BUILD Spec (ac-12)", async () => {
     tagAc(AC(12));
-    expect(await gate("create_ac", "build", { kind: "implementation" })).toBeNull();
+    expect(await gate("ac", "build", { verb: "create", kind: "implementation" })).toBeNull();
     expect(await gate("provision_ac_emission", "build")).toBeNull();
   });
 
   it("create_ac(kind:implementation) + emission tools run on a VERIFY Spec with no guidance (ac-13)", async () => {
     tagAc(AC(13));
-    expect(await gate("create_ac", "verify", { kind: "implementation" })).toBeNull();
+    expect(await gate("ac", "verify", { verb: "create", kind: "implementation" })).toBeNull();
     expect(await gate("provision_ac_emission", "verify")).toBeNull();
   });
 });
@@ -199,7 +200,7 @@ describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, 
 
   it("create_ac(kind:scope) on a DRAFT Spec succeeds and returns the publish nudge (ac-5)", async () => {
     tagAc(AC(5));
-    expect(await gate("create_ac", "draft", { kind: "scope" })).toBe(
+    expect(await gate("ac", "draft", { verb: "create", kind: "scope" })).toBe(
       PHASE_GATING_CATALOG.draftPlanningNudge,
     );
   });
@@ -249,8 +250,8 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
     // Primitives (decision, scope AC, task, section, qa report) → reopen-first.
     for (const [tool, input] of [
       ["decision", { verb: "create" }],
-      ["create_ac", { kind: "scope" }],
-      ["create_ac", { kind: "implementation" }],
+      ["ac", { verb: "create", kind: "scope" }],
+      ["ac", { verb: "create", kind: "implementation" }],
       ["task", { verb: "update" }],
       ["section", { verb: "update" }],
       ["write_qa_report", {}],
@@ -267,26 +268,27 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
   });
 });
 
-describe("spec-464 phase gate — link_ac_to_decision is gated via its ac_ref/decision_ref args (ac-6, ac-22)", () => {
-  // Regression for the gap Barrie caught in review: link_ac_to_decision takes
-  // `ac_ref`/`decision_ref`, NOT `ref`, so the gate's ref lookup must resolve one
-  // of those or the tool slips the gate entirely (no done-reopen, no draft nudge).
-  // These call enforcePhaseGate directly WITHOUT a `ref` arg to exercise that path.
-  it("resolves via ac_ref/decision_ref and is gated like the other specify-home primitives", async () => {
+describe("spec-464 phase gate — ac(verb: link) is gated like the other specify-home primitives (ac-6, ac-22)", () => {
+  // Regression for the gap caught in review: link_ac_to_decision took
+  // `ac_ref`/`decision_ref`, NOT `ref`, so the gate's ref lookup had to resolve one
+  // of those or the tool slipped the gate entirely (no done-reopen, no draft nudge).
+  // spec-511 t-13: ac(verb: link) takes the AC as `ref`; the decision_ref fallback
+  // is still exercised WITHOUT a `ref`.
+  it("resolves via ref or decision_ref and is gated like the other specify-home primitives", async () => {
     tagAc(AC(6));
     tagAc(AC(22));
-    // in-phase in specify — resolved via ac_ref alone, and via decision_ref alone.
-    expect(await enforcePhaseGate("link_ac_to_decision", { ac_ref: REF }, ctxAt("specify"))).toBeNull();
-    expect(await enforcePhaseGate("link_ac_to_decision", { decision_ref: REF }, ctxAt("specify"))).toBeNull();
+    // in-phase in specify — resolved via ref alone, and via decision_ref alone.
+    expect(await enforcePhaseGate("ac", { verb: "link", ref: REF }, ctxAt("specify"))).toBeNull();
+    expect(await enforcePhaseGate("ac", { verb: "link", decision_ref: REF }, ctxAt("specify"))).toBeNull();
     // draft → publish nudge (it's a planning tool), not a silent no-op.
-    expect(await enforcePhaseGate("link_ac_to_decision", { ac_ref: REF }, ctxAt("draft"))).toBe(
+    expect(await enforcePhaseGate("ac", { verb: "link", ref: REF }, ctxAt("draft"))).toBe(
       PHASE_GATING_CATALOG.draftPlanningNudge,
     );
     // done → reopen-first: it IS a spec primitive (home 'specify'), so it must be
     // refused just like create_decision/create_ac/update_ac (the gap in ac-22).
     let msg: string | null = null;
     try {
-      await enforcePhaseGate("link_ac_to_decision", { ac_ref: REF }, ctxAt("done"));
+      await enforcePhaseGate("ac", { verb: "link", ref: REF }, ctxAt("done"));
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
     }

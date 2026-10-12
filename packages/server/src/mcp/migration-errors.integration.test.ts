@@ -121,6 +121,14 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   resolve_decision: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0 },
   approve_candidate: { ref: DEC },
   reject_candidate: { ref: DEC, reason: "Not a real fork." },
+  create_ac: { ref: D, kind: "implementation", statement: "Rows are cached.", parent_decision_ref: DEC },
+  update_ac: { ref: `${D}/acs/ac-2`, statement: "Rows are cached for an hour." },
+  link_ac_to_decision: { ac_ref: `${D}/acs/ac-2`, decision_ref: DEC },
+  delete_ac: { ref: `${D}/acs/ac-2` },
+  propose_ac_supersession: { ref: `${D}/acs/ac-2`, decision_ref: DEC, proposed_statement: "Rows are not cached." },
+  accept_ac_supersession: { ref: `${D}/comments/c-4` },
+  reject_ac_supersession: { ref: `${D}/comments/c-4` },
+  discontinue_test_events: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -237,6 +245,24 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   resolve_decision: { tool: "decision", arguments: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0, verb: "resolve" } },
   approve_candidate: { tool: "decision", arguments: { ref: DEC, verb: "approve" } },
   reject_candidate: { tool: "decision", arguments: { ref: DEC, reason: "Not a real fork.", verb: "reject" } },
+  create_ac: {
+    tool: "ac",
+    arguments: { ref: D, kind: "implementation", statement: "Rows are cached.", parent_decision_ref: DEC, verb: "create" },
+  },
+  update_ac: { tool: "ac", arguments: { ref: `${D}/acs/ac-2`, statement: "Rows are cached for an hour.", verb: "update" } },
+  // The AC rides `ref` now: the alias renames ac_ref.
+  link_ac_to_decision: { tool: "ac", arguments: { ref: `${D}/acs/ac-2`, decision_ref: DEC, verb: "link" } },
+  delete_ac: { tool: "ac_delete", arguments: { ref: `${D}/acs/ac-2` } },
+  propose_ac_supersession: {
+    tool: "ac_supersession",
+    arguments: { ref: `${D}/acs/ac-2`, decision_ref: DEC, proposed_statement: "Rows are not cached.", verb: "propose" },
+  },
+  accept_ac_supersession: { tool: "ac_supersession", arguments: { ref: `${D}/comments/c-4`, verb: "accept" } },
+  reject_ac_supersession: { tool: "ac_supersession", arguments: { ref: `${D}/comments/c-4`, verb: "reject" } },
+  discontinue_test_events: {
+    tool: "ac_discontinue_events",
+    arguments: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
+  },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

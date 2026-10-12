@@ -150,8 +150,10 @@ describe("spec-566 ac-20 — the gate refuses, and says what clears it", () => {
     expect(message).toContain(STATEMENT);
     // The outcome, not the worry: the calls that resolve it, and the one that
     // proceeds anyway.
-    expect(message).toContain("accept_ac_supersession");
-    expect(message).toContain("reject_ac_supersession");
+    // spec-511 t-13: the calls decide the PROPOSAL, so they carry its comment ref —
+    // until then they named the criterion's ref, which both verbs refuse.
+    expect(message).toMatch(/ac_supersession\(\{ verb: 'accept', ref: '[^']*\/comments\/c-\d+' \}\)/);
+    expect(message).toMatch(/ac_supersession\(\{ verb: 'reject', ref: '[^']*\/comments\/c-\d+' \}\)/);
     expect(message).toContain("spec({ verb: 'override'");
   });
 

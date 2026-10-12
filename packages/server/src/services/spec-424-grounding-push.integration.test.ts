@@ -85,7 +85,7 @@ const READ_THE_SOURCE_DUPLICATE = /read the source behind/i;
 const PRIOR_DECISION_SEARCH = /kind:\s*['"]decision['"]/i;
 
 /** The impl-AC push that must keep LEADING the nugget (ac-9). */
-const AC_PUSH = /create the implementation acceptance criteria|create_ac\(/;
+const AC_PUSH = /create the implementation acceptance criteria|\bac\(\{ ?verb: ["']create["']/;
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 
@@ -312,7 +312,8 @@ describe("spec-424 — the resolve_decision footer delivers the ground_spec call
     // line to the create-ACs literal would silently skip this branch — which is
     // the branch a Spec reaches once it is actually progressing.
     const withAc = await specWithDecisions("Push With Linked ACs", 1);
-    await callTool(actor.user.id, "create_ac", {
+    await callTool(actor.user.id, "ac", {
+      verb: "create",
       ref: withAc.ref,
       kind: "implementation",
       parent_decision_ref: withAc.decRefs[0],

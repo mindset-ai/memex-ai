@@ -109,13 +109,13 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
       composeStatusOverview(
         facts({ phase: "specify", decisionsTotal: 1, resolvedDecisionsWithoutImplAc: ["dec-1"] }),
       ),
-    ).toContain("Next: give dec-1 an implementation AC (create_ac kind:implementation).");
+    ).toContain('Next: give dec-1 an implementation AC (ac(verb: "create") kind:implementation).');
   });
 
   it("specify: no scope ACs yet → pin down done", () => {
     tagAc(AC(5));
     expect(composeStatusOverview(facts({ phase: "specify", scopeAcsActive: 0 }))).toContain(
-      'Next: pin down what "done" means as scope ACs (create_ac kind:scope).',
+      'Next: pin down what "done" means as scope ACs (ac(verb: "create") kind:scope).',
     );
   });
 

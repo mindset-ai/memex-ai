@@ -151,7 +151,7 @@ export async function renderFooterSignal(
           ? sketchBlock
           : `Next: create the implementation acceptance criteria this decision will be verified by, ` +
             `usually several, one for each distinct behavioural claim the resolution makes:\n` +
-            `  create_ac({ ref: '<this-spec>', kind: 'implementation', parent_decision_ref: '${signal.decRef}', statement: '...' })\n` +
+            `  ac({ verb: 'create', ref: '<this-spec>', kind: 'implementation', parent_decision_ref: '${signal.decRef}', statement: '...' })\n` +
             `See get_information(topic='decisions-need-acs') for the discipline. ` +
             `Until this decision has them, the spec can't move into build.`;
       // spec-424 (dec-1, dec-2, dec-9): the always-delivered push to RECORD the
@@ -230,8 +230,8 @@ export async function renderFooterSignal(
           `draft (set out what "done" means) → specify (settle the decisions and give each its implementation acceptance criterion) → ` +
           `build (create and complete tasks until every acceptance criterion is backed by a passing test) → ` +
           `verify (confirm it against the running system, harnesses green, before the PR) → done (a human signs off).\n\n` +
-          `You are in the first stage, draft. Here you create this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call create_ac for each:\n` +
-          `  create_ac({ ref: "${signal.docRef}", kind: "scope", statement: "..." })\n` +
+          `You are in the first stage, draft. Here you create this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call ac(verb: "create") for each:\n` +
+          `  ac({ verb: "create", ref: "${signal.docRef}", kind: "scope", statement: "..." })\n` +
           `Best practice is as many as genuinely capture what "done" means, usually three to six. The decisions, tasks, and tests belong to the later stages; do not jump ahead. get_information(topic='phases') has the full detail.`
         );
       }
@@ -834,10 +834,10 @@ function statusNextAction(f: StatusFacts): string {
         return `resolve ${f.openDecisions[0]}, then give it an implementation AC`;
       }
       if (f.resolvedDecisionsWithoutImplAc.length > 0) {
-        return `give ${f.resolvedDecisionsWithoutImplAc[0]} an implementation AC (create_ac kind:implementation)`;
+        return `give ${f.resolvedDecisionsWithoutImplAc[0]} an implementation AC (ac(verb: "create") kind:implementation)`;
       }
       if (f.scopeAcsActive === 0) {
-        return `pin down what "done" means as scope ACs (create_ac kind:scope)`;
+        return `pin down what "done" means as scope ACs (ac(verb: "create") kind:scope)`;
       }
       return "move to build (spec({verb:'update', status:'build'}))";
     }

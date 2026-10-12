@@ -318,7 +318,8 @@ describe("spec-542 ac-4 — the grounding push carries state the agent can act o
 
     const mk = async (ref: string) =>
       textOf(
-        await callTool(actor.user.id, "create_ac", {
+        await callTool(actor.user.id, "ac", {
+          verb: "create",
           ref,
           kind: "scope",
           statement: "The interaction is proven rather than assumed.",

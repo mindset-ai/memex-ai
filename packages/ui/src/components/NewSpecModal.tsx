@@ -326,7 +326,7 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
     const created = messages.filter((m) => m.role === 'doc_created');
     if (created.length !== 1) return;
     // spec-473: a DOCUMENT import keeps authoring AFTER create_doc — the agent runs
-    // section(verb: "add") / decision(verb: "create") / create_ac to restructure the source into a rich
+    // section(verb: "add") / decision(verb: "create") / ac(verb: "create") to restructure the source into a rich
     // Spec. Navigating on the first create_doc (spec-470's idea-path behaviour) would
     // unmount this modal and ABORT that authoring stream, leaving a thin Overview-only
     // Spec (the very failure the import pivot exists to fix). So for seedKind='document'

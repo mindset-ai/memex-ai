@@ -120,6 +120,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       section: { admitted: ["update"], refused: ["add", "edit", "retitle", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
       comment: { admitted: ["resolve"], refused: ["add"] },
+      // spec-511 t-13: accept/reject were drift operations before the fold; propose never was.
+      ac_supersession: { admitted: ["accept", "reject"], refused: ["propose"] },
     },
     scaffold: {},
     standards: {
@@ -201,12 +203,18 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       .flatMap((name) => operationsOf(name))
       .sort();
     expect(operations).toEqual([
+      // spec-511 t-13: create_ac / update_ac / link_ac_to_decision became ac(verb: …) and
+      // delete_ac became ac_delete. All four were on this surface (every verb specify);
+      // the supersession verbs (home null) stay off it, in ac_supersession.
+      "ac:create",
+      "ac:link",
+      "ac:update",
+      "ac_delete:delete",
       "assess_spec:assess",
       "clause:add",
       "clause:delete",
       "clause:edit",
       "clause:restore",
-      "create_ac:create",
       "create_doc:create",
       // spec-511 t-13: the six decision tools became decision(verb: …). All six were on
       // this surface (group 'planning'), so all six verbs are.
@@ -216,10 +224,8 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "decision:reject",
       "decision:resolve",
       "decision:update",
-      "delete_ac:delete",
       "get_doc:get",
       "ground_spec:ground",
-      "link_ac_to_decision:link",
       "search_memex:search",
       "section:add",
       "section:delete",
@@ -244,7 +250,6 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "tag:create",
       "tag:rename",
       "tag_delete:delete",
-      "update_ac:update",
     ]);
   });
 });
