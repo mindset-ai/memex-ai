@@ -51,10 +51,13 @@ let actorUserId: string;
 const createdDocIds: string[] = [];
 
 /** A Spec in `verify` holding one unaccepted supersession proposal. */
-async function seedBlockedSpec(): Promise<{ briefId: string; acSeq: number }> {
+async function seedBlockedSpec(): Promise<{ briefId: string; acSeq: number; commentSeq: number }> {
   const doc = await createDocDraft(memexId, "done-gate fixture", "purpose", "spec");
   createdDocIds.push(doc.id);
 
+  // A first criterion, so the blocked one is ac-2 while its proposal is c-1: a
+  // message that named the AC's seq where the comment's belongs would differ.
+  await createAc({ memexId, briefId: doc.id, kind: "scope", statement: "Unrelated criterion." });
   const ac = await createAc({
     memexId,
     briefId: doc.id,
@@ -66,7 +69,7 @@ async function seedBlockedSpec(): Promise<{ briefId: string; acSeq: number }> {
     doc.id,
     "Billing moved to line-item granularity",
   );
-  await proposeAcSupersession(
+  const { comment } = await proposeAcSupersession(
     { memexId, acId: ac.id, decisionId: decision.id },
     { channel: "mcp" },
   );
@@ -75,7 +78,7 @@ async function seedBlockedSpec(): Promise<{ briefId: string; acSeq: number }> {
   // ac-21 asks about for work already in flight.
   await updateDocStatus(memexId, doc.id, "verify");
 
-  return { briefId: doc.id, acSeq: ac.seq };
+  return { briefId: doc.id, acSeq: ac.seq, commentSeq: comment.seq };
 }
 
 async function statusOf(briefId: string): Promise<string> {
@@ -138,7 +141,8 @@ describe("spec-566 ac-20 — the gate refuses, and says what clears it", () => {
   it("names the criterion and the exact calls that clear it [std-53]", async () => {
     tagAc(acRef(20));
 
-    const { briefId, acSeq } = await seedBlockedSpec();
+    const { briefId, acSeq, commentSeq } = await seedBlockedSpec();
+    expect(commentSeq).not.toBe(acSeq);
 
     const err = await updateDocStatus(memexId, briefId, "done").catch((e) => e);
     expect(err).toBeInstanceOf(DoneGateBlockedError);
@@ -152,8 +156,9 @@ describe("spec-566 ac-20 — the gate refuses, and says what clears it", () => {
     // proceeds anyway.
     // spec-511 t-13: the calls decide the PROPOSAL, so they carry its comment ref —
     // until then they named the criterion's ref, which both verbs refuse.
-    expect(message).toMatch(/ac_supersession\(\{ verb: 'accept', ref: '[^']*\/comments\/c-\d+' \}\)/);
-    expect(message).toMatch(/ac_supersession\(\{ verb: 'reject', ref: '[^']*\/comments\/c-\d+' \}\)/);
+    for (const verb of ["accept", "reject"]) {
+      expect(message).toMatch(new RegExp(`ac_supersession\\(\\{ verb: '${verb}', ref: '[^']*/comments/c-${commentSeq}' \\}\\)`));
+    }
     expect(message).toContain("spec({ verb: 'override'");
   });
 

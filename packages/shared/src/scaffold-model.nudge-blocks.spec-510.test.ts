@@ -121,10 +121,10 @@ const PRE_REFACTOR = {
   //   t-13 AC fold: create_ac / update_ac / link_ac_to_decision → ac(verb: …),
   //   propose_ / accept_ / reject_ac_supersession → ac_supersession(verb: …), delete_ac →
   //   ac_delete, discontinue_test_events → ac_discontinue_events. Was 1000 / 9_501_909 /
-  //   bcd99582…. With the old names mapped back, all 840 other combinations (41 untouched
-  //   tools plus the no-tool case) are byte-identical to the decision fold's, and each new
-  //   tool's 20 equal each old tool's 20 with that tool's own name masked. The ac-15
-  //   phase prompts are unchanged.
+  //   bcd99582…. No nudge text changed: all 920 combinations are byte-identical to their
+  //   counterparts in the decision fold with no name substitution or masking, and each new
+  //   tool's 20 equal its old tools' 20. Only the count, total and hash moved: four fewer
+  //   tools, 80 fewer combinations. The ac-15 phase prompts are unchanged.
   combinations: 920,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools

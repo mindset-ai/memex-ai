@@ -238,6 +238,10 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
     await run("ac", { verb: "create", ref: spec.ref, kind: "scope", statement: "Stays." });
     const out = await run("ac_supersession", { verb: "propose", ref: `${spec.ref}/acs/ac-1`, decision_ref: dec });
     const proposal = out.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
+    // reject, like accept, takes the proposal's ref and nothing else.
+    await expect(run("ac_supersession", { verb: "reject", ref: proposal, rationale: "No." })).rejects.toThrow(
+      /`ac_supersession\(verb: "reject"\)` does not take `rationale`/,
+    );
     expect(await run("ac_supersession", { verb: "reject", ref: proposal })).toEqual(leads(`Rejected ref: ${proposal}. The criterion is unchanged.`));
     expect((await rows(spec.id)).map((r) => [r.statement, r.status])).toEqual([["Stays.", "active"]]);
   });
