@@ -255,8 +255,9 @@ describe("decision JIT nudge surfaces a cross-Spec related Issue (ac-4)", () => 
     // subset of the cross-Spec Issue's text so the FTS relevance gate fires.
     // (The handler searches title + context; both stay within the Issue's token
     // set so plainto_tsquery's AND semantics still match.)
-    await spec("create_decision").handler(
+    await spec("decision").handler(
       {
+        verb: "create",
         ref: decRefArg,
         title: "quibblewump indexer batch import rows",
         context: "quibblewump indexer batch import rows skips silently",
@@ -303,8 +304,8 @@ describe("decision JIT nudge surfaces a cross-Spec related Issue (ac-4)", () => 
     // subset token; the create-time context ("Weigh the options") adds tokens
     // the Issue lacks, so the CREATE nudge stays quiet — isolating the resolve
     // path we assert below.
-    const created = await spec("create_decision").handler(
-      { ref: decHomeRef, title: "flibbertron", context: "Weigh the options." },
+    const created = await spec("decision").handler(
+      { verb: "create", ref: decHomeRef, title: "flibbertron", context: "Weigh the options." },
       ctx,
     );
     const decRef = created.match(/ref: (\S+\/decisions\/dec-\d+)/)![1];
@@ -312,8 +313,9 @@ describe("decision JIT nudge surfaces a cross-Spec related Issue (ac-4)", () => 
 
     // Resolution + title content tokens (flibbertron, retry, loop, storms, api,
     // backoff) are all a subset of the cross-Spec Issue's text → FTS gate fires.
-    await spec("resolve_decision").handler(
+    await spec("decision").handler(
       {
+        verb: "resolve",
         ref: decRef,
         resolution: "flibbertron retry loop storms api backoff",
       },

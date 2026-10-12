@@ -62,7 +62,7 @@ const RELATED_ISSUE_LIMIT = 3;
 // Search Issues across the whole Memex (cross-Spec) for ones whose text overlaps
 // the decision, keeping only those above the relevance threshold. Exported so the
 // threshold behaviour is unit-testable with an injected provider (ac-15) without
-// driving a whole create/resolve_decision handler.
+// driving a whole create/decision(verb: "resolve") handler.
 export async function relatedIssuesForDecision(
   memexId: string,
   decisionText: string,

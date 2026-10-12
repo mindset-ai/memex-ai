@@ -129,16 +129,14 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "section", action: "updated" },
   ],
   // decisions.ts
-  create_decision: [{ entity: "decision", action: "created" }],
-  update_decision: [{ entity: "decision", action: "updated" }],
-  delete_decision: [{ entity: "decision", action: "updated" }], // soft-delete → status update
-  // spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
-  resolve_decision: [
+  // spec-511 t-13: the six decision writes are verbs of `decision`. create emits
+  // decision/created; update, delete (soft → status update), approve and reject emit
+  // decision/updated; spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
+  decision: [
+    { entity: "decision", action: "created" },
     { entity: "decision", action: "updated" },
     { entity: "decision", action: "resolved" },
   ],
-  approve_candidate: [{ entity: "decision", action: "updated" }],
-  reject_candidate: [{ entity: "decision", action: "updated" }],
   // tasks.ts
   // spec-511 t-13: create (task/created) and update (task/updated) are verbs of `task`.
   task: [

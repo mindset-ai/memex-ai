@@ -293,58 +293,25 @@ const TOOL_MANIFEST_ENTRIES = [
     },
   },
   {
-    name: 'create_decision',
+    // spec-511 t-13: folded from create_decision, update_decision, delete_decision,
+    // resolve_decision, approve_candidate and reject_candidate (retired aliases). Every
+    // verb is a soft transition (delete is a status, restorable through update), so none
+    // carries a destructiveHint and they share one tool [per std-54]. approve/reject stay
+    // named verbs (spec-472 dec-7).
+    name: 'decision',
     summary:
-      "Create a decision on a document; status='candidate' records an agent-extracted candidate awaiting review.",
-    args: 'create_decision(ref, title, context?, status?, options?, facetBallot?)',
+      "A decision by verb. create (doc ref, title): status='candidate' for an agent-extracted one. update: edit in place, reopen, or restore. resolve: record the choice. approve/reject: a candidate. delete: soft.",
+    args: 'decision(verb, ref, title?, context?, status?, options?, resolution?, chosenOptionIndex?, reason?, facetBallot?)',
     group: 'planning',
     resource: 'decision',
-    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_decision',
-    summary:
-      "Two modes: edit-in-place (title/context/resolution/chosenOptionIndex/facetBallot on any status) OR reopen (status='open' on a resolved decision). One per call; resolve_decision is the named verb for new resolutions.",
-    args: 'update_decision(ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_decision',
-    summary:
-      "Soft-delete a decision (status=deleted): hidden from get_doc, default lists and UI tabs, still queryable with ?include=deleted. No hard delete - update_decision restores it. For a decision created in error (b-97).",
-    args: 'delete_decision(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'resolve_decision',
-    summary:
-      'Resolve a decision; may unblock waiting tasks. chosenOptionIndex marks a structured option — resolution is then optional (defaults to its label). Re-resolving updates the choice in place.',
-    args: 'resolve_decision(ref, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { resolve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'approve_candidate',
-    summary:
-      'Approve a candidate decision, transitioning it from status=candidate to status=open.',
-    args: 'approve_candidate(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { approve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'reject_candidate',
-    summary:
-      'Reject a candidate decision (→ status=rejected); the reason is preserved as the resolution.',
-    args: 'reject_candidate(ref, reason)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { reject: { homePhase: 'specify', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'specify', readOnly: false, destructive: false },
+      update: { homePhase: 'specify', readOnly: false, destructive: false },
+      delete: { homePhase: 'specify', readOnly: false, destructive: false },
+      resolve: { homePhase: 'specify', readOnly: false, destructive: false },
+      approve: { homePhase: 'specify', readOnly: false, destructive: false },
+      reject: { homePhase: 'specify', readOnly: false, destructive: false },
+    },
   },
   {
     name: 'assess_spec',
@@ -460,7 +427,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'facets',
     summary:
-      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / create_decision; Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / decision(verb: 'create'); Memex surfaces the governing standard sections.",
     args: 'facets(verb, memex?)',
     group: 'read',
     resource: 'facet',

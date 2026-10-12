@@ -196,14 +196,14 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("create_decision: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("create_decision");
+    const spec = specByName("decision");
     const ref = docRef(slugs, docHandle);
     const verbose = await spec.handler(
-      { ref, title: "Verbose decision", context: "v" },
+      { verb: "create", ref, title: "Verbose decision", context: "v" },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, title: "Terse decision", context: "t" },
+      { verb: "create", ref, title: "Terse decision", context: "t" },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Decision created: ref: /);
@@ -333,7 +333,7 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("resolve_decision refuses a decision ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "decisions", decisionBSeq);
     await expect(
-      executeServerTool(accountA, "resolve_decision", { ref, resolution: "x" }, userId),
+      executeServerTool(accountA, "decision", { verb: "resolve", ref, resolution: "x" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -411,9 +411,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("create_decision terse carries `ref:` and no UUID", async () => {
-    const spec = specByName("create_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), title: "Decision A", context: "c" },
+      { verb: "create", ref: docRef(slugs, docHandle), title: "Decision A", context: "c" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Decision created: ref: /);
@@ -432,9 +432,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(decisions)
       .values({ memexId, docId: fresh.id, seq: 1, title: "Only decision" } as never)
       .returning();
-    const spec = specByName("resolve_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
       {
+        verb: "resolve",
         ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
         resolution: "Chose path A.",
       },
@@ -462,9 +463,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
         resolvedAt: new Date(),
       } as never)
       .returning();
-    const spec = specByName("update_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
         resolution: "Tightened wording, same decision",
       },
@@ -497,10 +499,11 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
         resolvedAt: new Date(),
       } as never)
       .returning();
-    const spec = specByName("update_decision");
+    const spec = specByName("decision");
     await expect(
       spec.handler(
         {
+          verb: "update",
           ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
           status: "open",
           resolution: "edit and reopen at once",

@@ -388,20 +388,34 @@ describe("spec-565 ac-4 — the optionals are derived from the schema, not hand-
     expect(contentOptionalsOf({ terse: VERBOSE_FIELD })).toEqual([]);
   });
 
-  it("create_decision's refusal names exactly its schema's content optionals", async () => {
+  // spec-511 t-13: `decision` shares one schema between its six verbs, so create's set
+  // is derived from it minus what create requires or refuses. Driven through the REAL
+  // handler, like task's below: a derivation that forgot the subtraction would name
+  // resolve's and reject's fields (resolution, chosenOptionIndex, reason) in a create
+  // refusal, and only the live call shows it.
+  it("decision(verb: create)'s refusal names exactly create's content optionals", async () => {
     tagAc(AC(4));
-    const spec = toolSpecs.find((s) => s.name === "create_decision");
-    expect(spec).toBeDefined();
-    const derived = contentOptionalsOf(spec!.schema);
-
-    // Anchor: the derived set is what the live schema declares today. If someone adds
-    // an optional, this reds and forces a conscious look rather than a silent drift.
-    expect(derived).toEqual(["context", "status", "options", "facetBallot"]);
-
-    // And the refusal names every one of them when none arrived.
-    const msg = await absentBallotMessage(["ref", "title"], derived, "decision");
-    for (const optName of derived) expect(msg, optName).toContain(optName);
-    expect(msg).not.toContain("verbose");
+    const server = createMcpServer(userId, undefined, undefined);
+    const registry = (
+      server as unknown as {
+        _registeredTools: Record<
+          string,
+          { handler: (a: Record<string, unknown>, e: unknown) => Promise<{ isError?: boolean; content: Array<{ text: string }> }> }
+        >;
+      }
+    )._registeredTools;
+    const res = await registry.decision.handler(
+      { verb: "create", ref: `${uniq}/main/specs/spec-1`, title: "t" },
+      {} as unknown,
+    );
+    expect(res.isError).toBe(true);
+    const msg = res.content.map((c) => c.text).join("\n");
+    for (const optName of ["context", "status", "options", "facetBallot"]) {
+      expect(msg, optName).toContain(optName);
+    }
+    for (const notCreate of ["resolution", "chosenOptionIndex", "reason", "verbose"]) {
+      expect(msg, notCreate).not.toContain(notCreate);
+    }
   });
 
   // spec-511 t-13: `task` shares one schema between create and update, so the set is

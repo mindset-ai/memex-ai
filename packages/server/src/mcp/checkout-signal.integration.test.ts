@@ -97,7 +97,7 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
 
   it("the signal names the parent Spec when the call targets a child of it", async () => {
     const args = { ref: spec, title: "Which store?", context: "Two candidates." };
-    const r = await call(token, "create_decision", args);
+    const r = await call(token, "decision", { verb: "create", ...args });
     expect(r.isError, r.content[0]?.text).toBe(false);
     expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
   });
@@ -127,7 +127,7 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
     beforeAll(async () => {
       const other = await call(token, "create_doc", { memex, title: "Other spec", purpose: "Second Spec." });
       const otherSpec = other.content[0].text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
-      const dec = await call(token, "create_decision", { ref: otherSpec, title: "Elsewhere?", context: "x" });
+      const dec = await call(token, "decision", { verb: "create", ref: otherSpec, title: "Elsewhere?", context: "x" });
       otherDecision = dec.content[0].text.match(new RegExp(`${otherSpec}/decisions/dec-\\d+`))![0];
     });
 

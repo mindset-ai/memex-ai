@@ -113,13 +113,18 @@ const PRE_REFACTOR = {
   //   "update") / task_delete. Was 1120 / 10_592_803 / b3511dd6…. With the old names
   //   mapped back, all 1060 other-tool combinations are byte-identical to develop's, and
   //   task's 20 equal both create_task's and update_task's, task_delete's 20 delete_task's.
-  combinations: 1100,
+  //   t-13 decision fold: create_decision / update_decision / delete_decision /
+  //   resolve_decision / approve_candidate / reject_candidate → decision(verb: …). Was
+  //   1100 / 10_417_934 / af263cad…. With the old names mapped back, all 980 other-tool
+  //   combinations are byte-identical to develop's, and decision's 20 equal each of the
+  //   six old tools' 20 with only the tool's own name masked.
+  combinations: 1000,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 10_417_934,
-  sha256: 'af263cad11cc1abf67959a4608d9b0ef381f720609faa2b20397f58fc144c86f',
+  totalChars: 9_501_909,
+  sha256: 'bcd995821204e4866f7378e3babc90b4b35b5d692833f869bd6140ab58ff657e',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

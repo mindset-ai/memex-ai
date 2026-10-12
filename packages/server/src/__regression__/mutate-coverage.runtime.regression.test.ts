@@ -185,8 +185,8 @@ const RUNTIME_CASES: RuntimeCase[] = [
     expected: { entity: "section", action: "updated" },
   },
   {
-    tool: "resolve_decision",
-    args: (f) => ({ ref: f.decisionRef, resolution: "Decided." }),
+    tool: "decision",
+    args: (f) => ({ verb: "resolve", ref: f.decisionRef, resolution: "Decided." }),
     expected: { entity: "decision", action: "updated" },
   },
   {

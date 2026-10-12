@@ -139,11 +139,11 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(names).toContain("section");
     expect(names).toContain("standard");
     expect(names).not.toContain("task");
-    expect(names).not.toContain("resolve_decision");
+    expect(names).not.toContain("decision");
     expect(names).not.toContain("issue");
   });
 
-  it("spec-416 ac-5: standards mode INCLUDES create_standard but still EXCLUDES create_doc/create_task/resolve_decision/register_issue", () => {
+  it("spec-416 ac-5: standards mode INCLUDES create_standard but still EXCLUDES create_doc/create_task/decision/register_issue", () => {
     tagAc(AC_CREATE_STANDARD);
     // The same inclusion/exclusion IS the scope-boundary outcome (ac-3): the
     // agent gains standard-creation and nothing else new.
@@ -157,7 +157,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(names).not.toContain("create_doc");
     // And it gains none of the other broad mutation surfaces.
     expect(names).not.toContain("task");
-    expect(names).not.toContain("resolve_decision");
+    expect(names).not.toContain("decision");
     expect(names).not.toContain("issue");
     // The /tools/execute gate agrees: create_standard permitted, create_doc not.
     expect(isToolAllowedInMode("standards", "create_standard")).toBe(true);
@@ -192,7 +192,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(names).toContain("issue");
     expect(names).not.toContain("standard");
     expect(names).not.toContain("section");
-    expect(names).not.toContain("create_decision");
+    expect(names).not.toContain("decision");
   });
 
   it("spec (and absent) mode is unrestricted — broader than any scoped mode", () => {

@@ -30,6 +30,7 @@ import {
   toPhaseGuidance,
   toRubric,
   toToolDefinition,
+  toolManifest,
 } from "@memex/shared";
 import { listTopics, fetchTopic } from "../services/guidance.js";
 import { scanForEntityHandles, type Scannable } from "./portability-scan.js";
@@ -112,7 +113,9 @@ describe("spec-551: the composed output carries no unresolvable citation", () =>
       return [{ where: `tool-definition:${definition.name}`, text: definition.description }];
     });
 
-    expect(items.length).toBeGreaterThan(50);
+    // The whole surface, not a floor: a fixed count went red on spec-511's decision fold
+    // (54 → 49 tools) while proving nothing a full-population check doesn't.
+    expect(items.length).toBe(toolManifest.length);
     for (const item of items) expect(item.text.length, item.where).toBeGreaterThan(20);
 
     const violations = scanForEntityHandles(items);

@@ -100,7 +100,7 @@ describe("create_ac count-aware scope footer", () => {
     expect(footer).toContain("6 scope acceptance criteria");
     expect(footer).toContain("likely captures what \"done\" means");
     expect(footer).toContain("check with the user");
-    expect(footer).toContain("create_decision");
+    expect(footer).toContain('decision(verb: "create")');
   });
 });
 
@@ -119,10 +119,10 @@ describe("create_ac implementation footer: coverage-aware build push", () => {
 
     // a scope AC moves draft -> specify; then two decisions, both resolved.
     await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "Done means X." });
-    const d1 = (await callTool(actor.user.id, "create_decision", { ref, title: "Fork one." })).match(/decisions\/(dec-\d+)/)![1];
-    const d2 = (await callTool(actor.user.id, "create_decision", { ref, title: "Fork two." })).match(/decisions\/(dec-\d+)/)![1];
-    await callTool(actor.user.id, "resolve_decision", { ref: `${ref}/decisions/${d1}`, resolution: "Chosen one." });
-    await callTool(actor.user.id, "resolve_decision", { ref: `${ref}/decisions/${d2}`, resolution: "Chosen two." });
+    const d1 = (await callTool(actor.user.id, "decision", { verb: "create", ref, title: "Fork one." })).match(/decisions\/(dec-\d+)/)![1];
+    const d2 = (await callTool(actor.user.id, "decision", { verb: "create", ref, title: "Fork two." })).match(/decisions\/(dec-\d+)/)![1];
+    await callTool(actor.user.id, "decision", { verb: "resolve", ref: `${ref}/decisions/${d1}`, resolution: "Chosen one." });
+    await callTool(actor.user.id, "decision", { verb: "resolve", ref: `${ref}/decisions/${d2}`, resolution: "Chosen two." });
 
     // cover dec-1: the gap message names the still-bare dec-2 and holds in specify
     const gap = splitToolResult(await callTool(actor.user.id, "create_ac", {

@@ -523,7 +523,7 @@ describe("buildCreationSystemBlocks (spec-230 — input-driven parity, supersede
       expect(blocks).toHaveLength(3);
       const facet = blocks[2].text;
       expect(facet).toMatch(/facet ballot/i);
-      expect(facet).toMatch(/REQUIRED on every create_decision/i);
+      expect(facet).toMatch(/REQUIRED on every decision\(verb: 'create'\)/i);
       expect(facet).toContain("facetBallot");
       // Every vocabulary key + description is rendered so the agent can cast a
       // COMPLETE verdict without a separate `facets` round-trip.

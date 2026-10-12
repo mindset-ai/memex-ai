@@ -140,8 +140,8 @@ describe("resolve_decision reuses the creation ballot — it never forces one (s
     const decRef = `${nsSlug}/main/specs/spec-1/decisions/dec-1`;
     const out = await executeServerTool(
       memexId,
-      "resolve_decision",
-      { ref: decRef, resolution: "done" },
+      "decision",
+      { verb: "resolve", ref: decRef, resolution: "done" },
       userId,
     );
     expect(out).not.toContain("std-1"); // no stored ballot → nothing routed
@@ -156,15 +156,15 @@ describe("resolve_decision reuses the creation ballot — it never forces one (s
     // NO ballot re-surfaces the governing standards from that stored ballot (the footer).
     const created = await executeServerTool(
       memexId,
-      "create_decision",
-      { ref: specRef, title: "Guard the auth path", context: "harden authz", facetBallot: fullBallot },
+      "decision",
+      { verb: "create", ref: specRef, title: "Guard the auth path", context: "harden authz", facetBallot: fullBallot },
       userId,
     );
     const decRef = refOf(created);
     const out = await executeServerTool(
       memexId,
-      "resolve_decision",
-      { ref: decRef, resolution: "go with the guard" },
+      "decision",
+      { verb: "resolve", ref: decRef, resolution: "go with the guard" },
       userId,
     );
     expect(out).toContain("std-1"); // reused the creation ballot → readout appended
@@ -176,8 +176,9 @@ describe("resolve_decision reuses the creation ballot — it never forces one (s
     // Mint with the INVERSE ballot, then override it at resolution with the full ballot.
     const created = await executeServerTool(
       memexId,
-      "create_decision",
+      "decision",
       {
+        verb: "create",
         ref: specRef,
         title: "Cache approach",
         context: "which layer",
@@ -188,8 +189,8 @@ describe("resolve_decision reuses the creation ballot — it never forces one (s
     const decRef = refOf(created);
     const out = await executeServerTool(
       memexId,
-      "resolve_decision",
-      { ref: decRef, resolution: "layer it", facetBallot: fullBallot },
+      "decision",
+      { verb: "resolve", ref: decRef, resolution: "layer it", facetBallot: fullBallot },
       userId,
     );
     expect(out).toContain("std-1");

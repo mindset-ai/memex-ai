@@ -784,14 +784,14 @@ describe("spec-126 review overlay", () => {
   it("/tools/execute rejects a blocked mutation for a reviewer at the gate — no execution (ac-6)", async () => {
     tagAc(AC126(6));
     vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(false); // resolve_decision is blocked (real logic: ac-5)
+    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(false); // decision(verb: "resolve") is blocked (real logic: ac-5)
 
     const res = await app.request("/llm/tools/execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        toolName: "resolve_decision",
-        input: { ref: "x", resolution: "y" },
+        toolName: "decision",
+        input: { verb: "resolve", ref: "x", resolution: "y" },
         docId: REVIEW_DOC,
       }),
     });
@@ -799,7 +799,7 @@ describe("spec-126 review overlay", () => {
     expect(res.status).toBe(403);
     expect(resolveRole).toHaveBeenCalledWith("test-account-id", REVIEW_DOC, "test-user-id");
     // spec-511 t-8: the gate is asked about the CALL — its arguments carry the verb.
-    expect(isToolAllowedForReviewer).toHaveBeenCalledWith("resolve_decision", { ref: "x", resolution: "y" });
+    expect(isToolAllowedForReviewer).toHaveBeenCalledWith("decision", { verb: "resolve", ref: "x", resolution: "y" });
     expect(executeServerTool).not.toHaveBeenCalled();
   });
 

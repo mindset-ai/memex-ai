@@ -120,7 +120,7 @@ describe("Channel B — guidance topic body", () => {
   });
 
   it("when_to_read points at the resolve_decision moment", () => {
-    expect(topic.when_to_read).toMatch(/resolve_decision/);
+    expect(topic.when_to_read).toMatch(/decision\(verb: 'resolve'\)/);
     expect(topic.when_to_read).toMatch(/assess_spec/);
   });
 

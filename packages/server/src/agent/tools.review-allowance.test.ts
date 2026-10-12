@@ -11,7 +11,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-126/acs
 
 // The mutations a reviewer must never be able to invoke (dec-3).
 const BLOCKED = [
-  "resolve_decision",
+  "decision",
   "task",
   "section",
   "create_ac",

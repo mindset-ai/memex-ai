@@ -207,12 +207,6 @@ const SKIPS = new Map<string, string>([
   // b-36 D-8 ref:/no-UUID terseness invariant doesn't apply. Exercised in
   // doc-export.integration.
   ["export_doc", "lossless full-document markdown export, not a terse entity confirmation; covered by doc-export.integration"],
-  // delete_decision soft-deletes a decision and emits the decision ref — the
-  // same ref-emission path as update_decision / resolve_decision, which ARE
-  // probed here on the same entity type. A dedicated probe would need its own
-  // throwaway decision (deleting one mutates shared fixtures); soft-delete
-  // behaviour is exercised in decisions.integration (b-97).
-  ["delete_decision", "soft-delete — decision-ref emission identical to update_decision (probed); covered by decisions.integration"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -251,6 +245,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   let resolvedDecSeq: number;
   let candDecSeq1: number;
   let candDecSeq2: number;
+  let deleteDecSeq: number;
   let taskSeq1: number;
   let taskSeq2: number;
   let commentSeq: number;
@@ -335,6 +330,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .values({ memexId, docId, seq: 103, title: "Cand 2", status: "candidate" } as never)
       .returning();
     candDecSeq2 = c2.seq;
+    // spec-511 t-13: a throwaway for decision(verb: "delete"), which needs a probe of its
+    // own now that it is one verb of `decision` (deleting a shared fixture would not do).
+    const [d4] = await db
+      .insert(decisions)
+      .values({ memexId, docId, seq: 104, title: "Delete me" } as never)
+      .returning();
+    deleteDecSeq = d4.seq;
 
     // Two tasks.
     const [t1] = await db
@@ -651,37 +653,47 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         "section:restore",
         { input: () => ({ verb: "restore", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) },
       ],
-      ["create_decision", { input: () => ({ ref: refForDoc(slugs, docHandle), title: "RefEmit Q" }) }],
       [
-        "update_decision",
+        "decision:create",
+        { input: () => ({ verb: "create", ref: refForDoc(slugs, docHandle), title: "RefEmit Q" }) },
+      ],
+      [
+        "decision:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "decisions", resolvedDecSeq),
             status: "open",
           }),
         },
       ],
       [
-        "resolve_decision",
+        "decision:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
             resolution: "probe answer",
           }),
         },
       ],
       [
-        "approve_candidate",
-        { input: () => ({ ref: refForChild(slugs, docHandle, "decisions", candDecSeq1) }) },
+        "decision:approve",
+        { input: () => ({ verb: "approve", ref: refForChild(slugs, docHandle, "decisions", candDecSeq1) }) },
       ],
       [
-        "reject_candidate",
+        "decision:reject",
         {
           input: () => ({
+            verb: "reject",
             ref: refForChild(slugs, docHandle, "decisions", candDecSeq2),
             reason: "probe reject",
           }),
         },
+      ],
+      [
+        "decision:delete",
+        { input: () => ({ verb: "delete", ref: refForChild(slugs, docHandle, "decisions", deleteDecSeq) }) },
       ],
       ["list_tasks", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       [

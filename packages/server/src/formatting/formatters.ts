@@ -922,7 +922,7 @@ export function formatReviewComments(
   lines.push("");
   lines.push(
     "For each comment, consider the feedback in context. " +
-    "Use section(verb: 'update') / resolve_decision / task({verb: 'update', status}) to make changes, " +
+    "Use section(verb: 'update') / decision(verb: 'resolve') / task({verb: 'update', status}) to make changes, " +
     "then comment({verb: 'resolve', ref, resolution}) describing what was done."
   );
   lines.push("");
@@ -1072,7 +1072,7 @@ function decisionChoseLine(decision: Decision): string | null {
 
 // b-97 t-1 dec-1: surface the structured options on any decision that has
 // them (open / candidate / resolved). An agent reading the spec can see
-// what's on the table without calling `approve_candidate` or
+// what's on the table without calling `decision(verb: "approve")` or
 // `get_decision_impact` to fetch the options separately. Returns null when
 // no options are stored; the caller skips emitting the block entirely.
 function decisionOptionsBlock(decision: Decision): string | null {
@@ -1588,9 +1588,9 @@ function renderAllowanceLine(phase: SpecPhase): string {
   // shape so callers see the original wording.
   const allowedList = node.allowance.allowed
     .map((name) => {
-      // Decoration parity with the legacy line: create_decision is the
+      // Decoration parity with the legacy line: decision(verb: "create") is the
       // candidate-aware variant in specify/draft.
-      if (name === "create_decision") return "`create_decision` (incl. status='candidate')";
+      if (name === 'decision(verb: "create")') return "`decision(verb: \"create\")` (incl. status='candidate')";
       return `\`${name}\``;
     })
     .join(", ");
@@ -1794,7 +1794,7 @@ function renderSpecPhaseGuidance(
           lines.push(`- D-${d.seq}: "${d.title}"`);
           if (d.context) lines.push(`  ${d.context}`);
           lines.push(
-            `  → \`resolve_decision({ref: "<dec-ref>", resolution: "your resolution"})\``,
+            `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
           );
         }
         lines.push("");
@@ -1833,7 +1833,7 @@ function renderSpecPhaseGuidance(
         );
         for (const d of openDecs) {
           lines.push(
-            `- D-${d.seq}: "${d.title}" → \`resolve_decision({ref: "<dec-ref>", resolution: "resolution"})\``,
+            `- D-${d.seq}: "${d.title}" → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "resolution"})\``,
           );
         }
         lines.push("");
@@ -1929,7 +1929,7 @@ function formatLegacyDataShapeGuidance(
     lines.push("");
     lines.push("Create decisions with context explaining the options and trade-offs:");
     lines.push("```");
-    lines.push(`create_decision({ref: "<doc-ref>", title: "The question?", context: "Context: Option A does X. Option B does Y. Trade-off is..."})`);
+    lines.push(`decision({verb: "create", ref: "<doc-ref>", title: "The question?", context: "Context: Option A does X. Option B does Y. Trade-off is..."})`);
     lines.push("```");
     lines.push("");
     lines.push("Or pass decisions when creating the document:");
@@ -1973,7 +1973,7 @@ function formatLegacyDataShapeGuidance(
     for (const d of openDecs) {
       lines.push(`- D-${d.seq}: "${d.title}"`);
       if (d.context) lines.push(`  ${d.context}`);
-      lines.push(`  → \`resolve_decision({ref: "<dec-ref>", resolution: "your resolution"})\``);
+      lines.push(`  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``);
     }
     return lines.join("\n");
   }
@@ -2020,7 +2020,7 @@ function formatLegacyDataShapeGuidance(
         `**${openDecs.length} open decision${openDecs.length > 1 ? "s" : ""}** still blocking work:`
       );
       for (const d of openDecs) {
-        lines.push(`- D-${d.seq}: "${d.title}" → \`resolve_decision({ref: "<dec-ref>", resolution: "resolution"})\``);
+        lines.push(`- D-${d.seq}: "${d.title}" → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "resolution"})\``);
       }
       lines.push("");
       lines.push(
@@ -2062,7 +2062,7 @@ function formatLegacyDataShapeGuidance(
   // Fallback — mixed state (some decisions open, some tasks)
   lines.push("## Tools");
   lines.push("");
-  lines.push('- `resolve_decision({ref, resolution})` — resolve a decision');
+  lines.push('- `decision({verb: "resolve", ref, resolution})` — resolve a decision');
   lines.push('- `task({verb: "create", ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
   lines.push('- `task({verb: "update", ref, status})` — "in_progress" or "complete"');
   lines.push('- `task({verb: "update", ref, addBlockerRef})` — wire dependencies');
@@ -2211,7 +2211,7 @@ export function formatPromotedSpec(
   lines.push("");
   const childRef = maybeDocRef(slugs, child);
   lines.push(
-    `Next: surface the new Spec's decisions with \`create_decision({ref: "${childRef}", ...})\` and scope work via \`task({verb: "create", ref: "${childRef}", ...})\`.`,
+    `Next: surface the new Spec's decisions with \`decision({verb: "create", ref: "${childRef}", ...})\` and scope work via \`task({verb: "create", ref: "${childRef}", ...})\`.`,
   );
   return lines.join("\n").trimEnd();
 }

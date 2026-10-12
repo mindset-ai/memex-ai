@@ -105,7 +105,7 @@ interface GuidanceEnvelope {
  * the handler's slot nugget (ac-12) — so a tool that already parks a slot steer
  * (task(verb: update)'s completion nudge, spec(verb: update) transition nudges)
  * deliberately has NO entry here. Phase 2 migrates the remaining scattered
- * per-tool steers (create_doc's scope-AC push, resolve_decision's impl-AC push,
+ * per-tool steers (create_doc's scope-AC push, decision(verb: "resolve")'s impl-AC push,
  * …) into this one map; this is the seam they land on.
  */
 type ToolSteer = (phase: Phase) => string | undefined;
@@ -115,7 +115,7 @@ const STEER_BY_TOOL: Partial<Record<ServerOperation, ToolSteer>> = {
   // per-tool, and section(verb: "update") parks no slot nugget — so no echo.
   "section:update": (phase) =>
     phase === "specify" || phase === "draft"
-      ? "Steer: if this edit captures a resolved decision, confirm the decision's consequence now reads in the prose; if a new fork surfaced while writing, capture it with create_decision before it gets buried."
+      ? "Steer: if this edit captures a resolved decision, confirm the decision's consequence now reads in the prose; if a new fork surfaced while writing, capture it with decision(verb: 'create') before it gets buried."
       : undefined,
 };
 
@@ -168,7 +168,7 @@ export async function renderFooterSignal(
       // budget the footer does not have (spec-193 dec-2).
       //
       // Phrased conditionally on purpose. dec-2 keeps this unconditional — it
-      // fires on EVERY resolve_decision — so it renders beside all three of
+      // fires on EVERY decision(verb: "resolve") — so it renders beside all three of
       // spec-542's claims. "Once … are grounded" asserts nothing false next to
       // "affirmed", and reads as the next move next to "stale".
       //
@@ -246,7 +246,7 @@ export async function renderFooterSignal(
     case "decision_created": {
       const cta =
         `That's an open decision: a fork the work hinges on, now waiting to be settled. ` +
-        `Resolve it with resolve_decision once you have grounded the choice in the current source ` +
+        `Resolve it with decision(verb: "resolve") once you have grounded the choice in the current source ` +
         `and any prior resolutions or standards (search_memex, kind 'decision' or 'standard'). ` +
         `If it is a load-bearing call only the user should make, leave it open and put the choice ` +
         `to them rather than deciding for them.`;
@@ -290,7 +290,7 @@ export async function renderFooterSignal(
       return (
         `That makes ${n} ${noun}, a full set that likely captures what "done" means. If it does, ` +
         `check with the user that the success criteria are complete, then move on to the decisions ` +
-        `the work hinges on (create_decision). If "done" still has more to it, keep going.`
+        `the work hinges on (decision(verb: "create")). If "done" still has more to it, keep going.`
       );
     }
   }

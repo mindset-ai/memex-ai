@@ -1,6 +1,6 @@
 // spec-423 t-4 (dec-4) — the routing-decision log writer.
 //
-// One append-only row per routing call on create_task / resolve_decision: the query
+// One append-only row per routing call on create_task / decision(verb: "resolve"): the query
 // text, the FULL candidate set with ALL scores + the surfaced-vs-cut split, the
 // top-K, the ranker model/version, the owning ref, and a timestamp. The substrate to
 // tune K from real traffic and rebuild a clean relevance gold set later.

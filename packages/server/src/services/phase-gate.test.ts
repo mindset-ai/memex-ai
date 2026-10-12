@@ -100,15 +100,8 @@ describe("spec-464 phase gate — ahead-of-phase refusal (ac-2, ac-7, ac-8)", ()
 describe("spec-464 phase gate — in-phase & behind pass-through (ac-4, ac-6, ac-9, ac-21)", () => {
   it("decision tools on a SPECIFY Spec run with no out-of-phase guidance (ac-4)", async () => {
     tagAc(AC(4));
-    for (const tool of [
-      "create_decision",
-      "update_decision",
-      "resolve_decision",
-      "delete_decision",
-      "approve_candidate",
-      "reject_candidate",
-    ]) {
-      expect(await gate(tool, "specify")).toBeNull();
+    for (const verb of ["create", "update", "resolve", "delete", "approve", "reject"]) {
+      expect(await gate("decision", "specify", { verb })).toBeNull();
     }
   });
 
@@ -129,8 +122,8 @@ describe("spec-464 phase gate — in-phase & behind pass-through (ac-4, ac-6, ac
 
   it("a behind-phase call succeeds with at most an advisory line, never a refusal, no phase change (ac-21)", async () => {
     tagAc(AC(21));
-    // resolve_decision (home specify) on a build Spec is behind-phase.
-    const note = await gate("resolve_decision", "build");
+    // decision(verb: resolve) (home specify) on a build Spec is behind-phase.
+    const note = await gate("decision", "build", { verb: "resolve" });
     expect(note).toBe(PHASE_GATING_CATALOG.behindAdvisory.build);
     // It is a note, not a refusal — the call did not throw.
     expect(note).not.toContain("⛔");
@@ -197,9 +190,9 @@ describe("spec-464 phase gate — write_qa_report (ac-14, ac-15, ac-16, ac-17)",
 });
 
 describe("spec-464 phase gate — never-gated tool families (ac-3, ac-5, ac-18, ac-19, ac-20)", () => {
-  it("create_decision on a DRAFT Spec succeeds (no throw) and returns the publish nudge (ac-3)", async () => {
+  it("decision(verb: create) on a DRAFT Spec succeeds (no throw) and returns the publish nudge (ac-3)", async () => {
     tagAc(AC(3));
-    expect(await gate("create_decision", "draft")).toBe(
+    expect(await gate("decision", "draft", { verb: "create" })).toBe(
       PHASE_GATING_CATALOG.draftPlanningNudge,
     );
   });
@@ -255,11 +248,11 @@ describe("spec-464 phase gate — done-Spec reopen-first (ac-22)", () => {
     tagAc(AC(22));
     // Primitives (decision, scope AC, task, section, qa report) → reopen-first.
     for (const [tool, input] of [
-      ["create_decision", {}],
+      ["decision", { verb: "create" }],
       ["create_ac", { kind: "scope" }],
       ["create_ac", { kind: "implementation" }],
       ["task", { verb: "update" }],
-      ["section", { verb: "update", }],
+      ["section", { verb: "update" }],
       ["write_qa_report", {}],
     ] as Array<[string, Record<string, unknown>]>) {
       expect(await refusalMessage(tool, "done", input)).toBe(
@@ -309,7 +302,7 @@ describe("spec-464 phase gate — both agent channels refused identically (ac-23
     expect(inAppMsg).toBe(mcpMsg);
     expect(inAppMsg).toBe(PHASE_GATING_CATALOG.refusals["task:specify"]);
     // Behind + cross-cutting in_app_agent calls are not refused.
-    expect(await gate("resolve_decision", "build", {}, "in_app_agent")).toBe(
+    expect(await gate("decision", "build", { verb: "resolve" }, "in_app_agent")).toBe(
       PHASE_GATING_CATALOG.behindAdvisory.build,
     );
     expect(await gate("comment", "specify", { verb: "add" }, "in_app_agent")).toBeNull();

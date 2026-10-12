@@ -37,8 +37,9 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
       {
         type: "tool_use",
         id: "toolu_j14_prop",
-        name: "create_decision",
+        name: "decision",
         input: {
+          verb: "create",
           ref: docRef,
           title: "Pick database",
           context: "Two options considered.",
@@ -61,7 +62,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(/We need to decide/)).toBeVisible({ timeout: 15_000 });
 
-  // create_decision is an editor-only agent tool; promote out of review posture.
+  // decision(verb: "create") is an editor-only agent tool; promote out of review posture.
   await switchToEditing(page);
 
   await sendChat(page, "postgres or dynamodb for the catalog?");
@@ -92,7 +93,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await expect(marker).toContainText(/not in the browser/i);
 
   // Approval happens agent-side: the spec assistant (same tool catalog as the
-  // MCP coding agents, spec-14 dec-4) calls approve_candidate; the panel
+  // MCP coding agents, spec-14 dec-4) calls decision(verb: "approve"); the panel
   // refetches on the SSE `decision updated` event and the decision surfaces
   // under Open — the server-backed proof the status flipped.
   await clearAnthropicQueue();
@@ -103,8 +104,8 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
       {
         type: "tool_use",
         id: "toolu_j14_appr",
-        name: "approve_candidate",
-        input: { ref: `${docRef}/decisions/dec-1` },
+        name: "decision",
+        input: { verb: "approve", ref: `${docRef}/decisions/dec-1` },
       },
     ],
     stopReason: "tool_use",

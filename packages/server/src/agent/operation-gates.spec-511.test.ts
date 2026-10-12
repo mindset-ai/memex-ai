@@ -201,22 +201,25 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       .flatMap((name) => operationsOf(name))
       .sort();
     expect(operations).toEqual([
-      "approve_candidate:approve",
       "assess_spec:assess",
       "clause:add",
       "clause:delete",
       "clause:edit",
       "clause:restore",
       "create_ac:create",
-      "create_decision:create",
       "create_doc:create",
+      // spec-511 t-13: the six decision tools became decision(verb: …). All six were on
+      // this surface (group 'planning'), so all six verbs are.
+      "decision:approve",
+      "decision:create",
+      "decision:delete",
+      "decision:reject",
+      "decision:resolve",
+      "decision:update",
       "delete_ac:delete",
-      "delete_decision:delete",
       "get_doc:get",
       "ground_spec:ground",
       "link_ac_to_decision:link",
-      "reject_candidate:reject",
-      "resolve_decision:resolve",
       "search_memex:search",
       "section:add",
       "section:delete",
@@ -242,7 +245,6 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       "tag:rename",
       "tag_delete:delete",
       "update_ac:update",
-      "update_decision:update",
     ]);
   });
 });

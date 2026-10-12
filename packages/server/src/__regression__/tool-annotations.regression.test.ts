@@ -112,9 +112,9 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
   { tool: "tag_delete", verb: "delete", effect: "hard",
     evidence: "services/tags.ts deleteTag → delete(tags); cascade drops every document_tags assignment" },
-  { tool: "delete_decision", verb: "delete", effect: "soft",
+  { tool: "decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
-    recovery: "update_decision({ status }) → restoreDecision" },
+    recovery: "decision({ verb: 'update', status }) → restoreDecision" },
   { tool: "skill", verb: "delete", effect: "soft",
     evidence: "services/skills/skills-service.ts archiveSkill → sets archivedAt",
     recovery: "skill({ verb: 'restore' }) → restoreSkill" },
@@ -145,7 +145,7 @@ const DELETE_AUDIT: readonly AuditRow[] = [
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
 // flips a status, and removes no row a tool cannot bring back. Listing it here
 // is a claim that someone read its service — the audit traced spec:supersede,
-// spec:update (update_doc's, and publish_spec's, updateDocStatus), update_issue, convert_issue_to_task, reject_candidate and the
+// spec:update (update_doc's, and publish_spec's, updateDocStatus), update_issue, convert_issue_to_task, decision:reject (reject_candidate's) and the
 // role verbs; the rest were classified from the service each handler names.
 // `role:unassign` deletes a doc_assignees link that `role:assign` re-creates.
 // A new mutating verb must land in DELETE_AUDIT or here (M1, #777 review).
@@ -161,11 +161,11 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "clause:add",
   "clause:edit",
   "clause:restore",
-  "create_decision:create",
-  "update_decision:update",
-  "resolve_decision:resolve",
-  "approve_candidate:approve",
-  "reject_candidate:reject",
+  "decision:create",
+  "decision:update",
+  "decision:resolve",
+  "decision:approve",
+  "decision:reject",
   "assess_spec:assess",
   "ground_spec:ground",
   "set_sensitive:set-sensitive",

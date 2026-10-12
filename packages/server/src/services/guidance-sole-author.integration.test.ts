@@ -142,9 +142,10 @@ describe("composeGuidanceEnvelope is the sole author of platform guidance", () =
 
   it("resolve_decision body carries no handler-authored guidance", async () => {
     const { ref } = await freshSpec("Sole-author resolve_decision probe", "build");
-    const dec = await callTool(actor.user.id, "create_decision", { ref, title: "A fork to resolve." });
+    const dec = await callTool(actor.user.id, "decision", { verb: "create", ref, title: "A fork to resolve." });
     const decRef = dec.match(/decisions\/(dec-\d+)/)?.[1];
-    const out = await callTool(actor.user.id, "resolve_decision", {
+    const out = await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: `${ref}/decisions/${decRef}`,
       resolution: "Chosen.",
     });

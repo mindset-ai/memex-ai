@@ -458,7 +458,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // removed the old draft → specify auto-advance. The ballot is required
       // where the Memex has a facet vocabulary (spec-423 ac-2/ac-13); cast the
       // honest no-facet ballot (none:true) since this isn't a routing test.
-      const dec = await callMcpTool("create_decision", {
+      const dec = await callMcpTool("decision", {
+        verb: "create",
         ref: specRef!,
         title: "[smoke] spec-464 probe decision",
         facetBallot: { none: true, verdict: {} },

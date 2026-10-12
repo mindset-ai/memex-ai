@@ -69,14 +69,15 @@ describe("create_decision forward-only footer CTA", () => {
     created.docs.push(doc!.id);
     const ref = `${actor.nsSlug}/main/specs/${handle}`;
 
-    const decOut = await callTool(actor.user.id, "create_decision", {
+    const decOut = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref,
       title: "A fork the work hinges on.",
     });
     const footer = splitToolResult(decOut).footer ?? "";
 
     // forward-looking: the next move is to resolve it
-    expect(footer).toContain("Resolve it with resolve_decision");
+    expect(footer).toContain('Resolve it with decision(verb: "resolve")');
     // the user's-call guardrail is present, lifted from the wall
     expect(footer).toContain("load-bearing call only the user should make");
     expect(footer).toContain("leave it open");
