@@ -129,7 +129,7 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
   it("build: no tasks → break the narrative into tasks", () => {
     tagAc(AC(5));
     expect(composeStatusOverview(facts({ phase: "build", tasksTotal: 0 }))).toContain(
-      "Next: break the narrative into tasks (create_task).",
+      'Next: break the narrative into tasks (task(verb: "create")).',
     );
   });
 

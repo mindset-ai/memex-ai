@@ -219,6 +219,9 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "spec:supersede": { supersededBy: null },
   "spec:override": { reason: "x" },
   "spec:update": { title: "x" },
+  "task:create": { title: "x", description: "x" },
+  // At least one mutating field — status keeps the spec happy.
+  "task:update": { status: "in_progress" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */
@@ -256,14 +259,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
       break;
     case "reject_candidate":
       base.reason = "x";
-      break;
-    case "create_task":
-      base.title = "x";
-      base.description = "x";
-      break;
-    case "update_task":
-      // At least one mutating field — status keeps the spec happy.
-      base.status = "in_progress";
       break;
     case "list_comments":
       // no extra required fields

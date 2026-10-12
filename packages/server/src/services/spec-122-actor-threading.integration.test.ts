@@ -241,7 +241,8 @@ describe("regression: actor + channel threading [spec-122 t-2]", () => {
   it("ac-19: a task created through the MCP entry path lands channel='mcp'", async () => {
     tagAc(`${AC}/ac-19`);
     const ref = `${actor.nsSlug}/main/specs/${(await db.select().from(documents).where(eq(documents.id, docId)))[0].handle}`;
-    const result = await callTool(actor.user.id, "create_task", {
+    const result = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref,
       title: "mcp-origin task",
       description: "created via the MCP create_task tool",

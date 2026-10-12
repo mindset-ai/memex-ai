@@ -117,21 +117,21 @@ describe("update_task edits a task's facets in place (spec-445 dec-1, ac-5/ac-7)
     tagAc(AC(7)); // reuses the create-path validate+store+route machinery
     tagAc(AC(1)); // scope: edit via the EXISTING update tool
     tagAc(AC(2)); // scope: editing replaces the whole verdict and re-surfaces the standards
-    const ref = refOf(await executeServerTool(memexId, "create_task", { ref: specRef, title: "Wire the guard", description: "harden authz", facetBallot: ballot(false, true) }, userId));
+    const ref = refOf(await executeServerTool(memexId, "task", { verb: "create", ref: specRef, title: "Wire the guard", description: "harden authz", facetBallot: ballot(false, true) }, userId));
     expect(await taskVerdict(ref)).toEqual({ "xc-security": false, "xc-perf": true });
 
-    const out = await executeServerTool(memexId, "update_task", { ref, facetBallot: ballot(true, false) }, userId);
+    const out = await executeServerTool(memexId, "task", { verb: "update", ref, facetBallot: ballot(true, false) }, userId);
     expect(out).toContain("std-1"); // re-routed on the new (security-true) ballot
     expect(await taskVerdict(ref)).toEqual({ "xc-security": true, "xc-perf": false }); // replaced in place
   });
 
   it("rejects a provided-but-incomplete ballot (re-handing the vocab); a title-only edit leaves facets unchanged (ac-5)", async () => {
     tagAc(AC(5));
-    const ref = refOf(await executeServerTool(memexId, "create_task", { ref: specRef, title: "Another task", description: "x", facetBallot: ballot(true, false) }, userId));
+    const ref = refOf(await executeServerTool(memexId, "task", { verb: "create", ref: specRef, title: "Another task", description: "x", facetBallot: ballot(true, false) }, userId));
     await expect(
-      executeServerTool(memexId, "update_task", { ref, facetBallot: { verdict: { "xc-security": true }, none: false } }, userId),
+      executeServerTool(memexId, "task", { verb: "update", ref, facetBallot: { verdict: { "xc-security": true }, none: false } }, userId),
     ).rejects.toThrow(/xc-perf/);
-    await executeServerTool(memexId, "update_task", { ref, title: "Renamed" }, userId);
+    await executeServerTool(memexId, "task", { verb: "update", ref, title: "Renamed" }, userId);
     expect(await taskVerdict(ref)).toEqual({ "xc-security": true, "xc-perf": false }); // untouched
   });
 });
@@ -167,14 +167,14 @@ describe("no bespoke facet tool; a vocab-less Memex is a no-op (spec-445 dec-1, 
     for (const banned of ["set_facets", "edit_facets", "change_facets", "assign_facets", "update_facets", "tag_facets"]) {
       expect(names).not.toContain(banned);
     }
-    expect(toolManifest.find((t) => t.name === "update_task")!.args).toContain("facetBallot");
+    expect(toolManifest.find((t) => t.name === "task")!.args).toContain("facetBallot");
     expect(toolManifest.find((t) => t.name === "update_decision")!.args).toContain("facetBallot");
   });
 
   it("is a no-op on a Memex with no facet vocabulary — no ballot is stored, no error (ac-7)", async () => {
     tagAc(AC(7));
-    const ref = refOf(await executeServerTool(bareMemexId, "create_task", { ref: bareSpecRef, title: "No-vocab task", description: "x" }, userId));
-    await executeServerTool(bareMemexId, "update_task", { ref, facetBallot: { verdict: { "anything": true }, none: false } }, userId);
+    const ref = refOf(await executeServerTool(bareMemexId, "task", { verb: "create", ref: bareSpecRef, title: "No-vocab task", description: "x" }, userId));
+    await executeServerTool(bareMemexId, "task", { verb: "update", ref, facetBallot: { verdict: { "anything": true }, none: false } }, userId);
     const rows = await db.select().from(taskFacetBallots).where(eq(taskFacetBallots.memexId, bareMemexId));
     expect(rows).toHaveLength(0);
   });
@@ -185,7 +185,7 @@ describe("facets travel with a task/decision on retrieval, as read-only context 
     tagAc(AC(8));
     tagAc(AC(3)); // scope: facets travel with the item on retrieval
     tagAc(AC(4)); // scope: a decision's facets are visible as context
-    const tRef = refOf(await executeServerTool(memexId, "create_task", { ref: specRef, title: "Retrieval task", description: "x", facetBallot: ballot(true, false) }, userId));
+    const tRef = refOf(await executeServerTool(memexId, "task", { verb: "create", ref: specRef, title: "Retrieval task", description: "x", facetBallot: ballot(true, false) }, userId));
     await executeServerTool(memexId, "create_decision", { ref: specRef, title: "Retrieval decision", context: "x", facetBallot: ballot(false, true) }, userId);
 
     // get_doc (verbose) renders a "Facets:" line for the task (security) and decision (perf).
@@ -201,7 +201,7 @@ describe("facets travel with a task/decision on retrieval, as read-only context 
 
   it("a task with no ballot shows no facets (ac-8)", async () => {
     tagAc(AC(8));
-    await executeServerTool(bareMemexId, "create_task", { ref: bareSpecRef, title: "Facetless task", description: "x" }, userId);
+    await executeServerTool(bareMemexId, "task", { verb: "create", ref: bareSpecRef, title: "Facetless task", description: "x" }, userId);
     const docOut = await formatState("http://test", await fullDocState(bareMemexId, bareSpecDocId));
     expect(docOut).not.toContain("Facets:");
     const listOut = await executeServerTool(bareMemexId, "list_tasks", { ref: bareSpecRef }, userId);
@@ -219,7 +219,7 @@ describe("facets travel with a task/decision on retrieval, as read-only context 
     // No regression: create_task in a vocab Memex still hard-requires its own ballot —
     // a parent decision's visible facets never auto-fill it.
     await expect(
-      executeServerTool(memexId, "create_task", { ref: specRef, title: "No ballot", description: "x" }, userId),
+      executeServerTool(memexId, "task", { verb: "create", ref: specRef, title: "No ballot", description: "x" }, userId),
     ).rejects.toThrow(/facet ballot is REQUIRED/i);
   });
 });

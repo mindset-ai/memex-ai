@@ -75,11 +75,12 @@ describe("update_task footer: progress note + verify-push on the last task", () 
     // jump to build so tasks can be created and completed
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc!.id));
 
-    const t1 = (await callTool(actor.user.id, "create_task", { ref, title: "Task one.", description: "Body." })).match(/tasks\/(t-\d+)/)![1];
-    const t2 = (await callTool(actor.user.id, "create_task", { ref, title: "Task two.", description: "Body." })).match(/tasks\/(t-\d+)/)![1];
+    const t1 = (await callTool(actor.user.id, "task", { verb: "create", ref, title: "Task one.", description: "Body." })).match(/tasks\/(t-\d+)/)![1];
+    const t2 = (await callTool(actor.user.id, "task", { verb: "create", ref, title: "Task two.", description: "Body." })).match(/tasks\/(t-\d+)/)![1];
 
     // complete t1: one still open, no verify push yet
-    const mid = splitToolResult(await callTool(actor.user.id, "update_task", {
+    const mid = splitToolResult(await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: `${ref}/tasks/${t1}`,
       status: "complete",
     })).footer ?? "";
@@ -88,7 +89,8 @@ describe("update_task footer: progress note + verify-push on the last task", () 
     expect(mid).not.toContain("verb:'update'");
 
     // complete t2 (the last): the verify-push fires
-    const last = splitToolResult(await callTool(actor.user.id, "update_task", {
+    const last = splitToolResult(await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: `${ref}/tasks/${t2}`,
       status: "complete",
     })).footer ?? "";

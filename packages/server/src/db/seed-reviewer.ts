@@ -202,7 +202,7 @@ async function main() {
         sectionType: "approach",
         title: "Approach",
         content:
-          "The reviewer can call list_docs, get_doc, list_tasks, update_task (any status), " +
+          "The reviewer can call list_docs, get_doc, list_tasks, task(verb: update) (any status), " +
           "comment(verb: add) with each commentType, create_decision, and resolve_decision against " +
           "this Spec. Nothing destructive happens to other users.",
         seq: 2,
@@ -215,7 +215,7 @@ async function main() {
         title: "Acceptance Criteria",
         content:
           "- Every tool in the MCP catalogue executes without error.\n" +
-          "- Destructive operations (delete_task) prompt the user for confirmation.\n" +
+          "- Destructive operations (task_delete) prompt the user for confirmation.\n" +
           "- Tool responses are bounded (no full doc dumps by default).",
         seq: 3,
         position: 3,
@@ -230,11 +230,11 @@ async function main() {
         memexId: orgMemex.id,
         seq: 1,
         title: "How will reviewers exercise destructive tools?",
-        context: "delete_task is the only destructiveHint:true tool in v1.",
+        context: "task_delete is the only destructiveHint:true tool in v1.",
         status: "resolved",
         resolution:
-          "Reviewers should call delete_task with a task UUID they created via " +
-          "create_task — never against a pre-seeded task. The Claude client prompts " +
+          "Reviewers should call task_delete with a task UUID they created via " +
+          "task(verb: create) — never against a pre-seeded task. The Claude client prompts " +
           "before calling because of the destructive annotation.",
         resolvedAt: new Date(),
       },
@@ -281,7 +281,7 @@ async function main() {
           memexId: orgMemex.id,
           sectionRef: "overview",
           seq: 2,
-          title: "Exercise update_task with each status",
+          title: "Exercise task(verb: update) with each status",
           description: "Walk a task through not_started → in_progress → complete.",
           status: "in_progress",
         },
@@ -290,7 +290,7 @@ async function main() {
           memexId: orgMemex.id,
           sectionRef: "overview",
           seq: 3,
-          title: "Try delete_task on a freshly-created task",
+          title: "Try task_delete on a freshly-created task",
           description: "Confirms the destructiveHint annotation triggers confirmation in Claude.",
           status: "not_started",
         },

@@ -243,7 +243,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("update_task on a foreign task ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}/tasks/${bobTaskHandle}`;
-    await expectRejectionAndNoWrite("update_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "update",
       ref,
       status: "complete",
     });

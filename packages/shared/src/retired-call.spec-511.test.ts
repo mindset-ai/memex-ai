@@ -14,12 +14,12 @@ describe('resolveRetiredCall (spec-511 t-9)', () => {
   });
 
   it('a pure rename passes the arguments through untouched', () => {
-    expect(resolveRetiredCall('update_task_status', { ref: 'r', status: 'complete' })).toEqual({
+    expect(resolveRetiredCall('get_standard', { ref: 'r' })).toEqual({
       kind: 'dispatch',
-      tool: 'update_task',
-      verb: 'update',
-      arguments: { ref: 'r', status: 'complete' },
-      notice: 'update_task_status is now update_task — this name keeps working for now.',
+      tool: 'get_doc',
+      verb: 'get',
+      arguments: { ref: 'r' },
+      notice: 'get_standard is now get_doc — this name keeps working for now.',
     });
   });
 

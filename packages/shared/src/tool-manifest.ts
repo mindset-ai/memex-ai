@@ -399,30 +399,28 @@ const TOOL_MANIFEST_ENTRIES = [
 
   // ── Build phase (build) ───────────────────────────────────
   {
-    name: 'create_task',
+    // spec-511 t-13: folded from create_task and update_task (retired aliases). The
+    // hard delete keeps a tool of its own, task_delete, because its destructiveHint
+    // must not ride on the additive verbs [per std-54].
+    // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of build
+    // (draft/specify) by the phase gate — which subsumes the spec-327 createTask
+    // service guard (that guard is removed; the seam covers it now).
+    name: 'task',
     summary:
-      "Create a task (build-phase only); resolve open decisions first. Name the Spec's ACs it serves (servesAcs) and give it a checklist (acceptanceCriteria).",
-    args: 'create_task(ref, title, description, acceptanceCriteria?, sectionRef?, servesAcs?, facetBallot?)',
-    group: 'build',
-    // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of
-    // build (draft/specify) by the phase gate — which subsumes the spec-327
-    // createTask service guard (that guard is removed; the seam covers it now).
-    resource: 'task',
-    verbs: { create: { homePhase: 'build', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_task',
-    summary:
-      'Update a task: status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served ACs), facetBallot (re-cast facets), add/removeBlockerRef.',
-    args: 'update_task(ref, status?, title?, description?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
+      "A build-phase task by verb; resolve open decisions first. create (doc ref, title, description): name the ACs it serves (servesAcs), add a checklist. update (task ref): status, fields, servesAcs (replaces), blockers.",
+    args: 'task(verb, ref, title?, description?, status?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
     group: 'build',
     resource: 'task',
-    verbs: { update: { homePhase: 'build', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'build', readOnly: false, destructive: false },
+      update: { homePhase: 'build', readOnly: false, destructive: false },
+    },
   },
   {
-    name: 'delete_task',
+    // spec-511 t-13: was delete_task (a retired alias).
+    name: 'task_delete',
     summary: 'Delete a task; also removes its blockers and dependencies.',
-    args: 'delete_task(ref)',
+    args: 'task_delete(ref)',
     group: 'build',
     resource: 'task',
     verbs: { delete: { homePhase: 'build', readOnly: false, destructive: true } },
@@ -462,7 +460,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'facets',
     summary:
-      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast these as the facetBallot on create_task / create_decision and Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / create_decision; Memex surfaces the governing standard sections.",
     args: 'facets(verb, memex?)',
     group: 'read',
     resource: 'facet',

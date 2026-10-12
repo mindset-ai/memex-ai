@@ -105,7 +105,7 @@ describe("spec-560: a post-commit step never reports the committed write as fail
     // from a cheerful message will sometimes infer wrong.
     expect(out.toLowerCase()).toMatch(/do not create it again/);
     // The repair must be a call it can make, and the verb is per-noun.
-    expect(out).toContain("update_task");
+    expect(out).toContain('task({verb: "update"');
     expect(out).not.toContain("update_decision");
   });
 
@@ -118,7 +118,7 @@ describe("spec-560: a post-commit step never reports the committed write as fail
     );
 
     expect(out).toContain("update_decision");
-    expect(out).not.toContain("update_task");
+    expect(out).not.toContain("task({verb");
   });
 
   it("a recast whose ballot store fails says the classification is STALE, not absent", async () => {

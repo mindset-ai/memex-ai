@@ -24,7 +24,7 @@ const ALL_PHASES: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'do
 const SAMPLE_TOOLS = [
   'get_doc',
   'list_memexes',
-  'create_task',
+  'task',
   'update_section',
   'create_decision',
   'resolve_decision',
@@ -216,7 +216,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
@@ -244,12 +244,12 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
 
-    // For every base block that matched the (create_task, build) context,
+    // For every base block that matched the (task, build) context,
     // its position in the output must be BEFORE every enabled Org block's
     // position. The set of matching base blocks is everything that's either
     // global or phase=build.
@@ -286,7 +286,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
@@ -298,7 +298,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });

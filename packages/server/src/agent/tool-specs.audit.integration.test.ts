@@ -582,7 +582,7 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     "list_docs", "get_doc", "create_doc",
     "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
-    "create_task", "update_task", "delete_task", "list_tasks",
+    "task", "task_delete", "list_tasks",
     "section",
     // spec-416: clause-grain + creation + gate tool names cross-referenced in
     // create_standard's description (it tells the agent to flesh out the new
@@ -684,9 +684,8 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     // family) ride along.
     expect(names).toContain("render_confirmation");
     // Build-phase task verbs stay OUT — the modal authors a plan, not a build.
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("update_task");
-    expect(names).not.toContain("delete_task");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("task_delete");
   });
 });
 
@@ -1311,9 +1310,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       ["list_tasks", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
       [
-        "create_task",
+        "task:create",
         {
           input: () => ({
+            verb: "create",
             ref: docRef(slugs, docHandle),
             title: "Probe new task",
             description: "x",
@@ -1321,16 +1321,17 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_task",
+        "task:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "tasks", taskSeq1),
             status: "in_progress",
           }),
         },
       ],
       [
-        "delete_task",
+        "task_delete",
         { input: () => ({ ref: childRef(slugs, docHandle, "tasks", taskSeq2) }) },
       ],
       [

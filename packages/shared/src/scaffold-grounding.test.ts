@@ -33,7 +33,7 @@ const ORG_BLOCK: GuidanceBlock & { id: string } = {
   kind: "guidance_block",
   id: "org-block-abc",
   source: "org",
-  target: { tool: "create_task", phase: "build" },
+  target: { tool: "task", phase: "build" },
   text: "Every build task must carry at least one acceptance criterion.",
   enabled: true,
   order: 0,
@@ -74,7 +74,7 @@ describe("spec-360 t-2: grounding is derived from the runtime projections (ac-5)
     );
     expect(grounding).toContain(ORG_BLOCK.text);
     // and it states where the addition lands, in plain language
-    expect(grounding).toMatch(/create_task/);
+    expect(grounding).toMatch(/task/);
   });
 
   it("never claims the org has additions when it has none", () => {
@@ -100,12 +100,12 @@ describe("spec-360 t-2: grounding is derived from the runtime projections (ac-5)
 describe("spec-360 t-3: validate-and-pushback (ac-12 / dec-9)", () => {
   it("HARD-REFUSES an impossible target — a tool blocked in the named phase", () => {
     tagAc(AC(12));
-    // create_task is blocked in specify (tasks are build-only).
+    // task is blocked in specify (tasks are build-only).
     const specify = BASE_SCAFFOLD.phases.find((p) => p.phase === "specify");
-    expect(specify?.allowance.blocked).toContain("create_task");
+    expect(specify?.allowance.blocked).toContain("task");
     const v = validateScaffoldChange(
       BASE_SCAFFOLD,
-      { tool: "create_task", phase: "specify" },
+      { tool: "task", phase: "specify" },
       "Always attach an AC.",
     );
     expect(v.outcome).toBe("impossible");
@@ -161,7 +161,7 @@ describe("spec-360 t-3: validate-and-pushback (ac-12 / dec-9)", () => {
     tagAc(AC(12));
     const v = validateScaffoldChange(
       BASE_SCAFFOLD,
-      { tool: "create_task", phase: "build" },
+      { tool: "task", phase: "build" },
       "Every build task must carry at least one acceptance criterion.",
     );
     expect(v.outcome).toBe("ok");
@@ -216,11 +216,11 @@ describe("spec-360 issue-11: ScaffoldProposal.scope round-trips through encode/p
     tagAc(AC(2));
     const proposal: ScaffoldProposal = {
       operation: "add",
-      target: { tool: "create_task", phase: "build" },
+      target: { tool: "task", phase: "build" },
       text: "This project always pairs an AC with a build task.",
       rationale: "house rule",
       scope: "memex",
-      summary: "Add org guidance when create_task runs during build (this Memex only).",
+      summary: "Add org guidance when task runs during build (this Memex only).",
     };
     const parsed = parseScaffoldProposal(encodeScaffoldProposal(proposal));
     expect(parsed).not.toBeNull();

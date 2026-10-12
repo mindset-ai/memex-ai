@@ -60,9 +60,8 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
   it("does NOT leak build-phase task verbs into the creation surface", () => {
     tagAc(AC_CREATION_PARITY);
     const names = getCreationToolDefinitions().map((t) => t.name);
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("update_task");
-    expect(names).not.toContain("delete_task");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("task_delete");
   });
 
   it("the render_* UI tools (incl. the render_confirmation mutation gate) ride along", () => {

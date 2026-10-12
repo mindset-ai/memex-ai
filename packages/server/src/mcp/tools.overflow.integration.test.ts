@@ -284,7 +284,8 @@ beforeAll(async () => {
 describe("mcp/tools: terse-default protects against response overflow (doc-20 t-11)", () => {
   it("create_task on a large doc returns < 2KB by default", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("create_task", {
+    const result = await harness.callback("task", {
+      verb: "create",
       ref: refForDoc(largeSpecHandle),
       title: "Overflow probe task",
       description: "Probe.",
@@ -299,7 +300,8 @@ describe("mcp/tools: terse-default protects against response overflow (doc-20 t-
 
   it("update_task(status='in_progress') on a large doc returns < 2KB by default", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("update_task", {
+    const result = await harness.callback("task", {
+      verb: "update",
       ref: refForChild(largeSpecHandle, "tasks", aTaskSeq),
       status: "in_progress",
     });
@@ -432,7 +434,8 @@ describe("mcp/tools: verbose:true escape hatch reproduces direct-handler output 
 describe("mcp/tools: verbose:true returns the full markdown surface (doc-20 t-11)", () => {
   it("create_task with verbose:true returns the full doc state (>4KB; contains handle)", async () => {
     const harness = harnessFor(testUserId);
-    const result = await harness.callback("create_task", {
+    const result = await harness.callback("task", {
+      verb: "create",
       ref: refForDoc(largeSpecHandle),
       title: "Verbose probe task",
       description: "Probe verbose path.",

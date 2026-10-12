@@ -567,18 +567,18 @@ describe("b-68 t-7 ac-24: allowance prose derives from BASE_SCAFFOLD.phases[<pha
     },
   );
 
-  it("the rendered allowance line carries the blocked-set summary for specify ('task creation (`create_task`), execution plans')", () => {
+  it("the rendered allowance line carries the blocked-set summary for specify ('task creation (`task(verb: \"create\")`), execution plans')", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-68/acs/ac-24");
     const specifyNode = BASE_SCAFFOLD.phases.find((p) => p.phase === "specify");
     expect(specifyNode?.allowance.blocked).toEqual(
-      expect.arrayContaining(["create_task", "execution_plans"]),
+      expect.arrayContaining(["task", "execution_plans"]),
     );
     const doc = {
       ...makeDoc({ docType: "spec", status: "specify" }),
       sections: [makeSection()],
     };
     const rendered = formatSpecGuidance(doc, [], []);
-    expect(rendered).toMatch(/Blocked now:\*\* task creation \(`create_task`\), execution plans/);
+    expect(rendered).toContain('Blocked now:** task creation (`task(verb: "create")`), execution plans');
   });
 });
 

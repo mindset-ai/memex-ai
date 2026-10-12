@@ -58,12 +58,12 @@ describe("an operation allow-list admits a call per (tool, verb)", () => {
   it("resolves a single-verb tool to its one verb whatever the input says", () => {
     expect(operationAllowed(editOnly, "get_doc", {})).toBe(true);
     expect(operationAllowed(editOnly, "get_doc", { verb: "delete" })).toBe(true);
-    expect(operationAllowed(editOnly, "create_task", {})).toBe(false);
+    expect(operationAllowed(editOnly, "task", { verb: "create" })).toBe(false);
   });
 
   it("shows a tool to a surface when any one of its verbs is allowed", () => {
     expect(anyOperationAllowed(editOnly, "skill")).toBe(true);
-    expect(anyOperationAllowed(editOnly, "create_task")).toBe(false);
+    expect(anyOperationAllowed(editOnly, "task")).toBe(false);
   });
 
   it("looks an in-app-only tool up by its bare name", () => {
@@ -166,8 +166,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
   }
 
   it("spec mode (and no mode) stays unrestricted", () => {
-    expect(isOperationAllowedInMode("spec", "delete_task", {})).toBe(true);
-    expect(isOperationAllowedInMode(undefined, "delete_task", {})).toBe(true);
+    expect(isOperationAllowedInMode("spec", "task_delete", {})).toBe(true);
+    expect(isOperationAllowedInMode(undefined, "task_delete", {})).toBe(true);
   });
 });
 

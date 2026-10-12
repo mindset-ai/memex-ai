@@ -792,8 +792,8 @@ describe('LangGraph agent graph', () => {
 
   it('routes through the buildAgent → tools → buildAgent cycle when specPhase=build', async () => {
     const toolUseContent: ContentBlock[] = [
-      // create_task is entity-acting on the spec — single `ref` per T-6.
-      { type: 'tool_use', id: 'b-1', name: 'create_task', input: { ref: 'ns/mx/specs/spec-1', title: 'X' } },
+      // task(verb: "create") is entity-acting on the spec — single `ref` per T-6.
+      { type: 'tool_use', id: 'b-1', name: 'task', input: { verb: 'create', ref: 'ns/mx/specs/spec-1', title: 'X' } },
     ];
     const finalContent: ContentBlock[] = [{ type: 'text', text: 'Task created.' }];
 
@@ -822,8 +822,8 @@ describe('LangGraph agent graph', () => {
 
     // Mutation tool ran (build allows mutations) and the loop completed.
     expect(executeToolRemote).toHaveBeenCalledWith(
-      'create_task',
-      { ref: 'ns/mx/specs/spec-1', title: 'X' },
+      'task',
+      { verb: 'create', ref: 'ns/mx/specs/spec-1', title: 'X' },
       undefined,
       'doc-1',
       // spec-143 t-4 (dec-6): toolsNode forwards the agent mode; undefined in

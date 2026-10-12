@@ -306,7 +306,7 @@ const uiTools: Tool[] = [
         },
         tool: {
           type: "string",
-          description: "Scaffold surface only: a tool name (e.g. create_task) to show the tool-specific guidance for, within `phase`.",
+          description: "Scaffold surface only: a tool name (e.g. task) to show the tool-specific guidance for, within `phase`.",
         },
         transition: {
           type: "string",
@@ -690,7 +690,7 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
  *  (sections / decisions / doc lifecycle) OR with a verb whose `homePhase` is 'specify'
  *  (decision + AC authoring — this pulls create_ac / update_ac / delete_ac /
  *  link_ac_to_decision out of the 'build' group), plus the read tools above.
- *  Build-phase task verbs (create_task / update_task / delete_task — group
+ *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
  *  authors a Spec's plan, it does not run the build. */
 function creationServerToolNames(): Set<string> {

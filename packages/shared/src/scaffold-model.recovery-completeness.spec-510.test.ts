@@ -89,7 +89,7 @@ describe('spec-510 — reachable implies recoverable, without enumerating (ac-25
     // `tool` narrows WHEN within a phase, so it belongs in the phase's recovery
     // document. The old enumeration happened to cover this; the filter covers it
     // by construction.
-    const probe = block({ target: { phase: 'build', tool: 'create_task' } });
+    const probe = block({ target: { phase: 'build', tool: 'task' } });
     expect(toGuidanceRecovery(withProbe(probe), 'build')).toContain(probe.text);
   });
 
@@ -115,7 +115,7 @@ describe('spec-510 — reachable implies recoverable, without enumerating (ac-25
       expect(
         toNudgeBlocks({
           dataset: withProbe(probe),
-          tool: 'create_task',
+          tool: 'task',
           phase: 'build',
           grounding: 'grounded',
         }).some((b) => b.text === probe.text),

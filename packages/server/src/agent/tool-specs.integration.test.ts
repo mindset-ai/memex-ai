@@ -212,7 +212,7 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("create_task: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("create_task");
+    const spec = specByName("task");
     // Tasks need the parent doc in build phase; bump it first.
     await db
       .update(documents)
@@ -220,11 +220,11 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
       .where(eq(documents.id, docId));
     const ref = docRef(slugs, docHandle);
     const verbose = await spec.handler(
-      { ref, title: "Verbose task", description: "v" },
+      { verb: "create", ref, title: "Verbose task", description: "v" },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, title: "Terse task", description: "t" },
+      { verb: "create", ref, title: "Terse task", description: "t" },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Task created: ref: /);
@@ -340,7 +340,7 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("update_task refuses a task ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "tasks", taskBSeq);
     await expect(
-      executeServerTool(accountA, "update_task", { ref, status: "in_progress" }, userId),
+      executeServerTool(accountA, "task", { verb: "update", ref, status: "in_progress" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -401,9 +401,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("create_task terse carries `ref:` and no UUID", async () => {
-    const spec = specByName("create_task");
+    const spec = specByName("task");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), title: "Task A", description: "d" },
+      { verb: "create", ref: docRef(slugs, docHandle), title: "Task A", description: "d" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Task created: ref: /);
@@ -520,9 +520,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 82, title: "Target task", description: "y" } as never)
       .returning();
-    const spec = specByName("update_task");
+    const spec = specByName("task");
     const out = await spec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, docHandle, "tasks", target.seq),
         addBlockerRef: childRef(slugs, docHandle, "tasks", blocker.seq),
       },
@@ -542,10 +543,11 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 84, title: "Blocked by dep", description: "y" } as never)
       .returning();
-    const updateSpec = specByName("update_task");
+    const updateSpec = specByName("task");
     // Wire the blocker
     await updateSpec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, docHandle, "tasks", blockedTask.seq),
         addBlockerRef: childRef(slugs, docHandle, "tasks", dep.seq),
       },
@@ -553,7 +555,7 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     );
     // Complete the dep — should report blockedTask as unblocked
     const out = await updateSpec.handler(
-      { ref: childRef(slugs, docHandle, "tasks", dep.seq), status: "complete" },
+      { verb: "update", ref: childRef(slugs, docHandle, "tasks", dep.seq), status: "complete" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/Unblocked dependents: t-\d+/);
@@ -592,7 +594,7 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 90, title: "Doomed", description: "x" } as never)
       .returning();
-    const spec = specByName("delete_task");
+    const spec = specByName("task_delete");
     const out = await spec.handler(
       { ref: childRef(slugs, docHandle, "tasks", t.seq) },
       ctxFor(memexId, userId, false),

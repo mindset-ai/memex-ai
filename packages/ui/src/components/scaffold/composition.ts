@@ -12,8 +12,10 @@
 // House style mirrors scaffold-model.ts: pure data, pure functions, no I/O.
 
 import {
+  resolveTargetTool,
   toButtonPrompt,
   toNudge,
+  toolTargetMatches,
   toRubric,
   type GuidanceBlock,
   type GuidanceEmphasis,
@@ -40,6 +42,9 @@ export interface ComposedSegment {
   /** Present only on Org segments — the full block for controls + author/timestamp. */
   block?: OrgScaffoldAddition;
   emphasis?: GuidanceEmphasis;
+  /** spec-511 t-13: set on an Org segment whose target names a folded tool by
+   *  its old name (create_task) — it fires on this verb of the tool only. */
+  verb?: string;
 }
 
 function sortByOrder(blocks: readonly GuidanceBlock[]): GuidanceBlock[] {
@@ -76,12 +81,14 @@ function baseSegment(block: GuidanceBlock): ComposedSegment {
  *  so by the same rule the server uses, not by a rule that happens to agree. */
 function matchesNudge(
   target: GuidanceBlock['target'],
-  ctx: { tool?: string; phase?: Phase; grounding?: GroundingState },
+  ctx: { tool?: string; operation?: string; phase?: Phase; grounding?: GroundingState },
 ): boolean {
   if (target.transition !== undefined) return false;
   if (target.button !== undefined) return false;
   if (target.phase !== undefined && target.phase !== ctx.phase) return false;
-  if (target.tool !== undefined && target.tool !== ctx.tool) return false;
+  // spec-511 t-13: the shared matcher itself, not a copy, so a retired target
+  // name reads here exactly as it does at runtime.
+  if (target.tool !== undefined && !toolTargetMatches(target.tool, ctx)) return false;
   if (target.grounding !== undefined && target.grounding !== ctx.grounding) return false;
   return true;
 }
@@ -92,14 +99,46 @@ export function nudgeSegments(
   tool: string | undefined,
   phase: Phase | undefined,
   orgBlocks: readonly GuidanceBlock[],
+  operation?: string,
 ): ComposedSegment[] {
+  const ctx = { tool, operation, phase };
   const base = sortByOrder(
-    dataset.baseGuidance.filter((b) => b.source === 'base' && matchesNudge(b.target, { tool, phase })),
+    dataset.baseGuidance.filter((b) => b.source === 'base' && matchesNudge(b.target, ctx)),
   );
   const org = sortByOrder(
-    orgBlocks.filter((b) => b.source === 'org' && b.enabled && matchesNudge(b.target, { tool, phase })),
+    orgBlocks.filter((b) => b.source === 'org' && b.enabled && matchesNudge(b.target, ctx)),
   );
   return [...base.map(baseSegment), ...org.map(orgSegment)];
+}
+
+/** spec-511 t-13: the Org additions a tool's panel shows on top of its
+ *  `nudgeSegments` — those whose target names one verb of this tool by a retired
+ *  name (create_task under `task`). `nudgeSegments` has no verb and correctly
+ *  leaves them out, as `toNudge` does; without this list the editor would hide a
+ *  row the runtime still fires, and no admin could edit or disable it. */
+export function verbScopedSegments(
+  tool: string,
+  phase: Phase | undefined,
+  orgBlocks: readonly GuidanceBlock[],
+): ComposedSegment[] {
+  const scoped = orgBlocks.flatMap((b) => {
+    if (b.source !== 'org' || !b.enabled || b.target.tool === undefined) return [];
+    const resolved = resolveTargetTool(b.target.tool);
+    if (resolved?.tool !== tool || resolved.verb === undefined) return [];
+    const operation = `${tool}:${resolved.verb}`;
+    return matchesNudge(b.target, { tool, operation, phase }) ? [{ block: b, verb: resolved.verb }] : [];
+  });
+  return scoped
+    .sort((a, b) => a.block.order - b.block.order)
+    .map(({ block, verb }) => ({ ...orgSegment(block), verb }));
+}
+
+/** How many Org additions a tool's chip carries, a retired target name counted
+ *  under the tool it now dispatches to. */
+export function orgCountForTool(tool: string, orgBlocks: readonly GuidanceBlock[]): number {
+  return orgBlocks.filter(
+    (b) => b.target.tool !== undefined && resolveTargetTool(b.target.tool)?.tool === tool,
+  ).length;
 }
 
 /** Segments for the always-applies (org-global) band. The runtime equivalent

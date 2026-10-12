@@ -240,7 +240,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     tagAc(AC(1));
     const spec = await makeSpec("Build stays build", "build");
     const taskRef = await seedTaskRef(spec);
-    const res = await callMcp(actor.member.id, "update_task", {
+    const res = await callMcp(actor.member.id, "task", {
+      verb: "update",
       ref: taskRef,
       title: "Implement the fix",
     });
@@ -253,7 +254,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     tagAc(AC(2));
     tagAc(AC(8));
     const spec = await makeSpec("create_task refused in specify", "specify");
-    const res = await callMcp(actor.member.id, "create_task", {
+    const res = await callMcp(actor.member.id, "task", {
+      verb: "create",
       ref: spec.ref,
       title: "A thought that should have been a decision",
       description: "…",
@@ -313,8 +315,8 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     await expect(
       executeServerTool(
         actor.memexId,
-        "create_task",
-        { ref: spec.ref, title: "Should be a decision", description: "…" },
+        "task",
+        { verb: "create", ref: spec.ref, title: "Should be a decision", description: "…" },
         actor.member.id,
       ),
     ).rejects.toThrow();

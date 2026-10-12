@@ -140,9 +140,12 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   approve_candidate: [{ entity: "decision", action: "updated" }],
   reject_candidate: [{ entity: "decision", action: "updated" }],
   // tasks.ts
-  create_task: [{ entity: "task", action: "created" }],
-  update_task: [{ entity: "task", action: "updated" }],
-  delete_task: [{ entity: "task", action: "deleted" }],
+  // spec-511 t-13: create (task/created) and update (task/updated) are verbs of `task`.
+  task: [
+    { entity: "task", action: "created" },
+    { entity: "task", action: "updated" },
+  ],
+  task_delete: [{ entity: "task", action: "deleted" }],
   // acs.ts
   create_ac: [{ entity: "ac", action: "created" }],
   // spec-234: provision_ac_emission mints an emission key → memex_emission_key.created

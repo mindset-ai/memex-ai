@@ -18,7 +18,7 @@ import {
 } from '@memex/shared';
 import { CircumstanceDetail } from './CircumstanceDetail';
 import { phaseColors } from '../phaseColors';
-import { nudgeSegments, orgCountForPhase, stageSegments } from './composition';
+import { nudgeSegments, orgCountForPhase, orgCountForTool, stageSegments, verbScopedSegments } from './composition';
 
 const GATE_AFTER: Record<Phase, Transition | null> = {
   draft: 'specify',
@@ -149,7 +149,7 @@ export function ScaffoldPhaseDetail({
           <div className="text-sm font-semibold">Per-tool nudges</div>
           <div className="flex flex-wrap gap-2">
             {tools.map((tool) => {
-              const count = orgBlocks.filter((b) => b.target.tool === tool).length;
+              const count = orgCountForTool(tool, orgBlocks);
               const active = selectedTool === tool;
               return (
                 <button
@@ -174,7 +174,10 @@ export function ScaffoldPhaseDetail({
               <CircumstanceDetail
                 testId="scaffold-circumstance-nudge"
                 title={`when ${selectedTool} runs during ${phase}`}
-                segments={nudgeSegments(dataset, selectedTool, phase, orgBlocks)}
+                segments={[
+                  ...nudgeSegments(dataset, selectedTool, phase, orgBlocks),
+                  ...verbScopedSegments(selectedTool, phase, orgBlocks),
+                ]}
                 addTarget={{ tool: selectedTool, phase }}
                 emptyHint="No base nudge for this tool here — add the first."
                 {...detailProps}

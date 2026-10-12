@@ -379,8 +379,8 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("section");
     expect(toolNames).toContain("comment");
     expect(toolNames).toContain("list_comments");
-    expect(toolNames).toContain("update_task");
-    expect(toolNames).toContain("delete_task");
+    expect(toolNames).toContain("task");
+    expect(toolNames).toContain("task_delete");
   });
 
   it("registers a stable, non-empty tool surface with no duplicate names", () => {

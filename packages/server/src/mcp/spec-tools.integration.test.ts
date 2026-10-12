@@ -142,7 +142,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(names).toContain("create_doc");
     expect(names).toContain("section");
     expect(names).toContain("create_decision");
-    expect(names).toContain("create_task");
+    expect(names).toContain("task");
   });
 
   it("create_doc creates a Spec doc (docType='spec')", async () => {
@@ -243,7 +243,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     created.docs.push(doc.id);
     // spec-327: create_task is gated to the build phase.
     await updateDocStatus(actor.account.id, doc.id, "build");
-    const result = await callTool(actor.user.id, "create_task", {
+    const result = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: `${actor.account.slug}/main/specs/${doc.handle}`,
       title: "Implement A",
       description: "Build the A subsystem",
@@ -364,7 +365,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     // spec-327: create_task no longer drives specify → build (it's gated to the
     // build phase), so enter build explicitly before creating the task.
     await updateDocStatus(actor.account.id, doc.id, "build");
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref,
       title: "Build it",
       description: "...",

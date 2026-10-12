@@ -65,9 +65,9 @@ test2.describe("Scaffold redesign — inspect a circumstance and add guidance (s
     await expect(page.getByTestId("scaffold-phase-detail-build")).toBeVisible();
     await expect(page.getByTestId("scaffold-reach-group-both")).toBeVisible();
 
-    // Drill into create_task → its composed nudge renders as inline segments
+    // Drill into task → its composed nudge renders as inline segments
     // (ac-2: base prose shown distinctly, in composition order).
-    await page.getByTestId("scaffold-tool-create_task").click();
+    await page.getByTestId("scaffold-tool-task").click();
     const detail = page.getByTestId("scaffold-circumstance-nudge");
     await expect(detail).toBeVisible();
     await expect(detail.getByTestId("scaffold-segment").first()).toBeVisible();
@@ -76,7 +76,7 @@ test2.describe("Scaffold redesign — inspect a circumstance and add guidance (s
     // stated in plain language, no raw dimension dropdowns (ac-3).
     await detail.getByTestId("scaffold-add-here-trigger").click();
     await expect(page.getByTestId("scaffold-add-here-target-summary")).toContainText(
-      "when create_task runs during build",
+      "when task runs during build",
     );
     const unique = `E2E TEAM GUIDANCE ${Date.now()}`;
     await page.getByTestId("scaffold-add-here-text").fill(unique);

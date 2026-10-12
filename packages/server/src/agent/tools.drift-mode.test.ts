@@ -70,7 +70,7 @@ describe("getToolDefinitions — drift mode subset", () => {
     // changes), but the broad doc / decision / task / phase verbs are still out.
     expect(names).toContain("section");
     expect(names).not.toContain("create_doc");
-    expect(names).not.toContain("create_task");
+    expect(names).not.toContain("task");
     expect(names).not.toContain("resolve_decision");
     // spec-511 t-12: phase moves ride spec(verb: "update"), so `spec` is the phase verb.
     expect(names).not.toContain("spec");
@@ -82,8 +82,8 @@ describe("getToolDefinitions — drift mode subset", () => {
     const drift = getToolDefinitions({ mode: "drift" }).map((t) => t.name);
     expect(full.length).toBeGreaterThan(drift.length);
     // The full surface includes mutation verbs the drift subset omits.
-    expect(full).toContain("create_task");
-    expect(drift).not.toContain("create_task");
+    expect(full).toContain("task");
+    expect(drift).not.toContain("task");
   });
 
   it("search_memex rides into drift mode UN-NARROWED — every Spec kind stays searchable", () => {
@@ -130,7 +130,7 @@ describe("isDriftModeTool — the /tools/execute drift gate", () => {
     tagAc(AC_DRIFT_MODE);
     tagAc(AC_DRIFT_MECHANISM);
     expect(isDriftModeTool("create_doc")).toBe(false);
-    expect(isDriftModeTool("create_task")).toBe(false);
+    expect(isDriftModeTool("task")).toBe(false);
     expect(isDriftModeTool("resolve_decision")).toBe(false);
     // UI tools never execute server-side, so they aren't in the gate.
     expect(isDriftModeTool("render_confirmation")).toBe(false);

@@ -612,12 +612,12 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 //
 // Expected kinds for ref-acting tools:
 //   - doc-level CRUD (`get_doc`, `spec`, `section(verb: "add")`, `create_decision`,
-//     `create_task`, `list_tasks`, `list_comments` with docId, `assess_spec`)
+//     `task(verb: "create")`, `list_tasks`, `list_comments` with docId, `assess_spec`)
 //     expect kind ∈ {spec, doc, standard, execution-plan}.
 //   - section CRUD (`section(verb: "update")`) expects kind === 'section'.
 //   - decision verbs (`update_decision`, `resolve_decision`,
 //     `approve_candidate`, `reject_candidate`) expect kind === 'decision'.
-//   - task verbs (`update_task`, `delete_task`) expect kind === 'task'.
+//   - task verbs (`task(verb: "update")`, `task_delete`) expect kind === 'task'.
 //   - comment(verb: "resolve") expects kind === 'comment'.
 //   - comment(verb: "add") / `list_comments` accept any of {section, decision, task}.
 

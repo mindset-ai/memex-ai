@@ -138,7 +138,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     const names = getToolDefinitions({ mode: "standards" }).map((t) => t.name);
     expect(names).toContain("section");
     expect(names).toContain("standard");
-    expect(names).not.toContain("create_task");
+    expect(names).not.toContain("task");
     expect(names).not.toContain("resolve_decision");
     expect(names).not.toContain("issue");
   });
@@ -156,7 +156,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // holds by construction: no docType param means no Spec/document/execution-plan.
     expect(names).not.toContain("create_doc");
     // And it gains none of the other broad mutation surfaces.
-    expect(names).not.toContain("create_task");
+    expect(names).not.toContain("task");
     expect(names).not.toContain("resolve_decision");
     expect(names).not.toContain("issue");
     // The /tools/execute gate agrees: create_standard permitted, create_doc not.
@@ -179,7 +179,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // issue verbs are refused at the gate (std-38 narrow authority).
     expect(isToolAllowedInMode("skills", "skill")).toBe(true);
     expect(isToolAllowedInMode("skills", "create_doc")).toBe(false);
-    expect(isToolAllowedInMode("skills", "create_task")).toBe(false);
+    expect(isToolAllowedInMode("skills", "task")).toBe(false);
     expect(isToolAllowedInMode("skills", "standard")).toBe(false);
     expect(isToolAllowedInMode("skills", "issue")).toBe(false);
     // And a sibling scoped mode cannot reach the skill write path.
@@ -202,7 +202,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // 'spec' behaves identically to passing no mode (unrestricted surface).
     expect(spec.sort()).toEqual(full.sort());
     // It carries the broad mutation verbs the scoped modes omit.
-    expect(full).toContain("create_task");
+    expect(full).toContain("task");
     for (const mode of SCOPED_MODES) {
       const scoped = getToolDefinitions({ mode }).map((t) => t.name);
       expect(full.length).toBeGreaterThan(scoped.length);
@@ -220,7 +220,7 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
       }
       // A tool from a sibling mode that isn't in this subset is rejected.
       expect(isToolAllowedInMode(mode, "create_doc")).toBe(false);
-      expect(isToolAllowedInMode(mode, "create_task")).toBe(false);
+      expect(isToolAllowedInMode(mode, "task")).toBe(false);
       // Unknown tools fail closed.
       expect(isToolAllowedInMode(mode, "nonexistent_tool")).toBe(false);
     });
@@ -237,8 +237,8 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
 
   it("spec mode (and an absent mode) is unrestricted at the gate", () => {
     tagAc(AC_GATE);
-    expect(isToolAllowedInMode("spec", "create_task")).toBe(true);
-    expect(isToolAllowedInMode(undefined, "create_task")).toBe(true);
+    expect(isToolAllowedInMode("spec", "task")).toBe(true);
+    expect(isToolAllowedInMode(undefined, "task")).toBe(true);
     expect(isToolAllowedInMode("spec", "anything_at_all")).toBe(true);
   });
 });

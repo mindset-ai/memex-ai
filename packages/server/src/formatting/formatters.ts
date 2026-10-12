@@ -150,6 +150,7 @@ export function nudgeInputFor(
   return {
     dataset: BASE_SCAFFOLD,
     tool: nudge?.tool,
+    operation: nudge?.operation,
     phase,
     // spec-542: the grounding claim is state-keyed in the Scaffold, so the
     // caller has to say WHICH state. Passing nothing emits no claim, which is
@@ -162,6 +163,9 @@ export function nudgeInputFor(
 
 export interface NudgeContext {
   tool?: string;
+  // spec-511 t-13: the `"<tool>:<verb>"` operation, so an Org addition that
+  // targets a retired name (create_task → task:create) fires on its verb only.
+  operation?: string;
   orgBlocks?: readonly GuidanceBlock[];
   // spec-203 Layer 2 (dec-2): when set, the footer emits this pre-resolved FULL
   // handoff (the interpolated copy-button prompt) in place of the compressed
@@ -918,7 +922,7 @@ export function formatReviewComments(
   lines.push("");
   lines.push(
     "For each comment, consider the feedback in context. " +
-    "Use section(verb: 'update') / resolve_decision / update_task({status}) to make changes, " +
+    "Use section(verb: 'update') / resolve_decision / task({verb: 'update', status}) to make changes, " +
     "then comment({verb: 'resolve', ref, resolution}) describing what was done."
   );
   lines.push("");
@@ -1502,7 +1506,7 @@ export function formatReadyTasks(
     lines.push(`- t-${t.seq}: "${t.title}"`);
     lines.push(`  ${t.description}`);
     lines.push(
-      `  → Start with \`update_task({ref: "${taskRef}", status: "in_progress"})\``,
+      `  → Start with \`task({verb: "update", ref: "${taskRef}", status: "in_progress"})\``,
     );
   }
 
@@ -1591,12 +1595,12 @@ function renderAllowanceLine(phase: SpecPhase): string {
     })
     .join(", ");
   // The legacy line spelled blocked tools out explicitly: "task creation
-  // (`create_task`), execution plans". Pull the same phrasing from the
+  // (`create_task`)", now `task(verb: "create")`, "execution plans". Pull the same phrasing from the
   // structured `blocked` set.
   const blockedLabel = (() => {
     const set = new Set(node.allowance.blocked);
     const parts: string[] = [];
-    if (set.has("create_task")) parts.push("task creation (`create_task`)");
+    if (set.has("task")) parts.push('task creation (`task(verb: "create")`)');
     if (set.has("execution_plans")) parts.push("execution plans");
     return parts.join(", ");
   })();
@@ -1839,7 +1843,7 @@ function renderSpecPhaseGuidance(
         lines.push(`**${ready.length} task${ready.length === 1 ? "" : "s"} ready to start:**`);
         for (const t of ready) {
           lines.push(
-            `- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "in_progress"})\``,
+            `- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "in_progress"})\``,
           );
         }
         lines.push("");
@@ -1849,7 +1853,7 @@ function renderSpecPhaseGuidance(
         lines.push(`**${inProgress.length} in progress:**`);
         for (const t of inProgress) {
           lines.push(
-            `- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "complete"})\` when done`,
+            `- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "complete"})\` when done`,
           );
         }
         lines.push("");
@@ -1997,7 +2001,7 @@ function formatLegacyDataShapeGuidance(
       `**Only after the ${doc.docType} is fully up to date**, create tasks with acceptance criteria:`
     );
     lines.push("```");
-    lines.push(`create_task({ref: "<doc-ref>", title: "Title", description: "Description", acceptanceCriteria: [{description: "criterion", done: false}], sectionRef: "section_type"})`);
+    lines.push(`task({verb: "create", ref: "<doc-ref>", title: "Title", description: "Description", acceptanceCriteria: [{description: "criterion", done: false}], sectionRef: "section_type"})`);
     lines.push("```");
     return lines.join("\n");
   }
@@ -2030,7 +2034,7 @@ function formatLegacyDataShapeGuidance(
     if (ready.length > 0) {
       lines.push(`**${ready.length} task${ready.length > 1 ? "s" : ""} ready to start:**`);
       for (const t of ready) {
-        lines.push(`- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "in_progress"})\``);
+        lines.push(`- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "in_progress"})\``);
       }
       lines.push("");
     }
@@ -2038,7 +2042,7 @@ function formatLegacyDataShapeGuidance(
     if (inProgress.length > 0) {
       lines.push(`**${inProgress.length} in progress:**`);
       for (const t of inProgress) {
-        lines.push(`- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "complete"})\` when done`);
+        lines.push(`- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "complete"})\` when done`);
       }
       lines.push("");
     }
@@ -2059,9 +2063,9 @@ function formatLegacyDataShapeGuidance(
   lines.push("## Tools");
   lines.push("");
   lines.push('- `resolve_decision({ref, resolution})` — resolve a decision');
-  lines.push('- `create_task({ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
-  lines.push('- `update_task({ref, status})` — "in_progress" or "complete"');
-  lines.push('- `update_task({ref, addBlockerRef})` — wire dependencies');
+  lines.push('- `task({verb: "create", ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
+  lines.push('- `task({verb: "update", ref, status})` — "in_progress" or "complete"');
+  lines.push('- `task({verb: "update", ref, addBlockerRef})` — wire dependencies');
   lines.push('- `list_tasks({ref, readyOnly: true})` — find what\'s unblocked');
   return lines.join("\n");
 }
@@ -2207,7 +2211,7 @@ export function formatPromotedSpec(
   lines.push("");
   const childRef = maybeDocRef(slugs, child);
   lines.push(
-    `Next: surface the new Spec's decisions with \`create_decision({ref: "${childRef}", ...})\` and scope work via \`create_task({ref: "${childRef}", ...})\`.`,
+    `Next: surface the new Spec's decisions with \`create_decision({ref: "${childRef}", ...})\` and scope work via \`task({verb: "create", ref: "${childRef}", ...})\`.`,
   );
   return lines.join("\n").trimEnd();
 }
