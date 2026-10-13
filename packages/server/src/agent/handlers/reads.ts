@@ -105,10 +105,20 @@ const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
   skills: ["memex", "all_memexes"],
 };
 
-/** `status` is one argument name with a different vocabulary per `of`. */
-const LIST_STATUSES: Readonly<Partial<Record<ListOf, readonly string[]>>> = {
-  acs: ["proposed", "active", "rejected", "superseded"],
-  issues: ["open", "converted", "resolved", "wont_fix"],
+/** Each filter's vocabulary, per `of` (`status` has two). The schema declares these
+ *  arguments as plain strings and the vocabulary is checked here, because the MCP SDK
+ *  validates the zod shape BEFORE the handler: as enums, a value valid for no `of`
+ *  ("done" on tasks) was refused by the SDK listing the AC and Issue statuses, and
+ *  never reached the refusal naming the `of` that owns the filter. */
+const LIST_VALUES: Readonly<Record<string, { label: string; of: Partial<Record<ListOf, readonly string[]>> }>> = {
+  kind: { label: "Kinds", of: { acs: ["scope", "implementation"] } },
+  status: {
+    label: "Statuses",
+    of: { acs: ["proposed", "active", "rejected", "superseded"], issues: ["open", "converted", "resolved", "wont_fix"] },
+  },
+  type: { label: "Types", of: { issues: ["bug", "todo"] } },
+  mode: { label: "Modes", of: { comments: ["default", "review", "task_notes"] } },
+  types: { label: "Types", of: { comments: COMMENT_TYPES } },
 };
 
 /** The child refs that list their parent document's rows (dec-12). */
@@ -126,7 +136,7 @@ function ofTaking(key: string): ListOf[] {
 }
 
 /** Refuses what `of` cannot take, before any lookup: another `of`'s argument, a
- *  missing ref, a status outside its vocabulary. */
+ *  missing ref, a filter value outside the `of`'s vocabulary. */
 function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
   for (const key of Object.keys(LIST_SCHEMA)) {
     if (key === "of" || key === "verbose" || input[key] === undefined) continue;
@@ -140,10 +150,16 @@ function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
   if (LIST_ARGS[of].includes("ref") && typeof input.ref !== "string") {
     throw new ValidationError(`\`list(of: "${of}")\` needs \`ref\`.`);
   }
-  const statuses = LIST_STATUSES[of];
-  if (statuses && input.status !== undefined && !statuses.includes(input.status as string)) {
+  for (const [key, { label, of: vocabularies }] of Object.entries(LIST_VALUES)) {
+    const vocabulary = vocabularies[of];
+    if (!vocabulary || input[key] === undefined) continue;
+    const values = key === "types" ? (input.types as unknown[]) : [input[key]];
+    const bad = values.find((value) => !vocabulary.includes(value as string));
+    if (bad === undefined) continue;
+    const name = key === "types" ? "type" : key;
+    const where = key === "types" ? " in `types`" : "";
     throw new ValidationError(
-      `\`list(of: "${of}")\` has no status "${String(input.status)}". Statuses: ${statuses.join(", ")}.`,
+      `\`list(of: "${of}")\` has no ${name} "${String(bad)}"${where}. ${label}: ${vocabulary.join(", ")}.`,
     );
   }
 }
@@ -160,20 +176,20 @@ const LIST_SCHEMA = {
     .boolean()
     .optional()
     .describe("tasks: only not_started tasks with no open blockers."),
-  kind: z.enum(["scope", "implementation"]).optional().describe("acs: filter by AC flavour."),
+  kind: z.string().optional().describe("acs: filter by AC flavour — scope | implementation."),
   status: z
-    .enum([...(LIST_STATUSES.acs ?? []), ...(LIST_STATUSES.issues ?? [])] as [string, ...string[]])
+    .string()
     .optional()
     .describe("acs: proposed | active | rejected | superseded. issues: open | converted | resolved | wont_fix."),
-  type: z.enum(["bug", "todo"]).optional().describe("issues: filter by Issue type."),
+  type: z.string().optional().describe("issues: filter by Issue type — bug | todo."),
   types: z
-    .array(z.enum(COMMENT_TYPES as readonly [string, ...string[]]))
+    .array(z.string())
     .optional()
-    .describe("comments: comment-type filter, e.g. ['question'] or ['drift', 'plan_revision']."),
+    .describe(`comments: comment-type filter, e.g. ['question'] or ['drift', 'plan_revision']. One of: ${COMMENT_TYPES.join(", ")}.`),
   mode: z
-    .enum(["default", "review", "task_notes"])
+    .string()
     .optional()
-    .describe("comments: 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
+    .describe("comments: default | review | task_notes. 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
   memex: z.string().optional().describe(`skills: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
   all_memexes: z
     .boolean()
