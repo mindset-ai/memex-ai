@@ -553,7 +553,10 @@ const ISSUES_SERVER_TOOLS = operationSet([
   "get_doc:get",
   "issue:register",
   "list_issues:list",
-  "get_issue:get",
+  // spec-511 t-15: get_issue folded into get(view: content), which also reads a
+  // document and an AC by ref. Read-only, and get_doc:get above already reads the
+  // documents, so the one widening is reading an AC.
+  "get:content",
   "issue:update",
   "issue:resolve",
   "issue:convert-to-task",

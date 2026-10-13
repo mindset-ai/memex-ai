@@ -126,6 +126,7 @@ const EVER_SHIPPED: readonly string[] = [
   "facets",
   "flag_drift",
   "get_ac",
+  "get",
   "get_doc",
   "get_information",
   "get_issue",

@@ -569,6 +569,38 @@ const RETIRED_TOOL_DECLARATIONS = {
   get_impact: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   get_call_graph: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   get_file_content: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
+
+  // ── spec-511 t-15 (dec-11): the read tail folds into `get(ref, view)` ──
+  get_ac: {
+    tool: 'get',
+    verb: 'content',
+    note: "Use `get({ ref })` with the AC's canonical ref.",
+  },
+  get_issue: {
+    tool: 'get',
+    verb: 'content',
+    note: "Use `get({ ref })` with the Issue's canonical ref.",
+  },
+  get_test_matrix: {
+    tool: 'get',
+    verb: 'tests',
+    note: "Use `get({ ref, view: 'tests' })` with the AC's canonical ref.",
+  },
+  export_doc: {
+    tool: 'get',
+    verb: 'export',
+    note: "Use `get({ ref, view: 'export' })` with the Spec's canonical ref.",
+  },
+  get_prompt: {
+    tool: 'get',
+    verb: 'prompt',
+    note: "Use `get({ ref, view: 'prompt' })` with the Spec's canonical ref.",
+  },
+  get_spec_roles: {
+    tool: 'get',
+    verb: 'roles',
+    note: "Use `get({ ref, view: 'roles' })` with the Spec's canonical ref.",
+  },
 } as const satisfies Readonly<Record<string, RetiredToolDeclaration>>;
 
 /** Every retired MCP tool name, as a closed literal union. */

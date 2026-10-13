@@ -37,8 +37,10 @@ const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac
  *  49 → 45 by t-13's AC fold: eight AC tools became ac, ac_supersession, ac_delete
  *  and ac_discontinue_events. This is t-13's final value, deliberately with no
  *  headroom: the ceiling only ratchets down, and a spare slot would let a tool
- *  land without the reason std-54 asks the raising PR to state. */
-const TOOL_CEILING = 45;
+ *  land without the reason std-54 asks the raising PR to state.
+ *  45 → 40 by t-15's get fold: get_ac, get_issue, get_test_matrix, export_doc,
+ *  get_prompt and get_spec_roles became get(ref, view). */
+const TOOL_CEILING = 40;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

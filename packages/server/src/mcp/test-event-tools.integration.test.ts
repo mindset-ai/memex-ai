@@ -118,7 +118,9 @@ describe("ref-keyed test-event MCP tools (spec-127 dec-2)", () => {
     const names = Object.keys(
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
-    expect(names).toContain("get_test_matrix");
+    // spec-511 t-15: the matrix is get(view: tests); get_test_matrix is a retired alias.
+    expect(names).toContain("get");
+    expect(names).not.toContain("get_test_matrix");
     expect(names).toContain("ac_discontinue_events");
     // spec-358 dec-1: the soft-hide/restore pair is gone.
     expect(names).not.toContain("restore_test_events");
@@ -134,7 +136,7 @@ describe("ref-keyed test-event MCP tools (spec-127 dec-2)", () => {
     await seedTestEvent({ subjectRef: uid, status: "pass", testIdentifier: "tests/live.test.ts::ok" });
     await seedTestEvent({ subjectRef: uid, status: "fail", testIdentifier: "tests/orphan.test.ts::renamed" });
 
-    const out = text(await callTool(actor.user.id, "get_test_matrix", { ref: acRef }));
+    const out = text(await callTool(actor.user.id, "get", { view: "tests", ref: acRef }));
     expect(out).toContain(`ref: ${acRef}`);
     expect(out).toContain("tests/live.test.ts::ok");
     expect(out).toContain("tests/orphan.test.ts::renamed");
@@ -163,13 +165,13 @@ describe("ref-keyed test-event MCP tools (spec-127 dec-2)", () => {
     expect(out).toContain("verification is now: untested");
 
     // And the matrix no longer shows the identifier at all (rows hard-deleted).
-    const matrix = text(await callTool(actor.user.id, "get_test_matrix", { ref: acRef }));
+    const matrix = text(await callTool(actor.user.id, "get", { view: "tests", ref: acRef }));
     expect(matrix).not.toContain(tid);
   });
 
   it("get_test_matrix rejects a raw UUID at the MCP boundary (std-10) [ac-8]", async () => {
     tagAc(`${SPEC}/acs/ac-8`);
-    const res = await callTool(actor.user.id, "get_test_matrix", {
+    const res = await callTool(actor.user.id, "get", { view: "tests",
       ref: "00000000-0000-0000-0000-000000000000",
     });
     expect(res.isError).toBe(true);
@@ -184,7 +186,7 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     const tid = "tests/awareness.test.ts::renamed";
     await seedTestEvent({ subjectRef: uid, status: "fail", testIdentifier: tid });
 
-    const out = text(await callTool(actor.user.id, "get_ac", { ref: acRef }));
+    const out = text(await callTool(actor.user.id, "get", { ref: acRef }));
     expect(out).toContain("failing");
     expect(out).toContain(tid);
     expect(out).toContain("ac_discontinue_events");
@@ -195,7 +197,7 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     tagAc(`${SPEC}/acs/ac-6`);
     const { acRef, uid } = await seedAcWithRef("clean AC");
     await seedTestEvent({ subjectRef: uid, status: "pass", testIdentifier: "tests/clean.test.ts::ok" });
-    const out = text(await callTool(actor.user.id, "get_ac", { ref: acRef }));
+    const out = text(await callTool(actor.user.id, "get", { ref: acRef }));
     expect(out).not.toContain("ac_discontinue_events");
   });
 

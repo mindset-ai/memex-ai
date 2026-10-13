@@ -125,13 +125,19 @@ const PRE_REFACTOR = {
   //   counterparts in the decision fold with no name substitution or masking, and each new
   //   tool's 20 equal its old tools' 20. Only the count, total and hash moved: four fewer
   //   tools, 80 fewer combinations. The ac-15 phase prompts are unchanged.
-  combinations: 920,
+  //   t-15 get fold: get_ac / get_issue / get_test_matrix / export_doc / get_prompt /
+  //   get_spec_roles → get(ref, view). Was 920 / 8_743_341 / aaf0ac96…. No nudge text
+  //   changed: the 800 combinations of the untouched tools and the no-tool case are
+  //   byte-identical to develop's with no substitution, and get's 20 equal each old
+  //   tool's 20 with only the tool's own name masked. Five fewer tools, 100 fewer
+  //   combinations. The phase prompts are unchanged.
+  combinations: 820,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 8_743_341,
-  sha256: 'aaf0ac9635de4b24f3aa4c17863695893d0585fb08f00ddd33fd02ba714735a8',
+  totalChars: 7_796_136,
+  sha256: '58ddcf6179cc94b0bdb16e6d10b6b3ec88291eb81c11aebac18eab9fb0d1c5fc',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

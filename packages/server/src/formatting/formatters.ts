@@ -1774,8 +1774,9 @@ function renderSpecPhaseGuidance(
     lines.push(handoffBlock);
     // spec-263 dec-4 (ac-11): when the block is the compressed ESSENCE (not the
     // once-per-session full embed, which IS the prompt), the one-line get_prompt
-    // pointer rides it — suppressed on get_prompt's own responses.
-    if (!nudge?.fullHandoff && nudge?.tool !== "get_prompt") {
+    // pointer rides it — suppressed on the prompt read's own responses (spec-511
+    // t-15: get(view: prompt), formerly the get_prompt tool).
+    if (!nudge?.fullHandoff && nudge?.operation !== "get:prompt") {
       lines.push(GET_PROMPT_PROSE.pointer);
     }
   }

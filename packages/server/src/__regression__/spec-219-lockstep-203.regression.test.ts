@@ -41,7 +41,9 @@ describe("spec-219 ac-13 — the per-tool seat inverts spec-203 ac-13", () => {
     );
     // Inverts spec-203 ac-13's "NO tool-name conditionals": the header is gated
     // on the dispatching tool, and per-tool steering keys on the tool.
-    expect(seat).toMatch(/ctx\.toolName === "get_doc"/);
+    // spec-511 t-15: the get_doc conditionals read `readTool` (ctx.readAs ?? ctx.toolName),
+    // so a get that delegated to get_doc composes as get_doc.
+    expect(seat).toMatch(/readTool === "get_doc"/);
     expect(toolSpecs).toMatch(/const STEER_BY_TOOL/);
     expect(toolSpecs).toMatch(/function composeToolSteer/);
   });

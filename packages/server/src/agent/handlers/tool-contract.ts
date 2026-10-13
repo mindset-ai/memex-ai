@@ -265,6 +265,14 @@ export interface ToolCtx {
    */
   toolOperation?: string;
   /**
+   * spec-511 t-15: set by a read that DELEGATES to a named tool's handler —
+   * `get(view: content)` on a document, section, decision or task ref runs
+   * get_doc's — so the envelope treats the response as that tool's for the
+   * orient overview (spec-249), and `get` answers byte-identically to get_doc
+   * (ac-26). Unset everywhere else, where `toolName` decides.
+   */
+  readAs?: ServerToolName;
+  /**
    * b-68 t-8 / ac-29: lazy fetcher for the principal's Org's enabled
    * `org_scaffold_additions`, threaded into the nudge channel so
    * `toNudge({ orgBlocks, ... })` can merge Org overlay blocks with the
@@ -504,6 +512,11 @@ export interface ToolSpec {
   /** Returns the response text. Adapters wrap into MCP/agent shapes. */
   handler: (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
 }
+
+/** spec-511 t-15: a read `get(ref, view)` dispatches to — a former tool's
+ *  handler, unchanged, so each view answers exactly as the tool it replaced. Its
+ *  name, annotations and schema left with the tool: `get` declares its own. */
+export type ReadView = Pick<ToolSpec, "handler">;
 
 // ══════════════════════════════════════
 // Shared description fragments
