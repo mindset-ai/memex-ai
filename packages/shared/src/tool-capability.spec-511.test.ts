@@ -3,6 +3,9 @@
 // alias that dispatches to an operation a live tool declares. A name that resolves
 // to neither is an operation the fold dropped: this test names it.
 //
+// The inverse check pins the surface too: a genuinely new tool reds it. Such a tool
+// is not a moved capability, so it belongs in a new OLD_SURFACE baseline, not in MOVED.
+//
 // The check is at name/verb grain, not argument grain: each fold's argument parity
 // was established in its own PR (migration-errors, the per-fold integration tests).
 //
@@ -91,10 +94,12 @@ describe('no capability lost on the folded surface (spec-511 dec-13)', () => {
     tagAc(AC_NO_CAPABILITY_LOST);
     tagAc(AC_CAPABILITY_TEST);
     const reached = new Set<string>();
+    // Built from where each name points, not from reach()'s verdict: a defect in a
+    // moved operation is reported by the test above, at the tool it is in (#838 L1).
     for (const name of OLD_SURFACE) {
-      const where = reach(name);
-      if ('live' in where) reached.add(name);
-      else if ('op' in where) reached.add(where.op.split(':')[0]);
+      if (live.has(name)) reached.add(name);
+      const retired = resolveRetiredCall(name, {});
+      if (retired?.kind === 'dispatch') reached.add(retired.tool);
       for (const op of MOVED[name] ?? []) reached.add(op.split(':')[0]);
     }
     const unreached = [...live].filter((name) => !reached.has(name));
