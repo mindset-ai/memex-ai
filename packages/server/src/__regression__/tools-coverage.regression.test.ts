@@ -11,7 +11,8 @@
 //   - `list_memexes` stays MCP-only by design — the React UI agent is already
 //     memex-scoped via the user's session, so it has no reason to enumerate.
 //
-//   - `list_docs`, `get_doc`, `list_tasks`, `list_comments` stay MCP-only
+//   - `list_docs` and `get_doc` stay MCP-only (`list_tasks` / `list_comments` did
+//     too, until spec-511 t-15 folded them into `list`, on both surfaces)
 //     because the React UI agent receives the full doc state via system-prompt
 //     injection (see agent/context-builder.ts). Adding them to the agent would
 //     duplicate context and bloat the prompt.
@@ -60,8 +61,6 @@ const MCP_ONLY = new Set<string>([
   // so adding these would duplicate context and bloat the prompt.
   "list_docs",
   "get_doc",
-  "list_tasks",
-  "list_comments",
 ]);
 
 const AGENT_ONLY_NON_UI = new Set<string>([

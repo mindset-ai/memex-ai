@@ -243,7 +243,6 @@ function mentionsIn(text: string, resolver: Resolver): string[] {
   return found;
 }
 
-/** Every mention that does not resolve on the surface its prose reaches. */
 // spec-511 t-15: a verb-dispatched call names its operation by VALUE —
 // `list(of: "acs")`, `get({ ref, view: 'tests' })`, `task(verb: "update")` — which the
 // snake_case scan above cannot see (`list` and `get` have no underscore). A call whose
@@ -272,6 +271,7 @@ function staleVerbCalls(corpus: readonly Prose[]): string[] {
   );
 }
 
+/** Every mention that does not resolve on the surface its prose reaches. */
 function staleMentions(corpus: readonly Prose[], resolver: Resolver): string[] {
   const findings: string[] = [];
   for (const prose of corpus) {
@@ -298,6 +298,13 @@ function literalsIn(file: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const out: string[] = [];
   const visit = (node: ts.Node): void => {
+    // A template's parts are read one by one below, so a call with an interpolation
+    // between its parens (`get({ ref: "${acRef}", view: 'tests' })`) would never be
+    // whole in one string. Also push the template joined, each hole a paren-free
+    // placeholder, so the verb-call check can read it (#835 review M1).
+    if (ts.isTemplateExpression(node)) {
+      out.push(node.head.text + node.templateSpans.map((span) => `…${span.literal.text}`).join(""));
+    }
     if (
       ts.isStringLiteral(node) ||
       ts.isNoSubstitutionTemplateLiteral(node) ||
@@ -379,6 +386,8 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     const calls = corpus.flatMap((p) => verbCallsIn(p.text)).map(({ tool, verb }) => `${tool}:${verb}`);
     expect(calls).toContain("list:acs");
     expect(calls).toContain("get:prompt");
+    // Calls with an interpolation between their parens are read too (#835 review M1).
+    expect(calls).toContain("get:tests");
     expect(staleVerbCalls(corpus)).toEqual([]);
     // And it fails on a verb no tool declares.
     const fixtures: Prose[] = [
@@ -391,6 +400,21 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
       "list(of: decisions) — fixture:bad-of (mcp)",
       "list(of: decisions) — fixture:bad-of-late (mcp)",
     ]);
+  });
+
+  it("the UI init prompts name only verbs their tools declare (#835 review L1)", () => {
+    tagAc(AC_PROSE_NAMES);
+    // The copy-prompt buttons' init prompts are assembled in the UI package, outside
+    // the server corpus above. Only the verb-call check runs on them: their snake_case
+    // tool names are a separate, older surface this guard does not yet cover.
+    const ui = join(SRC, "..", "..", "ui", "src", "utils");
+    const prompts: Prose[] = ["specInitPrompt.ts", "taskInitPrompt.ts"].flatMap((file) =>
+      literalsIn(join(ui, file)).map((text) => ({ where: `ui:${file}`, text, surface: "mcp" as const })),
+    );
+    const calls = prompts.flatMap((p) => verbCallsIn(p.text)).map(({ tool, verb }) => `${tool}:${verb}`);
+    expect(calls).toContain("list:tasks");
+    expect(calls).toContain("list:comments");
+    expect(staleVerbCalls(prompts)).toEqual([]);
   });
 
   it("a renamed tool's old name in prose fails — the rename case this test exists for", () => {

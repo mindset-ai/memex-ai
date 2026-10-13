@@ -424,7 +424,7 @@ export async function composeGuidanceEnvelope(
       [toolSteer, footer].filter((s): s is string => Boolean(s)).join("\n\n") || undefined;
 
     // spec-249 — the live spec-status overview. Emitted for EVERY orientation read
-    // (get_doc / list_acs / assess_spec), independent of the verbose flag, and led
+    // (get_doc / list(of: acs) / assess_spec), independent of the verbose flag, and led
     // into the footer below on BOTH branches (ac-2: the cold agent can be depended
     // on neither to set verbose nor to read through one tool). Read-path only — a
     // tool not in ORIENT_READ_TOOLS (every mutation) gets null and an untouched
