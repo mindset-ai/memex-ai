@@ -79,6 +79,10 @@ const NO_REF_FIELD = new Set<string>([
   "skill_file",
 ]);
 
+// spec-511 t-15 (dec-12): a verb of a ref-taking tool that takes no `ref` itself.
+// list(of: "skills") is memex-scoped like list_docs, and list refuses a `ref` on it.
+const NO_REF_OPERATIONS = new Set<string>(["list:skills"]);
+
 // All shared tool specs that take a `ref` arg — derived dynamically from the
 // catalogue so additions are automatically caught.
 function refAcceptingTools(): string[] {
@@ -240,7 +244,7 @@ function probesFor(name: string): { label: string; input: Record<string, unknown
   if (!spec || !Object.prototype.hasOwnProperty.call(spec.schema, verbArg)) {
     return [{ label: name, input: buildMinimalInput(name) }];
   }
-  return operationsOf(name).map((op) => {
+  return operationsOf(name).filter((op) => !NO_REF_OPERATIONS.has(op)).map((op) => {
     const verb = op.slice(name.length + 1);
     const input = { ...buildMinimalInput(name), [verbArg]: verb, ...VERB_STUBS[op] };
     return { label: op, input: Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };

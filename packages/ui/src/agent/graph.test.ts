@@ -898,8 +898,8 @@ describe('LangGraph agent graph', () => {
     // the mutation pattern and should still execute normally in the done
     // phase so the agent can answer questions about the closed Spec.
     const readContent: ContentBlock[] = [
-      // list_comments is entity-acting on the doc — single `ref` per T-6.
-      { type: 'tool_use', id: 'r-1', name: 'list_comments', input: { ref: 'ns/mx/specs/spec-1' } },
+      // list(of: comments) is entity-acting on the doc — single `ref` per T-6.
+      { type: 'tool_use', id: 'r-1', name: 'list', input: { of: 'comments', ref: 'ns/mx/specs/spec-1' } },
     ];
     const followUpContent: ContentBlock[] = [
       { type: 'text', text: 'Here are the comments.' },
@@ -929,8 +929,8 @@ describe('LangGraph agent graph', () => {
     );
 
     expect(executeToolRemote).toHaveBeenCalledWith(
-      'list_comments',
-      { ref: 'ns/mx/specs/spec-1' },
+      'list',
+      { of: 'comments', ref: 'ns/mx/specs/spec-1' },
       undefined,
       'doc-1'
     );

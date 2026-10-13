@@ -458,7 +458,7 @@ export function isReadOnlyTool(name: string): boolean {
 // the verbs needed to understand AND handle drift — never the broad doc /
 // decision / task / phase mutation surface:
 //   - search_memex / get_doc — pull surrounding context + read a Standard's body.
-//   - list_comments — fetch a drift / proposal comment's exact ref (c-N) so the
+//   - list(of: comments) — fetch a drift / proposal comment's exact ref (c-N) so the
 //     agent can act on a specific item.
 //   - standard(verb: "flag-drift") / standard(verb: "propose-change") — record a new finding / propose new
 //     rule wording.
@@ -490,7 +490,7 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
-  "list_comments:list",
+  "list:comments",
   "section:update",
   "comment:resolve",
   "clause:add",
@@ -521,7 +521,7 @@ const SCAFFOLD_SERVER_TOOLS = operationSet([
 const STANDARDS_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
-  "list_comments:list",
+  "list:comments",
   // spec-416 dec-1: the dedicated standard-creation verb. Adding it here (and
   // ONLY here) lets the standards agent author a brand-new standard from
   // scratch. Because the tool carries no `docType` parameter, the standards
@@ -552,7 +552,7 @@ const ISSUES_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
   "issue:register",
-  "list_issues:list",
+  "list:issues",
   // spec-511 t-15: get_issue folded into get(view: content), which also reads a
   // document and an AC by ref. Read-only, and get_doc:get above already reads the
   // documents, so the one widening is reading an AC.
@@ -566,14 +566,14 @@ const ISSUES_SERVER_TOOLS = operationSet([
 // spec-300 t-15 (dec-23): the SKILLS agent's focused server surface. Its world is
 // this Memex's Skills — it drafts new ones from a description AND curates existing
 // ones (create / edit / archive / restore, all through the ONE verbed skill
-// write path the manual UI + MCP share). list_skills / get_skill ground it in the
+// write path the manual UI + MCP share). list(of: skills) / get_skill ground it in the
 // catalogue; search_memex / get_doc give it the broad Memex-wide awareness every
 // in-app agent has (std-38). It never reaches the doc / decision / task / standard
 // mutation surface — for anything outside skill authoring it hands off
 // (render_handoff, a UI tool always included). No new tool is introduced: all five
 // already exist on the in-app surface.
 const SKILLS_SERVER_TOOLS = operationSet([
-  "list_skills:list",
+  "list:skills",
   "get_skill:get",
   "skill:create",
   "skill:edit",

@@ -80,7 +80,7 @@ This orientation is intentionally tiny. Operating depth — the five phases, pha
 
 ## Skills
 
-Memex also hosts reusable **Skills**. If the user names a skill you don't have locally, \`list_skills({all_memexes:true})\` to find it across your Memexes, then \`get_skill(ref)\` and follow it — ask only if the name collides.`;
+Memex also hosts reusable **Skills**. If the user names a skill you don't have locally, \`list({of: 'skills', all_memexes:true})\` to find it across your Memexes, then \`get_skill(ref)\` and follow it — ask only if the name collides.`;
 
 function errorResult(message: string) {
   return {

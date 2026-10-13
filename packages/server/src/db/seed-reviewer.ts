@@ -202,7 +202,7 @@ async function main() {
         sectionType: "approach",
         title: "Approach",
         content:
-          "The reviewer can call list_docs, get_doc, list_tasks, task(verb: update) (any status), " +
+          "The reviewer can call list_docs, get_doc, list(of: tasks), task(verb: update) (any status), " +
           "comment(verb: add) with each commentType, decision(verb: 'create'), and decision(verb: 'resolve') against " +
           "this Spec. Nothing destructive happens to other users.",
         seq: 2,
@@ -307,7 +307,7 @@ async function main() {
         orgMemex!.id,
         sampleTask.id,
         "Reviewer seed",
-        `Sample ${type} comment — exercises list_comments + comment(verb: resolve).`,
+        `Sample ${type} comment — exercises list(of: comments) + comment(verb: resolve).`,
         { type, source: "human" },
       );
     }

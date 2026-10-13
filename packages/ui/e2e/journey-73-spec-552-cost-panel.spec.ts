@@ -118,7 +118,8 @@ test("the cost card reports real MCP traffic, per operation, with a median and a
   //      Ten get_doc calls clear MIN_CALLS_FOR_P90; get_doc responses also
   //      carry the platform footer, which is what makes the guidance share on
   //      screen a measurement rather than a constant.
-  //      ONE list_tasks call sits below the floor.
+  //      ONE list_docs call sits below the floor (a single-verb tool, so its row
+  //      reads by name alone — spec-511 t-15 folded list_tasks into list(of)).
   //      Eleven calls together clear MIN_CALLS_FOR_FIGURES (3) with room.
   //
   //      The literal 10 is deliberate here, and it is NOT the duplication
@@ -129,7 +130,7 @@ test("the cost card reports real MCP traffic, per operation, with a median and a
   for (let i = 0; i < 10; i += 1) {
     await mcpToolCall(request, "get_doc", { ref: specRef });
   }
-  await mcpToolCall(request, "list_tasks", { ref: specRef });
+  await mcpToolCall(request, "list_docs", { memex: `${tenant.namespaceSlug}/${tenant.memexSlug}` });
 
   // ── 3. The card, on the page a member actually visits ─────────────────────
   await page.goto(`/${tenant.namespaceSlug}/${tenant.memexSlug}/insights`);
@@ -166,7 +167,7 @@ test("the cost card reports real MCP traffic, per operation, with a median and a
   // than `>= 1`: a range would also pass if the qualifying row were withheld
   // too, which is the regression worth catching.
   await expect(page.getByText(/too few calls for a p90/i)).toHaveCount(1);
-  await expect(page.getByText("list_tasks").first()).toBeVisible();
+  await expect(page.getByText("list_docs").first()).toBeVisible();
 
   // Token figures are marked as estimates, and the characters behind them are
   // on the row so a reader can recompute.

@@ -191,7 +191,7 @@ export async function buildDocumentContext(
 /** spec-143: bodies in the drift context are truncated so a Memex with many
  *  open items can't blow the context window. ~500 chars keeps each observation /
  *  proposal / current-rule legible while bounding total size; the agent pulls the
- *  full text with `get_doc` / `list_comments` when it needs to act on an item. */
+ *  full text with `get_doc` / `list(of: 'comments')` when it needs to act on an item. */
 const DRIFT_BODY_MAX = 500;
 
 function truncateBody(text: string): string {
@@ -212,7 +212,7 @@ function truncateBody(text: string): string {
  * an OBSERVATION (the `drift` comment body) or a PROPOSAL (the `plan_revision`
  * body plus its proposed replacement text, the "after"). Bodies are truncated
  * (DRIFT_BODY_MAX) so the context stays bounded; the closing note tells the agent
- * how to fetch exact refs (`list_comments` for the c-N comment ref, `get_doc` for
+ * how to fetch exact refs (`list(of: 'comments')` for the c-N comment ref, `get_doc` for
  * the s-N section ref) before it mutates.
  *
  * Returns `phase: 'specify'` — drift mode is not a Spec phase, but buildSystemBlocks
@@ -308,7 +308,7 @@ export async function buildDriftContext(
     for (const item of g.items) {
       // spec-143 i-2: each line leads with the item's c-N handle — the same ref
       // the inbox rows display — so the agent and the user name the same item
-      // and the agent can act on it without a list_comments recovery trip.
+      // and the agent can act on it without a list(of: 'comments') recovery trip.
       if (item.commentType === "plan_revision") {
         lines.push(
           `- PROPOSAL ${item.commentHandle} by ${item.authorName}: ${truncateBody(item.content)}`,
@@ -535,7 +535,7 @@ export async function buildSkillsContext(
 
   const lines: string[] = [];
   lines.push(
-    `Skills in this Memex: ${skills.length}. Each is listed with its handle, name, capability flags, ref, and the description it dispatches on. Call \`get_skill\` on a Skill's ref to read its full SKILL.md + auxiliary-file table, and \`list_skills\` to re-enumerate.`,
+    `Skills in this Memex: ${skills.length}. Each is listed with its handle, name, capability flags, ref, and the description it dispatches on. Call \`get_skill\` on a Skill's ref to read its full SKILL.md + auxiliary-file table, and \`list(of: 'skills')\` to re-enumerate.`,
   );
   lines.push("");
   for (const s of skills) {

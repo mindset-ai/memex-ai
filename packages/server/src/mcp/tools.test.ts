@@ -378,7 +378,7 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("spec");
     expect(toolNames).toContain("section");
     expect(toolNames).toContain("comment");
-    expect(toolNames).toContain("list_comments");
+    expect(toolNames).toContain("list");
     expect(toolNames).toContain("task");
     expect(toolNames).toContain("task_delete");
   });
@@ -729,18 +729,18 @@ describe("MCP Tool handlers via HTTP", () => {
     expect(response.result.content[0].text).toContain("Updated");
   });
 
-  it("list_comments with a doc ref returns the doc-scoped review (replaces list_doc_comments)", async () => {
+  it("list(of: comments) with a doc ref returns the doc-scoped review (replaces list_doc_comments)", async () => {
     vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
 
-    const response = await mcpCall("list_comments", { ref: TEST_DOC_REF });
+    const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF });
 
-    // doc-14: list_comments({ref}) on a doc threads typed-comment options through. With no
+    // doc-14: list(of: comments) on a doc threads typed-comment options through. With no
     // `types` arg, we pass an empty options object.
     expect(listCommentsForDoc).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, {});
     expect(response.result.content[0].text).toContain("Status: DRAFT");
   });
 
-  it("list_comments({mode:'review'}) returns section content with open comments (replaces review_doc_comments)", async () => {
+  it("list(of: comments, mode: 'review') returns section content with open comments (replaces review_doc_comments)", async () => {
     vi.mocked(reviewDocComments).mockResolvedValue({
       sections: [
         {
@@ -786,7 +786,7 @@ describe("MCP Tool handlers via HTTP", () => {
     });
     vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
 
-    const response = await mcpCall("list_comments", { ref: TEST_DOC_REF, mode: "review" });
+    const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF, mode: "review" });
     const text = response.result.content[0].text;
 
     expect(text).toContain("# Review:");

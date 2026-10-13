@@ -193,10 +193,10 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { rename: { ref: 'promoteFromTaskRef' }, set: { docType: 'spec' } },
   },
   get_ready_tasks: {
-    // One hop to the tool that replaced it — list_tasks' own description says so.
-    tool: 'list_tasks',
-    verb: 'list',
-    note: 'Use `list_tasks({ ref, readyOnly: true })` with the parent doc\'s canonical ref.',
+    // One hop to the tool that replaced it — list(of: tasks) since spec-511 t-15.
+    tool: 'list',
+    verb: 'tasks',
+    note: "Use `list({ of: 'tasks', ref, readyOnly: true })` with the parent doc's canonical ref.",
     args: { set: { readyOnly: true } },
   },
   get_dependents: {
@@ -208,26 +208,26 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── comments ──
   list_doc_comments: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: 'Use `list_comments({ ref })` with a canonical doc ref.',
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref })` with a canonical doc ref.",
   },
   list_task_notes: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, mode: 'task_notes' })` with a canonical task ref.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, mode: 'task_notes' })` with a canonical task ref.",
     args: { set: { mode: 'task_notes' } },
   },
   list_open_questions: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, types: ['question'] })` with a canonical doc ref.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, types: ['question'] })` with a canonical doc ref.",
     args: { set: { types: ['question'] } },
   },
   review_doc_comments: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, mode: 'review' })`. Defaults to excluding agent `progress` notes.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, mode: 'review' })`. Defaults to excluding agent `progress` notes.",
     args: { set: { mode: 'review' } },
   },
   resolve_comment: {
@@ -600,6 +600,33 @@ const RETIRED_TOOL_DECLARATIONS = {
     tool: 'get',
     verb: 'roles',
     note: "Use `get({ ref, view: 'roles' })` with the Spec's canonical ref.",
+  },
+
+  // ── spec-511 t-15 (dec-12): the list family folds into `list(of)`; list_memexes stays ──
+  list_tasks: {
+    tool: 'list',
+    verb: 'tasks',
+    note: "Use `list({ of: 'tasks', ref })` with the parent doc's canonical ref.",
+  },
+  list_acs: {
+    tool: 'list',
+    verb: 'acs',
+    note: "Use `list({ of: 'acs', ref })` with the Spec's canonical ref.",
+  },
+  list_issues: {
+    tool: 'list',
+    verb: 'issues',
+    note: "Use `list({ of: 'issues', ref })` with the Spec's canonical ref.",
+  },
+  list_comments: {
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref })` with a doc, section, decision or task ref.",
+  },
+  list_skills: {
+    tool: 'list',
+    verb: 'skills',
+    note: "Use `list({ of: 'skills', memex })`, or `all_memexes: true` to search every Memex.",
   },
 } as const satisfies Readonly<Record<string, RetiredToolDeclaration>>;
 

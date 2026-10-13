@@ -134,14 +134,14 @@ beforeAll(async () => {
 });
 
 describe("Typed comment MCP extensions (post-doc-14)", () => {
-  it("registers the consolidated list_comments tool", () => {
+  it("registers the consolidated list tool (list_comments folded into list(of: comments))", () => {
     const server = createMcpServer(actor.user.id);
     const names = Object.keys(
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     // Post doc-14: list_doc_comments / list_task_notes / list_open_questions /
-    // review_doc_comments collapse into list_comments + filter args.
-    expect(names).toContain("list_comments");
+    // review_doc_comments collapse into list(of: comments) + filter args (spec-511 t-15).
+    expect(names).toContain("list");
   });
 
   it("add_comment with type stamps source=agent and persists the type", async () => {
@@ -281,7 +281,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(xref!.referenceDecisionId).toBeNull();
   });
 
-  it("list_comments filters by types", async () => {
+  it("list(of: comments) filters by types", async () => {
     const doc = await createDocDraft(actor.account.id, "FilterDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
@@ -299,7 +299,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       type: "progress",
     });
 
-    const filtered = await callTool(actor.user.id, "list_comments", {
+    const filtered = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForTask(actor, doc, item.seq),
       types: ["progress"],
     });
@@ -309,7 +310,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(text).not.toContain("plan stuff");
   });
 
-  it("list_doc_comments filters by types (via list_comments)", async () => {
+  it("list_doc_comments filters by types (via list(of: comments))", async () => {
     const doc = await createDocDraft(actor.account.id, "DocFilter", "P", "spec");
     created.docs.push(doc.id);
     const dec = await createDecision(actor.account.id, doc.id, "Q?", "ctx");
@@ -328,7 +329,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       type: "plan",
     });
 
-    const result = await callTool(actor.user.id, "list_comments", {
+    const result = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForDoc(actor, doc),
       types: ["question"],
     });
@@ -338,7 +340,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(text).not.toContain("Plan");
   });
 
-  it("review_doc_comments excludes progress by default (via list_comments mode='review')", async () => {
+  it("review_doc_comments excludes progress by default (via list(of: comments) mode='review')", async () => {
     const doc = await createDocDraft(actor.account.id, "ReviewDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
@@ -356,7 +358,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       type: "issue",
     });
 
-    const review = await callTool(actor.user.id, "list_comments", {
+    const review = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForDoc(actor, doc),
       mode: "review",
     });
@@ -366,7 +369,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(text).not.toContain("noisy progress");
   });
 
-  it("review_doc_comments respects explicit `types` override (via list_comments mode='review')", async () => {
+  it("review_doc_comments respects explicit `types` override (via list(of: comments) mode='review')", async () => {
     const doc = await createDocDraft(actor.account.id, "ReviewOverride", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
@@ -376,7 +379,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       content: "progress",
       type: "progress",
     });
-    const review = await callTool(actor.user.id, "list_comments", {
+    const review = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForDoc(actor, doc),
       mode: "review",
       types: ["progress"],
@@ -385,7 +389,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(review.content[0].text).toContain("progress");
   });
 
-  it("list_task_notes returns plan/progress/issue/deferred/question only (via list_comments mode='task_notes')", async () => {
+  it("list_task_notes returns plan/progress/issue/deferred/question only (via list(of: comments) mode='task_notes')", async () => {
     const doc = await createDocDraft(actor.account.id, "NotesDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
@@ -409,7 +413,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       type: "discussion",
     });
 
-    const result = await callTool(actor.user.id, "list_comments", {
+    const result = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForTask(actor, doc, item.seq),
       mode: "task_notes",
     });
@@ -420,7 +425,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
     expect(text).not.toContain("DISCUSSION_SENTINEL");
   });
 
-  it("list_open_questions returns only question-typed open comments doc-wide (via list_comments)", async () => {
+  it("list_open_questions returns only question-typed open comments doc-wide (via list(of: comments))", async () => {
     const doc = await createDocDraft(actor.account.id, "QuestionsDoc", "P", "spec");
     created.docs.push(doc.id);
     const item = await createTask(actor.account.id, doc.id, "Item", "Desc");
@@ -445,7 +450,8 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       type: "issue",
     });
 
-    const result = await callTool(actor.user.id, "list_comments", {
+    const result = await callTool(actor.user.id, "list", {
+      of: "comments",
       ref: refForDoc(actor, doc),
       types: ["question"],
     });

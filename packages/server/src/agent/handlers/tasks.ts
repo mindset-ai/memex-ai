@@ -79,6 +79,7 @@ import {
   fullDocState,
 } from "./doc-state.js";
 import {
+  type ReadView,
   VERBOSE_FIELD,
   isDocLikeKind,
   reqCtx,
@@ -481,89 +482,6 @@ const TASK_VERBS: Readonly<
 };
 
 export const tasksTools: ToolSpec[] = [
-  {
-    name: "list_tasks",
-    annotations: { title: "List tasks", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List tasks on a document, with optional filters. " +
-      "`readyOnly: true` returns only unblocked, not_started tasks (replaces get_ready_tasks) — the response includes a pre-task reminder. " +
-      "Without filters, behaves like the task subset of get_doc.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the parent document, e.g. `mindset/main/specs/spec-N`.",
-        ),
-      readyOnly: z
-        .boolean()
-        .optional()
-        .describe("Only return tasks with status='not_started' and no open blockers."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const readyOnly = input.readyOnly as boolean | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `list_tasks expects a doc-level ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-
-      if (ctx.verbose) {
-        if (readyOnly) {
-          const ready = await getReadyTasks(memexId, doc.id);
-          return `${formatDocStatusHeader(doc)}\n\n${formatReadyTasks(ready, doc.handle)}`;
-        }
-        const all = await listTasks(memexId, doc.id);
-        if (all.length === 0) {
-          return `${formatDocStatusHeader(doc)}\n\nNo tasks on this doc.`;
-        }
-        // spec-445 dec-2 — surface each task's stored facets as context.
-        const vFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
-        const lines = all.map((t) => {
-          const f = vFacets.get(t.id) ?? [];
-          return `- t-${t.seq} [${t.status}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
-        });
-        return `${formatDocStatusHeader(doc)}\n\n${lines.join("\n")}`;
-      }
-
-      // Terse path. Per dec-4: include the canonical task ref + READY|BLOCKED
-      // marker so a follow-up `update_task` call has everything it needs
-      // without another round-trip.
-      if (readyOnly) {
-        const ready = await getReadyTasks(memexId, doc.id);
-        if (ready.length === 0) return "No ready tasks.";
-        return ready
-          .map((t) => {
-            const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
-            return `- ref: ${taskRef} [not_started, READY] "${t.title}"`;
-          })
-          .join("\n");
-      }
-      const all = await listTasks(memexId, doc.id);
-      if (all.length === 0) return "No tasks on this doc.";
-      // spec-445 dec-2 — surface each task's stored facets as context.
-      const listFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
-      return all
-        .map((t) => {
-          const blockerHandles = [
-            ...t.blockedByDecisions.map((d) => `dec-${d.seq}`),
-            ...t.blockedByTasks.map((bt) => `t-${bt.seq}`),
-          ];
-          const marker =
-            blockerHandles.length > 0
-              ? `BLOCKED-by-${blockerHandles.join(",")}`
-              : "READY";
-          const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
-          const f = listFacets.get(t.id) ?? [];
-          return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
-        })
-        .join("\n");
-    },
-  },
   // spec-511 t-13: folded from create_task and update_task (retired aliases). The hard
   // delete keeps a tool of its own, task_delete, so its destructiveHint does not ride
   // on the additive verbs [per std-54].
@@ -719,3 +637,70 @@ export const tasksTools: ToolSpec[] = [
 const CREATE_TASK_OPTIONALS: readonly string[] = contentOptionalsOf(
   tasksTools.find((s) => s.name === "task")!.schema,
 ).filter((arg) => !TASK_VERBS.create.needs.includes(arg) && !TASK_VERBS.create.forbids.includes(arg));
+
+/** spec-511 t-15 (dec-12): list(of: "tasks") — was list_tasks. */
+export const tasksListView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const readyOnly = input.readyOnly as boolean | undefined;
+
+    const resolved = await resolveRefArg(ctx, ref);
+    if (!isDocLikeKind(resolved.entity.kind)) {
+      throw new ValidationError(
+        `list(of: "tasks") expects a doc-level ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+
+    if (ctx.verbose) {
+      if (readyOnly) {
+        const ready = await getReadyTasks(memexId, doc.id);
+        return `${formatDocStatusHeader(doc)}\n\n${formatReadyTasks(ready, doc.handle)}`;
+      }
+      const all = await listTasks(memexId, doc.id);
+      if (all.length === 0) {
+        return `${formatDocStatusHeader(doc)}\n\nNo tasks on this doc.`;
+      }
+      // spec-445 dec-2 — surface each task's stored facets as context.
+      const vFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
+      const lines = all.map((t) => {
+        const f = vFacets.get(t.id) ?? [];
+        return `- t-${t.seq} [${t.status}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+      });
+      return `${formatDocStatusHeader(doc)}\n\n${lines.join("\n")}`;
+    }
+
+    // Terse path. Per dec-4: include the canonical task ref + READY|BLOCKED
+    // marker so a follow-up `update_task` call has everything it needs
+    // without another round-trip.
+    if (readyOnly) {
+      const ready = await getReadyTasks(memexId, doc.id);
+      if (ready.length === 0) return "No ready tasks.";
+      return ready
+        .map((t) => {
+          const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
+          return `- ref: ${taskRef} [not_started, READY] "${t.title}"`;
+        })
+        .join("\n");
+    }
+    const all = await listTasks(memexId, doc.id);
+    if (all.length === 0) return "No tasks on this doc.";
+    // spec-445 dec-2 — surface each task's stored facets as context.
+    const listFacets = await facetKeysByTask(memexId, all.map((t) => t.id));
+    return all
+      .map((t) => {
+        const blockerHandles = [
+          ...t.blockedByDecisions.map((d) => `dec-${d.seq}`),
+          ...t.blockedByTasks.map((bt) => `t-${bt.seq}`),
+        ];
+        const marker =
+          blockerHandles.length > 0
+            ? `BLOCKED-by-${blockerHandles.join(",")}`
+            : "READY";
+        const taskRef = buildChildRef(slugs, doc, { type: "tasks", seq: t.seq });
+        const f = listFacets.get(t.id) ?? [];
+        return `- ref: ${taskRef} [${t.status}, ${marker}] "${t.title}"${servesTag(t.servesAcSeqs)}${f.length > 0 ? ` {facets: ${f.join(", ")}}` : ""}`;
+      })
+      .join("\n");
+  },
+};

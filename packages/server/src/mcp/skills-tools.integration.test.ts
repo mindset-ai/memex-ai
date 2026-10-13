@@ -1,4 +1,4 @@
-// spec-300 t-4 — integration tests for the three Skills MCP tools (list_skills,
+// spec-300 t-4 — integration tests for the three Skills MCP tools (list(of: skills),
 // get_skill, verb-dispatched skill), exercised through the real handler +
 // the real tenancy resolver (resolveWorkspaceForRead), over a seeded Memex.
 //
@@ -22,7 +22,6 @@ import {
   McpAuthError,
   READ_ONLY_PUBLIC_MESSAGE,
 } from "./auth.js";
-import { skillsTools } from "../agent/handlers/skills.js";
 import { toolSpecs, manifestVsSpecsDiff } from "../agent/tool-specs.js";
 import type {
   ToolCtx,
@@ -45,8 +44,9 @@ let nsB: string;
 let memexC: string;
 let nsC: string;
 
+// spec-511 t-15 (dec-12): listing is list(of: "skills"), which lives with the reads.
 const specByName = (name: string): ToolSpec => {
-  const s = skillsTools.find((t) => t.name === name);
+  const s = toolSpecs.find((t) => t.name === name);
   if (!s) throw new Error(`skills tool ${name} not found`);
   return s;
 };
@@ -120,21 +120,22 @@ describe("skills MCP tools — registration + std-16 parity (ac-28)", () => {
   it("registers the four skill tools and the manifest ↔ specs parity holds", () => {
     tagAc(AC(28));
     const names = new Set(toolSpecs.map((t) => t.name));
-    expect(names.has("list_skills")).toBe(true);
+    // spec-511 t-15 (dec-12): listing is list(of: "skills").
+    expect(names.has("list")).toBe(true);
     expect(names.has("get_skill")).toBe(true);
     expect(names.has("skill")).toBe(true);
 
-    // Four skill-named tools — no per-verb create/edit/delete tools. spec-511 dec-3
+    // Three skill-named tools (listing is list(of: "skills")) — no per-verb create/edit/delete tools. spec-511 dec-3
     // split the irreversible file operations out of skill into skill_file.
     const skillNamed = [...names].filter((n) => /skill/i.test(n)).sort();
-    expect(skillNamed).toEqual(["get_skill", "list_skills", "skill", "skill_file"]);
+    expect(skillNamed).toEqual(["get_skill", "skill", "skill_file"]);
 
     // skill is the additive verb-dispatched write tool; skill_file the destructive one.
     expect(Object.keys(specByName("skill").schema)).toContain("verb");
     expect(specByName("skill").annotations.readOnlyHint).toBe(false);
     expect(specByName("skill").annotations.destructiveHint).toBe(false);
     expect(specByName("skill_file").annotations.destructiveHint).toBe(true);
-    expect(specByName("list_skills").annotations.readOnlyHint).toBe(true);
+    expect(specByName("list").annotations.readOnlyHint).toBe(true);
     expect(specByName("get_skill").annotations.readOnlyHint).toBe(true);
 
     // The b-67 catalogue ↔ manifest cross-check: empty symmetric difference.
@@ -146,8 +147,8 @@ describe("skills MCP tools — registration + std-16 parity (ac-28)", () => {
   });
 });
 
-describe("list_skills / get_skill read shapes (ac-32, ac-4)", () => {
-  it("list_skills returns name+description+capabilities, never body or allowed-tools (ac-32)", async () => {
+describe("list(of: skills) / get_skill read shapes (ac-32, ac-4)", () => {
+  it("list(of: skills) returns name+description+capabilities, never body or allowed-tools (ac-32)", async () => {
     tagAc(AC(32));
     await call("skill", {
       verb: "create",
@@ -160,7 +161,7 @@ describe("list_skills / get_skill read shapes (ac-32, ac-4)", () => {
       capabilities: { codebaseAccess: true },
     });
 
-    const out = await call("list_skills", { memex: `${nsA}/main` });
+    const out = await call("list", { of: "skills", memex: `${nsA}/main` });
     expect(out).toContain("list-shape-skill");
     expect(out).toContain("Lists cleanly. Use when: reading a Memex's skills.");
     // Capability flags surface...
@@ -269,17 +270,17 @@ describe("update_skill create → edit → delete round-trip + duplicate (ac-31,
     const deleted = await call("skill", { verb: "delete", ref });
     expect(deleted).toContain(`ref: ${ref}`);
     await expect(call("get_skill", { ref })).rejects.toThrow();
-    const listAfter = await call("list_skills", { memex: `${nsA}/main` });
+    const listAfter = await call("list", { of: "skills", memex: `${nsA}/main` });
     expect(listAfter).not.toContain(handle);
   });
 });
 
 describe("cross-Memex tenancy — not-found (ac-11)", () => {
-  it("list_skills / get_skill / update_skill against an inaccessible Memex are rejected", async () => {
+  it("list(of: skills) / get_skill / update_skill against an inaccessible Memex are rejected", async () => {
     tagAc(AC(11));
     // memexB is private and the caller is not a member → the Memex resolver
     // rejects (std-7: not-found, not a permission leak) BEFORE any skill lookup.
-    await expect(call("list_skills", { memex: `${nsB}/main` })).rejects.toBeInstanceOf(
+    await expect(call("list", { of: "skills", memex: `${nsB}/main` })).rejects.toBeInstanceOf(
       McpAuthError,
     );
 
@@ -294,7 +295,7 @@ describe("cross-Memex tenancy — not-found (ac-11)", () => {
 });
 
 describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)", () => {
-  // A list_skills ctx whose accessible-Memex set is EXACTLY the given list — the
+  // A list(of: skills) ctx whose accessible-Memex set is EXACTLY the given list — the
   // authorization seam the MCP surface binds to listMemberships. Deterministic
   // here so the grouped output is assertable; the single-Memex resolver is still
   // the real read-gated one (inherited from realCtx).
@@ -302,14 +303,14 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
     memexList: readonly { memexId: string; ref: string; memexName: string }[],
   ): ToolCtx {
     return {
-      ...realCtx(specByName("list_skills")),
+      ...realCtx(specByName("list")),
       listAccessibleMemexes: async () => memexList,
     } as unknown as ToolCtx;
   }
   const callAll = (
     memexList: readonly { memexId: string; ref: string; memexName: string }[],
   ): Promise<string> =>
-    specByName("list_skills").handler({ all_memexes: true }, crossCtx(memexList));
+    specByName("list").handler({ of: "skills", all_memexes: true }, crossCtx(memexList));
 
   it("lists skills across every accessible Memex, grouped + fully-ref'd, and flags name collisions (ac-62, ac-63, ac-64)", async () => {
     tagAc(AC(62));
@@ -373,8 +374,8 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
 
   it("skills-only: search_memex and list_docs carry no all_memexes, and all_memexes has no silent default (ac-66)", () => {
     tagAc(AC(66));
-    // The cross-Memex union is a list_skills-only opt-in.
-    const listSkillsSchema = specByName("list_skills").schema as Record<string, unknown>;
+    // The cross-Memex union is a list(of: skills)-only opt-in.
+    const listSkillsSchema = specByName("list").schema as Record<string, unknown>;
     expect(Object.keys(listSkillsSchema)).toContain("all_memexes");
 
     const byName = (n: string) => toolSpecs.find((t) => t.name === n);
@@ -396,7 +397,7 @@ describe("cross-Memex skills union — all_memexes (ac-62, ac-63, ac-64, ac-66)"
   it("the @memex/shared manifest documents all_memexes for the coding agent (ac-65)", async () => {
     tagAc(AC(65));
     const { toolManifest } = await import("@memex/shared");
-    const entry = toolManifest.find((e) => e.name === "list_skills");
+    const entry = toolManifest.find((e) => e.name === "list");
     expect(entry).toBeTruthy();
     // args signature carries the new optional field (the b-67 parity test pins the
     // exact string against the live Zod shape; here we assert intent).

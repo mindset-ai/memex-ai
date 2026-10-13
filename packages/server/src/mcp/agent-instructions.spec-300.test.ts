@@ -11,7 +11,7 @@ describe("MEMEX_AGENT_INSTRUCTIONS skills attunement (ac-68)", () => {
   it("carries the skills-attunement instruction: local-miss → all_memexes → get_skill → follow", () => {
     tagAc(AC_68);
     expect(MEMEX_AGENT_INSTRUCTIONS).toContain("## Skills");
-    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("list_skills({all_memexes:true})");
+    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("list({of: 'skills', all_memexes:true})");
     expect(MEMEX_AGENT_INSTRUCTIONS).toContain("get_skill(ref)");
     // The collision-ask rule rides along (mirrors the tool + plugin guidance).
     expect(MEMEX_AGENT_INSTRUCTIONS.toLowerCase()).toMatch(/name collides|collision/);

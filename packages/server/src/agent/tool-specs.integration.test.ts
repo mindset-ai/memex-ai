@@ -629,10 +629,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     expect(out).toMatch(/\[spec, /);
   });
 
-  it("list_tasks terse: every line carries `ref:` + READY|BLOCKED marker", async () => {
-    const spec = specByName("list_tasks");
+  it("list(of: tasks) terse: every line carries `ref:` + READY|BLOCKED marker", async () => {
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle) },
+      { of: "tasks", ref: docRef(slugs, docHandle) },
       ctxFor(memexId, userId, false),
     );
     const lines = out.split("\n").filter((l) => l.trim().startsWith("- ref:"));
@@ -644,10 +644,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     }
   });
 
-  it("list_tasks readyOnly terse: every line carries `ref:` + READY", async () => {
-    const spec = specByName("list_tasks");
+  it("list(of: tasks) readyOnly terse: every line carries `ref:` + READY", async () => {
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), readyOnly: true },
+      { of: "tasks", ref: docRef(slugs, docHandle), readyOnly: true },
       ctxFor(memexId, userId, false),
     );
     if (out !== "No ready tasks.") {
@@ -677,16 +677,16 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     }
   });
 
-  it("list_comments terse emits one line per comment, not a count", async () => {
+  it("list(of: comments) terse emits one line per comment, not a count", async () => {
     // Drop two comments on the same section.
     const sec = await db.query.docSections.findFirst({
       where: eq(docSections.docId, docId),
     });
     await addComment(memexId, sec!.id, "tester", "First c", { type: "discussion" });
     await addComment(memexId, sec!.id, "tester", "Second c", { type: "discussion" });
-    const spec = specByName("list_comments");
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: childRef(slugs, docHandle, "sections", sec!.seq) },
+      { of: "comments", ref: childRef(slugs, docHandle, "sections", sec!.seq) },
       ctxFor(memexId, userId, false),
     );
     const lines = out.split("\n").filter((l) => l.trim().startsWith("- "));

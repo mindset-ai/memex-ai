@@ -352,7 +352,7 @@ describe('renderSpecInitPrompt — execute mode phase gate', () => {
       expect(out, `status ${status} should not short-circuit`).not.toContain('⚠ **Wrong phase.**');
       // The execute focus body walks the build loop tools.
       const focus = focusBlock(out);
-      expect(focus, `status ${status} should walk list_tasks`).toContain('list_tasks(');
+      expect(focus, `status ${status} should walk list(of: tasks)`).toContain("list({ of: 'tasks'");
       expect(focus).toContain('task({ verb: "update"');
       expect(focus).toContain('search_memex(');
     }
@@ -365,9 +365,9 @@ describe('renderSpecInitPrompt — execute mode phase gate', () => {
       expect(out).toContain(`This Spec is in \`${status}\``);
       // It tells the agent to switch to specify mode rather than run tasks.
       expect(out).toContain('switch to specify mode');
-      // The wrong-phase FOCUS block does NOT walk the build loop (list_tasks
+      // The wrong-phase FOCUS block does NOT walk the build loop (list(of: tasks)
       // still appears in the always-present manifest reference above it).
-      expect(focusBlock(out)).not.toContain('list_tasks(');
+      expect(focusBlock(out)).not.toContain("list({ of: 'tasks'");
       // But the manifest block is still present (it precedes the focus block).
       expect(out).toContain(manifestBlock());
     }

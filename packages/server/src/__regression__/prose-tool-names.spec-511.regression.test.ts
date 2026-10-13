@@ -35,7 +35,7 @@
 // not caught here.
 
 import { tagAc } from "@memex-ai-ac/vitest";
-import { toolManifest } from "@memex/shared";
+import { operationsOf, toolManifest, verbArgOf } from "@memex/shared";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,6 +138,7 @@ const EVER_SHIPPED: readonly string[] = [
   "issue",
   "kick_task_to_issue",
   "link_ac_to_decision",
+  "list",
   "list_acs",
   "list_comments",
   "list_docs",
@@ -242,6 +243,34 @@ function mentionsIn(text: string, resolver: Resolver): string[] {
   return found;
 }
 
+// spec-511 t-15: a verb-dispatched call names its operation by VALUE —
+// `list(of: "acs")`, `get({ ref, view: 'tests' })`, `task(verb: "update")` — which the
+// snake_case scan above cannot see (`list` and `get` have no underscore). A call whose
+// tool reads its verb from that argument must name a verb the tool declares.
+const CALL = /(?<![A-Za-z0-9_.])([a-z][a-z0-9_]*)\(([^()]{0,160})\)/g;
+const ARG = /\b([a-zA-Z_]+):\s*["']?([a-z][a-z_-]*)/g;
+
+function verbCallsIn(text: string): { tool: string; verb: string }[] {
+  const found: { tool: string; verb: string }[] = [];
+  for (const [, tool, args] of text.matchAll(CALL)) {
+    if (!liveMcp.has(tool) && !agentOnly.has(tool)) continue;
+    if (operationsOf(tool).length < 2) continue;
+    // Every `key: value` pair in the call, so the verb is found wherever it sits.
+    for (const [, key, verb] of args.matchAll(ARG)) {
+      if (key === verbArgOf(tool)) found.push({ tool, verb });
+    }
+  }
+  return found;
+}
+
+function staleVerbCalls(corpus: readonly Prose[]): string[] {
+  return corpus.flatMap((prose) =>
+    verbCallsIn(prose.text)
+      .filter(({ tool, verb }) => !operationsOf(tool).includes(`${tool}:${verb}` as never))
+      .map(({ tool, verb }) => `${tool}(${verbArgOf(tool)}: ${verb}) — ${prose.where} (${prose.surface})`),
+  );
+}
+
 /** Every mention that does not resolve on the surface its prose reaches. */
 function staleMentions(corpus: readonly Prose[], resolver: Resolver): string[] {
   const findings: string[] = [];
@@ -269,6 +298,13 @@ function literalsIn(file: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const out: string[] = [];
   const visit = (node: ts.Node): void => {
+    // A template's parts are read one by one below, so a call with an interpolation
+    // between its parens (`get({ ref: "${acRef}", view: 'tests' })`) would never be
+    // whole in one string. Also push the template joined, each hole a paren-free
+    // placeholder, so the verb-call check can read it (#835 review M1).
+    if (ts.isTemplateExpression(node)) {
+      out.push(node.head.text + node.templateSpans.map((span) => `…${span.literal.text}`).join(""));
+    }
     if (
       ts.isStringLiteral(node) ||
       ts.isNoSubstitutionTemplateLiteral(node) ||
@@ -331,7 +367,9 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
 
     // Positive control: a scan that extracts nothing passes vacuously.
     const mentions = corpus.flatMap((p) => mentionsIn(p.text, live));
-    expect(mentions.length).toBeGreaterThan(300);
+    // Was > 300; spec-511 t-15's list fold turned ~30 snake_case mentions into
+    // verb-shaped calls (`list(of: "acs")`), which the verb-call check below reads.
+    expect(mentions.length).toBeGreaterThan(250);
     expect(mentions).toContain("search_memex");
     expect(mentions).toContain("get_doc");
   });
@@ -340,6 +378,43 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     tagAc(AC_PROSE_NAMES);
     tagAc(AC_SHARED_WALK);
     expect(staleMentions(corpus, live)).toEqual([]);
+  });
+
+  it("every verb-dispatched call in prose names a verb its tool declares (spec-511 t-15)", () => {
+    tagAc(AC_PROSE_NAMES);
+    // Positive control: the scan reads the calls the list and get folds wrote.
+    const calls = corpus.flatMap((p) => verbCallsIn(p.text)).map(({ tool, verb }) => `${tool}:${verb}`);
+    expect(calls).toContain("list:acs");
+    expect(calls).toContain("get:prompt");
+    // Calls with an interpolation between their parens are read too (#835 review M1).
+    expect(calls).toContain("get:tests");
+    expect(staleVerbCalls(corpus)).toEqual([]);
+    // And it fails on a verb no tool declares.
+    const fixtures: Prose[] = [
+      { where: "fixture:bad-of", text: 'Call `list(of: "decisions")` first.', surface: "mcp" },
+      { where: "fixture:good-of", text: "Call `list({ of: 'tasks', ref })` first.", surface: "mcp" },
+      // The verb need not be the first argument.
+      { where: "fixture:bad-of-late", text: "Call `list({ ref: 'ns/mx/specs/spec-1', of: 'decisions' })`.", surface: "mcp" },
+    ];
+    expect(staleVerbCalls(fixtures)).toEqual([
+      "list(of: decisions) — fixture:bad-of (mcp)",
+      "list(of: decisions) — fixture:bad-of-late (mcp)",
+    ]);
+  });
+
+  it("the UI init prompts name only verbs their tools declare (#835 review L1)", () => {
+    tagAc(AC_PROSE_NAMES);
+    // The copy-prompt buttons' init prompts are assembled in the UI package, outside
+    // the server corpus above. Only the verb-call check runs on them: their snake_case
+    // tool names are a separate, older surface this guard does not yet cover.
+    const ui = join(SRC, "..", "..", "ui", "src", "utils");
+    const prompts: Prose[] = ["specInitPrompt.ts", "taskInitPrompt.ts"].flatMap((file) =>
+      literalsIn(join(ui, file)).map((text) => ({ where: `ui:${file}`, text, surface: "mcp" as const })),
+    );
+    const calls = prompts.flatMap((p) => verbCallsIn(p.text)).map(({ tool, verb }) => `${tool}:${verb}`);
+    expect(calls).toContain("list:tasks");
+    expect(calls).toContain("list:comments");
+    expect(staleVerbCalls(prompts)).toEqual([]);
   });
 
   it("a renamed tool's old name in prose fails — the rename case this test exists for", () => {
@@ -380,7 +455,7 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     tagAc(AC_PROSE_NAMES);
     // A rename PR tidying an old name out would make it invisible here. Raise this
     // floor when you append; lowering it is the deletion this guards against.
-    const RECORDED_SIZE = 95;
+    const RECORDED_SIZE = 96;
     expect(new Set(EVER_SHIPPED).size, "EVER_SHIPPED lost an entry, or holds a duplicate").toBe(EVER_SHIPPED.length);
     expect(EVER_SHIPPED.length).toBeGreaterThanOrEqual(RECORDED_SIZE);
   });

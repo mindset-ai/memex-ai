@@ -160,7 +160,7 @@ describe("ac-1 — all platform guidance is composed in ONE place, addressed by 
     expect(splitToolResult(build).footer).toMatch(/You are now in build/);
 
     // Addressed by TOOL: list_acs on the same Spec/phase gets no header.
-    const list = textOf(await callTool(actor.user.id, "list_acs", { ref, verbose: true }));
+    const list = textOf(await callTool(actor.user.id, "list", { of: "acs", ref, verbose: true }));
     expect(list).not.toContain("**AC coverage:**");
 
     // Addressed by LIVE STATE: move the phase, the footer changes accordingly.
@@ -215,7 +215,7 @@ describe("ac-10 — the coverage header is verbose + get_doc only, no header del
       kind: "scope",
       statement: "Another outcome.",
     });
-    const res = await callTool(actor.user.id, "list_acs", { ref, verbose: true });
+    const res = await callTool(actor.user.id, "list", { of: "acs", ref, verbose: true });
     const text = res.content.map((c) => c.text).join("\n");
     expect(text).not.toContain("**AC coverage:**");
   });

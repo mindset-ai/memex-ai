@@ -265,7 +265,7 @@ describe("spec-579 ac-7 / ac-2: both reads carry the link, in both directions", 
   it("the MCP reads print Serves on linked tasks and nothing on unlinked ones", async () => {
     tagAc(`${AC}/ac-7`);
     tagAc(`${AC}/ac-2`);
-    const listing = await call("list_tasks", { ref: specRef });
+    const listing = await call("list", { of: "tasks", ref: specRef });
     const line = (title: string) => listing.split("\n").find((l) => l.includes(`"${title}"`))!;
     expect(line("Read-back task")).toMatch(/serves ac-1, ac-2/);
     expect(line("Unlinked")).not.toMatch(/serves/);

@@ -136,6 +136,12 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   export_doc: { ref: D },
   get_prompt: { ref: D },
   get_spec_roles: { ref: D },
+  // spec-511 t-15 (dec-12): the list family folds into list(of)
+  list_tasks: { ref: D, readyOnly: true },
+  list_acs: { ref: D, kind: "scope", status: "active" },
+  list_issues: { ref: D, type: "bug", status: "open" },
+  list_comments: { ref: TASK, mode: "task_notes" },
+  list_skills: { all_memexes: true },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -165,12 +171,12 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   add_blocker: { tool: "task", arguments: { ref: TASK, addBlockerRef: DEC, verb: "update" } },
   remove_blocker: { tool: "task", arguments: { ref: TASK, removeBlockerRef: DEC, verb: "update" } },
   promote_task: { tool: "create_doc", arguments: { promoteFromTaskRef: TASK, title: "Child spec", docType: "spec" } },
-  get_ready_tasks: { tool: "list_tasks", arguments: { ref: D, readyOnly: true } },
+  get_ready_tasks: { tool: "list", arguments: { ref: D, readyOnly: true, of: "tasks" } },
   get_dependents: { tool: "get_doc", arguments: { ref: D } },
-  list_doc_comments: { tool: "list_comments", arguments: { ref: D } },
-  list_task_notes: { tool: "list_comments", arguments: { ref: TASK, mode: "task_notes" } },
-  list_open_questions: { tool: "list_comments", arguments: { ref: D, types: ["question"] } },
-  review_doc_comments: { tool: "list_comments", arguments: { ref: D, mode: "review" } },
+  list_doc_comments: { tool: "list", arguments: { ref: D, of: "comments" } },
+  list_task_notes: { tool: "list", arguments: { ref: TASK, mode: "task_notes", of: "comments" } },
+  list_open_questions: { tool: "list", arguments: { ref: D, types: ["question"], of: "comments" } },
+  review_doc_comments: { tool: "list", arguments: { ref: D, mode: "review", of: "comments" } },
   resolve_comment: {
     tool: "comment",
     arguments: { ref: `${D}/comments/c-2`, resolution: "Answered in s-3.", verb: "resolve" },
@@ -276,6 +282,11 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   export_doc: { tool: "get", arguments: { ref: D, view: "export" } },
   get_prompt: { tool: "get", arguments: { ref: D, view: "prompt" } },
   get_spec_roles: { tool: "get", arguments: { ref: D, view: "roles" } },
+  list_tasks: { tool: "list", arguments: { ref: D, readyOnly: true, of: "tasks" } },
+  list_acs: { tool: "list", arguments: { ref: D, kind: "scope", status: "active", of: "acs" } },
+  list_issues: { tool: "list", arguments: { ref: D, type: "bug", status: "open", of: "issues" } },
+  list_comments: { tool: "list", arguments: { ref: TASK, mode: "task_notes", of: "comments" } },
+  list_skills: { tool: "list", arguments: { all_memexes: true, of: "skills" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)

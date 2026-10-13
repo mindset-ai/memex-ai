@@ -522,11 +522,11 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
 
     // list_comments on A's doc shouldn't surface B's text.
-    const aRes = await callTool(userIdMember, "list_comments", { ref: refForDoc(actorA, aDoc!) });
+    const aRes = await callTool(userIdMember, "list", { of: "comments", ref: refForDoc(actorA, aDoc!) });
     expect(aRes.isError).toBeFalsy();
     expect(aRes.content[0].text).not.toContain("B-only");
 
-    const bRes = await callTool(userIdMember, "list_comments", { ref: refForDoc(actorB, bDoc!) });
+    const bRes = await callTool(userIdMember, "list", { of: "comments", ref: refForDoc(actorB, bDoc!) });
     expect(bRes.isError).toBeFalsy();
     expect(bRes.content[0].text).not.toContain("A-only");
   });

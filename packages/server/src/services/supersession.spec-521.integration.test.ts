@@ -334,15 +334,15 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     expect(out).not.toContain("ARCHIVED");
     // And the children an archived Spec hides are fully enumerable here, with their
     // text — this is the assertion that proves content is served, not just named.
-    const acs = await executeServerTool(memexId, "list_acs", { ref: pred.ref }, devUserId);
+    const acs = await executeServerTool(memexId, "list", { of: "acs", ref: pred.ref }, devUserId);
     expect(acs).toContain("A predecessor AC.");
-    const tasks = await executeServerTool(memexId, "list_tasks", { ref: pred.ref }, devUserId);
+    const tasks = await executeServerTool(memexId, "list", { of: "tasks", ref: pred.ref }, devUserId);
     expect(tasks).toContain("A predecessor task");
   });
 
   it("list_acs leads with the pointer, so a decision cannot be read without it", async () => {
     tagAc(AC(7));
-    const out = await executeServerTool(memexId, "list_acs", { ref: pred.ref }, devUserId);
+    const out = await executeServerTool(memexId, "list", { of: "acs", ref: pred.ref }, devUserId);
     expect(out).toContain("SUPERSEDED BY");
     expect(out).toContain(succ.handle);
     expect(out).toContain("A predecessor AC.");
@@ -350,7 +350,7 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
 
   it("list_tasks leads with the pointer", async () => {
     tagAc(AC(7));
-    const out = await executeServerTool(memexId, "list_tasks", { ref: pred.ref }, devUserId);
+    const out = await executeServerTool(memexId, "list", { of: "tasks", ref: pred.ref }, devUserId);
     expect(out).toContain("SUPERSEDED BY");
     expect(out).toContain(succ.handle);
   });
@@ -359,8 +359,8 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     tagAc(AC(7));
     const out = await executeServerTool(
       memexId,
-      "list_comments",
-      { ref: pred.ref },
+      "list",
+      { of: "comments", ref: pred.ref },
       devUserId,
     );
     expect(out).toContain("SUPERSEDED BY");

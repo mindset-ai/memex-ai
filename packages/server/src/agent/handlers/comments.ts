@@ -38,6 +38,7 @@ import {
   formatDocStatusHeader,
 } from "../../formatting/formatters.js";
 import {
+  type ReadView,
   VERBOSE_FIELD,
   isDocLikeKind,
   reqCtx,
@@ -344,102 +345,82 @@ export const commentsTools: ToolSpec[] = [
       return verb.run(input, ctx);
     },
   },
-  {
-    name: "list_comments",
-    annotations: { title: "List comments", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List comments. Replaces list_doc_comments / list_task_notes / list_open_questions / review_doc_comments via filter combinations:\n" +
-      "  - **By target**: pass a section/decision/task ref.\n" +
-      "  - **By document**: pass a doc-level ref — returns every comment across sections/decisions/tasks of the doc.\n" +
-      "  - **types**: array of comment types to filter (e.g. ['question'], ['drift', 'plan_revision']).\n" +
-      "  - **mode='review'**: review-shaped output (excludes agent `progress` notes by default; pass explicit `types` to override). Only valid with a doc-level ref.\n" +
-      "  - **mode='task_notes'**: agent-typed notes on a task (plan/progress/issue/deferred/question). Only valid with a task ref.",
-    schema: {
-      ref: z
-        .string()
-        .describe(
-          "Canonical ref to the document, section, decision, or task to filter comments by.",
-        ),
-      types: z
-        .array(z.enum(COMMENT_TYPES as readonly [string, ...string[]]))
-        .optional()
-        .describe("Comment-type filter, e.g. ['question'] or ['drift', 'plan_revision']."),
-      mode: z.enum(["default", "review", "task_notes"]).optional().describe("'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is task-scoped agent notes (plan/progress/issue/deferred/question)."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const types = input.types as CommentType[] | undefined;
-      const mode = input.mode as string | undefined;
+  // ── Spec lifecycle ─────────────────────────────────────
+];
 
-      const resolved = await resolveRefArg(ctx, ref);
-      const { memexId, doc, slugs } = resolved;
+/** spec-511 t-15 (dec-12): list(of: "comments") — was list_comments. */
+export const commentsListView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const types = input.types as CommentType[] | undefined;
+    const mode = input.mode as string | undefined;
 
-      // Doc-scoped paths
-      if (isDocLikeKind(resolved.entity.kind)) {
-        if (mode === "review") {
-          const allowed: CommentType[] =
-            types && types.length > 0
-              ? types
-              : COMMENT_TYPES.filter((t) => t !== "progress");
-          const result = await reviewDocComments(memexId, doc.id, { typeFilter: allowed });
-          if (ctx.verbose) {
-            return `${formatDocStatusHeader(doc)}\n\n${formatReviewComments(result)}`;
-          }
-          const lines = formatDocCommentsTerse(result, slugs, doc);
-          if (lines.length === 0) return "No open comments to review on this doc.";
-          return lines.join("\n");
-        }
+    const resolved = await resolveRefArg(ctx, ref);
+    const { memexId, doc, slugs } = resolved;
 
-        const opts: ListCommentsOptions = {};
-        if (types && types.length > 0) opts.typeFilter = types;
-        const result = await listCommentsForDoc(memexId, doc.id, opts);
+    // Doc-scoped paths
+    if (isDocLikeKind(resolved.entity.kind)) {
+      if (mode === "review") {
+        const allowed: CommentType[] =
+          types && types.length > 0
+            ? types
+            : COMMENT_TYPES.filter((t) => t !== "progress");
+        const result = await reviewDocComments(memexId, doc.id, { typeFilter: allowed });
         if (ctx.verbose) {
-          return `${formatDocStatusHeader(doc)}\n\n${formatDocComments(result)}`;
+          return `${formatDocStatusHeader(doc)}\n\n${formatReviewComments(result)}`;
         }
         const lines = formatDocCommentsTerse(result, slugs, doc);
-        if (lines.length === 0) return "No comments on this doc.";
+        if (lines.length === 0) return "No open comments to review on this doc.";
         return lines.join("\n");
       }
 
-      // Single-target paths.
-      if (
-        resolved.entity.kind !== "section" &&
-        resolved.entity.kind !== "decision" &&
-        resolved.entity.kind !== "task"
-      ) {
-        throw new ValidationError(
-          `list_comments expects a doc, section, decision, or task ref; got ${resolved.entity.kind}.`,
-        );
-      }
-
       const opts: ListCommentsOptions = {};
-      if (mode === "task_notes") {
-        if (resolved.entity.kind !== "task") {
-          throw new ValidationError("mode='task_notes' requires a task ref.");
-        }
-        opts.typeFilter = ["plan", "progress", "issue", "deferred", "question"] as CommentType[];
-      } else if (types && types.length > 0) {
-        opts.typeFilter = types;
-      }
-
-      let comments;
-      if (resolved.entity.kind === "section") {
-        comments = await listComments(memexId, resolved.entity.row.id, opts);
-      } else if (resolved.entity.kind === "decision") {
-        comments = await listDecisionComments(memexId, resolved.entity.row.id, opts);
-      } else {
-        comments = await listTaskComments(memexId, resolved.entity.row.id, opts);
-      }
-
+      if (types && types.length > 0) opts.typeFilter = types;
+      const result = await listCommentsForDoc(memexId, doc.id, opts);
       if (ctx.verbose) {
-        return `${formatDocStatusHeader(doc)}\n\n${formatCommentList(comments, slugs, doc)}`;
+        return `${formatDocStatusHeader(doc)}\n\n${formatDocComments(result)}`;
       }
-      if (comments.length === 0) return "No comments on this target.";
-      return comments
-        .map((c) => `- ${formatTerseComment(c, slugs, doc)}`)
-        .join("\n");
-    },
+      const lines = formatDocCommentsTerse(result, slugs, doc);
+      if (lines.length === 0) return "No comments on this doc.";
+      return lines.join("\n");
+    }
+
+    // Single-target paths.
+    if (
+      resolved.entity.kind !== "section" &&
+      resolved.entity.kind !== "decision" &&
+      resolved.entity.kind !== "task"
+    ) {
+      throw new ValidationError(
+        `list(of: "comments") expects a doc, section, decision, or task ref; got ${resolved.entity.kind}.`,
+      );
+    }
+
+    const opts: ListCommentsOptions = {};
+    if (mode === "task_notes") {
+      if (resolved.entity.kind !== "task") {
+        throw new ValidationError("mode='task_notes' requires a task ref.");
+      }
+      opts.typeFilter = ["plan", "progress", "issue", "deferred", "question"] as CommentType[];
+    } else if (types && types.length > 0) {
+      opts.typeFilter = types;
+    }
+
+    let comments;
+    if (resolved.entity.kind === "section") {
+      comments = await listComments(memexId, resolved.entity.row.id, opts);
+    } else if (resolved.entity.kind === "decision") {
+      comments = await listDecisionComments(memexId, resolved.entity.row.id, opts);
+    } else {
+      comments = await listTaskComments(memexId, resolved.entity.row.id, opts);
+    }
+
+    if (ctx.verbose) {
+      return `${formatDocStatusHeader(doc)}\n\n${formatCommentList(comments, slugs, doc)}`;
+    }
+    if (comments.length === 0) return "No comments on this target.";
+    return comments
+      .map((c) => `- ${formatTerseComment(c, slugs, doc)}`)
+      .join("\n");
   },
-  // ── Spec lifecycle ─────────────────────────────────────
-];
+};

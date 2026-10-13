@@ -50,7 +50,7 @@ import {
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
 import { composeCadencedGuidance } from "../../services/guidance-cadence.js";
-import { toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
+import { operationSet, toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
 import { afterCommit } from "../../services/after-commit.js";
@@ -424,7 +424,7 @@ export async function composeGuidanceEnvelope(
       [toolSteer, footer].filter((s): s is string => Boolean(s)).join("\n\n") || undefined;
 
     // spec-249 — the live spec-status overview. Emitted for EVERY orientation read
-    // (get_doc / list_acs / assess_spec), independent of the verbose flag, and led
+    // (get_doc / list(of: acs) / assess_spec), independent of the verbose flag, and led
     // into the footer below on BOTH branches (ac-2: the cold agent can be depended
     // on neither to set verbose nor to read through one tool). Read-path only — a
     // tool not in ORIENT_READ_TOOLS (every mutation) gets null and an untouched
@@ -434,8 +434,11 @@ export async function composeGuidanceEnvelope(
     // the verbose coverage header and the activity block match get_doc's exactly
     // (ac-26). Nudges and Org additions still key on the called tool.
     const readTool = ctx.readAs ?? ctx.toolName;
+    // list(of: "acs") is an orientation read; list's other `of` values are not, so
+    // the overview keys on the operation there (spec-511 t-15, dec-12).
     const orientOverview =
-      readTool && ORIENT_READ_TOOLS.has(readTool)
+      (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
+      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation))
         ? await craftStatusOverview(memexId, docId, state, phase)
         : null;
 
@@ -788,9 +791,10 @@ async function craftUntestedAcNag(
  *  excluded: the overview is read-path only and never touches a mutation footer. */
 const ORIENT_READ_TOOLS = toolNameSet([
   "get_doc",
-  "list_acs",
   "assess_spec",
 ]);
+/** The orientation reads that are one verb of a multi-verb tool. */
+const ORIENT_READ_OPERATIONS = operationSet(["list:acs"]);
 
 export interface StatusFacts {
   handle: string; // "spec-249"
