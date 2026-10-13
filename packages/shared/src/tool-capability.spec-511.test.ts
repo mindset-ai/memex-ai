@@ -3,6 +3,9 @@
 // alias that dispatches to an operation a live tool declares. A name that resolves
 // to neither is an operation the fold dropped: this test names it.
 //
+// The check is at name/verb grain, not argument grain: each fold's argument parity
+// was established in its own PR (migration-errors, the per-fold integration tests).
+//
 // OLD_SURFACE is frozen on purpose: it is the manifest at a4278f61 (2026-10-02, the
 // re-grounding base of s-2), the surface this Spec set out to fold. Deriving it from
 // the current manifest or the retired map would make the test agree with whatever the
@@ -38,6 +41,13 @@ const OLD_VERBS: Readonly<Record<string, readonly string[]>> = {
   update_skill: ['create', 'edit', 'delete', 'restore'],
 };
 
+/** Part of an old tool's capability that moved to a tool no alias reaches. t-11
+ *  split update_skill: removing a file and overwriting one at an existing path left
+ *  `edit` for skill_file (dec-3), so skill:edit no longer carries them. */
+const MOVED: Readonly<Record<string, readonly string[]>> = {
+  update_skill: ['skill_file:delete', 'skill_file:replace'],
+};
+
 const live = new Set<string>(toolManifest.map((entry) => entry.name));
 
 /** Where an old name's capability lives now, or why it is lost. */
@@ -51,7 +61,9 @@ function reach(name: string): { live: true } | { op: string } | { lost: string }
     // must still be declared.
     const missing = (OLD_VERBS[name] ?? []).filter((verb) => !verbs.includes(`${retired.tool}:${verb}`));
     if (!(name in OLD_VERBS)) return { lost: `renamed to ${retired.tool}, but its old verbs are not recorded here` };
-    return missing.length === 0 ? { op: retired.tool } : { lost: `${retired.tool} does not declare ${missing.join(', ')}` };
+    if (missing.length > 0) return { lost: `${retired.tool} does not declare ${missing.join(', ')}` };
+    const moved = (MOVED[name] ?? []).filter((op) => !operationsOf(op.split(':')[0]).includes(op as never));
+    return moved.length === 0 ? { op: retired.tool } : { lost: `moved to ${moved.join(', ')}, which is not declared` };
   }
   const op = `${retired.tool}:${retired.verb}`;
   return verbs.includes(op) ? { op } : { lost: `dispatches to ${op}, which ${retired.tool} does not declare` };
@@ -73,6 +85,20 @@ describe('no capability lost on the folded surface (spec-511 dec-13)', () => {
       return 'lost' in where ? [`${name}: ${where.lost}`] : [];
     });
     expect(lost, lost.join('\n')).toEqual([]);
+  });
+
+  it('every live tool is reached by an old name, or is where part of one moved (#838 review M1)', () => {
+    tagAc(AC_NO_CAPABILITY_LOST);
+    tagAc(AC_CAPABILITY_TEST);
+    const reached = new Set<string>();
+    for (const name of OLD_SURFACE) {
+      const where = reach(name);
+      if ('live' in where) reached.add(name);
+      else if ('op' in where) reached.add(where.op.split(':')[0]);
+      for (const op of MOVED[name] ?? []) reached.add(op.split(':')[0]);
+    }
+    const unreached = [...live].filter((name) => !reached.has(name));
+    expect(unreached, `live tools no old name reaches: ${unreached.join(', ')}`).toEqual([]);
   });
 
   it('the check fails on a name that reaches nothing', () => {
