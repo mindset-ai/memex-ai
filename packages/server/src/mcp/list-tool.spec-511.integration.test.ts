@@ -8,6 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { resolveRetiredCall, retiredToolNames, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
@@ -16,6 +17,7 @@ import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { getUserByEmail } from "../services/users.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
 import { createMcpServer } from "./tools.js";
+import { toolSpecs } from "../agent/tool-specs.js";
 import { splitToolResult } from "./footer-delimiter.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-511";
@@ -179,6 +181,25 @@ describe("an argument another `of` takes is refused before any lookup (ac-29)", 
   ])("%o", async (args, message) => {
     tagAc(AC_FOLD);
     await expect(call("list", { ...args, ref: missing() })).rejects.toThrow(message);
+  });
+
+  // The MCP SDK validates arguments against the tool's zod shape BEFORE the handler
+  // runs. Were a per-`of` filter an enum there, a value valid for no `of` (status
+  // "done" on tasks) would be refused by the SDK, listing the AC and Issue statuses —
+  // never reaching the refusal that names the `of` owning the filter (#835 int probe).
+  it.each([
+    [{ of: "tasks", status: "done" }, /`list\(of: "tasks"\)` does not take `status`; it belongs to of: acs \| issues\./],
+    [{ of: "comments", type: "question" }, /`list\(of: "comments"\)` does not take `type`; it belongs to of: issues\./],
+    [{ of: "acs", status: "done" }, /`list\(of: "acs"\)` has no status "done"\. Statuses: proposed, active, rejected, superseded\./],
+    [{ of: "issues", type: "feature" }, /`list\(of: "issues"\)` has no type "feature"\. Types: bug, todo\./],
+    [{ of: "acs", kind: "outcome" }, /`list\(of: "acs"\)` has no kind "outcome"\. Kinds: scope, implementation\./],
+    [{ of: "comments", mode: "all" }, /`list\(of: "comments"\)` has no mode "all"\. Modes: default, review, task_notes\./],
+    [{ of: "comments", types: ["note"] }, /`list\(of: "comments"\)` has no type "note" in `types`\./],
+  ])("the schema admits %o, and list refuses it naming the vocabulary", async (args, message) => {
+    tagAc(AC_FOLD);
+    const schema = z.object(toolSpecs.find((t) => t.name === "list")!.schema as z.ZodRawShape);
+    expect(schema.safeParse({ ...args, ref: specRef }).success).toBe(true);
+    await expect(call("list", { ...args, ref: specRef })).rejects.toThrow(message);
   });
 
   it("memex on an of that takes a ref is ignored, as the old tools ignored it", async () => {
