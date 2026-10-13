@@ -407,7 +407,7 @@ export const standardsTools: ToolSpec[] = [
         .optional()
         .describe(
           "flag-drift: the standard SECTION's canonical ref (`<ns>/<mx>/standards/std-N/sections/s-N`). " +
-            "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list_comments " +
+            "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list(of: 'comments') " +
             "emits for a plan_revision). Refused by propose-change, whose targets are `operations[].ref`. NOT a UUID.",
         ),
       observation: z

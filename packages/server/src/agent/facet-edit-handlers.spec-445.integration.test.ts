@@ -194,7 +194,7 @@ describe("facets travel with a task/decision on retrieval, as read-only context 
     expect(docOut).toContain("Facets: xc-perf");
 
     // list_tasks surfaces the task's facets inline on its own ref line.
-    const listOut = await executeServerTool(memexId, "list_tasks", { ref: specRef }, userId);
+    const listOut = await executeServerTool(memexId, "list", { of: "tasks", ref: specRef }, userId);
     const tLine = listOut.split("\n").find((l) => l.includes(tRef))!;
     expect(tLine).toContain("{facets: xc-security}");
   });
@@ -204,7 +204,7 @@ describe("facets travel with a task/decision on retrieval, as read-only context 
     await executeServerTool(bareMemexId, "task", { verb: "create", ref: bareSpecRef, title: "Facetless task", description: "x" }, userId);
     const docOut = await formatState("http://test", await fullDocState(bareMemexId, bareSpecDocId));
     expect(docOut).not.toContain("Facets:");
-    const listOut = await executeServerTool(bareMemexId, "list_tasks", { ref: bareSpecRef }, userId);
+    const listOut = await executeServerTool(bareMemexId, "list", { of: "tasks", ref: bareSpecRef }, userId);
     expect(listOut).not.toContain("{facets:");
   });
 

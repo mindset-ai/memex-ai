@@ -39,8 +39,10 @@ const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac
  *  headroom: the ceiling only ratchets down, and a spare slot would let a tool
  *  land without the reason std-54 asks the raising PR to state.
  *  45 → 40 by t-15's get fold: get_ac, get_issue, get_test_matrix, export_doc,
- *  get_prompt and get_spec_roles became get(ref, view). */
-const TOOL_CEILING = 40;
+ *  get_prompt and get_spec_roles became get(ref, view).
+ *  40 → 36 by t-15's list fold: list_tasks, list_acs, list_issues, list_comments
+ *  and list_skills became list(of); list_memexes stays named (dec-12). */
+const TOOL_CEILING = 36;
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;

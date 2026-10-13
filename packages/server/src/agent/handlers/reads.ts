@@ -5,15 +5,24 @@
 // document, section, decision or task ref is get_doc's own handler (ac-19, ac-26).
 // The pair is checked against GET_VIEWS from the ref's SHAPE, before any lookup.
 // get_doc, list_docs and search_memex stay named tools (s-1's hybrid).
+//
+// spec-511 t-15 (dec-12): `list(of)` — the rows a Spec or a Memex holds, folded from
+// list_tasks, list_acs, list_issues, list_comments and list_skills (retired
+// aliases). Each `of` delegates to the list it replaced, unchanged. list_memexes
+// stays a named orient tool beside list_docs.
 import { z } from "zod";
 import { ValidationError } from "../../types/errors.js";
 import { assertRefNotUuid } from "../../mcp/refs.js";
-import { type ChildType, type DocType, parseRef } from "../../services/refs.js";
-import { acContentView, testsView } from "./acs.js";
+import { type ChildType, type DocType, formatRef, type ParsedRef, parseRef } from "../../services/refs.js";
+import { COMMENT_TYPES } from "../../types/roles.js";
+import { acContentView, acsListView, testsView } from "./acs.js";
+import { commentsListView } from "./comments.js";
 import { docsTools, exportView, promptView } from "./docs.js";
-import { issueContentView } from "./issues.js";
+import { issueContentView, issuesListView } from "./issues.js";
 import { rolesView } from "./roles.js";
-import { type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
+import { skillsListView } from "./skills.js";
+import { tasksListView } from "./tasks.js";
+import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
 const VIEWS = ["content", "tests", "export", "prompt", "roles"] as const;
 type View = (typeof VIEWS)[number];
@@ -64,12 +73,114 @@ function viewsFor(kind: RefKind): View[] {
   return VIEWS.filter((view) => GET_VIEWS[view][kind] !== undefined);
 }
 
-function refKindOf(ref: string): RefKind {
+function parsedRefOf(ref: string): ParsedRef {
   assertRefNotUuid(ref); // std-10: the UUID refusal every ref-taking read gives
   const parsed = parseRef(ref);
   if (!parsed.ok) throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
-  return parsed.ref.child?.type ?? parsed.ref.docType;
+  return parsed.ref;
 }
+
+function refKindOf(ref: string): RefKind {
+  const parsed = parsedRefOf(ref);
+  return parsed.child?.type ?? parsed.docType;
+}
+
+const LIST_OFS = ["tasks", "acs", "issues", "comments", "skills"] as const;
+type ListOf = (typeof LIST_OFS)[number];
+
+const LIST_VIEWS: Readonly<Record<ListOf, ReadView>> = {
+  tasks: tasksListView,
+  acs: acsListView,
+  issues: issuesListView,
+  comments: commentsListView,
+  skills: skillsListView,
+};
+
+/** The arguments each `of` reads. Another `of`'s argument is refused, not dropped. */
+const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
+  tasks: ["ref", "readyOnly"],
+  acs: ["ref", "kind", "status"],
+  issues: ["ref", "type", "status"],
+  comments: ["ref", "types", "mode"],
+  skills: ["memex", "all_memexes"],
+};
+
+/** `status` is one argument name with a different vocabulary per `of`. */
+const LIST_STATUSES: Readonly<Partial<Record<ListOf, readonly string[]>>> = {
+  acs: ["proposed", "active", "rejected", "superseded"],
+  issues: ["open", "converted", "resolved", "wont_fix"],
+};
+
+/** The child refs that list their parent document's rows (dec-12). */
+const PARENT_LISTED: ReadonlySet<RefKind> = new Set<RefKind>(["sections", "decisions", "tasks"]);
+const PARENT_LISTED_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["tasks", "acs", "issues"]);
+
+/** `memex` on an `of` that takes a ref is ignored, as the old tools ignored it: the
+ *  ref already names the Memex, and prod carried it on 27 succeeding calls in 30 days
+ *  (spec511-list-forbids, 2026-10-13). A filter another `of` owns is still refused,
+ *  because dropping it returned the whole list to an agent that believed it filtered. */
+const IGNORED_WITH_REF: ReadonlySet<string> = new Set(["memex"]);
+
+function ofTaking(key: string): ListOf[] {
+  return LIST_OFS.filter((of) => LIST_ARGS[of].includes(key));
+}
+
+/** Refuses what `of` cannot take, before any lookup: another `of`'s argument, a
+ *  missing ref, a status outside its vocabulary. */
+function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
+  for (const key of Object.keys(LIST_SCHEMA)) {
+    if (key === "of" || key === "verbose" || input[key] === undefined) continue;
+    if (LIST_ARGS[of].includes("ref") && IGNORED_WITH_REF.has(key)) continue;
+    if (!LIST_ARGS[of].includes(key)) {
+      throw new ValidationError(
+        `\`list(of: "${of}")\` does not take \`${key}\`; it belongs to of: ${ofTaking(key).join(" | ")}.`,
+      );
+    }
+  }
+  if (LIST_ARGS[of].includes("ref") && typeof input.ref !== "string") {
+    throw new ValidationError(`\`list(of: "${of}")\` needs \`ref\`.`);
+  }
+  const statuses = LIST_STATUSES[of];
+  if (statuses && input.status !== undefined && !statuses.includes(input.status as string)) {
+    throw new ValidationError(
+      `\`list(of: "${of}")\` has no status "${String(input.status)}". Statuses: ${statuses.join(", ")}.`,
+    );
+  }
+}
+
+const LIST_SCHEMA = {
+  of: z.enum(LIST_OFS).describe("tasks | acs | issues | comments | skills."),
+  ref: z
+    .string()
+    .optional()
+    .describe(
+      "Canonical ref, NOT a UUID. tasks / acs / issues: the Spec (or doc), e.g. `<ns>/<mx>/specs/spec-N`; a section, decision or task ref lists its parent document. comments: a doc, section, decision or task ref. Not used by skills.",
+    ),
+  readyOnly: z
+    .boolean()
+    .optional()
+    .describe("tasks: only not_started tasks with no open blockers."),
+  kind: z.enum(["scope", "implementation"]).optional().describe("acs: filter by AC flavour."),
+  status: z
+    .enum([...(LIST_STATUSES.acs ?? []), ...(LIST_STATUSES.issues ?? [])] as [string, ...string[]])
+    .optional()
+    .describe("acs: proposed | active | rejected | superseded. issues: open | converted | resolved | wont_fix."),
+  type: z.enum(["bug", "todo"]).optional().describe("issues: filter by Issue type."),
+  types: z
+    .array(z.enum(COMMENT_TYPES as readonly [string, ...string[]]))
+    .optional()
+    .describe("comments: comment-type filter, e.g. ['question'] or ['drift', 'plan_revision']."),
+  mode: z
+    .enum(["default", "review", "task_notes"])
+    .optional()
+    .describe("comments: 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
+  memex: z.string().optional().describe(`skills: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
+  all_memexes: z
+    .boolean()
+    .optional()
+    .describe("skills: true lists your Skills across EVERY Memex you can access, grouped by Memex — the way to locate a skill named without a Memex. Ignores `memex`. On a name in more than one Memex, ASK which to use."),
+  verbose: VERBOSE_FIELD,
+};
 
 export const readsTools: ToolSpec[] = [
   {
@@ -115,6 +226,49 @@ export const readsTools: ToolSpec[] = [
       // gives it get_doc's orient overview, and nothing else (ac-18, ac-26).
       if (read === getDoc) ctx.readAs = "get_doc";
       return read.handler({ ref: input.ref, verbose: input.verbose }, ctx);
+    },
+  },
+  {
+    name: "list",
+    annotations: { title: "List", readOnlyHint: true, destructiveHint: false },
+    description:
+      "List rows; `of` chooses which.\n" +
+      "  - **tasks** (Spec or doc ref): the tasks; `readyOnly: true` returns only unblocked, not_started tasks.\n" +
+      "  - **acs** (Spec ref): the acceptance criteria, filtered by `kind` or `status`, each with its verification state from `test_events` (verified / failing / stale / untested); the header shows coverage % and verification %.\n" +
+      "  - **issues** (Spec ref): the Issues, filtered by `type` or `status`, by `issue-N`.\n" +
+      "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
+      "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
+      "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
+    schema: LIST_SCHEMA,
+    async handler(input, ctx) {
+      const of = input.of as ListOf;
+      if (!(LIST_OFS as readonly string[]).includes(of)) {
+        throw new ValidationError(`\`list\` has no of "${String(of)}". Of: ${LIST_OFS.join(", ")}.`);
+      }
+      assertListArgs(of, input);
+      const args = Object.fromEntries(
+        [...LIST_ARGS[of], "verbose"].filter((key) => input[key] !== undefined).map((key) => [key, input[key]]),
+      );
+      if (of === "skills") return LIST_VIEWS.skills.handler(args, ctx);
+
+      const parsed = parsedRefOf(input.ref as string);
+      const kind: RefKind = parsed.child?.type ?? parsed.docType;
+      if (of === "comments" && (kind === "acs" || kind === "issues")) {
+        // dec-10 (ac-27): a comment targets a section, decision or task, never an AC
+        // or an Issue — refused from the shape, before any lookup.
+        const parent = formatRef({ ...parsed, child: undefined });
+        throw new ValidationError(
+          `\`list(of: "comments")\` does not take ${KIND_LABEL[kind]} ref: comments target a document, section, decision or task. ` +
+            `List the Spec's comments with list({ of: "comments", ref: "${parent}" }).`,
+        );
+      }
+      if (PARENT_LISTED_OFS.has(of) && PARENT_LISTED.has(kind)) {
+        // dec-12 (ac-30): a sub-ref lists its parent document's rows, saying so.
+        const parent = formatRef({ ...parsed, child: undefined });
+        const rows = await LIST_VIEWS[of].handler({ ...args, ref: parent }, ctx);
+        return `Listing the ${of} of ${parent} — the ref you passed names ${KIND_LABEL[kind]} in it.\n\n${rows}`;
+      }
+      return LIST_VIEWS[of].handler(args, ctx);
     },
   },
 ];

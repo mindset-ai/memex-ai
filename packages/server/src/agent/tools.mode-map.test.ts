@@ -40,7 +40,7 @@ const AC_CREATE_STANDARD =
 const AC_SCOPE_BOUNDARY =
   "mindset-prod/memex-building-itself/specs/spec-416/acs/ac-3";
 // spec-300 t-15 (dec-23): ac-50 — the skills agent is registered with a scoped
-// allowlist of EXACTLY {list_skills, get_skill, skill, search_memex,
+// allowlist of EXACTLY {list(of: skills), get_skill, skill, search_memex,
 // get_doc}; a skills-mode call cannot reach any tool outside that set (std-38).
 const AC_SKILLS_MODE =
   "mindset-prod/memex-building-itself/specs/spec-300/acs/ac-50";
@@ -66,7 +66,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "ac_supersession",
     "search_memex",
     "get_doc",
-    "list_comments",
+    // spec-511 t-15 (dec-12): list(of: comments) only — see operation-gates for the of.
+    "list",
     // spec-511 t-12: only section:update — the gate decides per (tool, verb).
     "section",
     "comment",
@@ -77,7 +78,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
   standards: [
     "search_memex",
     "get_doc",
-    "list_comments",
+    // spec-511 t-15 (dec-12): list(of: comments) only.
+    "list",
     // spec-416 dec-1: the dedicated standard-creation verb (no docType param) —
     // lets the standards agent author a brand-new standard from scratch while
     // remaining structurally unable to mint any other doc type.
@@ -94,7 +96,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "search_memex",
     "get_doc",
     "issue",
-    "list_issues",
+    // spec-511 t-15 (dec-12): list(of: issues) only.
+    "list",
     // spec-511 t-15: get_issue is get(view: content) — see operation-gates for the verb.
     "get",
     "search_issues",
@@ -103,7 +106,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
   // base plus the three skill verbs (the ONE verbed skill covers create /
   // edit / delete / restore). This map is EXHAUSTIVE over AgentMode, so a missing
   // 'skills' entry fails the typecheck — the registration is forced, not optional.
-  skills: ["list_skills", "get_skill", "skill", "search_memex", "get_doc"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills), the only `of` this mode reaches.
+  skills: ["list", "get_skill", "skill", "search_memex", "get_doc"],
 };
 
 const SCOPED_MODES = Object.keys(EXPECTED) as Exclude<AgentMode, "spec">[];
@@ -165,7 +169,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     expect(isToolAllowedInMode("standards", "create_doc")).toBe(false);
   });
 
-  it("spec-300 ac-50: skills mode → exactly {list_skills,get_skill,update_skill,search_memex,get_doc}, nothing else", () => {
+  it("spec-300 ac-50: skills mode → exactly {list(of: skills),get_skill,skill,search_memex,get_doc}, nothing else", () => {
     tagAc(AC_SKILLS_MODE);
     // The same inclusion/exclusion IS the ac-47 authority boundary: the agent's
     // one write verb is the validated skill; it can reach nothing else.
@@ -174,7 +178,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // Exactly the five-tool skills subset — no broader mutation surface leaks in.
     const serverNames = names.filter((n) => !isUiTool(n)).sort();
     expect(serverNames).toEqual(
-      ["get_doc", "get_skill", "list_skills", "search_memex", "skill"].sort(),
+      ["get_doc", "get_skill", "list", "search_memex", "skill"].sort(),
     );
     // The one verbed write path is permitted; the broad doc / task / standard /
     // issue verbs are refused at the gate (std-38 narrow authority).

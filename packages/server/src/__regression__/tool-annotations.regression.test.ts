@@ -75,6 +75,9 @@ const READ_ONLY = new Set<string>([
   // Skill writes are skill (additive) and skill_file (destructive): readOnlyHint false.
   "list_skills",
   "get_skill",
+  // spec-511 t-15 (dec-12): list(of) folds list_tasks, list_acs, list_issues,
+  // list_comments and list_skills — every `of` reads.
+  "list",
 ]);
 
 // spec-511 t-7: `destructiveHint` is no longer a hand-kept list here. Each

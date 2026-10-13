@@ -187,22 +187,24 @@ const TOOL_MANIFEST_ENTRIES = [
     },
   },
   {
-    name: 'list_tasks',
+    // spec-511 t-15 (dec-12): one list for the rows a Spec or a Memex holds, folded
+    // from list_tasks, list_acs, list_issues, list_comments and list_skills (retired
+    // aliases). The operation is chosen by `of` (verbArg). list_docs, list_memexes
+    // and search_memex stay named orient tools (s-1's hybrid, dec-12).
+    name: 'list',
     summary:
-      'List tasks on a document; readyOnly returns only unblocked, not-started tasks (replaces get_ready_tasks).',
-    args: 'list_tasks(ref, readyOnly?)',
+      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, or skills (all_memexes:true searches every Memex; ask if a name is in more than one Memex).",
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?)',
     group: 'read',
-    resource: 'task',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'list_comments',
-    summary:
-      'List comments by target, by document, or by type; mode=review/task_notes shape the output.',
-    args: 'list_comments(ref, types?, mode?)',
-    group: 'read',
-    resource: 'comment',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
+    resource: 'list',
+    verbArg: 'of',
+    verbs: {
+      tasks: { homePhase: null, readOnly: true, destructive: false },
+      acs: { homePhase: null, readOnly: true, destructive: false },
+      issues: { homePhase: null, readOnly: true, destructive: false },
+      comments: { homePhase: null, readOnly: true, destructive: false },
+      skills: { homePhase: null, readOnly: true, destructive: false },
+    },
   },
   {
     name: 'search_memex',
@@ -460,14 +462,6 @@ const TOOL_MANIFEST_ENTRIES = [
       'convert-to-task': { homePhase: 'build', readOnly: false, destructive: false },
     },
   },
-  {
-    name: 'list_issues',
-    summary: 'List Issues on a Spec, optionally filtered by type (bug|todo) or status.',
-    args: 'list_issues(ref, type?, status?)',
-    group: 'build',
-    resource: 'issue',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
 
   {
     name: 'kick_task_to_issue',
@@ -556,14 +550,6 @@ const TOOL_MANIFEST_ENTRIES = [
   },
 
   {
-    name: 'list_acs',
-    summary: 'List ACs on a Spec, optionally filtered by kind or status.',
-    args: 'list_acs(ref, kind?, status?)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
     // spec-234: agent-facing AC-emission onboarding. Mints an ephemeral, spec-scoped
     // key AND returns the wire-it-up guidance in one call. homePhase null — it sets
     // up emission, it does not itself drive a Spec phase transition.
@@ -588,15 +574,6 @@ const TOOL_MANIFEST_ENTRIES = [
   },
 
   // ── Skills (spec-300) ─────────────────────────────────────
-  {
-    name: 'list_skills',
-    summary:
-      "List active Skills alphabetically: name, description, capability flags, ref - never the SKILL.md body. Pass all_memexes:true to find one across your Memexes; if it is in more than one Memex, ALWAYS ask which to use.",
-    args: 'list_skills(memex?, all_memexes?)',
-    group: 'read',
-    resource: 'skill',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
   {
     name: 'get_skill',
     summary:

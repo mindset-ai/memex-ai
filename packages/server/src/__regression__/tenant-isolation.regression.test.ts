@@ -499,7 +499,7 @@ describe("regression: tenant-isolation — read tools cross-tenant gate (spec-19
 
   it("list_tasks: rejected on Bob's private spec", async () => {
     tagAc(AC_7);
-    await expectRejection(aliceToken, "list_tasks", { ref: bobRef(`specs/${bobSpecHandle}`) });
+    await expectRejection(aliceToken, "list", { of: "tasks", ref: bobRef(`specs/${bobSpecHandle}`) });
   });
 
   it("get_ac: rejected on Bob's private AC", async () => {

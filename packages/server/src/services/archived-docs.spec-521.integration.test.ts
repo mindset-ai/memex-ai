@@ -205,7 +205,7 @@ describe("ac-1 — child refs under an archived Spec are unreachable to agents",
   it("in-app agent surface: list_acs on an archived Spec is refused, so its ACs cannot be enumerated", async () => {
     tagAc(AC(1));
     await expect(
-      executeServerTool(memexId, "list_acs", { ref: archivedRef }, devUserId),
+      executeServerTool(memexId, "list", { of: "acs", ref: archivedRef }, devUserId),
     ).rejects.toThrow(ArchivedDocError);
   });
 
