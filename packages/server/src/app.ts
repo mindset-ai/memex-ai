@@ -68,7 +68,7 @@ import { namespacesRouter } from "./routes/namespaces.js";
 import { consentRouter } from "./routes/consent.js";
 import { getBusRelay } from "./services/bus-relay.js";
 import { createMcpServer } from "./mcp/tools.js";
-import { resolveRetiredCall } from "@memex/shared";
+import { resolveOperation, resolveRetiredCall } from "@memex/shared";
 import {
   aliasArgumentError,
   argMigrationErrorMessage,
@@ -78,7 +78,7 @@ import { verifyMcpToken, bumpLastUsed } from "./services/mcp-tokens.js";
 import { verifyAccessToken } from "./services/oauth/access-tokens.js";
 import { isDevMode, ensureDevMemberships } from "./middleware/session.js";
 import { upsertUserByEmail } from "./services/users.js";
-import { upsertSession, parseClientIp } from "./services/mcp-telemetry.js";
+import { logToolCall, upsertSession, parseClientIp } from "./services/mcp-telemetry.js";
 import { parseGeoHeader, GEO_LATLONG_HEADER } from "./services/geo.js";
 import { recordMcpConnected } from "./services/funnel-events.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -614,100 +614,6 @@ app.all("/mcp", async (c) => {
     );
   }
 
-  // spec-511 dec-4 (t-9): retired tool names are intercepted BEFORE the MCP
-  // transport. An alias is rewritten to its replacement (tool, verb) with its
-  // arguments translated, then DISPATCHED through the normal path below — tenant
-  // resolution, RLS, mutate(), the phase and checkout gates — and its response
-  // leads with a one-line deprecation notice. Retired names are never registered,
-  // so they stay out of tools/list. A tombstone (a capability doc-24 removed
-  // outright) answers with an honest error. Declarations: `retiredToolNames` in
-  // @memex/shared.
-  type RpcCall = {
-    method?: string;
-    params?: { name?: string; arguments?: unknown };
-    id?: unknown;
-  };
-  const cloned = c.req.raw.clone();
-  let parsed: RpcCall | null = null;
-  try {
-    const text = await cloned.text();
-    parsed = text ? (JSON.parse(text) as RpcCall) : null;
-  } catch {
-    parsed = null;
-  }
-  let mcpRequest = c.req.raw;
-  let aliasNotice: { tool: string; notice: string; retiredName: string } | undefined;
-  if (parsed && parsed.method === "tools/call" && typeof parsed.params?.name === "string") {
-    const callArgs = parsed.params.arguments;
-    const retired = resolveRetiredCall(
-      parsed.params.name,
-      callArgs && typeof callArgs === "object" && !Array.isArray(callArgs)
-        ? (callArgs as Record<string, unknown>)
-        : {},
-    );
-    // Every refusal of an aliased call leads with the notice too: the caller
-    // learns the new name from a failure as well as from a success.
-    const refuse = (text: string) =>
-      c.json({
-        jsonrpc: "2.0",
-        id: parsed?.id ?? null,
-        result: {
-          isError: true,
-          content: [
-            { type: "text" as const, text: aliasNotice ? `${aliasNotice.notice}\n\n${text}` : text },
-          ],
-        },
-      });
-    if (retired?.kind === "removed") return refuse(retired.message);
-    if (retired?.kind === "dispatch") {
-      const retiredName = parsed.params.name;
-      parsed = {
-        ...parsed,
-        params: { ...parsed.params, name: retired.tool, arguments: retired.arguments },
-      };
-      aliasNotice = { tool: retired.tool, notice: retired.notice, retiredName };
-      // The transport reads the body itself, so the rewrite must BE the request
-      // it receives. Content-Length would describe the old body.
-      const headers = new Headers(c.req.raw.headers);
-      headers.delete("content-length");
-      mcpRequest = new Request(c.req.raw.url, {
-        method: c.req.raw.method,
-        headers,
-        body: JSON.stringify(parsed),
-      });
-    }
-
-    // b-42 t-4 — argument-name migration (b-36 canonical-ref refactor):
-    // stale clients sending the old identity arg names (docId, taskId, etc.)
-    // get a structured hint pointing at the new `ref` field. Fires before the
-    // MCP server validates so the message names the actual problem instead of
-    // letting a raw Zod "expected string, received undefined" bubble up.
-    const args = parsed.params?.arguments;
-    if (args && typeof args === "object" && !Array.isArray(args)) {
-      const argMsg = argMigrationErrorMessage(args as Record<string, unknown>);
-      if (argMsg) return refuse(argMsg);
-
-      // spec-181 / dec-1 — phase-VALUE migration (`plan` → `specify`): an
-      // inbound phase-sense status/target of "plan" gets a structured error
-      // naming the rename + the corrective action (re-read tools/list), rather
-      // than the generic Zod enum error the renamed enums now produce. No
-      // alias/coercion. The `plan` comment-type vocabulary is untouched (it
-      // arrives on `type`/`types`, not the phase-sense fields checked here).
-      const phaseMsg = phaseValueMigrationErrorMessage(
-        args as Record<string, unknown>,
-      );
-      if (phaseMsg) return refuse(phaseMsg);
-    }
-
-    // spec-511 t-9: the transport's own schema check would answer an invalid
-    // aliased call without the notice, so the translated arguments are checked
-    // here first, against the same schema.
-    if (retired?.kind === "dispatch") {
-      const invalid = aliasArgumentError(retired.tool, retired.arguments);
-      if (invalid) return refuse(invalid);
-    }
-  }
-
   // MCP session-id correlation: the protocol's correlation token. SDK stays
   // in stateless mode (sessionIdGenerator: undefined) so we keep per-request
   // transports. The Hono layer injects the header on the response if the
@@ -762,6 +668,133 @@ app.all("/mcp", async (c) => {
     geoLat: geo?.lat ?? null,
     geoLng: geo?.lng ?? null,
   });
+
+  // spec-511 dec-4 (t-9): retired tool names are intercepted BEFORE the MCP
+  // transport. An alias is rewritten to its replacement (tool, verb) with its
+  // arguments translated, then DISPATCHED through the normal path below — tenant
+  // resolution, RLS, mutate(), the phase and checkout gates — and its response
+  // leads with a one-line deprecation notice. Retired names are never registered,
+  // so they stay out of tools/list. A tombstone (a capability doc-24 removed
+  // outright) answers with an honest error. Declarations: `retiredToolNames` in
+  // @memex/shared.
+  type RpcCall = {
+    method?: string;
+    params?: { name?: string; arguments?: unknown };
+    id?: unknown;
+  };
+  const cloned = c.req.raw.clone();
+  let parsed: RpcCall | null = null;
+  try {
+    const text = await cloned.text();
+    parsed = text ? (JSON.parse(text) as RpcCall) : null;
+  } catch {
+    parsed = null;
+  }
+  let mcpRequest = c.req.raw;
+  let aliasNotice: { tool: string; notice: string; retiredName: string } | undefined;
+  if (parsed && parsed.method === "tools/call" && typeof parsed.params?.name === "string") {
+    const callArgs = parsed.params.arguments;
+    const retired = resolveRetiredCall(
+      parsed.params.name,
+      callArgs && typeof callArgs === "object" && !Array.isArray(callArgs)
+        ? (callArgs as Record<string, unknown>)
+        : {},
+    );
+    // Every refusal of an aliased call leads with the notice too: the caller
+    // learns the new name from a failure as well as from a success.
+    //
+    // spec-511 t-17 (issue-4): a refused call never reaches the telemetry wrap in
+    // mcp/tools.ts, so it is logged here, and the session row it references is
+    // upserted above for that reason. These refusals are the likeliest stale-client
+    // traffic the alias hit rate must count (t-16). The error reads
+    // `ValidationError (intercept: <kind>): …` so the gate counts it as a refusal
+    // and a query can split it by kind.
+    const calledName = parsed.params.name;
+    const refuse = async (
+      kind: "removed" | "argument-name" | "phase-value" | "alias-arguments",
+      text: string,
+    ) => {
+      const target = retired?.kind === "dispatch" ? retired : undefined;
+      const toolName = target?.tool ?? calledName;
+      const toolArgs =
+        target?.arguments ??
+        (callArgs && typeof callArgs === "object" && !Array.isArray(callArgs)
+          ? (callArgs as Record<string, unknown>)
+          : {});
+      const operation = resolveOperation(toolName, toolArgs);
+      await logToolCall({
+        sessionId,
+        userId,
+        memexId: null,
+        toolName,
+        args: callArgs ?? {},
+        durationMs: 0,
+        error: `ValidationError (intercept: ${kind}): ${text}`,
+        resultText: null,
+        resource: operation?.resource ?? null,
+        verb: operation?.verb ?? null,
+        retiredName: retired ? calledName : null,
+      });
+      return c.json({
+        jsonrpc: "2.0",
+        id: parsed?.id ?? null,
+        result: {
+          isError: true,
+          content: [
+            { type: "text" as const, text: aliasNotice ? `${aliasNotice.notice}\n\n${text}` : text },
+          ],
+        },
+      });
+    };
+    if (retired?.kind === "removed") return refuse("removed", retired.message);
+    if (retired?.kind === "dispatch") {
+      const retiredName = parsed.params.name;
+      parsed = {
+        ...parsed,
+        params: { ...parsed.params, name: retired.tool, arguments: retired.arguments },
+      };
+      aliasNotice = { tool: retired.tool, notice: retired.notice, retiredName };
+      // The transport reads the body itself, so the rewrite must BE the request
+      // it receives. Content-Length would describe the old body.
+      const headers = new Headers(c.req.raw.headers);
+      headers.delete("content-length");
+      mcpRequest = new Request(c.req.raw.url, {
+        method: c.req.raw.method,
+        headers,
+        body: JSON.stringify(parsed),
+      });
+    }
+
+    // b-42 t-4 — argument-name migration (b-36 canonical-ref refactor):
+    // stale clients sending the old identity arg names (docId, taskId, etc.)
+    // get a structured hint pointing at the new `ref` field. Fires before the
+    // MCP server validates so the message names the actual problem instead of
+    // letting a raw Zod "expected string, received undefined" bubble up.
+    const args = parsed.params?.arguments;
+    if (args && typeof args === "object" && !Array.isArray(args)) {
+      const argMsg = argMigrationErrorMessage(args as Record<string, unknown>);
+      if (argMsg) return refuse("argument-name", argMsg);
+
+      // spec-181 / dec-1 — phase-VALUE migration (`plan` → `specify`): an
+      // inbound phase-sense status/target of "plan" gets a structured error
+      // naming the rename + the corrective action (re-read tools/list), rather
+      // than the generic Zod enum error the renamed enums now produce. No
+      // alias/coercion. The `plan` comment-type vocabulary is untouched (it
+      // arrives on `type`/`types`, not the phase-sense fields checked here).
+      const phaseMsg = phaseValueMigrationErrorMessage(
+        args as Record<string, unknown>,
+      );
+      if (phaseMsg) return refuse("phase-value", phaseMsg);
+    }
+
+    // spec-511 t-9: the transport's own schema check would answer an invalid
+    // aliased call without the notice, so the translated arguments are checked
+    // here first, against the same schema.
+    if (retired?.kind === "dispatch") {
+      const invalid = aliasArgumentError(retired.tool, retired.arguments);
+      if (invalid) return refuse("alias-arguments", invalid);
+    }
+  }
 
   // spec-297 (funnel stage 3, agent connected): the MCP `initialize` handshake is
   // the "agent connected" moment — before any tool names a Memex. Direct, advisory
