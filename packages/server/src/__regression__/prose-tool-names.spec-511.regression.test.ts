@@ -248,14 +248,18 @@ function mentionsIn(text: string, resolver: Resolver): string[] {
 // `list(of: "acs")`, `get({ ref, view: 'tests' })`, `task(verb: "update")` — which the
 // snake_case scan above cannot see (`list` and `get` have no underscore). A call whose
 // tool reads its verb from that argument must name a verb the tool declares.
-const VERB_CALL = /(?<![A-Za-z0-9_.])([a-z][a-z0-9_]*)\(\{?[^()]{0,80}?\b([a-z]+):\s*["']?([a-z][a-z_-]*)/g;
+const CALL = /(?<![A-Za-z0-9_.])([a-z][a-z0-9_]*)\(([^()]{0,160})\)/g;
+const ARG = /\b([a-zA-Z_]+):\s*["']?([a-z][a-z_-]*)/g;
 
 function verbCallsIn(text: string): { tool: string; verb: string }[] {
   const found: { tool: string; verb: string }[] = [];
-  for (const [, tool, arg, verb] of text.matchAll(VERB_CALL)) {
+  for (const [, tool, args] of text.matchAll(CALL)) {
     if (!liveMcp.has(tool) && !agentOnly.has(tool)) continue;
-    if (operationsOf(tool).length < 2 || verbArgOf(tool) !== arg) continue;
-    found.push({ tool, verb });
+    if (operationsOf(tool).length < 2) continue;
+    // Every `key: value` pair in the call, so the verb is found wherever it sits.
+    for (const [, key, verb] of args.matchAll(ARG)) {
+      if (key === verbArgOf(tool)) found.push({ tool, verb });
+    }
   }
   return found;
 }
@@ -380,8 +384,13 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     const fixtures: Prose[] = [
       { where: "fixture:bad-of", text: 'Call `list(of: "decisions")` first.', surface: "mcp" },
       { where: "fixture:good-of", text: "Call `list({ of: 'tasks', ref })` first.", surface: "mcp" },
+      // The verb need not be the first argument.
+      { where: "fixture:bad-of-late", text: "Call `list({ ref: 'ns/mx/specs/spec-1', of: 'decisions' })`.", surface: "mcp" },
     ];
-    expect(staleVerbCalls(fixtures)).toEqual(["list(of: decisions) — fixture:bad-of (mcp)"]);
+    expect(staleVerbCalls(fixtures)).toEqual([
+      "list(of: decisions) — fixture:bad-of (mcp)",
+      "list(of: decisions) — fixture:bad-of-late (mcp)",
+    ]);
   });
 
   it("a renamed tool's old name in prose fails — the rename case this test exists for", () => {

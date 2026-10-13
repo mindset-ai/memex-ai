@@ -1037,7 +1037,10 @@ type AllowanceName =
   | 'spec(verb: "update", status: "done")'
   | 'task(verb: "update")'
   | 'decision(verb: "create")'
-  | 'decision(verb: "resolve")';
+  | 'decision(verb: "resolve")'
+  // spec-511 t-15 (dec-12): the done phase opens two `of` values of list, not all five.
+  | 'list(of: "tasks")'
+  | 'list(of: "comments")';
 
 const PHASE_DRAFT: PhaseNode = {
   kind: 'phase',
@@ -1126,7 +1129,7 @@ const PHASE_DONE: PhaseNode = {
   phase: 'done',
   intent: 'read-only retrospective.',
   allowance: {
-    allowed: ['get_doc', 'list', 'search_memex'] satisfies readonly AllowanceName[],
+    allowed: ['get_doc', 'list(of: "tasks")', 'list(of: "comments")', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
       'section',
       'spec(verb: "update")',
