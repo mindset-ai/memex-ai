@@ -178,6 +178,9 @@ const ALLOWLIST: AllowEntry[] = [
   { file: "packages/server/src/mcp/plan-to-specify-migration.integration.test.ts" },
   { file: "packages/server/src/db/spec-181-plan-to-specify-migration.test.ts" },
   { file: "packages/server/src/types/plan-to-specify-unions.test.ts" },
+  // spec-511 t-17: sends `status: "plan"` to assert the intercept's refusal of it
+  // is logged to mcp_tool_calls.
+  { file: "packages/server/src/mcp/intercept-refusal-telemetry.spec-511.integration.test.ts" },
 
   // The structured-error explainer (migration-map.ts) + its call site (app.ts):
   // these legitimately NAME the old value to tell a caller it was renamed. The
