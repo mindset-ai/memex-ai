@@ -115,6 +115,12 @@ const LIST_STATUSES: Readonly<Partial<Record<ListOf, readonly string[]>>> = {
 const PARENT_LISTED: ReadonlySet<RefKind> = new Set<RefKind>(["sections", "decisions", "tasks"]);
 const PARENT_LISTED_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["tasks", "acs", "issues"]);
 
+/** `memex` on an `of` that takes a ref is ignored, as the old tools ignored it: the
+ *  ref already names the Memex, and prod carried it on 27 succeeding calls in 30 days
+ *  (spec511-list-forbids, 2026-10-13). A filter another `of` owns is still refused,
+ *  because dropping it returned the whole list to an agent that believed it filtered. */
+const IGNORED_WITH_REF: ReadonlySet<string> = new Set(["memex"]);
+
 function ofTaking(key: string): ListOf[] {
   return LIST_OFS.filter((of) => LIST_ARGS[of].includes(key));
 }
@@ -124,6 +130,7 @@ function ofTaking(key: string): ListOf[] {
 function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
   for (const key of Object.keys(LIST_SCHEMA)) {
     if (key === "of" || key === "verbose" || input[key] === undefined) continue;
+    if (LIST_ARGS[of].includes("ref") && IGNORED_WITH_REF.has(key)) continue;
     if (!LIST_ARGS[of].includes(key)) {
       throw new ValidationError(
         `\`list(of: "${of}")\` does not take \`${key}\`; it belongs to of: ${ofTaking(key).join(" | ")}.`,
@@ -167,7 +174,7 @@ const LIST_SCHEMA = {
     .enum(["default", "review", "task_notes"])
     .optional()
     .describe("comments: 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
-  memex: z.string().optional().describe(`skills: ${MEMEX_DESC}`),
+  memex: z.string().optional().describe(`skills: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
   all_memexes: z
     .boolean()
     .optional()
@@ -231,7 +238,7 @@ export const readsTools: ToolSpec[] = [
       "  - **issues** (Spec ref): the Issues, filtered by `type` or `status`, by `issue-N`.\n" +
       "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
       "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
-      "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused.",
+      "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
     schema: LIST_SCHEMA,
     async handler(input, ctx) {
       const of = input.of as ListOf;

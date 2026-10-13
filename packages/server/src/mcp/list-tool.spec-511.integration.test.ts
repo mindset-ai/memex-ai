@@ -181,6 +181,14 @@ describe("an argument another `of` takes is refused before any lookup (ac-29)", 
     await expect(call("list", { ...args, ref: missing() })).rejects.toThrow(message);
   });
 
+  it("memex on an of that takes a ref is ignored, as the old tools ignored it", async () => {
+    tagAc(AC_FOLD);
+    // Prod carried it on 27 succeeding calls in 30 days; the ref names the Memex.
+    for (const of of ["tasks", "acs", "issues", "comments"]) {
+      expect(await body({ of, ref: specRef, memex: "some/other" }), of).toBe(await body({ of, ref: specRef }));
+    }
+  });
+
   it("skills refuses a ref, and the ref-taking ofs need one", async () => {
     tagAc(AC_FOLD);
     await expect(call("list", { of: "skills", ref: specRef })).rejects.toThrow(
