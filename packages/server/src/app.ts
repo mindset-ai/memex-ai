@@ -727,7 +727,9 @@ app.all("/mcp", async (c) => {
         userId,
         memexId: null,
         toolName,
-        args: callArgs ?? {},
+        // The arguments every refusing check read, translated for an alias, so an
+        // aliased call and its direct twin log one identity (#839 review L1).
+        args: toolArgs,
         durationMs: 0,
         error: `ValidationError (intercept: ${kind}): ${text}`,
         resultText: null,

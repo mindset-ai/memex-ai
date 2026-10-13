@@ -150,7 +150,20 @@ describe("a call the intercept refuses writes one telemetry row (spec-511 t-17, 
     expect(res.text).toContain(after!.error!.replace(/^ValidationError \(intercept: [a-z-]+\): /, "").slice(0, 60));
   });
 
-  it("a call the intercept lets through still writes exactly one row", async () => {
+  it("an alias refusal logs the TRANSLATED arguments, as its dispatched twin does (#839 review L1)", async () => {
+    tagAc(AC_REFUSAL_TELEMETRY);
+    const before = (await rowsFor("ac", 0)).length;
+    const res = await call("link_ac_to_decision", { ac_ref: `${spec}/acs/ac-1`, decision_ref: `${spec}/decisions/dec-1`, docId: "x" });
+    expect(res.isError, res.text).toBe(true);
+    await rowsFor("ac", before + 1);
+    const row = await lastRow();
+    expect(row).toMatchObject({ toolName: "ac", retiredName: "link_ac_to_decision", verb: "link" });
+    // One identity for an aliased call and its direct twin: `ref`, never `ac_ref`.
+    expect(row!.argsJson).toMatchObject({ ref: `${spec}/acs/ac-1`, verb: "link" });
+    expect(row!.argsJson).not.toHaveProperty("ac_ref");
+  });
+
+  it("a call the intercept lets through still writes its one row", async () => {
     tagAc(AC_REFUSAL_TELEMETRY);
     const before = (await rowsFor("get_doc", 0)).length;
     const res = await call("get_doc", { ref: spec });
