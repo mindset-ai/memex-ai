@@ -369,17 +369,17 @@ describe("audit: argument-coupling enforcement at handler level", () => {
     ).rejects.toThrow(ValidationError);
   });
 
-  it("list_comments refuses zero of {sectionId,decisionId,taskId,docId}", async () => {
-    const spec = specByName("list_comments");
+  it("list(of: comments) refuses zero of {sectionId,decisionId,taskId,docId}", async () => {
+    const spec = specByName("list");
     await expect(
-      spec.handler({}, ctxFor(memexId, userId)),
+      spec.handler({ of: "comments" }, ctxFor(memexId, userId)),
     ).rejects.toThrow(ValidationError);
   });
 
-  it("list_comments refuses two of {sectionId,decisionId,taskId,docId}", async () => {
-    const spec = specByName("list_comments");
+  it("list(of: comments) refuses two of {sectionId,decisionId,taskId,docId}", async () => {
+    const spec = specByName("list");
     await expect(
-      spec.handler({ sectionId, docId }, ctxFor(memexId, userId)),
+      spec.handler({ of: "comments", sectionId, docId }, ctxFor(memexId, userId)),
     ).rejects.toThrow(ValidationError);
   });
 
@@ -825,7 +825,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // get_skill returns the SKILL.md body payload (like get_file), not an entity
   // confirmation. skill DOES lead with the Skill `ref:` and emits no UUID
   // — that ref-emission is asserted directly in mcp/skills-tools.integration.
-  ["list_skills", "discovery tool — Skill listing (refs as fields), no per-entity confirmation"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills); skipped per operation.
+  ["list:skills", "discovery tool — Skill listing (refs as fields), no per-entity confirmation"],
   ["get_skill", "returns the SKILL.md body payload + file TOC, not an entity confirmation"],
   ["skill", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
   ["skill_file", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
@@ -954,7 +955,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for comment(verb: "resolve") + list_comments (so list_comments returns
+    // Comment for comment(verb: "resolve") + list(of: comments) (so it returns
     // at least one line).
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
@@ -1317,7 +1318,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           }),
         },
       ],
-      ["list_tasks", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
+      // spec-511 t-15 (dec-12): list_tasks / list_acs / list_issues / list_comments are list(of).
+      ["list:tasks", { input: () => ({ of: "tasks", ref: docRef(slugs, docHandle) }) }],
       [
         "task:create",
         {
@@ -1355,8 +1357,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "list_comments",
-        { input: () => ({ ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
+        "list:comments",
+        { input: () => ({ of: "comments", ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
       ],
       [
         "comment:resolve",
@@ -1379,8 +1381,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "list_acs",
-        { input: () => ({ ref: docRef(slugs, docHandle) }) },
+        "list:acs",
+        { input: () => ({ of: "acs", ref: docRef(slugs, docHandle) }) },
       ],
       // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
       [
@@ -1428,7 +1430,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           }),
         },
       ],
-      ["list_issues", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
+      ["list:issues", { input: () => ({ of: "issues", ref: docRef(slugs, docHandle) }) }],
       // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
       // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [

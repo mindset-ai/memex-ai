@@ -252,10 +252,10 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toContain('You are working in Memex (ns/mx)');
     expect(out).toContain('Spec spec-9 "T"');
     expect(out).toContain("ref: 'ns/mx/specs/spec-9'");
-    // It absorbs the Spec: get_doc, list_acs, list_comments.
+    // It absorbs the Spec: get_doc, list(of: acs), list(of: comments).
     expect(out).toMatch(/get_doc/);
-    expect(out).toMatch(/list_acs/);
-    expect(out).toMatch(/list_comments/);
+    expect(out).toMatch(/list\(\{ of: 'acs'/);
+    expect(out).toMatch(/list\(\{ of: 'comments'/);
     // It ASKS the user which lens(es) to review through — all four on offer,
     // none assumed.
     expect(out).toMatch(/ask the user which lens/i);

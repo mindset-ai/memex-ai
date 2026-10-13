@@ -122,16 +122,24 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       comment: { admitted: ["resolve"], refused: ["add"] },
       // spec-511 t-13: accept/reject were drift operations before the fold; propose never was.
       ac_supersession: { admitted: ["accept", "reject"], refused: ["propose"] },
+      // spec-511 t-15 (dec-12): list_comments folded into list; drift lists comments only.
+      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills"] },
     },
     scaffold: {},
     standards: {
       section: { admitted: ["add", "update", "retitle"], refused: ["edit", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
+      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills"] },
     },
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
     // content, never the test matrix, an export, the prompt or the roles.
-    issues: { get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles"] } },
-    skills: {},
+    issues: {
+      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles"] },
+      // spec-511 t-15 (dec-12): list_issues folded into list.
+      list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills"] },
+    },
+    // spec-511 t-15 (dec-12): list_skills folded into list.
+    skills: { list: { admitted: ["skills"], refused: ["tasks", "acs", "issues", "comments"] } },
   };
 
   for (const mode of SCOPED_MODES) {

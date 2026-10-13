@@ -186,13 +186,14 @@ describe("both surfaces shipped under one spec (ac-27)", () => {
     expect(skillPaths.some((p) => p.endsWith("/skills") || p.endsWith("/skills/"))).toBe(true);
     expect(skillPaths.some((p) => p.includes("/skills/:handle"))).toBe(true);
 
-    // MCP surface: exactly the four skill tools, declared in the @memex/shared manifest.
+    // MCP surface: the three skill tools plus list(of: "skills") (spec-511 dec-12),
+    // declared in the @memex/shared manifest.
     const manifestNames = new Set(toolManifest.map((t) => t.name));
-    expect(manifestNames.has("list_skills")).toBe(true);
+    expect(Object.keys(toolManifest.find((t) => t.name === "list")!.verbs)).toContain("skills");
     expect(manifestNames.has("get_skill")).toBe(true);
     expect(manifestNames.has("skill")).toBe(true);
     expect(manifestNames.has("skill_file")).toBe(true);
-    const skillTools = toolManifest.filter((t) => /^(list_skills|get_skill|skill|skill_file)$/.test(t.name));
-    expect(skillTools).toHaveLength(4);
+    const skillTools = toolManifest.filter((t) => /^(get_skill|skill|skill_file)$/.test(t.name));
+    expect(skillTools).toHaveLength(3);
   });
 });

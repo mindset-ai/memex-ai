@@ -115,7 +115,7 @@ describe("ac-2 — the overview rides every read surface, on both terse and verb
     tagAc(AC(2));
     const reads: Array<[string, Record<string, unknown>]> = [
       ["get_doc", { ref: specRef }],
-      ["list_acs", { ref: specRef }],
+      ["list", { of: "acs", ref: specRef }],
       ["assess_spec", { ref: specRef, mode: "comments" }],
     ];
     const signature = new RegExp(

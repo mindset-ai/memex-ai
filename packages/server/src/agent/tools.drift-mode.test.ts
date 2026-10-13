@@ -33,10 +33,10 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "search_memex",
   "get_doc",
   // spec-143: the drift agent can now HANDLE drift, not just report it —
-  // list_comments (fetch the c-N ref), section (apply a rule change — the update verb
+  // list(of: comments) (fetch the c-N ref), section (apply a rule change — the update verb
   // only; spec-511 t-12), comment (resolve a drift / proposal comment — the resolve
   // verb only; spec-511 t-12).
-  "list_comments",
+  "list",
   "section",
   "comment",
   // spec-175: Standards are clause-backed (spec-150 / spec-161), so

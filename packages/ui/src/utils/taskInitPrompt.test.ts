@@ -171,9 +171,9 @@ describe('renderTaskInitPrompt', () => {
     // Review decisions
     expect(out).toMatch(/resolved decisions/i);
     expect(out).toMatch(/open decisions/i);
-    // T-6: list_comments + update_task take a single `ref` argument (the canonical
+    // T-6: list(of: comments) + update_task take a single `ref` argument (the canonical
     // task path), not a `taskId` UUID.
-    expect(out).toContain('list_comments("<memex>/specs/spec-1/tasks/t-7")');
+    expect(out).toContain(`list({ of: 'comments', ref: "<memex>/specs/spec-1/tasks/t-7" })`);
     expect(out).toContain('task({ verb: "update", ref: "<memex>/specs/spec-1/tasks/t-7", status: "in_progress" })');
     expect(out).toContain('task({ verb: "update", ref: "<memex>/specs/spec-1/tasks/t-7", status: "complete" })');
     // T-6: the task UUID should NOT appear anywhere — the canonical ref uses

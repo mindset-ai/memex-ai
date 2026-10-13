@@ -2067,7 +2067,7 @@ function formatLegacyDataShapeGuidance(
   lines.push('- `task({verb: "create", ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
   lines.push('- `task({verb: "update", ref, status})` — "in_progress" or "complete"');
   lines.push('- `task({verb: "update", ref, addBlockerRef})` — wire dependencies');
-  lines.push('- `list_tasks({ref, readyOnly: true})` — find what\'s unblocked');
+  lines.push('- `list({ of: "tasks", ref, readyOnly: true })` — find what\'s unblocked');
   return lines.join("\n");
 }
 

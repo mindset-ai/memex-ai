@@ -23,7 +23,7 @@ import {
 // ac-3 (in-app agent dispatch) and ac-4 (MCP list/get on the coding-agent side)
 // are NOT exercised here — a pure-UI journey never invokes the agent loop or the
 // /mcp surface. ac-4 is smoked live in packages/server/src/__smoke__ (authed
-// tier, list_skills/get_skill). Tagging them here would assert something this
+// tier, list(of: skills)/get_skill). Tagging them here would assert something this
 // test doesn't run.
 
 const SPEC300 = "mindset-prod/memex-building-itself/specs/spec-300";

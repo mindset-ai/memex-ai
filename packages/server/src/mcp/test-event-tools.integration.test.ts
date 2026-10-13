@@ -207,7 +207,7 @@ describe("orphan awareness in the AC read surfaces (spec-127 ac-6)", () => {
     const tid = "tests/list-aware.test.ts::renamed";
     await seedTestEvent({ subjectRef: uid, status: "fail", testIdentifier: tid });
 
-    const out = text(await callTool(actor.user.id, "list_acs", { ref: specRef }));
+    const out = text(await callTool(actor.user.id, "list", { of: "acs", ref: specRef }));
     expect(out).toContain("failing AC");
     expect(out).toContain(tid);
     expect(out).toContain("ac_discontinue_events");

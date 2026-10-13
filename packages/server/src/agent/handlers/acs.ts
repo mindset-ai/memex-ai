@@ -500,197 +500,6 @@ export const acsTools: ToolSpec[] = [
     },
   },
   {
-    name: "list_acs",
-    annotations: { title: "List acceptance criteria", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List acceptance criteria on a Spec, optionally filtered by `kind` " +
-      "('scope' | 'implementation') or `status` ('proposed' | 'active' | 'rejected' | 'superseded'). " +
-      "Each row carries its current verification state derived from `test_events`: " +
-      "`verified` (all tagged tests pass) / `failing` (any latest emission is fail) / `stale` " +
-      "(all pass but oldest is >7 days) / `untested` (no tagged tests yet). " +
-      "**The header line shows coverage % (ACs with ≥1 tagged test) and verification %** so a quick glance " +
-      "tells you where the gaps are. An AC sitting at 0 tests in build phase is silent debt — write a tagged " +
-      "test before declaring any task done.",
-    schema: {
-      ref: z.string().describe(
-        "Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`.",
-      ),
-      kind: z.enum(["scope", "implementation"]).optional().describe("Filter by AC flavour."),
-      status: z.enum(["proposed", "active", "rejected", "superseded"]).optional().describe("Filter by status."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const kind = input.kind as AcKind | undefined;
-      const status = input.status as AcStatus | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `list_acs expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-
-      // Use the verification-enriched service so every row carries its
-      // test count + derived state. Filtering is client-side because the
-      // service signature doesn't accept filters — the row set is tiny
-      // (rarely > 50 ACs per Spec) so the JS pass is negligible.
-      const allRows: AcWithVerification[] =
-        await listAcsForBriefWithVerification(memexId, doc.id);
-      let rows = allRows;
-      if (kind) rows = rows.filter((r) => r.ac.kind === kind);
-      if (status) rows = rows.filter((r) => r.ac.status === status);
-
-      if (rows.length === 0) {
-        return `No ACs on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
-      }
-
-      // spec-207 ac-3 — a kind/status filter shrinks `rows`; surface how many
-      // active ACs it hides so a filtered view can't silently understate the
-      // gap. Counted over the active set on both sides (proposed/superseded ACs
-      // aren't part of the "is this done?" signal).
-      const filterActive = Boolean(kind || status);
-      const hiddenByFilter = filterActive
-        ? allRows.filter((r) => r.ac.status === "active").length -
-          rows.filter((r) => r.ac.status === "active").length
-        : 0;
-
-      // Aggregate header — the coverage gap is the action signal. The agent
-      // enumerates ACs constantly during build; spec-207 dec-1 routes the
-      // headline through the shared `formatAcCoverageSummary` so it leads with
-      // the not-verified gap (and the filter-hiding warning) instead of a
-      // self-flattering "verified (of covered)" trophy.
-      // spec-566 dec-2 — the breakdown counts the SAME population the headline
-      // does, or the superseded criterion the headline just excluded reappears
-      // one line down as an UNTESTED gap, and the response contradicts itself
-      // inside a single payload (ac-13).
-      const live = rows.filter((r) => isLiveAcStatus(r.ac.status));
-      const covered = live.filter((r) => r.tests.length > 0).length;
-      const untested = live.length - covered;
-      const verified = live.filter((r) => r.verificationState === "verified").length;
-      const failing = live.filter((r) => r.verificationState === "failing").length;
-      const stale = live.filter((r) => r.verificationState === "stale").length;
-
-      // spec-566 dec-2 — the superseded tally is counted over `allRows`, never
-      // over the filtered set. `list_acs({ status: 'active' })` is the query an
-      // agent runs to ask "is this Spec done?", and it is precisely the one that
-      // would otherwise show a clean 100% with the retirement nowhere in sight.
-      const supersededTotal = allRows.filter((r) => r.ac.status === "superseded").length;
-      // dec-7 (ac-22): and the override count, on the same line, from the same
-      // source every other coverage surface reads.
-      const overrides = (await countGateOverridesForBriefs(memexId, [doc.id])).get(doc.id) ?? 0;
-      const summary = formatAcCoverageSummary(rows, { hiddenByFilter, supersededTotal, overrides });
-      // Full state distribution stays below the headline as a breakdown.
-      const breakdown: string[] = [];
-      if (verified > 0) breakdown.push(`${verified} verified`);
-      if (failing > 0) breakdown.push(`${failing} failing`);
-      if (stale > 0) breakdown.push(`${stale} stale`);
-      if (untested > 0) breakdown.push(`${untested} UNTESTED`);
-
-      // Decision-coverage line — mirrors the test-coverage signal one level
-      // up: "how many resolved decisions have at least one implementation
-      // AC?" A resolved decision without an implementation AC is a
-      // commitment without a verification path; see guidance topic
-      // `decisions-need-acs`. Best-effort — fails silently if the helper
-      // throws so list_acs stays usable even if the join breaks.
-      let decisionLine = "";
-      try {
-        const decCoverage = await listResolvedDecisionImplAcCoverage(
-          memexId,
-          doc.id,
-        );
-        if (decCoverage.length > 0) {
-          const withAc = decCoverage.filter(
-            (c) => c.implementationAcCount > 0,
-          ).length;
-          const nakedHandles = decCoverage
-            .filter((c) => c.implementationAcCount === 0)
-            .map((c) => c.decisionHandle);
-          const naked = nakedHandles.length;
-          decisionLine = `\n${decCoverage.length} resolved decision${decCoverage.length === 1 ? "" : "s"} · ${withAc}/${decCoverage.length} with implementation ACs`;
-          if (naked > 0) {
-            decisionLine += ` (NAKED: ${nakedHandles.join(", ")})`;
-          }
-        }
-      } catch {
-        // Best-effort.
-      }
-
-      const header = `${summary}\nBreakdown: ${breakdown.join(", ")}${decisionLine}`;
-
-      // Per-row line — surfaces the AC's tagged-test count so the gap is
-      // visible per AC, not just in the aggregate. UNTESTED is uppercase
-      // so it pops in the agent's context.
-      const lines = rows.map((r) => {
-        const acRef = buildChildRef(slugs, doc, { type: "acs", seq: r.ac.seq });
-        const testStatus =
-          r.tests.length === 0
-            ? "0 tests · UNTESTED"
-            : `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${r.verificationState}`;
-        return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}) "${r.ac.statement}"`;
-      });
-
-      // Tail nudges: surface the two action signals when present —
-      //   1. tests-missing: untested ACs need tagged tests
-      //   2. ACs-missing-from-decisions: resolved decisions without
-      //      implementation ACs are commitments without a verification path
-      // Both cite their respective guidance topic so the agent can ground
-      // the rule before acting.
-      const tailParts: string[] = [];
-      if (untested > 0) {
-        tailParts.push(
-          `${untested} AC${untested === 1 ? " is" : "s are"} untested. ` +
-            `If you're in build / verify, write tagged tests for these before declaring any task done. ` +
-            `See get_information(topic='test-coverage') for the discipline.`,
-        );
-      }
-      try {
-        const decCoverage = await listResolvedDecisionImplAcCoverage(
-          memexId,
-          doc.id,
-        );
-        const naked = decCoverage.filter((c) => c.implementationAcCount === 0);
-        if (naked.length > 0) {
-          const handles = naked.map((c) => c.decisionHandle).join(", ");
-          tailParts.push(
-            `${naked.length} resolved decision${naked.length === 1 ? "" : "s"} (${handles}) ${naked.length === 1 ? "has" : "have"} no implementation AC. ` +
-              `Author at least one via \`ac({verb: 'create', kind:'implementation', parent_decision_ref:'<dec-ref>', ...})\` before specify→build. ` +
-              `See \`get_information(topic='decisions-need-acs')\` for the discipline.`,
-          );
-        }
-      } catch {
-        // Best-effort.
-      }
-
-      // spec-127 ac-6: orphan awareness. For every FAILING AC, name the
-      // test_identifier(s) pinning it red and point to the ref-keyed retire
-      // path — so an agent that just renamed/deleted a tagged test discovers
-      // and clears its own orphan in-flow. We do NOT claim these ARE orphans
-      // (the server can't tell "renamed away" from "failed for real"); we
-      // surface the candidates + the affordance and leave the judgement to the
-      // actor who knows the codebase (dec-1).
-      const failingRows = rows.filter((r) => r.verificationState === "failing");
-      if (failingRows.length > 0) {
-        const pinLines = failingRows.map((r) => {
-          const acRef = buildChildRef(slugs, doc, { type: "acs", seq: r.ac.seq });
-          const ids = r.tests
-            .filter((t) => t.latestStatus === "fail" || t.latestStatus === "error")
-            .map((t) => `"${t.testIdentifier ?? "(no identifier)"}"`);
-          return `- ${acRef} pinned by ${ids.join(", ")}`;
-        });
-        tailParts.push(
-          `${failingRows.length} failing AC${failingRows.length === 1 ? "" : "s"} — if a pinning test was renamed/deleted in the codebase, ` +
-            `it's an orphan: retire it with \`ac_discontinue_events(ref, test_identifier)\` (inspect first with \`get({ ref, view: 'tests' })\`). ` +
-            `See \`get_information(topic='orphaned-test-events')\`.\n${pinLines.join("\n")}`,
-        );
-      }
-      const tail = tailParts.length > 0 ? `\n\n${tailParts.join("\n\n")}` : "";
-
-      return `${header}\n\n${lines.join("\n")}${tail}`;
-    },
-  },
-  {
     // spec-511 t-13: was discontinue_test_events (a retired alias), renamed into the ac_ family.
     name: "ac_discontinue_events",
     annotations: {
@@ -915,5 +724,179 @@ export const testsView: ReadView = {
       return `- ${id} — latest ${status}, ${r.count} emission${r.count === 1 ? "" : "s"}, last ${last}${flagStr}`;
     });
     return `ref: ${acRef}\n${lines.join("\n")}`;
+  },
+};
+
+/** spec-511 t-15 (dec-12): list(of: "acs") — was list_acs. */
+export const acsListView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const kind = input.kind as AcKind | undefined;
+    const status = input.status as AcStatus | undefined;
+
+    const resolved = await resolveRefArg(ctx, ref);
+    if (!isDocLikeKind(resolved.entity.kind)) {
+      throw new ValidationError(
+        `list(of: "acs") expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+
+    // Use the verification-enriched service so every row carries its
+    // test count + derived state. Filtering is client-side because the
+    // service signature doesn't accept filters — the row set is tiny
+    // (rarely > 50 ACs per Spec) so the JS pass is negligible.
+    const allRows: AcWithVerification[] =
+      await listAcsForBriefWithVerification(memexId, doc.id);
+    let rows = allRows;
+    if (kind) rows = rows.filter((r) => r.ac.kind === kind);
+    if (status) rows = rows.filter((r) => r.ac.status === status);
+
+    if (rows.length === 0) {
+      return `No ACs on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
+    }
+
+    // spec-207 ac-3 — a kind/status filter shrinks `rows`; surface how many
+    // active ACs it hides so a filtered view can't silently understate the
+    // gap. Counted over the active set on both sides (proposed/superseded ACs
+    // aren't part of the "is this done?" signal).
+    const filterActive = Boolean(kind || status);
+    const hiddenByFilter = filterActive
+      ? allRows.filter((r) => r.ac.status === "active").length -
+        rows.filter((r) => r.ac.status === "active").length
+      : 0;
+
+    // Aggregate header — the coverage gap is the action signal. The agent
+    // enumerates ACs constantly during build; spec-207 dec-1 routes the
+    // headline through the shared `formatAcCoverageSummary` so it leads with
+    // the not-verified gap (and the filter-hiding warning) instead of a
+    // self-flattering "verified (of covered)" trophy.
+    // spec-566 dec-2 — the breakdown counts the SAME population the headline
+    // does, or the superseded criterion the headline just excluded reappears
+    // one line down as an UNTESTED gap, and the response contradicts itself
+    // inside a single payload (ac-13).
+    const live = rows.filter((r) => isLiveAcStatus(r.ac.status));
+    const covered = live.filter((r) => r.tests.length > 0).length;
+    const untested = live.length - covered;
+    const verified = live.filter((r) => r.verificationState === "verified").length;
+    const failing = live.filter((r) => r.verificationState === "failing").length;
+    const stale = live.filter((r) => r.verificationState === "stale").length;
+
+    // spec-566 dec-2 — the superseded tally is counted over `allRows`, never
+    // over the filtered set. `list_acs({ status: 'active' })` is the query an
+    // agent runs to ask "is this Spec done?", and it is precisely the one that
+    // would otherwise show a clean 100% with the retirement nowhere in sight.
+    const supersededTotal = allRows.filter((r) => r.ac.status === "superseded").length;
+    // dec-7 (ac-22): and the override count, on the same line, from the same
+    // source every other coverage surface reads.
+    const overrides = (await countGateOverridesForBriefs(memexId, [doc.id])).get(doc.id) ?? 0;
+    const summary = formatAcCoverageSummary(rows, { hiddenByFilter, supersededTotal, overrides });
+    // Full state distribution stays below the headline as a breakdown.
+    const breakdown: string[] = [];
+    if (verified > 0) breakdown.push(`${verified} verified`);
+    if (failing > 0) breakdown.push(`${failing} failing`);
+    if (stale > 0) breakdown.push(`${stale} stale`);
+    if (untested > 0) breakdown.push(`${untested} UNTESTED`);
+
+    // Decision-coverage line — mirrors the test-coverage signal one level
+    // up: "how many resolved decisions have at least one implementation
+    // AC?" A resolved decision without an implementation AC is a
+    // commitment without a verification path; see guidance topic
+    // `decisions-need-acs`. Best-effort — fails silently if the helper
+    // throws so list_acs stays usable even if the join breaks.
+    let decisionLine = "";
+    try {
+      const decCoverage = await listResolvedDecisionImplAcCoverage(
+        memexId,
+        doc.id,
+      );
+      if (decCoverage.length > 0) {
+        const withAc = decCoverage.filter(
+          (c) => c.implementationAcCount > 0,
+        ).length;
+        const nakedHandles = decCoverage
+          .filter((c) => c.implementationAcCount === 0)
+          .map((c) => c.decisionHandle);
+        const naked = nakedHandles.length;
+        decisionLine = `\n${decCoverage.length} resolved decision${decCoverage.length === 1 ? "" : "s"} · ${withAc}/${decCoverage.length} with implementation ACs`;
+        if (naked > 0) {
+          decisionLine += ` (NAKED: ${nakedHandles.join(", ")})`;
+        }
+      }
+    } catch {
+      // Best-effort.
+    }
+
+    const header = `${summary}\nBreakdown: ${breakdown.join(", ")}${decisionLine}`;
+
+    // Per-row line — surfaces the AC's tagged-test count so the gap is
+    // visible per AC, not just in the aggregate. UNTESTED is uppercase
+    // so it pops in the agent's context.
+    const lines = rows.map((r) => {
+      const acRef = buildChildRef(slugs, doc, { type: "acs", seq: r.ac.seq });
+      const testStatus =
+        r.tests.length === 0
+          ? "0 tests · UNTESTED"
+          : `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${r.verificationState}`;
+      return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}) "${r.ac.statement}"`;
+    });
+
+    // Tail nudges: surface the two action signals when present —
+    //   1. tests-missing: untested ACs need tagged tests
+    //   2. ACs-missing-from-decisions: resolved decisions without
+    //      implementation ACs are commitments without a verification path
+    // Both cite their respective guidance topic so the agent can ground
+    // the rule before acting.
+    const tailParts: string[] = [];
+    if (untested > 0) {
+      tailParts.push(
+        `${untested} AC${untested === 1 ? " is" : "s are"} untested. ` +
+          `If you're in build / verify, write tagged tests for these before declaring any task done. ` +
+          `See get_information(topic='test-coverage') for the discipline.`,
+      );
+    }
+    try {
+      const decCoverage = await listResolvedDecisionImplAcCoverage(
+        memexId,
+        doc.id,
+      );
+      const naked = decCoverage.filter((c) => c.implementationAcCount === 0);
+      if (naked.length > 0) {
+        const handles = naked.map((c) => c.decisionHandle).join(", ");
+        tailParts.push(
+          `${naked.length} resolved decision${naked.length === 1 ? "" : "s"} (${handles}) ${naked.length === 1 ? "has" : "have"} no implementation AC. ` +
+            `Author at least one via \`ac({verb: 'create', kind:'implementation', parent_decision_ref:'<dec-ref>', ...})\` before specify→build. ` +
+            `See \`get_information(topic='decisions-need-acs')\` for the discipline.`,
+        );
+      }
+    } catch {
+      // Best-effort.
+    }
+
+    // spec-127 ac-6: orphan awareness. For every FAILING AC, name the
+    // test_identifier(s) pinning it red and point to the ref-keyed retire
+    // path — so an agent that just renamed/deleted a tagged test discovers
+    // and clears its own orphan in-flow. We do NOT claim these ARE orphans
+    // (the server can't tell "renamed away" from "failed for real"); we
+    // surface the candidates + the affordance and leave the judgement to the
+    // actor who knows the codebase (dec-1).
+    const failingRows = rows.filter((r) => r.verificationState === "failing");
+    if (failingRows.length > 0) {
+      const pinLines = failingRows.map((r) => {
+        const acRef = buildChildRef(slugs, doc, { type: "acs", seq: r.ac.seq });
+        const ids = r.tests
+          .filter((t) => t.latestStatus === "fail" || t.latestStatus === "error")
+          .map((t) => `"${t.testIdentifier ?? "(no identifier)"}"`);
+        return `- ${acRef} pinned by ${ids.join(", ")}`;
+      });
+      tailParts.push(
+        `${failingRows.length} failing AC${failingRows.length === 1 ? "" : "s"} — if a pinning test was renamed/deleted in the codebase, ` +
+          `it's an orphan: retire it with \`ac_discontinue_events(ref, test_identifier)\` (inspect first with \`get({ ref, view: 'tests' })\`). ` +
+          `See \`get_information(topic='orphaned-test-events')\`.\n${pinLines.join("\n")}`,
+      );
+    }
+    const tail = tailParts.length > 0 ? `\n\n${tailParts.join("\n\n")}` : "";
+
+    return `${header}\n\n${lines.join("\n")}${tail}`;
   },
 };

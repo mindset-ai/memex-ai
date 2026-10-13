@@ -216,7 +216,8 @@ const SKIPS = new Map<string, string>([
   // listing like list_docs. That ref-emission is asserted directly in
   // mcp/skills-tools.integration (create/get/delete lead with `ref:`, ac-32/ac-34),
   // so a dedicated probe here would only duplicate a fixture-heavy setup.
-  ["list_skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills); skipped per operation.
+  ["list:skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
   ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
   ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],
@@ -696,7 +697,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         "decision:delete",
         { input: () => ({ verb: "delete", ref: refForChild(slugs, docHandle, "decisions", deleteDecSeq) }) },
       ],
-      ["list_tasks", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
+      // spec-511 t-15 (dec-12): the list family is list(of).
+      ["list:tasks", { input: () => ({ of: "tasks", ref: refForDoc(slugs, docHandle) }) }],
       [
         "task:create",
         {
@@ -730,7 +732,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["list_comments", { input: () => ({ ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
+      ["list:comments", { input: () => ({ of: "comments", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
       [
         "comment:resolve",
         {
@@ -751,7 +753,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["list_acs", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
+      ["list:acs", { input: () => ({ of: "acs", ref: refForDoc(slugs, docHandle) }) }],
       // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
       ["get:content", { input: () => ({ view: "content", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
       ["get:tests", { input: () => ({ view: "tests", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
@@ -789,7 +791,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["list_issues", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
+      ["list:issues", { input: () => ({ of: "issues", ref: refForDoc(slugs, docHandle) }) }],
       // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
       // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [

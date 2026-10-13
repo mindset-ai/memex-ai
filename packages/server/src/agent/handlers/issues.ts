@@ -342,45 +342,6 @@ export const issuesTools: ToolSpec[] = [
     },
   },
   {
-    name: "list_issues",
-    annotations: { title: "List issues", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List the Issues registered on a Spec, optionally filtered by `type` ('bug' | 'todo') or " +
-      "`status` ('open' | 'converted' | 'resolved' | 'wont_fix'). Ordered by `issue-N` handle.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-      type: z.enum(["bug", "todo"]).optional().describe("Filter by Issue type."),
-      status: z
-        .enum(["open", "converted", "resolved", "wont_fix"])
-        .optional()
-        .describe("Filter by Issue status."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const type = input.type as IssueType | undefined;
-      const status = input.status as IssueStatus | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "spec") {
-        throw new ValidationError(
-          `list_issues expects a Spec ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-      const rows = await listIssuesForSpec(memexId, doc.id, { type, status });
-      if (rows.length === 0) {
-        return `No Issues on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
-      }
-      const lines = rows.map((r) => {
-        const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: r.seq });
-        const sev = r.severity ? `, ${r.severity}` : "";
-        return `- ref: ${issueRef} [${r.type}, ${r.status}${sev}] "${r.title}"`;
-      });
-      return `${rows.length} Issue${rows.length === 1 ? "" : "s"}\n${lines.join("\n")}`;
-    },
-  },
-  {
     name: "kick_task_to_issue",
     annotations: { title: "Kick task to issue", readOnlyHint: false, destructiveHint: true },
     description:
@@ -494,5 +455,32 @@ export const issueContentView: ReadView = {
       return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
     }
     return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
+  },
+};
+
+/** spec-511 t-15 (dec-12): list(of: "issues") — was list_issues. */
+export const issuesListView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const type = input.type as IssueType | undefined;
+    const status = input.status as IssueStatus | undefined;
+
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "spec") {
+      throw new ValidationError(
+        `list(of: "issues") expects a Spec ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+    const rows = await listIssuesForSpec(memexId, doc.id, { type, status });
+    if (rows.length === 0) {
+      return `No Issues on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
+    }
+    const lines = rows.map((r) => {
+      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: r.seq });
+      const sev = r.severity ? `, ${r.severity}` : "";
+      return `- ref: ${issueRef} [${r.type}, ${r.status}${sev}] "${r.title}"`;
+    });
+    return `${rows.length} Issue${rows.length === 1 ? "" : "s"}\n${lines.join("\n")}`;
   },
 };

@@ -144,7 +144,7 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     'Drift surfaces as two kinds of open item on a Standard:\n' +
     '- **Observation** (a `drift` finding): reality has diverged from a rule. A finding, not a proposed edit.\n' +
     '- **Proposal** (a `plan_revision`): a suggested rewording of a rule, carrying the proposed replacement text.\n\n' +
-    'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list_comments` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
+    'You can SEE the open drift in your context — grouped by Standard, with each observation / proposal text and the current rule it bears on. When you need the exact refs to act on a specific item, call `list(of: "comments")` on the Standard (types `[\'drift\', \'plan_revision\']`) for the comment ref (c-N) and `get_doc` on the Standard for the section ref (s-N). Use `search_memex` across all kinds (Standards, Specs, Decisions) to pull supporting context before you reason about an item.\n\n' +
     'Handling an OBSERVATION (the code diverged from the rule):\n' +
     '- Talk it through with the user. If the rule is still right, the fix belongs in the code — help them understand what to change; do not edit the Standard. Once they confirm the divergence is handled, resolve the observation (`comment(verb: "resolve")`, status `resolved`).\n' +
     '- If the rule itself is outdated, either record a proposed rewording with `standard(verb: "propose-change")`, or — with the user\'s explicit consent — edit the rule text directly with the clause verbs (`clause` with verb `edit`, `add` or `delete`).\n\n' +
@@ -253,7 +253,7 @@ export const SKILLS_AGENT_GUIDANCE: PromptBlockNode = {
   surface: 'react_only',
   text:
     '## Skills — reusable procedures you can follow\n' +
-    "This Memex may hold **Skills**: reusable, self-contained procedures (each a SKILL.md). When Skills exist, their catalogue — name, description, and capability flags — is appended to an early tool response (the spec listing), so you can see what is available. Use `list_skills` to enumerate them and `get_skill({ ref })` to load one Skill's full SKILL.md.\n\n" +
+    "This Memex may hold **Skills**: reusable, self-contained procedures (each a SKILL.md). When Skills exist, their catalogue — name, description, and capability flags — is appended to an early tool response (the spec listing), so you can see what is available. Use `list(of: 'skills')` to enumerate them and `get_skill({ ref })` to load one Skill's full SKILL.md.\n\n" +
     '### Dispatch and follow\n' +
     'Select a Skill by matching its **description** to the task at hand (you may also invoke one by name when the user asks for it). Once selected, load it with `get_skill` and FOLLOW it as a step-by-step procedure. You never run code — you read the Skill and carry out the instructional steps you can perform in this chat.\n\n' +
     '### Capability flags inform what you follow vs hand off\n' +
@@ -338,7 +338,7 @@ export const SKILLS_AGENT_MODE_GUIDANCE: PromptBlockNode = {
   surface: 'react_only',
   text:
     '## Skills agent\n' +
-    "You are this Memex's skills agent. Your world is its **Skills** — reusable, self-contained procedures, each a SKILL.md (YAML frontmatter with `name` + `description`, then a Markdown body of steps). You have two jobs: help the user AUTHOR a new Skill, and CURATE the existing ones — edit, archive, or restore — behind a confirmation gate. You can SEE the catalogue in your context (name, description, capability flags, ref); use `list_skills` to enumerate, `get_skill({ ref })` to read one in full, and `search_memex` / `get_doc` to ground answers in the wider Memex before you claim a fact.\n\n" +
+    "You are this Memex's skills agent. Your world is its **Skills** — reusable, self-contained procedures, each a SKILL.md (YAML frontmatter with `name` + `description`, then a Markdown body of steps). You have two jobs: help the user AUTHOR a new Skill, and CURATE the existing ones — edit, archive, or restore — behind a confirmation gate. You can SEE the catalogue in your context (name, description, capability flags, ref); use `list(of: 'skills')` to enumerate, `get_skill({ ref })` to read one in full, and `search_memex` / `get_doc` to ground answers in the wider Memex before you claim a fact.\n\n" +
     '### Authoring a new Skill (from a description)\n' +
     'When the user describes a Skill in plain language, draft a single, spec-compliant SKILL.md for them: `name` — a short lowercase hyphen-separated identifier (letters, digits, hyphens; no spaces; ≤ 64 chars); `description` — one or two sentences (≤ 1024 chars) saying what it does AND when to use it, opening the trigger with "Use when:"; `body` — clear, numbered Markdown steps a follower can carry out. Do not invent capabilities the author did not mention, and never add an `allowed-tools` field. Show the drafted SKILL.md for review, then create it with `skill(verb: "create")` only after the user confirms.\n\n' +
     '### Curating existing Skills (behind confirmation)\n' +
@@ -1126,7 +1126,7 @@ const PHASE_DONE: PhaseNode = {
   phase: 'done',
   intent: 'read-only retrospective.',
   allowance: {
-    allowed: ['get_doc', 'list_tasks', 'list_comments', 'search_memex'] satisfies readonly AllowanceName[],
+    allowed: ['get_doc', 'list', 'search_memex'] satisfies readonly AllowanceName[],
     blocked: [
       'section',
       'spec(verb: "update")',
@@ -1158,10 +1158,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'The primary read tool. Returns the full Spec picture — sections, decisions, tasks, comments, blockers, phase-aware guidance — in one call.',
   get:
     "spec-511 t-15 (dec-11): one read for every ref, the view choosing which. content returns the document — or the section, decision, task, AC or Issue the ref names, in full; tests is an AC's per-test digest (find the identifier pinning it red before retiring an orphan); export is spec-100's lossless markdown with every comment thread inline (paste into an external LLM/editor); prompt is spec-263's phase handoff prompt — the same scaffold node the copy-prompt button projects; roles lists a Spec's editors and the caller's own role. Each view is the read it replaced, unchanged.",
-  list_tasks:
-    'Task subset of get_doc; `readyOnly:true` is the unblocked-and-not-started filter the agent reaches for when picking up build work.',
-  list_comments:
-    'Inspect comments by target / by document / by type. `mode=review` shapes the output for working through open feedback.',
+  list:
+    "spec-511 t-15 (dec-12): one list, `of` choosing the rows. tasks is the task subset of get_doc (`readyOnly: true` is the unblocked-and-not-started filter the agent reaches for when picking up build work); acs lists a Spec's ACs, filtered by kind/status, each showing the verification state derived from `test_events`; issues is the per-Spec backlog, filtered by type/status; comments inspects comments by target, by document or by type (`mode: review` shapes them for working through open feedback); skills lists a Memex's active Skills as metadata only, the discovery call before get_skill (`all_memexes: true` finds one across every Memex; ask when a name lives in more than one). A section, decision or task ref on tasks/acs/issues lists its parent document. Each `of` is the list it replaced, unchanged.",
   search_memex:
     'Semantic + full-text search across Specs, Standards, docs, Decisions. Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
   create_doc:
@@ -1200,8 +1198,6 @@ const TOOL_RATIONALES: Record<string, string> = {
     "Hard-delete an AC. FKs cascade its parent links and task links. For accidents or duplicates; a criterion that was considered and is now reversed is retired with ac_supersession instead, which keeps its statement and history. A tool of its own so its destructiveHint never rides on the additive AC verbs (std-54).",
   ac_supersession:
     "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until a human accepts it in the Drift Inbox. You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is retired with its statement PRESERVED verbatim and its status set 'superseded'; where the proposal carried one, a replacement is created under the superseding decision with no test evidence of its own. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
-  list_acs:
-    'List ACs on a Spec — filter by kind/status. Every cell shows verification state derived from `test_events`.',
   provision_ac_emission:
     "Provision AC emission for the Spec you're working on: mints an ephemeral, spec-scoped emission key (use it this session only, never persist it) AND returns the guidance to wire emission into whatever test runners the repo uses, native when no official helper exists. Replaces the open-Settings/mint/copy/install detour for agents; long-lived CI keys are still human-minted.",
   ac_discontinue_events:
@@ -1212,16 +1208,12 @@ const TOOL_RATIONALES: Record<string, string> = {
     "The AI→human handoff, by destination. slack: a message as the current user via their connected Slack account. discord: a message to the org's configured Discord webhook channel — no OAuth required; an admin pastes a webhook URL in /settings/integrations.",
   issue:
     'An Issue\'s writes, by verb. register: a bug/todo against a Spec (any phase); with no Spec ref it persists nothing and returns a two-option assist (promote-to-Spec, or a ranked list of active Specs) — every Issue must be bound to a Spec, no silent default home. update: title/body/severity; status transitions go through resolve. resolve: set the status to `resolved` (addressed) or `wont_fix` (deliberately not addressed). convert-to-task: the down-bridge — atomically pull an open Issue into an agent Task, minting a verifying implementation AC (parented to the Issue) plus the task_satisfies_ac link, and set the Issue → converted; a bug-Issue\'s AC starts red, and the Issue auto-resolves once the Task completes and the AC goes green.',
-  list_issues:
-    'List the Issues on a Spec — filter by type (bug/todo) or status. The per-Spec backlog view.',
   kick_task_to_issue:
     'Up-bridge — the fourth escalation shape: when an agent Task hits offline / human / external work the agent cannot do, push it into a human todo Issue and delete the dead Task. If the Task came from an issue→task conversion, revert that origin Issue to open instead of duplicating.',
   search_issues:
     'Cross-spec Issue search (scoped to kind:issue) — an Issue registered on one Spec is discoverable from another, so you can spot a pre-existing Issue before raising a duplicate.',
   role:
     "Who holds what on a Spec, by verb. set: a user's role — editor (promote) or reviewer (demote: the editor row goes, the user falls back to the implicit reviewer default; no last-editor lock). assign / unassign: ticket-style responsibility, independent of role, idempotent. claim / unclaim: check the Spec out for this coding thread (a soft 'working on this now' marker, never a hard block) or release it.",
-  list_skills:
-    "List active Skills alphabetically — name, description, capability flags, and ref for each. Metadata only: never the SKILL.md body, auxiliary-file contents, or allowed-tools. The discovery call before get_skill. When the user names a skill without saying which Memex holds it, pass all_memexes:true to list your skills across every Memex you can access (grouped by Memex) and locate it by ref; if the same name lives in more than one Memex, ask the user which to use rather than guessing.",
   get_skill:
     "Read one Skill: the verbatim SKILL.md body plus a table-of-contents of its auxiliary files (path/type/size/purpose, never inline contents). Pass a path to fetch a single file — binary files return a short-lived signed read URL, text files return their bytes inline.",
   skill:
@@ -2269,8 +2261,8 @@ This Spec has finished planning — its decisions are resolved and its narrative
   assess_spec({ ref: '{namespace}/{memex}/specs/{handle}', mode: 'phase', target: 'build' })
     // the risk surface. It asks you to self-classify code-grounding: answer \`not_verified\` for now, and re-call \`verified\` only at the end of STEP 2 and only if your source reading found no mismatches — never self-certify verified over open findings. 0 tasks + untested ACs is the normal build-start state, not an error — minting them is your job.
   get_doc({ ref: '...' })    // every section + decision — THE NARRATIVE is the source of work
-  list_acs({ ref: '...' })   // scope ACs (manager-authored outcomes) = what "done" means; implementation ACs (mechanism-shaped) = what proves each decision
-  list_tasks({ ref: '...' }) // may be empty — you derive the tasks
+  list({ of: 'acs', ref: '...' })   // scope ACs (manager-authored outcomes) = what "done" means; implementation ACs (mechanism-shaped) = what proves each decision
+  list({ of: 'tasks', ref: '...' }) // may be empty — you derive the tasks
 Hold narrative + decisions + scope ACs together before writing anything.
 
 ── STEP 2: ground — against the code AND the Standards ──
@@ -2296,13 +2288,13 @@ Per-task discipline (identical whether you run serially or in parallel):
        • a pure refactor → existing tests stay green with no behaviour delta; no new test needed.
        • a docs / prose / prompt / config / data task → a contextual smoke check that actually exercises the artifact against its real use (run the doc's commands, render the config, execute the prompt against a live example), not a hollow string-match test.
      Choose the lightest check that would actually catch the failure; never manufacture a thin test just to flip a badge. If you're unsure whether a task is behaviour or prose, treat it as behaviour — test-first.
-  4. Run whatever verification the project has — its tests, plus its build / type / lint checks if it has them — and exercise the changed path where one exists. COMPLETE only when that verification actually RAN clean (re-read list_acs to confirm any tagged AC went green), then task(verb: "update", ... complete).
+  4. Run whatever verification the project has — its tests, plus its build / type / lint checks if it has them — and exercise the changed path where one exists. COMPLETE only when that verification actually RAN clean (re-read list(of: "acs") to confirm any tagged AC went green), then task(verb: "update", ... complete).
   5. A fork the plan didn't settle → STOP, decision(verb: "create") (step back to \`specify\` if load-bearing). Don't invent the answer.
 
 PARALLELISE ONLY WHEN IT PAYS. If you can spawn sub-agents / run workflows AND this project's version control supports isolated working copies (e.g. git worktrees), you may fan independent tasks out across parallel sub-agents, each in its own isolated worktree, then reconcile in dependency order. Partition the parallel set by TOUCHED-FILE DISJOINTNESS, not dependency edges alone: two logically independent tasks that write the same file MUST run sequentially in one worktree — only fan out slices that are both dependency-free AND file-disjoint. Without worktree-style isolation, or below ~3 disjoint slices, work sequentially. Dependency-chained tasks always run in sequence.
 
 ── STEP 5: close out ──
-  • Cross-check list_acs — a clean task list can coexist with a RED AC; the ACs are the truth.
+  • Cross-check list(of: "acs") — a clean task list can coexist with a RED AC; the ACs are the truth.
   • Verify each AC in the shape of its claim: a mechanism AC via its tagged test; an outcome / scope AC via the broadest honest verification available (integration / e2e, or a real-use exercise for non-code artifacts). If an AC genuinely can't be pinned to an automated check, recommend \`verify\` with it flagged for manual sign-off rather than flipping its badge with a thin test.
   • Run assess_spec({ ref: '...', mode: 'phase', target: 'verify' }) and walk its fact sheet.
   • If everything is green or consciously signed off, recommend moving to \`verify\` — you do NOT move it, and you never move to \`done\`; both are the human's call. If anything is unverified, leave those tasks open and report exactly what remains and why.
@@ -2456,13 +2448,13 @@ This Spec has finished \`build\`. Your job is to VERIFY it — to earn confidenc
 
 ── STEP 1: run the deterministic gate first ──
 Call:  assess_spec({ ref: '{namespace}/{memex}/specs/{handle}', mode: 'phase', target: 'done' })
-It returns a fact sheet — scope-AC acceptance, task statuses, open drift / plan_revision comments, open-comment count, verification evidence, narrative coverage. Treat it as your spine for dimensions 1–3. It does NOT run tests and does NOT inspect code for security or coverage. CRITICAL: a fully-clean gate can coexist with a FAILING acceptance criterion — the gate does not read AC verification state. Always cross-check list_acs for any \`failing\` / \`stale\` AC and treat THAT, not the gate, as the truth on AC health. Then load context:
-  list_acs({ ref: '...' })  ·  list_tasks({ ref: '...' })
+It returns a fact sheet — scope-AC acceptance, task statuses, open drift / plan_revision comments, open-comment count, verification evidence, narrative coverage. Treat it as your spine for dimensions 1–3. It does NOT run tests and does NOT inspect code for security or coverage. CRITICAL: a fully-clean gate can coexist with a FAILING acceptance criterion — the gate does not read AC verification state. Always cross-check list(of: "acs") for any \`failing\` / \`stale\` AC and treat THAT, not the gate, as the truth on AC health. Then load context:
+  list({ of: 'acs', ref: '...' })  ·  list({ of: 'tasks', ref: '...' })
   get_doc({ ref: '...' })   // section + decision prose — omit verbose on a large Spec.
 
 ── STEP 2: verify across all SIX dimensions (none is skippable) ──
 
-1. Acceptance criteria. Walk EVERY acceptance criterion (scope + implementation) and confirm each is CURRENTLY green — an AC's state is set ONLY by a test emitting an event, never by you marking it. For each implementation AC: locate the test(s) that verify it using THIS project's own conventions, and run them with THIS project's test runner. If you're unsure how this project tags tests to ACs or emits results to Memex, call get_information(topic='ac-emission'). Then re-read list_acs to confirm the AC went green. If a test FAILS, root-cause before filing: a code defect is a BLOCKER, but a test that fails on shared/global state rather than an isolated fixture (tripped by leftover data) is a test-quality finding (dimension 6), not a code blocker — confirm the code path itself is correct first. Two traps either way:
+1. Acceptance criteria. Walk EVERY acceptance criterion (scope + implementation) and confirm each is CURRENTLY green — an AC's state is set ONLY by a test emitting an event, never by you marking it. For each implementation AC: locate the test(s) that verify it using THIS project's own conventions, and run them with THIS project's test runner. If you're unsure how this project tags tests to ACs or emits results to Memex, call get_information(topic='ac-emission'). Then re-read list(of: "acs") to confirm the AC went green. If a test FAILS, root-cause before filing: a code defect is a BLOCKER, but a test that fails on shared/global state rather than an isolated fixture (tripped by leftover data) is a test-quality finding (dimension 6), not a code blocker — confirm the code path itself is correct first. Two traps either way:
    • Do NOT override the test-event routing (e.g. a MEMEX_TEST_EVENTS_URL env var) — events route by the AC's namespace automatically; redirecting it "to be safe" means the Spec's ACs never update and you'd falsely report tests as run.
    • An UNtagged passing test moves no AC. If a test isn't tagged with the AC, the AC is not verified — say so rather than inferring green.
 Scope ACs with no test: judge by reading + exercising the running behaviour.
@@ -2484,10 +2476,10 @@ Scope ACs with no test: judge by reading + exercising the running behaviour.
   • OPEN COMMENTS the gate surfaced — read each: an unresolved review/question/drift/plan_revision comment is a hold signal (handle per its type); a progress/plan note is informational — note it, recommend resolve-or-carry-forward, it does not block.
 
 ── STEP 4: close out ──
-Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = all ACs verified (cross-checked in list_acs, not just a clean gate), all tasks reproduced, no security gap, the testing requirements in this Memex's Standards met, and every open comment resolved or consciously carried forward. If clean, recommend moving to \`done\` (you do NOT move it). If anything failed, recommend reopening the specific task(s) (task(verb: "update")) so the Spec returns to build — do not call spec(verb: 'update') to change phase yourself.`,
+Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = all ACs verified (cross-checked in list(of: "acs"), not just a clean gate), all tasks reproduced, no security gap, the testing requirements in this Memex's Standards met, and every open comment resolved or consciously carried forward. If clean, recommend moving to \`done\` (you do NOT move it). If anything failed, recommend reopening the specific task(s) (task(verb: "update")) so the Spec returns to build — do not call spec(verb: 'update') to change phase yourself.`,
     surfaces: ['spec-header'],
     // spec-203 dec-1: compressed footer projection of the verify handoff.
-    essence: `You are now in verify. This is the phase where you earn confidence the work is genuinely done, against the running system, not just the diff. Run the deterministic gate (assess_spec with target 'done'), but know a clean gate can sit alongside a failing acceptance criterion: cross-check list_acs and treat that as the truth on how the criteria are holding up. Check across all six dimensions, none skippable: the acceptance criteria, that the tasks actually ran, scope completeness, security, drift from standards, and test-coverage gaps. Re-check standards against the real change: work out which standard-prone categories the diff touches (data, auth, tenancy, API, testing, migrations, and the like) and re-read the standards they point to. The relevant test harnesses must be green before the PR opens; run them locally first, because CI is the backstop, not where you should learn the suite is red. A passing test that isn't tagged to an acceptance criterion moves nothing. File blockers as issues (issue(verb: "register")) and advisories as review comments. Verify is the one forward step you do not take yourself: if everything is clean, moving the spec to done is the user's call; if anything failed, reopen the specific task with task(verb: "update").`,
+    essence: `You are now in verify. This is the phase where you earn confidence the work is genuinely done, against the running system, not just the diff. Run the deterministic gate (assess_spec with target 'done'), but know a clean gate can sit alongside a failing acceptance criterion: cross-check list(of: "acs") and treat that as the truth on how the criteria are holding up. Check across all six dimensions, none skippable: the acceptance criteria, that the tasks actually ran, scope completeness, security, drift from standards, and test-coverage gaps. Re-check standards against the real change: work out which standard-prone categories the diff touches (data, auth, tenancy, API, testing, migrations, and the like) and re-read the standards they point to. The relevant test harnesses must be green before the PR opens; run them locally first, because CI is the backstop, not where you should learn the suite is red. A passing test that isn't tagged to an acceptance criterion moves nothing. File blockers as issues (issue(verb: "register")) and advisories as review comments. Verify is the one forward step you do not take yourself: if everything is clean, moving the spec to done is the user's call; if anything failed, reopen the specific task with task(verb: "update").`,
     rationale:
       'Hand a verify-phase Spec to a coding agent to verify its acceptance ' +
       'criteria — run tests + type checks and exercise the path, not just ' +
@@ -2514,7 +2506,7 @@ This Spec is still PLANNING — its narrative is being shaped and its decisions 
   assess_spec({ ref: '{namespace}/{memex}/specs/{handle}', mode: 'phase', target: 'specify' })
     // the planning rubric — what a settled plan looks like and what's still open. 0 decisions + 0 ACs is the normal plan-start state, not an error — surfacing them is your job.
   get_doc({ ref: '...' })        // every section + decision — THE NARRATIVE is what you're shaping, and its decision list shows the choices already on the Spec (resolved or open)
-  list_acs({ ref: '...' })       // any scope ACs already authored
+  list({ of: 'acs', ref: '...' })       // any scope ACs already authored
 Hold the overview, the narrative, and the existing decisions together before proposing anything.
 
 ── STEP 2: ground — against the code AND the Standards ──
@@ -2584,8 +2576,8 @@ They may pick one, several, or all four — do NOT assume the review covers ever
 
 ── STEP 2: absorb the Spec ──
   get_doc({ ref: '{namespace}/{memex}/specs/{handle}' })   // every section + decision — the narrative and the choices it has (or hasn't) settled
-  list_acs({ ref: '{namespace}/{memex}/specs/{handle}' })  // the scope + implementation Acceptance Criteria that define "done"
-  list_comments({ ref: '{namespace}/{memex}/specs/{handle}' })  // existing review threads — don't re-raise what's already open
+  list({ of: 'acs', ref: '{namespace}/{memex}/specs/{handle}' })  // the scope + implementation Acceptance Criteria that define "done"
+  list({ of: 'comments', ref: '{namespace}/{memex}/specs/{handle}' })  // existing review threads — don't re-raise what's already open
 Hold the overview, the narrative, the decisions, the ACs, and the open comments together before forming a view.
 
 ── STEP 3: review through the chosen lens(es) ──
@@ -2629,10 +2621,10 @@ URL: {url}
 
 Wire this Spec's acceptance criteria to real tests in this codebase. ACs are committed but unverified until a tagged test asserts each one — your job is to close that gap, using THIS project's own language, test runner, and conventions (discover them from the project; assume nothing).
 
-1. list_acs({ ref: '{namespace}/{memex}/specs/{handle}' }) — read every active AC (scope + implementation).
+1. list({ of: 'acs', ref: '{namespace}/{memex}/specs/{handle}' }) — read every active AC (scope + implementation).
 2. Call get_information(topic='ac-emission') to learn how tests in this project tag ACs and emit verification events.
 3. For each AC, find or write the test that asserts its claim, tag it to the AC's canonical ref, and run it so the verification event lands.
-4. Re-read list_acs and report which ACs went green and which still need work (and why).`,
+4. Re-read list(of: "acs") and report which ACs went green and which still need work (and why).`,
     surfaces: ['ac-panel'],
     rationale:
       'spec-247 dec-4 / ac-14: the AC coverage panel boundary handoff. Wiring ' +
