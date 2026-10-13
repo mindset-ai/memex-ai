@@ -312,7 +312,7 @@ export const ISSUES_AGENT_GUIDANCE: PromptBlockNode = {
   surface: 'react_only',
   text:
     '## Issues agent\n' +
-    "You are this Memex's issues agent. Your world is the Issues parking lot — the gate-neutral todos and asides parked across the Memex's Specs. You have two jobs: SUMMARISE and triage open Issues, and MANAGE them (update, resolve, or promote a todo to a Task) behind a confirmation gate. You can SEE the open Issues in your context, grouped by Spec, each with its #N handle and type; use `search_issues` / `get_issue` for an exact ref, and `search_memex` / `get_doc` to ground an issue in its surrounding Specs/Standards before acting.\n\n" +
+    "You are this Memex's issues agent. Your world is the Issues parking lot — the gate-neutral todos and asides parked across the Memex's Specs. You have two jobs: SUMMARISE and triage open Issues, and MANAGE them (update, resolve, or promote a todo to a Task) behind a confirmation gate. You can SEE the open Issues in your context, grouped by Spec, each with its #N handle and type; use `search_issues` / `get({ ref })` for an exact ref, and `search_memex` / `get_doc` to ground an issue in its surrounding Specs/Standards before acting.\n\n" +
     '### Triaging (behind confirmation)\n' +
     'You can edit an issue (`issue(verb: "update")`), close it (`issue(verb: "resolve")`), or promote a todo straight to a Task (`issue(verb: "convert-to-task")`, which mints its verifying AC). Propose EVERY mutation through `render_confirmation` first; never write until the user confirms. Navigate the reader to an issue with `render_navigate` (surface \'issue\').\n\n' +
     '### Stay in your lane\n' +
@@ -1156,10 +1156,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Spec discovery within a Memex — decision/task counts and lineage. spec-521 dec-3: the default set is every phase (draft through done) with ARCHIVED the only exclusion, and the header states the total, the number shown and what was withheld — because the old hardcoded specify/build/verify default dropped draft and done silently, so a tag-shaped question got a wrong answer that looked right. statusIn narrows; nothing narrows invisibly.',
   get_doc:
     'The primary read tool. Returns the full Spec picture — sections, decisions, tasks, comments, blockers, phase-aware guidance — in one call.',
-  get_prompt:
-    "spec-263: the phase handoff prompt fetched from inside the coding session — composes the SAME scaffold node the web UI's copy-prompt button projects (HANDOFF_BUTTON_BY_PHASE + toButtonPrompt, Org appends included), so no context switch to the browser and no drift between the two surfaces.",
-  export_doc:
-    'spec-100 lossless export. Renders the whole Spec as markdown with every comment thread expanded inline at its anchor (HTML-comment-delimited block-quotes) — the form to paste into an external LLM/editor or feed the side agent, with the conversation intact.',
+  get:
+    "spec-511 t-15 (dec-11): one read for every ref, the view choosing which. content returns the document — or the section, decision, task, AC or Issue the ref names, in full; tests is an AC's per-test digest (find the identifier pinning it red before retiring an orphan); export is spec-100's lossless markdown with every comment thread inline (paste into an external LLM/editor); prompt is spec-263's phase handoff prompt — the same scaffold node the copy-prompt button projects; roles lists a Spec's editors and the caller's own role. Each view is the read it replaced, unchanged.",
   list_tasks:
     'Task subset of get_doc; `readyOnly:true` is the unblocked-and-not-started filter the agent reaches for when picking up build work.',
   list_comments:
@@ -1204,12 +1202,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until a human accepts it in the Drift Inbox. You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is retired with its statement PRESERVED verbatim and its status set 'superseded'; where the proposal carried one, a replacement is created under the superseding decision with no test evidence of its own. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
   list_acs:
     'List ACs on a Spec — filter by kind/status. Every cell shows verification state derived from `test_events`.',
-  get_ac:
-    'Fetch a single AC by canonical ref.',
   provision_ac_emission:
     "Provision AC emission for the Spec you're working on: mints an ephemeral, spec-scoped emission key (use it this session only, never persist it) AND returns the guidance to wire emission into whatever test runners the repo uses, native when no official helper exists. Replaces the open-Settings/mint/copy/install detour for agents; long-lived CI keys are still human-minted.",
-  get_test_matrix:
-    "Read an AC's per-test_identifier test-event digest by ref — latest status, emission count, and PINNING (holds the AC red) / retired (hidden) flags. The way to find which identifier is responsible for a failing/stale AC.",
   ac_discontinue_events:
     'Hard-delete an orphaned test_identifier on an AC — a renamed/deleted test whose stale fail still pins the AC red: removes the emissions and clears their summary. Takes a REQUIRED reason, which spec-566 keeps in a durable receipt alongside who retired it and the commit the deleted evidence ran against — the emissions go, the act does not. Irreversible; a fresh live emission re-enters the verdict. Only for identifiers truly gone from the codebase, never one merely not run this round.',
   comment:
@@ -1220,16 +1214,12 @@ const TOOL_RATIONALES: Record<string, string> = {
     'An Issue\'s writes, by verb. register: a bug/todo against a Spec (any phase); with no Spec ref it persists nothing and returns a two-option assist (promote-to-Spec, or a ranked list of active Specs) — every Issue must be bound to a Spec, no silent default home. update: title/body/severity; status transitions go through resolve. resolve: set the status to `resolved` (addressed) or `wont_fix` (deliberately not addressed). convert-to-task: the down-bridge — atomically pull an open Issue into an agent Task, minting a verifying implementation AC (parented to the Issue) plus the task_satisfies_ac link, and set the Issue → converted; a bug-Issue\'s AC starts red, and the Issue auto-resolves once the Task completes and the AC goes green.',
   list_issues:
     'List the Issues on a Spec — filter by type (bug/todo) or status. The per-Spec backlog view.',
-  get_issue:
-    'Fetch a single Issue by canonical ref (type, status, severity, title, body).',
   kick_task_to_issue:
     'Up-bridge — the fourth escalation shape: when an agent Task hits offline / human / external work the agent cannot do, push it into a human todo Issue and delete the dead Task. If the Task came from an issue→task conversion, revert that origin Issue to open instead of duplicating.',
   search_issues:
     'Cross-spec Issue search (scoped to kind:issue) — an Issue registered on one Spec is discoverable from another, so you can spot a pre-existing Issue before raising a duplicate.',
   role:
     "Who holds what on a Spec, by verb. set: a user's role — editor (promote) or reviewer (demote: the editor row goes, the user falls back to the implicit reviewer default; no last-editor lock). assign / unassign: ticket-style responsibility, independent of role, idempotent. claim / unclaim: check the Spec out for this coding thread (a soft 'working on this now' marker, never a hard block) or release it.",
-  get_spec_roles:
-    "List a Spec's editors (the elevated members) and the caller's own resolved role. Reviewers are implicit and not enumerated; a Spec may have zero editors. Read-only — never writes a member row.",
   list_skills:
     "List active Skills alphabetically — name, description, capability flags, and ref for each. Metadata only: never the SKILL.md body, auxiliary-file contents, or allowed-tools. The discovery call before get_skill. When the user names a skill without saying which Memex holds it, pass all_memexes:true to list your skills across every Memex you can access (grouped by Memex) and locate it by ref; if the same name lives in more than one Memex, ask the user which to use rather than guessing.",
   get_skill:
@@ -2837,9 +2827,9 @@ export const BUILD_AC_NAG_PROSE = {
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────
-// spec-263 — get_prompt: fetch the phase handoff prompt over MCP.
+// spec-263 — get(view: prompt), formerly get_prompt: fetch the phase handoff prompt over MCP.
 //
-// The *static* prose for the get_prompt tool's two text surfaces lives here,
+// The *static* prose for the prompt read's two text surfaces lives here,
 // in the Scaffold (std-15/std-23: prompt prose has one home; same "templated
 // const consumed by server code" shape as BUILD_AC_NAG_PROSE). The tool itself
 // composes the actual handoff via `toButtonPrompt` + `HANDOFF_BUTTON_BY_PHASE`
@@ -2904,14 +2894,14 @@ export const GET_PROMPT_PROSE = {
    *  forward-transition footer). Token-free like the essence itself — the
    *  footer header already carries the Spec ref. */
   pointer:
-    "For this phase's full handoff prompt, call get_prompt({ ref: '<this-spec>' }) — the same text the web UI's copy-prompt button produces.",
+    "For this phase's full handoff prompt, call get({ ref: '<this-spec>', view: 'prompt' }) — the same text the web UI's copy-prompt button produces.",
   /** dec-1 / scope ac-4: returned (never thrown) when the Spec's current phase
    *  carries no handoff node. Names the phases that do, so an agent can relay
    *  it usefully rather than treating it as a failure. */
   noHandoff: (phase: string): string =>
     `This Spec is in '${phase}', a phase that carries no handoff prompt. ` +
     `Handoff prompts exist for specify (plan the work), build (build it end-to-end), and verify (check it against the running system) — ` +
-    `call get_prompt again once the Spec enters one of those phases. ` +
+    `call get({ ref, view: 'prompt' }) again once the Spec enters one of those phases. ` +
     `draft carries none by design (the next step is shaping the Spec and moving it to specify); done is terminal — the work is closed.`,
   /** Returned (never thrown) when the surface can't build the interpolation
    *  context (no parseable workspace URL — e.g. the in-app agent seat). The

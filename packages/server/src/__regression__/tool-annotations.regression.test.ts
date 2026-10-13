@@ -59,6 +59,9 @@ const READ_ONLY = new Set<string>([
   "search_issues",
   // Roles (spec-118): the read side of the roles tool surface.
   "get_spec_roles",
+  // spec-511 t-15: get(ref, view) folds get_ac, get_issue, get_test_matrix,
+  // export_doc, get_prompt and get_spec_roles — every view reads.
+  "get",
   // spec-360: propose_scaffold_change returns a structured PROPOSAL and writes
   // nothing — the write happens only on the admin's approval through the
   // existing scaffold route — so readOnlyHint: true.

@@ -241,6 +241,7 @@ describe("the other five verbs", () => {
 
 describe("the old names keep working through the alias layer (ac-11)", () => {
   it("all six old names reach the same rows as the new verbs", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ALIAS);
     const spec = await makeSpec("Aliases");
     const dec = (n: number) => `${spec.ref}/decisions/dec-${n}`;
@@ -257,5 +258,17 @@ describe("the old names keep working through the alias layer (ac-11)", () => {
       ["Two", "deleted", null],
       ["Three", "rejected", null],
     ]);
+  });
+
+  it("an old name carrying an argument the old tool silently ignored is now refused, and nothing is written", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // ignored arguments are now refused (scope)
+    const spec = await makeSpec("Ignored args");
+    await runRetired("create_decision", { ref: spec.ref, title: "Kept" });
+    const before = await rows(spec.id);
+    // resolve_decision never took `title`; it used to drop it and resolve.
+    await expect(
+      runRetired("resolve_decision", { ref: `${spec.ref}/decisions/dec-1`, resolution: "Postgres.", title: "Renamed" }),
+    ).rejects.toThrow(/`decision\(verb: "resolve"\)` does not take `title`/);
+    expect(await rows(spec.id)).toEqual(before);
   });
 });

@@ -355,7 +355,7 @@ describe("list_issues / get_issue / update_issue / resolve_issue round-trip", ()
     expect(list).toContain(issueRef);
     expect(list).toContain("Roundtrip bug");
 
-    const got = await spec("get_issue").handler({ ref: issueRef }, ctxFor(memexId, USER, true));
+    const got = await spec("get").handler({ ref: issueRef }, ctxFor(memexId, USER, true));
     expect(got).toContain("Roundtrip bug");
     expect(got).toContain("details");
 

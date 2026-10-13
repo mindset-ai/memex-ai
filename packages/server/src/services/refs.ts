@@ -112,6 +112,52 @@ function fail(input: string, reason: string): RefParseResult {
 }
 
 export function parseRef(input: string): RefParseResult {
+  const parsed = parseCanonicalRef(input);
+  if (parsed.ok) return parsed;
+  // spec-511 dec-10: refused, never normalised (std-10) — but name the canonical
+  // ref when the input determines it, so the caller recovers in one call.
+  const canonical = canonicalRefHint(input);
+  return canonical ? fail(input, `${parsed.reason} — did you mean "${canonical}"?`) : parsed;
+}
+
+const CHILD_TYPE_BY_PREFIX: ReadonlyMap<string, ChildType> = new Map(
+  Object.entries(CHILD_HANDLE_PREFIX).map(([type, prefix]) => [prefix, type as ChildType]),
+);
+
+// `doc-N` names both `docs` and `execution-plans`, so only these two are derivable.
+const DOC_TYPE_BY_PREFIX: ReadonlyMap<string, DocType> = new Map([
+  ["spec", "specs"],
+  ["std", "standards"],
+]);
+
+/** The canonical ref a malformed input unambiguously stands for, or null. Covers
+ *  the short forms measured on prod: a child handle without its type segment
+ *  (`…/doc-74/s-3`), an anchor (`…/spec-9#dec-2`), `d-N` for `dec-N`, a
+ *  singular type (`…/spec/9`) and a doc handle without its type (`…/spec-9`).
+ *  A bare handle has no Memex, so it is never completed (std-5). */
+function canonicalRefHint(input: string): string | null {
+  if (typeof input !== "string") return null;
+  const parts = input.replace("#", "/").split("/");
+  if (parts.length < 3) return null;
+  const [namespace, memex, ...rest] = parts;
+  let candidate: string[] | null = null;
+  if (rest.length === 1) {
+    const docType = DOC_TYPE_BY_PREFIX.get(rest[0].split("-")[0]);
+    if (docType) candidate = [docType, rest[0]];
+  } else if (rest.length === 2 && rest[0] === "spec" && isPositiveIntString(rest[1])) {
+    candidate = ["specs", `spec-${rest[1]}`];
+  } else if (rest.length === 3) {
+    const childType = CHILD_TYPE_BY_PREFIX.get(rest[2].split("-")[0]);
+    if (childType) candidate = [rest[0], rest[1], childType, rest[2]];
+  } else if (rest.length === 4 && rest[2] === "decisions" && /^d-[1-9][0-9]*$/.test(rest[3])) {
+    candidate = [rest[0], rest[1], rest[2], `dec-${rest[3].slice(2)}`];
+  }
+  if (!candidate) return null;
+  const canonical = [namespace, memex, ...candidate].join("/");
+  return parseCanonicalRef(canonical).ok ? canonical : null;
+}
+
+function parseCanonicalRef(input: string): RefParseResult {
   if (typeof input !== "string") {
     return fail(String(input), "input must be a string");
   }

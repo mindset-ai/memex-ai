@@ -213,7 +213,7 @@ describe("Typed comment MCP extensions (post-doc-14)", () => {
       anchorOffset: source.indexOf(" when a call"),
     });
 
-    const result = await callTool(actor.user.id, "export_doc", {
+    const result = await callTool(actor.user.id, "get", { view: "export",
       ref: refForDoc(actor, doc),
     });
     expect(result.isError).toBeFalsy();

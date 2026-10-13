@@ -87,6 +87,7 @@ import {
   handoffInterpolationContext,
 } from "./guidance-envelope.js";
 import {
+  type ReadView,
   MEMEX_DESC,
   VERBOSE_FIELD,
   isDocLikeKind,
@@ -561,92 +562,6 @@ export const docsTools: ToolSpec[] = [
     },
   },
   {
-    // spec-263 — the phase handoff prompt, fetched from inside the coding
-    // session. Same scaffold node, same composition path, same Org appends as
-    // the web UI's copy-prompt button: the two surfaces cannot drift (std-23).
-    name: "get_prompt",
-    annotations: { title: "Get handoff prompt", readOnlyHint: true, destructiveHint: false },
-    description:
-      "Get the handoff prompt for a Spec's CURRENT phase — the exact text the web UI's copy-prompt button produces (specify → plan handoff, build → build handoff, verify → verify handoff), composed from the shared Scaffold with your Org's additions included. " +
-      "Call it after orienting on a Spec or right after a phase transition, when you need the full handoff prompt to act on. " +
-      "Phases with no handoff (draft, done) return an explanation, never an error. Spec-only.",
-    schema: {
-      ref: z
-        .string()
-        .describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `get_prompt expects a doc-level Spec ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc } = resolved;
-      if (doc.docType !== "spec") {
-        throw new ValidationError(
-          `get_prompt expects a Spec; ${doc.handle} is a ${doc.docType}. Handoff prompts exist only on Specs.`,
-        );
-      }
-      // dec-1: select for the CURRENT phase through the SAME map the UI copy
-      // button and the footer essence select through (spec-203 dec-1) — node
-      // selection is single-source by construction. draft/done carry no node;
-      // explain, never throw or return empty (ac-7 / scope ac-4).
-      const phase = doc.status as Phase;
-      const buttonId = HANDOFF_BUTTON_BY_PHASE[phase];
-      if (!buttonId) return GET_PROMPT_PROSE.noHandoff(phase);
-      const baseUrl = await ctx.workspaceUrl(memexId);
-      const context = handoffInterpolationContext(baseUrl, doc);
-      if (!context) return GET_PROMPT_PROSE.noContext;
-      // dec-2: Org appends ride the composition, so the returned text is
-      // byte-identical to the UI button's clipboard output (PromptButton.tsx
-      // threads orgBlocks the same way).
-      const orgBlocks = ctx.getOrgBlocksForNudge
-        ? await ctx.getOrgBlocksForNudge()
-        : undefined;
-      const prompt = toButtonPrompt({
-        dataset: BASE_SCAFFOLD,
-        buttonId,
-        context,
-        orgBlocks,
-      });
-      if (prompt === null) {
-        // Unreachable while every HANDOFF_BUTTON_BY_PHASE id has a node in
-        // BASE_SCAFFOLD (pinned by shared tests) — a missing node is scaffold
-        // corruption, not a caller error.
-        throw new Error(`No PromptButtonNode found for buttonId="${buttonId}".`);
-      }
-      return prompt;
-    },
-  },
-  {
-    name: "export_doc",
-    annotations: { title: "Export document (lossless markdown)", readOnlyHint: true, destructiveHint: false },
-    description:
-      "Export a Spec as lossless markdown with every comment thread expanded inline at its anchor position (HTML-comment-delimited block-quotes). Floating comments are appended per section. This is the form to paste into an external LLM/editor, or hand to a colleague, without losing the conversation. `ref` is a doc-level canonical ref.",
-    schema: {
-      ref: z
-        .string()
-        .describe("Canonical ref to the document to export, e.g. `mindset/main/specs/spec-N`."),
-      // Carried for parity with the shared verbose contract (doc-20 t-10): every
-      // tool exposes VERBOSE_FIELD by identity. export_doc is always lossless, so
-      // the flag is a no-op here, but the field must be present for the audit.
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (!isDocLikeKind(resolved.entity.kind)) {
-        throw new ValidationError(
-          `export_doc expects a doc-level ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      return buildDocExportForm(resolved.memexId, resolved.doc.id);
-    },
-  },
-  {
     name: "create_doc",
     annotations: { title: "Create document", readOnlyHint: false, destructiveHint: false },
     description:
@@ -811,3 +726,69 @@ export const docsTools: ToolSpec[] = [
   },
   // ── Section CRUD ──────────────────────────────────────────
 ];
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_prompt` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const promptView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (!isDocLikeKind(resolved.entity.kind)) {
+      throw new ValidationError(
+        `get_prompt expects a doc-level Spec ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc } = resolved;
+    if (doc.docType !== "spec") {
+      throw new ValidationError(
+        `get_prompt expects a Spec; ${doc.handle} is a ${doc.docType}. Handoff prompts exist only on Specs.`,
+      );
+    }
+    // dec-1: select for the CURRENT phase through the SAME map the UI copy
+    // button and the footer essence select through (spec-203 dec-1) — node
+    // selection is single-source by construction. draft/done carry no node;
+    // explain, never throw or return empty (ac-7 / scope ac-4).
+    const phase = doc.status as Phase;
+    const buttonId = HANDOFF_BUTTON_BY_PHASE[phase];
+    if (!buttonId) return GET_PROMPT_PROSE.noHandoff(phase);
+    const baseUrl = await ctx.workspaceUrl(memexId);
+    const context = handoffInterpolationContext(baseUrl, doc);
+    if (!context) return GET_PROMPT_PROSE.noContext;
+    // dec-2: Org appends ride the composition, so the returned text is
+    // byte-identical to the UI button's clipboard output (PromptButton.tsx
+    // threads orgBlocks the same way).
+    const orgBlocks = ctx.getOrgBlocksForNudge
+      ? await ctx.getOrgBlocksForNudge()
+      : undefined;
+    const prompt = toButtonPrompt({
+      dataset: BASE_SCAFFOLD,
+      buttonId,
+      context,
+      orgBlocks,
+    });
+    if (prompt === null) {
+      // Unreachable while every HANDOFF_BUTTON_BY_PHASE id has a node in
+      // BASE_SCAFFOLD (pinned by shared tests) — a missing node is scaffold
+      // corruption, not a caller error.
+      throw new Error(`No PromptButtonNode found for buttonId="${buttonId}".`);
+    }
+    return prompt;
+  },
+};
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `export_doc` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const exportView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (!isDocLikeKind(resolved.entity.kind)) {
+      throw new ValidationError(
+        `export_doc expects a doc-level ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    return buildDocExportForm(resolved.memexId, resolved.doc.id);
+  },
+};

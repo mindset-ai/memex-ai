@@ -429,8 +429,13 @@ export async function composeGuidanceEnvelope(
     // on neither to set verbose nor to read through one tool). Read-path only — a
     // tool not in ORIENT_READ_TOOLS (every mutation) gets null and an untouched
     // footer (ac-7).
+    // spec-511 t-15: the tool whose READ this response is — get_doc for a `get`
+    // that delegated to get_doc's handler (ctx.readAs), so the orient overview,
+    // the verbose coverage header and the activity block match get_doc's exactly
+    // (ac-26). Nudges and Org additions still key on the called tool.
+    const readTool = ctx.readAs ?? ctx.toolName;
     const orientOverview =
-      ctx.toolName && ORIENT_READ_TOOLS.has(ctx.toolName)
+      readTool && ORIENT_READ_TOOLS.has(readTool)
         ? await craftStatusOverview(memexId, docId, state, phase)
         : null;
 
@@ -572,7 +577,7 @@ export async function composeGuidanceEnvelope(
       // self-labelling and re-derivable, so it is not persisted). The choke point
       // prepends it above the body, byte-identical to the former header block.
       const header =
-        ctx.toolName === "get_doc"
+        readTool === "get_doc"
           ? (await formatCoverageHeader(memexId, docId, state.doc.docType)) || undefined
           : undefined;
       // spec-122 dec-7 — the ACTIVITY/collision block rides this same footer seat
@@ -580,7 +585,7 @@ export async function composeGuidanceEnvelope(
       // before picking up a task (dec-7), so a mutation's output contract is
       // untouched. Appended to the guidance body so it flows through the one seat.
       const activity =
-        ctx.toolName === "get_doc" ? await craftActivityBlock(memexId, docId, ctx.userId) : null;
+        readTool === "get_doc" ? await craftActivityBlock(memexId, docId, ctx.userId) : null;
       const body = activity ? `${footer ?? ""}${footer ? "\n\n" : ""}${activity}` : footer;
       // spec-249 — the status overview LEADS the verbose footer too (flag-agnostic).
       const bodyWithOverview =
@@ -612,8 +617,9 @@ export async function composeGuidanceEnvelope(
         // spec-263 dec-4 (ac-11): the get_prompt pointer rides the essence
         // line — this terse seat covers the get_doc orient call AND the
         // assess_spec phase-mode response (neither has a surgical steer).
-        // Suppressed on get_prompt's own responses: the body IS the prompt.
-        if (ctx.toolName !== "get_prompt") lines.push(GET_PROMPT_PROSE.pointer);
+        // Suppressed on the prompt read's own responses (get(view: prompt), formerly
+        // get_prompt): the body IS the prompt.
+        if (ctx.toolOperation !== "get:prompt") lines.push(GET_PROMPT_PROSE.pointer);
       }
     }
     if (phase === "build") {
@@ -623,7 +629,7 @@ export async function composeGuidanceEnvelope(
     // spec-122 dec-7 — the ACTIVITY/collision block (ac-23/ac-24), scoped to the
     // get_doc orient call so mutation tools' terse footers are unchanged.
     const activity =
-      ctx.toolName === "get_doc" ? await craftActivityBlock(memexId, docId, ctx.userId) : null;
+      readTool === "get_doc" ? await craftActivityBlock(memexId, docId, ctx.userId) : null;
     if (activity) lines.push(activity);
     return compose(withLead(undefined), withSteer(lines.length > 0 ? lines.join("\n") : undefined));
   } catch {

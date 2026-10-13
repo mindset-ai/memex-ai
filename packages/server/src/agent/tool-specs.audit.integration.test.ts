@@ -796,7 +796,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff
   // explanation) — prompt prose interpolated from slugs/handles, never a UUID.
   // Output asserted byte-for-byte in agent/get-prompt.spec-263.integration.
-  ["get_prompt", "Read-only prompt tool — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
+  // spec-511 t-15: get_prompt is get(view: prompt); skipped per operation.
+  ["get:prompt", "Read-only prompt view — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
   // provision_ac_emission (spec-234) returns a raw emission key + integration guidance
   // markdown, not a terse `ref:` entity confirmation. Exercised end-to-end in
   // agent/spec-234-provision-ac-emission.integration.
@@ -810,12 +811,12 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // spec-127 test-event tools all lead with the AC `ref:` and emit no UUID; that
   // ref-emission is asserted directly in mcp/test-event-tools.integration. A
   // dedicated probe here would need a throwaway AC + seeded test_events fixture.
-  ["get_test_matrix", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
   ["ac_discontinue_events", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
   // export_doc (spec-100) returns a lossless full-document markdown export (every
   // comment thread expanded inline), not a per-entity confirmation — the terse
   // ref:/no-UUID invariant doesn't apply. Exercised in doc-export.integration.
-  ["export_doc", "lossless full-document markdown export, not a per-entity confirmation; covered by doc-export.integration"],
+  // spec-511 t-15: export_doc is get(view: export); skipped per operation.
+  ["get:export", "lossless full-document markdown export, not a per-entity confirmation; covered by doc-export.integration"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -1381,9 +1382,14 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         "list_acs",
         { input: () => ({ ref: docRef(slugs, docHandle) }) },
       ],
+      // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
       [
-        "get_ac",
-        { input: () => ({ ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
+        "get:content",
+        { input: () => ({ view: "content", ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
+      ],
+      [
+        "get:tests",
+        { input: () => ({ view: "tests", ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
       ],
       [
         "ac:update",
@@ -1423,10 +1429,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       ["list_issues", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
-      [
-        "get_issue",
-        { input: () => ({ ref: childRef(slugs, docHandle, "issues", issueSeqForGet) }) },
-      ],
+      // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
+      // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [
         "issue:update",
         {
@@ -1466,7 +1470,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       // ── Per-Spec roles + assignment (spec-118) ──
-      ["get_spec_roles", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
+      ["get:roles", { input: () => ({ view: "roles", ref: docRef(slugs, docHandle) }) }],
       [
         "role:set",
         { input: () => ({ verb: "set", ref: docRef(slugs, docHandle), user: userId, role: "editor" }) },
@@ -1555,7 +1559,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
 
   it("REF_PROBE_SKIP entries reference real specs", () => {
     const names = new Set<string>(toolSpecs.map((s) => s.name));
-    const stale = [...REF_PROBE_SKIP.keys()].filter((n) => !names.has(n));
+    // A `tool:verb` entry is stale unless the tool declares that verb (spec-511 t-15).
+    const stale = [...REF_PROBE_SKIP.keys()].filter((n) =>
+      n.includes(":") ? !operationsOf(n.split(":")[0]).includes(n as never) : !names.has(n),
+    );
     expect(stale, stale.length === 0 ? "" : `stale SKIP entries: ${stale.join(", ")}`).toEqual([]);
   });
 
@@ -1570,7 +1577,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       const verbKeys = operationsOf(spec.name);
       const keys = [...cases.keys()];
       if (verbKeys.length > 1) {
-        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+        // spec-511 t-15: one verb may be skipped on its own (`get:prompt`), with its reason.
+        for (const key of verbKeys) if (!keys.includes(key) && !REF_PROBE_SKIP.has(key)) missing.push(key);
       } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
         missing.push(spec.name);
       }

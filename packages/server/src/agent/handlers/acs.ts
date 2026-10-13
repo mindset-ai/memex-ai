@@ -48,6 +48,7 @@ import {
   formatAcCoverageSummary,
 } from "./guidance-envelope.js";
 import {
+  type ReadView,
   VERBOSE_FIELD,
   isDocLikeKind,
   reqCtx,
@@ -680,114 +681,13 @@ export const acsTools: ToolSpec[] = [
         });
         tailParts.push(
           `${failingRows.length} failing AC${failingRows.length === 1 ? "" : "s"} — if a pinning test was renamed/deleted in the codebase, ` +
-            `it's an orphan: retire it with \`ac_discontinue_events(ref, test_identifier)\` (inspect first with \`get_test_matrix(ref)\`). ` +
+            `it's an orphan: retire it with \`ac_discontinue_events(ref, test_identifier)\` (inspect first with \`get({ ref, view: 'tests' })\`). ` +
             `See \`get_information(topic='orphaned-test-events')\`.\n${pinLines.join("\n")}`,
         );
       }
       const tail = tailParts.length > 0 ? `\n\n${tailParts.join("\n\n")}` : "";
 
       return `${header}\n\n${lines.join("\n")}${tail}`;
-    },
-  },
-  {
-    name: "get_ac",
-    annotations: { title: "Get acceptance criterion", readOnlyHint: true, destructiveHint: false },
-    description:
-      "Get a single AC by canonical ref. Returns the kind, status, statement, " +
-      "and (in verbose mode) the full record.",
-    schema: {
-      ref: z.string().describe(
-        "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-      ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "ac") {
-        throw new ValidationError(
-          `get_ac expects an ac ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const ac = entity.row;
-      const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
-
-      // spec-127 ac-6: when this AC is held red, name the pinning identifier(s)
-      // and point to the ref-keyed retire path, so an agent inspecting an AC it
-      // just broke by renaming a test discovers and clears its own orphan. The
-      // digest read is best-effort — a miss never fails get_ac.
-      let orphanHint = "";
-      try {
-        const digest = await listTestEventDigestForAc(memexId, ac.id);
-        const pinning = digest.filter((d) => d.pinning);
-        if (pinning.length > 0) {
-          const ids = pinning
-            .map((d) => `"${d.testIdentifier === "" ? "(no identifier)" : d.testIdentifier}"`)
-            .join(", ");
-          orphanHint =
-            `\n⚠ This AC reads failing — pinned by ${ids}. If a pinning test was renamed/deleted in the codebase, ` +
-            `it's an orphan: retire it with \`ac_discontinue_events(ref="${acRef}", test_identifier=…)\` ` +
-            `(inspect with \`get_test_matrix(ref="${acRef}")\`). See \`get_information(topic='orphaned-test-events')\`.`;
-        }
-      } catch {
-        // Best-effort.
-      }
-
-      if (ctx.verbose) {
-        return `ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"${orphanHint}`;
-      }
-      return `ref: ${acRef} [${ac.kind}, ${ac.status}] "${ac.statement}"${orphanHint}`;
-    },
-  },
-  {
-    name: "get_test_matrix",
-    annotations: {
-      title: "Read an AC's test-event matrix",
-      readOnlyHint: true,
-      destructiveHint: false,
-    },
-    description:
-      "Read the per-`test_identifier` test-event digest for one AC, keyed by its " +
-      "canonical ref. One row per identifier: latest (non-hidden) status, last run " +
-      "time, emission count, and two flags — `PINNING red` (this identifier's latest " +
-      "emission is fail/error, so it holds the AC red) and `retired (hidden)` (a legacy " +
-      "hidden row, invisible to the verdict — kept for audit; the column is frozen). " +
-      "Use this when an AC reads `failing`/`stale` " +
-      "to find WHICH identifier is responsible — then, if you renamed/deleted that test " +
-      "in the codebase, retire its orphan with `ac_discontinue_events`. See " +
-      "`get_information(topic='orphaned-test-events')`.",
-    schema: {
-      ref: z.string().describe(
-        "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
-      ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "ac") {
-        throw new ValidationError(
-          `get_test_matrix expects an ac ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      const acRef = buildChildRef(slugs, doc, { type: "acs", seq: entity.row.seq });
-      const rows = await listTestEventDigestForAc(memexId, entity.row.id);
-      if (rows.length === 0) {
-        return `ref: ${acRef}\nNo test events recorded for this AC yet.`;
-      }
-      const lines = rows.map((r) => {
-        const id = r.testIdentifier === "" ? "(no identifier)" : r.testIdentifier;
-        const status = r.hidden ? "retired" : (r.latestStatus ?? "—");
-        const last = r.latestRunAt ? r.latestRunAt.toISOString() : "—";
-        const flags: string[] = [];
-        if (r.pinning) flags.push("PINNING red");
-        if (r.hidden) flags.push("retired (hidden)");
-        const flagStr = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
-        return `- ${id} — latest ${status}, ${r.count} emission${r.count === 1 ? "" : "s"}, last ${last}${flagStr}`;
-      });
-      return `ref: ${acRef}\n${lines.join("\n")}`;
     },
   },
   {
@@ -805,13 +705,13 @@ export const acsTools: ToolSpec[] = [
       "the same thing the UI 'Delete test events' button does. There is no undo — but a " +
       "fresh live emission of the same identifier re-enters the verdict on its own. Only " +
       "retire an identifier you KNOW no longer exists in the codebase — not one that merely " +
-      "wasn't run this round. Find the identifier with `get_test_matrix`.",
+      "wasn't run this round. Find the identifier with `get({ ref, view: 'tests' })`.",
     schema: {
       ref: z.string().describe(
         "Canonical ref to the AC, e.g. `mindset/main/specs/spec-N/acs/ac-N`.",
       ),
       test_identifier: z.string().describe(
-        "The exact test_identifier to retire (as shown by get_test_matrix), " +
+        "The exact test_identifier to retire (as shown by get(view: 'tests')), " +
           "e.g. `tests/cache.test.ts::uses redis`.",
       ),
       reason: z.string().describe(
@@ -941,3 +841,79 @@ export const acsTools: ToolSpec[] = [
 
   // ── Task CRUD ────────────────────────────────────────────
 ];
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_ac` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const acContentView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "ac") {
+      throw new ValidationError(
+        `get_ac expects an ac ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    const ac = entity.row;
+    const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
+
+    // spec-127 ac-6: when this AC is held red, name the pinning identifier(s)
+    // and point to the ref-keyed retire path, so an agent inspecting an AC it
+    // just broke by renaming a test discovers and clears its own orphan. The
+    // digest read is best-effort — a miss never fails get_ac.
+    let orphanHint = "";
+    try {
+      const digest = await listTestEventDigestForAc(memexId, ac.id);
+      const pinning = digest.filter((d) => d.pinning);
+      if (pinning.length > 0) {
+        const ids = pinning
+          .map((d) => `"${d.testIdentifier === "" ? "(no identifier)" : d.testIdentifier}"`)
+          .join(", ");
+        orphanHint =
+          `\n⚠ This AC reads failing — pinned by ${ids}. If a pinning test was renamed/deleted in the codebase, ` +
+          `it's an orphan: retire it with \`ac_discontinue_events(ref="${acRef}", test_identifier=…)\` ` +
+          `(inspect with \`get({ ref: "${acRef}", view: 'tests' })\`). See \`get_information(topic='orphaned-test-events')\`.`;
+      }
+    } catch {
+      // Best-effort.
+    }
+
+    if (ctx.verbose) {
+      return `ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"${orphanHint}`;
+    }
+    return `ref: ${acRef} [${ac.kind}, ${ac.status}] "${ac.statement}"${orphanHint}`;
+  },
+};
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_test_matrix` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const testsView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "ac") {
+      throw new ValidationError(
+        `get_test_matrix expects an ac ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    const acRef = buildChildRef(slugs, doc, { type: "acs", seq: entity.row.seq });
+    const rows = await listTestEventDigestForAc(memexId, entity.row.id);
+    if (rows.length === 0) {
+      return `ref: ${acRef}\nNo test events recorded for this AC yet.`;
+    }
+    const lines = rows.map((r) => {
+      const id = r.testIdentifier === "" ? "(no identifier)" : r.testIdentifier;
+      const status = r.hidden ? "retired" : (r.latestStatus ?? "—");
+      const last = r.latestRunAt ? r.latestRunAt.toISOString() : "—";
+      const flags: string[] = [];
+      if (r.pinning) flags.push("PINNING red");
+      if (r.hidden) flags.push("retired (hidden)");
+      const flagStr = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
+      return `- ${id} — latest ${status}, ${r.count} emission${r.count === 1 ? "" : "s"}, last ${last}${flagStr}`;
+    });
+    return `ref: ${acRef}\n${lines.join("\n")}`;
+  },
+};

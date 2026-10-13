@@ -41,6 +41,7 @@ import {
   suggestActiveSpecsForIssue,
 } from "./related-issues.js";
 import {
+  type ReadView,
   MEMEX_DESC,
   VERBOSE_FIELD,
   reqCtx,
@@ -380,36 +381,6 @@ export const issuesTools: ToolSpec[] = [
     },
   },
   {
-    name: "get_issue",
-    annotations: { title: "Get issue", readOnlyHint: true, destructiveHint: false },
-    description:
-      "Get a single Issue by canonical ref. Returns the type, status, severity, title, and " +
-      "(in verbose mode) the body.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "issue") {
-        throw new ValidationError(
-          `get_issue expects an issue ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      // Re-fetch through the service so tenancy is asserted in the service layer
-      // (std-7) rather than relied on from the resolver alone.
-      const issue = await getIssueById(memexId, entity.row.id);
-      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: issue.seq });
-      const sev = issue.severity ? `, ${issue.severity}` : "";
-      if (ctx.verbose) {
-        return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
-      }
-      return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
-    },
-  },
-  {
     name: "kick_task_to_issue",
     annotations: { title: "Kick task to issue", readOnlyHint: false, destructiveHint: true },
     description:
@@ -500,3 +471,28 @@ export const issuesTools: ToolSpec[] = [
   // on the unified bus (std-8, ac-20). Tenancy is 404-not-403 via the service
   // layer (std-7). A USER target is given as an email or a user id.
 ];
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_issue` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const issueContentView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "issue") {
+      throw new ValidationError(
+        `get_issue expects an issue ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    // Re-fetch through the service so tenancy is asserted in the service layer
+    // (std-7) rather than relied on from the resolver alone.
+    const issue = await getIssueById(memexId, entity.row.id);
+    const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: issue.seq });
+    const sev = issue.severity ? `, ${issue.severity}` : "";
+    if (ctx.verbose) {
+      return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
+    }
+    return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
+  },
+};
