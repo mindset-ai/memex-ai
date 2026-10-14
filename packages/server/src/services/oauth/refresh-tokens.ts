@@ -289,7 +289,7 @@ async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
     }
     const graceAgeMs = Date.now() - current.consumedAt.getTime();
     if (graceAgeMs >= REFRESH_REUSE_GRACE_MS) {
-      return { reuseChainId: current.chainId } as const;
+      return { kind: "reuse", chainId: current.chainId } as const;
     }
     if (current.expiresAt.getTime() < Date.now()) {
       throw new ValidationError("invalid_grant: refresh token expired");
@@ -304,12 +304,12 @@ async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
       },
       tx,
     );
-    return { current, minted, graceAgeMs } as const;
+    return { kind: "grace", current, minted, graceAgeMs } as const;
   });
 
-  if ("reuseChainId" in outcome) {
-    await revokeChain(outcome.reuseChainId);
-    throw new RefreshTokenReuseError(outcome.reuseChainId);
+  if (outcome.kind === "reuse") {
+    await revokeChain(outcome.chainId);
+    throw new RefreshTokenReuseError(outcome.chainId);
   }
 
   const { current, minted, graceAgeMs } = outcome;
