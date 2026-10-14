@@ -16,7 +16,7 @@
 //      same chain instead of revoking. Past the window, step 3 applies.
 
 import { createHash, randomBytes } from "node:crypto";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, gte } from "drizzle-orm";
 import { db, type Db } from "../../db/connection.js";
 import { oauthRefreshTokens } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
@@ -268,9 +268,11 @@ export async function rotateRefreshToken(
  * chain (dec-2: no plaintext stored, earlier successors tolerated). Past it
  * → reuse: revoke the whole chain (dec-3, spec-31 dec-7(c)).
  *
- * The row is re-read under FOR UPDATE so a chain revoked meanwhile is never
- * revived. The chain revoke runs on the outer `db` after the tx so it commits
- * even though we throw.
+ * The row is re-read under FOR UPDATE, and a grace mint is refused when any
+ * row of the chain was revoked since the rotation — a user revoking the
+ * successor (RFC 7009 /revoke, Settings) must not be undone by replaying its
+ * predecessor. The chain revoke runs on the outer `db` after the tx so it
+ * commits even though we throw.
  */
 async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
   const outcome = await db.transaction(async (tx) => {
@@ -279,12 +281,9 @@ async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
       .from(oauthRefreshTokens)
       .where(eq(oauthRefreshTokens.id, rowId))
       .for("update");
-    if (!current || current.revokedAt) {
-      throw new ValidationError("invalid_grant: refresh token revoked");
-    }
-    if (!current.consumedAt) {
-      // Unreachable by construction: both callers saw it consumed, and a
-      // consume is never undone once committed.
+    if (!current?.consumedAt) {
+      // Unreachable by construction: both callers saw the row consumed, and
+      // neither a consume nor a row is ever undone once committed.
       throw new ValidationError("invalid_grant: refresh token state changed");
     }
     const graceAgeMs = Date.now() - current.consumedAt.getTime();
@@ -293,6 +292,24 @@ async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
     }
     if (current.expiresAt.getTime() < Date.now()) {
       throw new ValidationError("invalid_grant: refresh token expired");
+    }
+    // The tolerance absorbs clock skew between instances: the successor is
+    // minted at consumed_at, so no revoke of it can predate that.
+    const [revokedSinceRotation] = await tx
+      .select({ id: oauthRefreshTokens.id })
+      .from(oauthRefreshTokens)
+      .where(
+        and(
+          eq(oauthRefreshTokens.chainId, current.chainId),
+          gte(
+            oauthRefreshTokens.revokedAt,
+            new Date(current.consumedAt.getTime() - REFRESH_REUSE_GRACE_MS),
+          ),
+        ),
+      )
+      .limit(1);
+    if (revokedSinceRotation) {
+      throw new ValidationError("invalid_grant: refresh token revoked");
     }
     const minted = await mintRefreshToken(
       {

@@ -374,6 +374,17 @@ describe("OAuth e2e — full connector flow", () => {
     const reusedRefreshBody = (await reusedRefreshRes.json()) as { error: string };
     expect(reusedRefreshBody.error).toBe("invalid_grant");
 
+    // The grace branch minted in 7a dies with the chain too (spec-586 dec-3).
+    const gracedRefreshRes = await app.fetch(
+      new Request(tokenEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: refreshBody(graced.refresh_token),
+      }),
+    );
+    expect(gracedRefreshRes.status).toBe(400);
+    expect(((await gracedRefreshRes.json()) as { error: string }).error).toBe("invalid_grant");
+
     // ── 8. POST /api/oauth/revoke — RFC 7009 always returns 200 ──────────
     const revokeRes = await app.fetch(
       new Request(revocationEndpoint, {

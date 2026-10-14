@@ -797,6 +797,61 @@ describe("OAuth integration: refresh reuse grace window (spec-586)", () => {
     expect(ownedRows.every((r) => r.revokedAt === null)).toBe(true);
   });
 
+  it("a revoke issued after the rotation is not undone by replaying the predecessor in the window", async () => {
+    tagAc(S586_AC_7);
+    const { client, first } = await chainFixture("Grace after revoke");
+    const second = await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    // RFC 7009 /revoke (or Settings → revoke) kills only the presented token.
+    await revokeRefreshToken(second.refreshToken, client.id);
+
+    await expect(
+      rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
+    ).rejects.toThrow(/revoked/);
+
+    const rows = await chainRows(first.chainId);
+    expect(rows.length).toBe(2); // no branch minted
+    // invalid_grant only: the user's revoke is honoured, not escalated to a chain revoke.
+    const firstHash = createHash("sha256").update(first.refreshToken).digest("hex");
+    expect(rows.find((r) => r.tokenHash === firstHash)!.revokedAt).toBeNull();
+  });
+
+  it("past the window, a replay after a user revoke still revokes the whole chain", async () => {
+    tagAc(S586_AC_9);
+    const { client, first } = await chainFixture("Reuse after revoke");
+    const second = await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    await revokeRefreshToken(second.refreshToken, client.id);
+    await ageConsumedAt(first.refreshToken, 31_000);
+
+    await expect(
+      rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
+    ).rejects.toBeInstanceOf(RefreshTokenReuseError);
+    const rows = await chainRows(first.chainId);
+    expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
+  });
+
+  it("a revoke older than the rotation does not disable the window for the chain", async () => {
+    tagAc(S586_AC_5);
+    const { userId, client, first } = await chainFixture("Grace old revoke");
+    // An earlier, unrelated per-token revoke on the same chain (a sibling minted
+    // and revoked well before this rotation).
+    const sibling = await mintRefreshToken({
+      clientId: client.id,
+      userId,
+      orgId: null,
+      scopes: ["memex.full"],
+      chainId: first.chainId,
+    });
+    await revokeRefreshToken(sibling.refreshToken, client.id);
+    await db
+      .update(oauthRefreshTokens)
+      .set({ revokedAt: new Date(Date.now() - 120_000) })
+      .where(eq(oauthRefreshTokens.tokenHash, createHash("sha256").update(sibling.refreshToken).digest("hex")));
+
+    await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    const retried = await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    expect(retried.graceAgeMs).not.toBeNull();
+  });
+
   it("a grace rotation mints a new branch in the same chain; both successors stay usable", async () => {
     tagAc(S586_AC_8);
     const { userId, client, first } = await chainFixture("Grace branch");
