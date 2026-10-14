@@ -48,9 +48,11 @@ const SPEC275_AC_2 = "mindset-prod/memex-building-itself/specs/spec-275/acs/ac-2
 const SPEC_31_AC_1 = "mindset-prod/memex-building-itself/specs/spec-31/acs/ac-1";
 
 // spec-586 — a replay inside the 30 s grace window is answered 200 and logged
-// as `[OAuth refresh grace]`, never as `[OAuth refresh reuse]`.
+// as `[OAuth refresh grace]`, never as `[OAuth refresh reuse]`; past the window
+// it is still a 401 logged as `[OAuth refresh reuse]`.
 const SPEC586_AC_3 = "mindset-prod/memex-building-itself/specs/spec-586/acs/ac-3";
 const SPEC586_AC_10 = "mindset-prod/memex-building-itself/specs/spec-586/acs/ac-10";
+const SPEC586_AC_9 = "mindset-prod/memex-building-itself/specs/spec-586/acs/ac-9";
 
 const originalFlag = process.env.OAUTH_ENABLED;
 
@@ -86,6 +88,7 @@ describe("OAuth e2e — full connector flow", () => {
     tagAc(SPEC_31_AC_1);
     tagAc(SPEC586_AC_10);
     tagAc(SPEC586_AC_3);
+    tagAc(SPEC586_AC_9);
     // Lazy-import the app so OAUTH_ENABLED is read after beforeAll set it.
     const { app } = await import("../app.js");
 
