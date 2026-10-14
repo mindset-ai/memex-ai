@@ -10,6 +10,10 @@
 //   3. If a token in the chain is re-presented AFTER it was already
 //      consumed → reuse signal. Per dec-7(c): revoke every row sharing
 //      chain_id (the lineage), but NOT the user's other chains.
+//   4. spec-586: a re-presentation within REFRESH_REUSE_GRACE_MS of the
+//      rotation is the same client retrying (sessions sharing a credential
+//      refreshing together, or a lost response) → mint a new branch in the
+//      same chain instead of revoking. Past the window, step 3 applies.
 
 import { createHash, randomBytes } from "node:crypto";
 import { eq, and, isNull } from "drizzle-orm";
@@ -20,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { mutate } from "../mutate.js";
 
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days per dec-3
+const REFRESH_REUSE_GRACE_MS = 30_000; // spec-586 dec-1
 
 /**
  * Test-only hook. The rollback integration test sets this to a function
@@ -106,6 +111,11 @@ export interface RotatedRefreshToken {
   orgId: string | null;
   scopes: string[];
   expiresAt: Date;
+  /**
+   * spec-586: ms since the presented token's rotation when this call was
+   * served through the reuse grace window; null for an ordinary rotation.
+   */
+  graceAgeMs: number | null;
 }
 
 export class RefreshTokenReuseError extends Error {
@@ -117,15 +127,16 @@ export class RefreshTokenReuseError extends Error {
 
 /**
  * Single-use rotation. Atomically marks the presented token consumed (only if
- * NOT already consumed) and mints a new one in the same chain. On reuse →
- * throws RefreshTokenReuseError and revokes every row in the chain.
+ * NOT already consumed) and mints a new one in the same chain. An already
+ * consumed token goes to serveConsumedToken: a new branch inside the
+ * spec-586 grace window, otherwise RefreshTokenReuseError + chain revoke.
  *
  * Atomicity (t-30): the consume + mint pair runs inside a single DB
  * transaction so a crash between them can't orphan the chain (no consumed
- * old token without a freshly-minted successor). Reuse detection is handled
- * BEFORE the tx — on the already-consumed and concurrent-consume branches
- * we revoke the chain via the outer `db` (those revokes MUST persist even
- * though we throw, so they cannot live inside a rolled-back tx).
+ * old token without a freshly-minted successor). The already-consumed and
+ * concurrent-consume branches are served outside this tx by
+ * serveConsumedToken, whose chain revoke runs on the outer `db` (it MUST
+ * persist even though we throw, so it cannot live inside a rolled-back tx).
  *
  * Caller MAPS:
  *   - RefreshTokenReuseError → 401 invalid_grant + log security event
@@ -156,12 +167,10 @@ export async function rotateRefreshToken(
     throw new ValidationError("invalid_grant: refresh token revoked");
   }
 
-  // Reuse detection: this token was already consumed before this call.
-  // Per dec-7(c) revoke the entire chain. We do this on the outer `db` so
-  // the chain revoke commits even though we throw immediately after.
+  // Already consumed before this call: a retry inside the grace window, or
+  // reuse past it (spec-586 dec-1 / dec-3).
   if (row.consumedAt) {
-    await revokeChain(row.chainId);
-    throw new RefreshTokenReuseError(row.chainId);
+    return serveConsumedToken(row.id);
   }
 
   if (row.expiresAt.getTime() < Date.now()) {
@@ -172,12 +181,12 @@ export async function rotateRefreshToken(
   // atomic. If anything throws inside the tx, Drizzle rolls back the
   // consume, leaving the OLD token usable for a retry.
   //
-  // The concurrent-consume branch (0 rows updated) needs to (a) NOT mint a
-  // new token and (b) revoke the chain durably. We achieve both by throwing
-  // a private sentinel out of the tx (rolls back the no-op consume), then
-  // catching it outside and revoking the chain on `db`.
+  // The concurrent-consume branch (0 rows updated) means a parallel call
+  // consumed this row first. We throw a private sentinel out of the tx (rolls
+  // back the no-op consume), then serve the row as consumed outside it — the
+  // grace window absorbs this case (spec-586), reuse past it revokes.
   class ConcurrentConsumeError extends Error {
-    constructor(public readonly chainId: string) {
+    constructor(public readonly rowId: string) {
       super("concurrent consume");
     }
   }
@@ -209,9 +218,9 @@ export async function rotateRefreshToken(
 
       if (consumed.length === 0) {
         // Concurrent rotation already consumed this row. Throw to roll back
-        // (no-op anyway since the UPDATE matched 0 rows). Outer catch will
-        // revoke the chain on `db` and surface RefreshTokenReuseError.
-        throw new ConcurrentConsumeError(row.chainId);
+        // (no-op anyway since the UPDATE matched 0 rows). Outer catch serves
+        // it through the consumed-token path.
+        throw new ConcurrentConsumeError(row.id);
       }
 
       // Test hook: lets the rollback test fault-inject between consume and
@@ -237,8 +246,7 @@ export async function rotateRefreshToken(
     });
   } catch (err) {
     if (err instanceof ConcurrentConsumeError) {
-      await revokeChain(err.chainId);
-      throw new RefreshTokenReuseError(err.chainId);
+      return serveConsumedToken(err.rowId);
     }
     throw err;
   }
@@ -250,6 +258,69 @@ export async function rotateRefreshToken(
     orgId: row.orgId,
     scopes: row.scopes,
     expiresAt: minted.expiresAt,
+    graceAgeMs: null,
+  };
+}
+
+/**
+ * spec-586: answer a refresh token that was already consumed. Within
+ * REFRESH_REUSE_GRACE_MS of its rotation → mint a NEW branch in the same
+ * chain (dec-2: no plaintext stored, earlier successors tolerated). Past it
+ * → reuse: revoke the whole chain (dec-3, spec-31 dec-7(c)).
+ *
+ * The row is re-read under FOR UPDATE so a chain revoked meanwhile is never
+ * revived. The chain revoke runs on the outer `db` after the tx so it commits
+ * even though we throw.
+ */
+async function serveConsumedToken(rowId: string): Promise<RotatedRefreshToken> {
+  const outcome = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(oauthRefreshTokens)
+      .where(eq(oauthRefreshTokens.id, rowId))
+      .for("update");
+    if (!current || current.revokedAt) {
+      throw new ValidationError("invalid_grant: refresh token revoked");
+    }
+    if (!current.consumedAt) {
+      // Unreachable by construction: both callers saw it consumed, and a
+      // consume is never undone once committed.
+      throw new ValidationError("invalid_grant: refresh token state changed");
+    }
+    const graceAgeMs = Date.now() - current.consumedAt.getTime();
+    if (graceAgeMs >= REFRESH_REUSE_GRACE_MS) {
+      return { reuseChainId: current.chainId } as const;
+    }
+    if (current.expiresAt.getTime() < Date.now()) {
+      throw new ValidationError("invalid_grant: refresh token expired");
+    }
+    const minted = await mintRefreshToken(
+      {
+        clientId: current.clientId,
+        userId: current.userId,
+        orgId: current.orgId,
+        scopes: current.scopes,
+        chainId: current.chainId,
+      },
+      tx,
+    );
+    return { current, minted, graceAgeMs } as const;
+  });
+
+  if ("reuseChainId" in outcome) {
+    await revokeChain(outcome.reuseChainId);
+    throw new RefreshTokenReuseError(outcome.reuseChainId);
+  }
+
+  const { current, minted, graceAgeMs } = outcome;
+  return {
+    refreshToken: minted.refreshToken,
+    chainId: minted.chainId,
+    userId: current.userId,
+    orgId: current.orgId,
+    scopes: current.scopes,
+    expiresAt: minted.expiresAt,
+    graceAgeMs,
   };
 }
 

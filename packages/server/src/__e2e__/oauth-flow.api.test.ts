@@ -14,7 +14,7 @@
 //   - DATABASE_URL pointing at a Postgres with 0045_add_oauth applied.
 //   - OAUTH_ENABLED=1 — the test sets this in beforeAll.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { inArray, eq } from "drizzle-orm";
@@ -46,6 +46,11 @@ const SPEC275_AC_2 = "mindset-prod/memex-building-itself/specs/spec-275/acs/ac-2
 // and finally authenticates a real /mcp tools/list with the minted access
 // token — no human step, no copy-paste.
 const SPEC_31_AC_1 = "mindset-prod/memex-building-itself/specs/spec-31/acs/ac-1";
+
+// spec-586 — a replay inside the 30 s grace window is answered 200 and logged
+// as `[OAuth refresh grace]`, never as `[OAuth refresh reuse]`.
+const SPEC586_AC_3 = "mindset-prod/memex-building-itself/specs/spec-586/acs/ac-3";
+const SPEC586_AC_10 = "mindset-prod/memex-building-itself/specs/spec-586/acs/ac-10";
 
 const originalFlag = process.env.OAUTH_ENABLED;
 
@@ -79,6 +84,8 @@ afterAll(async () => {
 describe("OAuth e2e — full connector flow", () => {
   it("discover → register → authorize → token → /mcp → refresh → reuse → revoke", async () => {
     tagAc(SPEC_31_AC_1);
+    tagAc(SPEC586_AC_10);
+    tagAc(SPEC586_AC_3);
     // Lazy-import the app so OAUTH_ENABLED is read after beforeAll set it.
     const { app } = await import("../app.js");
 
@@ -284,22 +291,67 @@ describe("OAuth e2e — full connector flow", () => {
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
     expect(refreshed.access_token).not.toBe(tokens.access_token);
 
-    // ── 7. Replay original refresh_token → 401 + chain revoke ────────────
-    const reuseRes = await app.fetch(
-      new Request(tokenEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          grant_type: "refresh_token",
-          refresh_token: tokens.refresh_token, // already consumed
-          client_id: reg.client_id,
-          client_secret: reg.client_secret,
+    // ── 7a. Replay original refresh_token at once → grace window (spec-586)
+    const refreshBody = (refreshToken: string) =>
+      JSON.stringify({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: reg.client_id,
+        client_secret: reg.client_secret,
+      });
+    const stderr = [vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
+    let graceRes: Response;
+    let logged: string[];
+    try {
+      graceRes = await app.fetch(
+        new Request(tokenEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: refreshBody(tokens.refresh_token),
         }),
-      }),
-    );
+      );
+      logged = stderr.flatMap((s) => s.mock.calls.map((c) => String(c[0])));
+    } finally {
+      stderr.forEach((s) => s.mockRestore());
+    }
+    expect(graceRes.status).toBe(200);
+    const graced = (await graceRes.json()) as { access_token: string; refresh_token: string };
+    expect(graced.access_token).toBeTruthy();
+    expect(graced.refresh_token).not.toBe(refreshed.refresh_token);
+    const graceLines = logged.filter((l) => l.startsWith("[OAuth refresh grace]"));
+    expect(graceLines).toHaveLength(1);
+    expect(graceLines[0]).toMatch(/^\[OAuth refresh grace\] chain=[0-9a-f-]{36} client=[0-9a-f-]{36} age_ms=\d+$/);
+    expect(logged.some((l) => l.startsWith("[OAuth refresh reuse]"))).toBe(false);
+
+    // ── 7b. Replay original refresh_token past the window → 401 + chain revoke
+    await db
+      .update(oauthRefreshTokens)
+      .set({ consumedAt: new Date(Date.now() - 31_000) })
+      .where(
+        eq(
+          oauthRefreshTokens.tokenHash,
+          createHash("sha256").update(tokens.refresh_token).digest("hex"),
+        ),
+      );
+    const reuseErrors = vi.spyOn(console, "error");
+    let reuseRes: Response;
+    let reuseLogged: string[];
+    try {
+      reuseRes = await app.fetch(
+        new Request(tokenEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: refreshBody(tokens.refresh_token), // consumed 31 s ago
+        }),
+      );
+      reuseLogged = reuseErrors.mock.calls.map((c) => String(c[0]));
+    } finally {
+      reuseErrors.mockRestore();
+    }
     expect(reuseRes.status).toBe(401);
     const reuseBody = (await reuseRes.json()) as { error: string };
     expect(reuseBody.error).toBe("invalid_grant");
+    expect(reuseLogged.some((l) => l.startsWith("[OAuth refresh reuse]"))).toBe(true);
 
     // After reuse detection, ALL tokens in the chain must be revoked —
     // including the legitimately-rotated `refreshed.refresh_token`.

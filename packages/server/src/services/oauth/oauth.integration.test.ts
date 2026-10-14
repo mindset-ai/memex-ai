@@ -43,11 +43,32 @@ const AC_2 = "mindset-prod/memex-building-itself/specs/spec-253/acs/ac-2";
 const AC_3 = "mindset-prod/memex-building-itself/specs/spec-253/acs/ac-3";
 const AC_5 = "mindset-prod/memex-building-itself/specs/spec-253/acs/ac-5";
 
+// spec-586 — a refresh token re-presented within 30 s of its rotation is the
+// same client retrying (concurrent sessions, lost response), not theft.
+const SPEC586 = "mindset-prod/memex-building-itself/specs/spec-586/acs";
+const S586_AC_1 = `${SPEC586}/ac-1`;
+const S586_AC_2 = `${SPEC586}/ac-2`;
+const S586_AC_5 = `${SPEC586}/ac-5`;
+const S586_AC_6 = `${SPEC586}/ac-6`;
+const S586_AC_7 = `${SPEC586}/ac-7`;
+const S586_AC_8 = `${SPEC586}/ac-8`;
+const S586_AC_9 = `${SPEC586}/ac-9`;
+
 // PKCE helpers (RFC 7636 §4).
 function makePkce(): { verifier: string; challenge: string } {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   return { verifier, challenge };
+}
+
+// Backdate a consumed refresh token's consumed_at so a replay lands outside
+// spec-586's 30 s grace window — the only way to reach the theft path now.
+async function ageConsumedAt(refreshToken: string, ageMs: number): Promise<void> {
+  const tokenHash = createHash("sha256").update(refreshToken).digest("hex");
+  await db
+    .update(oauthRefreshTokens)
+    .set({ consumedAt: new Date(Date.now() - ageMs) })
+    .where(eq(oauthRefreshTokens.tokenHash, tokenHash));
 }
 
 const userIds: string[] = [];
@@ -465,7 +486,8 @@ describe("OAuth integration: refresh-token rotation + reuse detection", () => {
       expectedClientId: client.id,
     });
 
-    // Replaying `first` should now trigger reuse detection.
+    // Replaying `first` past the grace window triggers reuse detection.
+    await ageConsumedAt(first.refreshToken, 31_000);
     await expect(
       rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
     ).rejects.toBeInstanceOf(RefreshTokenReuseError);
@@ -503,6 +525,7 @@ describe("OAuth integration: refresh-token rotation + reuse detection", () => {
       refreshToken: chainA.refreshToken,
       expectedClientId: client.id,
     });
+    await ageConsumedAt(chainA.refreshToken, 31_000);
     await expect(
       rotateRefreshToken({ refreshToken: chainA.refreshToken, expectedClientId: client.id }),
     ).rejects.toBeInstanceOf(RefreshTokenReuseError);
@@ -646,5 +669,186 @@ describe("OAuth integration: refresh-token rotation + reuse detection", () => {
     });
     expect(rotated.refreshToken).not.toBe(first.refreshToken);
     expect(rotated.chainId).toBe(first.chainId);
+  });
+});
+
+describe("OAuth integration: refresh reuse grace window (spec-586)", () => {
+  async function chainFixture(clientName: string) {
+    const userId = await makeTestUser();
+    const { client } = await registerAndTrack({
+      clientName,
+      redirectUris: ["https://example.com/cb"],
+    });
+    const first = await mintRefreshToken({
+      clientId: client.id,
+      userId,
+      orgId: null,
+      scopes: ["memex.full"],
+    });
+    return { userId, client, first };
+  }
+
+  async function chainRows(chainId: string) {
+    return db.select().from(oauthRefreshTokens).where(eq(oauthRefreshTokens.chainId, chainId));
+  }
+
+  it("a replay within 30 s of rotation succeeds and revokes nothing", async () => {
+    tagAc(S586_AC_5);
+    tagAc(S586_AC_1);
+    const { client, first } = await chainFixture("Grace replay");
+    const second = await rotateRefreshToken({
+      refreshToken: first.refreshToken,
+      expectedClientId: client.id,
+    });
+    expect(second.graceAgeMs).toBeNull();
+
+    const retried = await rotateRefreshToken({
+      refreshToken: first.refreshToken,
+      expectedClientId: client.id,
+    });
+
+    expect(retried.graceAgeMs).not.toBeNull();
+    expect(retried.graceAgeMs!).toBeGreaterThanOrEqual(0);
+    expect(retried.graceAgeMs!).toBeLessThan(30_000);
+    const rows = await chainRows(first.chainId);
+    expect(rows.every((r) => r.revokedAt === null)).toBe(true);
+  });
+
+  it("a replay 29 s after rotation is still inside the window", async () => {
+    tagAc(S586_AC_5);
+    const { client, first } = await chainFixture("Grace edge");
+    await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    await ageConsumedAt(first.refreshToken, 29_000);
+
+    const retried = await rotateRefreshToken({
+      refreshToken: first.refreshToken,
+      expectedClientId: client.id,
+    });
+
+    expect(retried.graceAgeMs!).toBeGreaterThanOrEqual(29_000);
+    const rows = await chainRows(first.chainId);
+    expect(rows.every((r) => r.revokedAt === null)).toBe(true);
+  });
+
+  it("two concurrent refreshes of one token both succeed without revoking the chain", async () => {
+    tagAc(S586_AC_6);
+    tagAc(S586_AC_1);
+    const { client, first } = await chainFixture("Grace concurrent");
+
+    // Hold the winner's transaction open after its consume, so both calls read
+    // the row unconsumed and the loser's guarded UPDATE matches 0 rows — the
+    // ConcurrentConsumeError path, deterministically (the laptop-wake case).
+    __setRotateMintHook(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    let results: PromiseSettledResult<Awaited<ReturnType<typeof rotateRefreshToken>>>[];
+    try {
+      results = await Promise.allSettled([
+        rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
+        rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
+      ]);
+    } finally {
+      __setRotateMintHook(undefined);
+    }
+
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    const [a, b] = results.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof rotateRefreshToken>>>).value);
+    expect(a.refreshToken).not.toBe(b.refreshToken);
+    // Exactly one of the two was served through the grace window.
+    expect([a.graceAgeMs, b.graceAgeMs].filter((g) => g !== null).length).toBe(1);
+    const rows = await chainRows(first.chainId);
+    expect(rows.length).toBe(3);
+    expect(rows.every((r) => r.revokedAt === null)).toBe(true);
+  });
+
+  it("the window never revives a revoked, expired or other-client token", async () => {
+    tagAc(S586_AC_7);
+    // Revoked: rotate (consumed now), then revoke the chain.
+    const revoked = await chainFixture("Grace revoked");
+    await rotateRefreshToken({ refreshToken: revoked.first.refreshToken, expectedClientId: revoked.client.id });
+    await revokeChain(revoked.first.chainId);
+    await expect(
+      rotateRefreshToken({ refreshToken: revoked.first.refreshToken, expectedClientId: revoked.client.id }),
+    ).rejects.toThrow(/revoked/);
+    expect((await chainRows(revoked.first.chainId)).length).toBe(2);
+
+    // Expired: consumed within the window but past expires_at.
+    const expired = await chainFixture("Grace expired");
+    await rotateRefreshToken({ refreshToken: expired.first.refreshToken, expectedClientId: expired.client.id });
+    await db
+      .update(oauthRefreshTokens)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(oauthRefreshTokens.tokenHash, createHash("sha256").update(expired.first.refreshToken).digest("hex")));
+    await expect(
+      rotateRefreshToken({ refreshToken: expired.first.refreshToken, expectedClientId: expired.client.id }),
+    ).rejects.toThrow(/expired/);
+    expect((await chainRows(expired.first.chainId)).length).toBe(2);
+
+    // Other client: consumed within the window, presented by a different client.
+    const owned = await chainFixture("Grace owner");
+    const { client: other } = await registerAndTrack({
+      clientName: "Grace other client",
+      redirectUris: ["https://example.com/cb"],
+    });
+    await rotateRefreshToken({ refreshToken: owned.first.refreshToken, expectedClientId: owned.client.id });
+    await expect(
+      rotateRefreshToken({ refreshToken: owned.first.refreshToken, expectedClientId: other.id }),
+    ).rejects.toThrow(/mismatch/);
+    const ownedRows = await chainRows(owned.first.chainId);
+    expect(ownedRows.length).toBe(2);
+    expect(ownedRows.every((r) => r.revokedAt === null)).toBe(true);
+  });
+
+  it("a grace rotation mints a new branch in the same chain; both successors stay usable", async () => {
+    tagAc(S586_AC_8);
+    const { userId, client, first } = await chainFixture("Grace branch");
+    const second = await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    const branch = await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+
+    expect(branch.refreshToken).not.toBe(second.refreshToken);
+    expect(branch.chainId).toBe(first.chainId);
+
+    const rows = await chainRows(first.chainId);
+    const hash = (t: string) => createHash("sha256").update(t).digest("hex");
+    const branchRow = rows.find((r) => r.tokenHash === hash(branch.refreshToken))!;
+    expect(branchRow).toMatchObject({
+      chainId: first.chainId,
+      clientId: client.id,
+      userId,
+      orgId: null,
+      scopes: ["memex.full"],
+      consumedAt: null,
+      revokedAt: null,
+    });
+    const presented = rows.find((r) => r.tokenHash === hash(first.refreshToken))!;
+    expect(presented.consumedAt).not.toBeNull();
+    // No plaintext anywhere, and no new column on the table.
+    for (const r of rows) {
+      expect(Object.values(r)).not.toContain(second.refreshToken);
+      expect(Object.values(r)).not.toContain(branch.refreshToken);
+    }
+    expect(Object.keys(presented).sort()).toEqual(
+      ["chainId", "clientId", "consumedAt", "createdAt", "expiresAt", "id", "orgId", "revokedAt", "scopes", "tokenHash", "userId"],
+    );
+
+    const fromSecond = await rotateRefreshToken({ refreshToken: second.refreshToken, expectedClientId: client.id });
+    const fromBranch = await rotateRefreshToken({ refreshToken: branch.refreshToken, expectedClientId: client.id });
+    expect(fromSecond.graceAgeMs).toBeNull();
+    expect(fromBranch.graceAgeMs).toBeNull();
+  });
+
+  it("a replay 30 s or more after rotation revokes every row of the chain, grace branches included", async () => {
+    tagAc(S586_AC_9);
+    tagAc(S586_AC_2);
+    const { client, first } = await chainFixture("Grace expired window");
+    await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id });
+    await rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }); // grace branch
+    await ageConsumedAt(first.refreshToken, 30_000);
+
+    await expect(
+      rotateRefreshToken({ refreshToken: first.refreshToken, expectedClientId: client.id }),
+    ).rejects.toBeInstanceOf(RefreshTokenReuseError);
+
+    const rows = await chainRows(first.chainId);
+    expect(rows.length).toBe(3);
+    expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
   });
 });
