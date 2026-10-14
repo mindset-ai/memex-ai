@@ -506,9 +506,9 @@ const rejectVerb: DecisionVerb = async (input, ctx) => {
 };
 
 // spec-511 t-13: what each verb cannot do without, and what it refuses rather than
-// ignores, checked before any lookup or write. One schema serves all six verbs, and the
-// in-app path does not run zod, so an argument another verb owns would otherwise reach
-// a verb that drops it in silence. `options` is create-only because a decision's options
+// ignores, checked before any lookup or write. One schema serves all six verbs, so it
+// cannot tell which verb an argument belongs to: an argument another verb owns would
+// otherwise reach a verb that drops it in silence. `options` is create-only because a decision's options
 // are immutable once written; `reason` is reject's.
 const DECISION_VERBS: Readonly<
   Record<string, { run: DecisionVerb; needs: readonly string[]; forbids: readonly string[] }>
@@ -596,7 +596,7 @@ export const decisionsTools: ToolSpec[] = [
     },
     async handler(input, ctx) {
       // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
-      // The in-app path does not run the zod schema, so this check is the one that holds.
+      // The schema refuses an unknown verb first on both surfaces (issue-5); this is the second line.
       const verb =
         typeof input.verb === "string" && Object.hasOwn(DECISION_VERBS, input.verb)
           ? DECISION_VERBS[input.verb]

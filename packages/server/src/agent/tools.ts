@@ -980,7 +980,7 @@ export async function executeServerTool(
   // runs, the check MCP's SDK makes before dispatch. Loose, as MCP registers it
   // (spec-499 dec-1), and the handler gets the PARSED input so zod defaults
   // apply on both surfaces alike.
-  const parsed = z.looseObject(spec.schema).safeParse(rawInput);
+  const parsed = await z.looseObject(spec.schema).safeParseAsync(rawInput);
   if (!parsed.success) {
     throw new ValidationError(`Invalid arguments for tool ${name}: ${z.prettifyError(parsed.error)}`);
   }

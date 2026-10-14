@@ -214,7 +214,7 @@ const convertVerb: IssueVerb = async (input, ctx) => {
 const RESOLUTIONS = ["resolved", "wont_fix"] as const;
 
 // What each verb cannot do without, and what it refuses rather than ignores, checked
-// before any lookup or write: the folded schema makes every argument optional. An
+// before any lookup or write: the folded schema leaves each verb's arguments optional. An
 // argument meant for another verb is refused — dropping a `resolution` on update, or a `title` on
 // resolve, would let an agent report a change that never landed. `status` is in no
 // verb's schema, but the MCP schema is loose and the old update_issue habit is to send

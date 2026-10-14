@@ -134,11 +134,16 @@ describe("decision(verb: create)", () => {
 
   it("takes status open or candidate only: the shared enum's other values are update's", async () => {
     const spec = await makeSpec("Create status");
-    for (const status of ["resolved", "rejected", "deleted"]) {
+    // resolved and rejected are in the shared enum, so the handler refuses them;
+    // deleted is not, so the schema does.
+    for (const status of ["resolved", "rejected"]) {
       await expect(run("decision", { verb: "create", ref: spec.ref, title: "t", status })).rejects.toThrow(
-        /`decision\(verb: "create"\)` takes status "open" or "candidate"|^Invalid arguments for tool decision: [^]*→ at status/,
+        /`decision\(verb: "create"\)` takes status "open" or "candidate"/,
       );
     }
+    await expect(run("decision", { verb: "create", ref: spec.ref, title: "t", status: "deleted" })).rejects.toThrow(
+      /^Invalid arguments for tool decision: [^]*→ at status/,
+    );
     expect(await rows(spec.id)).toHaveLength(0);
   });
 

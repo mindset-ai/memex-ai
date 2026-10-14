@@ -36,15 +36,13 @@ export const facetsTools: ToolSpec[] = [
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const verb = input.verb as "list";
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-
-      if (verb === "list") {
-        const vocab = await listFacetsForMemex(memexId);
-        return formatFacetList(vocab);
+      // Refuse an unknown verb before any lookup, as the other verb tools do.
+      if (input.verb !== "list") {
+        throw new ValidationError(`Unknown facets verb '${String(input.verb)}'.`);
       }
-
-      throw new ValidationError(`Unknown facets verb '${verb as string}'.`);
+      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+      const vocab = await listFacetsForMemex(memexId);
+      return formatFacetList(vocab);
     },
   },
 ];

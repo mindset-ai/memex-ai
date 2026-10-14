@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { toolManifest, verbArgOf } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { memexes, tasks } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
@@ -14,6 +15,7 @@ import { getUserByEmail } from "../services/users.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
 import { executeServerTool } from "./tools.js";
 import { toolSpecs } from "./tool-specs.js";
+import { ValidationError } from "../types/errors.js";
 
 const AC_IN_APP_SCHEMA = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-34";
 
@@ -53,7 +55,7 @@ describe("in-app tool calls are validated against the tool's zod schema (spec-51
         (text) => `answered: ${text.slice(0, 80)}`,
         (err: Error) => err.message,
       );
-      if (!outcome.startsWith(`Invalid arguments for tool ${spec.name}:`)) {
+      if (!outcome.startsWith(`Invalid arguments for tool ${spec.name}:`) || !outcome.includes("→ at verbose")) {
         reachedHandler.push(`${spec.name} → ${outcome.slice(0, 120)}`);
       }
     }
@@ -86,5 +88,23 @@ describe("in-app tool calls are validated against the tool's zod schema (spec-51
     });
     const [row] = await taskRows(spec.id);
     expect(row.acceptanceCriteria).toEqual([{ description: "first", done: false }]);
+  });
+
+  // The schema now refuses an unknown verb first on both surfaces, so the handlers'
+  // own dispatch guards are a second line no surface reaches. Called directly, each
+  // must still refuse, own keys only, and never fall through to a branch [#842 review].
+  const verbTools = toolSpecs.filter((spec) => verbArgOf(spec.name) in spec.schema);
+  it.each(verbTools.map((spec) => spec.name))("%s's handler refuses an unknown verb on its own", async (name) => {
+    tagAc(AC_IN_APP_SCHEMA);
+    const spec = verbTools.find((s) => s.name === name)!;
+    const arg = verbArgOf(name);
+    const defaulted = toolManifest.find((e) => e.name === name)?.defaultVerb !== undefined;
+    const values = ["no-such-verb", "constructor", "__proto__", ...(defaulted ? [] : [undefined])];
+    for (const value of values) {
+      const outcome = await spec
+        .handler({ [arg]: value, ref: `${slug}/main/specs/spec-1`, memex: `${slug}/main` }, {} as never)
+        .then(() => "answered", (err: unknown) => err);
+      expect(outcome, `${name}(${arg}: ${String(value)})`).toBeInstanceOf(ValidationError);
+    }
   });
 });

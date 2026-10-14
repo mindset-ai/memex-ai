@@ -277,7 +277,7 @@ const restoreVerb: SectionVerb = async (input, ctx) => {
 };
 
 // What each verb cannot do without, and what it refuses rather than ignores, checked
-// before any lookup or write: the folded schema makes every argument optional. An
+// before any lookup or write: the folded schema leaves each verb's arguments optional. An
 // argument meant for another verb is refused: a `title` dropped by update, or a `content` dropped by
 // edit, would let an agent report a change that never landed. `add` takes the
 // DOCUMENT's ref; every other verb takes a SECTION's ref, checked by kind in its body.

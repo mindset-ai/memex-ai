@@ -241,7 +241,7 @@ const resolveVerb: CommentVerb = async (input, ctx) => {
 };
 
 // What each verb cannot do without, and what it refuses rather than ignores, checked
-// before any lookup or write: the folded schema makes every argument optional. An
+// before any lookup or write: the folded schema leaves each verb's arguments optional. An
 // argument meant for the other verb is refused — silently dropping a `content` on resolve, or a
 // `resolution` on add, would let an agent report text that was never stored.
 const COMMENT_VERBS: Readonly<
