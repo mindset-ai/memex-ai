@@ -108,9 +108,8 @@ export const tagsTools: ToolSpec[] = [
         .describe(`${TAG_ARG_DESC} rename only: the new name to give it.`),
       verbose: VERBOSE_FIELD,
     },
-    // Dispatch on the verb explicitly: the in-app path (executeServerTool) does
-    // not run this zod schema, so an absent or unknown verb must be refused here
-    // rather than fall through to a write.
+    // Dispatch on the verb explicitly, so no fall-through branch is a write. Both
+    // surfaces run the zod schema first (spec-511 issue-5); this is the second line.
     handler: async (input, ctx) => {
       if (input.verb === "create") return createVerb(input, ctx);
       if (input.verb === "rename") return renameVerb(input, ctx);

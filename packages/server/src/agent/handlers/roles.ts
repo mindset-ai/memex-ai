@@ -183,8 +183,8 @@ export const rolesTools: ToolSpec[] = [
         .describe("set only: 'editor' (promote) or 'reviewer' (demote). Defaults to 'editor'."),
       verbose: VERBOSE_FIELD,
     },
-    // Dispatch on the verb explicitly: the in-app path does not run this zod schema
-    // (spec-511 issue-5), so an absent or unknown verb is refused here.
+    // Dispatch on the verb explicitly, so no fall-through branch is a write. Both
+    // surfaces run the zod schema first (spec-511 issue-5); this is the second line.
     handler: async (input, ctx) => {
       // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
       const run =

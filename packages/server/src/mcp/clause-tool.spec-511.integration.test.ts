@@ -277,7 +277,7 @@ describe("clause dispatch", () => {
     async (verb) => {
       const s = await seedSection(`verb-${String(verb)}`);
       const c = await addClause(s.ref, "Untouched.");
-      await expect(call({ verb, ref: c.ref })).rejects.toThrow(/Unknown verb .* for `clause`/);
+      await expect(call({ verb, ref: c.ref })).rejects.toThrow(/^Invalid arguments for tool clause: /);
       expect((await clause(c.id)).status).not.toBe("deleted");
     },
   );

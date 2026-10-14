@@ -300,9 +300,9 @@ const supersessionRejectVerb: AcVerb = async (input, ctx) => {
 };
 
 // spec-511 t-13: what each verb cannot do without, and what it refuses rather than
-// ignores, checked before any lookup or write. One schema serves a tool's verbs, and
-// the in-app path does not run zod, so an argument another verb owns would otherwise
-// reach a verb that drops it in silence. update_ac and link_ac_to_decision each
+// ignores, checked before any lookup or write. One schema serves a tool's verbs, so it
+// cannot tell which verb an argument belongs to: an argument another verb owns would
+// otherwise reach a verb that drops it in silence. update_ac and link_ac_to_decision each
 // required their two arguments; create_ac required ref, kind and statement.
 const AC_VERBS: Readonly<
   Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>
@@ -351,7 +351,7 @@ function runVerb(
   ctx: ToolCtx,
 ): Promise<string> {
   // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
-  // The in-app path does not run the zod schema, so this check is the one that holds.
+  // The schema refuses an unknown verb first on both surfaces (issue-5); this is the second line.
   const verb =
     typeof input.verb === "string" && Object.hasOwn(table, input.verb) ? table[input.verb] : undefined;
   if (!verb) {

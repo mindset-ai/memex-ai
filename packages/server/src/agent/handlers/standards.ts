@@ -281,8 +281,7 @@ const acceptChangeVerb: StandardVerb = async (input, ctx) => {
 };
 
 // What each verb cannot do without, checked before any lookup or write: the folded
-// schema makes them optional (no one verb needs all of them), and the in-app path
-// does not run the zod schema at all (spec-511 issue-5).
+// schema makes them optional (no one verb needs all of them).
 // `forbids` is the other half: an argument meant for another verb is refused rather
 // than ignored — ignoring it would let an agent report a change that never landed.
 // accept-change applies exactly what was proposed (spec-530 ac-11), so an argument
