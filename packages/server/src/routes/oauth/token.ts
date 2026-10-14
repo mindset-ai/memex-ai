@@ -192,6 +192,13 @@ async function handleRefreshToken(
       refreshToken,
       expectedClientId: clientRowId,
     });
+    if (rotated.graceAgeMs !== null) {
+      // spec-586: a retry inside the reuse grace window. Logged apart from
+      // `[OAuth refresh reuse]` so both daily rates stay readable in prod.
+      console.warn(
+        `[OAuth refresh grace] chain=${rotated.chainId} client=${clientRowId} age_ms=${rotated.graceAgeMs}`,
+      );
+    }
     const accessToken = signAccessToken({
       userId: rotated.userId,
       orgId: rotated.orgId,
