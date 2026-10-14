@@ -130,10 +130,10 @@ describe("the AC tools' surface", () => {
     const spec = await makeSpec("Unknown verb");
     for (const verb of ["delete", "constructor", "__proto__", undefined]) {
       await expect(run("ac", { verb, ref: spec.ref, kind: "scope", statement: "s" })).rejects.toThrow(
-        /Unknown verb .* for `ac`/,
+        /^Invalid arguments for tool ac: /,
       );
       await expect(run("ac_supersession", { verb, ref: spec.ref })).rejects.toThrow(
-        /Unknown verb .* for `ac_supersession`/,
+        /^Invalid arguments for tool ac_supersession: /,
       );
     }
     expect(await rows(spec.id)).toHaveLength(0);

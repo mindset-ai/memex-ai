@@ -88,7 +88,7 @@ describe("the task tool's surface", () => {
     for (const verb of ["delete", "constructor", "__proto__", undefined]) {
       await expect(
         run("task", { verb, ref: spec.ref, title: "t", description: "d" }),
-      ).rejects.toThrow(/Unknown verb .* for `task`/);
+      ).rejects.toThrow(/^Invalid arguments for tool task: /);
     }
     expect(await taskRows(spec.id)).toHaveLength(0);
   });
@@ -160,7 +160,7 @@ describe("task(verb: update)", () => {
   it("needs only a ref, and still reports a call that changes nothing", async () => {
     const spec = await makeSpec("Update no-op");
     await run("task", { verb: "create", ref: spec.ref, title: "Same", description: "d" });
-    await expect(run("task", { verb: "update" })).rejects.toThrow(/`task\(verb: "update"\)` needs `ref`/);
+    await expect(run("task", { verb: "update" })).rejects.toThrow(/^Invalid arguments for tool task: [^]*→ at ref/);
     expect(await run("task", { verb: "update", ref: `${spec.ref}/tasks/t-1` })).toMatch(/^No-op: pass at least one of/);
   });
 

@@ -560,7 +560,7 @@ export const tasksTools: ToolSpec[] = [
     },
     async handler(input, ctx) {
       // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
-      // The in-app path does not run the zod schema, so this check is the one that holds.
+      // The schema refuses an unknown verb first on both surfaces (issue-5); this is the second line.
       const verb =
         typeof input.verb === "string" && Object.hasOwn(TASK_VERBS, input.verb)
           ? TASK_VERBS[input.verb]

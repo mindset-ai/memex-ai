@@ -279,8 +279,8 @@ export const integrationsTools: ToolSpec[] = [
         ),
       verbose: VERBOSE_FIELD,
     },
-    // Dispatch explicitly: the in-app path does not run this zod schema (spec-511
-    // issue-5), so an absent or unknown destination is refused here.
+    // Dispatch explicitly, so no fall-through branch is a send. Both surfaces run
+    // the zod schema first (spec-511 issue-5); this is the second line.
     handler: async (input, ctx) => {
       if (input.destination === "slack") {
         if (typeof input.channelOrUser !== "string" || input.channelOrUser.trim().length === 0) {
