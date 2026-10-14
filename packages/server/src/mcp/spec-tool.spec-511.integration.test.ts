@@ -100,7 +100,7 @@ describe("the spec tool's surface (ac-21)", () => {
   it("refuses an unknown verb, prototype keys included", async () => {
     const a = await makeSpec("Unknown verb");
     for (const verb of ["publish", "constructor", "__proto__", undefined]) {
-      await expect(call({ verb, ref: a.ref })).rejects.toThrow(/Unknown verb .* for `spec`/);
+      await expect(call({ verb, ref: a.ref })).rejects.toThrow(/^Invalid arguments for tool spec: /);
     }
   });
 });

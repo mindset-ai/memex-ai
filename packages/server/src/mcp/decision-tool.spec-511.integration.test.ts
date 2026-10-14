@@ -97,7 +97,7 @@ describe("the decision tool's surface", () => {
     const spec = await makeSpec("Unknown verb");
     for (const verb of ["propose", "constructor", "__proto__", undefined]) {
       await expect(run("decision", { verb, ref: spec.ref, title: "t" })).rejects.toThrow(
-        /Unknown verb .* for `decision`/,
+        /^Invalid arguments for tool decision: /,
       );
     }
     expect(await rows(spec.id)).toHaveLength(0);
@@ -136,7 +136,7 @@ describe("decision(verb: create)", () => {
     const spec = await makeSpec("Create status");
     for (const status of ["resolved", "rejected", "deleted"]) {
       await expect(run("decision", { verb: "create", ref: spec.ref, title: "t", status })).rejects.toThrow(
-        /`decision\(verb: "create"\)` takes status "open" or "candidate"/,
+        /`decision\(verb: "create"\)` takes status "open" or "candidate"|^Invalid arguments for tool decision: [^]*→ at status/,
       );
     }
     expect(await rows(spec.id)).toHaveLength(0);

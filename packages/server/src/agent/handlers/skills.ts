@@ -308,8 +308,8 @@ export const skillsTools: ToolSpec[] = [
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      // The in-app path skips the zod schema (issue-5): an unknown verb must not
-      // fall through to the archive branch at the bottom.
+      // An unknown verb must not fall through to the archive branch at the bottom.
+      // Both surfaces run the zod schema first (spec-511 issue-5); this is the second line.
       if (!["create", "edit", "delete", "restore"].includes(input.verb as string)) {
         throw new ValidationError(
           `Unknown verb ${JSON.stringify(input.verb)} for \`skill\`; use create, edit, delete or restore.`,

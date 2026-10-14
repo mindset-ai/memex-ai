@@ -256,7 +256,7 @@ describe("section dispatch", () => {
     "refuses verb %s before any lookup or write",
     async (verb) => {
       const s = await seedSection(`verb-${String(verb)}`);
-      await expect(call({ verb, ref: s.ref })).rejects.toThrow(/Unknown verb .* for `section`/);
+      await expect(call({ verb, ref: s.ref })).rejects.toThrow(/^Invalid arguments for tool section: /);
       expect((await row(s.id)).status).not.toBe("deleted");
     },
   );

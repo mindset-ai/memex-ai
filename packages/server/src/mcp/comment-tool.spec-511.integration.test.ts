@@ -124,7 +124,7 @@ describe("comment dispatch", () => {
     async (verb) => {
       const c = await seedComment(`verb ${String(verb)}`);
       const before = (await commentsOnSection()).length;
-      await expect(call({ verb, ref: c.ref, content: "x" })).rejects.toThrow(/Unknown verb .* for `comment`/);
+      await expect(call({ verb, ref: c.ref, content: "x" })).rejects.toThrow(/^Invalid arguments for tool comment: /);
       expect((await commentsOnSection()).length).toBe(before);
       expect(await resolvedAt(c.id)).toBeNull();
     },

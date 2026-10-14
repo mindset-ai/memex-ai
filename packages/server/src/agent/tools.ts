@@ -969,13 +969,22 @@ async function resolveRefForAgent(
 export async function executeServerTool(
   memexId: string,
   name: string,
-  input: Record<string, unknown>,
+  rawInput: Record<string, unknown>,
   userId: string,
   currentDocId?: string,
   userName?: string,
 ): Promise<string> {
   const spec = toolSpecs.find((s) => s.name === name);
   if (!spec) throw new Error(`Unknown server tool: ${name}`);
+  // spec-511 issue-5: validate against the tool's own schema before the handler
+  // runs, the check MCP's SDK makes before dispatch. Loose, as MCP registers it
+  // (spec-499 dec-1), and the handler gets the PARSED input so zod defaults
+  // apply on both surfaces alike.
+  const parsed = z.looseObject(spec.schema).safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(`Invalid arguments for tool ${name}: ${z.prettifyError(parsed.error)}`);
+  }
+  const input: Record<string, unknown> = parsed.data;
   const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName);
 
   // Pulse (b-60 t-6): emit a read/call activity for non-mutating tools. Fully
