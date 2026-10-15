@@ -9,7 +9,7 @@
 //
 //   recordGuidanceBytes — the seat reports what a response actually emitted
 //   claimOnce           — a pure decision: may I send this, yes or no
-//   readSessionClaims   — diagnostics and tests
+//   readSessionClaims   — read-only: spec-538's cadence peek, diagnostics, tests
 //
 // WHY THE TWO ARE SEPARATE, and this is a real fork rather than a detail. t-3
 // calls `claimOnce` once per suppressible block on a response. If `claimOnce`
@@ -230,7 +230,12 @@ export async function claimOnce(
   return rows[0]?.granted === true;
 }
 
-/** Read a session's row. Diagnostics and tests; production reads via claimOnce. */
+/**
+ * Read a session's row WITHOUT writing it. Production reads it in exactly one
+ * place: spec-538's cadence peek (`peekCadence`), which predicts what the seat
+ * will suppress so the response budget can reserve it. Claiming still goes
+ * only through `claimOnce`.
+ */
 export async function readSessionClaims(
   sessionId: string,
 ): Promise<SessionClaimsView> {

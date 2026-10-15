@@ -34,6 +34,7 @@ import {
   nudgeInputFor,
 } from "../../formatting/formatters.js";
 import { buildSketchBlock } from "../../mcp/ac-test-sketch.js";
+import { guidanceRoomChars } from "../../mcp/response-budget.js";
 import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
@@ -540,6 +541,16 @@ export async function composeGuidanceEnvelope(
         // spec-510 t-13: the pointer is phase-scoped, so the phase reaches the
         // composer rather than being guessed inside it.
         phase,
+        // spec-538 dec-12 A: the room left under the declared ceiling. The body
+        // was budgeted against a PREDICTED footer (t-16); if the prediction was
+        // wrong and the full blocks no longer fit, the composer emits the
+        // pointer and claims nothing. Undefined off the choke point.
+        ctx.responseBodyChars === undefined
+          ? undefined
+          : guidanceRoomChars({
+              bodyChars: ctx.responseBodyChars,
+              handoffChars: (fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length,
+            }),
       );
       const nudge =
         ctx.toolName || orgBlocks || fullHandoff || cadenced

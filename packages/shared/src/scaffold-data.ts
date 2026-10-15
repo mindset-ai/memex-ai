@@ -2874,13 +2874,29 @@ export const cadencePointer = (phase: string): string =>
     phase,
   )}' }) for depth`;
 
+/**
+ * The one-line stand-in for phase guidance the seat HELD BACK for size —
+ * spec-538 dec-12 A.
+ *
+ * Distinct from `cadencePointer` on purpose: that line says the agent was shown
+ * the guidance earlier, which is false when the seat defers blocks this session
+ * has never claimed (a first read whose body left no room under the ceiling).
+ * This one says what actually happened, that the guidance returns on its own,
+ * and how to read it now. Same footnote register as `cadencePointer`: no
+ * warning glyph, no "omitted" or "truncated".
+ */
+export const cadenceDeferPointer = (phase: string): string =>
+  `phase guidance held back for room on this response, it returns in full on a later call — get_information({ topic: '${guidanceRecoverySlug(
+    phase,
+  )}' }) to read it now`;
+
 /** Metadata prose for the generated recovery topics. Lives here rather than in
  *  the loader because it is agent-facing copy [per std-15]; the BODY is
  *  projected, never authored. */
 export const GUIDANCE_RECOVERY_TOPIC_PROSE = {
   title: (phase: string): string => `Working guidance for the ${phase} phase`,
   whenToRead:
-    'You saw a pointer saying guidance was shown earlier this session. This returns that guidance in full, for the phase you are in.',
+    'You saw a pointer saying guidance was shown earlier this session, or held back for room on a response. This returns that guidance in full, for the phase you are in.',
 } as const;
 
 export const GET_PROMPT_PROSE = {
