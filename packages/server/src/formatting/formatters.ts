@@ -1821,13 +1821,18 @@ function renderSpecPhaseGuidance(
         lines.push(
           `**${openDecs.length} open decision${openDecs.length === 1 ? "" : "s"} to resolve before \`build\`:**`,
         );
+        // spec-538 dec-13: title + handle, never the context. The verbose body
+        // this footer rides already carries every open decision in full (dec-8),
+        // and the handle returns one in full (dec-6). Repeating the context here
+        // was an unbounded, unreserved block (15,203 chars on a 9-decision
+        // specify read, measured on int) that could push a response over the
+        // declared ceiling (issue-7).
         for (const d of openDecs) {
-          lines.push(`- D-${d.seq}: "${d.title}"`);
-          if (d.context) lines.push(`  ${d.context}`);
-          lines.push(
-            `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
-          );
+          lines.push(`- D-${d.seq}: "${d.title}" → ${maybeChildRef(undefined, doc, "decisions", d.seq)}`);
         }
+        lines.push(
+          `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
+        );
         lines.push("");
       }
 
