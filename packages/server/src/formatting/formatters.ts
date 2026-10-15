@@ -29,6 +29,8 @@ import {
   CODE_GROUNDING_HEADER_PROSE,
   GET_PROMPT_PROSE,
   toNudge,
+  toNudgeBlocks,
+  cadencePointer,
   toHandoffEssence,
   timeAgo,
   capitalizeDisplayName,
@@ -42,6 +44,7 @@ import {
   type GuidanceChannel,
 } from "@memex/shared";
 import type { AcWithVerification } from "../services/acs.js";
+import type { CadencePrediction } from "../services/guidance-cadence.js";
 
 // b-33 / b-68 t-7: per-phase static prose (intent, allowance, footer,
 // behavioural blocks, code-grounding nudge, standards protocol) is now driven
@@ -184,6 +187,11 @@ export interface NudgeContext {
   // "already holds both the channel and the session id" was half true. Undefined
   // asserts nothing, so no channel-targeted block fires.
   channel?: GuidanceChannel;
+  // spec-538 t-16 (dec-11): the read-only cadence peek's prediction of which
+  // phase blocks the seat will replace with the pointer. Read ONLY by the
+  // response-budget estimator, never by the renderer: the seat still decides
+  // what is emitted. Undefined → reserve the full projection, as before t-16.
+  cadence?: CadencePrediction;
 }
 
 // spec-203 dec-3 (t-3): a piece of platform-injected guidance a tool reports for
@@ -267,6 +275,24 @@ function groundingStateOf(
   return doc.groundedStale ? "grounded_stale" : "grounded";
 }
 
+/**
+ * What the seat will emit for the phase blocks, given the cadence prediction —
+ * spec-538 t-16 (dec-11). Mirrors `composeCadencedGuidance`'s output exactly:
+ * the blocks it shows, joined, then ONE pointer for the whole suppressed set.
+ * With no prediction, or one that suppresses nothing, it is the full projection,
+ * byte-identical to `toNudge` (ac-37). Ids the projection never produced are
+ * ignored, so an unseen block is always reserved in full.
+ */
+function predictedGuidanceChars(
+  blocks: readonly GuidanceBlock[],
+  phase: SpecPhase,
+  cadence: CadencePrediction | undefined,
+): number {
+  const shown = blocks.filter((b) => !cadence?.suppressedIds.has(b.id)).map((b) => b.text);
+  if (shown.length < blocks.length) shown.push(cadencePointer(phase));
+  return shown.join("\n\n").length;
+}
+
 function estimateEnvelopeChars(
   // spec-542: `groundedStale` is derived, not a column, so it is not on `Doc`.
   // Optional for the same reason `checkoutHolder` is optional on
@@ -281,7 +307,11 @@ function estimateEnvelopeChars(
     // spec-542 ac-13 + spec-510 t-3: the SAME input the renderer and the seat
     // use. Measuring from a separately-built input would size the envelope from
     // a string never emitted.
-    guidance = toNudge(nudgeInputFor(doc, phase, nudge)).length;
+    guidance = predictedGuidanceChars(
+      toNudgeBlocks(nudgeInputFor(doc, phase, nudge)),
+      phase,
+      nudge?.cadence,
+    );
     handoff =
       nudge?.fullHandoff?.length ??
       (toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length;

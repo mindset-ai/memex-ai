@@ -198,18 +198,31 @@ describe("spec-542 — BOTH toNudge call sites receive the state (ac-13)", () =>
     // omit `grounding` because it no longer builds the object at all — so the
     // guard asserts the stronger shape. The invariant it protects is unchanged:
     // every projection of the phase footer carries the grounding state.
-    const inline = formattersCode.match(/toNudge\(\{[\s\S]*?\}\)/g) ?? [];
+    //
+    // ⚠ REPOINTED AGAIN (spec-538 t-16). The estimator now projects BLOCKS
+    // (`toNudgeBlocks`) so it can reserve only the ones the cadence will emit.
+    // `toNudgeBlocks` is the same projection `toNudge` joins, so it is held to
+    // the same rule: both functions count as a phase-footer projection, and
+    // neither may build its input inline.
+    const inline = formattersCode.match(/toNudge(?:Blocks)?\(\{[\s\S]*?\}\)/g) ?? [];
     expect(
       inline,
-      "a toNudge call builds its input INLINE. Use nudgeInputFor — an inline " +
-        "object is a second place grounding can be forgotten, which is what this " +
-        "guard exists to prevent.",
+      "a toNudge / toNudgeBlocks call builds its input INLINE. Use nudgeInputFor — " +
+        "an inline object is a second place grounding can be forgotten, which is " +
+        "what this guard exists to prevent.",
     ).toEqual([]);
 
-    const routed = formattersCode.match(/toNudge\(nudgeInputFor\(/g) ?? [];
-    expect(routed.length, "expected both toNudge call sites to route through nudgeInputFor").toBe(
-      2,
-    );
+    const routed = formattersCode.match(/toNudge(?:Blocks)?\(nudgeInputFor\(/g) ?? [];
+    expect(
+      routed.length,
+      "expected both phase-footer projections (the renderer's toNudge and the " +
+        "estimator's toNudgeBlocks) to route through nudgeInputFor",
+    ).toBe(2);
+    const anyProjection = formattersCode.match(/\btoNudge(?:Blocks)?\(/g) ?? [];
+    expect(
+      anyProjection.length,
+      "a projection call that does not go through nudgeInputFor",
+    ).toBe(routed.length);
 
     const ctor = formattersCode.match(/export function nudgeInputFor\([\s\S]*?\n\}/)?.[0] ?? "";
     expect(ctor.length, "nudgeInputFor must exist — the single input constructor").toBeGreaterThan(
