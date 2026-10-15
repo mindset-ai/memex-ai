@@ -16,6 +16,7 @@ import { memexes, documents, decisions, docSections, users } from "../db/schema.
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS } from "../mcp/response-budget.js";
+import { parseRef } from "../services/refs.js";
 import { composeGuidanceEnvelope, type ToolCtx } from "./tool-specs.js";
 
 const AC_39 = "mindset-prod/memex-building-itself/specs/spec-538/acs/ac-39";
@@ -35,57 +36,74 @@ afterAll(async () => {
 const OPEN = 9;
 const contextOf = (n: number) => `CONTEXT-OF-DECISION-${n} `.repeat(80); // ~2k each
 
+/** A specify Spec with `count` open decisions, composed through the real seat. */
+async function composeFor(count: number, titleOf: (n: number) => string) {
+  const [u] = await db
+    .insert(users)
+    .values({ email: `s538opendec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@memex.ai` } as never)
+    .returning();
+  cleanup.users.push(u.id);
+  const memexId = await makeTestMemex("s538opendec");
+  cleanup.memexes.push(memexId);
+  const doc = await createDocDraft(memexId, "Open decisions fixture", "Overview body.", "spec");
+  cleanup.docs.push(doc.id);
+  await db.update(documents).set({ status: "specify" }).where(eq(documents.id, doc.id));
+  await db.insert(decisions).values(
+    Array.from({ length: count }, (_, i) => ({
+      memexId,
+      docId: doc.id,
+      seq: i + 1,
+      title: titleOf(i + 1),
+      status: "open",
+      context: contextOf(i + 1),
+    })) as never,
+  );
+  const ctx = {
+    userId: u.id,
+    verbose: true,
+    workspaceUrl: async () => "https://test.example",
+    footerSlot: {},
+  } as unknown as ToolCtx;
+  const { header, footer } = await composeGuidanceEnvelope(memexId, doc.id, ctx);
+  return { header: header ?? "", footer: footer ?? "" };
+}
+
+/** What the seat adds beyond the projection and handoff the budget reserves. */
+function seatAdditions(header: string, footer: string): number {
+  const known =
+    toNudge({ dataset: BASE_SCAFFOLD, phase: "specify", grounding: "not_grounded" }).length +
+    (toHandoffEssence(BASE_SCAFFOLD, "specify") ?? "").length;
+  return header.length + footer.length - known;
+}
+
 describe("the draft/specify footer names open decisions without repeating them (ac-39)", () => {
-  it("lists each open decision by number, title and handle, and its size stays inside the seat allowance", async () => {
+  it("lists each open decision by number, title and a ref that resolves, without its context", async () => {
     tagAc(AC_39);
-    const [u] = await db
-      .insert(users)
-      .values({ email: `s538opendec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@memex.ai` } as never)
-      .returning();
-    cleanup.users.push(u.id);
-    const memexId = await makeTestMemex("s538opendec");
-    cleanup.memexes.push(memexId);
-    const doc = await createDocDraft(memexId, "Open decisions fixture", "Overview body.", "spec");
-    cleanup.docs.push(doc.id);
-    await db.update(documents).set({ status: "specify" }).where(eq(documents.id, doc.id));
-    await db.insert(decisions).values(
-      Array.from({ length: OPEN }, (_, i) => ({
-        memexId,
-        docId: doc.id,
-        seq: i + 1,
-        title: `Open question ${i + 1}`,
-        status: "open",
-        context: contextOf(i + 1),
-      })) as never,
-    );
+    const { header, footer } = await composeFor(OPEN, (n) => `Open question ${n}`);
 
-    const ctx = {
-      userId: u.id,
-      verbose: true,
-      workspaceUrl: async () => "https://test.example",
-      footerSlot: {},
-    } as unknown as ToolCtx;
-    const { header, footer } = await composeGuidanceEnvelope(memexId, doc.id, ctx);
-    const text = footer ?? "";
-
-    // Names every open decision, so the agent still knows what to resolve…
     for (let n = 1; n <= OPEN; n++) {
-      expect(text).toContain(`D-${n}: "Open question ${n}"`);
-      expect(text).toContain(`dec-${n}`);
+      const line = footer.split("\n").find((l) => l.includes(`D-${n}: "Open question ${n}"`));
+      expect(line, `no footer line names D-${n}`).toBeDefined();
+      // The ref must be one an agent can pass straight back: canonical, not a
+      // bare handle the parser rejects (PR #848 round 1, M1).
+      const ref = line!.split("→ ")[1]?.trim() ?? "";
+      expect(parseRef(ref).ok, `"${ref}" does not parse as a ref`).toBe(true);
+      expect(ref.endsWith(`/decisions/dec-${n}`)).toBe(true);
     }
-    // …without copying the context the body already carries in full.
-    expect(text).not.toContain("CONTEXT-OF-DECISION-");
+    expect(footer).not.toContain("CONTEXT-OF-DECISION-");
+    expect(seatAdditions(header, footer)).toBeLessThanOrEqual(ENVELOPE_SEAT_ALLOWANCE_CHARS);
+  });
 
-    // And the seat's dynamic additions are back inside the allowance the
-    // budget reserves for them (the bound ac-34 asserts on a decision-less Spec).
-    const known =
-      toNudge({ dataset: BASE_SCAFFOLD, phase: "specify", grounding: "not_grounded" }).length +
-      (toHandoffEssence(BASE_SCAFFOLD, "specify") ?? "").length;
-    const seatAdditions = (header?.length ?? 0) + text.length - known;
+  it("stays inside the seat allowance at ANY count: long lists end with a marker pointing at the body", async () => {
+    tagAc(AC_39);
+    // 60 open decisions with 100-char titles would spend ~7k unbounded (L2).
+    const { header, footer } = await composeFor(60, (n) => `Open question ${n} `.padEnd(100, "x"));
+
     expect(
-      seatAdditions,
-      `the seat added ${seatAdditions} chars beyond the projection and handoff, ` +
-        `against an allowance of ${ENVELOPE_SEAT_ALLOWANCE_CHARS}`,
+      seatAdditions(header, footer),
+      `the seat added ${seatAdditions(header, footer)} chars against ${ENVELOPE_SEAT_ALLOWANCE_CHARS}`,
     ).toBeLessThanOrEqual(ENVELOPE_SEAT_ALLOWANCE_CHARS);
+    expect(footer).toMatch(/\+\d+ more open decisions? — listed in full in the body above/);
+    expect(footer).toContain("**60 open decisions to resolve before `build`:**");
   });
 });

@@ -194,6 +194,19 @@ export const DECLARED_CLIENT_RESULT_CEILING_CHARS = 70_000;
 export const SEAT_CEILING_MARGIN_CHARS = 2_000;
 
 /**
+ * The most the draft/specify footer spends naming open decisions — spec-538
+ * dec-13, PR #848 round 1 (L2).
+ *
+ * Each entry is `D-N: "title" → ref`, and a title is unbounded text, so a
+ * per-entry rule alone is a coefficient, not a bound (the dec-5 lesson): about
+ * 26 open decisions with 100-char titles would spend the whole
+ * ENVELOPE_SEAT_ALLOWANCE_CHARS. Past this many chars the list stops and says
+ * how many more there are; every one of them is in the body in full (dec-8).
+ * Sized to leave the rest of the allowance for the seat's other dynamic lines.
+ */
+export const OPEN_DECISIONS_FOOTER_CHARS = 1_500;
+
+/**
  * The chars left for the cadenced guidance blocks on THIS response — spec-538
  * dec-12 A.
  *

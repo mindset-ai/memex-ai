@@ -35,6 +35,7 @@ import {
 } from "../../formatting/formatters.js";
 import { buildSketchBlock } from "../../mcp/ac-test-sketch.js";
 import { guidanceRoomChars } from "../../mcp/response-budget.js";
+import { memexSlugsById } from "../../mcp/refs.js";
 import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
@@ -552,9 +553,22 @@ export async function composeGuidanceEnvelope(
               handoffChars: (fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length,
             }),
       );
+      // spec-538 dec-13 (PR #848 M1): the draft/specify footer names each open
+      // decision by a canonical ref, which needs the Memex's slugs. Fetched only
+      // when that list will actually render [per std-39]; a failed lookup names
+      // no ref rather than a bare handle.
+      const namesOpenDecisions =
+        (phase === "draft" || phase === "specify") && state.decs.some((d) => d.status === "open");
+      const slugs = namesOpenDecisions
+        ? ((await memexSlugsById(memexId).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error("[guidance-envelope] memex slugs unavailable — open decisions named without refs:", err);
+            return null;
+          })) ?? undefined)
+        : undefined;
       const nudge =
-        ctx.toolName || orgBlocks || fullHandoff || cadenced
-          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel }
+        ctx.toolName || orgBlocks || fullHandoff || cadenced || slugs
+          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel, slugs }
           : undefined;
       let acVerifications: AcWithVerification[] | undefined;
       if (phase === "build") {
