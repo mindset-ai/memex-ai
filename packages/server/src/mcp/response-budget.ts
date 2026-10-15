@@ -167,16 +167,70 @@ export const ENVELOPE_SEAT_ALLOWANCE_CHARS = 3_000;
  * to "it works"; [per cl-8] this is a CONSTRAINT the server states, not a
  * measurement of anything.
  *
- * ## This is a bridge, not a landmark
+ * ## The bridge is retired by the reservation, not by this number (dec-11)
  *
- * The envelope it pays for is 94% static boilerplate — 13,930 of 14,815 chars
- * measured, re-sent on every call. When spec-510 turns that into a pointer after
- * first sight, the reserve falls to ~4,000 and this constant should come back
- * DOWN toward the client's own default. dec-9 sequences option (b) after this
- * one precisely so it can. Anyone finding this number later should be asking
- * whether spec-510 has landed, not raising it further.
+ * dec-9 called this "a bridge, not a landmark": once spec-510 turned the static
+ * guidance into a pointer after first sight, this constant was to come back
+ * down. spec-510 landed, and it should NOT come down. The FIRST response of a
+ * session still carries the full envelope, byte-identical to before the cadence
+ * (spec-510 issue-7), so the worst case this ceiling is sized against has not
+ * moved. What changed instead is the per-response reservation: t-16 reserves
+ * what the seat will actually emit, which hands the freed space to the body.
+ * This number, RESPONSE_BUDGET_CHARS and MEASURED_ENVELOPE_MAX_CHARS stay
+ * (dec-11 conditions 1-2).
+ *
+ * It is also what the seat's fit-or-defer gate measures against (dec-12 A, see
+ * `guidanceRoomChars`), so lowering it shrinks the room for guidance rather
+ * than letting a response overshoot.
  */
 export const DECLARED_CLIENT_RESULT_CEILING_CHARS = 70_000;
+
+/**
+ * Slack the seat keeps under the declared ceiling for what it cannot measure at
+ * decision time: the client weighs the JSON-serialised content array, ~1.3%
+ * longer than the text (≈ 910 chars on a full 70,000 response), and the
+ * response's own newlines. Same figure as ac-33's REQUIRED_CEILING_MARGIN.
+ */
+export const SEAT_CEILING_MARGIN_CHARS = 2_000;
+
+/**
+ * The most the draft/specify footer spends naming open decisions — spec-538
+ * dec-13, PR #848 round 1 (L2).
+ *
+ * Each entry is `D-N: "title" → ref`, and a title is unbounded text, so a
+ * per-entry rule alone is a coefficient, not a bound (the dec-5 lesson): about
+ * 26 open decisions with 100-char titles would spend the whole
+ * ENVELOPE_SEAT_ALLOWANCE_CHARS. Past this many chars the list stops and says
+ * how many more there are; every one of them is listed with its ref in the body
+ * (its full context too at tier 1 only; the ref returns it in full, dec-6).
+ * Sized to leave the rest of the allowance for the seat's other dynamic lines.
+ */
+export const OPEN_DECISIONS_FOOTER_CHARS = 1_500;
+
+/**
+ * The chars left for the cadenced guidance blocks on THIS response — spec-538
+ * dec-12 A.
+ *
+ * The body was budgeted against a PREDICTED envelope (t-16), and the prediction
+ * can be wrong. The seat therefore asks, before it claims anything, whether the
+ * full blocks still fit under the declared ceiling once everything else the
+ * response carries is counted: the rendered body, the handoff the seat has
+ * already resolved, and the seat's own additions (ENVELOPE_SEAT_ALLOWANCE_CHARS,
+ * over-counted [per std-50 cl-4]). If they do not fit, the seat emits the
+ * pointer and the blocks wait for a call with room.
+ */
+export function guidanceRoomChars(opts: {
+  bodyChars: number;
+  handoffChars: number;
+}): number {
+  return (
+    DECLARED_CLIENT_RESULT_CEILING_CHARS -
+    SEAT_CEILING_MARGIN_CHARS -
+    ENVELOPE_SEAT_ALLOWANCE_CHARS -
+    opts.bodyChars -
+    opts.handoffChars
+  );
+}
 
 /**
  * The client's DEFAULT spill threshold, READ from the client rather than inferred

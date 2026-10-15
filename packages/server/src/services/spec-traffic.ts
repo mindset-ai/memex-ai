@@ -253,11 +253,13 @@ export async function runToolWithSpecTraffic(
   if (target && !text.includes(FOOTER_DELIMITER)) {
     try {
       const { composeGuidanceEnvelope } = await import("../agent/tool-specs.js");
-      // Pass wrappedCtx — it carries the footerSlot the handler may have parked.
+      // Pass wrappedCtx — it carries the footerSlot the handler may have parked —
+      // plus the body's length, so the seat can hold the declared ceiling when
+      // the budget's cadence prediction was wrong (spec-538 dec-12 A).
       const { header, footer } = await composeGuidanceEnvelope(
         target.memexId,
         target.docId,
-        wrappedCtx,
+        { ...wrappedCtx, responseBodyChars: text.length },
       );
       let out = text;
       if (header) out = `${header}${out}`;

@@ -238,6 +238,14 @@ export interface ToolCtx {
    */
   verbose: boolean;
   /**
+   * spec-538 dec-12 A: the length of the body the handler rendered, set by the
+   * choke point (`runToolWithSpecTraffic`) on the ctx it hands the seat, so the
+   * seat can tell whether the full guidance blocks still fit under the declared
+   * ceiling before it claims them. Absent everywhere else, which keeps the
+   * seat's behaviour from before dec-12.
+   */
+  responseBodyChars?: number;
+  /**
    * The doc UUID the agent is currently editing, if any. Set by the in-app
    * agent when the chat is bound to a specific doc; unset for the creation
    * phase (no doc yet) and for the MCP surface (no bound doc). Used by

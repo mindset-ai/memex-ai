@@ -28,6 +28,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import {
   BASE_SCAFFOLD,
   cadencePointer,
+  cadenceDeferPointer,
   guidanceRecoverySlug,
   toGuidanceRecovery,
   toNudgeBlocks,
@@ -44,11 +45,16 @@ const PHASES: Phase[] = ["draft", "specify", "build", "verify", "done"];
 /** The slug the pointer actually names, parsed out of the pointer rather than
  *  re-derived — so a pointer that drifted from the loader is caught here and not
  *  discovered by an agent. */
-function slugNamedByPointer(phase: Phase): string {
-  const m = cadencePointer(phase).match(/topic:\s*'([a-z0-9-]+)'/);
-  if (!m) throw new Error(`pointer for '${phase}' names no topic: ${cadencePointer(phase)}`);
+function slugNamedByPointer(phase: Phase, pointer: (phase: string) => string = cadencePointer): string {
+  const m = pointer(phase).match(/topic:\s*'([a-z0-9-]+)'/);
+  if (!m) throw new Error(`pointer for '${phase}' names no topic: ${pointer(phase)}`);
   return m[1];
 }
+
+/** Both lines that stand in for phase guidance: the cadence's "shown earlier"
+ *  and spec-538 dec-12 A's "held back for room". Each must name a topic that
+ *  returns what it stands in for. */
+const POINTERS = [cadencePointer, cadenceDeferPointer] as const;
 
 describe("spec-510 — the recovery topic returns what the cadence took away (ac-26)", () => {
   it("every block a verbose read suppresses is retrievable through the topic the pointer names", async () => {
@@ -66,7 +72,8 @@ describe("spec-510 — the recovery topic returns what the cadence took away (ac
       });
       expect(suppressed.length, `no blocks project for '${phase}' — fixture is wrong`).toBeGreaterThan(5);
 
-      const body = (await fetchTopic(slugNamedByPointer(phase))).body;
+      for (const pointer of POINTERS) {
+      const body = (await fetchTopic(slugNamedByPointer(phase, pointer))).body;
 
       const missing = suppressed.filter((b) => !body.includes(b.text)).map((b) => b.id);
       expect(
@@ -76,6 +83,7 @@ describe("spec-510 — the recovery topic returns what the cadence took away (ac
           `to fix: an agent is told recovery is one call away and the call returns ` +
           `something else.`,
       ).toEqual([]);
+      }
     }
   });
 
