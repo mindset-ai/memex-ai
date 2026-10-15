@@ -2896,7 +2896,7 @@ export const cadenceDeferPointer = (phase: string): string =>
 export const GUIDANCE_RECOVERY_TOPIC_PROSE = {
   title: (phase: string): string => `Working guidance for the ${phase} phase`,
   whenToRead:
-    'You saw a pointer saying guidance was shown earlier this session. This returns that guidance in full, for the phase you are in.',
+    'You saw a pointer saying guidance was shown earlier this session, or held back for room on a response. This returns that guidance in full, for the phase you are in.',
 } as const;
 
 export const GET_PROMPT_PROSE = {
