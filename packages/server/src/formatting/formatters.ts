@@ -8,6 +8,7 @@ import {
   effectiveBudget,
   boundRenderedList,
   ENVELOPE_SEAT_ALLOWANCE_CHARS,
+  OPEN_DECISIONS_FOOTER_CHARS,
 } from "../mcp/response-budget.js";
 import type { DocSummary } from "../types/index.js";
 import type { TaskWithBlockers } from "../services/tasks.js";
@@ -192,6 +193,11 @@ export interface NudgeContext {
   // response-budget estimator, never by the renderer: the seat still decides
   // what is emitted. Undefined → reserve the full projection, as before t-16.
   cadence?: CadencePrediction;
+  // spec-538 dec-13 (PR #848 M1): the Memex's slugs, so the footer can name an
+  // open decision by a CANONICAL ref an agent can pass straight back. The seat
+  // fetches them only when it has open decisions to name; without them the
+  // footer names no ref at all rather than a bare handle the parser rejects.
+  slugs?: FormatterRefContext;
 }
 
 // spec-203 dec-3 (t-3): a piece of platform-injected guidance a tool reports for
@@ -1821,13 +1827,35 @@ function renderSpecPhaseGuidance(
         lines.push(
           `**${openDecs.length} open decision${openDecs.length === 1 ? "" : "s"} to resolve before \`build\`:**`,
         );
-        for (const d of openDecs) {
-          lines.push(`- D-${d.seq}: "${d.title}"`);
-          if (d.context) lines.push(`  ${d.context}`);
-          lines.push(
-            `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
-          );
-        }
+        // spec-538 dec-13: title + ref, never the context. The verbose body this
+        // footer rides lists every open decision with its ref at every budget;
+        // at tier 1 it also carries the full context, but once a budget applies
+        // (tier 2/3) the body drops context and options too, so the ref (dec-6)
+        // is what returns a decision in full. Repeating the context here
+        // was an unbounded, unreserved block (15,203 chars on a 9-decision
+        // specify read, measured on int) that could push a response over the
+        // declared ceiling (issue-7).
+        //
+        // The ref is canonical or absent, never a bare handle (PR #848 M1): a
+        // bare `dec-N` sits right above the resolve hint and invites a call the
+        // parser refuses. And the list is bounded by OPEN_DECISIONS_FOOTER_CHARS,
+        // because a title is unbounded text (L2).
+        const entries = openDecs.map((d) =>
+          nudge?.slugs
+            ? `- D-${d.seq}: "${d.title}" → ${maybeChildRef(nudge.slugs, doc, "decisions", d.seq)}`
+            : `- D-${d.seq}: "${d.title}"`,
+        );
+        const moreMarker = (n: number) =>
+          `- +${n} more open decision${n === 1 ? "" : "s"} — listed with their refs in the body above`;
+        const { kept, omitted } = boundRenderedList(entries, {
+          budgetChars: OPEN_DECISIONS_FOOTER_CHARS,
+          reservedChars: moreMarker(entries.length).length,
+        });
+        lines.push(...kept);
+        if (omitted > 0) lines.push(moreMarker(omitted));
+        lines.push(
+          `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
+        );
         lines.push("");
       }
 
