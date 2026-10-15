@@ -124,6 +124,8 @@ export {
   GET_PROMPT_PROSE,
   // spec-510 t-3: the one-line stand-in for guidance already shown this session.
   cadencePointer,
+  // spec-538 dec-12 A: the stand-in for guidance the seat held back for size.
+  cadenceDeferPointer,
   guidanceRecoverySlug,
   GUIDANCE_RECOVERY_TOPIC_PROSE,
   // spec-464 dec-24: the phase-gating teaching catalog (prose home, std-15).

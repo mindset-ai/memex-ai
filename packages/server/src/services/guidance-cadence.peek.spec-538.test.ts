@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { sql } from "drizzle-orm";
-import { cadencePointer, type GuidanceBlock } from "@memex/shared";
+import { cadenceDeferPointer, type GuidanceBlock } from "@memex/shared";
 import { db } from "../db/connection.js";
 import {
   CADENCE_REFRESH_BYTES,
@@ -68,6 +68,18 @@ describe("the peek predicts what the seat will suppress (dec-11)", () => {
     const prediction = await peekCadence(key, [ALPHA, BETA]);
     expect(prediction).toBeDefined();
     expect([...prediction!.suppressedIds]).toEqual([ALPHA.id]);
+  });
+
+  it("agrees with the seat at the exact refresh boundary: CADENCE_REFRESH_BYTES since the claim is still fresh", async () => {
+    tagAc(AC(35));
+    await composeCadencedGuidance(key, [ALPHA], "build");
+    await recordCadenceBytes(key, CADENCE_REFRESH_BYTES); // exactly at, not past
+
+    const prediction = await peekCadence(key, [ALPHA]);
+    const granted = await claimOnce(key, `block:${ALPHA.id}`, { bytes: CADENCE_REFRESH_BYTES });
+
+    expect(granted).toBe(false);
+    expect(prediction!.suppressedIds.has(ALPHA.id)).toBe(true);
   });
 
   it("agrees with the seat's own SQL rule on every state: unseen, fresh, and past the refresh threshold", async () => {
@@ -133,7 +145,8 @@ describe("fit-or-defer at the seat (dec-12 A, ac-36, ac-19)", () => {
     tagAc(AC(19));
     const out = await composeCadencedGuidance(key, [ALPHA, BETA], "build", FULL_LENGTH - 1);
 
-    expect(out?.text).toBe(cadencePointer("build"));
+    // The DEFER line, not "shown earlier": this session never saw these blocks.
+    expect(out?.text).toBe(cadenceDeferPointer("build"));
     expect(out?.suppressed).toBe(2);
     // No claim consumed: the safety net is delayed, never cancelled.
     expect((await readSessionClaims(key)).claims).toEqual({});

@@ -17,6 +17,7 @@ import { createDocDraft } from "../services/documents.js";
 import { composeCadencedGuidance } from "../services/guidance-cadence.js";
 import { readSessionClaims } from "../services/session-claims.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
+import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import {
   DECLARED_CLIENT_RESULT_CEILING_CHARS,
   SEAT_CEILING_MARGIN_CHARS,
@@ -30,7 +31,9 @@ const AC = (n: number) =>
 // Lives only in the suppressible phase blocks, never in the dynamic half (the
 // same marker spec-510's cadence tests rely on).
 const STATIC_MARKER = "Tasks are first-class";
-const POINTER = "guidance shown earlier this session";
+const SHOWN_EARLIER = "guidance shown earlier this session";
+// dec-12 A's own line: the seat held the guidance back for size.
+const HELD_BACK = "held back for room";
 
 const cleanup = { memexes: [] as string[], docs: [] as string[], users: [] as string[], keys: [] as string[] };
 
@@ -179,7 +182,9 @@ describe("the seat holds the ceiling when the prediction was wrong (dec-12 A, ac
       ctxFor(key, { responseBodyChars: bodyChars }),
     );
 
-    expect(footer).toContain(POINTER);
+    expect(footer).toContain(HELD_BACK);
+    // Never claims the agent saw guidance it was never shown.
+    expect(footer).not.toContain(SHOWN_EARLIER);
     expect(footer).not.toContain(STATIC_MARKER);
     const total = bodyChars + (header?.length ?? 0) + (footer?.length ?? 0);
     expect(total).toBeLessThanOrEqual(DECLARED_CLIENT_RESULT_CEILING_CHARS - SEAT_CEILING_MARGIN_CHARS);
@@ -193,5 +198,28 @@ describe("the seat holds the ceiling when the prediction was wrong (dec-12 A, ac
     await composeGuidanceEnvelope(memexId, docId, ctxFor(key, { responseBodyChars: 60_000 }));
     const next = await composeGuidanceEnvelope(memexId, docId, ctxFor(key, { responseBodyChars: 5_000 }));
     expect(next.footer).toContain(STATIC_MARKER);
+  });
+
+  it("through the real choke point: the body's length reaches the gate (no hand-set responseBodyChars)", async () => {
+    tagAc(AC(36));
+    tagAc(AC(19));
+    // A session with NO claims row, so the seat would grant every block in
+    // full, behind a ~60k body. Only `runToolWithSpecTraffic` knows the body's
+    // length; if it stops handing it to the seat, the gate never fires and the
+    // full blocks push this response over the ceiling.
+    const key = freshKey();
+    const handler = async (_input: Record<string, unknown>, ctx: ToolCtx) => {
+      ctx.recordCreatedDoc?.(memexId, docId);
+      return "B".repeat(60_000);
+    };
+    const out = await runToolWithSpecTraffic({ name: "get_doc", handler }, {}, ctxFor(key));
+
+    const footer = out.split(FOOTER_DELIMITER)[1] ?? "";
+    expect(footer, "the seat composed no footer at all").not.toBe("");
+    expect(footer).toContain(HELD_BACK);
+    expect(footer).not.toContain(STATIC_MARKER);
+    const blockClaims = Object.keys((await readSessionClaims(key)).claims).filter((k) => k.startsWith("block:"));
+    expect(blockClaims).toEqual([]);
+    expect(out.length).toBeLessThanOrEqual(DECLARED_CLIENT_RESULT_CEILING_CHARS - SEAT_CEILING_MARGIN_CHARS);
   });
 });

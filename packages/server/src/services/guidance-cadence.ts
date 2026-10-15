@@ -38,7 +38,7 @@
 // THE POINTER PROSE IS SCAFFOLD DATA (`CADENCE_POINTER`), never a literal here
 // [per std-15, spec-219 dec-5].
 
-import { cadencePointer, type GuidanceBlock } from "@memex/shared";
+import { cadenceDeferPointer, cadencePointer, type GuidanceBlock } from "@memex/shared";
 import {
   claimOnce,
   readSessionClaims,
@@ -152,9 +152,10 @@ export async function composeCadencedGuidance(
   // the refresh would destroy itself (ac-19). So emit the pointer and claim
   // NOTHING: every block stays due and returns on the next call with room.
   // Claiming and then hiding would mark the blocks as seen, which cancels the
-  // safety net instead of delaying it.
+  // safety net instead of delaying it. The DEFER line, not `cadencePointer`:
+  // these blocks may never have been shown to this session.
   if (room !== undefined && fullLength(blocks) > room) {
-    return { text: cadencePointer(phase), suppressed: blocks.length };
+    return { text: cadenceDeferPointer(phase), suppressed: blocks.length };
   }
 
   // A STORE THAT CANNOT ANSWER IS "the cadence does not apply" (PR #740 review,
