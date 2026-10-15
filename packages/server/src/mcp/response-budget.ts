@@ -201,7 +201,8 @@ export const SEAT_CEILING_MARGIN_CHARS = 2_000;
  * per-entry rule alone is a coefficient, not a bound (the dec-5 lesson): about
  * 26 open decisions with 100-char titles would spend the whole
  * ENVELOPE_SEAT_ALLOWANCE_CHARS. Past this many chars the list stops and says
- * how many more there are; every one of them is in the body in full (dec-8).
+ * how many more there are; every one of them is listed with its ref in the body
+ * (its full context too at tier 1 only; the ref returns it in full, dec-6).
  * Sized to leave the rest of the allowance for the seat's other dynamic lines.
  */
 export const OPEN_DECISIONS_FOOTER_CHARS = 1_500;

@@ -1827,9 +1827,11 @@ function renderSpecPhaseGuidance(
         lines.push(
           `**${openDecs.length} open decision${openDecs.length === 1 ? "" : "s"} to resolve before \`build\`:**`,
         );
-        // spec-538 dec-13: title + handle, never the context. The verbose body
-        // this footer rides already carries every open decision in full (dec-8),
-        // and the handle returns one in full (dec-6). Repeating the context here
+        // spec-538 dec-13: title + ref, never the context. The verbose body this
+        // footer rides lists every open decision with its ref at every budget;
+        // at tier 1 it also carries the full context, but once a budget applies
+        // (tier 2/3) the body drops context and options too, so the ref (dec-6)
+        // is what returns a decision in full. Repeating the context here
         // was an unbounded, unreserved block (15,203 chars on a 9-decision
         // specify read, measured on int) that could push a response over the
         // declared ceiling (issue-7).
@@ -1844,7 +1846,7 @@ function renderSpecPhaseGuidance(
             : `- D-${d.seq}: "${d.title}"`,
         );
         const moreMarker = (n: number) =>
-          `- +${n} more open decision${n === 1 ? "" : "s"} — listed in full in the body above`;
+          `- +${n} more open decision${n === 1 ? "" : "s"} — listed with their refs in the body above`;
         const { kept, omitted } = boundRenderedList(entries, {
           budgetChars: OPEN_DECISIONS_FOOTER_CHARS,
           reservedChars: moreMarker(entries.length).length,

@@ -103,7 +103,7 @@ describe("the draft/specify footer names open decisions without repeating them (
       seatAdditions(header, footer),
       `the seat added ${seatAdditions(header, footer)} chars against ${ENVELOPE_SEAT_ALLOWANCE_CHARS}`,
     ).toBeLessThanOrEqual(ENVELOPE_SEAT_ALLOWANCE_CHARS);
-    expect(footer).toMatch(/\+\d+ more open decisions? — listed in full in the body above/);
+    expect(footer).toMatch(/\+\d+ more open decisions? — listed with their refs in the body above/);
     expect(footer).toContain("**60 open decisions to resolve before `build`:**");
   });
 });
