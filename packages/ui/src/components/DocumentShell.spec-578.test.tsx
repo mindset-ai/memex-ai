@@ -152,29 +152,10 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     expect(chatPane).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('collapsed, a selection does not switch the tab, so expanding opens on the Assistant (#762 review L2)', () => {
-    tagAc(AC);
-    window.localStorage.setItem(SPEC_KEY, '1');
-    shell(<DetailPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
-    fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
-    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('chat-panel')).toBeVisible();
-  });
-
-  it('open → Detail → collapse → expand opens on the Assistant, not an empty Detail (#762 review round 2)', () => {
-    tagAc(AC);
-    shell(<DetailPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
-    expect(screen.getByRole('tab', { name: 'Detail' })).toHaveAttribute('aria-selected', 'true');
-    // Today the collapse control sits in the (hidden) assistant pane, so the UI only
-    // collapses from the Assistant tab; the reset guards any other way in.
-    fireEvent.click(screen.getByText('collapse'));
-    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
-    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('chat-panel')).toBeVisible();
-  });
+  // spec-588 dec-2 reversed the two #762 review tests that stood here (a selection while
+  // collapsed left the tab alone; expanding always opened on the Assistant): asking for
+  // a tab while collapsed now expands the column on it, and an expand keeps the tab last
+  // shown. DocumentShell.spec-588.test.tsx pins the new behaviour.
 
   it('without a detail, the detail host is no tabpanel', () => {
     shell(<div>reading lens</div>);
