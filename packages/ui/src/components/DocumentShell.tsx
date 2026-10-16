@@ -28,6 +28,8 @@ function ResizeHandle() {
 const COLLAPSE_KEY_BASE = 'memex:doc-chat-collapsed';
 // The collapsed strip's width (CollapsedChatStrip is `w-12`).
 const STRIP_W = 48;
+// The open column's standard width (v10's slimmer default).
+const CHAT_DEFAULT_SIZE = '24%';
 function readCollapsed(key: string): boolean {
   if (typeof window === 'undefined') return false;
   return window.localStorage.getItem(key) === '1';
@@ -128,25 +130,36 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     [hideAgentForDesktop, collapsed, setCollapsedPersist],
   );
   const leftColumn = useMemo(
-    () => ({ host: columnOpen ? detailHost : null, open: columnOpen, showTab, register }),
-    [columnOpen, detailHost, showTab, register],
+    () => ({
+      host: columnOpen ? detailHost : null,
+      available: !hideAgentForDesktop,
+      open: columnOpen,
+      showTab,
+      register,
+    }),
+    [hideAgentForDesktop, columnOpen, detailHost, showTab, register],
   );
   // spec-588 dec-1: collapsing only shrinks the chat panel to the strip's width; the
   // page stays where it is in the tree, so a toggle never rebuilds it. The panel's
   // size follows `collapsed`, and a drag that collapses or expands the panel updates
   // the preference in turn.
   const chatPanel = useRef<PanelImperativeHandle | null>(null);
+  // The width the column last had open. The library's expand() reopens at the panel's
+  // minSize, not at its previous width (measured on int after #850: 345px → 300px), so
+  // the shell remembers the open width itself and restores it with resize().
+  const lastOpenSize = useRef(CHAT_DEFAULT_SIZE);
   useEffect(() => {
     const panel = chatPanel.current;
     if (!panel) return;
     if (collapsed && !panel.isCollapsed()) panel.collapse();
-    else if (!collapsed && panel.isCollapsed()) panel.expand();
+    else if (!collapsed && panel.isCollapsed()) panel.resize(lastOpenSize.current);
   }, [collapsed, chatPanel]);
   const onChatResize = useCallback(
     (size: PanelSize) => {
       // Unmeasured (0px) is no answer: only a laid-out size moves the preference.
       if (size.inPixels === 0) return;
       const atStrip = size.inPixels <= STRIP_W + 1;
+      if (!atStrip) lastOpenSize.current = `${size.asPercentage}%`;
       if (atStrip !== collapsed) setCollapsedPersist(atStrip);
     },
     [collapsed, setCollapsedPersist],
@@ -180,7 +193,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
         panelRef={chatPanel}
         collapsible
         collapsedSize={`${STRIP_W}px`}
-        defaultSize={collapsed ? `${STRIP_W}px` : '24%'}
+        defaultSize={collapsed ? `${STRIP_W}px` : CHAT_DEFAULT_SIZE}
         minSize={`${CHAT_MIN_W}px`}
         maxSize="45%"
         onResize={onChatResize}

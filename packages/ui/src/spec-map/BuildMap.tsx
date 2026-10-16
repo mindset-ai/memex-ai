@@ -104,10 +104,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
   );
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
   const left = useLeftColumnDetail();
+  const wide = useAtLeastLg();
   // spec-588 dec-2: with the column collapsed, a selection expands it on Detail from
   // `lg`; below `lg` the detail stays under the map and no column opens over it.
   const showDetail = () => {
-    if (left.open || atLeastLg()) left.showTab('detail');
+    if (left.open || wide) left.showTab('detail');
   };
   useEffect(() => {
     if (!focusId) return;
@@ -281,7 +282,14 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
             />
           )}
         </div>
-        {left.host ? createPortal(detail ?? <p className="text-sm text-muted">Select an item on the map to see it here.</p>, left.host) : detail}
+        {left.host
+          ? createPortal(detail ?? <p className="text-sm text-muted">Select an item on the map to see it here.</p>, left.host)
+          : // spec-588 ac-4: where the shell has a column, a collapsed one shows no detail
+            // beside the map from lg (the selection stays lit on the map; selecting
+            // reopens the column). Below lg, or with no column (desktop), it is inline.
+            left.available && wide
+            ? null
+            : detail}
       </div>
     </div>
   );
@@ -509,10 +517,21 @@ function MapLegend() {
   );
 }
 
-/** Tailwind's `lg` breakpoint, where the collapsed column expands for a selection
- *  (spec-588 dec-2). No matchMedia (a non-browser host) reads as narrow. */
-function atLeastLg(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches;
+const LG_QUERY = '(min-width: 1024px)';
+
+/** Whether the viewport is at Tailwind's `lg` breakpoint or wider, kept current as the
+ *  window resizes (spec-588 dec-2). No matchMedia (a non-browser host) reads as narrow. */
+function useAtLeastLg(): boolean {
+  const query = () => (typeof window.matchMedia === 'function' ? window.matchMedia(LG_QUERY) : null);
+  const [wide, setWide] = useState(() => query()?.matches ?? false);
+  useEffect(() => {
+    const mql = query();
+    if (!mql) return;
+    const onChange = () => setWide(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  return wide;
 }
 
 /** The underlying record an action needs, found by the map item's kind and id. */
