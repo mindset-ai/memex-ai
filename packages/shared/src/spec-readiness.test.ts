@@ -8,6 +8,7 @@ import {
   countUnresolvedDecisions,
   isBackwardTransition,
   isForwardTransition,
+  isMeaningChangedSince,
   isSpecNarrativeStale,
   shouldBlockForwardTransition,
   type AcForReadiness,
@@ -64,7 +65,10 @@ const acRow = (o: Partial<AcForReadiness> = {}): AcForReadiness => ({
   id: o.id ?? 'ac-1',
   status: o.status ?? 'active',
   updatedAt: o.updatedAt ?? '2026-06-01T00:00:00Z',
+  statementChangedAt: o.statementChangedAt ?? null,
 });
+
+const AC_583_34 = 'mindset-prod/memex-building-itself/specs/spec-583/acs/ac-34';
 
 describe('countStaleAcs / isSpecNarrativeStale — criteria (spec-569 dec-1)', () => {
   it('a criterion superseded after consolidation makes the narrative stale', () => {
@@ -117,6 +121,41 @@ describe('countStaleAcs / isSpecNarrativeStale — criteria (spec-569 dec-1)', (
     const acs = [acRow({ status: 'active', updatedAt: '2026-07-01T00:00:00Z' })];
     expect(countStaleAcs('2026-03-01T00:00:00Z', acs)).toBe(0);
     expect(isSpecNarrativeStale('2026-03-01T00:00:00Z', [], acs)).toBe(false);
+  });
+});
+
+describe('countStaleAcs — a criterion revised in place (spec-583 dec-5)', () => {
+  // Since spec-583, accepting a supersession that carries a replacement rewrites the
+  // criterion IN PLACE: it stays 'active', so a status-only check would never see it,
+  // and the narrative describing the old statement would go stale in silence.
+
+  it('a criterion revised after consolidation makes the narrative stale, though it is still active', () => {
+    tagAc(AC_583_34);
+    const acs = [
+      acRow({ status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: '2026-06-01T00:00:00Z' }),
+    ];
+    expect(countStaleAcs('2026-03-01T00:00:00Z', acs)).toBe(1);
+    expect(isSpecNarrativeStale('2026-03-01T00:00:00Z', [], acs)).toBe(true);
+    expect(isMeaningChangedSince(acs[0]!, '2026-03-01T00:00:00Z')).toBe(true);
+  });
+
+  it('a revision the narrative already absorbed does not count', () => {
+    tagAc(AC_583_34);
+    // A later overlay write bumps updatedAt past the anchor; the REVISION is still older.
+    const acs = [
+      acRow({ status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: '2026-01-01T00:00:00Z' }),
+    ];
+    expect(countStaleAcs('2026-03-01T00:00:00Z', acs)).toBe(0);
+    expect(isMeaningChangedSince(acs[0]!, '2026-03-01T00:00:00Z')).toBe(false);
+  });
+
+  it('never consolidated: a revised criterion counts like a superseded one', () => {
+    tagAc(AC_583_34);
+    const acs = [
+      acRow({ id: 'a', status: 'active', statementChangedAt: '2026-06-01T00:00:00Z' }),
+      acRow({ id: 'b', status: 'active' }),
+    ];
+    expect(countStaleAcs(null, acs)).toBe(1);
   });
 });
 

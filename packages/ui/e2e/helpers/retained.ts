@@ -313,8 +313,9 @@ export async function seedAcProposal(opts: {
 
 /** spec-569 t-6: ACCEPT a seeded supersession through the real
  *  `acceptAcSupersession` service — the browser cannot, since supersession is
- *  MCP-only. Retires the criterion to `superseded` and stamps `acs.updatedAt`,
- *  which is the input narrative freshness keys on. */
+ *  MCP-only. Since spec-583 dec-5, a proposal WITH a replacement rewrites the
+ *  criterion in place (same handle, `statementChangedAt` stamped); a retire-only
+ *  one sets it `superseded`. Either is an input narrative freshness keys on. */
 export async function acceptAcSupersession(opts: {
   memexId: string;
   commentId: string;

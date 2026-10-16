@@ -644,6 +644,7 @@ export function DocDocument() {
       id: a.ac.id,
       status: a.ac.status,
       updatedAt: a.ac.updatedAt,
+      statementChangedAt: a.ac.statementChangedAt,
     })),
   );
 

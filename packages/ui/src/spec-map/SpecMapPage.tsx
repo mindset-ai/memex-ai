@@ -143,7 +143,12 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // The state select warns with the tabbed page's rubric, so it reads the same counts.
   const staleCriterionCount = countStaleAcs(
     doc.narrativeLastConsolidatedAt ?? null,
-    model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
+    model.acs.map((a) => ({
+      id: a.ac.id,
+      status: a.ac.status,
+      updatedAt: a.ac.updatedAt,
+      statementChangedAt: a.ac.statementChangedAt,
+    })),
   );
   const handoffContext = specHandoffContext(doc);
   const orgBlocks = useOrgScaffoldBlocks();

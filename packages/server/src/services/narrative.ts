@@ -7,7 +7,7 @@ import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import {
   isSpecNarrativeStale,
-  isMeaningChangedAcStatus,
+  isMeaningChangedSince,
   type AcStatusForReadiness,
 } from "@memex/shared";
 
@@ -143,7 +143,17 @@ export async function assessNarrativeFreshness(
     .map((a) => ({
       handle: `ac-${a.seq}`,
       status: a.status,
-      meaningChanged: isMeaningChangedAcStatus(a.status as AcStatusForReadiness),
+      // One predicate for the row flag and the verdict — a status move OR, since
+      // spec-583 dec-5, an in-place revision after the anchor.
+      meaningChanged: isMeaningChangedSince(
+        {
+          id: a.id,
+          status: a.status as AcStatusForReadiness,
+          updatedAt: a.updatedAt,
+          statementChangedAt: a.statementChangedAt,
+        },
+        last,
+      ),
       updatedAt: a.updatedAt,
     }));
   const meaningChangedAcs = changedAcs.filter((a) => a.meaningChanged);
@@ -182,7 +192,7 @@ export async function assessNarrativeFreshness(
     );
   } else if (meaningChangedAcs.length > 0) {
     lines.push(
-      `Criteria whose meaning changed — the prose describing them is false by construction: ${meaningChangedAcs.map((a) => `${a.handle} (${a.status})`).join(", ")}.`,
+      `Criteria whose meaning changed — the prose describing them is false by construction: ${meaningChangedAcs.map((a) => `${a.handle} (${a.status === "active" ? "revised" : a.status})`).join(", ")}.`,
     );
   }
   const factSheet = lines.join(" ");

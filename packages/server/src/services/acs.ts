@@ -217,18 +217,10 @@ async function verificationStateOfAc(memexId: string, ac: Ac, slugs: BriefSlugs)
     latestRunAt: r.latestRunAt,
     runCount: r.runCount,
   }));
-  const latestRunAt = tests.reduce<Date | null>(
-    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
-    null,
-  );
-  const daysSinceLastRun =
-    latestRunAt === null
-      ? null
-      : Math.floor((Date.now() - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
   // Through the SAME derivation the AC tab and the board roll-up use, so a
   // criterion can never be "verified enough to refuse an edit" while reading
   // untested on the surface the author is looking at.
-  return deriveVerificationState(tests, daysSinceLastRun, ac.acceptedAt !== null);
+  return verificationStateForAc(ac, tests);
 }
 
 /**
@@ -560,6 +552,54 @@ export function deriveVerificationState(
 }
 
 /**
+ * spec-583 dec-5 point 4 — the evidence that may speak for a criterion's CURRENT
+ * statement.
+ *
+ * A criterion revised in place keeps its handle, so its tests keep reporting to it
+ * — including passes recorded against the OLD statement. Those prove the old text,
+ * not this one, so they are dropped. A fail or error counts whatever its date: a
+ * test still tagged to the criterion and red is a live signal (typically that it
+ * still asserts the old statement and must be rewritten), and spec-188 dec-2's
+ * "failing evidence wins" holds across a revision too.
+ *
+ * Only the DERIVATION filters. Every surface still lists all of the criterion's
+ * tests — the old green stays visible, it just no longer counts.
+ */
+function evidenceForCurrentStatement(
+  tests: AcTestSnapshot[],
+  statementChangedAt: Date | null,
+): AcTestSnapshot[] {
+  if (statementChangedAt === null) return tests;
+  return tests.filter(
+    (t) => t.latestStatus !== "pass" || t.latestRunAt > statementChangedAt,
+  );
+}
+
+/**
+ * The ONE derivation every AC surface goes through — the AC tab, the list path,
+ * the per-Spec aggregator, phase assessment (via the list path) and the edit
+ * guard [spec-566 dec-2, spec-583 dec-5 point 5]. Applying the revision filter at
+ * each call site instead is how one surface ends up reading green while another
+ * reads untested for the same criterion.
+ */
+function verificationStateForAc(
+  ac: { acceptedAt: Date | null; statementChangedAt: Date | null },
+  tests: AcTestSnapshot[],
+  now: number = Date.now(),
+): VerificationState {
+  const counted = evidenceForCurrentStatement(tests, ac.statementChangedAt);
+  const latestRunAt = counted.reduce<Date | null>(
+    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
+    null,
+  );
+  const daysSinceLastRun =
+    latestRunAt === null
+      ? null
+      : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
+  return deriveVerificationState(counted, daysSinceLastRun, ac.acceptedAt !== null);
+}
+
+/**
  * Snapshot query for the AC tab: returns every AC for a Spec alongside its
  * latest test events and a derived verification_state.
  *
@@ -713,11 +753,7 @@ export async function listAcsForBriefWithVerification(
       ac,
       canonicalRef: ref,
       tests,
-      verificationState: deriveVerificationState(
-        tests,
-        daysSinceLastRun,
-        ac.acceptedAt !== null,
-      ),
+      verificationState: verificationStateForAc(ac, tests, now),
       supersessionProposed: proposedAcIds.has(ac.id),
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
@@ -1565,6 +1601,7 @@ export async function aggregateAcHealthForBriefs(
       briefId: acs.briefId,
       seq: acs.seq,
       acceptedAt: acs.acceptedAt,
+      statementChangedAt: acs.statementChangedAt,
       namespace: namespaces.slug,
       memex: memexes.slug,
       briefHandle: documents.handle,
@@ -1681,11 +1718,7 @@ export async function aggregateAcHealthForBriefs(
       latestRunAt === null
         ? null
         : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
-    const state = deriveVerificationState(
-      tests,
-      daysSinceLastRun,
-      row.acceptedAt !== null,
-    );
+    const state = verificationStateForAc(row, tests, now);
 
     const health = result.get(row.briefId);
     if (!health) continue;

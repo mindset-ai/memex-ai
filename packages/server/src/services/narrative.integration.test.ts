@@ -129,7 +129,9 @@ describe("assessNarrativeFreshness", () => {
         memexId,
         acId: ac.id,
         decisionId: dec.id,
-        proposedStatement: "The exporter writes one row per invoice LINE ITEM.",
+        // Retire-only: since spec-583 dec-5 an accept WITH a replacement revises
+        // in place (covered by the spec-583 cases below), so retiring is what
+        // still yields a superseded criterion.
       },
       { channel: "mcp" },
     );
@@ -198,6 +200,7 @@ describe("assessNarrativeFreshness", () => {
           id: ac.id,
           status: "active",
           updatedAt: result.changedAcs[0].updatedAt,
+          statementChangedAt: null,
         },
       ]),
     ).toBe(false);
@@ -264,7 +267,7 @@ describe("assessNarrativeFreshness", () => {
         memexId,
         acId: ac.id,
         decisionId: dec.id,
-        proposedStatement: "One row per invoice LINE ITEM.",
+        // Retire-only, as above: the superseded arm of the verdict.
       },
       { channel: "mcp" },
     );
@@ -283,6 +286,64 @@ describe("assessNarrativeFreshness", () => {
     expect(result.factSheet).toMatch(/Criteria whose meaning changed/);
     expect(result.factSheet).toMatch(/false by construction/);
     expect(result.factSheet).not.toMatch(/Narrative is fresh/);
+  });
+});
+
+describe("assessNarrativeFreshness — a criterion revised in place (spec-583 dec-5)", () => {
+  // An accept with a replacement now rewrites the criterion IN PLACE and leaves it
+  // 'active', so spec-569's status-only verdict would never see it. The prose
+  // describing the old statement is just as false as it was for a superseded one.
+
+  async function revisedAfterConsolidation(title: string) {
+    const spec = await createDocDraft(memexId, title, "Purpose", "spec");
+    createdDocIds.push(spec.id);
+    const ac = await createAc({
+      memexId,
+      briefId: spec.id,
+      kind: "implementation",
+      statement: "One row per invoice.",
+    });
+    const dec = await createDecision(memexId, spec.id, "Revise under this");
+    await markNarrativeConsolidated(memexId, spec.id);
+    await new Promise((r) => setTimeout(r, 5));
+    const proposed = await proposeAcSupersession(
+      { memexId, acId: ac.id, decisionId: dec.id, proposedStatement: "One row per invoice LINE ITEM." },
+      { channel: "mcp" },
+    );
+    await acceptAcSupersession(memexId, proposed.comment.id, { channel: "mcp" });
+    return { spec, ac };
+  }
+
+  it("flags the narrative stale and lists the revised criterion as meaning-changed", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-583/acs/ac-34");
+    const { spec, ac } = await revisedAfterConsolidation("Revised after");
+
+    const result = await assessNarrativeFreshness(memexId, spec.id);
+
+    // Preconditions: still active (so the status arm alone could not have fired),
+    // and nothing else moved.
+    const row = await db.query.acs.findFirst({ where: eq(acs.id, ac.id) });
+    expect(row!.status).toBe("active");
+    expect(result.changedDecisions).toEqual([]);
+    expect(result.changedSections).toEqual([]);
+
+    const changed = result.changedAcs.find((a) => a.handle === `ac-${ac.seq}`);
+    expect(changed!.meaningChanged).toBe(true);
+    expect(result.factSheet).toMatch(/Criteria whose meaning changed/);
+    expect(result.factSheet).toContain(`ac-${ac.seq} (revised)`);
+    expect(result.factSheet).not.toMatch(/Narrative is fresh/);
+  });
+
+  it("stops flagging once the narrative is consolidated again", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-583/acs/ac-34");
+    const { spec, ac } = await revisedAfterConsolidation("Revised then consolidated");
+
+    await new Promise((r) => setTimeout(r, 5));
+    await markNarrativeConsolidated(memexId, spec.id);
+    const result = await assessNarrativeFreshness(memexId, spec.id);
+
+    expect(result.changedAcs.find((a) => a.handle === `ac-${ac.seq}`)).toBeUndefined();
+    expect(result.factSheet).not.toMatch(/Criteria whose meaning changed/);
   });
 });
 

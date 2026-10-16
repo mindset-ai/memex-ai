@@ -40,6 +40,9 @@ export interface AcWithVerification {
      *  acceptance is an overlay — verificationState may read 'failing' while
      *  these stay set (evidence wins, dec-2). */
     acceptedAt: string | null;
+    /** spec-583 dec-5: when an accepted supersession last rewrote this criterion's
+     *  statement in place; null when never. */
+    statementChangedAt: string | null;
     createdAt: string;
     updatedAt: string;
   };
