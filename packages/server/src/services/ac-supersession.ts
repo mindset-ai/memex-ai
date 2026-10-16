@@ -221,14 +221,39 @@ type AcTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * "preserved verbatim"; a function that could write it is a function that will
  * eventually be asked to.
  */
-async function supersedeAcTx(tx: AcTx, memexId: string, acId: string): Promise<Ac> {
+async function supersedeAcTx(
+  tx: AcTx,
+  memexId: string,
+  acId: string,
+  expected: { statement: string },
+): Promise<Ac> {
   const [row] = await tx
     .update(acs)
     .set({ status: "superseded", updatedAt: new Date() })
-    .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+    .where(and(eq(acs.id, acId), eq(acs.memexId, memexId), ...stillAsProposed(expected)))
     .returning();
-  if (!row) throw new NotFoundError(`AC ${acId} not found`);
+  if (!row) throw movedUnderneath();
   return row;
+}
+
+/**
+ * The write-side half of the staleness guard [spec-583 t-2 review MEDIUM-1].
+ *
+ * The accept reads the criterion and checks `statement === before` BEFORE its
+ * transaction opens, so on its own that check cannot stop a writer that lands in
+ * between — an `update_ac`, or a second accept of the same proposal. Putting the
+ * same condition on the UPDATE closes the window: under READ COMMITTED a second
+ * writer blocks on the row lock, re-evaluates this WHERE against the committed row,
+ * matches nothing, and the transaction rolls back with nothing written.
+ */
+function stillAsProposed(expected: { statement: string }) {
+  return [eq(acs.statement, expected.statement), eq(acs.status, "active")];
+}
+
+function movedUnderneath(): ValidationError {
+  return new ValidationError(
+    "This criterion changed after the supersession was proposed (or the proposal was just applied by someone else), so applying it now would discard that change. Nothing was written. Re-read the criterion and re-propose against its current text if the change is still wanted.",
+  );
 }
 
 /**
@@ -254,6 +279,7 @@ async function reviseAcInPlaceTx(
   memexId: string,
   acId: string,
   statement: string,
+  expected: { statement: string },
   actor: Awaited<ReturnType<typeof resolveActorColumns>>,
 ): Promise<Ac> {
   const now = new Date();
@@ -268,9 +294,9 @@ async function reviseAcInPlaceTx(
       updatedAt: now,
       ...actor,
     })
-    .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+    .where(and(eq(acs.id, acId), eq(acs.memexId, memexId), ...stillAsProposed(expected)))
     .returning();
-  if (!row) throw new NotFoundError(`AC ${acId} not found`);
+  if (!row) throw movedUnderneath();
   return row;
 }
 
@@ -413,9 +439,10 @@ export async function acceptAcSupersession(
     ],
     async () =>
       db.transaction(async (tx) => {
+        const expected = { statement: proposal.before };
         const criterion = replacement
-          ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, actor)
-          : await supersedeAcTx(tx, memexId, ac.id);
+          ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, expected, actor)
+          : await supersedeAcTx(tx, memexId, ac.id, expected);
 
         // The change is reachable from the decision that made it [spec-566 ac-33]:
         // the criterion hangs off that decision as a child, so no pointer stored on
@@ -455,11 +482,25 @@ export async function acceptAcSupersession(
         // Resolving the proposal is part of the SAME transaction — there is no
         // window in which the criterion is superseded and the proposal still open,
         // or the reverse.
+        // Conditioned on still being open, for the same reason as the criterion
+        // write: a proposal resolved by a concurrent accept or reject must not be
+        // resolved twice. No row back → throw, which rolls the whole accept back.
         const [updatedComment] = await tx
           .update(docComments)
           .set({ resolvedAt: new Date(), resolution: "accepted" })
-          .where(and(eq(docComments.id, comment.id), eq(docComments.memexId, memexId)))
+          .where(
+            and(
+              eq(docComments.id, comment.id),
+              eq(docComments.memexId, memexId),
+              isNull(docComments.resolvedAt),
+            ),
+          )
           .returning();
+        if (!updatedComment) {
+          throw new ValidationError(
+            "That proposal was already resolved by someone else while this accept was running. Nothing was written.",
+          );
+        }
 
         return {
           outcome: replacement ? ("revised" as const) : ("superseded" as const),

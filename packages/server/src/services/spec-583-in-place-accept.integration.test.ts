@@ -277,6 +277,38 @@ describe("spec-583 t-2 — the lost-update guard", () => {
   });
 });
 
+describe("spec-583 t-2 — the guard holds under concurrency", () => {
+  // The staleness and "already resolved" checks are read BEFORE the transaction,
+  // so on their own they cannot stop a writer that lands in between. The write
+  // itself must carry the condition, or two accepts of one proposal both pass the
+  // pre-checks and both rewrite the row.
+  it("lets exactly one of two concurrent accepts of the same proposal land", async () => {
+    tagAc(`${SPEC}/ac-14`);
+    tagAc(`${SPEC}/ac-10`);
+
+    const f = await seedVerifiedAc();
+    const proposed = await proposeAcSupersession(
+      { memexId, acId: f.acId, decisionId: f.decisionId, proposedStatement: REPLACEMENT },
+      {},
+    );
+
+    const outcomes = await Promise.allSettled([
+      acceptAcSupersession(memexId, proposed.comment.id, {}),
+      acceptAcSupersession(memexId, proposed.comment.id, {}),
+    ]);
+
+    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+    const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === "rejected");
+    expect(refused).toHaveLength(1);
+    expect(String(refused[0]!.reason)).toMatch(/changed after|already resolved/i);
+
+    const journal = await db.select().from(specLifecycleEvents).where(eq(specLifecycleEvents.acId, f.acId));
+    expect(journal).toHaveLength(1);
+    const [row] = await db.select().from(acs).where(eq(acs.id, f.acId));
+    expect(row!.statement).toBe(REPLACEMENT);
+  });
+});
+
 describe("spec-583 t-2 — what survives a revision", () => {
   it("leaves a version cut before the revision reading the old statement", async () => {
     tagAc(`${SPEC}/ac-18`);
