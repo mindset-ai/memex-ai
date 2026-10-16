@@ -1967,10 +1967,12 @@ export async function listAcAlignmentOverTime(
             -- always did (ac-17). Limit: the rollup is per day, so on the revision
             -- day itself a pass from earlier that day still counts — the badge,
             -- which reads exact timestamps, does not share that blind spot.
+            -- The revision's day is its UTC date, like r.day (utcDayFor): a bare
+            -- ::date would cast in the session TimeZone and move it across midnight.
             AND (
               a.statement_changed_at IS NULL
-              OR s.day < a.statement_changed_at::date
-              OR r.day >= a.statement_changed_at::date
+              OR s.day < (a.statement_changed_at AT TIME ZONE 'UTC')::date
+              OR r.day >= (a.statement_changed_at AT TIME ZONE 'UTC')::date
             )
           GROUP BY r.day
           ORDER BY r.day DESC

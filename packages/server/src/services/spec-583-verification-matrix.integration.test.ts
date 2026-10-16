@@ -13,10 +13,11 @@
 //   ac-21  a revised, not-yet-re-proven criterion does not block close
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { documents, memexes, namespaces, specLifecycleEvents, testEventLatest, testEvents, testRunDaily } from "../db/schema.js";
+import { resolvePoolMax } from "../db/pool-size.js";
+import { acs, documents, memexes, namespaces, specLifecycleEvents, testEventLatest, testEvents, testRunDaily } from "../db/schema.js";
 import {
   aggregateAcHealthForBriefs,
   createAc,
@@ -215,6 +216,51 @@ describe("spec-583 t-3 — the daily coverage trend (ac-12 trend half, ac-17)", 
     const reproven = impl(await listAcAlignmentOverTime(memexId, f.briefId, 7));
     expect(reproven.at(-1)!.verified).toBe(1);
     expect(reproven.slice(0, -1)).toEqual(pastBefore);
+  });
+});
+
+/**
+ * Set the session TimeZone on EVERY pooled connection. A plain `SET` lands on whichever
+ * connection runs it, so hold all of them at once (pg_sleep) while each sets its own.
+ */
+async function setPoolTimeZone(tz: string): Promise<void> {
+  await Promise.all(
+    Array.from({ length: resolvePoolMax() }, () =>
+      db.execute(sql`SELECT set_config('TimeZone', ${tz}, false), pg_sleep(0.3)`),
+    ),
+  );
+}
+
+describe("spec-583 t-3 — the trend's revision day is a UTC day, like the rollup's (ac-12)", () => {
+  // test_run_daily.day is the emission's UTC date (utcDayFor). The revision's date must
+  // be taken in UTC too, or a session in another zone moves it across midnight.
+  it("counts a pass on the revision's UTC day under a non-UTC session time zone", async () => {
+    tagAc(`${SPEC}/ac-12`);
+
+    const [{ tz: original }] = (await db.execute(sql`SELECT current_setting('TimeZone') AS tz`)) as unknown as Array<{ tz: string }>;
+    await setPoolTimeZone("Asia/Tokyo");
+    try {
+      // Precondition: the zone really took on the pool.
+      for (let i = 0; i < 3; i++) {
+        const [{ tz }] = (await db.execute(sql`SELECT current_setting('TimeZone') AS tz`)) as unknown as Array<{ tz: string }>;
+        expect(tz).toBe("Asia/Tokyo");
+      }
+
+      const f = await seed();
+      await revise(f, "one row per LINE ITEM");
+      // Pin the revision at 15:30Z yesterday — already TODAY in Tokyo (UTC+9) — and a
+      // re-proving pass at 15:45Z, the same UTC day, after the revision.
+      const yesterday = new Date(Date.now() - DAY).toISOString().slice(0, 10);
+      const revisedAt = new Date(`${yesterday}T15:30:00Z`);
+      await db.update(acs).set({ statementChangedAt: revisedAt }).where(eq(acs.id, f.acId));
+      await seedTestEvent({ subjectRef: f.ref, status: "pass", testIdentifier: "t › a", createdAt: new Date(`${yesterday}T15:45:00Z`) });
+
+      const days = (await listAcAlignmentOverTime(memexId, f.briefId, 3)).filter((d) => d.kind === "implementation");
+      // Today: the latest run (yesterday UTC) is on/after the revision's UTC day → green.
+      expect(days.at(-1)!.verified).toBe(1);
+    } finally {
+      await setPoolTimeZone(original);
+    }
   });
 });
 
