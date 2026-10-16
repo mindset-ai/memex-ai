@@ -85,6 +85,41 @@ async function proposeAndAccept(
   return { proposed, accepted };
 }
 
+/**
+ * Wait until a statement matching `fragment` is blocked on a row lock in THIS
+ * database. Scoped by database and by a fragment unique to the write under test,
+ * because pg_stat_activity is instance-wide and other workers' blocked UPDATEs are
+ * visible in it [std-37]. Returns whether the wait was observed — callers assert it,
+ * so a race test can never pass without the race having happened.
+ */
+async function sawBlockedOn(...fragments: string[]): Promise<boolean> {
+  // Every fragment must appear, in any order: Drizzle does not emit SET columns in
+  // the order the code lists them, and values are parameters ($n), never literals.
+  const matches = sql.join(
+    fragments.map((f) => sql`query ILIKE ${"%" + f + "%"}`),
+    sql` AND `,
+  );
+  for (let i = 0; i < 150; i++) {
+    const [w] = (await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND pid <> pg_backend_pid()
+        AND wait_event_type = 'Lock'
+        AND ${matches}
+    `)) as unknown as Array<{ n: number }>;
+    if (w!.n > 0) return true;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return false;
+}
+
+async function settle<T>(p: Promise<T>): Promise<PromiseSettledResult<T>> {
+  return p.then(
+    (value) => ({ status: "fulfilled", value }) as const,
+    (reason) => ({ status: "rejected", reason }) as const,
+  );
+}
+
 async function stateOf(briefId: string, acId: string) {
   const rows = await listAcsForBriefWithVerification(memexId, briefId);
   const row = rows.find((r) => r.ac.id === acId);
@@ -309,6 +344,49 @@ describe("spec-583 t-2 — the guard holds under concurrency", () => {
   });
 });
 
+describe("spec-583 t-2 — the accept's write condition, deterministically", () => {
+  it("refuses an accept whose criterion was rewritten after its pre-check, by the write condition", async () => {
+    tagAc(`${SPEC}/ac-14`);
+
+    const f = await seedVerifiedAc();
+    const proposed = await proposeAcSupersession(
+      { memexId, acId: f.acId, decisionId: f.decisionId, proposedStatement: REPLACEMENT },
+      {},
+    );
+
+    // A holder locks the criterion's row; the accept passes its pre-checks (the
+    // statement still equals `before`) and blocks on its UPDATE. The holder then
+    // rewrites the statement — an update_ac landing in the window — and commits.
+    let accept!: Promise<PromiseSettledResult<unknown>>;
+    let blocked = false;
+    await db.transaction(async (holder) => {
+      await holder.execute(sql`SELECT id FROM acs WHERE id = ${f.acId} FOR UPDATE`);
+      accept = settle(acceptAcSupersession(memexId, proposed.comment.id, {}));
+      blocked = await sawBlockedOn('update "acs" set', '"statement_changed_at"');
+      await holder.update(acs).set({ statement: "edited in the window" }).where(eq(acs.id, f.acId));
+    });
+    const outcome = await accept;
+
+    expect(blocked).toBe(true);
+    expect(outcome.status).toBe("rejected");
+    // The write-side message, distinct from the pre-check's "already resolved" /
+    // pre-check staleness wording, which names the criterion's current text.
+    const message = String((outcome as PromiseRejectedResult).reason);
+    expect(message).toMatch(/just applied by someone else/);
+    expect(message).not.toMatch(/It now reads:/);
+
+    // Nothing written: the window's edit stands, no revision stamp, no journal row,
+    // proposal still open.
+    const [row] = await db.select().from(acs).where(eq(acs.id, f.acId));
+    expect(row!.statement).toBe("edited in the window");
+    expect(row!.statementChangedAt).toBeNull();
+    const journal = await db.select().from(specLifecycleEvents).where(eq(specLifecycleEvents.acId, f.acId));
+    expect(journal).toHaveLength(0);
+    const [comment] = await db.select().from(docComments).where(eq(docComments.id, proposed.comment.id));
+    expect(comment!.resolvedAt).toBeNull();
+  });
+});
+
 describe("spec-583 t-2 — accept and reject cannot both land", () => {
   // Under dec-5 the accepted proposal is the ONLY record of the prior statement.
   // A reject that read the proposal before a concurrent accept committed must not
@@ -327,32 +405,27 @@ describe("spec-583 t-2 — accept and reject cannot both land", () => {
     // reject runs its pre-check (still open → passes) and then BLOCKS on its UPDATE.
     // While it waits, the holder resolves the proposal 'accepted' — exactly the write
     // a real accept makes — and commits. Only then does the reject's UPDATE proceed.
-    let rejectOutcome: PromiseSettledResult<unknown> | undefined;
+    let reject!: Promise<PromiseSettledResult<unknown>>;
+    let blocked = false;
     await db.transaction(async (holder) => {
       await holder.execute(sql`SELECT id FROM doc_comments WHERE id = ${proposed.comment.id} FOR UPDATE`);
-      const reject = rejectAcSupersession(memexId, proposed.comment.id, {}).then(
-        (v) => ({ status: "fulfilled", value: v }) as const,
-        (e) => ({ status: "rejected", reason: e }) as const,
-      );
-      // Wait until the reject is actually blocked on our lock, not merely scheduled.
-      for (let i = 0; i < 100; i++) {
-        const [w] = (await db.execute(sql`
-          SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query ILIKE 'update "doc_comments"%'
-        `)) as unknown as Array<{ n: number }>;
-        if (w!.n > 0) break;
-        await new Promise((r) => setTimeout(r, 20));
-      }
+      reject = settle(rejectAcSupersession(memexId, proposed.comment.id, {}));
+      blocked = await sawBlockedOn('update "doc_comments" set', '"resolution"');
       await holder
         .update(docComments)
         .set({ resolvedAt: new Date(), resolution: "accepted" })
         .where(eq(docComments.id, proposed.comment.id));
-      // Commit by returning; collect the reject's outcome after the lock releases.
-      void reject.then((o) => (rejectOutcome = o));
     });
-    for (let i = 0; i < 100 && !rejectOutcome; i++) await new Promise((r) => setTimeout(r, 20));
+    const outcome = await reject;
 
-    expect(rejectOutcome?.status).toBe("rejected");
+    // The race really happened: the reject was parked on the lock, past its pre-check.
+    expect(blocked).toBe(true);
+    // ...and it was refused BY THE WRITE CONDITION, not by the pre-check.
+    expect(outcome.status).toBe("rejected");
+    const message = String((outcome as PromiseRejectedResult).reason);
+    expect(message).toMatch(/while this reject was running/);
+    expect(message).not.toMatch(/already resolved — nothing to reject/);
+
     const [comment] = await db.select().from(docComments).where(eq(docComments.id, proposed.comment.id));
     expect(comment!.resolution).toBe("accepted");
   });
