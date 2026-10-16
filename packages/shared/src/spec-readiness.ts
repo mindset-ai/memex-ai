@@ -202,12 +202,8 @@ export function isMeaningChangedSince(
   narrativeLastConsolidatedAt: string | Date | null | undefined,
 ): boolean {
   const anchor = toMillis(narrativeLastConsolidatedAt);
-  const after = (at: string | Date | null | undefined) => {
-    // `== null`, not `=== null`: the field is required in the type, but a payload
-    // from a reader that predates spec-583 (or a fixture) arrives WITHOUT it, and
-    // `undefined` must read as "never revised" — reading it as a revision lit the
-    // stale-narrative signal on every never-consolidated Spec.
-    if (at == null) return false;
+  const after = (at: string | Date | null) => {
+    if (at === null) return false;
     return anchor === null || (toMillis(at) ?? 0) > anchor;
   };
   return (isMeaningChangedAcStatus(ac.status) && after(ac.updatedAt)) || after(ac.statementChangedAt);

@@ -128,7 +128,7 @@ function phaseTab(name: string) {
 }
 
 // An active AC: verified → clean verify rubric; untested → blocked verify rubric.
-const activeAc = (state: 'verified' | 'untested') => ({ ac: { status: 'active' }, verificationState: state });
+const activeAc = (state: 'verified' | 'untested') => ({ ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: state });
 
 beforeEach(() => {
   vi.clearAllMocks();

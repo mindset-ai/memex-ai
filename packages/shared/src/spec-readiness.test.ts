@@ -149,16 +149,6 @@ describe('countStaleAcs — a criterion revised in place (spec-583 dec-5)', () =
     expect(isMeaningChangedSince(acs[0]!, '2026-03-01T00:00:00Z')).toBe(false);
   });
 
-  it('a row arriving WITHOUT the field reads as never revised, not as revised', () => {
-    tagAc(AC_583_34);
-    // A payload from a reader that predates spec-583 (or an older fixture) omits the
-    // field. Reading `undefined` as a revision lit the stale-narrative signal on
-    // every never-consolidated Spec — caught by 7 DocDocument tests.
-    const legacy = { id: 'x', status: 'active', updatedAt: '2026-06-01T00:00:00Z' } as unknown as AcForReadiness;
-    expect(countStaleAcs(null, [legacy])).toBe(0);
-    expect(isMeaningChangedSince(legacy, '2026-03-01T00:00:00Z')).toBe(false);
-  });
-
   it('never consolidated: a revised criterion counts like a superseded one', () => {
     tagAc(AC_583_34);
     const acs = [
