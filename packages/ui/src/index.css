@@ -922,12 +922,23 @@
 /* spec-578 t-14 (ac-52) — the left column's tabs as in the prototype: a grey segmented
    pair, an icon in each, the selected one filled with the accent. */
 .left-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px; padding: 4px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; }
-.left-tabs [role="tab"] { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px;
+/* spec-588 dec-3: the collapse control now shares the row, so each tab sizes to its label
+   (flex: 1 1 auto) and never wraps: "Spec assistant" stays on one line down to the
+   column's minimum width. */
+.left-tabs [role="tab"] { display: inline-flex; flex: 1 1 auto; white-space: nowrap; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px;
   font-size: 14px; font-weight: 600; line-height: 1.2; color: rgb(var(--ch-text-secondary)); border-radius: 9px; }
 .left-tabs [role="tab"]:hover { color: rgb(var(--ch-text-heading)); background: rgb(var(--ch-page)); }
 .left-tabs .left-tab-assistant { color: rgb(var(--ch-accent)); }
 .left-tabs [role="tab"][aria-selected="true"] { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
 .left-tabs svg { width: 17px; height: 17px; flex-shrink: 0; }
+/* spec-588 dec-4 — the Spec page's collapsed strip wears the selected tab's look (accent
+   fill, on-accent text, the tab's radius and shadow), so a collapsed column is easy to
+   spot. Scoped to DocumentShell's strip host: the other rails keep the quiet strip. */
+:root[data-design="new"] .left-strip-host > button { flex: none; width: 36px; height: auto; align-self: flex-start;
+  margin: 8px auto; padding: 12px 0; gap: 10px; border: 0; border-radius: 9px; color: rgb(var(--ch-on-accent));
+  background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
+:root[data-design="new"] .left-strip-host > button:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); filter: brightness(1.08); }
+:root[data-design="new"] .left-strip-host > button span { font-weight: 600; }
 
 /* spec-578 t-15 — markdown in the item Detail (trade-offs, later a task's description
    and an issue's body): lists keep their markers. */
