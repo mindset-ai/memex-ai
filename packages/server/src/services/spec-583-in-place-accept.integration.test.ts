@@ -38,7 +38,6 @@ import {
 import {
   createAc,
   listAcsForBriefWithVerification,
-  setAcAcceptance,
   setAcReviewedVerification,
 } from "./acs.js";
 import { createDecision } from "./decisions.js";
