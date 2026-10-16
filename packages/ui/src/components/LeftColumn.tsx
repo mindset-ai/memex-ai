@@ -19,6 +19,8 @@ export type LeftTab = 'assistant' | 'detail';
 interface LeftColumnApi {
   /** Where a registered page renders its detail; null when there is no column to hold it. */
   host: HTMLElement | null;
+  /** Whether the shell has a column at all, open or collapsed (false in the desktop client). */
+  available: boolean;
   /** Whether the column is open (false when collapsed or absent). */
   open: boolean;
   /** Bring a tab forward, expanding a collapsed column (no-op without a column). */
@@ -27,7 +29,7 @@ interface LeftColumnApi {
   register: () => () => void;
 }
 
-const noColumn: LeftColumnApi = { host: null, open: false, showTab: () => undefined, register: () => () => undefined };
+const noColumn: LeftColumnApi = { host: null, available: false, open: false, showTab: () => undefined, register: () => () => undefined };
 const LeftColumnContext = createContext<LeftColumnApi>(noColumn);
 
 export function LeftColumnProvider({ value, children }: { value: LeftColumnApi; children: ReactNode }) {
@@ -41,8 +43,8 @@ export function useLeftColumn(): Pick<LeftColumnApi, 'showTab'> {
 
 /** For a page that has a detail to show: registers it while mounted, and returns the
  *  host to portal it into (null → render it inline) plus the tab switch. */
-export function useLeftColumnDetail(): Pick<LeftColumnApi, 'host' | 'open' | 'showTab'> {
-  const { host, open, showTab, register } = useContext(LeftColumnContext);
+export function useLeftColumnDetail(): Pick<LeftColumnApi, 'host' | 'available' | 'open' | 'showTab'> {
+  const { host, available, open, showTab, register } = useContext(LeftColumnContext);
   useEffect(() => register(), [register]);
-  return { host, open, showTab };
+  return { host, available, open, showTab };
 }

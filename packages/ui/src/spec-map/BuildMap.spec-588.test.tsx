@@ -15,7 +15,20 @@ const ac = (n: number) => `${SPEC}/acs/ac-${n}`;
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn(), isDriftMode: false }) }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
-vi.mock('../components/ChatPanel', () => ({ ChatPanel: () => <div data-testid="chat-panel" /> }));
+// The panel's own collapse button, so a test can collapse an OPEN column.
+vi.mock('../components/ChatPanel', async () => {
+  const { useChatCollapse } = await import('../components/chat/ChatCollapseContext');
+  return {
+    ChatPanel: () => {
+      const { onCollapse } = useChatCollapse();
+      return (
+        <div data-testid="chat-panel">
+          <button type="button" onClick={() => onCollapse?.()}>collapse</button>
+        </div>
+      );
+    },
+  };
+});
 vi.mock('react-resizable-panels', () => ({
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -101,6 +114,20 @@ describe('spec-588 dec-2: a selection while collapsed', () => {
     fireEvent.click(node('dec-1'));
     expect(screen.queryByTestId('doc-chat-collapsed')).toBeNull();
     expect(window.localStorage.getItem(SPEC_KEY)).toBe('0');
+  });
+
+  it('from lg, collapsing the column again keeps the selection but shows no detail beside the map', () => {
+    tagAc(ac(4));
+    viewport(true);
+    collapsedShell();
+    fireEvent.click(node('dec-1'));
+    expect(screen.getByTestId('left-detail')).toContainElement(screen.getByRole('region', { name: 'dec-1' }));
+    // Collapse from the Assistant tab, where the control lives.
+    fireEvent.click(screen.getByRole('tab', { name: 'Spec assistant' }));
+    fireEvent.click(screen.getByText('collapse'));
+    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
+    expect(node('dec-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('region', { name: 'dec-1' })).toBeNull();
   });
 
   it('below lg, the detail stays inline and no column expands', () => {

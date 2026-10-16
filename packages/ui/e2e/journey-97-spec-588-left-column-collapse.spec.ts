@@ -11,8 +11,11 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-588";
 const T1 = "collapsing and expanding the left column keeps the lens and the selection, and a collapsed selection opens the column on Detail";
 
+const T2 = "a collapsed selection reopens the column at its standard width, and collapsing again shows no detail beside the map";
+
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-1`, `${SPEC}/acs/ac-2`, `${SPEC}/acs/ac-3`],
+  [T2]: [`${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-4`, `${SPEC}/acs/ac-9`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -76,6 +79,42 @@ test(T1, async ({ page, resources }) => {
   // The Assistant tab is one click away.
   await tabs.getByRole("tab", { name: "Spec assistant" }).click();
   await expect(page.getByTestId("chat-input")).toBeVisible();
+
+  await setSwitch(page, false);
+});
+
+// Found on int after #850: the column reopened by a selection came back narrower than
+// its standard width, and collapsing it again left the selected item's detail beside
+// the map.
+test(T2, async ({ page, resources }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const tenant = await seedOrgTenant({ slug: resources.slug("j97b") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Collapse width journey" });
+  const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+
+  await setSwitch(page, true);
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
+  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  const column = page.locator("#left-panel-assistant");
+  await expect(column).toBeVisible();
+  const standard = (await column.boundingBox())!.width;
+
+  await page.getByRole("button", { name: "Collapse agent panel" }).click();
+  await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
+  await page.locator(`[data-testid="map-node"][data-handle="dec-${dec.seq}"]`).click();
+  await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
+  const detailPane = page.locator("#left-panel-detail");
+  await expect(detailPane).toBeVisible();
+  const reopened = (await detailPane.boundingBox())!.width;
+  expect(Math.abs(reopened - standard)).toBeLessThanOrEqual(2);
+
+  // Collapse again (from the Assistant tab, where the control lives): the selection
+  // stays, but its detail must not appear beside the map.
+  await page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { name: "Spec assistant" }).click();
+  await page.getByRole("button", { name: "Collapse agent panel" }).click();
+  await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
+  await expect(page.getByRole("region", { name: `dec-${dec.seq}` })).toHaveCount(0);
 
   await setSwitch(page, false);
 });
