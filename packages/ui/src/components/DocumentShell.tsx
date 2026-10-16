@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useMatch } from 'react-router-dom';
-import { Group, Panel, Separator } from 'react-resizable-panels';
+import { Group, Panel, Separator, type PanelImperativeHandle, type PanelSize } from 'react-resizable-panels';
 import { isDesktopShell } from '../desktop/bridge';
 import { ChatPanel } from './ChatPanel';
 import { ChatCollapseProvider } from './chat/ChatCollapseContext';
@@ -26,6 +26,8 @@ function ResizeHandle() {
 // shell hosts two distinct agents (the doc/spec assistant and the drift agent), so
 // the preference is keyed by which one is active. Persisted in localStorage.
 const COLLAPSE_KEY_BASE = 'memex:doc-chat-collapsed';
+// The collapsed strip's width (CollapsedChatStrip is `w-12`).
+const STRIP_W = 48;
 function readCollapsed(key: string): boolean {
   if (typeof window === 'undefined') return false;
   return window.localStorage.getItem(key) === '1';
@@ -89,12 +91,15 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     setCollapsed(readCollapsed(collapseKey));
   }, [collapseKey]);
 
-  const setCollapsedPersist = (next: boolean) => {
-    setCollapsed(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(collapseKey, next ? '1' : '0');
-    }
-  };
+  const setCollapsedPersist = useCallback(
+    (next: boolean) => {
+      setCollapsed(next);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(collapseKey, next ? '1' : '0');
+      }
+    },
+    [collapseKey],
+  );
 
   // spec-578 t-10b (ac-28): a page may hand this column its detail (LeftColumn.tsx).
   // While one is registered the column shows Assistant | Detail tabs; the host for the
@@ -111,18 +116,42 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     if (detailOwners === 0) setTab('assistant');
   }, [detailOwners]);
   const columnOpen = !hideAgentForDesktop && !collapsed;
-  // Opening the column remounts the page (a different tree when collapsed), so any
-  // selection is gone: open on the Assistant, never on an empty Detail (#762 review).
-  useEffect(() => {
-    if (columnOpen) setTab('assistant');
-  }, [columnOpen]);
-  // Collapsed or absent, there is no tab to bring forward: a selection made then must not
-  // leave the column on Detail for the page that expanding remounts (#762 review L2).
-  const noTab = useCallback(() => undefined, []);
-  const leftColumn = useMemo(
-    () => ({ host: columnOpen ? detailHost : null, showTab: columnOpen ? setTab : noTab, register }),
-    [columnOpen, detailHost, register, noTab],
+  // spec-588 dec-2: asking for a tab while the column is collapsed expands it on that
+  // tab (an ordinary, persisted expand). The page is never rebuilt by the expand
+  // (dec-1), so the tab it asked for has its content. The desktop shell has no column.
+  const showTab = useCallback(
+    (next: LeftTab) => {
+      if (hideAgentForDesktop) return;
+      if (collapsed) setCollapsedPersist(false);
+      setTab(next);
+    },
+    [hideAgentForDesktop, collapsed, setCollapsedPersist],
   );
+  const leftColumn = useMemo(
+    () => ({ host: columnOpen ? detailHost : null, open: columnOpen, showTab, register }),
+    [columnOpen, detailHost, showTab, register],
+  );
+  // spec-588 dec-1: collapsing only shrinks the chat panel to the strip's width; the
+  // page stays where it is in the tree, so a toggle never rebuilds it. The panel's
+  // size follows `collapsed`, and a drag that collapses or expands the panel updates
+  // the preference in turn.
+  const chatPanel = useRef<PanelImperativeHandle | null>(null);
+  useEffect(() => {
+    const panel = chatPanel.current;
+    if (!panel) return;
+    if (collapsed && !panel.isCollapsed()) panel.collapse();
+    else if (!collapsed && panel.isCollapsed()) panel.expand();
+  }, [collapsed, chatPanel]);
+  const onChatResize = useCallback(
+    (size: PanelSize) => {
+      // Unmeasured (0px) is no answer: only a laid-out size moves the preference.
+      if (size.inPixels === 0) return;
+      const atStrip = size.inPixels <= STRIP_W + 1;
+      if (atStrip !== collapsed) setCollapsedPersist(atStrip);
+    },
+    [collapsed, setCollapsedPersist],
+  );
+
   const hasDetail = detailOwners > 0;
   const showingDetail = hasDetail && tab === 'detail';
 
@@ -139,29 +168,28 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     );
   }
 
-  // Collapsed: the agent shrinks to its strip and the canvas takes the full
-  // width — no resizable group while closed.
-  if (collapsed) {
-    return (
-      <div className="flex h-full">
-        <CollapsedChatStrip
-          onExpand={() => setCollapsedPersist(false)}
-          label={label}
-          testId="doc-chat-collapsed"
-        />
-        <LeftColumnProvider value={leftColumn}>
-          <main className="flex-1 h-full overflow-y-auto">{children}</main>
-        </LeftColumnProvider>
-      </div>
-    );
-  }
-
   return (
     // Group id is versioned: react-resizable-panels persists the layout per
     // Group id, so default-size changes only reach users on a fresh id —
     // v10 ships the slimmer 24% chat default (was 32%).
+    // spec-588 dec-1: ONE tree, open or collapsed — the canvas Panel, and the page in
+    // it, keep their place, so collapsing or expanding never rebuilds the page.
     <Group id="memex-shell-v10" orientation="horizontal" className="h-full">
-      <Panel id="chat" defaultSize="24%" minSize={`${CHAT_MIN_W}px`} maxSize="45%">
+      <Panel
+        id="chat"
+        panelRef={chatPanel}
+        collapsible
+        collapsedSize={`${STRIP_W}px`}
+        defaultSize={collapsed ? `${STRIP_W}px` : '24%'}
+        minSize={`${CHAT_MIN_W}px`}
+        maxSize="45%"
+        onResize={onChatResize}
+      >
+        {collapsed ? (
+          <div className="flex h-full">
+            <CollapsedChatStrip onExpand={() => setCollapsedPersist(false)} label={label} testId="doc-chat-collapsed" />
+          </div>
+        ) : (
         <aside className="flex h-full flex-col">
           {hasDetail && (
             // t-14: the prototype's segmented pair — each tab with its icon, the
@@ -219,11 +247,12 @@ export function DocumentShell({ children }: { children: ReactNode }) {
             />
           </div>
         </aside>
+        )}
       </Panel>
 
       <ResizeHandle />
 
-      <Panel id="canvas" defaultSize="76%" minSize="55%" maxSize="84%">
+      <Panel id="canvas" minSize="55%">
         <main className="h-full overflow-y-auto">
           <LeftColumnProvider value={leftColumn}>{children}</LeftColumnProvider>
         </main>

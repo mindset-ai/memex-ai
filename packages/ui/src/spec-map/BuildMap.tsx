@@ -104,11 +104,16 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
   );
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
   const left = useLeftColumnDetail();
+  // spec-588 dec-2: with the column collapsed, a selection expands it on Detail from
+  // `lg`; below `lg` the detail stays under the map and no column opens over it.
+  const showDetail = () => {
+    if (left.open || atLeastLg()) left.showTab('detail');
+  };
   useEffect(() => {
     if (!focusId) return;
     setSelectedId(focusId);
     setHoverArmed(false);
-    left.showTab('detail');
+    showDetail();
     // Bring the focused node into view (ac-30: the assistant navigated to it).
     requestAnimationFrame(() =>
       document.querySelector(`[data-testid="map-node"][data-node-id="${focusId}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }),
@@ -180,11 +185,11 @@ export function BuildMap({ model, canEdit = false, canWrite = false, focusId = n
   );
   const selected = selectedId ? itemById.get(selectedId) : undefined;
   // dec-7 (ac-28): in the shell's open column the detail is the left column's Detail
-  // tab, so the map keeps its width; without one (collapsed, desktop) it sits beside
-  // the map, from lg (c-10).
+  // tab, so the map keeps its width. spec-588 dec-2: a collapsed column expands on it
+  // from lg; without a column (desktop) or below lg the detail stays inline.
   const select = (id: string | null) => {
     setSelectedId(id);
-    if (id) left.showTab('detail');
+    if (id) showDetail();
   };
   // As in the prototype, Escape clears the selection (and with it the dim); so does a
   // second click on the selected node.
@@ -502,6 +507,12 @@ function MapLegend() {
       </li>
     </ul>
   );
+}
+
+/** Tailwind's `lg` breakpoint, where the collapsed column expands for a selection
+ *  (spec-588 dec-2). No matchMedia (a non-browser host) reads as narrow. */
+function atLeastLg(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches;
 }
 
 /** The underlying record an action needs, found by the map item's kind and id. */
