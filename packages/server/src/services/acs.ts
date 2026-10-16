@@ -754,6 +754,12 @@ export async function listAcsForBriefWithVerification(
       canonicalRef: ref,
       tests,
       verificationState: verificationStateForAc(ac, tests, now),
+      // `daysSinceLastRun` stays computed over ALL of the criterion's tests, not the
+      // revision-filtered set the verdict uses [spec-583 t-3]. It answers "when did
+      // this criterion's tests last run" — a fact that a revision does not change —
+      // so a revised criterion can read "untested · ran 2 days ago" truthfully. The
+      // "· revised" qualifier (t-4) is what tells the reader why those runs no
+      // longer count.
       supersessionProposed: proposedAcIds.has(ac.id),
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
@@ -1857,7 +1863,9 @@ export async function listAcAlignmentOverTime(
       (a) =>
         sql`(${a.id}::uuid, ${buildAcRef(slugs, a.seq)}, ${a.kind}, ${a.createdAt.toISOString()}::timestamptz, ${
           a.acceptedAt ? a.acceptedAt.toISOString() : null
-        }::timestamptz, ${a.status})`,
+        }::timestamptz, ${a.status}, ${
+          a.statementChangedAt ? a.statementChangedAt.toISOString() : null
+        }::timestamptz)`,
     ),
     sql`, `,
   );
@@ -1919,7 +1927,7 @@ export async function listAcAlignmentOverTime(
   // them (ac-5); rendering them as a plain zero would let a deleted past read as measured
   // absence, which is the specific misreading ac-5 forbids.
   const rows = (await db.execute(sql`
-    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today) AS (
+    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today, statement_changed_at) AS (
       VALUES ${acSetValues}
     )${transitionsCte},
     series AS (
@@ -1953,6 +1961,17 @@ export async function listAcAlignmentOverTime(
           WHERE r.memex_id = ${memexId}
             AND r.subject_ref = a.subject_ref
             AND r.day <= s.day
+            -- spec-583 dec-5 point 4, at day granularity: on and after the day a
+            -- criterion was revised in place, only runs from that day on speak for
+            -- its CURRENT statement. Days before the revision read exactly as they
+            -- always did (ac-17). Limit: the rollup is per day, so on the revision
+            -- day itself a pass from earlier that day still counts — the badge,
+            -- which reads exact timestamps, does not share that blind spot.
+            AND (
+              a.statement_changed_at IS NULL
+              OR s.day < a.statement_changed_at::date
+              OR r.day >= a.statement_changed_at::date
+            )
           GROUP BY r.day
           ORDER BY r.day DESC
           LIMIT 1
