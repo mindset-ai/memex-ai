@@ -206,29 +206,45 @@ export function DocumentShell({ children }: { children: ReactNode }) {
         <aside className="flex h-full flex-col">
           {hasDetail && (
             // t-14: the prototype's segmented pair — each tab with its icon, the
-            // selected one filled with the accent.
-            <div role="tablist" aria-label="Left column" className="left-tabs">
-              {(['assistant', 'detail'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  id={`left-tab-${t}`}
-                  aria-controls={`left-panel-${t}`}
-                  aria-selected={tab === t}
-                  onClick={() => setTab(t)}
-                  className={t === 'assistant' ? 'left-tab-assistant' : undefined}
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                    {t === 'assistant' ? (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H9l-5 4z" />
-                    ) : (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v13H7zM10 12h6M10 16h6" />
-                    )}
-                  </svg>
-                  {t === 'assistant' ? tabLabel : 'Detail'}
-                </button>
-              ))}
+            // selected one filled with the accent. spec-588 dec-3: the column's one
+            // collapse control sits beside the tabs, so it works from either tab.
+            <div className="flex items-center pr-2">
+              <div role="tablist" aria-label="Left column" className="left-tabs min-w-0 flex-1">
+                {(['assistant', 'detail'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    id={`left-tab-${t}`}
+                    aria-controls={`left-panel-${t}`}
+                    aria-selected={tab === t}
+                    onClick={() => setTab(t)}
+                    className={t === 'assistant' ? 'left-tab-assistant' : undefined}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                      {t === 'assistant' ? (
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H9l-5 4z" />
+                      ) : (
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v13H7zM10 12h6M10 16h6" />
+                      )}
+                    </svg>
+                    {t === 'assistant' ? tabLabel : 'Detail'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollapsedPersist(true)}
+                data-testid="left-collapse"
+                aria-label="Collapse agent panel"
+                title="Collapse panel"
+                className="chat-iconbtn flex-none text-muted hover:text-primary transition-colors"
+              >
+                {/* Double chevron-left, as ChatPanel's own control. */}
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7M19 19l-7-7 7-7" />
+                </svg>
+              </button>
             </div>
           )}
           <div className="relative min-h-0 flex-1">
@@ -245,7 +261,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
               aria-hidden={showingDetail || undefined}
               style={showingDetail ? { visibility: 'hidden' } : undefined}
             >
-              <ChatCollapseProvider onCollapse={() => setCollapsedPersist(true)}>
+              {/* With tabs the tab bar carries the collapse control (dec-3); the chat
+                  header shows none, so there is never a second one. */}
+              <ChatCollapseProvider onCollapse={hasDetail ? undefined : () => setCollapsedPersist(true)}>
                 <ChatPanel isAuthenticated={isAuthenticated} readOnly={readOnly} />
               </ChatCollapseProvider>
             </div>

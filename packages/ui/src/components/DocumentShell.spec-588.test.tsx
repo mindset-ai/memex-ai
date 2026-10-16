@@ -83,7 +83,10 @@ function shell(page: React.ReactNode) {
   );
 }
 
-const collapse = () => fireEvent.click(screen.getByText('collapse'));
+// The column's collapse control: the tab bar's when the tabs exist (dec-3), else the
+// chat header's (the ChatPanel mock's "collapse" button).
+const collapse = () =>
+  fireEvent.click(screen.queryByRole('button', { name: 'Collapse agent panel' }) ?? screen.getByText('collapse'));
 const expand = () => fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
 
 beforeEach(() => {
@@ -177,5 +180,47 @@ describe('spec-588 dec-2: a tab asked for while collapsed expands the column on 
     expand();
     expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
+  });
+});
+
+describe('spec-588 dec-3: one collapse control in the tab bar, usable from either tab', () => {
+  const tabBarCollapse = () => screen.getByRole('button', { name: 'Collapse agent panel' });
+
+  it('with tabs, exactly one control, in the tab bar, and the chat header shows none', () => {
+    tagAc(ac(14));
+    shell(<DetailPage />);
+    expect(screen.getAllByRole('button', { name: 'Collapse agent panel' })).toHaveLength(1);
+    expect(screen.getByRole('tablist', { name: 'Left column' }).parentElement).toContainElement(tabBarCollapse());
+    // The ChatPanel mock's own button is wired to the context's onCollapse: none given.
+    fireEvent.click(screen.getByText('collapse'));
+    expect(screen.queryByTestId('doc-chat-collapsed')).toBeNull();
+  });
+
+  it('collapses the column from the Detail tab', () => {
+    tagAc(ac(13));
+    tagAc(ac(14));
+    shell(<DetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
+    expect(screen.getByRole('tab', { name: 'Detail' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(tabBarCollapse());
+    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
+    expect(window.localStorage.getItem(SPEC_KEY)).toBe('1');
+  });
+
+  it('collapses the column from the Spec assistant tab', () => {
+    tagAc(ac(13));
+    tagAc(ac(14));
+    shell(<DetailPage />);
+    expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(tabBarCollapse());
+    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
+  });
+
+  it('without tabs, the chat header keeps the only collapse control', () => {
+    tagAc(ac(14));
+    shell(<StatefulPage />);
+    expect(screen.queryByRole('button', { name: 'Collapse agent panel' })).toBeNull();
+    fireEvent.click(screen.getByText('collapse'));
+    expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
   });
 });

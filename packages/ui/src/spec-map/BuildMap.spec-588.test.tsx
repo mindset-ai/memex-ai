@@ -122,9 +122,8 @@ describe('spec-588 dec-2: a selection while collapsed', () => {
     collapsedShell();
     fireEvent.click(node('dec-1'));
     expect(screen.getByTestId('left-detail')).toContainElement(screen.getByRole('region', { name: 'dec-1' }));
-    // Collapse from the Assistant tab, where the control lives.
-    fireEvent.click(screen.getByRole('tab', { name: 'Spec assistant' }));
-    fireEvent.click(screen.getByText('collapse'));
+    // Collapse from the Detail tab: the control is in the tab bar (dec-3).
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse agent panel' }));
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
     expect(node('dec-1')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('region', { name: 'dec-1' })).toBeNull();

@@ -15,7 +15,7 @@ const T2 = "a collapsed selection reopens the column at its standard width, and 
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-1`, `${SPEC}/acs/ac-2`, `${SPEC}/acs/ac-3`],
-  [T2]: [`${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-4`, `${SPEC}/acs/ac-9`],
+  [T2]: [`${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-4`, `${SPEC}/acs/ac-9`, `${SPEC}/acs/ac-13`, `${SPEC}/acs/ac-14`],
 });
 
 async function setSwitch(page: Page, on: boolean) {
@@ -109,9 +109,11 @@ test(T2, async ({ page, resources }) => {
   const reopened = (await detailPane.boundingBox())!.width;
   expect(Math.abs(reopened - standard)).toBeLessThanOrEqual(2);
 
-  // Collapse again (from the Assistant tab, where the control lives): the selection
-  // stays, but its detail must not appear beside the map.
-  await page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { name: "Spec assistant" }).click();
+  // Collapse again, straight from the Detail tab (dec-3: the control sits in the tab
+  // bar, and is the only one): the selection stays, but its detail must not appear
+  // beside the map.
+  await expect(page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { name: "Detail" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Collapse agent panel" })).toHaveCount(1);
   await page.getByRole("button", { name: "Collapse agent panel" }).click();
   await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
   await expect(page.getByRole("region", { name: `dec-${dec.seq}` })).toHaveCount(0);
