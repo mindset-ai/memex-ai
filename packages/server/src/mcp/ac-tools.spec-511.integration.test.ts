@@ -202,7 +202,9 @@ describe("ac(verb: create | update | link)", () => {
 });
 
 describe("ac_supersession(verb: propose | accept | reject)", () => {
-  it("propose changes nothing; accept retires the criterion and creates its replacement", async () => {
+  // spec-583 dec-5: an accept carrying a replacement rewrites the criterion IN PLACE
+  // under the same handle — no retirement, no successor.
+  it("propose changes nothing; accept rewrites the criterion in place under the same handle", async () => {
     const spec = await makeSpec("Supersede");
     const dec = await withDecision(spec);
     await run("ac", { verb: "create", ref: spec.ref, kind: "scope", statement: "Rows are cached." });
@@ -225,11 +227,10 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
       /`ac_supersession\(verb: "accept"\)` takes a proposal comment ref/,
     );
 
-    expect(await run("ac_supersession", { verb: "accept", ref: proposal })).toMatch(/^Superseded ref: .*\/acs\/ac-1/);
-    expect((await rows(spec.id)).map((r) => [r.statement, r.status])).toEqual([
-      ["Rows are cached.", "superseded"],
-      ["Rows are not cached.", "active"],
-    ]);
+    const accepted = await run("ac_supersession", { verb: "accept", ref: proposal });
+    expect(accepted).toMatch(/^Revised ref: .*\/acs\/ac-1 in place/);
+    expect(accepted).toMatch(/no retag is needed/);
+    expect((await rows(spec.id)).map((r) => [r.statement, r.status])).toEqual([["Rows are not cached.", "active"]]);
   });
 
   it("reject closes the proposal and leaves the criterion as it was", async () => {
