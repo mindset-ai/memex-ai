@@ -538,11 +538,27 @@ export async function rejectAcSupersession(
     ctx,
     { memexId, docId: comment.docId, entity: "comment", action: "updated" },
     async () => {
+      // Conditioned on still being open, like the accept's resolve [spec-583 t-2
+      // review]. The pre-check above runs before this write, so a concurrent accept
+      // can commit in between; without the condition this would overwrite an
+      // ACCEPTED proposal to 'rejected' — and under dec-5 that proposal is the only
+      // record of the criterion's prior statement.
       const [row] = await db
         .update(docComments)
         .set({ resolvedAt: new Date(), resolution: "rejected" })
-        .where(and(eq(docComments.id, comment.id), eq(docComments.memexId, memexId)))
+        .where(
+          and(
+            eq(docComments.id, comment.id),
+            eq(docComments.memexId, memexId),
+            isNull(docComments.resolvedAt),
+          ),
+        )
         .returning();
+      if (!row) {
+        throw new ValidationError(
+          "That proposal was resolved by someone else while this reject was running — nothing to reject. Re-read the criterion to see what landed.",
+        );
+      }
       return row;
     },
   );

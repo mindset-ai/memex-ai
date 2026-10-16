@@ -20,7 +20,7 @@
 // verb's return value.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import {
@@ -47,7 +47,7 @@ import { createTask } from "./tasks.js";
 import { cutVersion, getVersionSnapshot } from "./versioning.js";
 import { bus, type ChangeEvent } from "./bus.js";
 import { makeTestMemex, seedTestEvent } from "./test-helpers.js";
-import { acceptAcSupersession, proposeAcSupersession } from "./ac-supersession.js";
+import { acceptAcSupersession, proposeAcSupersession, rejectAcSupersession } from "./ac-supersession.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-583/acs";
 
@@ -306,6 +306,55 @@ describe("spec-583 t-2 — the guard holds under concurrency", () => {
     expect(journal).toHaveLength(1);
     const [row] = await db.select().from(acs).where(eq(acs.id, f.acId));
     expect(row!.statement).toBe(REPLACEMENT);
+  });
+});
+
+describe("spec-583 t-2 — accept and reject cannot both land", () => {
+  // Under dec-5 the accepted proposal is the ONLY record of the prior statement.
+  // A reject that read the proposal before a concurrent accept committed must not
+  // overwrite it to 'rejected', or the criterion reads revised while its record
+  // says the revision was refused.
+  it("refuses a reject whose write lands after an accept committed, leaving the accepted record intact", async () => {
+    tagAc(`${SPEC}/ac-14`);
+
+    const f = await seedVerifiedAc();
+    const proposed = await proposeAcSupersession(
+      { memexId, acId: f.acId, decisionId: f.decisionId, proposedStatement: REPLACEMENT },
+      {},
+    );
+
+    // Deterministic interleaving. A transaction holds the proposal's row lock; the
+    // reject runs its pre-check (still open → passes) and then BLOCKS on its UPDATE.
+    // While it waits, the holder resolves the proposal 'accepted' — exactly the write
+    // a real accept makes — and commits. Only then does the reject's UPDATE proceed.
+    let rejectOutcome: PromiseSettledResult<unknown> | undefined;
+    await db.transaction(async (holder) => {
+      await holder.execute(sql`SELECT id FROM doc_comments WHERE id = ${proposed.comment.id} FOR UPDATE`);
+      const reject = rejectAcSupersession(memexId, proposed.comment.id, {}).then(
+        (v) => ({ status: "fulfilled", value: v }) as const,
+        (e) => ({ status: "rejected", reason: e }) as const,
+      );
+      // Wait until the reject is actually blocked on our lock, not merely scheduled.
+      for (let i = 0; i < 100; i++) {
+        const [w] = (await db.execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE 'update "doc_comments"%'
+        `)) as unknown as Array<{ n: number }>;
+        if (w!.n > 0) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await holder
+        .update(docComments)
+        .set({ resolvedAt: new Date(), resolution: "accepted" })
+        .where(eq(docComments.id, proposed.comment.id));
+      // Commit by returning; collect the reject's outcome after the lock releases.
+      void reject.then((o) => (rejectOutcome = o));
+    });
+    for (let i = 0; i < 100 && !rejectOutcome; i++) await new Promise((r) => setTimeout(r, 20));
+
+    expect(rejectOutcome?.status).toBe("rejected");
+    const [comment] = await db.select().from(docComments).where(eq(docComments.id, proposed.comment.id));
+    expect(comment!.resolution).toBe("accepted");
   });
 });
 
