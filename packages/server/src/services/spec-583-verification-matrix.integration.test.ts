@@ -240,11 +240,16 @@ describe("spec-583 t-3 — the trend's revision day is a UTC day, like the rollu
     const [{ tz: original }] = (await db.execute(sql`SELECT current_setting('TimeZone') AS tz`)) as unknown as Array<{ tz: string }>;
     await setPoolTimeZone("Asia/Tokyo");
     try {
-      // Precondition: the zone really took on the pool.
-      for (let i = 0; i < 3; i++) {
-        const [{ tz }] = (await db.execute(sql`SELECT current_setting('TimeZone') AS tz`)) as unknown as Array<{ tz: string }>;
-        expect(tz).toBe("Asia/Tokyo");
-      }
+      // Precondition: the zone took on EVERY pooled connection — read through the same
+      // concurrent fan-out, so each connection reports its own setting.
+      const zones = await Promise.all(
+        Array.from({ length: resolvePoolMax() }, () =>
+          db.execute(sql`SELECT current_setting('TimeZone') AS tz, pg_backend_pid() AS pid, pg_sleep(0.3)`),
+        ),
+      );
+      const rows = zones.map((r) => (r as unknown as Array<{ tz: string; pid: number }>)[0]!);
+      expect(new Set(rows.map((r) => r.pid)).size).toBe(resolvePoolMax());
+      expect(rows.every((r) => r.tz === "Asia/Tokyo")).toBe(true);
 
       const f = await seed();
       await revise(f, "one row per LINE ITEM");
