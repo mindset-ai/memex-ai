@@ -199,7 +199,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
         onResize={onChatResize}
       >
         {collapsed ? (
-          <div className="flex h-full">
+          // spec-588 dec-4: the host lets the new design give this strip (and only
+          // this shell's) the selected tab's accent look; see index.css.
+          <div className="left-strip-host flex h-full">
             <CollapsedChatStrip onExpand={() => setCollapsedPersist(false)} label={label} testId="doc-chat-collapsed" />
           </div>
         ) : (
