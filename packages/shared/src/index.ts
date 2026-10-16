@@ -5,6 +5,7 @@ export {
   countStaleDecisions,
   countUnresolvedDecisions,
   isMeaningChangedAcStatus,
+  isMeaningChangedSince,
   isSpecNarrativeStale,
   isForwardTransition,
   isBackwardTransition,

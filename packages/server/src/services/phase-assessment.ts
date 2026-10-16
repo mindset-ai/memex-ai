@@ -414,13 +414,19 @@ async function countOpenCommentsOnSpec(
  */
 async function loadAcsForReadiness(memexId: string, briefId: string) {
   const rows = await db
-    .select({ id: acs.id, status: acs.status, updatedAt: acs.updatedAt })
+    .select({
+      id: acs.id,
+      status: acs.status,
+      updatedAt: acs.updatedAt,
+      statementChangedAt: acs.statementChangedAt,
+    })
     .from(acs)
     .where(and(eq(acs.briefId, briefId), eq(acs.memexId, memexId)));
   return rows.map((r) => ({
     id: r.id,
     status: r.status as AcStatusForReadiness,
     updatedAt: r.updatedAt,
+    statementChangedAt: r.statementChangedAt,
   }));
 }
 

@@ -35,12 +35,15 @@ import {
 } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 
-/** The four acts this journal records. Mirrors the DB CHECK. */
+/** The acts this journal records. Mirrors the DB CHECK. */
 export type LifecycleEventKind =
   | "test_retired"
   | "ac_status_changed"
   | "gate_overridden"
-  | "spec_reopened";
+  | "spec_reopened"
+  // spec-583 dec-5 (0160): a supersession accepted IN PLACE — same handle, new
+  // statement. Not a status change, so it needs a kind of its own to be recorded.
+  | "ac_statement_revised";
 
 export interface LifecycleEventInput {
   memexId: string;

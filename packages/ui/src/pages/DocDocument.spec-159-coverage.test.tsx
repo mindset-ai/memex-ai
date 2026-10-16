@@ -179,7 +179,7 @@ describe('spec-159 — zero-state holes block at the page level (ac-3, ac-13)', 
     tagAc(AC(13));
     // Only a retired/inactive AC exists → no ACTIVE AC, so the hole stands even
     // though the fetch returns a row. (hasAcceptanceCriteria counts active only.)
-    docAcs = [{ ac: { status: 'retired' }, verificationState: 'verified' }];
+    docAcs = [{ ac: { status: 'retired', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'verified' }];
     renderAt('verify');
 
     await screen.findByTestId('ac-panel');
@@ -214,7 +214,7 @@ describe('spec-282 — blocked current phase is status-only (dec-4)', () => {
         chosenOptionIndex: null,
       },
     ];
-    docAcs = [{ ac: { status: 'active' }, verificationState: 'verified' }];
+    docAcs = [{ ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'verified' }];
     renderAt('specify');
 
     const sentence = await screen.findByTestId('transition-sentence');

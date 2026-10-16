@@ -180,7 +180,10 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
     expect(await linkedAcIds(t.id)).toEqual([acIds[2]]);
   });
 
-  it("superseding a linked AC keeps its links and gives the successor none", async () => {
+  // spec-583 dec-5: an accept with a replacement rewrites the criterion in place, so
+  // there is no successor to receive (or miss) a link — the link stays on the same,
+  // still-active criterion.
+  it("revising a linked AC in place keeps its link on the same, still-active criterion", async () => {
     tagAc(`${AC}/ac-8`);
     const created = await call("task", {
       verb: "create",
@@ -200,13 +203,11 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
       decisionId: dec.id,
       proposedStatement: "Third criterion, reworded",
     });
-    const { successor } = await acceptAcSupersession(memexId, comment.id);
+    const { outcome, criterion } = await acceptAcSupersession(memexId, comment.id);
+    expect(outcome).toBe("revised");
+    expect(criterion.id).toBe(acIds[3]);
+    expect(criterion.status).toBe("active");
     expect(await linkedAcIds(t.id)).toEqual([acIds[3]]);
-    const successorLinks = await db
-      .select()
-      .from(taskSatisfiesAc)
-      .where(eq(taskSatisfiesAc.acId, successor!.id));
-    expect(successorLinks).toEqual([]);
   });
 });
 
@@ -378,12 +379,14 @@ describe("review L1: replacing the set keeps history links; Serves shows what is
     });
     const seq = Number(out.match(/tasks\/t-(\d+)/)![1]);
     const t = await taskBySeq(seq);
-    const dec = await createDecision(memexId, specId, "Reword it");
+    // Retire-only: since spec-583 dec-5 an accept WITH a replacement rewrites the
+    // criterion in place and leaves it active, so retiring is what yields a
+    // superseded AC for this case.
+    const dec = await createDecision(memexId, specId, "Retire it");
     const { comment } = await proposeAcSupersession({
       memexId,
       acId: x.id,
       decisionId: dec.id,
-      proposedStatement: "Reworded",
     });
     await acceptAcSupersession(memexId, comment.id);
 

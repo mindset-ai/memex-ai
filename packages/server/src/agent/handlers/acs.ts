@@ -269,20 +269,19 @@ const supersessionAcceptVerb: AcVerb = async (input, ctx) => {
   }
   const { memexId, doc, slugs, entity } = resolved;
   const result = await acceptAcSupersession(memexId, entity.row.id, reqCtx(ctx));
-  const retiredRef = buildChildRef(slugs, doc, {
+  const acRef = buildChildRef(slugs, doc, {
     type: "acs",
-    seq: result.superseded.seq,
+    seq: result.criterion.seq,
   });
-  if (!result.successor) {
-    return `Superseded ref: ${retiredRef} — retired with no replacement. Its statement is preserved as written.`;
+  if (result.outcome === "superseded") {
+    return `Superseded ref: ${acRef} — retired with no replacement. Its statement is preserved as written.`;
   }
-  const successorRef = buildChildRef(slugs, doc, {
-    type: "acs",
-    seq: result.successor.seq,
-  });
+  // spec-583 dec-5: same handle, so the tests already tagged to it keep reporting
+  // to it — nothing to retag. Say so, or the agent will go looking for a successor.
   return (
-    `Superseded ref: ${retiredRef} (statement preserved as written) and created ref: ${successorRef} in its place. ` +
-    `${successorRef} is UNTESTED — it earns its own verdict; the old evidence stays attached to the criterion that earned it.`
+    `Revised ref: ${acRef} in place — same handle, new statement; the prior statement is kept on the accepted proposal. ` +
+    `${acRef} now reads UNTESTED: only a tagged test that runs after this change can prove it. ` +
+    `Its tests are already tagged to ${acRef}, so no retag is needed — rerun them, and rewrite any that still assert the old statement.`
   );
 };
 

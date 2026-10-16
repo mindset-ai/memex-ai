@@ -16,6 +16,7 @@ import { db } from "../db/connection.js";
 import {
   acs,
   acParentLinks,
+  docComments,
   documents,
   memexes,
   namespaces,
@@ -211,13 +212,19 @@ describe("spec-566 t-2 — the server owns the \"before\" text", () => {
   });
 });
 
-describe("spec-566 t-2 — accepting supersedes without rewriting", () => {
-  it("preserves the original verbatim, reaches the successor through the decision, and stores no successor pointer", async () => {
-    tagAc(`${SPEC}/acs/ac-19`);
+describe("spec-566 t-2 — accepting changes the criterion on the record", () => {
+  // spec-583 dec-5 (adopted here as dec-11) changed what an accept does with a
+  // replacement: the statement is rewritten IN PLACE under the same handle instead
+  // of minting a successor. ac-1, ac-6 and ac-19 described the successor and were
+  // superseded by ac-31, ac-32 and ac-33; these cases prove the new statements.
+
+  it("links the changed criterion to the deciding decision, keeps its handle, and stores no successor pointer", async () => {
+    tagAc(`${SPEC}/acs/ac-33`);
 
     const { briefId, acId, decisionId } = await seedVerifiedAc();
     const REPLACEMENT =
       "The exporter writes one row per invoice LINE ITEM, and the total reconciles to the ledger.";
+    const seqBefore = (await db.query.acs.findFirst({ where: eq(acs.id, acId) }))!.seq;
 
     const proposed = await proposeAcSupersession(
       { memexId, acId, decisionId, proposedStatement: REPLACEMENT },
@@ -226,62 +233,46 @@ describe("spec-566 t-2 — accepting supersedes without rewriting", () => {
     const accepted = await acceptAcSupersession(memexId, proposed.comment.id, {
       channel: "rest_ui",
     });
+    expect(accepted.outcome).toBe("revised");
 
-    // The original is preserved VERBATIM, not rewritten (ac-1's half).
-    const supersededRow = await db.query.acs.findFirst({ where: eq(acs.id, acId) });
-    expect(supersededRow!.statement).toBe(ORIGINAL);
-    expect(supersededRow!.status).toBe("superseded");
-
-    // The traversal: retired criterion → superseding decision → its children.
-    const linksFromSuperseded = await db
-      .select()
-      .from(acParentLinks)
-      .where(eq(acParentLinks.acId, acId));
-    const viaDecision = linksFromSuperseded.find(
-      (l) => l.parentKind === "decision" && l.parentId === decisionId,
-    );
-    expect(viaDecision, "the retired criterion must hang off the superseding decision").toBeTruthy();
-
+    // Half one: the change is reachable from the decision — the criterion is its child.
     const childrenOfDecision = await db
       .select({ acId: acParentLinks.acId })
       .from(acParentLinks)
       .where(and(eq(acParentLinks.parentKind, "decision"), eq(acParentLinks.parentId, decisionId)));
-    const successorIds = childrenOfDecision.map((c) => c.acId).filter((id) => id !== acId);
-    expect(successorIds).toContain(accepted.successor!.id);
-    expect(accepted.successor!.statement).toBe(REPLACEMENT);
+    expect(childrenOfDecision.map((c) => c.acId)).toEqual([acId]);
 
-    // The second half ac-19 insists on: NO successor field on the criterion. A
-    // stored pointer could disagree with the traversal; the absence IS the claim.
-    const columns = Object.keys(supersededRow as Record<string, unknown>);
+    // A replacement keeps the handle: same row, same seq, new text, still live.
+    const row = await db.query.acs.findFirst({ where: eq(acs.id, acId) });
+    expect(row!.seq).toBe(seqBefore);
+    expect(row!.statement).toBe(REPLACEMENT);
+    expect(row!.status).toBe("active");
+    const live = await listAcsForBriefWithVerification(memexId, briefId);
+    expect(live.map((r) => r.ac.id)).toEqual([acId]);
+
+    // Half two: NO pointer on the criterion that could disagree with the link.
+    const columns = Object.keys(row as Record<string, unknown>);
     expect(columns.filter((c) => /successor|replacedby|supersededby/i.test(c))).toEqual([]);
-
-    const snapshot = await listAcsForBriefWithVerification(memexId, briefId);
-    expect(snapshot.find((r) => r.ac.id === acId)!.ac.status).toBe("superseded");
-    expect(snapshot.find((r) => r.ac.id === accepted.successor!.id)!.ac.status).toBe("active");
   });
 
-  it("resets the verdict WITHOUT destroying the evidence that earned it", async () => {
+  it("resets the verdict WITHOUT destroying the evidence that earned it, keeps the original on the record, and names the decision", async () => {
     // ── SCOPE ACs, tagged here because this case proves their whole sentence ──
     //
-    // ac-1: "recorded as superseded — its original statement preserved verbatim,
-    // its successor named — without rewriting it, deleting it, or leaving it
-    // asserting something the code contradicts." All four clauses are below: the
-    // statement read back byte-identical, the successor reached by traversing the
-    // superseding decision, the row still present (retired, not deleted), and the
-    // status flipped so it no longer asserts against the live set.
+    // ac-31: "changed on the record without deleting it or leaving it asserting
+    // something the code contradicts. Its original statement is preserved verbatim
+    // and the decision that changed it is named. A replacement keeps the handle."
+    // Below: the row is still present under its handle, the original reads back
+    // verbatim from the accepted proposal, the journal names the decision.
     //
-    // ac-3: "a material rewrite is a distinct, ATTRIBUTED act — not the same free
-    // call as fixing a typo." The distinct act is propose→accept; the attribution
-    // is the journal row's actor/channel/reason at the end of this case. The "not
-    // the same free call" half is ac-23/ac-24's guards, which is why ac-3 is NOT
-    // tagged on those alone — a criterion refused an edit proves the cost went up,
-    // not that the alternative path signs its name.
+    // ac-3: "a material rewrite is a distinct, ATTRIBUTED act". The distinct act is
+    // propose→accept; the attribution is the journal row's actor/channel/reason.
+    //
+    // ac-32: "…the changed criterion names the decision that authorises it" — the
+    // criterion is a child of that decision, and its journal entry names it.
     tagAc(`${SPEC}/acs/ac-4`);
-    tagAc(`${SPEC}/acs/ac-1`);
+    tagAc(`${SPEC}/acs/ac-31`);
     tagAc(`${SPEC}/acs/ac-3`);
-    // ac-6: "…the successor NAMES THE DECISION that authorises it" — proven
-    // below by traversing the superseding decision to reach the successor.
-    tagAc(`${SPEC}/acs/ac-6`);
+    tagAc(`${SPEC}/acs/ac-32`);
 
     const { briefId, acId, ref, decisionId } = await seedVerifiedAc();
 
@@ -297,53 +288,49 @@ describe("spec-566 t-2 — accepting supersedes without rewriting", () => {
       { memexId, acId, decisionId, proposedStatement: "A materially different claim." },
       {},
     );
-    const accepted = await acceptAcSupersession(memexId, proposed.comment.id, {
-      // ac-3's "attributed" half needs a real actor to assert against.
+    await acceptAcSupersession(memexId, proposed.comment.id, {
       channel: "rest_ui",
       actorName: "LJ Accepter",
     });
 
-    // The reset: the NEW statement is not green. It has to earn its own verdict.
-    const after = await listAcsForBriefWithVerification(memexId, briefId);
-    const successor = after.find((r) => r.ac.id === accepted.successor!.id)!;
-    expect(successor.verificationState).toBe("untested");
-    expect(successor.tests).toEqual([]);
+    // The reset: the NEW statement is not green. The pass that earned the old
+    // statement no longer counts, so it has to be earned again.
+    const after = await readBack(briefId, acId);
+    expect(after.ac.statement).toBe("A materially different claim.");
+    expect(after.verificationState).toBe("untested");
 
-    // ...and the evidence is STILL THERE. This half is what keeps ac-4 consistent
-    // with dec-3 and ac-5: resetting the verdict by DELETING test_events would make
-    // an accept destroy evidence — the very act this Spec says must leave a
-    // tombstone. The old green stays attached to the statement that earned it; that
-    // statement simply left the live set.
+    // ...and the evidence is STILL THERE. Resetting the verdict by DELETING
+    // test_events would make an accept destroy evidence — the very act this Spec
+    // says must leave a tombstone.
     const evidenceAfter = await db
       .select()
       .from(testEventLatest)
       .where(eq(testEventLatest.subjectRef, ref));
     expect(evidenceAfter.length).toBe(evidenceBefore.length);
 
-    // The superseding act itself is journalled [t-1], with the transition named.
+    // The original statement is preserved verbatim, on the accepted proposal.
+    const [comment] = await db.select().from(docComments).where(eq(docComments.id, proposed.comment.id));
+    expect(comment!.resolution).toBe("accepted");
+    expect(comment!.content).toContain(ORIGINAL);
+
+    // The changed criterion names the decision that authorises it.
+    const links = await db.select().from(acParentLinks).where(eq(acParentLinks.acId, acId));
+    expect(links.some((l) => l.parentKind === "decision" && l.parentId === decisionId)).toBe(true);
+
+    // The act is journalled and ATTRIBUTED, naming the decision in words a reviewer
+    // can read without joining back to the proposal.
     const journalled = await db
       .select()
       .from(specLifecycleEvents)
       .where(eq(specLifecycleEvents.acId, acId));
     expect(journalled.length).toBe(1);
-    expect(journalled[0].kind).toBe("ac_status_changed");
-    expect(journalled[0].fromStatus).toBe("active");
-    expect(journalled[0].toStatus).toBe("superseded");
-
-    // …and ATTRIBUTED. ac-3's claim is that a material rewrite is "a distinct,
-    // ATTRIBUTED act — not the same free call as fixing a typo", and the second
-    // half of that sentence is what these three columns carry. They were written
-    // from the start and asserted by nothing, which is how a scope AC ends up
-    // green on the weaker half of its own claim.
+    expect(journalled[0].kind).toBe("ac_statement_revised");
     expect(journalled[0].channel).toBe("rest_ui");
     expect(journalled[0].actorName).toBe("LJ Accepter");
-    // WHY, in words a reviewer can read without joining back to the proposal.
-    expect(journalled[0].reason).toContain("Superseded under dec-");
+    expect(journalled[0].reason).toContain("Revised in place under dec-");
   });
 
   it("refuses to apply a proposal whose criterion moved underneath it [spec-530 dec-3]", async () => {
-    tagAc(`${SPEC}/acs/ac-19`);
-
     const { acId, decisionId } = await seedVerifiedAc();
     const proposed = await proposeAcSupersession(
       { memexId, acId, decisionId, proposedStatement: "replacement" },
@@ -360,6 +347,7 @@ describe("spec-566 t-2 — accepting supersedes without rewriting", () => {
     // The refusal is TOTAL — nothing was half-applied.
     const row = await db.query.acs.findFirst({ where: eq(acs.id, acId) });
     expect(row!.status).toBe("active");
+    expect(row!.statement).toBe("edited underneath");
   });
 });
 
