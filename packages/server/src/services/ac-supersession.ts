@@ -33,9 +33,9 @@
 // "every proposal under decision X", that is the moment to promote it to a column,
 // not before.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, acParentLinks, decisions, docComments } from "../db/schema.js";
+import { acs, acParentLinks, decisions, docComments, documents } from "../db/schema.js";
 import type { DocComment } from "../db/schema.js";
 // Type-only, so it is erased at runtime and closes no import cycle back onto the
 // AC service (which queries this module's proposals directly for the same reason).
@@ -133,6 +133,16 @@ export async function proposeAcSupersession(
       "That criterion is already superseded. Propose against the criterion that replaced it, or reopen the question on a new decision.",
     );
   }
+
+  // spec-583 dec-3 point 1 — the propose half of the closed-Spec door. Hoisted above
+  // the write [per std-53]. Every decision reaching this point is the criterion's own
+  // Spec's (a cross-Spec one is refused below until dec-6 ships), so a done Spec
+  // here is always the same-Spec case dec-3 refuses.
+  const owning = await db.query.documents.findFirst({
+    where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
+    columns: { status: true },
+  });
+  if (owning?.status === "done") throw closedSpecRefusal();
 
   const decision = await db.query.decisions.findFirst({
     where: and(eq(decisions.id, input.decisionId), eq(decisions.memexId, input.memexId)),
@@ -248,6 +258,31 @@ async function supersedeAcTx(
  */
 function stillAsProposed(expected: { statement: string }) {
   return [eq(acs.statement, expected.statement), eq(acs.status, "active")];
+}
+
+/**
+ * spec-583 dec-3 — the same two-step `update_ac` gives on a closed Spec
+ * (spec-566 dec-9): a closed Spec's record of what was accepted changes only after
+ * a reopen ON THE RECORD, and the reopen alone does not apply anything.
+ */
+function closedSpecRefusal(): ValidationError {
+  return new ValidationError(
+    "This Spec is closed, so its criteria are frozen — a closed Spec's record of what was accepted must not change after the fact, by edit or by supersession. Reopen the Spec first (the reopen is recorded with its reason), then change this criterion with ac_supersession(verb: 'propose'). Nothing was written.",
+  );
+}
+
+/**
+ * The accept half of the closed-Spec door [spec-583 dec-3 point 2], read INSIDE
+ * the accept's transaction. A proposal can be filed while the Spec is open and the
+ * Spec then closed through the done-gate override with the proposal still open, so
+ * a propose-time check alone does not hold. `FOR SHARE` makes a concurrent close
+ * wait for this transaction, and a close that committed first is seen here.
+ */
+async function assertOwningSpecOpenTx(tx: AcTx, memexId: string, briefId: string): Promise<void> {
+  const rows = (await tx.execute(sql`
+    SELECT status FROM documents WHERE id = ${briefId} AND memex_id = ${memexId} FOR SHARE
+  `)) as unknown as Array<{ status: string }>;
+  if (rows[0]?.status === "done") throw closedSpecRefusal();
 }
 
 function movedUnderneath(): ValidationError {
@@ -439,6 +474,7 @@ export async function acceptAcSupersession(
     ],
     async () =>
       db.transaction(async (tx) => {
+        await assertOwningSpecOpenTx(tx, memexId, ac.briefId);
         const expected = { statement: proposal.before };
         const criterion = replacement
           ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, expected, actor)
