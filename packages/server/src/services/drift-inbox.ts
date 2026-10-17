@@ -31,7 +31,8 @@
 
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { standardClauses } from "../db/schema.js";
+import { memexes, namespaces, standardClauses, testEventLatest } from "../db/schema.js";
+import { buildAcRef } from "./acs.js";
 import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 import { parseProposedChangeBody } from "./standards.js";
 
@@ -95,6 +96,14 @@ export interface DriftInboxAc {
   kind: string;
   /** The criterion's LIVE statement. */
   statement: string;
+  /**
+   * spec-583 t-5 (dec-5 point 6): every test currently tagged to the criterion, with
+   * its latest result. Accepting a supersession keeps the handle, so these are the
+   * tests that will go on reporting to the criterion — listed beside before/after so
+   * a reviewer sees "after: writes a PDF" next to "test › writes a CSV". Failures
+   * first, then by identifier. Empty when nothing is tagged yet; never omitted.
+   */
+  tests: Array<{ testIdentifier: string | null; latestStatus: "pass" | "fail" | "error"; latestRunAt: Date }>;
 }
 
 export interface DriftInboxRow {
@@ -506,6 +515,8 @@ export async function listDriftInbox(
     })),
   );
 
+  const testsByAcSeqAndDoc = await taggedTestsForPage(memexId, pageRows);
+
   const items: DriftInboxRow[] = pageRows.map((r, i) => ({
     commentId: r.comment_id,
     // The `(doc_id, seq)` allocator mints per-doc `c-N` handles (schema.ts);
@@ -550,9 +561,72 @@ export async function listDriftInbox(
             handle: `ac-${r.ac_seq}`,
             kind: r.ac_kind ?? "",
             statement: r.ac_statement ?? "",
+            tests: testsByAcSeqAndDoc.get(`${r.doc_handle}#${r.ac_seq}`) ?? [],
           }
         : null,
   }));
 
   return { items, nextCursor };
+}
+
+/**
+ * spec-583 t-5 — the tests tagged to each criterion on this page, in ONE read of
+ * test_event_latest scoped by memex_id [std-39]: one row per (subject_ref,
+ * test_identifier), units per criterion. The canonical ref comes from `buildAcRef`,
+ * the same builder the AC tab joins on, so the two surfaces cannot disagree on which
+ * tests a criterion has. Keyed by `<docHandle>#<acSeq>` for the page mapping.
+ */
+async function taggedTestsForPage(
+  memexId: string,
+  pageRows: Array<{ ac_id: string | null; ac_seq: number | null; doc_handle: string | null }>,
+): Promise<Map<string, DriftInboxAc["tests"]>> {
+  const out = new Map<string, DriftInboxAc["tests"]>();
+  const targets = pageRows.filter((r) => r.ac_id && r.ac_seq != null && r.doc_handle);
+  if (targets.length === 0) return out;
+
+  const [slugs] = await db
+    .select({ namespace: namespaces.slug, memex: memexes.slug })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(eq(memexes.id, memexId))
+    .limit(1);
+  if (!slugs) return out;
+
+  const keyByRef = new Map<string, string>();
+  for (const r of targets) {
+    const ref = buildAcRef({ ...slugs, briefHandle: r.doc_handle! }, r.ac_seq!);
+    keyByRef.set(ref, `${r.doc_handle}#${r.ac_seq}`);
+    out.set(`${r.doc_handle}#${r.ac_seq}`, []);
+  }
+  const rows = await db
+    .select({
+      subjectRef: testEventLatest.subjectRef,
+      testIdentifier: testEventLatest.testIdentifier,
+      latestStatus: testEventLatest.latestStatus,
+      latestRunAt: testEventLatest.latestRunAt,
+    })
+    .from(testEventLatest)
+    .where(and(eq(testEventLatest.memexId, memexId), inArray(testEventLatest.subjectRef, [...keyByRef.keys()])));
+  for (const row of rows) {
+    const key = keyByRef.get(row.subjectRef);
+    if (!key) continue;
+    out.get(key)!.push({
+      testIdentifier: row.testIdentifier === "" ? null : row.testIdentifier,
+      latestStatus: row.latestStatus as "pass" | "fail" | "error",
+      latestRunAt: row.latestRunAt,
+    });
+  }
+  // A stable order, chosen for the review moment: a red test still tagged is the one
+  // most likely to assert the OLD statement, so failures and errors read first, then
+  // by identifier. Without it the order follows the query plan and can change between
+  // two openings of the same row.
+  const rank = (s: string) => (s === "pass" ? 1 : 0);
+  for (const tests of out.values()) {
+    tests.sort(
+      (a, b) =>
+        rank(a.latestStatus) - rank(b.latestStatus) ||
+        (a.testIdentifier ?? "").localeCompare(b.testIdentifier ?? ""),
+    );
+  }
+  return out;
 }
