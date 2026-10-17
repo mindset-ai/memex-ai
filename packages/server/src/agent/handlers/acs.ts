@@ -280,7 +280,7 @@ const supersessionAcceptVerb: AcVerb = async (input, ctx) => {
   // to it — nothing to retag. Say so, or the agent will go looking for a successor.
   return (
     `Revised ref: ${acRef} in place — same handle, new statement; the prior statement is kept on the accepted proposal. ` +
-    `${acRef} now reads UNTESTED: only a tagged test that runs after this change can prove it. ` +
+    `${acRef} now reads unproven: only a tagged test that passes after this change can prove it, and an earlier failure still counts. ` +
     `Its tests are already tagged to ${acRef}, so no retag is needed — rerun them, and rewrite any that still assert the old statement.`
   );
 };
@@ -620,7 +620,7 @@ export const acsTools: ToolSpec[] = [
     description:
       "Reverse an acceptance criterion on the record, by verb. Every verb is a `render_confirmation` act: propose it FIRST and never call it until the user confirms.\n" +
       "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. You must name the superseding decision (`decision_ref`) — a reversal with no recorded reason is exactly what this verb exists to prevent — and you never supply the criterion's current text: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement.\n" +
-      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads UNTESTED until a tagged test runs after the change. Its tests are already tagged to that handle, so no retag is needed: rerun them, and rewrite any that still assert the old statement. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses on a closed Spec until it is reopened.\n" +
+      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerun them, and rewrite any that still assert the old statement. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses on a closed Spec until it is reopened.\n" +
       "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.",
     schema: {
       verb: z.enum(["propose", "accept", "reject"]).describe("propose | accept | reject."),
@@ -638,7 +638,7 @@ export const acsTools: ToolSpec[] = [
       proposed_statement: z
         .string()
         .optional()
-        .describe("propose: the replacement statement. Omit to supersede with no successor."),
+        .describe("propose: the replacement statement, rewritten in place on accept. Omit to retire the criterion with no replacement."),
       rationale: z.string().optional().describe("propose: why the criterion is being reversed."),
       verbose: VERBOSE_FIELD,
     },

@@ -230,6 +230,12 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
     const accepted = await run("ac_supersession", { verb: "accept", ref: proposal });
     expect(accepted).toMatch(/^Revised ref: .*\/acs\/ac-1 in place/);
     expect(accepted).toMatch(/no retag is needed/);
+    // spec-583 dec-5 point 4: a PASS after the change proves it and an earlier FAILURE
+    // still counts — never "reads untested", which a red tagged test contradicts.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-583/acs/ac-22");
+    expect(accepted).not.toMatch(/reads UNTESTED/i);
+    expect(accepted).toMatch(/passes after this change/i);
+    expect(accepted).toMatch(/earlier failure still counts/i);
     expect((await rows(spec.id)).map((r) => [r.statement, r.status])).toEqual([["Rows are not cached.", "active"]]);
   });
 

@@ -52,4 +52,26 @@ describe("spec-583 t-7 — agent prose describes the in-place accept (ac-22)", (
       expect(accept).toMatch(/no replacement|without a replacement|retire-only|retires? .*(no|without) replacement/i);
     });
   }
+
+  // dec-5 point 4 / the G2 ruling: only a PASS after the change proves the new
+  // statement, and an earlier FAILURE still counts — so a revised criterion can read
+  // failing, not untested. Prose that promises "untested" sends an agent hunting a
+  // phantom regression when it sees `failing`.
+  for (const [name, read] of surfaces.filter(([n]) => !n.startsWith("manifest"))) {
+    it(`${name} states the proof rule: a pass after the change proves it, an earlier failure still counts`, () => {
+      tagAc(AC_22);
+      const accept = acceptClause(read());
+      expect(accept).not.toMatch(/reads untested/i);
+      expect(accept).toMatch(/pass(es)? after the change/i);
+      expect(accept).toMatch(/earlier failure still counts/i);
+    });
+  }
+
+  it("the proposed_statement parameter uses the retire vocabulary, not 'successor'", () => {
+    tagAc(AC_22);
+    const tool = acsTools.find((t) => t.name === "ac_supersession")!;
+    const described = (tool.schema as Record<string, { description?: string }>).proposed_statement?.description ?? "";
+    expect(described).toMatch(/retire the criterion with no replacement/i);
+    expect(described).not.toMatch(/successor/i);
+  });
 });
