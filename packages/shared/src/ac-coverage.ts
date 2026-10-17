@@ -79,6 +79,14 @@ export function overrideCountLabel(count: number): string | null {
  */
 export interface CoverageAnnotations {
   superseded?: number;
+  /**
+   * spec-583 dec-5 point 7 — live criteria revised in place and not yet re-proven.
+   * REQUIRED, not optional: a coverage surface that forgot to pass it would render
+   * an unqualified figure over criteria whose old green no longer counts, and a
+   * missing value defaulting to 0 is exactly that silence [per std-50]. Every
+   * caller has to say where its number comes from.
+   */
+  revised: number;
   overrides?: number;
   reopens?: number;
 }
@@ -87,6 +95,8 @@ export function coverageAnnotationLabels(a: CoverageAnnotations): string[] {
   const out: string[] = [];
   const superseded = supersededCountLabel(a.superseded ?? 0);
   if (superseded) out.push(superseded);
+  const revised = revisedCountLabel(a.revised);
+  if (revised) out.push(revised);
   const overrides = overrideCountLabel(a.overrides ?? 0);
   if (overrides) out.push(overrides);
   const reopens = reopenCountLabel(a.reopens ?? 0);
@@ -110,4 +120,37 @@ export function coverageAnnotationSuffix(a: CoverageAnnotations): string {
 export function reopenCountLabel(count: number): string | null {
   if (count <= 0) return null;
   return `${count} reopen${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * spec-583 dec-5 point 7 — the revised count's wording, or `null` at zero.
+ *
+ * A revision is not a retirement: the criterion stays in the live set and in the
+ * maths. What the count says is that its statement changed and nothing has proven
+ * the new one yet. It clears on its own once a pass after the change lands; the
+ * revision itself stays on the record (the `ac_statement_revised` journal row).
+ */
+export function revisedCountLabel(count: number): string | null {
+  return count > 0 ? `${count} revised` : null;
+}
+
+/**
+ * The live criteria revised in place and not yet re-proven, counted from AC rows as
+ * every row-based surface has them (the AC tab, the agent header).
+ *
+ * "Re-proven" is read from the verdict the server already derived through the
+ * proof-since chokepoint — `verified` or `stale` (a pass after the change, possibly
+ * old) or `accepted` (a human signed the new statement off). `untested` and
+ * `failing` are what remain: no pass since the change, or a red test — an earlier
+ * failure still counts.
+ */
+export function countRevisedUnproven(
+  rows: ReadonlyArray<{ ac: { status: string }; verificationState: string; revision: unknown }>,
+): number {
+  return rows.filter(
+    (r) =>
+      isLiveAcStatus(r.ac.status) &&
+      r.revision != null &&
+      (r.verificationState === "untested" || r.verificationState === "failing"),
+  ).length;
 }

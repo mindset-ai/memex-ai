@@ -1567,6 +1567,11 @@ export interface AcHealth {
    *  other two: outside the maths, rendered beside it. A reopen that nobody
    *  counts is the quiet route around dec-9's freeze. */
   reopens: number;
+  /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven
+   *  since (no pass after the change, or a red test). Unlike `superseded` these
+   *  stay IN the maths — they read untested or failing there — and this count says
+   *  why. Clears per criterion once a pass after the change lands. */
+  revised: number;
 }
 
 const EMPTY_HEALTH: AcHealth = {
@@ -1580,6 +1585,7 @@ const EMPTY_HEALTH: AcHealth = {
   superseded: 0,
   overrides: 0,
   reopens: 0,
+  revised: 0,
 };
 
 export async function aggregateAcHealthForBriefs(
@@ -1787,6 +1793,11 @@ export async function aggregateAcHealthForBriefs(
       case "accepted":
         health.accepted += 1;
         break;
+    }
+    // spec-583 dec-5 point 7 — read off the SAME derived verdict, so the count can
+    // never disagree with the state the criterion shows.
+    if (row.statementChangedAt !== null && (state === "untested" || state === "failing")) {
+      health.revised += 1;
     }
   }
   return result;

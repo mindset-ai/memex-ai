@@ -16,6 +16,7 @@ export function AcCells({ health }: { health: AcHealth | undefined }) {
   // HotSpecs itself, which only passes `health` down.
   const annotations = coverageAnnotationLabels({
     superseded: health?.superseded ?? 0,
+    revised: health?.revised ?? 0,
     overrides: health?.overrides ?? 0,
     reopens: health?.reopens ?? 0,
   });

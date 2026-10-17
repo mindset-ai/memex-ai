@@ -50,7 +50,7 @@ import { Metric, type BarSegment } from './MetricBar';
 import type { GuidanceBlock } from '@memex/shared';
 // spec-566 dec-2 — one rendering decision for the superseded count, shared with
 // the MCP coverage header and the other seven coverage surfaces.
-import { coverageAnnotationLabels } from '@memex/shared';
+import { coverageAnnotationLabels, countRevisedUnproven } from '@memex/shared';
 
 interface AcPanelProps {
   docId: string;
@@ -212,6 +212,7 @@ function UnifiedAcHeader({
   } = acProgress(rows);
   const annotations = coverageAnnotationLabels({
     superseded: supersededCount,
+    revised: countRevisedUnproven(rows),
     overrides: gateOverrides,
     reopens,
   });

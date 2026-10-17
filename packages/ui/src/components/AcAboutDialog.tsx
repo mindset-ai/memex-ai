@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom';
 import { Button } from './ui';
 import type { AcWithVerification } from '../api/client';
 // spec-566 dec-2 — one rendering decision for the superseded count.
-import { isLiveAcStatus, coverageAnnotationLabels } from '@memex/shared';
+import { isLiveAcStatus, coverageAnnotationLabels, countRevisedUnproven } from '@memex/shared';
 
 interface AcAboutDialogProps {
   rows: AcWithVerification[];
@@ -54,6 +54,7 @@ export function AcAboutDialog({ rows, gateOverrides = 0, reopens = 0, onClose }:
   const live = rows.filter((r) => isLiveAcStatus(r.ac.status));
   const annotations = coverageAnnotationLabels({
     superseded: rows.filter((r) => r.ac.status === 'superseded').length,
+    revised: countRevisedUnproven(rows),
     overrides: gateOverrides,
     reopens,
   });

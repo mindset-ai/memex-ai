@@ -301,6 +301,8 @@ export interface SpecLifecycleSummary {
     overrides: number;
     /** spec-566 dec-9 — reopens on this Spec (t-8). */
     reopens: number;
+    /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven. */
+    revised: number;
   };
 }
 

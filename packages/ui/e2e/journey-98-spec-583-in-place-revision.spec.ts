@@ -106,8 +106,10 @@ test(TEST_1, async ({ page, resources }) => {
   await expect(acPanel.getByText(`ac-${ac.seq}`, { exact: true })).toHaveCount(1);
   // No successor: no next handle anywhere on the panel.
   await expect(acPanel.getByText(`ac-${ac.seq + 1}`, { exact: true })).toHaveCount(0);
-  // Nothing was superseded, so the panel carries no superseded count.
-  await expect(page.getByTestId("ac-superseded-count")).toHaveCount(0);
+  // Nothing was superseded, so the annotation beside coverage names no supersession —
+  // it names the revision instead (t-4): the only pass predates the change.
+  await expect(page.getByTestId("ac-superseded-count")).not.toContainText("superseded");
+  await expect(page.getByTestId("ac-superseded-count")).toContainText("1 revised");
 
   expect(
     await page.evaluate(() => (window as unknown as { __j98NoReload?: boolean }).__j98NoReload),
@@ -161,4 +163,46 @@ test(TEST_2, async ({ page, resources }) => {
   await expect(tagged).toHaveCount(1);
   await expect(tagged.first()).toContainText("exporter.test.ts::writes a CSV");
   await expect(tagged.first()).toHaveAttribute("data-status", "pass");
+});
+
+const TEST_3 =
+  "the AC panel names a revised criterion until a pass after the change re-proves it";
+ACS_BY_TEST[TEST_3] = [AC583(16), AC583(6)];
+
+test(TEST_3, async ({ page, resources }) => {
+  // dec-5 point 7. A revised criterion stays in the live set, so coverage cannot
+  // hide it the way it hides a superseded one; what the reader needs is the count of
+  // criteria whose old green no longer counts — and to see it clear once re-proven.
+  const slug = resources.slug("j98c");
+  const tenant = await seedOrgTenant({ slug });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "The exporter reconciles" });
+  const ac = await seedAc({ memexId: tenant.memexId, docId: spec.docId, kind: "implementation", statement: ORIGINAL });
+  await seedTestEvent({ subjectRef: ac.subjectRef!, status: "pass", testIdentifier: "packages/server/src/exporter.test.ts::one row" });
+  const decision = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Billing moved to line-item granularity",
+    options: [{ label: "Per line item" }, { label: "Keep per invoice" }],
+  });
+  const proposed = await seedAcProposal({
+    memexId: tenant.memexId,
+    acId: ac.acId,
+    decisionId: decision.decisionId,
+    proposedStatement: REPLACEMENT,
+    rationale: "billing moved to line items",
+  });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  await acceptAcSupersession({ memexId: tenant.memexId, commentId: proposed.commentId });
+
+  const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
+  await page.goto(specUrl, { waitUntil: "commit" });
+  const header = page.getByTestId("ac-unified-header");
+  await expect(header).toBeVisible({ timeout: 15_000 });
+  await expect(header.getByTestId("ac-superseded-count")).toContainText("1 revised");
+
+  // Re-proof: a pass after the change. The count clears.
+  await seedTestEvent({ subjectRef: ac.subjectRef!, status: "pass", testIdentifier: "packages/server/src/exporter.test.ts::line items" });
+  await page.goto(specUrl, { waitUntil: "commit" });
+  await expect(page.getByTestId("ac-unified-header")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("ac-unified-header")).not.toContainText("revised");
 });

@@ -104,6 +104,7 @@ export function SpecHealthChip({ health }: SpecHealthIndicatorProps) {
   // the retirement to stop being invisible.
   const annotations = coverageAnnotationLabels({
     superseded: health?.superseded ?? 0,
+    revised: health?.revised ?? 0,
     overrides: health?.overrides ?? 0,
     reopens: health?.reopens ?? 0,
   });
