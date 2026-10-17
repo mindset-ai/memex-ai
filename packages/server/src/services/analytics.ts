@@ -14,6 +14,7 @@
 import { PHASE_ORDER } from "@memex/shared";
 import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
+import { aggregateAcHealthForBriefs } from "./acs.js";
 
 // spec-355 dry-2: the canonical ordered phase array, re-exported as SPEC_PHASES
 // so existing call sites are untouched.
@@ -732,6 +733,8 @@ export interface SpecLifecycleSummary {
     overrides: number;
     /** spec-566 dec-9 (t-8) — times this closed Spec was reopened. */
     reopens: number;
+    /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven. */
+    revised: number;
   };
 }
 
@@ -777,6 +780,10 @@ export async function specLifecycleSummary(memexId: string, docId: string): Prom
     WHERE memex_id = ${memexId} AND brief_id = ${docId} AND kind = 'spec_reopened'
   `)) as unknown as Array<{ n: number }>;
 
+  // spec-583 dec-5 point 7 — from the per-Spec aggregator, which derives through the
+  // proof-since chokepoint, so the strip's count cannot disagree with the badge.
+  const revised = (await aggregateAcHealthForBriefs(memexId, [docId])).get(docId)?.revised ?? 0;
+
   const now = Date.now();
   return {
     createdAt: new Date(doc.createdAt).toISOString(),
@@ -792,6 +799,7 @@ export async function specLifecycleSummary(memexId: string, docId: string): Prom
       superseded: supersededRow?.n ?? 0,
       overrides: overrideRow?.n ?? 0,
       reopens: reopenRow?.n ?? 0,
+      revised,
     },
   };
 }
@@ -876,24 +884,45 @@ export async function specAcVerification(memexId: string, docId: string): Promis
   const retiredRefs = supersededSeqs.map((r) => `${prefix}ac-${r.seq}`);
   const excludeRetired =
     retiredRefs.length > 0
-      ? sql`AND subject_ref NOT IN (${sql.join(
+      ? sql`AND t.subject_ref NOT IN (${sql.join(
           retiredRefs.map((r) => sql`${r}`),
           sql`, `,
         )})`
       : sql``;
 
+  // spec-583 dec-5 point 4 — the proof-since rule, as on every other AC surface: for a
+  // criterion revised in place, a PASS counts only when it ran after the revision; a
+  // fail or error counts whatever its date. Revised criteria are rare, so for the
+  // common Spec this adds one tiny query and the rollup SQL below stays byte-identical.
+  const revisedRows = (await db.execute(sql`
+    SELECT seq, statement_changed_at AS "changedAt" FROM acs
+    WHERE memex_id = ${memexId} AND brief_id = ${docId} AND status = 'active'
+      AND statement_changed_at IS NOT NULL
+  `)) as unknown as Array<{ seq: number; changedAt: string | Date }>;
+  const revisedCte = revisedRows.length
+    ? sql`WITH revised(subject_ref, changed_at) AS (VALUES ${sql.join(
+        revisedRows.map((r) => sql`(${`${prefix}ac-${r.seq}`}, ${new Date(r.changedAt).toISOString()}::timestamptz)`),
+        sql`, `,
+      )}) `
+    : sql``;
+  const passCounts = revisedRows.length
+    ? sql`bool_or(t.latest_status = 'pass' AND (rv.changed_at IS NULL OR t.latest_run_at > rv.changed_at))`
+    : sql`bool_or(t.latest_status = 'pass')`;
+  const revisedJoin = revisedRows.length ? sql`LEFT JOIN revised rv ON rv.subject_ref = t.subject_ref` : sql``;
+
   const [rollup] = (await db.execute(sql`
-    SELECT
+    ${revisedCte}SELECT
       count(*) FILTER (WHERE has_fail)::int AS failing,
       count(*) FILTER (WHERE NOT has_fail AND has_pass)::int AS verified
     FROM (
       SELECT
-        subject_ref,
-        bool_or(latest_status IN ('fail', 'error')) AS has_fail,
-        bool_or(latest_status = 'pass') AS has_pass
-      FROM test_event_latest
-      WHERE subject_ref LIKE ${prefix + "%"} ${excludeRetired}
-      GROUP BY subject_ref
+        t.subject_ref,
+        bool_or(t.latest_status IN ('fail', 'error')) AS has_fail,
+        ${passCounts} AS has_pass
+      FROM test_event_latest t
+      ${revisedJoin}
+      WHERE t.subject_ref LIKE ${prefix + "%"} ${excludeRetired}
+      GROUP BY t.subject_ref
     ) per_ac
   `)) as unknown as Array<{ failing: number; verified: number }>;
 

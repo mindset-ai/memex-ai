@@ -37,6 +37,9 @@ export function SpecRefCard({ id, doc }: { id: string; doc: DocSummary }) {
   // spec-566 dec-2 — the retired count, beside the percentage and outside it.
   const annotations = coverageAnnotationLabels({
     superseded: health?.superseded ?? 0,
+    // Absent health = no ACs aggregated for this Spec, so there is no figure to
+    // qualify and 0 is true, not a default — the same posture as `superseded`.
+    revised: health?.revised ?? 0,
     overrides: health?.overrides ?? 0,
     reopens: health?.reopens ?? 0,
   });

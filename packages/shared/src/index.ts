@@ -258,5 +258,7 @@ export {
   reopenCountLabel,
   coverageAnnotationLabels,
   coverageAnnotationSuffix,
+  countRevisedUnproven,
+  revisedCountLabel,
 } from './ac-coverage.js';
 export type { CoverageAnnotations } from './ac-coverage.js';
