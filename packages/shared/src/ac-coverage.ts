@@ -145,12 +145,20 @@ export function revisedCountLabel(count: number): string | null {
  * failure still counts.
  */
 export function countRevisedUnproven(
-  rows: ReadonlyArray<{ ac: { status: string }; verificationState: string; revision: unknown }>,
+  rows: ReadonlyArray<{
+    ac: { status: string; statementChangedAt: string | Date | null };
+    verificationState: string;
+  }>,
 ): number {
+  // Keyed on the COLUMN (`statement_changed_at`), not on the derived `revision`
+  // display field: `revision` reads null when the accepted proposal behind it is
+  // unreadable, and the per-Spec aggregator keys on the column — so keying here on
+  // `revision` would let the AC tab and the Spec card disagree about one criterion,
+  // spec-566 dec-2's failure mode. One predicate, one source.
   return rows.filter(
     (r) =>
       isLiveAcStatus(r.ac.status) &&
-      r.revision != null &&
+      r.ac.statementChangedAt != null &&
       (r.verificationState === "untested" || r.verificationState === "failing"),
   ).length;
 }

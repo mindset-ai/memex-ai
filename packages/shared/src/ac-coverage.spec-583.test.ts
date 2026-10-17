@@ -18,9 +18,8 @@ import {
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-583/acs/ac-${n}`;
 
 const row = (state: string, revised: boolean, status = 'active') => ({
-  ac: { status },
+  ac: { status, statementChangedAt: revised ? '2026-10-16T00:00:00Z' : null },
   verificationState: state,
-  revision: revised ? { byDecisionId: 'd', at: '2026-10-16T00:00:00Z' } : null,
 });
 
 describe('spec-583 t-4 — the revised qualifier', () => {

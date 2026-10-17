@@ -11,7 +11,7 @@
 // half of ac-15 that could not be tested until the count existed.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents, memexes, namespaces, specLifecycleEvents, testEventLatest, testEvents, testRunDaily } from "../db/schema.js";
@@ -100,6 +100,24 @@ describe("spec-583 t-4 — the agent coverage header names the revised count", (
     await seedTestEvent({ subjectRef: s.ref, status: "pass", testIdentifier: "t › pdf" });
     const after = formatAcCoverageSummary(await listAcsForBriefWithVerification(memexId, s.briefId));
     expect(after).not.toContain("revised");
+  });
+});
+
+describe("spec-583 t-4 — one source for 'is it revised'", () => {
+  it("counts a revised criterion whose accepted proposal is unreadable on BOTH the aggregator and the row surfaces", async () => {
+    tagAc(AC(16));
+    tagAc(AC(7));
+    const s = await seedRevised();
+    // Corrupt the accepted proposal: `revision` (display data, derived from the
+    // comment) comes back null, but the criterion IS revised — the column says so.
+    await db.execute(sql`UPDATE doc_comments SET content = 'unreadable' WHERE ac_id IN (SELECT id FROM acs WHERE brief_id = ${s.briefId}) AND comment_type = 'plan_revision'`);
+
+    const rows = await listAcsForBriefWithVerification(memexId, s.briefId);
+    // Precondition: the derived display field really is gone.
+    expect(rows.every((r) => r.revision === null)).toBe(true);
+
+    expect((await aggregateAcHealthForBriefs(memexId, [s.briefId])).get(s.briefId)!.revised).toBe(1);
+    expect(formatAcCoverageSummary(rows)).toContain("1 revised");
   });
 });
 

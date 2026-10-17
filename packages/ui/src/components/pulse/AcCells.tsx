@@ -16,6 +16,8 @@ export function AcCells({ health }: { health: AcHealth | undefined }) {
   // HotSpecs itself, which only passes `health` down.
   const annotations = coverageAnnotationLabels({
     superseded: health?.superseded ?? 0,
+    // Absent health = no ACs aggregated for this brief, so there is no figure to
+    // qualify and 0 is true, not a default — the same posture as `superseded`.
     revised: health?.revised ?? 0,
     overrides: health?.overrides ?? 0,
     reopens: health?.reopens ?? 0,
