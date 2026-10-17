@@ -86,6 +86,21 @@ describe("spec-583 t-5 — the Drift Inbox row lists the criterion's tagged test
     expect(tests.every((t) => t.latestRunAt instanceof Date)).toBe(true);
   });
 
+  it("lists failures first, then by identifier — stable across reads", async () => {
+    tagAc(AC_19);
+    const p = await seedProposal();
+    await seedTestEvent({ subjectRef: p.ref, status: "pass", testIdentifier: "a › passes" });
+    await seedTestEvent({ subjectRef: p.ref, status: "fail", testIdentifier: "z › fails" });
+    await seedTestEvent({ subjectRef: p.ref, status: "pass", testIdentifier: "b › passes" });
+    await seedTestEvent({ subjectRef: p.ref, status: "error", testIdentifier: "m › errors" });
+
+    const order = (await rowFor(p.commentId)).ac?.tests.map((t) => t.testIdentifier);
+    // A red test still tagged is the one most likely to assert the OLD statement —
+    // the mismatch this row exists to surface — so it reads first.
+    expect(order).toEqual(["m › errors", "z › fails", "a › passes", "b › passes"]);
+    expect((await rowFor(p.commentId)).ac?.tests.map((t) => t.testIdentifier)).toEqual(order);
+  });
+
   it("carries an empty list, not a missing one, when no test is tagged yet", async () => {
     tagAc(AC_19);
     const p = await seedProposal();

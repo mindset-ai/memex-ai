@@ -100,8 +100,8 @@ export interface DriftInboxAc {
    * spec-583 t-5 (dec-5 point 6): every test currently tagged to the criterion, with
    * its latest result. Accepting a supersession keeps the handle, so these are the
    * tests that will go on reporting to the criterion — listed beside before/after so
-   * a reviewer sees "after: writes a PDF" next to "test › writes a CSV". Empty when
-   * nothing is tagged yet; never omitted.
+   * a reviewer sees "after: writes a PDF" next to "test › writes a CSV". Failures
+   * first, then by identifier. Empty when nothing is tagged yet; never omitted.
    */
   tests: Array<{ testIdentifier: string | null; latestStatus: "pass" | "fail" | "error"; latestRunAt: Date }>;
 }
@@ -615,6 +615,18 @@ async function taggedTestsForPage(
       latestStatus: row.latestStatus as "pass" | "fail" | "error",
       latestRunAt: row.latestRunAt,
     });
+  }
+  // A stable order, chosen for the review moment: a red test still tagged is the one
+  // most likely to assert the OLD statement, so failures and errors read first, then
+  // by identifier. Without it the order follows the query plan and can change between
+  // two openings of the same row.
+  const rank = (s: string) => (s === "pass" ? 1 : 0);
+  for (const tests of out.values()) {
+    tests.sort(
+      (a, b) =>
+        rank(a.latestStatus) - rank(b.latestStatus) ||
+        (a.testIdentifier ?? "").localeCompare(b.testIdentifier ?? ""),
+    );
   }
   return out;
 }
