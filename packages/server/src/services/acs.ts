@@ -467,7 +467,9 @@ export interface AcWithVerification {
    * its statement and when (`statement_changed_at`). A revised criterion never left
    * the live set, so it is NOT a supersession and carries no successor — reporting it
    * through `supersession` would draw a self-loop on the map. null on a criterion that
-   * was never revised, and on a superseded one (which reports `supersession`).
+   * was never revised, and on a superseded one (which reports `supersession`). null
+   * also when the accepted proposal behind a revision is unreadable — logged with the
+   * acId rather than failing the read, as for `supersession`.
    */
   revision: { byDecisionId: string; at: Date } | null;
   /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
@@ -794,35 +796,6 @@ const SUCCESSOR_CLOCK_TOLERANCE_MS = 5_000;
  * narrowed by the proposal's replacement text; if that still leaves anything but
  * exactly one, the successor is null. A wrong link would be worse than none.
  */
-/**
- * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
- * rows the supersession pairing uses (no extra query). A criterion counts as revised
- * when it is still `active`, has `statement_changed_at`, and its latest ACCEPTED
- * proposal carried a replacement (`after`) — the accept that rewrote it in place. The
- * time is the column, not the comment's resolvedAt: it is the instant verification
- * keys on, so the two can never disagree.
- */
-function deriveRevisions(
-  acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
-  proposalRows: Array<{ acId: string | null; content: string; resolution: string | null; resolvedAt: Date | null }>,
-): Map<string, { byDecisionId: string; at: Date }> {
-  const out = new Map<string, { byDecisionId: string; at: Date }>();
-  for (const ac of acRows) {
-    if (ac.status !== "active" || ac.statementChangedAt === null) continue;
-    const accepted = proposalRows
-      .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
-      .map((r) => ({ r, proposal: parseAcSupersessionBody(r.content) }))
-      .filter((x) => x.proposal !== null && x.proposal.after !== null)
-      .sort((a, b) => b.r.resolvedAt!.getTime() - a.r.resolvedAt!.getTime())[0];
-    if (!accepted) {
-      console.warn("[acs] revised criterion with no readable accepted proposal", { acId: ac.id });
-      continue;
-    }
-    out.set(ac.id, { byDecisionId: accepted.proposal!.decisionId, at: ac.statementChangedAt });
-  }
-  return out;
-}
-
 function deriveSupersessions(
   acRows: Array<{ id: string; status: string; statement: string; createdAt: Date }>,
   parentsByAcId: Map<string, Array<{ kind: ParentKind; id: string }>>,
@@ -864,6 +837,35 @@ function deriveSupersessions(
       successorAcId = candidates.length === 1 ? candidates[0].id : null;
     }
     out.set(ac.id, { byDecisionId: proposal.decisionId, successorAcId });
+  }
+  return out;
+}
+
+/**
+ * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
+ * rows the supersession pairing uses (no extra query). A criterion counts as revised
+ * when it is still `active`, has `statement_changed_at`, and its latest ACCEPTED
+ * proposal carried a replacement (`after`) — the accept that rewrote it in place. The
+ * time is the column, not the comment's resolvedAt: it is the instant verification
+ * keys on, so the two can never disagree.
+ */
+function deriveRevisions(
+  acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
+  proposalRows: Array<{ acId: string | null; content: string; resolution: string | null; resolvedAt: Date | null }>,
+): Map<string, { byDecisionId: string; at: Date }> {
+  const out = new Map<string, { byDecisionId: string; at: Date }>();
+  for (const ac of acRows) {
+    if (ac.status !== "active" || ac.statementChangedAt === null) continue;
+    const accepted = proposalRows
+      .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
+      .map((r) => ({ r, proposal: parseAcSupersessionBody(r.content) }))
+      .filter((x) => x.proposal !== null && x.proposal.after !== null)
+      .sort((a, b) => b.r.resolvedAt!.getTime() - a.r.resolvedAt!.getTime())[0];
+    if (!accepted) {
+      console.warn("[acs] revised criterion with no readable accepted proposal", { acId: ac.id });
+      continue;
+    }
+    out.set(ac.id, { byDecisionId: accepted.proposal!.decisionId, at: ac.statementChangedAt });
   }
   return out;
 }
