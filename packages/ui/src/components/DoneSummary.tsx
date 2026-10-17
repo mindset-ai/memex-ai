@@ -32,7 +32,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import { MarkdownText } from './chat/MarkdownText';
 // spec-566 dec-2 — one rendering decision for the superseded count.
-import { isQaReportSectionType, isLiveAcStatus, coverageAnnotationLabels } from '@memex/shared';
+import { isQaReportSectionType, isLiveAcStatus, coverageAnnotationLabels, countRevisedUnproven } from '@memex/shared';
 import type { Decision, Task, Issue, DocWithGraph } from '../api/types';
 import type { AcWithVerification, DocAssigneeView } from '../api/client';
 import { Button, Card } from './ui';
@@ -236,6 +236,7 @@ export function DoneSummary({
   // Spec-level act, so the AC rows cannot carry it.
   const acsAnnotations = coverageAnnotationLabels({
     superseded: acs.filter((a) => a.ac.status === 'superseded').length,
+    revised: countRevisedUnproven(acs),
     overrides: doc.gateOverrides ?? 0,
     reopens: doc.reopens ?? 0,
   });

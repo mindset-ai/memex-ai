@@ -108,6 +108,7 @@ describe("aggregateAcHealthForBriefs", () => {
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 
@@ -140,6 +141,7 @@ describe("aggregateAcHealthForBriefs", () => {
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 
@@ -176,6 +178,7 @@ describe("aggregateAcHealthForBriefs", () => {
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 
@@ -208,6 +211,7 @@ describe("aggregateAcHealthForBriefs", () => {
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 
@@ -236,6 +240,7 @@ describe("aggregateAcHealthForBriefs", () => {
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 

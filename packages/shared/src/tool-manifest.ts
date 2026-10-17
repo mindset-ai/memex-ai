@@ -538,7 +538,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // the in-app creation surface.
     name: 'ac_supersession',
     summary:
-      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing until a human accepts. accept / reject (the proposal's comment ref): retire it, or close the proposal.",
+      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing until accepted. accept (comment ref): rewrites it in place, same handle; no replacement retires it. reject: closes the proposal.",
     args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?)',
     group: 'build',
     resource: 'ac',

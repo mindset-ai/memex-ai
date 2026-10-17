@@ -870,6 +870,10 @@ export const acs = pgTable(
     // NULL on a bare manual acceptance. The `accepted` verification state is
     // still driven by accepted_at; reviewed_reason is the human-facing "why".
     reviewedReason: text("reviewed_reason"),
+    // spec-583 dec-5 (0160): when an accepted supersession last rewrote this
+    // criterion's statement IN PLACE. NULL = never revised (every pre-0160 row —
+    // no backfill). Verification counts a pass only when it ran after this.
+    statementChangedAt: timestamp("statement_changed_at", { withTimezone: true }),
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
     // same convention, applied to acs.
     retiredAtVersion: integer("retired_at_version"),
@@ -4362,7 +4366,7 @@ export const specLifecycleEvents = pgTable(
     index("spec_lifecycle_events_brief_id_created_at_idx").on(table.briefId, table.createdAt),
     check(
       "spec_lifecycle_events_kind_valid",
-      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened')`
+      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened', 'ac_statement_revised')`
     ),
     check("spec_lifecycle_events_reason_present", sql`length(btrim(${table.reason})) > 0`),
     // A retirement that cannot name what it retired answers none of the three

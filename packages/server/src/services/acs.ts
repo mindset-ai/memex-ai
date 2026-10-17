@@ -217,18 +217,10 @@ async function verificationStateOfAc(memexId: string, ac: Ac, slugs: BriefSlugs)
     latestRunAt: r.latestRunAt,
     runCount: r.runCount,
   }));
-  const latestRunAt = tests.reduce<Date | null>(
-    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
-    null,
-  );
-  const daysSinceLastRun =
-    latestRunAt === null
-      ? null
-      : Math.floor((Date.now() - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
   // Through the SAME derivation the AC tab and the board roll-up use, so a
   // criterion can never be "verified enough to refuse an edit" while reading
   // untested on the surface the author is looking at.
-  return deriveVerificationState(tests, daysSinceLastRun, ac.acceptedAt !== null);
+  return verificationStateForAc(ac, tests);
 }
 
 /**
@@ -470,6 +462,16 @@ export interface AcWithVerification {
    * superseded AC with no readable accepted proposal.
    */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /**
+   * spec-583 dec-5 (t-8): on a criterion revised IN PLACE, the decision that changed
+   * its statement and when (`statement_changed_at`). A revised criterion never left
+   * the live set, so it is NOT a supersession and carries no successor — reporting it
+   * through `supersession` would draw a self-loop on the map. null on a criterion that
+   * was never revised, and on a superseded one (which reports `supersession`). null
+   * also when the accepted proposal behind a revision is unreadable — logged with the
+   * acId rather than failing the read, as for `supersession`.
+   */
+  revision: { byDecisionId: string; at: Date } | null;
   /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];
@@ -557,6 +559,54 @@ export function deriveVerificationState(
     return "stale";
   }
   return "verified";
+}
+
+/**
+ * spec-583 dec-5 point 4 — the evidence that may speak for a criterion's CURRENT
+ * statement.
+ *
+ * A criterion revised in place keeps its handle, so its tests keep reporting to it
+ * — including passes recorded against the OLD statement. Those prove the old text,
+ * not this one, so they are dropped. A fail or error counts whatever its date: a
+ * test still tagged to the criterion and red is a live signal (typically that it
+ * still asserts the old statement and must be rewritten), and spec-188 dec-2's
+ * "failing evidence wins" holds across a revision too.
+ *
+ * Only the DERIVATION filters. Every surface still lists all of the criterion's
+ * tests — the old green stays visible, it just no longer counts.
+ */
+function evidenceForCurrentStatement(
+  tests: AcTestSnapshot[],
+  statementChangedAt: Date | null,
+): AcTestSnapshot[] {
+  if (statementChangedAt === null) return tests;
+  return tests.filter(
+    (t) => t.latestStatus !== "pass" || t.latestRunAt > statementChangedAt,
+  );
+}
+
+/**
+ * The ONE derivation every AC surface goes through — the AC tab, the list path,
+ * the per-Spec aggregator, phase assessment (via the list path) and the edit
+ * guard [spec-566 dec-2, spec-583 dec-5 point 5]. Applying the revision filter at
+ * each call site instead is how one surface ends up reading green while another
+ * reads untested for the same criterion.
+ */
+function verificationStateForAc(
+  ac: { acceptedAt: Date | null; statementChangedAt: Date | null },
+  tests: AcTestSnapshot[],
+  now: number = Date.now(),
+): VerificationState {
+  const counted = evidenceForCurrentStatement(tests, ac.statementChangedAt);
+  const latestRunAt = counted.reduce<Date | null>(
+    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
+    null,
+  );
+  const daysSinceLastRun =
+    latestRunAt === null
+      ? null
+      : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
+  return deriveVerificationState(counted, daysSinceLastRun, ac.acceptedAt !== null);
 }
 
 /**
@@ -679,6 +729,7 @@ export async function listAcsForBriefWithVerification(
   }
 
   const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
+  const revisionByAcId = deriveRevisions(acRows, proposalRows);
   const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
@@ -713,15 +764,18 @@ export async function listAcsForBriefWithVerification(
       ac,
       canonicalRef: ref,
       tests,
-      verificationState: deriveVerificationState(
-        tests,
-        daysSinceLastRun,
-        ac.acceptedAt !== null,
-      ),
+      verificationState: verificationStateForAc(ac, tests, now),
+      // `daysSinceLastRun` stays computed over ALL of the criterion's tests, not the
+      // revision-filtered set the verdict uses [spec-583 t-3]. It answers "when did
+      // this criterion's tests last run" — a fact that a revision does not change —
+      // so a revised criterion can read "untested · ran 2 days ago" truthfully. The
+      // "· revised" qualifier (t-4) is what tells the reader why those runs no
+      // longer count.
       supersessionProposed: proposedAcIds.has(ac.id),
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
+      revision: revisionByAcId.get(ac.id) ?? null,
       servedByTaskIds: servingByAcId.get(ac.id)?.ids ?? [],
       servedByTaskSeqs: servingByAcId.get(ac.id)?.seqs ?? [],
     };
@@ -783,6 +837,35 @@ function deriveSupersessions(
       successorAcId = candidates.length === 1 ? candidates[0].id : null;
     }
     out.set(ac.id, { byDecisionId: proposal.decisionId, successorAcId });
+  }
+  return out;
+}
+
+/**
+ * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
+ * rows the supersession pairing uses (no extra query). A criterion counts as revised
+ * when it is still `active`, has `statement_changed_at`, and its latest ACCEPTED
+ * proposal carried a replacement (`after`) — the accept that rewrote it in place. The
+ * time is the column, not the comment's resolvedAt: it is the instant verification
+ * keys on, so the two can never disagree.
+ */
+function deriveRevisions(
+  acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
+  proposalRows: Array<{ acId: string | null; content: string; resolution: string | null; resolvedAt: Date | null }>,
+): Map<string, { byDecisionId: string; at: Date }> {
+  const out = new Map<string, { byDecisionId: string; at: Date }>();
+  for (const ac of acRows) {
+    if (ac.status !== "active" || ac.statementChangedAt === null) continue;
+    const accepted = proposalRows
+      .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
+      .map((r) => ({ r, proposal: parseAcSupersessionBody(r.content) }))
+      .filter((x) => x.proposal !== null && x.proposal.after !== null)
+      .sort((a, b) => b.r.resolvedAt!.getTime() - a.r.resolvedAt!.getTime())[0];
+    if (!accepted) {
+      console.warn("[acs] revised criterion with no readable accepted proposal", { acId: ac.id });
+      continue;
+    }
+    out.set(ac.id, { byDecisionId: accepted.proposal!.decisionId, at: ac.statementChangedAt });
   }
   return out;
 }
@@ -1484,6 +1567,11 @@ export interface AcHealth {
    *  other two: outside the maths, rendered beside it. A reopen that nobody
    *  counts is the quiet route around dec-9's freeze. */
   reopens: number;
+  /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven
+   *  since (no pass after the change, or a red test). Unlike `superseded` these
+   *  stay IN the maths — they read untested or failing there — and this count says
+   *  why. Clears per criterion once a pass after the change lands. */
+  revised: number;
 }
 
 const EMPTY_HEALTH: AcHealth = {
@@ -1497,6 +1585,7 @@ const EMPTY_HEALTH: AcHealth = {
   superseded: 0,
   overrides: 0,
   reopens: 0,
+  revised: 0,
 };
 
 export async function aggregateAcHealthForBriefs(
@@ -1565,6 +1654,7 @@ export async function aggregateAcHealthForBriefs(
       briefId: acs.briefId,
       seq: acs.seq,
       acceptedAt: acs.acceptedAt,
+      statementChangedAt: acs.statementChangedAt,
       namespace: namespaces.slug,
       memex: memexes.slug,
       briefHandle: documents.handle,
@@ -1681,11 +1771,7 @@ export async function aggregateAcHealthForBriefs(
       latestRunAt === null
         ? null
         : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
-    const state = deriveVerificationState(
-      tests,
-      daysSinceLastRun,
-      row.acceptedAt !== null,
-    );
+    const state = verificationStateForAc(row, tests, now);
 
     const health = result.get(row.briefId);
     if (!health) continue;
@@ -1707,6 +1793,11 @@ export async function aggregateAcHealthForBriefs(
       case "accepted":
         health.accepted += 1;
         break;
+    }
+    // spec-583 dec-5 point 7 — read off the SAME derived verdict, so the count can
+    // never disagree with the state the criterion shows.
+    if (row.statementChangedAt !== null && (state === "untested" || state === "failing")) {
+      health.revised += 1;
     }
   }
   return result;
@@ -1824,7 +1915,9 @@ export async function listAcAlignmentOverTime(
       (a) =>
         sql`(${a.id}::uuid, ${buildAcRef(slugs, a.seq)}, ${a.kind}, ${a.createdAt.toISOString()}::timestamptz, ${
           a.acceptedAt ? a.acceptedAt.toISOString() : null
-        }::timestamptz, ${a.status})`,
+        }::timestamptz, ${a.status}, ${
+          a.statementChangedAt ? a.statementChangedAt.toISOString() : null
+        }::timestamptz)`,
     ),
     sql`, `,
   );
@@ -1886,7 +1979,7 @@ export async function listAcAlignmentOverTime(
   // them (ac-5); rendering them as a plain zero would let a deleted past read as measured
   // absence, which is the specific misreading ac-5 forbids.
   const rows = (await db.execute(sql`
-    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today) AS (
+    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today, statement_changed_at) AS (
       VALUES ${acSetValues}
     )${transitionsCte},
     series AS (
@@ -1920,6 +2013,19 @@ export async function listAcAlignmentOverTime(
           WHERE r.memex_id = ${memexId}
             AND r.subject_ref = a.subject_ref
             AND r.day <= s.day
+            -- spec-583 dec-5 point 4, at day granularity: on and after the day a
+            -- criterion was revised in place, only runs from that day on speak for
+            -- its CURRENT statement. Days before the revision read exactly as they
+            -- always did (ac-17). Limit: the rollup is per day, so on the revision
+            -- day itself a pass from earlier that day still counts — the badge,
+            -- which reads exact timestamps, does not share that blind spot.
+            -- The revision's day is its UTC date, like r.day (utcDayFor): a bare
+            -- ::date would cast in the session TimeZone and move it across midnight.
+            AND (
+              a.statement_changed_at IS NULL
+              OR s.day < (a.statement_changed_at AT TIME ZONE 'UTC')::date
+              OR r.day >= (a.statement_changed_at AT TIME ZONE 'UTC')::date
+            )
           GROUP BY r.day
           ORDER BY r.day DESC
           LIMIT 1

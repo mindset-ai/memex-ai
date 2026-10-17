@@ -48,6 +48,7 @@ import {
   // decision shared with all eight React coverage surfaces.
   isLiveAcStatus,
   coverageAnnotationLabels,
+  countRevisedUnproven,
   type Phase,
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
@@ -1085,7 +1086,14 @@ export function formatAcCoverageSummary(
   // dec-2 / dec-7 — beside the maths, never inside it. Silent at zero, so every
   // Spec that has never superseded a criterion nor overridden its gate reads
   // exactly as it did before any of this existed.
-  parts.push(...coverageAnnotationLabels({ superseded, overrides: opts.overrides ?? 0 }));
+  parts.push(
+    ...coverageAnnotationLabels({
+      superseded,
+      // spec-583 dec-5 point 7 — read from the live rows' derived verdict.
+      revised: countRevisedUnproven(live),
+      overrides: opts.overrides ?? 0,
+    }),
+  );
 
   if (opts.hiddenByFilter && opts.hiddenByFilter > 0) {
     const h = opts.hiddenByFilter;
