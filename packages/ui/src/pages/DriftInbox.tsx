@@ -375,7 +375,7 @@ function DriftInboxBody({
                     {/* spec-530 t-7: the before/after this row has promised since
                         spec-143 and never delivered. Read-only — spec-143 dec-3's
                         no-action-buttons rule stands. */}
-                    <ProposalDisclosure proposal={item.proposal ?? null} />
+                    <ProposalDisclosure proposal={item.proposal ?? null} taggedTests={item.ac?.tests ?? []} />
                   </>
                 ) : (
                   <div className="space-y-1 text-sm" data-testid="drift-observation-body">

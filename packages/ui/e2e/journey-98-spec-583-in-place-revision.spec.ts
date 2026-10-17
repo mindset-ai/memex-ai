@@ -113,3 +113,52 @@ test(TEST_1, async ({ page, resources }) => {
     await page.evaluate(() => (window as unknown as { __j98NoReload?: boolean }).__j98NoReload),
   ).toBe(true);
 });
+
+const TEST_2 =
+  "the Drift Inbox row shows the tests tagged to the criterion beside before/after";
+ACS_BY_TEST[TEST_2] = [AC583(19)];
+
+test(TEST_2, async ({ page, resources }) => {
+  // dec-5 point 6. Keeping the handle removed the moment a retag forced someone to
+  // open the test file; this row gives it back where the accept is decided. The
+  // reviewer should read "proposed replacement" against the test names below it.
+  const slug = resources.slug("j98b");
+  const tenant = await seedOrgTenant({ slug });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "The exporter writes files" });
+  const ac = await seedAc({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    kind: "implementation",
+    statement: "The exporter writes a CSV.",
+  });
+  await seedTestEvent({
+    subjectRef: ac.subjectRef!,
+    status: "pass",
+    testIdentifier: "packages/server/src/exporter.test.ts::writes a CSV",
+  });
+  const decision = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Export PDF instead",
+    options: [{ label: "PDF" }, { label: "Keep CSV" }],
+  });
+  await seedAcProposal({
+    memexId: tenant.memexId,
+    acId: ac.acId,
+    decisionId: decision.decisionId,
+    proposedStatement: "The exporter writes a PDF.",
+    rationale: "customers asked for PDF",
+  });
+
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
+  await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`, { timeout: 15_000 });
+  // Collapsed: nothing of the diff — the list included — is in the DOM (spec-498).
+  await expect(page.getByTestId("drift-ac-tagged-tests")).toHaveCount(0);
+
+  await page.getByTestId("drift-ac-supersession-toggle").click();
+  await expect(page.getByTestId("drift-ac-after")).toContainText("The exporter writes a PDF.");
+  const tagged = page.getByTestId("drift-ac-tagged-test");
+  await expect(tagged).toHaveCount(1);
+  await expect(tagged.first()).toContainText("exporter.test.ts::writes a CSV");
+  await expect(tagged.first()).toHaveAttribute("data-status", "pass");
+});

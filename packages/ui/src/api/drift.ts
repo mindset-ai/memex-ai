@@ -51,6 +51,9 @@ export interface DriftInboxAc {
   handle: string;
   kind: string;
   statement: string;
+  /** spec-583 t-5: the tests tagged to the criterion and their latest result (ISO
+   *  `latestRunAt`). Empty when nothing is tagged yet. */
+  tests: Array<{ testIdentifier: string | null; latestStatus: 'pass' | 'fail' | 'error'; latestRunAt: string }>;
 }
 
 /**
