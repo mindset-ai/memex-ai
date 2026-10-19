@@ -116,7 +116,7 @@ export async function listDoneGateBlockers(
         lastOverride ? gt(docComments.createdAt, lastOverride.at) : undefined,
       ),
     )
-    .orderBy(documents.handle, acs.seq);
+    .orderBy(documents.createdAt, acs.seq);
 
   return rows.map((r) => ({
     acId: r.acId,
@@ -215,7 +215,7 @@ export async function overrideDoneGate(
   briefId: string,
   reason: string,
   ctx: RequestCtx = {},
-): Promise<Mutated<{ overriddenCount: number }>> {
+): Promise<Mutated<{ overriddenCount: number; stillBlocking: string[] }>> {
   // Validation HOISTED above the write [per std-53].
   if (!reason?.trim()) {
     throw new ValidationError(
@@ -264,7 +264,11 @@ export async function overrideDoneGate(
         actorName: actor.actorName ?? null,
         channel: ctx.channel ?? "server",
       });
-      return { overriddenCount: blockers.length };
+      // The override clears THIS Spec's view only. A proposal it filed on another
+      // Spec's criterion stays open there, and still blocks that Spec until its
+      // people decide it [spec-583 dec-6 point 5] — say so, by handle.
+      const stillBlocking = [...new Set(blockers.map((b) => b.specHandle))].filter((h) => h !== doc.handle);
+      return { overriddenCount: blockers.length, stillBlocking };
     },
   );
 }

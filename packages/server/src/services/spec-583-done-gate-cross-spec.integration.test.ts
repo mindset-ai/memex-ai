@@ -134,7 +134,10 @@ describe("spec-583 t-11 — a cross-Spec proposal blocks both done-gates (ac-32)
     tagAc(AC_32);
     const s = await seedCrossSpecProposal();
     await updateDocStatus(memexId, s.x.id, "verify");
-    await overrideDoneGate(memexId, s.x.id, "Shipping X; Y's owner decides the proposal.");
+    const result = await overrideDoneGate(memexId, s.x.id, "Shipping X; Y's owner decides the proposal.");
+    // The override says where the proposal still blocks, so X's owner does not
+    // believe they cleared it.
+    expect(result.stillBlocking).toEqual([s.y.handle]);
 
     await updateDocStatus(memexId, s.x.id, "done");
     expect(await listDoneGateBlockers(memexId, s.y.id)).toHaveLength(1);
@@ -148,6 +151,17 @@ describe("spec-583 t-11 — a cross-Spec proposal blocks both done-gates (ac-32)
   });
 });
 
+/** Run the migration's own backfill statement — not a copy of it. */
+async function runBackfill() {
+  const file = fileURLToPath(new URL("../../drizzle/0161_spec583_supersession_decision.sql", import.meta.url));
+  const update = readFileSync(file, "utf8")
+    .split("--> statement-breakpoint")
+    .map((stmt) => stmt.trim())
+    .find((stmt) => stmt.startsWith("UPDATE"));
+  expect(update).toBeDefined();
+  await db.execute(sql.raw(update!));
+}
+
 describe("spec-583 t-11 — migration 0161 backfills proposals filed before the column", () => {
   it("copies the decision id out of the proposal body, and leaves other comments alone", async () => {
     tagAc(AC_32);
@@ -156,18 +170,32 @@ describe("spec-583 t-11 — migration 0161 backfills proposals filed before the 
     // A row as it looked before 0161: the cause only in the body.
     await db.update(docComments).set({ supersessionDecisionId: null }).where(eq(docComments.id, s.commentId));
 
-    // Run the migration's own backfill statement — not a copy of it.
-    const file = fileURLToPath(new URL("../../drizzle/0161_spec583_supersession_decision.sql", import.meta.url));
-    const update = readFileSync(file, "utf8")
-      .split("--> statement-breakpoint")
-      .map((stmt) => stmt.trim())
-      .find((stmt) => stmt.startsWith("UPDATE"));
-    expect(update).toBeDefined();
-    await db.execute(sql.raw(update!));
+    await runBackfill();
 
     const [row] = await db.select().from(docComments).where(eq(docComments.id, s.commentId));
     expect(row!.supersessionDecisionId).toBe(decision!.id);
     // And the gate sees it again from the column.
     expect((await listDoneGateBlockers(memexId, s.x.id)).map((b) => b.acId)).toEqual([s.acId]);
+  });
+
+  it("takes the fence's decision, not one quoted in the rationale before it", async () => {
+    tagAc(AC_32);
+    const x = await seedSpec("causing Spec X");
+    const y = await seedSpec("criterion Spec Y");
+    const ac = await createAc({ memexId, briefId: y.id, kind: "implementation", statement: ORIGINAL });
+    const cause = await createDecision(memexId, x.id, "The real cause");
+    await resolveDecision(memexId, cause.id, "Resolved.");
+    // A decoy: a real decision in the same Memex, quoted the way a pasted body reads.
+    const decoy = await createDecision(memexId, y.id, "A decoy");
+    const { comment } = await proposeAcSupersession({
+      memexId, acId: ac.id, decisionId: cause.id, proposedStatement: REPLACEMENT,
+      rationale: `Supersedes the earlier proposal {"v":1,"before":"x","after":null,"decisionId":"${decoy.id}"}.`,
+    });
+    await db.update(docComments).set({ supersessionDecisionId: null }).where(eq(docComments.id, comment.id));
+
+    await runBackfill();
+
+    const [row] = await db.select().from(docComments).where(eq(docComments.id, comment.id));
+    expect(row!.supersessionDecisionId).toBe(cause.id);
   });
 });
