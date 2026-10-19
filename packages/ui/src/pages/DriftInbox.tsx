@@ -323,6 +323,9 @@ function DriftInboxBody({
                         "help me resolve this" message (dec-3's no-mutation-
                         buttons rule is untouched; any actual mutation still
                         goes through the agent's render_confirmation gate). */}
+                    {/* spec-583 t-13: on the causing Spec's view a cross-Spec
+                        proposal is read-only — the criterion's Spec decides it. */}
+                    {!item.awaitingOtherSpec && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -335,6 +338,7 @@ function DriftInboxBody({
                     >
                       Discuss with Agent
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -375,6 +379,24 @@ function DriftInboxBody({
                     {/* spec-530 t-7: the before/after this row has promised since
                         spec-143 and never delivered. Read-only — spec-143 dec-3's
                         no-action-buttons rule stands. */}
+                    {/* spec-583 t-13 (ac-28): where a cross-Spec change comes from, and
+                        on the causing Spec's view, that it waits on the criterion's Spec. */}
+                    {item.cause?.crossSpec && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          data-testid="drift-cross-spec"
+                          className="px-2 py-0.5 rounded-full border border-status-warning-border bg-status-warning-bg text-status-warning-text"
+                        >
+                          {item.doc.status === 'done' ? 'cross-Spec → closed Spec' : 'cross-Spec'} · from{' '}
+                          {item.cause.specHandle}/{item.cause.decisionHandle}
+                        </span>
+                        {item.awaitingOtherSpec && (
+                          <span data-testid="drift-awaiting-other-spec" className="text-muted">
+                            Proposed on {item.doc.handle}, awaiting {item.doc.handle}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <ProposalDisclosure proposal={item.proposal ?? null} taggedTests={item.ac?.tests ?? []} />
                   </>
                 ) : (

@@ -471,7 +471,16 @@ export interface AcWithVerification {
    * also when the accepted proposal behind a revision is unreadable — logged with the
    * acId rather than failing the read, as for `supersession`.
    */
-  revision: { byDecisionId: string; at: Date } | null;
+  revision: {
+    byDecisionId: string;
+    at: Date;
+    /**
+     * spec-583 dec-6 point 3 (ac-29): set when the deciding decision belongs to
+     * ANOTHER Spec — the criterion reads "revised by <specHandle>/<decisionHandle>"
+     * wherever its revised state is rendered. null for a same-Spec revision.
+     */
+    crossSpecCause: { specHandle: string; decisionHandle: string } | null;
+  } | null;
   /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];
@@ -731,6 +740,19 @@ export async function listAcsForBriefWithVerification(
 
   const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
   const revisionByAcId = deriveRevisions(acRows, proposalRows);
+  // spec-583 t-13 (ac-29): the deciding decisions' own Spec, so a revision filed from
+  // another Spec can say which. One read for the page, only when something is revised.
+  const causeIds = [...new Set([...revisionByAcId.values()].map((r) => r.byDecisionId))];
+  const causeById = new Map(
+    (causeIds.length
+      ? await db
+          .select({ id: decisions.id, seq: decisions.seq, docId: decisions.docId, handle: documents.handle })
+          .from(decisions)
+          .innerJoin(documents, eq(documents.id, decisions.docId))
+          .where(and(eq(decisions.memexId, memexId), inArray(decisions.id, causeIds)))
+      : []
+    ).map((c) => [c.id, c]),
+  );
   const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
@@ -776,7 +798,7 @@ export async function listAcsForBriefWithVerification(
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
-      revision: revisionByAcId.get(ac.id) ?? null,
+      revision: withCrossSpecCause(revisionByAcId.get(ac.id) ?? null, causeById, briefId),
       servedByTaskIds: servingByAcId.get(ac.id)?.ids ?? [],
       servedByTaskSeqs: servingByAcId.get(ac.id)?.seqs ?? [],
     };
@@ -840,6 +862,21 @@ function deriveSupersessions(
     out.set(ac.id, { byDecisionId: proposal.decisionId, successorAcId });
   }
   return out;
+}
+
+/** Attach the cross-Spec cause to a revision when its deciding decision lives elsewhere. */
+function withCrossSpecCause(
+  revision: { byDecisionId: string; at: Date } | null,
+  causeById: Map<string, { seq: number; docId: string; handle: string }>,
+  briefId: string,
+): AcWithVerification["revision"] {
+  if (!revision) return null;
+  const cause = causeById.get(revision.byDecisionId);
+  return {
+    ...revision,
+    crossSpecCause:
+      cause && cause.docId !== briefId ? { specHandle: cause.handle, decisionHandle: `dec-${cause.seq}` } : null,
+  };
 }
 
 /**

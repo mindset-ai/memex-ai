@@ -68,7 +68,13 @@ export interface AcWithVerification {
    *  statement and when (ISO). A revision is not a supersession: the criterion never
    *  left the live set and has no successor, so the map draws no edge for it. null on
    *  a never-revised or superseded AC. */
-  revision: { byDecisionId: string; at: string } | null;
+  revision: {
+    byDecisionId: string;
+    at: string;
+    /** spec-583 t-13 (ac-29): set when the deciding decision belongs to ANOTHER Spec —
+     *  the row reads "revised by <specHandle>/<decisionHandle>". null when same-Spec. */
+    crossSpecCause: { specHandle: string; decisionHandle: string } | null;
+  } | null;
   /** spec-579: the tasks recorded as serving this AC, and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];
