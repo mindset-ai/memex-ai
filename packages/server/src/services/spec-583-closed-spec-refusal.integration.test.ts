@@ -13,8 +13,9 @@
 //     through the done-gate override (ac-25) — the override clears the gate WITH the
 //     proposal still open, so a propose-time check alone would not hold.
 //
-// Cross-Spec decisions are lot 2 (dec-6): today `proposeAcSupersession` still
-// refuses a decision from another Spec, so every proposal here is same-Spec.
+// Every proposal here is same-Spec. A decision from ANOTHER Spec is not the closed
+// Spec changing itself, so this door does not apply to it (dec-6, issue-2) — see
+// spec-583-cross-spec-propose.integration.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
