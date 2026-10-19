@@ -158,6 +158,22 @@ describe("spec-583 t-9 — what cannot reach across Specs (ac-27)", () => {
     expect(await openProposals(p.acId)).toHaveLength(0);
   });
 
+  it("refuses a DELETED or REJECTED decision without advising to resolve it", async () => {
+    tagAc(`${SPEC}/ac-27`);
+    for (const status of ["deleted", "rejected"] as const) {
+      const p = await seedPair({ resolved: false });
+      await db.update(decisions).set({ status }).where(eq(decisions.id, p.decisionId));
+
+      const err = await proposeAcSupersession({
+        memexId, acId: p.acId, decisionId: p.decisionId, proposedStatement: REPLACEMENT,
+      }).catch((e: Error) => e);
+
+      expect((err as Error).message).toMatch(new RegExp(`is ${status}\\. Name a resolved decision instead`));
+      expect((err as Error).message).not.toMatch(/Resolve it first/);
+      expect(await openProposals(p.acId)).toHaveLength(0);
+    }
+  });
+
   it("treats a decision from another Memex as not found, with no hint that it exists [std-7]", async () => {
     tagAc(`${SPEC}/ac-27`);
     const y = await seedSpec(memexId, "Y in this Memex");

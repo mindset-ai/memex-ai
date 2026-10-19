@@ -148,8 +148,14 @@ export async function proposeAcSupersession(
     // Spec may be closed: it is not changing on its OWN authority, so dec-3's door
     // does not apply, and the proposal does not reopen it (issue-2).
     if (decision.status !== "resolved") {
+      // A deleted or rejected decision cannot be resolved, so "resolve it first"
+      // would be wrong advice there.
+      const next =
+        decision.status === "open" || decision.status === "candidate"
+          ? "Resolve it first, then propose."
+          : "Name a resolved decision instead.";
       throw new ValidationError(
-        `A decision on another Spec can supersede this criterion only once it is resolved, and dec-${decision.seq} is ${decision.status}. Resolve it first, then propose. Nothing was written.`,
+        `A decision on another Spec can supersede this criterion only once it is resolved, and dec-${decision.seq} is ${decision.status}. ${next} Nothing was written.`,
       );
     }
   } else {
