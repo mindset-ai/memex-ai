@@ -16,9 +16,8 @@
 // change its own criteria on its own authority, but another Spec's resolved decision
 // may propose against it, and the proposal does not reopen it.
 //
-// The accept of a cross-Spec proposal is t-10's (a role on Y is required). Until it
-// lands, the accept is refused outright, so develop never carries an accept that
-// anyone in the Memex could run.
+// Who may ACCEPT a cross-Spec proposal is t-10's: see
+// spec-583-cross-spec-accept.integration.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -29,7 +28,7 @@ import { createAc } from "./acs.js";
 import { createDecision, resolveDecision } from "./decisions.js";
 import { createDocDraft, updateDocStatus } from "./documents.js";
 import { makeTestMemex } from "./test-helpers.js";
-import { acceptAcSupersession, proposeAcSupersession } from "./ac-supersession.js";
+import { proposeAcSupersession } from "./ac-supersession.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-583/acs";
 const ORIGINAL = "The exporter writes one row per invoice.";
@@ -190,20 +189,5 @@ describe("spec-583 t-9 — what cannot reach across Specs (ac-27)", () => {
     expect((err as Error).name).toBe("NotFoundError");
     expect((err as Error).message).not.toMatch(/Spec|Memex|resolved|another/i);
     expect(await openProposals(ac.id)).toHaveLength(0);
-  });
-});
-
-describe("spec-583 t-9 — the cross-Spec accept waits for t-10's role check", () => {
-  it("is refused, and writes nothing", async () => {
-    tagAc(`${SPEC}/ac-26`);
-    const p = await seedPair();
-    const { comment } = await proposeAcSupersession({
-      memexId, acId: p.acId, decisionId: p.decisionId, proposedStatement: REPLACEMENT,
-    });
-
-    await expect(acceptAcSupersession(memexId, comment.id)).rejects.toThrow(/another Spec/);
-    const [ac] = await db.select().from(acs).where(eq(acs.id, p.acId));
-    expect(ac!.statement).toBe(ORIGINAL);
-    expect(await openProposals(p.acId)).toHaveLength(1);
   });
 });

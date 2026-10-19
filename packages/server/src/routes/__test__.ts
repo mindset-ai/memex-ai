@@ -1649,6 +1649,9 @@ testOnlyRouter.post("/seed-ac-proposal", async (c) => {
 const acceptAcSupersessionSchema = z.object({
   memexId: z.string().uuid(),
   commentId: z.string().uuid(),
+  // spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec, read
+  // from the actor. A journey accepting one names the user it accepts as.
+  actorUserId: z.string().uuid().optional(),
 });
 testOnlyRouter.post("/accept-ac-supersession", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -1656,11 +1659,12 @@ testOnlyRouter.post("/accept-ac-supersession", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { memexId, commentId } = parsed.data;
+  const { memexId, commentId, actorUserId } = parsed.data;
   await acceptAcSupersession(memexId, commentId, {
     // std-32: a seeded write is still an attributed write.
     channel: "server",
     actorName: "e2e-seed",
+    ...(actorUserId ? { actorUserId } : {}),
   });
   return c.json({ ok: true });
 });
