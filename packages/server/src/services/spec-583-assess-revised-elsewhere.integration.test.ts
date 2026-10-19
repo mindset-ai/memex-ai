@@ -12,7 +12,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { documents, memexes, namespaces, orgMemberships, specLifecycleEvents, testEventLatest, testEvents, testRunDaily, users } from "../db/schema.js";
+import { docComments, documents, memexes, namespaces, orgMemberships, specLifecycleEvents, testEventLatest, testEvents, testRunDaily, users } from "../db/schema.js";
 import { createAc } from "./acs.js";
 import { createDecision, resolveDecision } from "./decisions.js";
 import { createDocDraft, updateDocStatus } from "./documents.js";
@@ -133,5 +133,15 @@ describe("spec-583 t-14 — X's assess_spec lists what X revised elsewhere (ac-3
     await acceptAcSupersession(memexId, comment.id, { ...as, actorUserId: ownerId });
 
     expect(await adviceFor(s.x.id, "done")).toEqual([]);
+  });
+
+  it("still lists it when the accepted proposal's body is unreadable (ownership is the cause column)", async () => {
+    tagAc(AC(33));
+    const s = await seedRevisedByX();
+    await db.update(docComments).set({ content: "unreadable" }).where(eq(docComments.acId, s.yAcId));
+
+    const advice = await adviceFor(s.x.id, "done");
+    expect(advice).toHaveLength(1);
+    expect(advice[0]).toContain(`${s.y.handle} ac-${s.yAcSeq} (untested)`);
   });
 });

@@ -747,8 +747,10 @@ function nudgeOpenCommentsAtBuild(
 // spec-583 dec-6 A1 (ac-33): the criteria this Spec revised on other Specs that are
 // not yet re-proven. Found from the accepted proposals whose cause is one of this
 // Spec's decisions (the 0161 column), then read through the same verification
-// chokepoint every AC surface uses, one Spec at a time — only Specs that hold such a
-// criterion are read, and this runs at verify/done only [std-39]. A criterion whose
+// chokepoint every AC surface uses: one per-Spec read per Spec this Spec touched —
+// only Specs that hold such a criterion are read, and this runs at verify/done only
+// [std-39]. Ownership is the criterion's LATEST revision cause (`revision.byDecisionId`,
+// read from the 0161 column). A criterion whose
 // LATEST revision came from elsewhere (Y revised it again) is no longer this Spec's.
 async function listRevisedElsewhereUnproven(
   memexId: string,

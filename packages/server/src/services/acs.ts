@@ -695,6 +695,7 @@ export async function listAcsForBriefWithVerification(
       resolution: docComments.resolution,
       createdAt: docComments.createdAt,
       resolvedAt: docComments.resolvedAt,
+      supersessionDecisionId: docComments.supersessionDecisionId,
     })
     .from(docComments)
     .where(
@@ -844,28 +845,30 @@ function deriveSupersessions(
 /**
  * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
  * rows the supersession pairing uses (no extra query). A criterion counts as revised
- * when it is still `active`, has `statement_changed_at`, and its latest ACCEPTED
- * proposal carried a replacement (`after`) — the accept that rewrote it in place. The
- * time is the column, not the comment's resolvedAt: it is the instant verification
- * keys on, so the two can never disagree.
+ * when it is still `active` and has `statement_changed_at`; the deciding decision is
+ * the CAUSE COLUMN (`supersession_decision_id`, 0161) of its latest accepted proposal,
+ * never parsed from the body [std-32]. An unreadable body therefore cannot make a
+ * revised criterion lose its cause on one surface while another still shows it revised
+ * (PR #866 review — the t-4 trap). An active criterion's latest accepted proposal is
+ * always the revision: an accepted retire-only proposal leaves it superseded. The time
+ * is the column, not the comment's resolvedAt: it is the instant verification keys on,
+ * so the two can never disagree.
  */
 function deriveRevisions(
   acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
-  proposalRows: Array<{ acId: string | null; content: string; resolution: string | null; resolvedAt: Date | null }>,
+  proposalRows: Array<{ acId: string | null; resolution: string | null; resolvedAt: Date | null; supersessionDecisionId: string | null }>,
 ): Map<string, { byDecisionId: string; at: Date }> {
   const out = new Map<string, { byDecisionId: string; at: Date }>();
   for (const ac of acRows) {
     if (ac.status !== "active" || ac.statementChangedAt === null) continue;
-    const accepted = proposalRows
+    const latest = proposalRows
       .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
-      .map((r) => ({ r, proposal: parseAcSupersessionBody(r.content) }))
-      .filter((x) => x.proposal !== null && x.proposal.after !== null)
-      .sort((a, b) => b.r.resolvedAt!.getTime() - a.r.resolvedAt!.getTime())[0];
-    if (!accepted) {
-      console.warn("[acs] revised criterion with no readable accepted proposal", { acId: ac.id });
+      .sort((a, b) => b.resolvedAt!.getTime() - a.resolvedAt!.getTime())[0];
+    if (!latest?.supersessionDecisionId) {
+      console.warn("[acs] revised criterion with no recorded cause on its accepted proposal", { acId: ac.id });
       continue;
     }
-    out.set(ac.id, { byDecisionId: accepted.proposal!.decisionId, at: ac.statementChangedAt });
+    out.set(ac.id, { byDecisionId: latest.supersessionDecisionId, at: ac.statementChangedAt });
   }
   return out;
 }
