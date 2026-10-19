@@ -134,24 +134,32 @@ export async function proposeAcSupersession(
     );
   }
 
-  // spec-583 dec-3 point 1 — the propose half of the closed-Spec door. Hoisted above
-  // the write [per std-53]. Every decision reaching this point is the criterion's own
-  // Spec's (a cross-Spec one is refused below until dec-6 ships), so a done Spec
-  // here is always the same-Spec case dec-3 refuses.
-  const owning = await db.query.documents.findFirst({
-    where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
-    columns: { status: true },
-  });
-  if (owning?.status === "done") throw closedSpecRefusal();
-
   const decision = await db.query.decisions.findFirst({
     where: and(eq(decisions.id, input.decisionId), eq(decisions.memexId, input.memexId)),
   });
+  // std-7: a decision in another memex is indistinguishable from one that does not
+  // exist — the message names nothing about where it might live.
   if (!decision) throw new NotFoundError(`Decision ${input.decisionId} not found`);
+
   if (decision.docId !== ac.briefId) {
-    throw new ValidationError(
-      "The superseding decision belongs to a different Spec than the criterion. A supersession is one Spec's business — record the decision on the Spec that owns the criterion.",
-    );
+    // spec-583 dec-6 point 2 — a decision on another Spec may supersede this
+    // criterion, but only once it is settled: an open or candidate decision is a
+    // question, not a cause. Hoisted above the write [per std-53]. The criterion's
+    // Spec may be closed: it is not changing on its OWN authority, so dec-3's door
+    // does not apply, and the proposal does not reopen it (issue-2).
+    if (decision.status !== "resolved") {
+      throw new ValidationError(
+        `A decision on another Spec can supersede this criterion only once it is resolved, and dec-${decision.seq} is ${decision.status}. Resolve it first, then propose. Nothing was written.`,
+      );
+    }
+  } else {
+    // spec-583 dec-3 point 1 — the propose half of the closed-Spec door, for a
+    // Spec changing its own criterion. Hoisted above the write [per std-53].
+    const owning = await db.query.documents.findFirst({
+      where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
+      columns: { status: true },
+    });
+    if (owning?.status === "done") throw closedSpecRefusal();
   }
 
   // One open proposal per criterion. Two would make ac-20's refusal ambiguous
@@ -454,6 +462,15 @@ export async function acceptAcSupersession(
   if (!decision) {
     throw new ValidationError(
       "The decision this supersession was made under no longer exists. Re-propose it under a live decision — a supersession with no recorded reason is the quiet path this verb exists to close.",
+    );
+  }
+
+  // spec-583 dec-6 point 5 — accepting a change filed from another Spec needs a role
+  // on the criterion's Spec. Until that check lands (t-10), the accept is refused
+  // outright rather than open to anyone in the Memex.
+  if (decision.docId !== ac.briefId) {
+    throw new ValidationError(
+      "This proposal was filed under a decision from another Spec. Accepting a cross-Spec change is not available yet: it needs a role on the Spec that owns the criterion. Nothing was written.",
     );
   }
 
