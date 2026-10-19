@@ -27,18 +27,19 @@
 -- criterion branch of the gate; the backfill makes the column true for history too.
 --
 -- ── STD-39, LOCK PROFILE ──
+--   apply-hand-migrations.mjs runs a file's statements in ONE transaction, and locks
+--   accumulate until COMMIT. So this file holds ACCESS EXCLUSIVE on doc_comments from
+--   step 1 to the end, and only cheap work happens here:
 --   1. ADD COLUMN nullable, no default, NO inline FK: catalog-only, no rewrite.
---   2. The FK is added NOT VALID (catalog only; SHARE ROW EXCLUSIVE on both tables
---      for the catalog write) and VALIDATEd last, under SHARE UPDATE EXCLUSIVE, which
---      blocks neither reads nor writes — 0160's pattern, rather than relying on an
---      inline REFERENCES to skip its scan.
+--   2. The FK is added NOT VALID: catalog-only, no scan.
 --   3. The backfill touches the AC proposals only (served by
 --      doc_comments_ac_proposal_idx, partial on ac_id IS NOT NULL): hundreds of rows.
---      SET LOCAL puts the file in ONE transaction, so the ACCESS EXCLUSIVE from step 1
---      is held through the backfill too: acceptable at that size, and why the
---      backfill is bounded by the partial index. doc_comments has no trigger, so the
---      UPDATE touches nothing else.
+--      doc_comments has no trigger, so the UPDATE touches nothing else.
 --   4. lock_timeout bounds the wait for every lock (as 0160).
+--   The FK's VALIDATE — a full scan of doc_comments — is NOT here: it is 0162, its own
+--   file and so its own transaction, where it runs under SHARE UPDATE EXCLUSIVE and
+--   blocks neither reads nor writes. Inside this file it would scan under the
+--   ACCESS EXCLUSIVE already held [PR #864 review].
 --
 -- No index: the gate reads open AC proposals through doc_comments_ac_proposal_idx
 -- and filters this column on that small set.
@@ -68,6 +69,3 @@ WHERE c."ac_id" IS NOT NULL
   AND c."supersession_decision_id" IS NULL
   AND d."memex_id" = c."memex_id"
   AND d."id"::text = substring(c."content" from '~~~proposed-statement.*?"decisionId":"([0-9a-f-]{36})"');
---> statement-breakpoint
-
-ALTER TABLE "doc_comments" VALIDATE CONSTRAINT "doc_comments_supersession_decision_id_decisions_id_fk";

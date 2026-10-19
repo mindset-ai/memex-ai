@@ -163,6 +163,15 @@ async function runBackfill() {
 }
 
 describe("spec-583 t-11 — migration 0161 backfills proposals filed before the column", () => {
+  it("leaves the foreign key VALIDATED once 0162 has run (in its own transaction)", async () => {
+    tagAc(AC_32);
+    const rows = (await db.execute(sql`
+      SELECT convalidated FROM pg_constraint
+      WHERE conname = 'doc_comments_supersession_decision_id_decisions_id_fk'
+    `)) as unknown as Array<{ convalidated: boolean }>;
+    expect(rows).toEqual([{ convalidated: true }]);
+  });
+
   it("copies the decision id out of the proposal body, and leaves other comments alone", async () => {
     tagAc(AC_32);
     const s = await seedCrossSpecProposal();
