@@ -209,7 +209,9 @@ export async function proposeAcSupersession(
         ac.id,
         input.authorName ?? "Memex agent",
         body,
-        { type: "plan_revision", source: "agent" },
+        // The cause as a column, so the done-gate of the decision's Spec can find
+        // this proposal when it sits on another Spec [spec-583 t-11, std-32].
+        { type: "plan_revision", source: "agent", supersessionDecisionId: decision.id },
         ctx,
       );
       return { ac, comment };

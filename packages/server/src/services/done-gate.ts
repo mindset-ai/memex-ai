@@ -34,9 +34,9 @@
 // unaccepted rewrite for the rest of it, which is the decay dec-7's count exists
 // to prevent.
 
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, docComments, documents, memexes, namespaces, specLifecycleEvents } from "../db/schema.js";
+import { acs, decisions, docComments, documents, memexes, namespaces, specLifecycleEvents } from "../db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../types/errors.js";
 import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
@@ -59,6 +59,12 @@ export interface GateBlocker {
   statement: string;
   /** The proposal comment, for the accept/reject call the refusal names. */
   commentSeq: number;
+  /**
+   * The handle of the Spec that owns the criterion — and the proposal comment.
+   * It differs from the closing Spec when the proposal was filed under the
+   * closing Spec's decision on ANOTHER Spec's criterion [spec-583 dec-6].
+   */
+  specHandle: string;
 }
 
 /**
@@ -86,31 +92,38 @@ export async function listDoneGateBlockers(
     .orderBy(desc(specLifecycleEvents.createdAt))
     .limit(1);
 
+  // Two ways a proposal holds THIS Spec [spec-583 dec-6]: the criterion is on it,
+  // or the proposal was filed under one of its decisions (on another Spec's
+  // criterion). Still one question — is a proposal unaccepted? — so no detector.
+  const ownDecisions = db.select({ id: decisions.id }).from(decisions).where(eq(decisions.docId, briefId));
   const rows = await db
     .select({
       acId: acs.id,
       acSeq: acs.seq,
       statement: acs.statement,
       commentSeq: docComments.seq,
+      specHandle: documents.handle,
     })
     .from(docComments)
     .innerJoin(acs, eq(acs.id, docComments.acId))
+    .innerJoin(documents, eq(documents.id, acs.briefId))
     .where(
       and(
         eq(docComments.memexId, memexId),
-        eq(acs.briefId, briefId),
+        or(eq(acs.briefId, briefId), inArray(docComments.supersessionDecisionId, ownDecisions)),
         eq(docComments.commentType, "plan_revision"),
         isNull(docComments.resolvedAt),
         lastOverride ? gt(docComments.createdAt, lastOverride.at) : undefined,
       ),
     )
-    .orderBy(acs.seq);
+    .orderBy(documents.handle, acs.seq);
 
   return rows.map((r) => ({
     acId: r.acId,
     acSeq: r.acSeq,
     statement: r.statement,
     commentSeq: r.commentSeq,
+    specHandle: r.specHandle,
   }));
 }
 
@@ -123,8 +136,16 @@ export async function listDoneGateBlockers(
  */
 export function formatDoneGateRefusal(specRef: string, blockers: GateBlocker[]): string {
   const one = blockers.length === 1;
+  // A blocker filed by this Spec on another Spec's criterion is decided THERE: its
+  // comment ref is built from that Spec's handle [spec-583 dec-6].
+  const memexPrefix = specRef.replace(/\/specs\/[^/]+$/, "");
+  const ownHandle = specRef.slice(memexPrefix.length + "/specs/".length);
+  const commentRef = (b: GateBlocker) => `${memexPrefix}/specs/${b.specHandle}/comments/c-${b.commentSeq}`;
   const named = blockers
-    .map((b) => `  • ac-${b.acSeq} — "${b.statement}" (proposal c-${b.commentSeq})`)
+    .map((b) => {
+      const where = b.specHandle === ownHandle ? `ac-${b.acSeq}` : `${b.specHandle} ac-${b.acSeq} (filed under this Spec's decision)`;
+      return `  • ${where} — "${b.statement}" (proposal ${commentRef(b)})`;
+    })
     .join("\n");
   return (
     `This Spec cannot close: ${blockers.length} criteri${one ? "on holds" : "a hold"} a supersession ` +
@@ -132,8 +153,8 @@ export function formatDoneGateRefusal(specRef: string, blockers: GateBlocker[]):
     `Closing now would certify ${one ? "a criterion" : "criteria"} whose rewrite was never agreed. ` +
     `Clear it by deciding the proposal:\n` +
     // The proposal is decided by ITS comment ref (c-N); an AC ref is refused by both verbs.
-    `  ac_supersession({ verb: 'accept', ref: '${specRef}/comments/c-${blockers[0]!.commentSeq}' })\n` +
-    `  ac_supersession({ verb: 'reject', ref: '${specRef}/comments/c-${blockers[0]!.commentSeq}' })\n\n` +
+    `  ac_supersession({ verb: 'accept', ref: '${commentRef(blockers[0]!)}' })\n` +
+    `  ac_supersession({ verb: 'reject', ref: '${commentRef(blockers[0]!)}' })\n\n` +
     `Or proceed anyway on the record — who, when and why are kept and counted beside this Spec's coverage:\n` +
     `  spec({ verb: 'override', ref: '${specRef}', reason: '...' })`
   );
