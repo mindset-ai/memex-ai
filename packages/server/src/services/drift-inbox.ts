@@ -493,8 +493,10 @@ export async function listDriftInbox(
     LEFT JOIN doc_sections s ON s.id = c.section_id
     LEFT JOIN acs a ON a.id = c.ac_id
     LEFT JOIN decisions dec ON dec.id = c.drift_decision_id
-    LEFT JOIN decisions cause ON cause.id = c.supersession_decision_id
-    LEFT JOIN documents cause_doc ON cause_doc.id = cause.doc_id
+    -- Same-Memex on both hops: the FK and the propose path already make a foreign
+    -- cause impossible, but this query is the last line [std-7, std-36].
+    LEFT JOIN decisions cause ON cause.id = c.supersession_decision_id AND cause.memex_id = c.memex_id
+    LEFT JOIN documents cause_doc ON cause_doc.id = cause.doc_id AND cause_doc.memex_id = c.memex_id
     -- The decision's owning SPEC (for the canonical /specs/:h/decisions/:h URL).
     -- Gated to doc_type='spec' so a decision on a non-spec doc degrades to no-link.
     LEFT JOIN documents dec_spec ON dec_spec.id = dec.doc_id AND dec_spec.doc_type = 'spec'
