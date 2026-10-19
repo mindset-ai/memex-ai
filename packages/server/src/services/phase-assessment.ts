@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, eq, isNull, gt } from "drizzle-orm";
+import { and, eq, isNull, gt, inArray, ne } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { documents, decisions, tasks, docComments, docSections, issues, acs } from "../db/schema.js";
 import type { Decision, Task, DocSection } from "../db/schema.js";
@@ -10,6 +10,7 @@ import {
   listAcsForBriefWithVerification,
   auditCiEmissionForBrief,
   STALE_THRESHOLD_DAYS,
+  type VerificationState,
 } from "./acs.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { assessCommentsStatus, type CommentsStatus } from "./comment-assessment.js";
@@ -249,6 +250,17 @@ export interface AcVerificationFact {
   localOnlyHandles: string[];
 }
 
+/**
+ * spec-583 dec-6 A1 (ac-33): a criterion on ANOTHER Spec that this Spec revised in
+ * place, under one of its decisions, and that no tagged test has re-proven since.
+ * This Spec changed the behaviour, so it answers for the re-proof.
+ */
+export interface RevisedElsewhereFact {
+  specHandle: string;
+  acSeq: number;
+  state: VerificationState;
+}
+
 export interface PhaseAssessment {
   briefId: string;
   specHandle: string;
@@ -310,6 +322,8 @@ export interface PhaseAssessment {
      *  Drives the "every resolved decision must have ≥1 implementation AC"
      *  rule at the specify→build gate. See guidance topic `decisions-need-acs`. */
     resolvedDecisionAcCoverage: DecisionAcCoverageFact[];
+    /** spec-583 dec-6 A1: criteria this Spec revised on other Specs, not yet re-proven. Computed at verify/done only. */
+    revisedElsewhereUnproven: RevisedElsewhereFact[];
   };
   /**
    * Cross-surface "outstanding work" view — same data the React UI uses to
@@ -730,6 +744,61 @@ function nudgeOpenCommentsAtBuild(
  * status-change nudge knows the agent recently looked. (`briefId` here is the
  * wire-format Spec id preserved under the b-105 allowlist — see std-1.)
  */
+// spec-583 dec-6 A1 (ac-33): the criteria this Spec revised on other Specs that are
+// not yet re-proven. Found from the accepted proposals whose cause is one of this
+// Spec's decisions (the 0161 column), then read through the same verification
+// chokepoint every AC surface uses, one Spec at a time — only Specs that hold such a
+// criterion are read, and this runs at verify/done only [std-39]. A criterion whose
+// LATEST revision came from elsewhere (Y revised it again) is no longer this Spec's.
+async function listRevisedElsewhereUnproven(
+  memexId: string,
+  briefId: string,
+): Promise<RevisedElsewhereFact[]> {
+  const own = await db.select({ id: decisions.id }).from(decisions).where(eq(decisions.docId, briefId));
+  if (own.length === 0) return [];
+  const ownIds = new Set(own.map((d) => d.id));
+  const specs = await db
+    .selectDistinct({ id: acs.briefId, handle: documents.handle })
+    .from(docComments)
+    .innerJoin(acs, eq(acs.id, docComments.acId))
+    .innerJoin(documents, eq(documents.id, acs.briefId))
+    .where(
+      and(
+        eq(docComments.memexId, memexId),
+        eq(docComments.commentType, "plan_revision"),
+        eq(docComments.resolution, "accepted"),
+        inArray(docComments.supersessionDecisionId, [...ownIds]),
+        ne(acs.briefId, briefId),
+        eq(acs.status, "active"),
+      ),
+    )
+    .orderBy(documents.handle);
+
+  const out: RevisedElsewhereFact[] = [];
+  for (const spec of specs) {
+    for (const row of await listAcsForBriefWithVerification(memexId, spec.id)) {
+      const unproven = row.verificationState === "untested" || row.verificationState === "failing";
+      if (row.revision && ownIds.has(row.revision.byDecisionId) && unproven) {
+        out.push({ specHandle: spec.handle, acSeq: row.ac.seq, state: row.verificationState });
+      }
+    }
+  }
+  return out;
+}
+
+// Advice, never a block: a criterion on another Spec must not face a harder bar at
+// close than this Spec's own, whose coverage at close is advice too.
+function nudgeRevisedElsewhere(items: RevisedElsewhereFact[], targetPhase: PhaseTarget): string[] {
+  if ((targetPhase !== "verify" && targetPhase !== "done") || items.length === 0) return [];
+  const one = items.length === 1;
+  const named = items.map((i) => `${i.specHandle} ac-${i.acSeq} (${i.state})`).join(", ");
+  return [
+    `This Spec revised ${items.length} criteri${one ? "on" : "a"} on other Specs that ${one ? "is" : "are"} not yet re-proven: ${named}. ` +
+      `This Spec changed the behaviour, so it answers for ${one ? "it" : "them"}: make a tagged test pass against the new statement, as part of this Spec's work. ` +
+      `Advisory — this does not block '${targetPhase}'.`,
+  ];
+}
+
 export async function assessPhaseTransition(
   memexId: string,
   briefId: string,
@@ -868,6 +937,10 @@ export async function assessPhaseTransition(
   // derivation `list_acs` uses, so the gate and `list_acs` can never silently
   // disagree. Drives the `done` hold signal below (ac-2) and the fact sheet.
   const acVerification = await summarizeAcVerification(memexId, briefId);
+  const revisedElsewhereUnproven =
+    targetPhase === "verify" || targetPhase === "done"
+      ? await listRevisedElsewhereUnproven(memexId, briefId)
+      : [];
 
   // b-68 t-7: the legacy per-target `.md`-sourced rubric is retired. Only the
   // friendly note for the rubric-less draft→specify transition remains; the
@@ -910,6 +983,7 @@ export async function assessPhaseTransition(
     ...nudgeVerifyDrift(specDrift.length, targetPhase),
     ...nudgeOpenIssuesAtDone(openIssuesCount, targetPhase),
     ...nudgeAcVerificationAtDone(acVerification, targetPhase),
+    ...nudgeRevisedElsewhere(revisedElsewhereUnproven, targetPhase),
     ...nudgeNakedDecisions(resolvedDecisionAcCoverage, targetPhase),
     ...nudgeMissingCoreLenses(sectionRows, targetPhase),
     ...nudgeOpenCommentsAtBuild(openCommentsDetail, targetPhase),
@@ -1023,6 +1097,7 @@ export async function assessPhaseTransition(
       })),
       resolvedDecisionCoverage,
       resolvedDecisionAcCoverage,
+      revisedElsewhereUnproven,
     },
     nudges,
     codeGrounding: effectiveCodeGrounding,
