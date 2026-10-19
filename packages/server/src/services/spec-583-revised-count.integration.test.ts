@@ -104,13 +104,14 @@ describe("spec-583 t-4 — the agent coverage header names the revised count", (
 });
 
 describe("spec-583 t-4 — one source for 'is it revised'", () => {
-  it("counts a revised criterion whose accepted proposal is unreadable on BOTH the aggregator and the row surfaces", async () => {
+  it("counts a revised criterion whose accepted proposal has no recorded cause on BOTH the aggregator and the row surfaces", async () => {
     tagAc(AC(16));
     tagAc(AC(7));
     const s = await seedRevised();
-    // Corrupt the accepted proposal: `revision` (display data, derived from the
-    // comment) comes back null, but the criterion IS revised — the column says so.
-    await db.execute(sql`UPDATE doc_comments SET content = 'unreadable' WHERE ac_id IN (SELECT id FROM acs WHERE brief_id = ${s.briefId}) AND comment_type = 'plan_revision'`);
+    // Strip the accepted proposal of its cause: `revision` (display data, derived from
+    // the cause column) comes back null, but the criterion IS revised — the
+    // statement_changed_at column says so.
+    await db.execute(sql`UPDATE doc_comments SET supersession_decision_id = NULL WHERE ac_id IN (SELECT id FROM acs WHERE brief_id = ${s.briefId}) AND comment_type = 'plan_revision'`);
 
     const rows = await listAcsForBriefWithVerification(memexId, s.briefId);
     // Precondition: the derived display field really is gone.
@@ -118,6 +119,15 @@ describe("spec-583 t-4 — one source for 'is it revised'", () => {
 
     expect((await aggregateAcHealthForBriefs(memexId, [s.briefId])).get(s.briefId)!.revised).toBe(1);
     expect(formatAcCoverageSummary(rows)).toContain("1 revised");
+  });
+
+  it("keeps the revision's cause when the proposal BODY is unreadable (the cause is a column)", async () => {
+    tagAc(AC(23));
+    const s = await seedRevised();
+    await db.execute(sql`UPDATE doc_comments SET content = 'unreadable' WHERE ac_id IN (SELECT id FROM acs WHERE brief_id = ${s.briefId}) AND comment_type = 'plan_revision'`);
+
+    const revised = (await listAcsForBriefWithVerification(memexId, s.briefId)).filter((r) => r.revision !== null);
+    expect(revised).toHaveLength(1);
   });
 });
 

@@ -136,7 +136,10 @@ const overrideVerb: SpecVerb = async (input, ctx) => {
   return (
     `Overrode ref: ${specRef} — the done-gate is clear over ${n} unaccepted supersession proposal${n === 1 ? "" : "s"}. ` +
     `Your name, the time and your reason are on the record, and the override count now renders beside this Spec's coverage. ` +
-    `A proposal filed after this one re-arms the gate.`
+    `A proposal filed after this one re-arms the gate.` +
+    (result.stillBlocking.length
+      ? ` Proposals this Spec filed on other Specs stay open there and still block them until their owner or an editor decides: ${result.stillBlocking.join(", ")}.`
+      : "")
   );
 };
 

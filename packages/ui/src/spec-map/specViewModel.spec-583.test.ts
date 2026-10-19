@@ -47,3 +47,20 @@ describe('spec-583 t-8 — the map and a revised criterion (ac-23)', () => {
     expect(supersessionEdges([retired, ac('a2', 2)])).toEqual([{ kind: 'ac-supersession', from: 'a1', to: 'a2' }]);
   });
 });
+
+describe('spec-583 t-13 — a criterion revised from another Spec (PR #865 review)', () => {
+  it("keeps the criterion on Y's map and draws no edge to the other Spec's decision", () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-583/acs/ac-29');
+    // After a cross-Spec accept the criterion's parents include X's decision, which
+    // this map does not hold.
+    const revised = ac('a1', 1, {
+      parents: [{ kind: 'decision', id: 'd1' }, { kind: 'decision', id: 'x-dec' }],
+      revision: { byDecisionId: 'x-dec', at: '2026-10-19T12:00:00Z', crossSpecCause: { specHandle: 'spec-7', decisionHandle: 'dec-2' } },
+    });
+    const model = buildSpecViewModel({ doc, acs: [revised], issues: [], comments: { sections: [], decisions: [], tasks: [] } });
+
+    // Positive first: the own-decision edge is there.
+    expect(model.links).toContainEqual({ kind: 'decision-ac', from: 'd1', to: 'a1' });
+    expect(model.links.some((l) => l.from === 'x-dec' || l.to === 'x-dec')).toBe(false);
+  });
+});

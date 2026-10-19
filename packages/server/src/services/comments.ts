@@ -88,6 +88,12 @@ export interface CommentExtras {
    * uuid — flagDrift resolves any caller ref before it reaches here.
    */
   driftDecisionId?: string | null;
+  /**
+   * spec-583 t-11: the decision a supersession proposal was filed under. Only set
+   * on an AC's plan_revision, by proposeAcSupersession, so the done-gate of the
+   * decision's Spec can find the proposal from a column. Already a resolved uuid.
+   */
+  supersessionDecisionId?: string | null;
 }
 
 interface NormalizedExtras {
@@ -102,6 +108,7 @@ interface NormalizedExtras {
   actions: CommentAction[] | null;
   authorUserId: string | null;
   driftDecisionId: string | null;
+  supersessionDecisionId: string | null;
 }
 
 // spec-100: a comment is anchored (positioned in the section source) iff it
@@ -383,6 +390,7 @@ async function normalizeExtras(memexId: string, extras?: CommentExtras): Promise
     actions,
     authorUserId: extras?.authorUserId ?? null,
     driftDecisionId: extras?.driftDecisionId ?? null,
+    supersessionDecisionId: extras?.supersessionDecisionId ?? null,
   };
 }
 

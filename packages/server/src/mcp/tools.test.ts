@@ -121,6 +121,7 @@ const COMMENT_ROW = {
   taskId: null,
   acId: null,
   driftDecisionId: null,
+  supersessionDecisionId: null,
 };
 
 // spec-161: standard + clause fixtures for the clause-tool guard tests.
@@ -756,6 +757,7 @@ describe("MCP Tool handlers via HTTP", () => {
               taskId: null,
               acId: null,
               driftDecisionId: null,
+              supersessionDecisionId: null,
               authorName: "Alice",
               authorUserId: null,
               authorNamespaceId: null,

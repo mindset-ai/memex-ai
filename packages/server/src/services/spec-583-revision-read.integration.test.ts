@@ -62,7 +62,8 @@ describe("spec-583 t-8 — the AC read's revision shape", () => {
 
     const row = (await readRows(s.briefId)).get(s.revisedAc.id)!;
     expect(row.supersession).toBeNull();
-    expect(row.revision).toEqual({ byDecisionId: s.decisionId, at: stored!.statementChangedAt });
+    // Same-Spec revision: no cross-Spec cause (spec-583 t-13).
+    expect(row.revision).toEqual({ byDecisionId: s.decisionId, at: stored!.statementChangedAt, crossSpecCause: null });
   });
 
   it("leaves revision null on a never-revised criterion and on a retired one (which keeps its supersession)", async () => {

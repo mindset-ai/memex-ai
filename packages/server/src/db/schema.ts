@@ -536,6 +536,13 @@ export const docComments = pgTable(
     // human-observed drift with no single triggering decision.
     driftDecisionId: uuid("drift_decision_id")
       .references(() => decisions.id, { onDelete: "set null" }),
+    // spec-583 t-11 (0161) — the decision a supersession proposal (an `ac_id`
+    // plan_revision) was filed under. dec-6 lets it belong to another Spec, and the
+    // done-gate of THAT Spec must see the proposal too — asked of a column, never
+    // parsed from the body [per std-32]. Written at propose time; NULL on every
+    // other comment.
+    supersessionDecisionId: uuid("supersession_decision_id")
+      .references(() => decisions.id, { onDelete: "set null" }),
     authorName: text("author_name").notNull(),
     // Attribution: author's user/namespace for external-comment rendering. external is
     // computed at render time as `author_namespace_id != memex.namespace_id` (the doc's

@@ -471,7 +471,16 @@ export interface AcWithVerification {
    * also when the accepted proposal behind a revision is unreadable — logged with the
    * acId rather than failing the read, as for `supersession`.
    */
-  revision: { byDecisionId: string; at: Date } | null;
+  revision: {
+    byDecisionId: string;
+    at: Date;
+    /**
+     * spec-583 dec-6 point 3 (ac-29): set when the deciding decision belongs to
+     * ANOTHER Spec — the criterion reads "revised by <specHandle>/<decisionHandle>"
+     * wherever its revised state is rendered. null for a same-Spec revision.
+     */
+    crossSpecCause: { specHandle: string; decisionHandle: string } | null;
+  } | null;
   /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];
@@ -695,6 +704,7 @@ export async function listAcsForBriefWithVerification(
       resolution: docComments.resolution,
       createdAt: docComments.createdAt,
       resolvedAt: docComments.resolvedAt,
+      supersessionDecisionId: docComments.supersessionDecisionId,
     })
     .from(docComments)
     .where(
@@ -730,6 +740,19 @@ export async function listAcsForBriefWithVerification(
 
   const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
   const revisionByAcId = deriveRevisions(acRows, proposalRows);
+  // spec-583 t-13 (ac-29): the deciding decisions' own Spec, so a revision filed from
+  // another Spec can say which. One read for the page, only when something is revised.
+  const causeIds = [...new Set([...revisionByAcId.values()].map((r) => r.byDecisionId))];
+  const causeById = new Map(
+    (causeIds.length
+      ? await db
+          .select({ id: decisions.id, seq: decisions.seq, docId: decisions.docId, handle: documents.handle })
+          .from(decisions)
+          .innerJoin(documents, eq(documents.id, decisions.docId))
+          .where(and(eq(decisions.memexId, memexId), inArray(decisions.id, causeIds)))
+      : []
+    ).map((c) => [c.id, c]),
+  );
   const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
@@ -775,7 +798,7 @@ export async function listAcsForBriefWithVerification(
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
-      revision: revisionByAcId.get(ac.id) ?? null,
+      revision: withCrossSpecCause(revisionByAcId.get(ac.id) ?? null, causeById, briefId),
       servedByTaskIds: servingByAcId.get(ac.id)?.ids ?? [],
       servedByTaskSeqs: servingByAcId.get(ac.id)?.seqs ?? [],
     };
@@ -841,31 +864,48 @@ function deriveSupersessions(
   return out;
 }
 
+/** Attach the cross-Spec cause to a revision when its deciding decision lives elsewhere. */
+function withCrossSpecCause(
+  revision: { byDecisionId: string; at: Date } | null,
+  causeById: Map<string, { seq: number; docId: string; handle: string }>,
+  briefId: string,
+): AcWithVerification["revision"] {
+  if (!revision) return null;
+  const cause = causeById.get(revision.byDecisionId);
+  return {
+    ...revision,
+    crossSpecCause:
+      cause && cause.docId !== briefId ? { specHandle: cause.handle, decisionHandle: `dec-${cause.seq}` } : null,
+  };
+}
+
 /**
  * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
  * rows the supersession pairing uses (no extra query). A criterion counts as revised
- * when it is still `active`, has `statement_changed_at`, and its latest ACCEPTED
- * proposal carried a replacement (`after`) — the accept that rewrote it in place. The
- * time is the column, not the comment's resolvedAt: it is the instant verification
- * keys on, so the two can never disagree.
+ * when it is still `active` and has `statement_changed_at`; the deciding decision is
+ * the CAUSE COLUMN (`supersession_decision_id`, 0161) of its latest accepted proposal,
+ * never parsed from the body [std-32]. An unreadable body therefore cannot make a
+ * revised criterion lose its cause on one surface while another still shows it revised
+ * (PR #866 review — the t-4 trap). An active criterion's latest accepted proposal is
+ * always the revision: an accepted retire-only proposal leaves it superseded. The time
+ * is the column, not the comment's resolvedAt: it is the instant verification keys on,
+ * so the two can never disagree.
  */
 function deriveRevisions(
   acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
-  proposalRows: Array<{ acId: string | null; content: string; resolution: string | null; resolvedAt: Date | null }>,
+  proposalRows: Array<{ acId: string | null; resolution: string | null; resolvedAt: Date | null; supersessionDecisionId: string | null }>,
 ): Map<string, { byDecisionId: string; at: Date }> {
   const out = new Map<string, { byDecisionId: string; at: Date }>();
   for (const ac of acRows) {
     if (ac.status !== "active" || ac.statementChangedAt === null) continue;
-    const accepted = proposalRows
+    const latest = proposalRows
       .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
-      .map((r) => ({ r, proposal: parseAcSupersessionBody(r.content) }))
-      .filter((x) => x.proposal !== null && x.proposal.after !== null)
-      .sort((a, b) => b.r.resolvedAt!.getTime() - a.r.resolvedAt!.getTime())[0];
-    if (!accepted) {
-      console.warn("[acs] revised criterion with no readable accepted proposal", { acId: ac.id });
+      .sort((a, b) => b.resolvedAt!.getTime() - a.resolvedAt!.getTime())[0];
+    if (!latest?.supersessionDecisionId) {
+      console.warn("[acs] revised criterion with no recorded cause on its accepted proposal", { acId: ac.id });
       continue;
     }
-    out.set(ac.id, { byDecisionId: accepted.proposal!.decisionId, at: ac.statementChangedAt });
+    out.set(ac.id, { byDecisionId: latest.supersessionDecisionId, at: ac.statementChangedAt });
   }
   return out;
 }
@@ -1463,7 +1503,8 @@ export interface DecisionImplAcCount {
 
 /**
  * For every `resolved` decision on a Spec, count its child `active`
- * implementation ACs (linked via `ac_parent_links` with parent_kind='decision').
+ * implementation ACs (linked via `ac_parent_links` with parent_kind='decision')
+ * that belong to that same Spec.
  *
  * Returns one row per resolved decision (count=0 included). Order matches
  * the decision's `seq`, ascending.
@@ -1494,6 +1535,11 @@ export async function listResolvedDecisionImplAcCoverage(
       and(
         eq(acParentLinks.parentKind, "decision"),
         inArray(acParentLinks.parentId, decisionIds),
+        // spec-583 dec-6 point 4: only the decision's OWN Spec's criteria count. A
+        // cross-Spec accept links another Spec's criterion under this decision (the
+        // traversal needs that link), but it must not make the decision look covered
+        // by a criterion this Spec does not own.
+        eq(acs.briefId, briefId),
         eq(acs.kind, "implementation"),
         eq(acs.status, "active"),
       ),

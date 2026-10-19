@@ -99,6 +99,7 @@ function makeComment(overrides: Partial<DocComment> = {}): DocComment {
     taskId: null,
     acId: null,
     driftDecisionId: null,
+    supersessionDecisionId: null,
     authorName: "Alice",
     authorUserId: null,
     authorNamespaceId: null,

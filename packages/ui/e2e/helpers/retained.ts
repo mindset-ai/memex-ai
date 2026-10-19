@@ -190,6 +190,8 @@ export async function seedOpenDecision(opts: {
   title: string;
   context?: string;
   options: { label: string; trade_offs?: string }[];
+  /** spec-583 t-13: resolve it through the real service (a cross-Spec cause must be resolved). */
+  resolution?: string;
 }): Promise<{ decisionId: string; seq: number }> {
   return call("POST", "/seed-open-decision", opts);
 }
@@ -319,6 +321,8 @@ export async function seedAcProposal(opts: {
 export async function acceptAcSupersession(opts: {
   memexId: string;
   commentId: string;
+  /** spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec — the user it accepts as. */
+  actorUserId?: string;
 }): Promise<{ ok: true }> {
   return call("POST", "/accept-ac-supersession", opts);
 }

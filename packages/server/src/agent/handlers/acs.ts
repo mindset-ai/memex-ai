@@ -620,7 +620,7 @@ export const acsTools: ToolSpec[] = [
     description:
       "Reverse an acceptance criterion on the record, by verb. Every verb is a `render_confirmation` act: propose it FIRST and never call it until the user confirms.\n" +
       "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. You must name the superseding decision (`decision_ref`) — a reversal with no recorded reason is exactly what this verb exists to prevent — and you never supply the criterion's current text: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement.\n" +
-      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerun them, and rewrite any that still assert the old statement. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses on a closed Spec until it is reopened.\n" +
+      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerun them, and rewrite any that still assert the old statement. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses a change a closed Spec makes under its own decision until the Spec is reopened. A change filed under ANOTHER Spec's decision needs a role on the criterion's Spec (its owner or an editor; the Memex admins when it has neither) and a decision still resolved; it applies even if that Spec is closed, which stays closed.\n" +
       "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.",
     schema: {
       verb: z.enum(["propose", "accept", "reject"]).describe("propose | accept | reject."),
@@ -633,7 +633,7 @@ export const acsTools: ToolSpec[] = [
         .string()
         .optional()
         .describe(
-          "propose (required): canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. NOT a UUID.",
+          "propose (required): canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. It may belong to another Spec in the same Memex once it is resolved; the criterion's Spec is not reopened. NOT a UUID.",
         ),
       proposed_statement: z
         .string()
@@ -837,7 +837,10 @@ export const acsListView: ReadView = {
         r.tests.length === 0
           ? "0 tests · UNTESTED"
           : `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${r.verificationState}`;
-      return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}) "${r.ac.statement}"`;
+      // spec-583 t-13 (ac-29): a criterion revised from another Spec names who did it.
+      const cause = r.revision?.crossSpecCause;
+      const revisedBy = cause ? ` · revised by ${cause.specHandle}/${cause.decisionHandle}` : "";
+      return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}${revisedBy}) "${r.ac.statement}"`;
     });
 
     // Tail nudges: surface the two action signals when present —

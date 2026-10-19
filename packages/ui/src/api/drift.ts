@@ -87,6 +87,12 @@ export interface DriftInboxItem {
   proposal: DriftProposal | null;
   /** spec-566 t-9 — set when the row is an AC supersession proposal, null otherwise. */
   ac?: DriftInboxAc | null;
+  /** spec-583 t-13 (ac-28): the decision an AC supersession proposal was filed under,
+   *  and whether it is another Spec's. Drives the "cross-Spec — from spec-X/dec-N" label. */
+  cause?: { specHandle: string; decisionHandle: string; crossSpec: boolean } | null;
+  /** spec-583 t-13: the inbox is filtered to the causing Spec and this is its proposal
+   *  on another Spec's criterion — read-only here, decided on the criterion's Spec. */
+  awaitingOtherSpec?: boolean;
   createdAt: string; // ISO timestamp from the JSON wire
   /**
    * The source DECISION a `drift` finding contradicts (spec-498 dec-4) — its

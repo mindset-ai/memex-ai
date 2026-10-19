@@ -36,6 +36,9 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     // spec-566 t-9: null on every row that is not an AC supersession proposal,
     // which is every row this file builds.
     ac: null,
+    // spec-583 t-13: no proposal cause on these rows.
+    cause: null,
+    awaitingOtherSpec: false,
     commentId: "c-1",
     commentHandle: "c-1",
     commentType: "drift",

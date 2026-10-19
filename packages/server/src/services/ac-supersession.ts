@@ -33,9 +33,10 @@
 // "every proposal under decision X", that is the moment to promote it to a column,
 // not before.
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, acParentLinks, decisions, docComments, documents } from "../db/schema.js";
+import { acs, acParentLinks, decisions, docComments, documents, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
+import { listEditors } from "./doc-members.js";
 import type { DocComment } from "../db/schema.js";
 // Type-only, so it is erased at runtime and closes no import cycle back onto the
 // AC service (which queries this module's proposals directly for the same reason).
@@ -134,24 +135,38 @@ export async function proposeAcSupersession(
     );
   }
 
-  // spec-583 dec-3 point 1 — the propose half of the closed-Spec door. Hoisted above
-  // the write [per std-53]. Every decision reaching this point is the criterion's own
-  // Spec's (a cross-Spec one is refused below until dec-6 ships), so a done Spec
-  // here is always the same-Spec case dec-3 refuses.
-  const owning = await db.query.documents.findFirst({
-    where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
-    columns: { status: true },
-  });
-  if (owning?.status === "done") throw closedSpecRefusal();
-
   const decision = await db.query.decisions.findFirst({
     where: and(eq(decisions.id, input.decisionId), eq(decisions.memexId, input.memexId)),
   });
+  // std-7: a decision in another memex is indistinguishable from one that does not
+  // exist — the message names nothing about where it might live.
   if (!decision) throw new NotFoundError(`Decision ${input.decisionId} not found`);
+
   if (decision.docId !== ac.briefId) {
-    throw new ValidationError(
-      "The superseding decision belongs to a different Spec than the criterion. A supersession is one Spec's business — record the decision on the Spec that owns the criterion.",
-    );
+    // spec-583 dec-6 point 2 — a decision on another Spec may supersede this
+    // criterion, but only once it is settled: an open or candidate decision is a
+    // question, not a cause. Hoisted above the write [per std-53]. The criterion's
+    // Spec may be closed: it is not changing on its OWN authority, so dec-3's door
+    // does not apply, and the proposal does not reopen it (issue-2).
+    if (decision.status !== "resolved") {
+      // A deleted or rejected decision cannot be resolved, so "resolve it first"
+      // would be wrong advice there.
+      const next =
+        decision.status === "open" || decision.status === "candidate"
+          ? "Resolve it first, then propose."
+          : "Name a resolved decision instead.";
+      throw new ValidationError(
+        `A decision on another Spec can supersede this criterion only once it is resolved, and dec-${decision.seq} is ${decision.status}. ${next} Nothing was written.`,
+      );
+    }
+  } else {
+    // spec-583 dec-3 point 1 — the propose half of the closed-Spec door, for a
+    // Spec changing its own criterion. Hoisted above the write [per std-53].
+    const owning = await db.query.documents.findFirst({
+      where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
+      columns: { status: true },
+    });
+    if (owning?.status === "done") throw closedSpecRefusal();
   }
 
   // One open proposal per criterion. Two would make ac-20's refusal ambiguous
@@ -194,7 +209,9 @@ export async function proposeAcSupersession(
         ac.id,
         input.authorName ?? "Memex agent",
         body,
-        { type: "plan_revision", source: "agent" },
+        // The cause as a column, so the done-gate of the decision's Spec can find
+        // this proposal when it sits on another Spec [spec-583 t-11, std-32].
+        { type: "plan_revision", source: "agent", supersessionDecisionId: decision.id },
         ctx,
       );
       return { ac, comment };
@@ -283,6 +300,115 @@ async function assertOwningSpecOpenTx(tx: AcTx, memexId: string, briefId: string
     SELECT status FROM documents WHERE id = ${briefId} AND memex_id = ${memexId} FOR SHARE
   `)) as unknown as Array<{ status: string }>;
   if (rows[0]?.status === "done") throw closedSpecRefusal();
+}
+
+/**
+ * spec-583 dec-6 point 5 — who may accept a change filed from another Spec.
+ *
+ * The criterion belongs to Y, so the accept needs someone who answers for Y: its
+ * owner (the user who created it) or an editor. Without this, an agent on X files
+ * the change and someone on X accepts their own change to Y. When Y has neither,
+ * which happens on old closed Specs, the Memex's admins are the fallback, and the
+ * refusal names them rather than letting anyone through. Same-Spec accepts never
+ * reach this: org membership is the access model there (std-4).
+ */
+async function assertMayAcceptCrossSpec(
+  memexId: string,
+  briefId: string,
+  userId: string | undefined,
+): Promise<void> {
+  const [spec, editors, access] = await Promise.all([
+    db.query.documents.findFirst({
+      where: and(eq(documents.id, briefId), eq(documents.memexId, memexId)),
+      columns: { handle: true, createdByUserId: true },
+    }),
+    listEditors(memexId, briefId),
+    memexAccess(memexId),
+  ]);
+  const handle = spec?.handle ?? "the criterion's Spec";
+  // `doc_members` persists editors only today (spec-118); the role filter keeps the
+  // refusal's "owner or an editor" true if reviewer rows ever appear.
+  const holders = new Map(
+    editors.filter((e) => e.role === "editor").map((e) => [e.userId, e.name ?? e.email ?? "a member"]),
+  );
+  if (spec?.createdByUserId && !holders.has(spec.createdByUserId)) {
+    const owner = await db.query.users.findFirst({
+      where: eq(users.id, spec.createdByUserId),
+      columns: { name: true, email: true },
+    });
+    if (owner) holders.set(spec.createdByUserId, owner.name ?? owner.email ?? "a member");
+  }
+  // Only holders who can still act count. On an old Spec the owner has often left;
+  // counting them would name someone who cannot accept and never reach the fallback,
+  // leaving the criterion acceptable by no one [PR #863 review].
+  const active = await access.activeAmong([...holders.keys()]);
+  for (const id of [...holders.keys()]) if (!active.has(id)) holders.delete(id);
+
+  if (holders.size > 0) {
+    if (userId && holders.has(userId)) return;
+    throw new ValidationError(
+      `This change was filed from another Spec, so accepting it needs a role on ${handle}, which owns the criterion: its owner or an editor (${[...holders.values()].join(", ")}). Ask one of them to accept it. Nothing was written.`,
+    );
+  }
+
+  const admins = await access.admins();
+  if (userId && admins.some((a) => a.id === userId)) return;
+  throw new ValidationError(
+    `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor who is still a member. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
+  );
+}
+
+/**
+ * Who can act in a Memex, for the cross-Spec accept: an org Memex's active members
+ * and administrators, or a personal Memex's owner alone.
+ */
+async function memexAccess(memexId: string) {
+  const [ns] = await db
+    .select({ ownerOrgId: namespaces.ownerOrgId, ownerUserId: namespaces.ownerUserId })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(eq(memexes.id, memexId))
+    .limit(1);
+  const orgId = ns?.ownerOrgId ?? null;
+  const ownerUserId = ns?.ownerUserId ?? null;
+  return {
+    async activeAmong(ids: string[]): Promise<Set<string>> {
+      if (ids.length === 0) return new Set();
+      if (!orgId) return new Set(ids.filter((id) => id === ownerUserId));
+      const rows = await db
+        .select({ userId: orgMemberships.userId })
+        .from(orgMemberships)
+        .where(
+          and(
+            eq(orgMemberships.orgId, orgId),
+            eq(orgMemberships.status, "active"),
+            inArray(orgMemberships.userId, ids),
+          ),
+        );
+      return new Set(rows.map((r) => r.userId));
+    },
+    async admins(): Promise<Array<{ id: string; label: string }>> {
+      const rows = orgId
+        ? await db
+            .select({ id: users.id, name: users.name, email: users.email })
+            .from(orgMemberships)
+            .innerJoin(users, eq(users.id, orgMemberships.userId))
+            .where(
+              and(
+                eq(orgMemberships.orgId, orgId),
+                eq(orgMemberships.role, "administrator"),
+                eq(orgMemberships.status, "active"),
+              ),
+            )
+        : ownerUserId
+          ? await db
+              .select({ id: users.id, name: users.name, email: users.email })
+              .from(users)
+              .where(eq(users.id, ownerUserId))
+          : [];
+      return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
+    },
+  };
 }
 
 function movedUnderneath(): ValidationError {
@@ -457,6 +583,21 @@ export async function acceptAcSupersession(
     );
   }
 
+  // spec-583 dec-6 — a proposal filed under another Spec's decision. Both checks are
+  // hoisted above the write [per std-53].
+  const crossSpec = decision.docId !== ac.briefId;
+  if (crossSpec) {
+    // Point 2: the decision must be resolved when the change is MADE, not only when
+    // it was filed — a decision reopened since no longer authorises it.
+    if (decision.status !== "resolved") {
+      throw new ValidationError(
+        `This proposal was filed under dec-${decision.seq} of another Spec, which is now ${decision.status}. A decision on another Spec can change this criterion only while it is resolved. Nothing was written.`,
+      );
+    }
+    // Point 5: a role on the criterion's Spec.
+    await assertMayAcceptCrossSpec(memexId, ac.briefId, ctx.actorUserId);
+  }
+
   // Resolved before the transaction opens (an indexed users lookup), so the tx
   // carries no extra round trip — the idiom standard-accept.ts uses. This is what
   // makes the supersession attributable: WHO accepted it and HOW [per std-32].
@@ -474,7 +615,10 @@ export async function acceptAcSupersession(
     ],
     async () =>
       db.transaction(async (tx) => {
-        await assertOwningSpecOpenTx(tx, memexId, ac.briefId);
+        // dec-3's door is for a Spec changing its OWN criterion. A cross-Spec change
+        // is not the closed Spec acting on itself, so it applies and the Spec stays
+        // closed (dec-6, issue-2).
+        if (!crossSpec) await assertOwningSpecOpenTx(tx, memexId, ac.briefId);
         const expected = { statement: proposal.before };
         const criterion = replacement
           ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, expected, actor)
