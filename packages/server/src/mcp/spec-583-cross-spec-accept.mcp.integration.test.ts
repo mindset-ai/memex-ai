@@ -82,4 +82,22 @@ describe("spec-583 t-10 — ac_supersession accept across Specs, through MCP (ac
     const [after] = await db.select().from(acs).where(eq(acs.id, ac.id));
     expect(after!.statement).toBe(REPLACEMENT);
   });
+
+  it("lists the revised criterion on Y as 'revised by' X's decision (ac-29)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-583/acs/ac-29");
+    const x = await createDocDraft(memexId, "causing Spec X2", "purpose", "spec");
+    const y = await createDocDraft(memexId, "criterion Spec Y2", "purpose", "spec", undefined, undefined, devUserId);
+    const ac = await createAc({ memexId, briefId: y.id, kind: "implementation", statement: ORIGINAL });
+    const xRef = `${slug}/main/specs/${x.handle}`;
+    const yRef = `${slug}/main/specs/${y.handle}`;
+    await run("decision", { verb: "create", ref: xRef, title: "Per line item" });
+    await run("decision", { verb: "resolve", ref: `${xRef}/decisions/dec-1`, resolution: "Yes." });
+    const proposed = await run("ac_supersession", {
+      verb: "propose", ref: `${yRef}/acs/ac-${ac.seq}`, decision_ref: `${xRef}/decisions/dec-1`, proposed_statement: REPLACEMENT,
+    });
+    await run("ac_supersession", { verb: "accept", ref: /ref: (\S+\/comments\/c-\d+)/.exec(proposed)![1]! });
+
+    const listed = await run("list", { of: "acs", ref: yRef });
+    expect(listed).toContain(`revised by ${x.handle}/dec-1`);
+  });
 });

@@ -523,6 +523,9 @@ const seedDecisionSchema = z.object({
   options: z
     .array(z.object({ label: z.string(), trade_offs: z.string().optional() }))
     .min(2),
+  // spec-583 t-13: resolve it through the real service — a decision on another Spec
+  // can supersede a criterion only once it is resolved (dec-6 point 2).
+  resolution: z.string().optional(),
 });
 testOnlyRouter.post("/seed-open-decision", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -539,6 +542,7 @@ testOnlyRouter.post("/seed-open-decision", async (c) => {
     .update(decisions)
     .set({ options })
     .where(eq(decisions.id, decision.id));
+  if (parsed.data.resolution) await resolveDecision(memexId, decision.id, parsed.data.resolution);
   return c.json({ decisionId: decision.id, seq: decision.seq });
 });
 

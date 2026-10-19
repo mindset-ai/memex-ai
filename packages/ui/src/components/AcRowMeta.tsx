@@ -81,6 +81,13 @@ export function AcRowMeta({
         </>
       )}
       <span className="text-muted opacity-60">{STATE_LABEL[row.verificationState]}</span>
+      {/* spec-583 t-13 (ac-29): a criterion revised under another Spec's decision says
+          which — the change was decided there, and that Spec answers for re-proving it. */}
+      {row.revision?.crossSpecCause && (
+        <span data-testid="ac-revised-by" className="text-amber-600 dark:text-amber-400">
+          revised by {row.revision.crossSpecCause.specHandle}/{row.revision.crossSpecCause.decisionHandle}
+        </span>
+      )}
       {/* spec-188 (ac-8): acceptance provenance. Shown whenever the record
           exists — including while failing evidence suppresses the derived
           state, where the suffix names the conflict instead of hiding it. */}

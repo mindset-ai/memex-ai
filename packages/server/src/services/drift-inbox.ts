@@ -179,6 +179,19 @@ export interface DriftInboxRow {
   };
   /** spec-566 t-9 — set when the row is an AC supersession proposal. */
   ac: DriftInboxAc | null;
+  /**
+   * spec-583 t-13 (dec-6 points 3 and 5, ac-28): the decision an AC supersession
+   * proposal was filed under, from the 0161 column, and whether it belongs to
+   * another Spec than the criterion. The row reads "cross-Spec — from spec-X/dec-N"
+   * (and "→ closed Spec" when `doc.status` is done). null for every other row.
+   */
+  cause: { specHandle: string; decisionHandle: string; crossSpec: boolean } | null;
+  /**
+   * spec-583 t-13: true when the inbox is filtered to the CAUSING Spec and this row
+   * is its proposal on another Spec's criterion. That Spec's people decide it, so the
+   * row is read-only here: "proposed on spec-Y, awaiting spec-Y".
+   */
+  awaitingOtherSpec: boolean;
 }
 
 export interface ListDriftInboxOptions {
@@ -382,6 +395,9 @@ interface RawRow {
   ac_seq: number | null;
   ac_kind: string | null;
   ac_statement: string | null;
+  cause_seq: number | null;
+  cause_doc_id: string | null;
+  cause_doc_handle: string | null;
 }
 
 function encodeCursor(createdAt: Date | string, commentId: string): string {
@@ -437,8 +453,10 @@ export async function listDriftInbox(
   // Optional single-standard filter (the drift-badge deep-link). The handle
   // column carries the full prefixed form (`std-N`); equality is enough and an
   // unknown handle yields no rows — empty page, no existence leak (std-7).
+  // spec-583 t-13: filtered to a Spec, the inbox also shows the proposals that Spec
+  // FILED on other Specs' criteria (read-only there, awaiting the other Spec).
   const docFilter = opts.docHandle
-    ? sql`AND d.handle = ${opts.docHandle}`
+    ? sql`AND (d.handle = ${opts.docHandle} OR cause_doc.handle = ${opts.docHandle})`
     : sql``;
 
   const rows = (await db.execute(sql`
@@ -466,11 +484,19 @@ export async function listDriftInbox(
       a.id              AS ac_id,
       a.seq             AS ac_seq,
       a.kind            AS ac_kind,
-      a.statement       AS ac_statement
+      a.statement       AS ac_statement,
+      -- spec-583 t-13: the decision a supersession proposal was filed under (0161).
+      cause.seq         AS cause_seq,
+      cause_doc.id      AS cause_doc_id,
+      cause_doc.handle  AS cause_doc_handle
     FROM doc_comments c
     LEFT JOIN doc_sections s ON s.id = c.section_id
     LEFT JOIN acs a ON a.id = c.ac_id
     LEFT JOIN decisions dec ON dec.id = c.drift_decision_id
+    -- Same-Memex on both hops: the FK and the propose path already make a foreign
+    -- cause impossible, but this query is the last line [std-7, std-36].
+    LEFT JOIN decisions cause ON cause.id = c.supersession_decision_id AND cause.memex_id = c.memex_id
+    LEFT JOIN documents cause_doc ON cause_doc.id = cause.doc_id AND cause_doc.memex_id = c.memex_id
     -- The decision's owning SPEC (for the canonical /specs/:h/decisions/:h URL).
     -- Gated to doc_type='spec' so a decision on a non-spec doc degrades to no-link.
     LEFT JOIN documents dec_spec ON dec_spec.id = dec.doc_id AND dec_spec.doc_type = 'spec'
@@ -564,6 +590,16 @@ export async function listDriftInbox(
             tests: testsByAcSeqAndDoc.get(`${r.doc_handle}#${r.ac_seq}`) ?? [],
           }
         : null,
+    cause:
+      r.ac_id && r.cause_seq != null && r.cause_doc_handle
+        ? {
+            specHandle: r.cause_doc_handle,
+            decisionHandle: `dec-${r.cause_seq}`,
+            crossSpec: r.cause_doc_id !== r.doc_id,
+          }
+        : null,
+    awaitingOtherSpec:
+      !!opts.docHandle && r.cause_doc_handle === opts.docHandle && r.cause_doc_id !== r.doc_id,
   }));
 
   return { items, nextCursor };

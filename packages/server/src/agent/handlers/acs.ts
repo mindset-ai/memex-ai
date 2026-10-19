@@ -837,7 +837,10 @@ export const acsListView: ReadView = {
         r.tests.length === 0
           ? "0 tests · UNTESTED"
           : `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${r.verificationState}`;
-      return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}) "${r.ac.statement}"`;
+      // spec-583 t-13 (ac-29): a criterion revised from another Spec names who did it.
+      const cause = r.revision?.crossSpecCause;
+      const revisedBy = cause ? ` · revised by ${cause.specHandle}/${cause.decisionHandle}` : "";
+      return `- ref: ${acRef} [${r.ac.kind}, ${r.ac.status}] (${testStatus}${revisedBy}) "${r.ac.statement}"`;
     });
 
     // Tail nudges: surface the two action signals when present —
