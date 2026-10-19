@@ -33,7 +33,7 @@
 // "every proposal under decision X", that is the moment to promote it to a column,
 // not before.
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { acs, acParentLinks, decisions, docComments, documents, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
 import { listEditors } from "./doc-members.js";
@@ -315,15 +315,20 @@ async function assertMayAcceptCrossSpec(
   briefId: string,
   userId: string | undefined,
 ): Promise<void> {
-  const [spec, editors] = await Promise.all([
+  const [spec, editors, access] = await Promise.all([
     db.query.documents.findFirst({
       where: and(eq(documents.id, briefId), eq(documents.memexId, memexId)),
       columns: { handle: true, createdByUserId: true },
     }),
     listEditors(memexId, briefId),
+    memexAccess(memexId),
   ]);
   const handle = spec?.handle ?? "the criterion's Spec";
-  const holders = new Map(editors.map((e) => [e.userId, e.name ?? e.email ?? "a member"]));
+  // `doc_members` persists editors only today (spec-118); the role filter keeps the
+  // refusal's "owner or an editor" true if reviewer rows ever appear.
+  const holders = new Map(
+    editors.filter((e) => e.role === "editor").map((e) => [e.userId, e.name ?? e.email ?? "a member"]),
+  );
   if (spec?.createdByUserId && !holders.has(spec.createdByUserId)) {
     const owner = await db.query.users.findFirst({
       where: eq(users.id, spec.createdByUserId),
@@ -331,6 +336,11 @@ async function assertMayAcceptCrossSpec(
     });
     if (owner) holders.set(spec.createdByUserId, owner.name ?? owner.email ?? "a member");
   }
+  // Only holders who can still act count. On an old Spec the owner has often left;
+  // counting them would name someone who cannot accept and never reach the fallback,
+  // leaving the criterion acceptable by no one [PR #863 review].
+  const active = await access.activeAmong([...holders.keys()]);
+  for (const id of [...holders.keys()]) if (!active.has(id)) holders.delete(id);
 
   if (holders.size > 0) {
     if (userId && holders.has(userId)) return;
@@ -339,41 +349,64 @@ async function assertMayAcceptCrossSpec(
     );
   }
 
-  const admins = await memexAdmins(memexId);
+  const admins = await access.admins();
   if (userId && admins.some((a) => a.id === userId)) return;
   throw new ValidationError(
-    `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
+    `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor who is still a member. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
   );
 }
 
-/** The admins of a Memex: an org's active administrators, or a personal Memex's owner. */
-async function memexAdmins(memexId: string): Promise<Array<{ id: string; label: string }>> {
+/**
+ * Who can act in a Memex, for the cross-Spec accept: an org Memex's active members
+ * and administrators, or a personal Memex's owner alone.
+ */
+async function memexAccess(memexId: string) {
   const [ns] = await db
     .select({ ownerOrgId: namespaces.ownerOrgId, ownerUserId: namespaces.ownerUserId })
     .from(memexes)
     .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
     .where(eq(memexes.id, memexId))
     .limit(1);
-  if (!ns) return [];
-  const rows = ns.ownerOrgId
-    ? await db
-        .select({ id: users.id, name: users.name, email: users.email })
+  const orgId = ns?.ownerOrgId ?? null;
+  const ownerUserId = ns?.ownerUserId ?? null;
+  return {
+    async activeAmong(ids: string[]): Promise<Set<string>> {
+      if (ids.length === 0) return new Set();
+      if (!orgId) return new Set(ids.filter((id) => id === ownerUserId));
+      const rows = await db
+        .select({ userId: orgMemberships.userId })
         .from(orgMemberships)
-        .innerJoin(users, eq(users.id, orgMemberships.userId))
         .where(
           and(
-            eq(orgMemberships.orgId, ns.ownerOrgId),
-            eq(orgMemberships.role, "administrator"),
+            eq(orgMemberships.orgId, orgId),
             eq(orgMemberships.status, "active"),
+            inArray(orgMemberships.userId, ids),
           ),
-        )
-    : ns.ownerUserId
-      ? await db
-          .select({ id: users.id, name: users.name, email: users.email })
-          .from(users)
-          .where(eq(users.id, ns.ownerUserId))
-      : [];
-  return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
+        );
+      return new Set(rows.map((r) => r.userId));
+    },
+    async admins(): Promise<Array<{ id: string; label: string }>> {
+      const rows = orgId
+        ? await db
+            .select({ id: users.id, name: users.name, email: users.email })
+            .from(orgMemberships)
+            .innerJoin(users, eq(users.id, orgMemberships.userId))
+            .where(
+              and(
+                eq(orgMemberships.orgId, orgId),
+                eq(orgMemberships.role, "administrator"),
+                eq(orgMemberships.status, "active"),
+              ),
+            )
+        : ownerUserId
+          ? await db
+              .select({ id: users.id, name: users.name, email: users.email })
+              .from(users)
+              .where(eq(users.id, ownerUserId))
+          : [];
+      return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
+    },
+  };
 }
 
 function movedUnderneath(): ValidationError {

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { acs, docMembers, memexes, users } from "../db/schema.js";
+import { acs, docMembers, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { getUserByEmail } from "../services/users.js";
 import { createDocDraft } from "../services/documents.js";
@@ -38,6 +38,13 @@ beforeAll(async () => {
     .values({ email: `y-owner-${Date.now()}@memex.ai`, name: "Owner of Y" } as typeof users.$inferInsert)
     .returning();
   ownerId = owner!.id;
+  // Y's owner is a current member: a holder who has left the org does not count.
+  const [ns] = await db
+    .select({ orgId: namespaces.ownerOrgId })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(eq(memexes.id, memexId));
+  await db.insert(orgMemberships).values({ userId: ownerId, orgId: ns!.orgId!, role: "member" });
 });
 
 afterAll(async () => {

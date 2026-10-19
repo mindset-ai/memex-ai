@@ -183,6 +183,32 @@ describe("spec-583 t-10 — a cross-Spec accept needs a role on the criterion's 
     expect(await statementOf(s.acId)).toBe(REPLACEMENT);
   });
 
+  it("skips a holder who has left the org, so the admin fallback still applies", async () => {
+    tagAc(`${SPEC}/ac-30`);
+    const departed = await makeUser("Departed owner");
+    const s = await seedCrossSpec(departed.id);
+    await db.update(orgMemberships).set({ status: "disabled" }).where(eq(orgMemberships.userId, departed.id));
+
+    const err = await acceptAcSupersession(memexId, s.commentId, as(people.outsider)).catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/no owner or editor who is still a member/);
+    expect((err as Error).message).toContain(people.admin.name);
+    expect((err as Error).message).not.toContain(departed.name);
+
+    // The departed owner cannot accept either.
+    await expect(acceptAcSupersession(memexId, s.commentId, as(departed))).rejects.toThrow(/Memex admins/);
+    await acceptAcSupersession(memexId, s.commentId, as(people.admin));
+    expect(await statementOf(s.acId)).toBe(REPLACEMENT);
+  });
+
+  it("does not count a reviewer row as a role", async () => {
+    tagAc(`${SPEC}/ac-30`);
+    const s = await seedCrossSpec(people.owner.id);
+    await db.insert(docMembers).values({ memexId, docId: s.y.id, userId: people.outsider.id, role: "reviewer" });
+
+    await expect(acceptAcSupersession(memexId, s.commentId, as(people.outsider))).rejects.toThrow(/Owner of Y/);
+    expect(await statementOf(s.acId)).toBe(ORIGINAL);
+  });
+
   it("still lets ANY member accept a same-Spec proposal (std-4 unchanged)", async () => {
     tagAc(`${SPEC}/ac-30`);
     const y = await seedSpec("own change", people.owner.id);
