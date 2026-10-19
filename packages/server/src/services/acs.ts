@@ -1463,7 +1463,8 @@ export interface DecisionImplAcCount {
 
 /**
  * For every `resolved` decision on a Spec, count its child `active`
- * implementation ACs (linked via `ac_parent_links` with parent_kind='decision').
+ * implementation ACs (linked via `ac_parent_links` with parent_kind='decision')
+ * that belong to that same Spec.
  *
  * Returns one row per resolved decision (count=0 included). Order matches
  * the decision's `seq`, ascending.
@@ -1494,6 +1495,11 @@ export async function listResolvedDecisionImplAcCoverage(
       and(
         eq(acParentLinks.parentKind, "decision"),
         inArray(acParentLinks.parentId, decisionIds),
+        // spec-583 dec-6 point 4: only the decision's OWN Spec's criteria count. A
+        // cross-Spec accept links another Spec's criterion under this decision (the
+        // traversal needs that link), but it must not make the decision look covered
+        // by a criterion this Spec does not own.
+        eq(acs.briefId, briefId),
         eq(acs.kind, "implementation"),
         eq(acs.status, "active"),
       ),
