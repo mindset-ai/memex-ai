@@ -3,7 +3,7 @@
 // Stage 2 (create the spec) moved to CreateFirstSpecStep / step "create-first-spec".
 //
 // spec-482 dec-5 (ac-15): this step is verified via observed MCP TRAFFIC — the
-// `mcpToolCalled` milestone (an `mcp.tool_called` usage_event ever recorded), NOT the
+// `mcpToolCalled` journeyMilestone (an `mcp.tool_called` usage_event ever recorded), NOT the
 // `mcp.connected` handshake (`mcpConnected`). A handshake with no tool call isn't a
 // meaningful connection. This mirrors the journey def (journeys/onboarding.ts) so the
 // card's done-state and the rail orb tick on the same observed-traffic signal.
@@ -36,7 +36,7 @@ export function CreateSpecStep({
   // MCP sees the "Connected to the Memex MCP" card on the FIRST paint instead of the connect
   // card flipping to connected after an after-mount fetch (the in-Home flicker). Seeded refs
   // make the effect treat it as "already known, do not advance". Cold → false (today's path).
-  const seededConnected = !preview && !!getCachedJourneyState()?.milestones?.mcpToolCalled;
+  const seededConnected = !preview && !!getCachedJourneyState()?.journeyMilestones?.mcpToolCalled;
   const [connected, setConnected] = useState(seededConnected);
   const [exploreCopied, setExploreCopied] = useState(false);
   const connectedRef = useRef(seededConnected);
@@ -54,8 +54,8 @@ export function CreateSpecStep({
     setTimeout(() => setExploreCopied(false), 1600);
   };
 
-  // spec-421: step completes on the connect milestone (was hasSpec in spec-336).
-  // spec-482 dec-5: that milestone is observed MCP traffic (mcpToolCalled), not the
+  // spec-421: step completes on the connect journeyMilestone (was hasSpec in spec-336).
+  // spec-482 dec-5: that journeyMilestone is observed MCP traffic (mcpToolCalled), not the
   // mcp.connected handshake.
   useEffect(() => {
     if (preview) return;
@@ -64,7 +64,7 @@ export function CreateSpecStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        const isConnected = !!s.milestones?.mcpToolCalled;
+        const isConnected = !!s.journeyMilestones?.mcpToolCalled;
         if (!initRef.current) {
           initRef.current = true;
           if (isConnected) {

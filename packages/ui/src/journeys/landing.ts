@@ -14,7 +14,7 @@
 // database … a quick read-only of the state, not stored"). Persisting it would force
 // a reassess-and-re-persist per render — the very clunk this replaces.
 import { useEffect, useState } from 'react';
-import { fetchJourneyStateApi, type JourneyStateResponse } from '../api/journey';
+import { fetchJourneyStateApi, type JourneyState } from '../api/journey';
 import { getCachedJourneyState, setCachedJourneyState } from './journeyStateCache';
 
 /**
@@ -25,7 +25,7 @@ import { getCachedJourneyState, setCachedJourneyState } from './journeyStateCach
  * cache plumbing — the spec-507 cleanup guard asserts App.tsx never touches it.
  */
 export function isMcpConnectedCached(): boolean {
-  return !!getCachedJourneyState()?.milestones.mcpConnected;
+  return !!getCachedJourneyState()?.journeyMilestones.mcpConnected;
 }
 
 /**
@@ -41,10 +41,10 @@ export function isMcpConnectedCached(): boolean {
  * spec-507: it used to key a third — the spec-444 welcome-video re-show gate. That gate
  * is gone; nothing routes to /welcome any more.
  *
- * "Not engaged yet" is keyed on the `hasSpec` milestone — the user has created their first
+ * "Not engaged yet" is keyed on the `hasSpec` journeyMilestone — the user has created their first
  * (non-demo) spec, the terminal step of the VISIBLE 3-step onboarding (spec-421: About you →
  * Connect MCP → Create your first spec). We deliberately do NOT use `isJourneyGraduated`,
- * which requires every milestone of the whole SDD loop and so would treat nearly everyone —
+ * which requires every journeyMilestone of the whole SDD loop and so would treat nearly everyone —
  * and every non-developer — as un-engaged forever.
  *
  * Returns `true` while the user has no spec yet, `false` once they do. A `null` state
@@ -52,8 +52,8 @@ export function isMcpConnectedCached(): boolean {
  * brand-new user is still treated as spec-less (the value-first landing fires) rather
  * than being mistaken for an established user.
  */
-export function shouldLandOnHome(state: JourneyStateResponse | null): boolean {
-  return !state?.milestones?.hasSpec;
+export function shouldLandOnHome(state: JourneyState | null): boolean {
+  return !state?.journeyMilestones?.hasSpec;
 }
 
 /**

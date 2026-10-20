@@ -1,8 +1,8 @@
 // spec-336 — step 5 "Go build" (BUILDER-ONLY, terminal), v2 flat layout. The spec is
 // complete: decisions resolved, acceptance criteria testable, tasks queued and a test
 // behind each one. Hand it over and the plan executes, with every change checked back
-// against intent. Terminal: no milestone to wait on — its rail orb ticks once every prior
-// step is attained (the server's all-milestones-met terminal rule).
+// against intent. Terminal: no journeyMilestone to wait on — its rail orb ticks once every prior
+// step is attained (the server's all-journeyMilestones-met terminal rule).
 import { CodeBlock } from '../CodeBlock';
 import { SPEC_TOKEN_PLACEHOLDER } from './specToken';
 

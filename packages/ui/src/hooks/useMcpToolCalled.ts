@@ -1,5 +1,5 @@
 // spec-482 (t-7) — a light, user-scoped read of whether the user reads as
-// MCP-connected via OBSERVED TRAFFIC: milestones.mcpToolCalled (dec-5, the
+// MCP-connected via OBSERVED TRAFFIC: journeyMilestones.mcpToolCalled (dec-5, the
 // signal a sibling task repointed onboarding to). The post-creation Spec landing
 // uses it to (a) gate the grounding line — once the user has real MCP traffic the
 // "connect a coding agent" nudge is noise (ac-22 / ac-20) — and (b) morph the
@@ -22,7 +22,7 @@ export function useMcpToolCalled(enabled = true): boolean {
     const load = () =>
       fetchJourneyStateApi()
         .then((s) => {
-          if (alive) setMcpToolCalled(!!s.milestones?.mcpToolCalled);
+          if (alive) setMcpToolCalled(!!s.journeyMilestones?.mcpToolCalled);
         })
         .catch(() => {
           /* advisory — the grounding/handoff gate is non-essential; keep last value */
