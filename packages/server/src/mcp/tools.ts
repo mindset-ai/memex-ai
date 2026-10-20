@@ -762,7 +762,7 @@ export async function resolveRefForUser(
       // Unreadable source: its own refusal. Readable source moved into a Memex
       // the caller can't read: answer like a missing ref — the target's refusal
       // would name the private destination.
-      throw refused ?? new NotFoundError(`Ref "${ref}" not found.`);
+      throw refused ?? new NotFoundError(`Ref "${ref}" not found (${result.missReason})`);
     }
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,

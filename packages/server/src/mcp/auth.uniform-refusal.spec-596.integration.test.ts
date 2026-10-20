@@ -152,7 +152,10 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
     const ref = `${nsSlug}/open/specs/spec-5`;
 
     const message = await refusal(() => resolveRefForUser(stranger, ref));
-    expect(message).toBe(`Ref "${ref}" not found.`);
     expect(message).not.toContain("secret");
+    // Indistinguishable from a Spec that never existed in that Memex: compared
+    // against a REAL miss, not a literal, so the two can't drift apart.
+    const neverExisted = await refusal(() => resolveRefForUser(stranger, `${nsSlug}/open/specs/spec-6`));
+    expect(message.replaceAll("spec-5", "spec-N")).toBe(neverExisted.replaceAll("spec-6", "spec-N"));
   });
 });
