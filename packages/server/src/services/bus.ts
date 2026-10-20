@@ -109,7 +109,13 @@ export type ChangeEntity =
   // catch-up sibling of qa_report_view. Silent-allowed per std-8 §6 (a read
   // marker is not collaborative content); scoped via docId like every other
   // doc-tree entity, with userId set for the per-user fan-out.
-  | "doc_view";
+  | "doc_view"
+  // spec-455: a board placement (a drag, or the MCP `spec place` verb) — one
+  // event per placement call however many Specs it placed or re-keyed. Memex-
+  // scoped with NO docId (a group placement spans several Specs);
+  // `payload.handles` names the placed Specs. The board's Memex-wide stream
+  // refetches on it.
+  | "spec_placement";
 
 export type ChangeAction =
   // Mutation actions — the original bus contract.
