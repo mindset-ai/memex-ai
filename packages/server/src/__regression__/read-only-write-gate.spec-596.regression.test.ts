@@ -51,24 +51,40 @@ const READ_ONLY_OPT_OUTS: Array<(path: string) => boolean> = [
 ];
 const isOptedOut = (path: string) => READ_ONLY_OPT_OUTS.some((match) => match(path));
 
-// The flat mounts of the tenant routers, minus the two that are opted out of the
-// gate (the in-app agent and the plan-readiness read).
-const FLAT_TENANT_ROOTS = ["docs", "comments", "tasks", "decisions", "issues", "acs"];
+// Flat /api/<root>/ roots with mutating routes that are NOT a tenant router's flat
+// mount, grouped by why. Every other flat root is DERIVED from the router table and
+// treated as a tenant flat mount — so a new mountFlatApi of a tenant router is
+// scanned without anyone adding it here. An entry that matches no root is stale.
+const FLAT_EXCLUSIONS: Record<string, string[]> = {
+  // Writes to the caller's own account / org / platform, not to a Memex.
+  userLevel: ["me", "orgs", "namespaces", "invites", "hook-keys", "backstage", "consent", "waitlist"],
+  // Authenticated by something other than a web session (token, key, signature).
+  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share", "__dev__"],
+  // Opted out of the gate on purpose (dec-3) — reads in substance.
+  optedOut: ["llm", "execution-plans", "telemetry"],
+};
+const EXCLUDED_ROOTS = new Set(Object.values(FLAT_EXCLUSIONS).flat());
 
-function mutatingFlatTenantRoutes(): Array<{ method: string; path: string }> {
+function mutatingFlatRoutes(): Array<{ method: string; path: string; root: string }> {
   const seen = new Set<string>();
-  const out: Array<{ method: string; path: string }> = [];
+  const out: Array<{ method: string; path: string; root: string }> = [];
   for (const r of app.routes) {
     if (!MUTATING.has(r.method) || r.path.endsWith("*")) continue;
-    const root = r.path.split("/")[2];
-    if (!r.path.startsWith("/api/") || r.path.startsWith(TENANT) || !FLAT_TENANT_ROOTS.includes(root)) continue;
+    if (!r.path.startsWith("/api/") || r.path.startsWith(TENANT)) continue;
     const key = `${r.method} ${r.path}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ method: r.method, path: r.path });
+    out.push({ method: r.method, path: r.path, root: r.path.split("/")[2] });
   }
   return out;
 }
+
+const flatTenantRoots = () =>
+  [...new Set(mutatingFlatRoutes().map((r) => r.root))].filter((root) => !EXCLUDED_ROOTS.has(root));
+
+// Router file per flat root. Defaults to routes/<root>.ts; a root whose router
+// lives elsewhere must be named here, or the scan fails asking for it.
+const ROUTER_FILE: Record<string, string> = { docs: "documents.ts" };
 
 function mutatingTenantRoutes(): Array<{ method: string; path: string }> {
   const seen = new Set<string>();
@@ -219,23 +235,35 @@ describe("every mutating tenant route refuses a read-only caller (spec-596 ac-3)
     expect(row.title).toBe("Original title");
   });
 
-  it("flat mounts: every mutating handler of a flat-mounted tenant router takes its Memex from requireMemexId(c), never from the entity", async () => {
+  it("flat mounts: every mutating handler of every flat-mounted tenant router calls requireMemexId(c)", async () => {
     tagAc(AC_GUARD);
 
-    const { readFileSync } = await import("node:fs");
+    const { readFileSync, existsSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const fileFor: Record<string, string> = { docs: "documents.ts" };
-    for (const root of FLAT_TENANT_ROOTS) {
-      const src = readFileSync(join(__dirname, "../routes", fileFor[root] ?? `${root}.ts`), "utf-8");
+    const roots = flatTenantRoots();
+    expect(roots.length, "derived flat tenant roots").toBeGreaterThanOrEqual(6);
+    for (const root of roots) {
+      const file = join(__dirname, "../routes", ROUTER_FILE[root] ?? `${root}.ts`);
+      expect(existsSync(file), `flat root "${root}": name its router file in ROUTER_FILE, or exclude it with a reason`).toBe(true);
+      // Comments stripped, so a comment mentioning requireMemexId(c) cannot satisfy the scan.
+      const src = readFileSync(file, "utf-8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       const blocks = src.split(/\n(?=[a-zA-Z]+\.(?:get|post|put|patch|delete|on|use)\()/);
       const handlers = blocks.filter((b) => /^[a-zA-Z]+\.(post|put|patch|delete)\("/.test(b));
       // Tie the scan to the router table, so a handler the scan misses is a red test.
-      const tableCount = mutatingFlatTenantRoutes().filter((r) => r.path.split("/")[2] === root).length;
+      const tableCount = mutatingFlatRoutes().filter((r) => r.root === root).length;
       expect(handlers.length, `${root}: scanned handlers vs router table`).toBe(tableCount);
       for (const b of handlers) {
         const label = b.slice(0, b.indexOf("\n"));
-        expect(b.slice(0, 800), `${label} must take its Memex from requireMemexId(c)`).toMatch(/requireMemexId\(c\)/);
+        expect(b.slice(0, 800), `${label} must call requireMemexId(c)`).toMatch(/requireMemexId\(c\)/);
       }
+    }
+  });
+
+  it("flat mounts: every exclusion still names a flat root in the table (no stale entries)", () => {
+    tagAc(AC_GUARD);
+    const roots = new Set(mutatingFlatRoutes().map((r) => r.root));
+    for (const [why, list] of Object.entries(FLAT_EXCLUSIONS)) {
+      for (const root of list) expect(roots.has(root), `${why} exclusion "${root}" matches no flat root`).toBe(true);
     }
   });
 });
