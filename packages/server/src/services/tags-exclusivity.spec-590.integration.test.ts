@@ -24,7 +24,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents, memexes, tags } from "../db/schema.js";
 import { makeTestMemex } from "./test-helpers.js";
-import { getOrCreateTag, setTagOnDoc, listDocTags, formatTag } from "./tags.js";
+import { getOrCreateTag, setTagOnDoc, listDocTags, formatTag, renameTag } from "./tags.js";
 import type { RequestCtx } from "./mutate.js";
 
 const AC_32 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-32";
@@ -88,31 +88,53 @@ async function holdLock(lockSql: (c: postgres.ReservedSql) => Promise<unknown>):
   };
 }
 
-/** Wait until at least `n` backends are blocked, directly or through one another,
- *  behind the holder. Fails loudly rather than letting the test pass vacuously. */
-async function waitForBlocked(holderPid: number, n: number, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const rows = await side<{ pid: number; blockers: number[] }[]>`
-      SELECT pid, pg_blocking_pids(pid) AS blockers
-        FROM pg_stat_activity
-       WHERE datname = current_database() AND wait_event_type = 'Lock'
-    `;
-    const behind = new Set<number>([holderPid]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const r of rows) {
-        if (!behind.has(r.pid) && r.blockers.some((b) => behind.has(b))) {
-          behind.add(r.pid);
-          grew = true;
-        }
+/** How many backends are blocked, directly or through one another, behind `holderPid`. */
+async function blockedBehind(holderPid: number): Promise<number> {
+  const rows = await side<{ pid: number; blockers: number[] }[]>`
+    SELECT pid, pg_blocking_pids(pid) AS blockers
+      FROM pg_stat_activity
+     WHERE datname = current_database() AND wait_event_type = 'Lock'
+  `;
+  const behind = new Set<number>([holderPid]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const r of rows) {
+      if (!behind.has(r.pid) && r.blockers.some((b) => behind.has(b))) {
+        behind.add(r.pid);
+        grew = true;
       }
     }
-    if (behind.size - 1 >= n) return;
+  }
+  return behind.size - 1;
+}
+
+/** Wait until at least `n` backends are blocked behind the holder, or until `settled()`
+ *  reports the write under test finished without queueing (then returns false). Fails
+ *  loudly on timeout rather than letting the test pass vacuously. */
+async function waitForBlocked(
+  holderPid: number,
+  n: number,
+  settled: () => boolean = () => false,
+  timeoutMs = 10_000,
+): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if ((await blockedBehind(holderPid)) >= n) return true;
+    if (settled()) return false;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error(`waitForBlocked: fewer than ${n} backend(s) blocked behind pid ${holderPid} after ${timeoutMs}ms`);
+}
+
+/** Track a promise's settlement without consuming its result (it is awaited later). */
+function track<T>(p: Promise<T>): { promise: Promise<T>; settled: () => boolean } {
+  let done = false;
+  p.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  return { promise: p, settled: () => done };
 }
 
 describe("spec-590 ac-32: one value per scope on a Spec, case-insensitively", () => {
@@ -188,7 +210,10 @@ describe("spec-590 ac-32: concurrent applies of different same-scope tags leave 
 });
 
 describe("spec-590 ac-32: the tag transaction locks only the Spec's row, FOR NO KEY UPDATE", () => {
-  it("mid-apply, exactly the tagged Spec's documents row is locked, and not FOR UPDATE", async () => {
+  // What this proves, precisely: among the fixture Memex's documents rows, at the point
+  // the apply has reached its same-scope clear (after its row lock, before its insert),
+  // only the tagged Spec's row is locked, and by a lock weaker than FOR UPDATE.
+  it("before its insert, an apply holds a lock on only the tagged Spec among the Memex's documents, and not FOR UPDATE", async () => {
     tagAc(AC_32);
     const memexId = await freshMemex("s590lk");
     const spec = await makeSpec(memexId, "spec-1");
@@ -246,5 +271,98 @@ describe("spec-590 ac-32: the tag transaction locks only the Spec's row, FOR NO 
 
     await expect(setTagOnDoc(ctx, memexId, foreignSpec, t)).rejects.toThrow(/not found/i);
     expect(await listDocTags(foreignMemex, foreignSpec)).toEqual([]);
+  });
+});
+
+// spec-590 t-5 review (MEDIUM 2): a catalogue rename that moves a tag INTO a scope must
+// not race an apply in that scope into leaving two values on one Spec. renameTag's own
+// guard counts the Specs that would end up doubled, but read before the apply commits,
+// that count is stale. Renames and applies in one Memex are serialised by an advisory
+// lock (exclusive for a rename, shared for an apply), and an apply re-reads its tag's
+// scope under that lock, so whichever goes first, the Spec ends with one value or the
+// rename is refused.
+describe("spec-590 ac-32: a rename into a scope and an apply in it serialise", () => {
+  async function fixture(label: string) {
+    const memexId = await freshMemex(label);
+    const spec = await makeSpec(memexId, "spec-1");
+    const x = await getOrCreateTag(ctx, memexId, "foo", "x");
+    const a = await getOrCreateTag(ctx, memexId, "milestone", "a");
+    return { memexId, spec, x, a };
+  }
+
+  it("rename first: the apply waits, then its clear sees the renamed tag and drops it", async () => {
+    tagAc(AC_32);
+    const { memexId, spec, x, a } = await fixture("s590rn1");
+    await setTagOnDoc(ctx, memexId, spec, x);
+
+    // Pause the rename at its UPDATE, after its guard has counted (nothing to refuse yet).
+    const holder = await holdLock((c) => c`SELECT id FROM tags WHERE id = ${x.id}::uuid FOR UPDATE`);
+    let rename = track(Promise.resolve<unknown>(null));
+    let apply = track(Promise.resolve<unknown>(null));
+    try {
+      rename = track(renameTag(ctx, memexId, x.id, "milestone", "x"));
+      await waitForBlocked(holder.pid, 1);
+      apply = track(setTagOnDoc(ctx, memexId, spec, a));
+      // Either the apply queues behind the rename, or (without serialisation) it
+      // finishes while the rename is still open; both are judged by the outcome.
+      await waitForBlocked(holder.pid, 2, apply.settled);
+    } finally {
+      await holder.release();
+    }
+    await rename.promise;
+    await apply.promise;
+
+    expect(await scopeTags(memexId, spec, "milestone")).toEqual(["milestone::a"]);
+  });
+
+  it("apply first: the rename waits, then its guard sees both values and refuses", async () => {
+    tagAc(AC_32);
+    const { memexId, spec, x, a } = await fixture("s590rn2");
+    await setTagOnDoc(ctx, memexId, spec, x);
+
+    // Pause the apply at its insert (its FK check on the applied tag), after its clear.
+    const holder = await holdLock((c) => c`SELECT id FROM tags WHERE id = ${a.id}::uuid FOR UPDATE`);
+    let apply = track(Promise.resolve<unknown>(null));
+    let rename = track(Promise.resolve<unknown>(null));
+    try {
+      apply = track(setTagOnDoc(ctx, memexId, spec, a));
+      await waitForBlocked(holder.pid, 1);
+      rename = track(renameTag(ctx, memexId, x.id, "milestone", "x"));
+      await waitForBlocked(holder.pid, 2, rename.settled);
+    } finally {
+      await holder.release();
+    }
+    await apply.promise;
+    const outcome = await rename.promise.then(
+      () => "renamed",
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+
+    expect(outcome).toMatch(/two "milestone" values/);
+    expect(await scopeTags(memexId, spec, "milestone")).toEqual(["milestone::a"]);
+    expect((await listDocTags(memexId, spec)).map(formatTag).sort()).toEqual(["foo::x", "milestone::a"]);
+  });
+
+  it("applying the tag being renamed: the apply clears by the tag's scope as committed, not as it was read", async () => {
+    tagAc(AC_32);
+    const { memexId, spec, x, a } = await fixture("s590rn3");
+    await setTagOnDoc(ctx, memexId, spec, a);
+
+    // The apply holds a Tag object read as foo::x; the rename moves it into milestone.
+    const holder = await holdLock((c) => c`SELECT id FROM tags WHERE id = ${x.id}::uuid FOR UPDATE`);
+    let rename = track(Promise.resolve<unknown>(null));
+    let apply = track(Promise.resolve<unknown>(null));
+    try {
+      rename = track(renameTag(ctx, memexId, x.id, "milestone", "x"));
+      await waitForBlocked(holder.pid, 1);
+      apply = track(setTagOnDoc(ctx, memexId, spec, x));
+      await waitForBlocked(holder.pid, 2, apply.settled);
+    } finally {
+      await holder.release();
+    }
+    await rename.promise;
+    await apply.promise;
+
+    expect(await scopeTags(memexId, spec, "milestone")).toEqual(["milestone::x"]);
   });
 });

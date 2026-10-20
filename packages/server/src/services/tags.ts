@@ -18,6 +18,24 @@
 // column mirrors doc_assignees: a
 // single `added_by` FK to users (db/schema.ts) — passed here as `addedBy` (string|null),
 // NOT the author_name/author_namespace_id stub the pre-develop reference carried.
+//
+// Locks and their order (spec-590 dec-13; std-39 cl-2, cl-8). Scoped-tag exclusivity
+// is enforced here, not by a constraint, so two writers must never both act on a stale
+// view of a Spec's scopes:
+//   - an APPLY (setTagOnDoc) takes, in order: the Spec's documents row FOR NO KEY
+//     UPDATE (lockSpecRow), then the Memex's tag-scope advisory lock SHARED, then,
+//     through its insert's FK check, KEY SHARE on the applied tags row;
+//   - a RENAME (renameTag) takes, in order: the Memex's tag-scope advisory lock
+//     EXCLUSIVE, then the renamed tags row (its UPDATE). It never touches documents.
+// Applies share the advisory lock, so they only queue behind each other on the same
+// Spec's row. A rename excludes every apply in its Memex for the length of its short
+// transaction, so its exclusivity guard counts against committed links and an apply's
+// clear sees the tag scopes as committed. No cycle: an apply waits on a rename only for
+// the advisory lock, which a rename holds before anything else; a rename waits on an
+// apply only for the advisory lock too (it cannot hold it exclusively while any apply
+// holds it shared, so it never reaches a tags row an apply has key-shared), and holds
+// no documents row an apply could want. The tag path still holds exactly one documents
+// row lock.
 
 import { and, eq, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/connection.js";
@@ -202,13 +220,48 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * std-32 cl-8: the activity row a tag write emits carries WHO as well as HOW. An entry
  * point that knows only the actor's id (the MCP surface: reqCtx leaves actorName for
  * the service to resolve) gets the denormalised display name here, once, before the
- * write — one PK lookup, skipped when the ctx already carries the name. An unknown
- * actor id leaves the ctx as it was: attribution never breaks a write.
+ * write — one PK lookup, skipped when the ctx already carries the name. An actor id
+ * that names no user is DROPPED, as resolveActorColumns drops it: activity_log's
+ * actor_user_id is an FK to users, so carrying it would fail the sink's insert and
+ * lose the row. The write still goes through, unattributed, with its channel.
  */
 async function withActorName(ctx: RequestCtx): Promise<RequestCtx> {
   if (!ctx.actorUserId || ctx.actorName !== undefined) return ctx;
-  const { actorName } = await resolveActorColumns(ctx);
-  return actorName === null ? ctx : { ...ctx, actorName };
+  const actor = await resolveActorColumns(ctx);
+  if (actor.actorUserId === null) {
+    const { actorUserId: _phantom, ...rest } = ctx;
+    return rest;
+  }
+  return actor.actorName === null ? ctx : { ...ctx, actorName: actor.actorName };
+}
+
+/**
+ * The Memex-wide tag-scope advisory lock (see the lock order in the header). One key
+ * per Memex, from a stable hash of a namespaced string, so it collides with no other
+ * advisory lock in the codebase. Transaction-scoped: released at commit or rollback.
+ */
+function tagScopeLockKey(memexId: string): SQL {
+  return sql`hashtextextended(${`memex-tag-scope:${memexId}`}, 0)`;
+}
+
+async function shareTagScopeLock(tx: Tx, memexId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${tagScopeLockKey(memexId)})`);
+}
+
+async function excludeTagScopeLock(tx: Tx, memexId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${tagScopeLockKey(memexId)})`);
+}
+
+/** The applied tag's scope as committed now. Read under the shared tag-scope lock, so
+ *  a rename that moved it since the caller resolved the Tag is seen, and none can move
+ *  it again before this transaction commits. */
+async function currentScope(tx: Tx, memexId: string, tagId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ scope: tags.scope })
+    .from(tags)
+    .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)));
+  if (!row) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+  return row.scope;
 }
 
 /**
@@ -261,7 +314,9 @@ function sameScopeLinks(memexId: string, docId: string, scope: string, keepTagId
  *
  * spec-590 dec-13: the clear and the insert run in ONE transaction that first locks
  * the Spec's row (lockSpecRow), so two concurrent applies of different same-scope tags
- * queue instead of both landing. Every attach route funnels through here:
+ * queue instead of both landing; it then shares the Memex's tag-scope lock and clears
+ * by the tag's scope as committed, so a concurrent renameTag cannot slip a second value
+ * into the scope (lock order: the file header). Every attach route funnels through here:
  * applyTagString (MCP `spec update`, the in-app agent) and applyTagStrings (the REST
  * attach the TagPicker calls, and the e2e seeding surface).
  *
@@ -283,8 +338,10 @@ export async function setTagOnDoc(
     () =>
       db.transaction(async (tx) => {
         await lockSpecRow(tx, memexId, docId);
-        if (tag.scope !== null) {
-          await tx.delete(documentTags).where(sameScopeLinks(memexId, docId, tag.scope, tag.id));
+        await shareTagScopeLock(tx, memexId);
+        const scope = await currentScope(tx, memexId, tag.id);
+        if (scope !== null) {
+          await tx.delete(documentTags).where(sameScopeLinks(memexId, docId, scope, tag.id));
         }
         const [row] = await tx
           .insert(documentTags)
@@ -480,7 +537,44 @@ export async function renameTag(
 ): Promise<Mutated<Tag>> {
   const clean = validateTagInput(newScope, newValue);
 
-  const [tag] = await db
+  // Fan-out targets computed BEFORE the write; the data change is one set-based UPDATE.
+  const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
+
+  return mutate(ctx, curationKeys(memexId, "updated", affectedDocIds), () =>
+    // spec-590 t-5: the guards and the UPDATE run in ONE transaction behind the Memex's
+    // tag-scope lock, held EXCLUSIVE, so no apply can land between the guard's count
+    // and the rename (lock order: the file header).
+    db.transaction(async (tx) => {
+      await excludeTagScopeLock(tx, memexId);
+      await assertRenameAllowed(tx, memexId, tagId, clean);
+      try {
+        const [row] = await tx
+          .update(tags)
+          .set({ scope: clean.scope, value: clean.value })
+          .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+          .returning();
+        return row;
+      } catch (err) {
+        // Lost the check-then-write race: a concurrent writer took (scope, value) between
+        // our duplicate pre-check and this UPDATE. Map the CI-index violation to the SAME
+        // duplicate block so the caller never sees a raw 23505 (ac-38).
+        if (isUniqueViolation(err)) throw duplicateBlock(formatTag(clean));
+        throw err;
+      }
+    }),
+  );
+}
+
+/** renameTag's guards, read inside its transaction: the tag exists here, no OTHER tag
+ *  already holds the target (scope, value) case-insensitively, and no Spec would end
+ *  up with two values in the destination scope. Throws; writes nothing. */
+async function assertRenameAllowed(
+  tx: Tx,
+  memexId: string,
+  tagId: string,
+  clean: ParsedTag,
+): Promise<void> {
+  const [tag] = await tx
     .select()
     .from(tags)
     .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
@@ -492,7 +586,7 @@ export async function renameTag(
     clean.scope === null
       ? isNull(tags.scope)
       : sql`lower(${tags.scope}) = lower(${clean.scope})`;
-  const [dup] = await db
+  const [dup] = await tx
     .select()
     .from(tags)
     .where(
@@ -509,47 +603,26 @@ export async function renameTag(
   // (b) SCOPE-EXCLUSIVITY — only meaningful when moving INTO a scope. Count DISTINCT
   // Specs that carry THIS tag and ALSO carry some other tag already in the new scope
   // (a different value): those would end up with two values in one scope. One query.
-  if (clean.scope !== null) {
-    const [{ n }] = (await db.execute(sql`
-      SELECT count(DISTINCT dt1.document_id)::int AS n
-      FROM document_tags dt1
-      JOIN document_tags dt2
-        ON dt2.document_id = dt1.document_id AND dt2.memex_id = dt1.memex_id
-      JOIN tags t2 ON t2.id = dt2.tag_id
-      WHERE dt1.memex_id = ${memexId}
-        AND dt1.tag_id = ${tagId}
-        AND t2.id <> ${tagId}
-        AND lower(t2.scope) = lower(${clean.scope})
-        AND lower(t2.value) <> lower(${clean.value})
-    `)) as unknown as Array<{ n: number }>;
-    if (n > 0) {
-      throw new ValidationError(
-        `Renaming into the "${clean.scope}" scope would put two "${clean.scope}" ` +
-          `values on ${n} Spec${n === 1 ? "" : "s"} that already use it. ` +
-          `Resolve those first.`,
-      );
-    }
+  if (clean.scope === null) return;
+  const [{ n }] = (await tx.execute(sql`
+    SELECT count(DISTINCT dt1.document_id)::int AS n
+    FROM document_tags dt1
+    JOIN document_tags dt2
+      ON dt2.document_id = dt1.document_id AND dt2.memex_id = dt1.memex_id
+    JOIN tags t2 ON t2.id = dt2.tag_id
+    WHERE dt1.memex_id = ${memexId}
+      AND dt1.tag_id = ${tagId}
+      AND t2.id <> ${tagId}
+      AND lower(t2.scope) = lower(${clean.scope})
+      AND lower(t2.value) <> lower(${clean.value})
+  `)) as unknown as Array<{ n: number }>;
+  if (n > 0) {
+    throw new ValidationError(
+      `Renaming into the "${clean.scope}" scope would put two "${clean.scope}" ` +
+        `values on ${n} Spec${n === 1 ? "" : "s"} that already use it. ` +
+        `Resolve those first.`,
+    );
   }
-
-  // Fan-out targets computed BEFORE the write; the data change is one set-based UPDATE.
-  const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
-
-  return mutate(ctx, curationKeys(memexId, "updated", affectedDocIds), async () => {
-    try {
-      const [row] = await db
-        .update(tags)
-        .set({ scope: clean.scope, value: clean.value })
-        .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-        .returning();
-      return row;
-    } catch (err) {
-      // Lost the check-then-write race: a concurrent writer took (scope, value) between
-      // our duplicate pre-check and this UPDATE. Map the CI-index violation to the SAME
-      // duplicate block so the caller never sees a raw 23505 (ac-38).
-      if (isUniqueViolation(err)) throw duplicateBlock(formatTag(clean));
-      throw err;
-    }
-  });
 }
 
 /**

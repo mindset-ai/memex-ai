@@ -32,7 +32,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { createDocDraft } from "../services/documents.js";
-import { getOrCreateTag, setTagOnDoc, listDocTags } from "../services/tags.js";
+import { getOrCreateTag, setTagOnDoc, listDocTags, applyTagString } from "../services/tags.js";
 import { startActivityLogSink, _stopActivityLogSink } from "../services/activity-log.js";
 import { parseRef } from "../services/refs.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
@@ -144,27 +144,38 @@ async function makeSpec(title: string): Promise<{ id: string; ref: string }> {
 
 type Row = { actorUserId: string | null; actorName: string | null; channel: string };
 
-/** Poll until `n` document/updated rows for the Spec have landed: the sink persists on
- *  a detached promise. Fails loudly instead of judging an empty set. */
+async function readTagRows(docId: string): Promise<Row[]> {
+  return db
+    .select({
+      actorUserId: activityLog.actorUserId,
+      actorName: activityLog.actorName,
+      channel: activityLog.channel,
+    })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.briefId, docId),
+        eq(activityLog.entity, "document"),
+        eq(activityLog.action, "updated"),
+      ),
+    );
+}
+
+/** The document/updated rows for the Spec, once exactly `n` have landed: the sink
+ *  persists on a detached promise, so poll until `n` arrive, then settle briefly and
+ *  read again so a late extra row fails the count instead of slipping past it. Fails
+ *  loudly instead of judging an empty set. */
 async function tagRows(docId: string, n: number, timeoutMs = 5000): Promise<Row[]> {
   const start = Date.now();
   let rows: Row[] = [];
   while (Date.now() - start < timeoutMs) {
-    rows = await db
-      .select({
-        actorUserId: activityLog.actorUserId,
-        actorName: activityLog.actorName,
-        channel: activityLog.channel,
-      })
-      .from(activityLog)
-      .where(
-        and(
-          eq(activityLog.briefId, docId),
-          eq(activityLog.entity, "document"),
-          eq(activityLog.action, "updated"),
-        ),
-      );
-    if (rows.length >= n) return rows;
+    rows = await readTagRows(docId);
+    if (rows.length >= n) {
+      await new Promise((r) => setTimeout(r, 250));
+      const settled = await readTagRows(docId);
+      expect(settled).toHaveLength(n);
+      return settled;
+    }
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error(`tagRows: ${rows.length} of ${n} document/updated rows for ${docId} after ${timeoutMs}ms`);
@@ -218,5 +229,22 @@ describe("spec-590 t-5: tag attach and remove are attributed over REST", () => {
     expect(res.status).toBe(200);
     expect(await listDocTags(memexId, spec.id)).toEqual([]);
     expectAttributed(await tagRows(spec.id, 1), "rest_ui");
+  });
+});
+
+// spec-590 t-5 review (MEDIUM 1): an actor id that names no user must degrade to an
+// unattributed row, never lose the row. activity_log.actor_user_id is an FK to users, so
+// carrying the phantom id onto the event made the sink's insert fail (swallowed), and
+// the tag write vanished from the timeline. Mirrors resolveActorColumns.
+describe("spec-590 t-5: an unknown actor id still leaves an activity row", () => {
+  it("a tag attach whose actor id names no user writes a row with a NULL actor and the channel", async () => {
+    const spec = await makeSpec("Phantom actor");
+    await applyTagString(
+      { actorUserId: crypto.randomUUID(), channel: "mcp" },
+      memexId,
+      spec.id,
+      "milestone::phantom",
+    );
+    expect(await tagRows(spec.id, 1)).toEqual([{ actorUserId: null, actorName: null, channel: "mcp" }]);
   });
 });
