@@ -36,38 +36,65 @@
 // pass a key placed later directly after `k`, which is why it is not the tool
 // for separating a tie.
 //
-// LENGTH. Keys stay short under realistic use. Appending after the last key or
-// prepending before the first steps by one digit, so a key grows by about one
-// character per 61 such placements. Inside a gap the key is the midpoint, so
-// random placements stay logarithmically short; the worst case for ANY scheme
-// that never renumbers — every placement at the same spot of one gap — grows by
-// about one character per 5–6 placements (55–65 characters after 300).
-// A key is at most 256 characters, in and out: a longer input is refused, and
-// so is a gap that would need a longer result (re-key a neighbour instead).
-// Every walk over a key is one pass, so the cap also bounds the work.
+// OPEN ENDS WORK AT FIXED WIDTH. Appending after the last key and prepending
+// before the first are the board's commonest moves (every new Spec appends; a hot
+// fix goes to the top), so they must not grow keys. A key at an open end is read
+// as a fixed-width base-62 number of width w = max(its length, 5) — padding a
+// short key with `0` digits does not change its value — and stepped by one unit
+// at that width:
+//   • append (`keyBetween(k, null)`): k + 1, with carry. A result ending in `0`
+//     (only after a carry) takes `1` as its last digit instead, which keeps it
+//     valid and still larger. Only a key that is all `z` (at width ≥ 5) has no
+//     larger value at its width; it extends to k + `V`.
+//   • prepend (`keyBetween(null, k)`): k − 1, with borrow. A result ending in
+//     `0` steps down once more (it would otherwise strip to a PREFIX of k, like
+//     `V` for `V0001`). Only the floor of a width, `0…01`, has no smaller value;
+//     it extends to w zeros + `z`.
+// So consecutive appends or prepends stay at their width: 31 × 62^4 appends from
+// a mid-space key before a fifth-digit carry runs out (measured: 100,000 of
+// either from a seed stay 5 characters). A group at an open end is the run of
+// consecutive appends or prepends.
+//
+// LENGTH. Inside a gap the key is the midpoint, so random placements stay
+// logarithmically short; the worst case for ANY scheme that never renumbers —
+// every placement at the same spot of one gap — grows by about one character
+// per 5–6 placements (55–65 characters after 300). A key is at most 256
+// characters, in and out: a longer input is refused, and so is a gap that
+// would need a longer result (re-key a neighbour instead). Every walk over a
+// key is one pass, so the cap also bounds the work.
 //
 // SEED FORMAT. `boardSeedKey(i)` is the key a migration gives the i-th existing
-// Spec: four fixed-width base-62 digits of `i`, then the digit `V`. Equivalently,
-// the 5-digit base-62 number `i × 62 + 31` — evenly spaced 62 apart, with `V`
-// (31) as the last digit so no seed ends in `0`. It holds `0 ≤ i < 62^4`
-// (14,776,336 Specs per board). In plain SQL, from `n = row_number() OVER (…)`,
-// with A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz':
+// Spec: the number 31 × 62³ + i as four fixed-width base-62 digits, then the
+// digit `V` — so seeds start at `V000V`, in the MIDDLE of the space, leaving as
+// much room above the first seed as below the last. Equivalently the 5-digit
+// number `(31 × 62³ + i) × 62 + 31`: evenly spaced 62 apart, with `V` (31) as the
+// last digit so no seed ends in `0`. It holds `0 ≤ i < 31 × 62³` (7,388,168
+// Specs per board). In plain SQL, from `n = row_number() OVER (…)`, with
+// A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' and
+// m = n + 7388168:
 //
-//   substr(A, (n / 238328)::int % 62 + 1, 1) || substr(A, (n / 3844)::int % 62 + 1, 1) ||
-//   substr(A, (n / 62)::int % 62 + 1, 1)     || substr(A, (n % 62)::int + 1, 1)        || 'V'
+//   substr(A, (m / 238328)::int % 62 + 1, 1) || substr(A, (m / 3844)::int % 62 + 1, 1) ||
+//   substr(A, (m / 62)::int % 62 + 1, 1)     || substr(A, (m % 62)::int + 1, 1)        || 'V'
 //
 // (integer division throughout; `row_number()` is bigint, and its division
-// truncates). For n ≥ 62^4 this SQL wraps SILENTLY — the top digit rolls over
-// and the order breaks — where `boardSeedKey` throws, so a migration must guard
-// n itself. Between two adjacent seeds there is always a key of at most five
-// characters, and keys exist before the first seed and after the last.
+// truncates). For n ≥ 31 × 62³ this SQL wraps SILENTLY — the top digit rolls
+// over and the order breaks — where `boardSeedKey` throws, so a migration must
+// guard n itself. Between two adjacent seeds there is always a key of at most
+// five characters, and keys exist before the first seed and after the last.
 
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE = DIGITS.length;
+const LARGEST = BASE - 1;
 /** The open top of a gap: one past the largest digit, so `[BASE]` is the fraction 1. */
 const TOP = BASE;
+/** The digit `V`: the seed tail, the empty board's key, the all-`z` append's extension. */
+const MIDDLE = 31;
+/** The narrowest width an open-ended append or prepend steps at. */
+const OPEN_WIDTH = 5;
 const SEED_WIDTH = 4;
-const SEED_LIMIT = BASE ** SEED_WIDTH;
+/** Seeds start at `V000`: 31 × 62³, the middle of the 4-digit space. */
+const SEED_OFFSET = MIDDLE * BASE ** (SEED_WIDTH - 1);
+const SEED_LIMIT = BASE ** SEED_WIDTH - SEED_OFFSET;
 const SEED_TAIL = "V";
 const KEY_GRAMMAR = /^[0-9A-Za-z]*[1-9A-Za-z]$/;
 /** Longest key accepted or returned — bounds every walk over a key's digits. */
@@ -76,13 +103,11 @@ const MAX_KEY_LENGTH = 256;
 const MAX_GROUP = 500;
 
 type Digits = readonly number[];
-/** Where to put a key when a gap allows several of the shortest length. */
-type Lean = "low" | "mid" | "high";
-interface Gap {
-  readonly lo: Digits;
-  readonly hi: Digits;
-  readonly lean: Lean;
-}
+/** An append (open top), a prepend (open bottom), or a gap with both ends known. */
+type Gap =
+  | { readonly kind: "append"; readonly lo: Digits }
+  | { readonly kind: "prepend"; readonly hi: Digits }
+  | { readonly kind: "mid"; readonly lo: Digits; readonly hi: Digits };
 
 function toDigits(key: string): Digits {
   if (typeof key === "string" && key.length > MAX_KEY_LENGTH) {
@@ -100,13 +125,29 @@ function toKey(digits: Digits): string {
   return digits.map((d) => DIGITS[d]).join("");
 }
 
+/** Refuse a result past the cap rather than return a key the module would refuse. */
+function capped(out: number[]): number[] {
+  if (out.length > MAX_KEY_LENGTH) {
+    throw new RangeError(
+      `Board key too long: the gap needs ${out.length} characters (at most ${MAX_KEY_LENGTH}); re-key a neighbour`,
+    );
+  }
+  return out;
+}
+
+/** `k` read at width max(length, OPEN_WIDTH): padding with 0 digits keeps its value. */
+function atOpenWidth(k: Digits): number[] {
+  return [...k, ...new Array<number>(Math.max(0, OPEN_WIDTH - k.length)).fill(0)];
+}
+
 /**
  * A shortest digit string strictly between `lo` and `hi` that is not a prefix
- * of `hi`, placed per `lean`; it never ends in 0. `lo` is a key's digits (or
- * empty, meaning 0); `hi` is a key's digits, or ends in TOP (the open top of the
- * gap). Requires lo < hi as fractions. One pass over the digits: O(length).
+ * of `hi`, at the midpoint of the digit where they part; it never ends in 0.
+ * `lo` is a key's digits (or empty, meaning 0); `hi` is a key's digits, or ends
+ * in TOP (the open top of the gap). Requires lo < hi as fractions. One pass over
+ * the digits: O(length).
  */
-function between(lo: Digits, hi: Digits, lean: Lean): number[] {
+function between(lo: Digits, hi: Digits): number[] {
   const out: number[] = [];
   let i = 0;
   // The shared prefix.
@@ -121,70 +162,114 @@ function between(lo: Digits, hi: Digits, lean: Lean): number[] {
     l = lo[++i] ?? 0;
     h = TOP;
   }
-  out.push(lean === "low" ? l + 1 : lean === "high" ? h - 1 : Math.floor((l + h) / 2));
-  if (out.length > MAX_KEY_LENGTH) {
-    throw new RangeError(
-      `Board key too long: the gap needs ${out.length} characters (at most ${MAX_KEY_LENGTH}); re-key a neighbour`,
-    );
+  out.push(Math.floor((l + h) / 2));
+  return capped(out);
+}
+
+/**
+ * The key one unit above `k` at width max(length, 5), with carry; a result ending
+ * in 0 takes 1 instead. Only an all-`z` key (no larger value at its width) extends,
+ * to `k + V`. See OPEN ENDS in the module comment.
+ */
+function after(k: Digits): number[] {
+  const out = atOpenWidth(k);
+  let i = out.length - 1;
+  while (i >= 0 && out[i] === LARGEST) i--;
+  if (i < 0) return capped([...k, MIDDLE]);
+  out[i] += 1;
+  out.fill(0, i + 1);
+  if (out[out.length - 1] === 0) out[out.length - 1] = 1;
+  return capped(out);
+}
+
+/** One unit below `digits` at their own width, with borrow; null below zero. */
+function decrement(digits: Digits): number[] | null {
+  const out = [...digits];
+  let i = out.length - 1;
+  while (i >= 0 && out[i] === 0) i--;
+  if (i < 0) return null;
+  out[i] -= 1;
+  out.fill(LARGEST, i + 1);
+  return out;
+}
+
+/**
+ * The key one unit below `k` at width max(length, 5), with borrow; a result
+ * ending in 0 steps down once more, so it is never a prefix of `k`. Only the
+ * floor of a width (`0…01`) extends, to w zeros + `z`. See OPEN ENDS.
+ */
+function before(k: Digits): number[] {
+  const padded = atOpenWidth(k);
+  let out = decrement(padded);
+  if (out !== null && out[padded.length - 1] === 0) out = decrement(out);
+  if (out === null || out.every((d) => d === 0)) {
+    return capped([...new Array<number>(padded.length).fill(0), LARGEST]);
   }
   return out;
 }
 
 /** Turn the public (a, b) pair into a validated gap. */
 function gapOf(a: string | null, b: string | null): Gap {
-  const lo = a === null ? [] : toDigits(a);
-  if (b === null) return { lo, hi: [TOP], lean: a === null ? "mid" : "low" };
+  if (a === null && b === null) return { kind: "mid", lo: [], hi: [TOP] };
+  if (b === null) return { kind: "append", lo: toDigits(a as string) };
+  if (a === null) return { kind: "prepend", hi: toDigits(b) };
+  const lo = toDigits(a);
   const hi = toDigits(b);
-  if (a === null) return { lo, hi, lean: "high" };
-  if (a === b) return { lo, hi: [...lo, TOP], lean: "mid" };
+  if (a === b) return { kind: "mid", lo, hi: [...lo, TOP] };
   if (a > b) throw new RangeError(`Board keys out of order: ${JSON.stringify(a)} > ${JSON.stringify(b)}`);
-  return { lo, hi, lean: "mid" };
+  return { kind: "mid", lo, hi };
+}
+
+function keyIn(gap: Gap): Digits {
+  if (gap.kind === "append") return after(gap.lo);
+  if (gap.kind === "prepend") return before(gap.hi);
+  return between(gap.lo, gap.hi);
 }
 
 /** Bisect a gap into `n` keys, appended to `out` in ascending order. */
 function bisectInto(lo: Digits, hi: Digits, n: number, out: Digits[]): void {
   if (n === 0) return;
   const half = Math.floor(n / 2);
-  const mid = between(lo, hi, "mid");
+  const mid = between(lo, hi);
   bisectInto(lo, mid, half, out);
   out.push(mid);
   bisectInto(mid, hi, n - half - 1, out);
 }
 
-function keysIn({ lo, hi, lean }: Gap, n: number): Digits[] {
+function keysIn(gap: Gap, n: number): Digits[] {
   const keys: Digits[] = [];
-  if (lean === "low") {
-    // Append: each key steps just past the previous one.
-    for (let prev = lo; keys.length < n; ) keys.push((prev = between(prev, hi, "low")));
+  if (gap.kind === "append") {
+    // Consecutive appends: each key one unit past the previous one.
+    for (let prev = gap.lo; keys.length < n; ) keys.push((prev = after(prev)));
     return keys;
   }
-  if (lean === "high") {
-    // Prepend: each key steps just below the next one.
-    for (let next = hi; keys.length < n; ) keys.push((next = between(lo, next, "high")));
+  if (gap.kind === "prepend") {
+    // Consecutive prepends: each key one unit below the next one.
+    for (let next = gap.hi; keys.length < n; ) keys.push((next = before(next)));
     return keys.reverse();
   }
   // Inside a gap: bisect, so the group shares the gap evenly.
-  bisectInto(lo, hi, n, keys);
+  bisectInto(gap.lo, gap.hi, n, keys);
   return keys;
 }
 
 /**
  * A key strictly between `a` and `b` — `null` means open-ended: `a = null` is
- * before the first key, `b = null` after the last. `a === b` is a placement
- * between rows tied on that key: it returns `a + "V"`, but callers should pass
- * distinct neighbours (see the module comment). Throws RangeError for a
- * malformed key, a key over 256 characters, a > b, or a gap whose key would
- * exceed 256 characters.
+ * before the first key, `b = null` after the last (both stepped at fixed width,
+ * see OPEN ENDS). `a === b` is a placement between rows tied on that key: it
+ * returns `a + "V"`, but callers should pass distinct neighbours (see the module
+ * comment). Throws RangeError for a malformed key, a key over 256 characters,
+ * a > b, or a gap whose key would exceed 256 characters.
  */
 export function keyBetween(a: string | null, b: string | null): string {
-  const { lo, hi, lean } = gapOf(a, b);
-  return toKey(between(lo, hi, lean));
+  return toKey(keyIn(gapOf(a, b)));
 }
 
 /**
  * `n` strictly ascending keys, all in the one gap `keyBetween(a, b)` would use —
- * for placing a group together. Throws RangeError as `keyBetween` does, and for
- * an `n` that is not an integer in [0, 500].
+ * for placing a group together. At an open end they are consecutive appends or
+ * prepends. Throws RangeError as `keyBetween` does, and for an `n` that is not
+ * an integer in [0, 500].
  */
 export function keysBetween(a: string | null, b: string | null, n: number): string[] {
   if (!Number.isInteger(n) || n < 0 || n > MAX_GROUP) {
@@ -194,15 +279,17 @@ export function keysBetween(a: string | null, b: string | null, n: number): stri
 }
 
 /**
- * The seed key for the i-th Spec on a board: `i` as four fixed-width base-62
- * digits, then `V`. A migration generates the same string in plain SQL (see the
- * module comment), so the two can be asserted equal.
+ * The seed key for the i-th Spec on a board: 31 × 62³ + i as four fixed-width
+ * base-62 digits, then `V` — seeds start mid-space at `V000V`. A migration
+ * generates the same string in plain SQL (see the module comment), so the two
+ * can be asserted equal.
  */
 export function boardSeedKey(i: number): string {
   if (!Number.isInteger(i) || i < 0 || i >= SEED_LIMIT) {
     throw new RangeError(`Seed index must be an integer in [0, ${SEED_LIMIT}), got ${i}`);
   }
-  const digits = Array.from({ length: SEED_WIDTH }, (_, p) => Math.floor(i / BASE ** (SEED_WIDTH - 1 - p)) % BASE);
+  const n = SEED_OFFSET + i;
+  const digits = Array.from({ length: SEED_WIDTH }, (_, p) => Math.floor(n / BASE ** (SEED_WIDTH - 1 - p)) % BASE);
   return toKey(digits) + SEED_TAIL;
 }
 

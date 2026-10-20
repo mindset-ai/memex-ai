@@ -184,14 +184,20 @@ describe('spec-455 t-1 — keys exist in every gap (ac-13)', () => {
   });
 });
 
+/** Seeds start in the middle of the 4-digit space: index i encodes 31·62³ + i. */
+const SEED_OFFSET = 31 * 62 ** 3;
+const SEED_LIMIT = 62 ** 4 - SEED_OFFSET;
+
 describe('spec-455 t-1 — seeded keys (ac-13)', () => {
-  it('is fixed width, base-62, ends in V, and ascends with the index', () => {
+  it('is fixed width, base-62, ends in V, starts mid-space and ascends with the index', () => {
     tagAc(AC(13));
-    expect(boardSeedKey(1)).toBe('0001V');
-    expect(boardSeedKey(61)).toBe('000zV');
-    expect(boardSeedKey(62)).toBe('0010V');
-    expect(boardSeedKey(3844)).toBe('0100V');
-    expect(boardSeedKey(62 ** 4 - 1)).toBe('zzzzV');
+    expect(boardSeedKey(0)).toBe('V000V');
+    expect(boardSeedKey(1)).toBe('V001V');
+    expect(boardSeedKey(61)).toBe('V00zV');
+    expect(boardSeedKey(62)).toBe('V010V');
+    expect(boardSeedKey(3844)).toBe('V100V');
+    expect(boardSeedKey(SEED_LIMIT - 1)).toBe('zzzzV');
+    expect(SEED_LIMIT).toBe(31 * 62 ** 3);
     const seeds = Array.from({ length: 2000 }, (_, i) => boardSeedKey(i + 1));
     for (const s of seeds) expect(s).toMatch(/^[0-9A-Za-z]{4}V$/);
     expectStrictlyAscending(seeds);
@@ -200,7 +206,7 @@ describe('spec-455 t-1 — seeded keys (ac-13)', () => {
   it('refuses an index the fixed width cannot hold', () => {
     tagAc(AC(13));
     expect(() => boardSeedKey(-1)).toThrow(/Seed index/);
-    expect(() => boardSeedKey(62 ** 4)).toThrow(/Seed index/);
+    expect(() => boardSeedKey(SEED_LIMIT)).toThrow(/Seed index/);
     expect(() => boardSeedKey(2.5)).toThrow(/Seed index/);
   });
 
@@ -214,21 +220,102 @@ describe('spec-455 t-1 — seeded keys (ac-13)', () => {
     }
     expect(keyBetween(null, seeds[0]) < seeds[0]).toBe(true);
     expect(keyBetween(seeds[seeds.length - 1], null) > seeds[seeds.length - 1]).toBe(true);
-    expect(keyBetween(boardSeedKey(62 ** 4 - 1), null) > 'zzzzV').toBe(true);
+    expect(keyBetween(boardSeedKey(SEED_LIMIT - 1), null) > 'zzzzV').toBe(true);
+    // Equal room on both sides of the seeds: the first seed is as far from the floor
+    // as the last possible seed is from the ceiling.
+    expect(boardSeedKey(0) > 'U').toBe(true);
+    expect(keyBetween(null, boardSeedKey(1)).length).toBe(5);
   });
 });
 
 describe('spec-455 t-1 — keys stay short under realistic use (ac-13)', () => {
-  it('appending or prepending 500 times grows by about one character per 61 placements', () => {
+  it('100,000 consecutive appends after a seed stay at most 8 characters, strictly ascending', () => {
     tagAc(AC(13));
     let last = boardSeedKey(40);
+    let maxLength = 0;
+    const breaks: string[] = [];
+    for (let i = 0; i < 100_000; i++) {
+      const next = keyBetween(last, null);
+      if (!(last < next) || !/^[0-9A-Za-z]*[1-9A-Za-z]$/.test(next)) breaks.push(`${last} -> ${next}`);
+      maxLength = Math.max(maxLength, next.length);
+      last = next;
+    }
+    expect(breaks).toEqual([]);
+    expect(maxLength).toBeLessThanOrEqual(8);
+  });
+
+  it('100,000 consecutive prepends before the first seed stay at most 8 characters, strictly descending', () => {
+    tagAc(AC(13));
     let first = boardSeedKey(1);
-    for (let i = 0; i < 500; i++) {
+    let maxLength = 0;
+    const breaks: string[] = [];
+    for (let i = 0; i < 100_000; i++) {
+      const next = keyBetween(null, first);
+      if (!(next < first) || first.startsWith(next) || !/^[0-9A-Za-z]*[1-9A-Za-z]$/.test(next)) {
+        breaks.push(`${next} <- ${first}`);
+      }
+      maxLength = Math.max(maxLength, next.length);
+      first = next;
+    }
+    expect(breaks).toEqual([]);
+    expect(maxLength).toBeLessThanOrEqual(8);
+  });
+
+  it('appends and prepends from an empty board stay short too', () => {
+    tagAc(AC(13));
+    let last = keyBetween(null, null);
+    let first = last;
+    for (let i = 0; i < 100_000; i++) {
       last = keyBetween(last, null);
       first = keyBetween(null, first);
     }
-    expect(last.length).toBeLessThanOrEqual(10);
-    expect(first.length).toBeLessThanOrEqual(14);
+    expect(last.length).toBeLessThanOrEqual(8);
+    expect(first.length).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('spec-455 t-1 — open-ended placement works at fixed width (ac-13)', () => {
+  it('an append increments the key as a fixed-width (at least 5-digit) base-62 number', () => {
+    tagAc(AC(13));
+    expect(keyBetween('V001V', null)).toBe('V001W');
+    expect(keyBetween('V001z', null)).toBe('V0021'); // carry; a result ending in 0 skips to 1
+    expect(keyBetween('Vzzzz', null)).toBe('W0001');
+    expect(keyBetween('V', null)).toBe('V0001'); // short keys are read at width 5
+    expect(keyBetween('zz', null)).toBe('zz001');
+    expect(keyBetween('V001VV', null)).toBe('V001VW'); // longer keys keep their width
+  });
+
+  it('extends only when every digit is already the largest', () => {
+    tagAc(AC(13));
+    expect(keyBetween('zzzzz', null)).toBe('zzzzzV');
+    expect(keyBetween('zzzzzV', null)).toBe('zzzzzW');
+    expect(() => keyBetween('z'.repeat(256), null)).toThrow(/too long/);
+    expect(keyBetween('z'.repeat(255), null)).toBe(`${'z'.repeat(255)}V`);
+  });
+
+  it('a prepend decrements the key at the same fixed width, never returning a prefix of it', () => {
+    tagAc(AC(13));
+    expect(keyBetween(null, 'V001V')).toBe('V001U');
+    expect(keyBetween(null, 'V0011')).toBe('V000z'); // a result ending in 0 skips to the next lower
+    expect(keyBetween(null, 'V0001')).toBe('Uzzzz'); // not 'V', which is a prefix of 'V0001'
+    expect(keyBetween(null, 'V')).toBe('Uzzzz');
+    expect(keyBetween(null, '1')).toBe('0zzzz');
+    expect(keyBetween(null, 'V001VV')).toBe('V001VU');
+  });
+
+  it('extends downward only at the floor of its width', () => {
+    tagAc(AC(13));
+    expect(keyBetween(null, '00001')).toBe('00000z');
+    expect(keyBetween(null, '00000z')).toBe('00000y');
+    expect(keyBetween(null, '000002')).toBe('000001');
+    expect(keyBetween(null, '000001')).toBe('000000z');
+    expect(() => keyBetween(null, `${'0'.repeat(255)}1`)).toThrow(/too long/);
+  });
+
+  it('a group at an open end is the run of consecutive appends or prepends', () => {
+    tagAc(AC(13));
+    expect(keysBetween('V001V', null, 3)).toEqual(['V001W', 'V001X', 'V001Y']);
+    expect(keysBetween(null, 'V001V', 3)).toEqual(['V001S', 'V001T', 'V001U']);
   });
 
   it('300 placements at the same spot of one gap stay under 70 characters', () => {
