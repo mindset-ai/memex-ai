@@ -19,7 +19,7 @@
 
 export const NON_TIMELINE_ENTITIES = ['test_event', 'spec_placement'] as const;
 
-export type NonTimelineEntity = (typeof NON_TIMELINE_ENTITIES)[number];
+type NonTimelineEntity = (typeof NON_TIMELINE_ENTITIES)[number];
 
 const NON_TIMELINE: ReadonlySet<string> = new Set(NON_TIMELINE_ENTITIES);
 

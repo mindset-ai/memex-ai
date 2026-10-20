@@ -49,6 +49,12 @@ async function waitForEntity(memexId: string, entity: string, timeoutMs = 3000):
     if ((await activityEntities(memexId)).includes(entity)) return;
     await new Promise((r) => setTimeout(r, 25));
   }
+  // Without the control row, "no placement row" would prove nothing: the sink
+  // may simply not have been writing. Fail loudly instead of passing vacuously.
+  throw new Error(
+    `waitForEntity: no '${entity}' activity_log row for memex ${memexId} after ${timeoutMs}ms; ` +
+      "the activity sink did not persist the control event, so the placement cannot be judged",
+  );
 }
 
 describe("spec-455 ac-19 / ac-9: a placement never reaches the activity timeline", () => {
