@@ -29,7 +29,7 @@
 // An invariant breach exits non-zero; genuine informational degradations warn.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveE2eConfig } from "./workspace-alloc.mjs";
@@ -562,9 +562,20 @@ async function main() {
   return 0;
 }
 
-// Path comparison, not `file://${argv[1]}` — that never matched on Windows, so
-// the preflight ran NO checks and exited 0, i.e. it passed silently.
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Run only when invoked directly, never when imported. Node realpaths
+// import.meta.url but leaves argv[1] as typed, so both sides are resolved: a
+// hand-built `file://${argv[1]}` never matched on Windows, and a bare path
+// compare misses a run through a symlink or junction. Either way the script
+// did nothing and exited 0. (Not import.meta.main: CI runs Node 22.)
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   main()
     .then((code) => process.exit(code))
     .catch((err) => {
