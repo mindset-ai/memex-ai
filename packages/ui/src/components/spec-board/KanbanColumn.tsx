@@ -235,9 +235,9 @@ export function KanbanColumn(props: KanbanColumnProps) {
                     name + seal can sit flush to the card's right edge). */}
                 <div className="flex items-start gap-2 mb-2 pr-6">
                   <h3 className="flex-1 text-sm font-medium text-heading leading-snug">
-                    {/* spec-455 ac-8: the handle as `spec-N`, never a bare number
-                        that could read as the card's rank in the board order. */}
-                    <span className="text-muted font-normal mr-1">{d.handle}</span>
+                    {docSeq(d.handle) && (
+                      <span className="text-muted font-normal mr-1">{docSeq(d.handle)}.</span>
+                    )}
                     {d.title}
                   </h3>
                 </div>

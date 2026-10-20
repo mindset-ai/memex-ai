@@ -13,7 +13,8 @@
 //   ac-5  a cross-column slot drop is a phase move then a placement; into Done,
 //         or onto a column with no cards, it is a phase move only; the space
 //         below a column's last card is the slot after it
-//   ac-8  no card shows an order number; cards show their `spec-N` handle
+//   ac-8  no card shows its board position: the number on a card is its own
+//         Spec number, wherever the card sits
 //   ac-9  a refetch after someone else's placement re-sorts the board
 
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -108,7 +109,7 @@ const column = (status: string) => screen.getByTestId(`kanban-column-${status}`)
 const titlesIn = (status: string) =>
   within(column(status))
     .queryAllByRole('heading', { level: 3 })
-    .map((h) => h.textContent?.replace(/^spec-\d+\s*/, ''));
+    .map((h) => h.textContent?.replace(/^\d+\.\s*/, ''));
 const cardOf = (title: string) => screen.getByText(title).closest('[data-testid="spec-card"]') as HTMLElement;
 
 /** Drag the card titled `from`, then drop it on the upper or lower half of `on`. */
@@ -153,21 +154,60 @@ describe('ac-6 — Done lists by completion date, most recent first', () => {
   });
 });
 
-describe('ac-8 — no order number on any card', () => {
-  it('cards show their spec-N handle and nothing that reads as a rank', async () => {
+describe('ac-8 — no board position appears on any card', () => {
+  /** The number shown on each card of a column, in display order, keyed by title. */
+  const numbersIn = (status: string) =>
+    within(column(status))
+      .getAllByTestId('spec-card')
+      .map((c) => {
+        const h = within(c).getByRole('heading', { level: 3 });
+        return [h.textContent?.replace(/^\d+\.\s*/, ''), h.firstElementChild?.textContent] as const;
+      });
+
+  it("each card shows its own Spec number, whatever its place, and never a position or key", async () => {
     tagAc(`${AC}/ac-8`);
     await renderBoard();
+    // Draft shows d2 (spec-12), d3 (spec-13), d1 (spec-11): positions 1, 2, 3.
+    expect(numbersIn('draft')).toEqual([
+      ['Title d2', '12.'],
+      ['Title d3', '13.'],
+      ['Title d1', '11.'],
+    ]);
+
+    // Someone reorders the column: d1 to the top. Every card moves position and
+    // every card keeps showing its OWN number.
+    fetchDocsMock.mockResolvedValue([{ ...d1, boardKey: 'U000V' }, d2, d3, v1, v2, x1, x2]);
+    await act(async () => {
+      stream.onChange?.();
+    });
+    await waitFor(() =>
+      expect(numbersIn('draft')).toEqual([
+        ['Title d1', '11.'],
+        ['Title d2', '12.'],
+        ['Title d3', '13.'],
+      ]),
+    );
+
     fireEvent.click(screen.getByRole('button', { name: /Expand Done column/ }));
-    const cards = screen.getAllByTestId('spec-card');
-    expect(cards).toHaveLength(BOARD.length);
-    for (const c of cards) {
-      const heading = within(c).getByRole('heading', { level: 3 });
-      // The title leads with the handle as `spec-N` (spaced by margin, not text).
-      expect(heading.firstElementChild?.textContent).toMatch(/^spec-\d+$/);
-      // No bare ordinal ("1", "2.", "#3") as any piece of text on the card.
-      for (const el of Array.from(c.querySelectorAll('*'))) {
-        if (el.children.length === 0) expect(el.textContent?.trim()).not.toMatch(/^#?\d+\.?$/);
-      }
+    const byTitle = new Map(BOARD.map((d) => [d.title, d]));
+    for (const status of ['draft', 'verify', 'done']) {
+      const cards = within(column(status)).getAllByTestId('spec-card');
+      cards.forEach((c, position) => {
+        const d = byTitle.get(within(c).getByRole('heading', { level: 3 }).textContent!.replace(/^\d+\.\s*/, ''))!;
+        const own = d.handle.replace('spec-', '');
+        const text = c.textContent ?? '';
+        // The only bare number on the card is the Spec's own, as `N.`.
+        const bare = Array.from(c.querySelectorAll('*'))
+          .filter((el) => el.children.length === 0)
+          .map((el) => el.textContent?.trim() ?? '')
+          .filter((t) => /^#?\d+\.?$/.test(t));
+        expect(bare).toEqual([`${own}.`]);
+        // No position (1-based or 0-based) unless it IS the Spec number, which
+        // the fixture's numbering (11+) rules out, and never the board key.
+        expect(bare).not.toContain(`${position + 1}.`);
+        expect(bare).not.toContain(`${position}.`);
+        expect(text).not.toContain(d.boardKey!);
+      });
     }
   });
 });
