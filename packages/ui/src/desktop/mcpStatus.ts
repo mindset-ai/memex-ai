@@ -2,8 +2,8 @@
 // the in-app MCP install surface. The desktop shell's `mcpStatus` bridge reports
 // each Claude client's LOCAL config (installed / urlMatches / tokenPrefix); the
 // server reports the user's ACTIVE tokens (by non-secret prefix, each carrying a
-// `lastUsedAt`) and the MCP connection signal (the same `mcp.connected` milestone
-// the onboarding journey reads). This module joins those truths client-side — no
+// `lastUsedAt`) and the MCP connection signal (the same `mcp.connected` flag the
+// onboarding journey reads as `journeyMilestones.mcpConnected`). This module joins those truths client-side — no
 // I/O, no React — so the classification is unit-testable in isolation.
 //
 // Two transports, two derivations (dec-23):
@@ -70,7 +70,7 @@ export interface ClientStatus {
  * local entry's prefix must carry a non-null `lastUsedAt` — proof that THIS
  * install's token has actually handshaked against /mcp. A freshly-minted token
  * is `lastUsedAt: null`, so a fresh (re)install reads "MCP ready" until Claude
- * reconnects — the user-scoped milestone can no longer paint it "connected"
+ * reconnects — the user-scoped `journeyMilestones.mcpConnected` flag can no longer paint it "connected"
  * prematurely.
  */
 export function deriveClientStatus(
@@ -101,7 +101,7 @@ export function deriveClientStatus(
  * revises dec-23/t-56). The org-level Custom Connector is NOT in
  * claude_desktop_config.json and is NOT an `mxt_` token in the user's token
  * list, so there is NO signal that can attribute a connection to THIS client.
- * The only thing available — the user-scoped `mcp.connected` milestone — is a
+ * The only thing available — the user-scoped `journeyMilestones.mcpConnected` flag — is a
  * monotonic "have you ever connected by anything" flag (it stayed true even
  * after every memex entry was wiped, falsely painting the row "connected").
  *

@@ -118,7 +118,7 @@ vi.mock('./api/journey', async () => {
     ...real,
     fetchJourneyStateApi: () =>
       Promise.resolve({
-        milestones: {
+        journeyMilestones: {
           identityConfirmed: true,
           mcpConnected: false,
           mcpToolCalled: false,
