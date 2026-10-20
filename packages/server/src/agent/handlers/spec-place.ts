@@ -22,6 +22,12 @@
 // placeSpecs inside that Memex only, under its RLS context. The handler resolves no
 // document itself: an absent Spec and an archived one must not answer differently
 // here before the service has spoken.
+//
+// NOT SPEC TRAFFIC, deliberately. Because no ref goes through ctx.resolveRef, the
+// spec-traffic seam records no target Spec: a placement auto-assigns nobody, moves
+// no phase, and carries no per-Spec guidance envelope. A board reorder is a
+// decision about the team's queue, not work on any one Spec — so it should not
+// read as activity on (or a checkout of) the Specs it moves.
 
 import { parseRef } from "../../services/refs.js";
 import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";

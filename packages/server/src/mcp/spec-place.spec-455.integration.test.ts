@@ -50,14 +50,14 @@ interface ToolResult {
   content: Array<{ type: string; text: string }>;
 }
 
-async function callTool(userId: string, args: Record<string, unknown>): Promise<ToolResult> {
+async function callTool(userId: string, args: Record<string, unknown>, tool = "spec"): Promise<ToolResult> {
   const server = createMcpServer(userId);
   const registry = (
     server as unknown as {
       _registeredTools: Record<string, { handler: (a: Record<string, unknown>, e: unknown) => Promise<ToolResult> }>;
     }
   )._registeredTools;
-  return await registry.spec.handler(args, {} as unknown);
+  return await registry[tool].handler(args, {} as unknown);
 }
 
 const text = (r: ToolResult) => r.content.map((c) => c.text).join("\n");
@@ -193,6 +193,34 @@ describe("spec(verb: place) — places, end to end (ac-10)", () => {
   });
 });
 
+describe("list_docs reads the board order an agent places against (ac-10)", () => {
+  it("lists Specs top of the board first, in board order, and renders no key", async () => {
+    tagAc(AC(10));
+    const a = await newSpec("Order A");
+    const b = await newSpec("Order B");
+    const c = await newSpec("Order C");
+    // c to the top, a directly after it: the board now reads c, a, …, b.
+    expect((await callTool(userId, { verb: "place", ref: ref(c), top: true })).isError).toBeFalsy();
+    expect((await callTool(userId, { verb: "place", ref: ref(a), after: ref(c) })).isError).toBeFalsy();
+
+    const res = await callTool(userId, { memex: `${nsSlug}/main` }, "list_docs");
+    expect(res.isError, text(res)).toBeFalsy();
+    const listed = [...text(res).matchAll(/ref: \S+\/specs\/(spec-\d+)/g)].map((m) => m[1]);
+    // The listing is exactly the database's board order (board_key, id) — newest
+    // first would put c at the top too, so the whole sequence is compared.
+    expect(listed).toEqual(await order());
+    expect(listed.slice(0, 2)).toEqual([c, a]);
+    expect(listed.indexOf(b)).toBeGreaterThan(1);
+    for (const h of [a, b, c]) expect(text(res)).not.toContain((await rowOf(h)).boardKey!);
+  });
+
+  it("says in its description that Specs come back in board order", () => {
+    tagAc(AC(10));
+    const tool = toolSpecs.find((s) => s.name === "list_docs")!;
+    expect(tool.description).toMatch(/board order/i);
+  });
+});
+
 describe("spec(verb: place) — the argument contract (ac-21)", () => {
   it.each([
     ["position", { position: 0 }],
@@ -253,6 +281,22 @@ describe("spec(verb: place) — the argument contract (ac-21)", () => {
     expect(text(res2)).toMatch(/^Validation error:/);
   });
 
+  it("refuses a UUID in every identity argument — ref, refs, after and before (std-10)", async () => {
+    tagAc(AC(21));
+    const a = await newSpec("Uuid");
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    for (const args of [
+      { verb: "place", ref: uuid, top: true },
+      { verb: "place", ref: ref(a), refs: [uuid], top: true },
+      { verb: "place", ref: ref(a), after: uuid },
+      { verb: "place", ref: ref(a), before: uuid },
+    ]) {
+      const res = await callTool(userId, args);
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(text(res)).toMatch(/^Validation error: UUID inputs no longer accepted; pass the ref\./);
+    }
+  });
+
   it("refuses a non-Spec ref and a child ref", async () => {
     tagAc(AC(21));
     const a = await newSpec("Kind");
@@ -277,29 +321,39 @@ describe("spec(verb: place) — the argument contract (ac-21)", () => {
 });
 
 describe("spec(verb: place) — one Memex, one not-found (ac-23)", () => {
-  it("a ref in another Memex is the service's not-found, not a cross-tenant write", async () => {
+  it("a ref in another Memex is the service's not-found — even when the home Memex has that handle", async () => {
     tagAc(AC(23));
     const a = await newSpec("Home");
-    // Make the other Memex's handle one the main Memex does not have.
+    // The trap: a handle the HOME Memex also holds. Without the same-Memex check the
+    // handle alone would resolve to the home Spec and place IT — a write the caller
+    // never asked for. The other Memex gets a row under exactly that handle.
+    const shared = await newSpec("Home twin");
     await db.insert(documents).values({
       memexId: otherMemexId,
-      handle: "spec-80455",
-      title: "elsewhere",
+      handle: shared,
+      title: "elsewhere, same handle",
       docType: "spec",
     } as typeof documents.$inferInsert);
-    const elsewhere = ref("spec-80455", "other");
+    const elsewhere = ref(shared, "other");
+    const homeBefore = await rowOf(shared);
     const snapshot = await keysSnapshot();
 
     for (const args of [
       { verb: "place", ref: ref(a), refs: [elsewhere], top: true },
       { verb: "place", ref: ref(a), after: elsewhere },
+      { verb: "place", ref: ref(a), before: elsewhere },
     ]) {
       const res = await callTool(userId, args);
-      expect(res.isError).toBe(true);
-      expect(text(res)).toBe("Not found: Spec spec-80455 not found");
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(text(res)).toBe(`Not found: Spec ${shared} not found`);
     }
+    const homeAfter = await rowOf(shared);
+    expect(homeAfter.boardKey).toBe(homeBefore.boardKey);
+    expect(homeAfter.placedChannel).toBe(homeBefore.placedChannel);
+    expect(homeAfter.placedByUserId).toBe(homeBefore.placedByUserId);
+    expect(homeAfter.placedAt).toEqual(homeBefore.placedAt);
     expect(await keysSnapshot()).toBe(snapshot);
-    expect((await rowOf("spec-80455", otherMemexId)).placedChannel).toBeNull();
+    expect((await rowOf(shared, otherMemexId)).placedChannel).toBeNull();
   });
 
   it("absent and archived refs give the identical not-found as the service", async () => {
@@ -320,12 +374,41 @@ describe("spec(verb: place) — one Memex, one not-found (ac-23)", () => {
     expect(new Set(bodies).size).toBe(1);
   });
 
-  it("a Memex the caller cannot reach is refused before anything is read or written", async () => {
+  it("a Memex the caller cannot reach is refused at the Memex gate, before anything is read or written", async () => {
     tagAc(AC(23));
     const foreign = await newSpec("Foreign", foreignMemexId);
     const res = await callTool(userId, { verb: "place", ref: ref(foreign, "main", foreignNs), top: true });
     expect(res.isError).toBe(true);
-    expect(text(res)).not.toContain("placed");
+    expect(text(res)).toBe(
+      `You are not a member of Memex "${foreignNs}". Use list_memexes() to see your Memexes.`,
+    );
     expect((await rowOf(foreign, foreignMemexId)).placedChannel).toBeNull();
+
+    // KNOWN GAP, not this verb's: the shared MCP Memex resolver (mcp/auth.ts
+    // resolveWorkspace) words a missing namespace differently from a Memex the
+    // caller is not a member of, for EVERY Memex-scoped tool. `place` inherits it
+    // rather than special-casing it; pinned here so a fix there shows up as a diff.
+    const ghostNs = `${foreignNs}x`;
+    const ghost = await callTool(userId, { verb: "place", ref: ref(foreign, "main", ghostNs), top: true });
+    expect(ghost.isError).toBe(true);
+    expect(text(ghost)).toBe(`Namespace "${ghostNs}" not found. Call list_memexes() to see available identifiers.`);
   });
+
+  it("a signed-in visitor of a PUBLIC Memex is refused: placement is a write", async () => {
+    tagAc(AC(23));
+    const target = await newSpec("Public target", foreignMemexId);
+    await db.update(memexes).set({ visibility: "public" }).where(eq(memexes.id, foreignMemexId));
+    try {
+      const before = await rowOf(target, foreignMemexId);
+      const res = await callTool(userId, { verb: "place", ref: ref(target, "main", foreignNs), top: true });
+      expect(res.isError).toBe(true);
+      expect(text(res)).toBe("Public Memexes are read-only for non-members");
+      const after = await rowOf(target, foreignMemexId);
+      expect(after.boardKey).toBe(before.boardKey);
+      expect(after.placedChannel).toBeNull();
+    } finally {
+      await db.update(memexes).set({ visibility: "private" }).where(eq(memexes.id, foreignMemexId));
+    }
+  });
+
 });
