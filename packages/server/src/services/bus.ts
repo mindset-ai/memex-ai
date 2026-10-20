@@ -62,7 +62,7 @@ export type ChangeEntity =
   // Pulse test-signal volume monitor) wake instantly. Memex-scoped (memexId set,
   // no docId). Deliberately NOT persisted to activity_log — it's a high-volume
   // firehose whose system of record is the test_events table (see
-  // services/activity-log.ts NON_TIMELINE_ENTITIES).
+  // NON_TIMELINE_ENTITIES in @memex/shared, read by services/activity-log.ts).
   | "test_event"
   // Wave 3 — non-doc tenancy resources; `docId` is undefined for these
   | "org"
@@ -114,7 +114,8 @@ export type ChangeEntity =
   // event per placement call however many Specs it placed or re-keyed. Memex-
   // scoped with NO docId (a group placement spans several Specs);
   // `payload.handles` names the placed Specs. The board's Memex-wide stream
-  // refetches on it.
+  // refetches on it. Bus yes, feed no: never persisted to activity_log and never
+  // a Pulse line (NON_TIMELINE_ENTITIES in @memex/shared).
   | "spec_placement";
 
 export type ChangeAction =

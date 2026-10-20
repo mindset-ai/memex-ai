@@ -266,3 +266,7 @@ export type { CoverageAnnotations } from './ac-coverage.js';
 // migration seed, the server placement write and the board UI all import it, so
 // every key is computed one way.
 export { boardSeedKey, compareBoardOrder, keyBetween, keysBetween } from './board-key.js';
+// spec-455 t-4: the entities that ride the bus but never reach the activity
+// timeline ("bus yes, feed no") — read by the server's activity sink and Pulse.
+export { NON_TIMELINE_ENTITIES, isNonTimelineEntity } from './timeline-entities.js';
+export type { NonTimelineEntity } from './timeline-entities.js';
