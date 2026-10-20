@@ -40,6 +40,13 @@ const AC455 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-455/
 const ACS_BY_TEST: Record<string, string[]> = {};
 
 test.use({ viewport: { width: 1700, height: 1000 } });
+// Each test opens the board up to three times and waits on real round trips.
+// When this file runs first on a cold Vite, the first board render alone has
+// taken over 15s on a loaded machine, so the whole budget is widened here
+// rather than per wait.
+test.describe.configure({ timeout: 60_000 });
+
+const BOARD_READY_MS = 30_000;
 
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status === "skipped") return;
@@ -77,7 +84,7 @@ async function expectOrder(page: Page, id: Column, expected: readonly string[], 
 
 async function openBoard(page: Page, tenant: SeededOrgTenant, query = ""): Promise<void> {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs${query}`));
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
 }
 
 const placementSaved = (page: Page) =>
@@ -141,7 +148,7 @@ test(T1, async ({ page, resources }) => {
   await expectOrder(page, "draft", ["Charlie import", "Alpha ledger", "Bravo export"], titles);
 
   await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
   await expectOrder(page, "draft", ["Charlie import", "Alpha ledger", "Bravo export"], titles);
 
   // And a second drag between two cards: Bravo onto the lower half of Charlie.
@@ -151,7 +158,7 @@ test(T1, async ({ page, resources }) => {
   await expectOrder(page, "draft", ["Charlie import", "Bravo export", "Alpha ledger"], titles);
 
   await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
   await expectOrder(page, "draft", ["Charlie import", "Bravo export", "Alpha ledger"], titles);
 });
 
@@ -186,7 +193,7 @@ test(T2, async ({ page, resources }) => {
   await expectOrder(page, "draft", ["Stayer draft"], titles);
 
   await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
   await expectOrder(page, "specify", ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"], titles);
   await expectOrder(page, "draft", ["Stayer draft"], titles);
   expect(await getDocStatus(ids["Mover draft"]!)).toBe("specify");
@@ -236,7 +243,7 @@ test(T3, async ({ page, resources }) => {
   await expectOrder(page, "draft", unfiltered, titles);
 
   await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
   await expectOrder(page, "draft", unfiltered, titles);
 });
 
@@ -275,7 +282,7 @@ test(T4, async ({ page, resources }) => {
   await expectOrder(page, "done", ["Echo late", "Delta one", "Delta three", "Delta two"], titles);
 
   await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
   await page.getByRole("button", { name: /Expand Done column/ }).click();
   await expectOrder(page, "done", ["Echo late", "Delta one", "Delta three", "Delta two"], titles);
   expect(await getDocStatus(ids["Echo late"]!)).toBe("done");
