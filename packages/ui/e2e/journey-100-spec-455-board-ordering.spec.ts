@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import {
+  getBoardOrder,
   getDocStatus,
   seedOrgTenant,
   seedSpec,
@@ -18,15 +19,16 @@ import {
 //      the same relative order, the moved Spec directly after the same visible
 //      neighbour (ac-3).
 //   4. Done lists by completion date, newest first, whatever the board order, and
-//      a drop into Done is a phase move that lands on top (ac-6).
+//      a drop into Done is a phase move only: no placement, and it lands on top (ac-6).
 //
 // The drag is REAL: Playwright's mouse drives Chromium's native HTML5
 // drag-and-drop (mousedown on the card's draggable link, stepped moves onto the
 // target card, mouseup), so the board's own dragstart / dragover / drop handlers
 // run and the slot comes from the pointer's position over the target card — the
 // upper half of a card is the gap above it, the lower half the gap below it.
-// Every drag waits for the server's answer before asserting, and every claim is
-// re-checked after a reload, so a purely optimistic render can never pass.
+// Every drag waits for the server's answer, every claim is re-checked after a
+// reload, and the STORED order or phase is read back through the test surface,
+// so a purely optimistic render can never pass.
 //
 // The viewport is wide so all five columns — Done expanded included — sit on
 // screen without the board scrolling sideways under the pointer.
@@ -40,13 +42,16 @@ const AC455 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-455/
 const ACS_BY_TEST: Record<string, string[]> = {};
 
 test.use({ viewport: { width: 1700, height: 1000 } });
-// Each test opens the board up to three times and waits on real round trips.
-// When this file runs first on a cold Vite, the first board render alone has
-// taken over 15s on a loaded machine, so the whole budget is widened here
-// rather than per wait.
+// Each test opens the board, reloads it up to twice and waits on real round
+// trips, so it gets more than the default 30s budget.
 test.describe.configure({ timeout: 60_000 });
 
-const BOARD_READY_MS = 30_000;
+// global-setup.ts renders the board once before any journey, so Vite has already
+// compiled it. The first open in a test still gets extra room (a new tenant's
+// first load); a reload gets the suite's usual 15s, so a slow run fails on a
+// named wait rather than on the test's whole budget.
+const FIRST_OPEN_MS = 30_000;
+const RELOAD_MS = 15_000;
 
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status === "skipped") return;
@@ -82,16 +87,29 @@ async function expectOrder(page: Page, id: Column, expected: readonly string[], 
     .toEqual(expected);
 }
 
-async function openBoard(page: Page, tenant: SeededOrgTenant, query = ""): Promise<void> {
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs${query}`));
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
+/** The titles of one phase in the order the SERVER stores them. */
+async function storedOrder(tenant: SeededOrgTenant, status: Column): Promise<string[]> {
+  return (await getBoardOrder(tenant.memexId)).filter((s) => s.status === status).map((s) => s.title);
 }
 
+async function openBoard(page: Page, tenant: SeededOrgTenant): Promise<void> {
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
+  await expect(page.getByTestId("kanban-board"), "board after first open").toBeVisible({
+    timeout: FIRST_OPEN_MS,
+  });
+}
+
+async function reloadBoard(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.getByTestId("kanban-board"), "board after reload").toBeVisible({
+    timeout: RELOAD_MS,
+  });
+}
+
+const isPlacement = (method: string, url: string) => method === "POST" && url.includes("/docs/placement");
+
 const placementSaved = (page: Page) =>
-  page.waitForResponse(
-    (r) => r.request().method() === "POST" && r.url().includes("/docs/placement"),
-    { timeout: 15_000 },
-  );
+  page.waitForResponse((r) => isPlacement(r.request().method(), r.url()), { timeout: 15_000 });
 
 const statusSaved = (page: Page) =>
   page.waitForResponse(
@@ -99,17 +117,29 @@ const statusSaved = (page: Page) =>
     { timeout: 15_000 },
   );
 
+/** Scroll `locator` into view and return its box, which must lie inside the viewport. */
+async function boxOnScreen(page: Page, locator: Locator, label: string) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !viewport) throw new Error(`dragCard: ${label} has no bounding box (not rendered?)`);
+  expect(box.x, `${label} left edge on screen`).toBeGreaterThanOrEqual(0);
+  expect(box.y, `${label} top edge on screen`).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, `${label} right edge on screen`).toBeLessThanOrEqual(viewport.width);
+  expect(box.y + box.height, `${label} bottom edge on screen`).toBeLessThanOrEqual(viewport.height);
+  return box;
+}
+
 /**
  * Drag `source` (a card) with the real mouse and drop it on the upper or lower
  * half of `target` (another card) — the gap above or below that card.
  */
 async function dragCard(page: Page, source: Locator, target: Locator, half: "upper" | "lower") {
   const handle = source.locator('a[draggable="true"]');
-  await handle.scrollIntoViewIfNeeded();
-  await target.scrollIntoViewIfNeeded();
-  const from = await handle.boundingBox();
-  const to = await target.boundingBox();
-  if (!from || !to) throw new Error("dragCard: a card has no bounding box (not rendered?)");
+  await boxOnScreen(page, handle, "dragged card");
+  const to = await boxOnScreen(page, target, "target card");
+  // Scrolling the target can move the source; take its box again, still on screen.
+  const from = await boxOnScreen(page, handle, "dragged card");
 
   const sx = from.x + from.width / 2;
   const sy = from.y + from.height / 2;
@@ -145,21 +175,23 @@ test(T1, async ({ page, resources }) => {
   const saved = placementSaved(page);
   await dragCard(page, card(page, "draft", "Charlie import"), card(page, "draft", "Alpha ledger"), "upper");
   expect((await saved).ok()).toBe(true);
-  await expectOrder(page, "draft", ["Charlie import", "Alpha ledger", "Bravo export"], titles);
+  const afterFirst = ["Charlie import", "Alpha ledger", "Bravo export"];
+  await expectOrder(page, "draft", afterFirst, titles);
+  expect(await storedOrder(tenant, "draft")).toEqual(afterFirst);
 
-  await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
-  await expectOrder(page, "draft", ["Charlie import", "Alpha ledger", "Bravo export"], titles);
+  await reloadBoard(page);
+  await expectOrder(page, "draft", afterFirst, titles);
 
   // And a second drag between two cards: Bravo onto the lower half of Charlie.
   const again = placementSaved(page);
   await dragCard(page, card(page, "draft", "Bravo export"), card(page, "draft", "Charlie import"), "lower");
   expect((await again).ok()).toBe(true);
-  await expectOrder(page, "draft", ["Charlie import", "Bravo export", "Alpha ledger"], titles);
+  const afterSecond = ["Charlie import", "Bravo export", "Alpha ledger"];
+  await expectOrder(page, "draft", afterSecond, titles);
+  expect(await storedOrder(tenant, "draft")).toEqual(afterSecond);
 
-  await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
-  await expectOrder(page, "draft", ["Charlie import", "Bravo export", "Alpha ledger"], titles);
+  await reloadBoard(page);
+  await expectOrder(page, "draft", afterSecond, titles);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -189,12 +221,13 @@ test(T2, async ({ page, resources }) => {
   expect((await moved).ok()).toBe(true);
   expect((await placed).ok()).toBe(true);
 
-  await expectOrder(page, "specify", ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"], titles);
+  const specify = ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"];
+  await expectOrder(page, "specify", specify, titles);
   await expectOrder(page, "draft", ["Stayer draft"], titles);
+  expect(await storedOrder(tenant, "specify")).toEqual(specify);
 
-  await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
-  await expectOrder(page, "specify", ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"], titles);
+  await reloadBoard(page);
+  await expectOrder(page, "specify", specify, titles);
   await expectOrder(page, "draft", ["Stayer draft"], titles);
   expect(await getDocStatus(ids["Mover draft"]!)).toBe("specify");
 });
@@ -236,14 +269,14 @@ test(T3, async ({ page, resources }) => {
 
   // Clear the filter: the full board shows the tagged Specs in the same relative
   // order, and Tango three sits directly after Tango one — the same write a drag
-  // into that gap on the unfiltered board makes.
+  // into that gap on the unfiltered board makes. The server stores exactly that.
   await page.getByTestId("tag-filter-clear").click();
   await expect(page).not.toHaveURL(/[?&]tags=/);
   const unfiltered = ["Tango one", "Tango three", "Uniform plain", "Tango two", "Victor plain"];
   await expectOrder(page, "draft", unfiltered, titles);
+  expect(await storedOrder(tenant, "draft")).toEqual(unfiltered);
 
-  await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
+  await reloadBoard(page);
   await expectOrder(page, "draft", unfiltered, titles);
 });
 
@@ -263,27 +296,46 @@ test(T4, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: ids["Echo late"]!, status: "build" });
 
   // Completed in an order that disagrees with the board order: two, three, one.
-  for (const title of ["Delta two", "Delta three", "Delta one"]) {
+  const completionOrder = ["Delta two", "Delta three", "Delta one"];
+  for (const title of completionOrder) {
     await setDocStatus({ memexId: tenant.memexId, docId: ids[title]!, status: "done" });
-    // Distinct completion timestamps, whatever the clock resolution.
-    await new Promise((r) => setTimeout(r, 50));
   }
+  // The premise, checked rather than assumed: the stored completion times
+  // strictly increase in that order, so "newest first" has one right answer.
+  const stored = await getBoardOrder(tenant.memexId);
+  const completedAt = completionOrder.map(
+    (t) => Date.parse(stored.find((s) => s.title === t)!.statusChangedAt),
+  );
+  expect(completedAt[0]!).toBeLessThan(completedAt[1]!);
+  expect(completedAt[1]!).toBeLessThan(completedAt[2]!);
+  // ...and the board order disagrees with it.
+  expect(stored.filter((s) => s.status === "done").map((s) => s.title)).toEqual([
+    "Delta one",
+    "Delta two",
+    "Delta three",
+  ]);
 
   await openBoard(page, tenant);
   await page.getByRole("button", { name: /Expand Done column/ }).click();
   await expect(column(page, "done")).toBeVisible();
   await expectOrder(page, "done", ["Delta one", "Delta three", "Delta two"], titles);
 
-  // A drop into Done is a phase move only: even dropped below the last card,
-  // the newly completed Spec lists first.
+  // A drop into Done is a phase move only: no placement request, and even
+  // dropped below the last card, the newly completed Spec lists first.
+  let placements = 0;
+  page.on("request", (r) => {
+    if (isPlacement(r.method(), r.url())) placements += 1;
+  });
   const moved = statusSaved(page);
   await dragCard(page, card(page, "build", "Echo late"), card(page, "done", "Delta two"), "lower");
   expect((await moved).ok()).toBe(true);
-  await expectOrder(page, "done", ["Echo late", "Delta one", "Delta three", "Delta two"], titles);
+  const done = ["Echo late", "Delta one", "Delta three", "Delta two"];
+  await expectOrder(page, "done", done, titles);
+  expect(placements, "a drop into Done must not place the card").toBe(0);
 
-  await page.reload();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: BOARD_READY_MS });
+  await reloadBoard(page);
   await page.getByRole("button", { name: /Expand Done column/ }).click();
-  await expectOrder(page, "done", ["Echo late", "Delta one", "Delta three", "Delta two"], titles);
+  await expectOrder(page, "done", done, titles);
   expect(await getDocStatus(ids["Echo late"]!)).toBe("done");
+  expect(placements, "a drop into Done must not place the card").toBe(0);
 });

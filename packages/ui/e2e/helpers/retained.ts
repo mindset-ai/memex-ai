@@ -235,6 +235,25 @@ export async function getDocStatus(docId: string): Promise<string> {
   return status;
 }
 
+export interface BoardOrderEntry {
+  handle: string;
+  title: string;
+  status: string;
+  boardKey: string;
+  /** ISO timestamp of the Spec's last phase change — its completion time once in Done. */
+  statusChangedAt: string;
+}
+
+/** spec-455 t-7: a Memex's live Specs in the STORED board order (key, then id),
+ *  so a journey can check a drag changed the order on the server, not only on screen. */
+export async function getBoardOrder(memexId: string): Promise<BoardOrderEntry[]> {
+  const { specs } = await call<{ specs: BoardOrderEntry[] }>(
+    "GET",
+    `/board-order?memexId=${encodeURIComponent(memexId)}`,
+  );
+  return specs;
+}
+
 /** Resolve the latest active share token for a doc (null if none). */
 export async function getLatestShareToken(
   memexId: string,
