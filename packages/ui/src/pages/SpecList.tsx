@@ -25,6 +25,7 @@ import { KanbanColumn } from '../components/spec-board/KanbanColumn';
 import { DoneGateOverrideDialog } from '../components/spec-board/DoneGateOverrideDialog';
 import { type SpecKanbanStatus, type ActiveStatus } from '../components/spec-board/types';
 import { useSpecBoard } from '../hooks/useSpecBoard';
+import { orderColumn } from '../components/spec-board/boardOrder';
 
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
@@ -245,6 +246,7 @@ export function SpecList() {
     draggingId,
     dragOverColumn,
     setDragOverColumn,
+    hoverSlot,
     handleDragStart,
     handleDragEnd,
     handleDragOver,
@@ -274,13 +276,9 @@ export function SpecList() {
       include: ['acHealth', 'assignees', 'tags'],
       ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
     })
-      .then((data) => {
-        const sorted = [...data].sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-        setDocs(sorted);
-      })
+      // spec-455: no sort here. Each column orders itself at render
+      // (orderColumn): board order, or completion date for Done.
+      .then((data) => setDocs(data))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [tagFilter]);
@@ -426,6 +424,13 @@ export function SpecList() {
     if (!(remapped in docsByColumn)) continue;
     docsByColumn[remapped].push(d);
   }
+  // spec-455: one board order for every phase column (key, then id), and Done by
+  // completion date, most recent first (dec-2). Ordering after filtering is what
+  // makes a filtered board the same order with cards removed (ac-3).
+  for (const status of Object.keys(docsByColumn) as SpecKanbanStatus[]) {
+    docsByColumn[status] = orderColumn(status, docsByColumn[status]);
+  }
+  const slotIn = (column: SpecKanbanStatus) => (hoverSlot?.column === column ? hoverSlot.index : null);
 
   return (
     <div className="h-full flex flex-col px-6 py-6">
@@ -562,6 +567,8 @@ export function SpecList() {
             onDragOver={handleDragOver}
             onDragLeave={() => setDragOverColumn((c) => (c === col.id ? null : c))}
             onDrop={handleDrop}
+            orderable
+            hoverSlot={slotIn(col.id)}
             className="flex-1 min-w-56"
             onAddSpec={col.id === 'draft' ? () => setModalOpen(true) : undefined}
           />

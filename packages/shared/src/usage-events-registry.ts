@@ -190,6 +190,12 @@ export const USAGE_EVENT_REGISTRY = [
     source: "frontend",
   },
   {
+    name: "board.reorder_drag",
+    description:
+      "A spec card was dropped onto a slot between cards on the board, placing it in the Memex's one board order (spec-455; the interaction). props.phase is the phase enum of the column dropped into; props.crossColumn (bool) is true when the same drop also changed phase (board.phase_drag fires alongside); props.anchor is how it was placed (after | before | top). Never a position, key or handle. The OUTCOME is the spec_placement bus event, which stays off the timeline.",
+    source: "frontend",
+  },
+  {
     name: "board.tag_filter_applied",
     description:
       "The board tag filter selection changed. props.filterCount is the number of active tag filters (count only — never the tag values).",

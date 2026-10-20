@@ -15,10 +15,37 @@ import {
 } from '../SpecHealthIndicator';
 import { AssigneeAvatars } from './AssigneeAvatars';
 import { type SpecKanbanStatus } from './types';
+import { dropTarget } from './boardOrder';
+import { type DropSlot } from '../../hooks/useSpecBoard';
+
+/**
+ * spec-455: which slot a drag over card `i` points at. Slot `i` is the gap above
+ * the card, `i + 1` the gap below it, split at the card's vertical midpoint.
+ * (A drag event with no pointer position reads as the lower half.)
+ */
+function slotOf(e: DragEvent<HTMLElement>, i: number): number {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
+}
+
+/** The insertion line drawn in the gap a drop would land in. Decorative. */
+function DropIndicator({ edge }: { edge: 'top' | 'bottom' }) {
+  return (
+    <div
+      data-testid="drop-indicator"
+      aria-hidden="true"
+      className={`pointer-events-none absolute left-0 right-0 z-10 h-0.5 rounded-full bg-accent ${
+        edge === 'top' ? 'top-0 -translate-y-1/2' : 'bottom-0 translate-y-1/2'
+      }`}
+    />
+  );
+}
 
 export interface KanbanColumnProps {
   id: SpecKanbanStatus;
   label: string;
+  // In display order: the column renders exactly this list (spec-455 — the
+  // page orders it; the column never re-sorts).
   docs: DocSummary[];
   docsById: Map<string, DocSummary>;
   isOver: boolean;
@@ -30,9 +57,17 @@ export interface KanbanColumnProps {
   canWrite: boolean;
   onDragStart: (e: DragEvent<HTMLElement>, docId: string) => void;
   onDragEnd: () => void;
-  onDragOver: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus) => void;
+  // spec-455: `slot` is passed when the pointer is over a card (the gap above or
+  // below it), and omitted over the column's empty area.
+  onDragOver: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus, slot?: number | null) => void;
   onDragLeave: () => void;
-  onDrop: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus) => void;
+  onDrop: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus, slot?: DropSlot | null) => void;
+  // spec-455: true when a drop can land BETWEEN cards in this column. False for
+  // Done (date-ordered) and for a read-only viewer; the column then takes only
+  // whole-column drops.
+  orderable?: boolean;
+  // spec-455: the slot a drag is hovering in THIS column, or null.
+  hoverSlot?: number | null;
   className?: string;
   headerExtra?: ReactNode;
   // Renders the "+ Add spec" pinned card at the top of the column when set.
@@ -59,9 +94,19 @@ export function KanbanColumn(props: KanbanColumnProps) {
     className = '',
     headerExtra,
     onAddSpec,
+    orderable = false,
+    hoverSlot = null,
   } = props;
+  const slotsLive = orderable && canWrite;
+  // The line shows only where a drop would actually place: never on either edge
+  // of the card being dragged, where it would land where it already is.
+  const indicatorAt =
+    slotsLive && draggingId !== null && hoverSlot !== null && dropTarget(docs, draggingId, hoverSlot) !== null
+      ? hoverSlot
+      : null;
   return (
     <div
+      data-testid={`kanban-column-${id}`}
       onDragOver={(e) => onDragOver(e, id)}
       onDragLeave={onDragLeave}
       onDrop={(e) => onDrop(e, id)}
@@ -78,8 +123,12 @@ export function KanbanColumn(props: KanbanColumnProps) {
           {headerExtra}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-2 space-y-2">
+      {/* Cards carry their own vertical padding (py-1) instead of a space-y gap,
+          so every pixel between two cards belongs to a card and a drop there
+          lands in a slot, not on the column's empty area. */}
+      <div className="flex-1 overflow-y-auto px-2 py-1">
         {canWrite && onAddSpec && (
+          <div className="py-1">
           <button
             type="button"
             onClick={onAddSpec}
@@ -90,8 +139,9 @@ export function KanbanColumn(props: KanbanColumnProps) {
             </svg>
             <span className="text-sm">Add spec</span>
           </button>
+          </div>
         )}
-        {docs.map((d) => {
+        {docs.map((d, i) => {
           const inListParent = d.parentDocId ? docsById.get(d.parentDocId) : null;
           const parent = inListParent ?? d.parent ?? null;
           // b-66: per-card AC-health treatment. `acHealth` is populated by the
@@ -104,7 +154,29 @@ export function KanbanColumn(props: KanbanColumnProps) {
             // spec-521 t-4: `spec-card` gives the e2e journeys a stable handle on one
             // card (the archive journey has to open THIS card's overflow menu), rather
             // than reaching through brittle class selectors.
-            <div key={d.id} data-testid="spec-card" className="relative group">
+            <div
+              key={d.id}
+              data-testid="spec-card"
+              className="relative group py-1"
+              onDragOver={
+                slotsLive
+                  ? (e) => {
+                      e.stopPropagation();
+                      onDragOver(e, id, slotOf(e, i));
+                    }
+                  : undefined
+              }
+              onDrop={
+                slotsLive
+                  ? (e) => {
+                      e.stopPropagation();
+                      onDrop(e, id, { index: slotOf(e, i), cards: docs });
+                    }
+                  : undefined
+              }
+            >
+              {indicatorAt === i && <DropIndicator edge="top" />}
+              {indicatorAt === docs.length && i === docs.length - 1 && <DropIndicator edge="bottom" />}
               <Link
                 to={tenantPath(`/specs/${d.handle}`)}
                 draggable={canWrite}
@@ -129,9 +201,9 @@ export function KanbanColumn(props: KanbanColumnProps) {
                     name + seal can sit flush to the card's right edge). */}
                 <div className="flex items-start gap-2 mb-2 pr-6">
                   <h3 className="flex-1 text-sm font-medium text-heading leading-snug">
-                    {docSeq(d.handle) && (
-                      <span className="text-muted font-normal mr-1">{docSeq(d.handle)}.</span>
-                    )}
+                    {/* spec-455 ac-8: the handle as `spec-N`, never a bare number
+                        that could read as the card's rank in the board order. */}
+                    <span className="text-muted font-normal mr-1">{d.handle}</span>
                     {d.title}
                   </h3>
                 </div>
@@ -189,7 +261,7 @@ export function KanbanColumn(props: KanbanColumnProps) {
                 <SpecHealthStrip health={d.acHealth} />
               </Link>
               {canWrite && (
-                <div className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                <div className="absolute top-2.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                   <SpecMenu
                     items={buildMenuItems(d)}
                     size="sm"
