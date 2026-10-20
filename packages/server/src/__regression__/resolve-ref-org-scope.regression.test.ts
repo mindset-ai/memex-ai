@@ -23,6 +23,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../mcp/auth.js", () => ({
   assertReadAccessForMemex: vi.fn(),
+  // spec-596 t-4: the Memex-level pre-gate that runs before the canonical resolver.
+  resolveWorkspaceForRead: vi.fn(),
 }));
 
 vi.mock("../services/resolver.js", () => ({
@@ -30,7 +32,7 @@ vi.mock("../services/resolver.js", () => ({
 }));
 
 import { resolveRefForUser } from "../mcp/tools.js";
-import { assertReadAccessForMemex } from "../mcp/auth.js";
+import { assertReadAccessForMemex, resolveWorkspaceForRead } from "../mcp/auth.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 
 const USER_ID = "user-1";
@@ -60,6 +62,27 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
   beforeEach(() => {
     vi.mocked(assertReadAccessForMemex).mockReset();
     vi.mocked(resolveCanonicalRef).mockReset();
+    vi.mocked(resolveWorkspaceForRead).mockReset();
+    vi.mocked(resolveWorkspaceForRead).mockResolvedValue({ memexId: MEMEX_ID, readOnly: false });
+  });
+
+  it("spec-596 t-4: the pre-gate also threads orgFilter, and runs BEFORE the canonical resolver", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockResolvedValue({ readOnly: false });
+
+    await resolveRefForUser(USER_ID, REF, ORG_A);
+
+    expect(resolveWorkspaceForRead).toHaveBeenCalledWith(USER_ID, MEMEX_LABEL, ORG_A);
+    expect(vi.mocked(resolveWorkspaceForRead).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(resolveCanonicalRef).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("spec-596 t-4: a pre-gate refusal stops the call before the canonical resolver runs", async () => {
+    vi.mocked(resolveWorkspaceForRead).mockRejectedValue(new Error('Memex "acme/work" not found.'));
+
+    await expect(resolveRefForUser(USER_ID, REF, ORG_B)).rejects.toThrow(/not found/);
+    expect(resolveCanonicalRef).not.toHaveBeenCalled();
   });
 
   it("PAT path — orgFilter=undefined → assertReadAccessForMemex called with undefined orgFilter (legacy behaviour)", async () => {

@@ -15,6 +15,7 @@ import {
   resolveWorkspace,
   resolveWorkspaceForRead,
 } from "./auth.js";
+import { resolveRefForUser } from "./tools.js";
 
 const AC_UNIFORM = "mindset-prod/memex-building-itself/specs/spec-596/acs/ac-5";
 
@@ -104,6 +105,21 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
     for (const resolve of [resolveMemexFromEntity, resolveMemexFromEntityForRead]) {
       expect(await refusal(() => resolve(stranger, "doc", privateDocId))).toBe(`doc "${privateDocId}" not found.`);
       expect(await refusal(() => resolve(stranger, "doc", missing))).toBe(`doc "${missing}" not found.`);
+    }
+  });
+
+  it("ref path: a private Memex's refs read like refs into a Memex that does not exist (ac-5)", async () => {
+    tagAc(AC_UNIFORM);
+    const ghostNs = `no-such-ns-${crypto.randomUUID().slice(0, 8)}`;
+    const rows = [
+      { what: "missing namespace", mx: `${ghostNs}/main`, spec: "spec-1" },
+      { what: "missing Memex in a real namespace", mx: `${nsSlug}/no-such-memex`, spec: "spec-1" },
+      { what: "private Memex, Spec that does not exist", mx: `${nsSlug}/secret`, spec: "spec-999" },
+      { what: "private Memex, Spec that exists", mx: `${nsSlug}/secret`, spec: "spec-1" },
+    ];
+    for (const { what, mx, spec } of rows) {
+      const message = await refusal(() => resolveRefForUser(stranger, `${mx}/specs/${spec}`));
+      expect(message, what).toBe(expected(mx));
     }
   });
 });

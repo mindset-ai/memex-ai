@@ -724,6 +724,12 @@ export async function resolveRefForUser(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
+  // spec-596 t-4 (std-7): gate the Memex BEFORE the canonical resolver. The
+  // resolver takes no caller identity and its not-found `reason` names which
+  // part was missing, so running it first let a stranger tell a private Memex
+  // from a missing one — and enumerate its spec-N. A Memex the caller cannot
+  // read now refuses exactly like one that does not exist.
+  await resolveWorkspaceForRead(userId, `${parsed.ref.namespace}/${parsed.ref.memex}`, orgFilter);
   const result = await resolveCanonicalRef(parsed.ref);
   if ("redirected" in result) {
     throw new ValidationError(
