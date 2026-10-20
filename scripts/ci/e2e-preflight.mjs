@@ -31,6 +31,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveE2eConfig } from "./workspace-alloc.mjs";
 
 const SELF = "scripts/ci/e2e-preflight.mjs";
@@ -561,7 +562,9 @@ async function main() {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Path comparison, not `file://${argv[1]}` — that never matched on Windows, so
+// the preflight ran NO checks and exited 0, i.e. it passed silently.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
     .then((code) => process.exit(code))
     .catch((err) => {

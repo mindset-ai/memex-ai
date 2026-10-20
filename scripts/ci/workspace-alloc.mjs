@@ -24,6 +24,7 @@
 // override to set. Rare and diagnosable beats common and invisible.
 
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 // ── Derivation ───────────────────────────────────────────────────────────────
 
@@ -186,6 +187,10 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare paths, not a hand-built URL: `file://${argv[1]}` never equals
+// import.meta.url on Windows (backslashes, drive letter, `file:///C:/`) or for a
+// path needing percent-encoding, so the CLI printed NOTHING and exited 0 — and
+// the Makefile's `$(shell ...)` calls silently got empty ports and DB names.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.exit(main(process.argv));
 }
