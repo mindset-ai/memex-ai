@@ -480,15 +480,30 @@ export async function resolveCommentReferences(
   return out;
 }
 
+/** A comment's target or cross-reference as the parts a canonical ref is built from. */
+export interface CommentPointer {
+  doc: Pick<Doc, "docType" | "handle">;
+  child?: { type: "sections" | "decisions" | "tasks" | "acs"; seq: number };
+}
+
+/** The document `docId` names in `memexId`, or null (std-7: another Memex's is absent). */
+async function docInMemex(memexId: string, docId: string): Promise<Pick<Doc, "docType" | "handle"> | null> {
+  const doc = await db.query.documents.findFirst({
+    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+    columns: { docType: true, handle: true },
+  });
+  return doc ?? null;
+}
+
 /**
- * spec-511 issue-11: what a comment is on — its section, decision or task, as the
- * child-ref part `buildChildRef` takes. Scoped to `memexId` (std-7): a target outside
- * it is NotFound, as an absent one is.
+ * spec-511 issue-11: what a comment is on — its section, decision, task or AC (the
+ * four targets doc_comments_exactly_one_target admits), in its own document. Scoped
+ * to `memexId` (std-7): a target outside it is NotFound, as an absent one is.
  */
 export async function getCommentTarget(
   memexId: string,
-  comment: Pick<DocComment, "sectionId" | "decisionId" | "taskId">,
-): Promise<{ type: "sections" | "decisions" | "tasks"; seq: number }> {
+  comment: Pick<DocComment, "sectionId" | "decisionId" | "taskId" | "acId">,
+): Promise<NonNullable<CommentPointer["child"]>> {
   if (comment.sectionId) {
     const [row] = await db
       .select({ seq: docSections.seq })
@@ -508,8 +523,46 @@ export async function getCommentTarget(
       columns: { seq: true },
     });
     if (row) return { type: "tasks", seq: row.seq };
+  } else if (comment.acId) {
+    const row = await db.query.acs.findFirst({
+      where: and(eq(acs.id, comment.acId), eq(acs.memexId, memexId)),
+      columns: { seq: true },
+    });
+    if (row) return { type: "acs", seq: row.seq };
   }
   throw new NotFoundError("Comment target not found");
+}
+
+/**
+ * spec-511 issue-11: what a cross_reference comment points at, as ref parts — so the
+ * reader can pass it back to `get`, where `resolveCommentReferences` gives a bare
+ * `D-N`. Null when the comment carries no reference, or it is not in `memexId`.
+ */
+export async function getCommentReference(
+  memexId: string,
+  comment: Pick<DocComment, "referenceBriefId" | "referenceStandardId" | "referenceDecisionId" | "referenceTaskId">,
+): Promise<{ kind: "spec" | "standard" | "decision" | "task"; pointer: CommentPointer } | null> {
+  const docId = comment.referenceBriefId ?? comment.referenceStandardId;
+  if (docId) {
+    const doc = await docInMemex(memexId, docId);
+    return doc ? { kind: comment.referenceBriefId ? "spec" : "standard", pointer: { doc } } : null;
+  }
+  const child = comment.referenceDecisionId
+    ? await db.query.decisions.findFirst({
+        where: and(eq(decisions.id, comment.referenceDecisionId), eq(decisions.memexId, memexId)),
+        columns: { seq: true, docId: true },
+      })
+    : comment.referenceTaskId
+      ? await db.query.tasks.findFirst({
+          where: and(eq(tasks.id, comment.referenceTaskId), eq(tasks.memexId, memexId)),
+          columns: { seq: true, docId: true },
+        })
+      : undefined;
+  if (!child) return null;
+  const doc = await docInMemex(memexId, child.docId);
+  if (!doc) return null;
+  const type = comment.referenceDecisionId ? "decisions" : "tasks";
+  return { kind: type === "decisions" ? "decision" : "task", pointer: { doc, child: { type, seq: child.seq } } };
 }
 
 // ── Helpers ─────────────────────────────────────────────────

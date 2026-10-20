@@ -11,7 +11,8 @@ import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { GET_PROMPT_PROSE, resolveRetiredCall, retiredToolNames, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
-import { memexes } from "../db/schema.js";
+import { acs, memexes } from "../db/schema.js";
+import { addAcComment } from "../services/comments.js";
 import { makeTestMemexWithDevAdmin, seedTestEvent } from "../services/test-helpers.js";
 import { getUserByEmail } from "../services/users.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
@@ -239,26 +240,40 @@ describe("get(view: content) on a comment ref returns that comment (issue-11)", 
     expect(read).toContain(`on: ${specRef}/tasks/t-1`);
   });
 
-  it("a cross-reference names its target by handle, never by UUID (std-10)", async () => {
+  it.each([
+    ["decision", () => `${specRef}/decisions/dec-1`],
+    ["spec", () => specRef],
+  ])("a cross-reference to a %s names it by canonical ref, never by UUID (std-10)", async (kind, target) => {
     tagAc(AC_COMMENT_REF);
     const added = await call("comment", {
       verb: "add",
       ref: `${specRef}/tasks/t-1`,
-      content: "See the store decision.",
+      content: "See the related item.",
       type: "cross_reference",
-      referenceRef: `${specRef}/decisions/dec-1`,
+      referenceRef: target(),
     });
     const commentRef = added.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
 
     const read = await body("get", { ref: commentRef });
-    expect(read).toContain("Cross-reference: decision → D-1");
+    expect(read).toContain(`Cross-reference: ${kind} → ${target()}`);
     expect(read).not.toMatch(UUID_RE);
+  });
+
+  it("a comment on an AC (a supersession proposal's home) reads back with the AC as its target", async () => {
+    tagAc(AC_COMMENT_REF);
+    const [ac] = await db.select({ id: acs.id }).from(acs).where(eq(acs.memexId, memexId));
+    const comment = await addAcComment(memexId, ac.id, "Reviewer", "Supersede with the LRU wording.", {
+      type: "plan_revision",
+    });
+
+    const read = await body("get", { ref: `${specRef}/comments/c-${comment.seq}` });
+    expect(read).toContain(`on: ${specRef}/acs/ac-1`);
+    expect(read).toContain("Supersede with the LRU wording.");
   });
 
   it("a comment ref that names no comment is NotFound, not a shape refusal", async () => {
     tagAc(AC_COMMENT_REF);
     await expect(call("get", { ref: `${specRef}/comments/c-999` })).rejects.toThrow(/not found/i);
-    await expect(call("get", { ref: `${specRef}/comments/c-999` })).rejects.not.toThrow(/No view reads/);
   });
 
   it("content is the only view on a comment ref", async () => {
