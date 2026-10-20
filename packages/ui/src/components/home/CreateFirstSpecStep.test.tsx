@@ -19,7 +19,7 @@ const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { hasSpec: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { hasSpec: false } });
   resetCachedJourneyState();
 });
 afterEach(() => {
@@ -33,7 +33,7 @@ describe('CreateFirstSpecStep — assess done before draw (spec-421 issue-2)', (
   it('a revisiting user (hasSpec, cached assessment) sees "Created" on the FIRST render — no Create→Created flip (ac-21, ac-22)', () => {
     tagAc(AC421(21));
     tagAc(AC421(22));
-    setCachedJourneyState({ milestones: { hasSpec: true } } as never);
+    setCachedJourneyState({ journeyMilestones: { hasSpec: true } } as never);
 
     render(<CreateFirstSpecStep onComplete={vi.fn()} />);
 
@@ -95,8 +95,8 @@ describe('CreateFirstSpecStep — spec-421 step 3', () => {
     tagAc(AC421(10));
     vi.useFakeTimers();
     fetchJourneyStateApi
-      .mockResolvedValueOnce({ milestones: { hasSpec: false } })
-      .mockResolvedValue({ milestones: { hasSpec: true } });
+      .mockResolvedValueOnce({ journeyMilestones: { hasSpec: false } })
+      .mockResolvedValue({ journeyMilestones: { hasSpec: true } });
     const onComplete = vi.fn();
     render(<CreateFirstSpecStep onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — not yet, no advance
@@ -109,7 +109,7 @@ describe('CreateFirstSpecStep — spec-421 step 3', () => {
   it('ac-10: does NOT advance when hasSpec is already true on arrival (revisiting a done step)', async () => {
     tagAc(AC421(10));
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { hasSpec: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { hasSpec: true } });
     const onComplete = vi.fn();
     render(<CreateFirstSpecStep onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — already met: show done, no advance

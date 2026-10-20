@@ -5,10 +5,10 @@
 // own real activity, never stored (dec-3) — so the journey self-heals (act
 // anywhere and the canvas advances) with no cursor to persist, drift, or reset.
 //
-// Every milestone is USER-scoped — did THIS user do it — not workspace-scoped
+// Every journeyMilestone is USER-scoped — did THIS user do it — not workspace-scoped
 // (dec-4), so a brand-new hire dropped into an already-busy org is still taught
 // from the start. The journey is hard-gated and linear: the current step is the
-// first step whose completing milestone the user has not yet met.
+// first step whose completing journeyMilestone the user has not yet met.
 //
 // Journey-state is a STATE SIGNAL, not an entitlement (dec-10): it reads only the
 // user's own rows and touches no billing/entitlement store.
@@ -48,7 +48,7 @@ export interface JourneyStepStatus {
 }
 
 export interface JourneyState {
-  milestones: JourneyMilestones;
+  journeyMilestones: JourneyMilestones;
   // spec-336: the user's captured role placement (null until the identity step is done).
   // The Home Canvas branches the visible step set on this, UI-side.
   roleCoords: RoleCoords | null;
@@ -56,24 +56,24 @@ export interface JourneyState {
   steps: JourneyStepStatus[];
 }
 
-/** Each step's attainment from real milestones. The terminal step (no
- * `completedBy`) is attained once every milestone is met. */
+/** Each step's attainment from real journeyMilestones. The terminal step (no
+ * `completedBy`) is attained once every journeyMilestone is met. */
 export function stepStatuses(
-  milestones: JourneyMilestones,
+  journeyMilestones: JourneyMilestones,
   journey: JourneyDef = activeJourney(),
 ): JourneyStepStatus[] {
   return journey.steps.map((s) => ({
     id: s.id,
     attained:
       s.completedBy === null
-        ? journey.steps.every((st) => st.completedBy === null || milestones[st.completedBy])
-        : milestones[s.completedBy],
+        ? journey.steps.every((st) => st.completedBy === null || journeyMilestones[st.completedBy])
+        : journeyMilestones[s.completedBy],
   }));
 }
 
-/** The user's onboarding milestones — each a USER-scoped count over the acting
+/** The user's onboarding journeyMilestones — each a USER-scoped count over the acting
  * user's own rows (dec-4), with handhold demo content excluded (spec-178). */
-export async function getUserMilestones(
+export async function getUserJourneyMilestones(
   userId: string,
   conn: Db = db,
 ): Promise<JourneyMilestones> {
@@ -85,10 +85,10 @@ export async function getUserMilestones(
   // (migration 0098), making the user's OWN authored rows visible across every
   // memex (reads only — writes stay memex-gated). Wrapped here so any caller
   // using the default db is correct-by-default; usage_events has no RLS policy.
-  return runWithUserId(userId, () => collectUserMilestones(userId, conn));
+  return runWithUserId(userId, () => collectUserJourneyMilestones(userId, conn));
 }
 
-async function collectUserMilestones(
+async function collectUserJourneyMilestones(
   userId: string,
   conn: Db,
 ): Promise<JourneyMilestones> {
@@ -165,7 +165,7 @@ async function collectUserMilestones(
 
   // planGrounded (spec-337 dec-1): the codebase-grounding signal — the user has both
   // broken the work into TASKS and has a TEST behind at least one of their ACs. Two
-  // user-scoped, demo-excluded counts, ANDed. Mirrors the existing milestones (counts
+  // user-scoped, demo-excluded counts, ANDed. Mirrors the existing journeyMilestones (counts
   // over the acting user's own rows; demo content excluded, spec-178).
   //   (1) a task the user authored on a non-demo spec
   const [taskRow] = await conn
@@ -202,16 +202,16 @@ async function collectUserMilestones(
   };
 }
 
-/** Derive the current step from real milestones (dec-3): the first step whose
- * completing milestone is unmet. Hard-gated + linear, so a later step never
- * appears before its predecessor's milestone is reached. */
+/** Derive the current step from real journeyMilestones (dec-3): the first step whose
+ * completing journeyMilestone is unmet. Hard-gated + linear, so a later step never
+ * appears before its predecessor's journeyMilestone is reached. */
 export function deriveCurrentStep(
-  milestones: JourneyMilestones,
+  journeyMilestones: JourneyMilestones,
   journey: JourneyDef = activeJourney(),
 ): string {
   for (const step of journey.steps) {
-    if (step.completedBy === null) return step.id; // terminal, all milestones met
-    if (!milestones[step.completedBy]) return step.id;
+    if (step.completedBy === null) return step.id; // terminal, all journeyMilestones met
+    if (!journeyMilestones[step.completedBy]) return step.id;
   }
   return journey.steps[journey.steps.length - 1].id;
 }
@@ -220,10 +220,10 @@ export async function getUserJourneyState(
   userId: string,
   conn: Db = db,
 ): Promise<JourneyState> {
-  const milestones = await getUserMilestones(userId, conn);
+  const journeyMilestones = await getUserJourneyMilestones(userId, conn);
   // spec-336: surface the captured role placement so the Home Canvas can branch the
   // journey by persona UI-side. Read under the acting user's RLS context, like the
-  // milestones (the same owner-visibility seam the counts rely on).
+  // journeyMilestones (the same owner-visibility seam the counts rely on).
   const roleCoords = await runWithUserId(userId, async () => {
     const [row] = await conn
       .select({ roleCoords: users.roleCoords })
@@ -233,10 +233,10 @@ export async function getUserJourneyState(
   });
   const journey = activeJourney();
   return {
-    milestones,
+    journeyMilestones,
     roleCoords,
-    currentStepId: deriveCurrentStep(milestones, journey),
-    steps: stepStatuses(milestones, journey),
+    currentStepId: deriveCurrentStep(journeyMilestones, journey),
+    steps: stepStatuses(journeyMilestones, journey),
   };
 }
 

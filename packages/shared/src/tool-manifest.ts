@@ -357,16 +357,20 @@ const TOOL_MANIFEST_ENTRIES = [
     // draft-only, idempotent meaning (dec-9). homePhase: null on every verb: phase
     // moves manage the lifecycle, supersession is not phase-bound (spec-521 dec-5),
     // and override clears the done-gate whenever it blocks.
+    // spec-455 t-5: place is a fourth verb, not a tool [per std-54] — a board placement
+    // is relative to another Spec (after / before / top) and never takes a position or
+    // key. homePhase: null — a Spec has a board place in every phase.
     name: 'spec',
     summary:
-      "A document's lifecycle by verb. update: status, title, tags; `from` moves only from that status. supersede (supersededBy; null clears): reads lead with the successor. override (reason): pass the done-gate, on record.",
-    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?)',
+      "A document's lifecycle by verb. update: status, title, tags (`from`: only from that status). supersede (supersededBy; null clears). override (reason): pass the done-gate. place (after|before|top): relative board order.",
+    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
     group: 'planning',
     resource: 'spec',
     verbs: {
       update: { homePhase: null, readOnly: false, destructive: false },
       supersede: { homePhase: null, readOnly: false, destructive: false },
       override: { homePhase: null, readOnly: false, destructive: false },
+      place: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

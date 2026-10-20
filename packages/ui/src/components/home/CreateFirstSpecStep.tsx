@@ -26,7 +26,7 @@ export function CreateFirstSpecStep({
   // to done after an after-mount fetch (the in-Home flicker). doneRef/initRef start seeded
   // so the effect treats this as "already known, do not advance" (mirrors its first-read
   // revisiting branch). Cold (no cached assessment) → false, i.e. today's behaviour.
-  const seededDone = !preview && !!getCachedJourneyState()?.milestones?.hasSpec;
+  const seededDone = !preview && !!getCachedJourneyState()?.journeyMilestones?.hasSpec;
   const [done, setDone] = useState(seededDone);
   const [expanded, setExpanded] = useState(false);
   const doneRef = useRef(seededDone);
@@ -39,7 +39,7 @@ export function CreateFirstSpecStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        const hasSpec = !!s.milestones?.hasSpec;
+        const hasSpec = !!s.journeyMilestones?.hasSpec;
         // First read: if spec already exists the user is revisiting — show done but
         // do NOT advance (spec-336 dec-6: viewing never bumps you forward).
         if (!initRef.current) {

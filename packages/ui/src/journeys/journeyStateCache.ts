@@ -14,17 +14,20 @@
 // so an in-app navigation to /home can paint the tracker at its already-assessed value on
 // first render instead of re-assessing from null after draw (the flicker). Every successful
 // read refreshes it; the live read on /home still runs and is authoritative.
-import type { JourneyStateResponse } from '../api/journey';
+//
+// spec-582 dec-1: it holds the internal JourneyState (`journeyMilestones`), never the
+// wire shape; fetchJourneyStateApi has already renamed the field at the boundary.
+import type { JourneyState } from '../api/journey';
 
-let cached: JourneyStateResponse | null = null;
+let cached: JourneyState | null = null;
 
 /** The last read-only journey-state assessment this session, or null if none yet. */
-export function getCachedJourneyState(): JourneyStateResponse | null {
+export function getCachedJourneyState(): JourneyState | null {
   return cached;
 }
 
 /** Record the latest read-only assessment so the next surface can paint from it. */
-export function setCachedJourneyState(state: JourneyStateResponse | null): void {
+export function setCachedJourneyState(state: JourneyState | null): void {
   cached = state;
 }
 

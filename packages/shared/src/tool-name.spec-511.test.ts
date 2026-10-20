@@ -17,7 +17,10 @@ import { toolManifest } from './tool-manifest.js';
 const AC_TOOL_NAME_TYPE = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-17';
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
-const VIRTUAL_FILE = join(SRC_DIR, '__tool-name-probe__.ts');
+// The compiler hands the host forward-slash paths on every platform, so the probe's
+// name must be forward-slashed too or, on Windows, `join`'s backslashes never match
+// and the probe reads as "file not found". A no-op on Linux and macOS.
+const VIRTUAL_FILE = join(SRC_DIR, '__tool-name-probe__.ts').replace(/\\/g, '/');
 
 function compilerOptions(): ts.CompilerOptions {
   const configPath = join(SRC_DIR, '..', 'tsconfig.json');

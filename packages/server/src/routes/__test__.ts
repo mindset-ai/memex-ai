@@ -11,7 +11,8 @@ import {
   proposeAcSupersession,
   acceptAcSupersession,
 } from "../services/ac-supersession.js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
+import { compareBoardOrder } from "@memex/shared";
 import {
   clearFakeQueue,
   enqueueFakeResponse,
@@ -238,7 +239,7 @@ testOnlyRouter.post("/user-avatar", async (c) => {
 // A helper that silently suppresses nothing is worse than no helper, so neither is kept.
 
 // spec-305/307 — set/clear a user's identity state. needsOnboarding keys off
-// identity_confirmed_at; the journey identity MILESTONE keys off role_coords (spec-307:
+// identity_confirmed_at; the journey identity journeyMilestone keys off role_coords (spec-307:
 // did the user place themselves on the triangle). Confirm/un-confirm sets/clears BOTH so
 // they stay in lock-step — the onboarding journey un-confirms the dev user to land on the
 // welcome step, and the fixture re-confirms afterwards so it can't leak into other journeys.
@@ -277,7 +278,7 @@ const seedSpecSchema = z.object({
   purpose: z.string().optional(),
   createdByUserId: z.string().uuid().optional(),
   // spec-421: seed a DEMO spec (isDemo=true) so journeys can assert that demo specs
-  // (spec-178 seeds 5 per Memex) do NOT count toward the hasSpec milestone / landing.
+  // (spec-178 seeds 5 per Memex) do NOT count toward the hasSpec journeyMilestone / landing.
   isDemo: z.boolean().optional(),
 });
 // spec-515 t-10 / ac-2 — the one-click unsubscribe journey needs the real
@@ -410,7 +411,7 @@ testOnlyRouter.post("/clear-org-memberships", async (c) => {
 });
 
 // spec-421: delete every NON-DEMO spec a user authored, so the per-test dev baseline
-// starts with hasSpec=false. The first-load landing now routes by the hasSpec milestone
+// starts with hasSpec=false. The first-load landing now routes by the hasSpec journeyMilestone
 // (spec-421 dec-5), so a real spec leaked by an earlier journey would otherwise send the
 // shared dev user to the Specs board where a journey expects /home. Demo specs (spec-178)
 // are left intact — they never count toward hasSpec.
@@ -881,6 +882,42 @@ testOnlyRouter.get("/doc-status/:id", async (c) => {
   });
   if (!doc) return c.json({ error: `Document ${docId} not found` }, 404);
   return c.json({ status: doc.status });
+});
+
+// spec-455 t-7: a Memex's live Specs in the one board order (key, then id), with
+// each Spec's phase and status_changed_at. The board journey reads this to check
+// that a drag changed the STORED order, not just the rendered one, and that the
+// Specs it completed carry strictly increasing completion times. Read-only, and
+// bounded by one Memex's Spec count (std-39).
+testOnlyRouter.get("/board-order", async (c) => {
+  const memexId = c.req.query("memexId");
+  if (!memexId) return c.json({ error: "memexId query param required" }, 400);
+  const rows = await db.query.documents.findMany({
+    where: and(
+      eq(documents.memexId, memexId),
+      eq(documents.docType, "spec"),
+      isNull(documents.archivedAt),
+    ),
+    columns: {
+      id: true,
+      handle: true,
+      title: true,
+      status: true,
+      boardKey: true,
+      statusChangedAt: true,
+    },
+  });
+  const specs = rows
+    .filter((r): r is typeof r & { boardKey: string } => typeof r.boardKey === "string")
+    .sort(compareBoardOrder)
+    .map((r) => ({
+      handle: r.handle,
+      title: r.title,
+      status: r.status,
+      boardKey: r.boardKey,
+      statusChangedAt: r.statusChangedAt.toISOString(),
+    }));
+  return c.json({ specs });
 });
 
 // spec-196 t-5: set a doc's status through the real updateDocStatus service

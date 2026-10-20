@@ -15,7 +15,7 @@
 // spec-508 activation gate: the welcome + companion are the UNACTIVATED-user nudge
 // (the goal is to get them to land on the demo and install an MCP via the wizard).
 // So we only surface it while the user has 0 specs AND no MCP connection, read from
-// the journey-state milestones (spec-305). Once they author a spec or connect an
+// the journey-state journeyMilestones (spec-305). Once they author a spec or connect an
 // agent they're past onboarding, and exploring the demo no longer nags them.
 
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -35,21 +35,21 @@ const ExploreOnboarding = lazy(() =>
 function useUnactivated(enabled: boolean): boolean | null {
   const [unactivated, setUnactivated] = useState<boolean | null>(() => {
     const cached = getCachedJourneyState();
-    return cached ? !cached.milestones.hasSpec && !cached.milestones.mcpConnected : null;
+    return cached ? !cached.journeyMilestones.hasSpec && !cached.journeyMilestones.mcpConnected : null;
   });
 
   useEffect(() => {
     if (!enabled) return;
     const cached = getCachedJourneyState();
     if (cached) {
-      setUnactivated(!cached.milestones.hasSpec && !cached.milestones.mcpConnected);
+      setUnactivated(!cached.journeyMilestones.hasSpec && !cached.journeyMilestones.mcpConnected);
       return;
     }
     let alive = true;
     fetchJourneyStateApi()
       .then((s) => {
         setCachedJourneyState(s);
-        if (alive) setUnactivated(!s.milestones.hasSpec && !s.milestones.mcpConnected);
+        if (alive) setUnactivated(!s.journeyMilestones.hasSpec && !s.journeyMilestones.mcpConnected);
       })
       // Fail closed: if we can't confirm they're unactivated, don't nag.
       .catch(() => alive && setUnactivated(false));

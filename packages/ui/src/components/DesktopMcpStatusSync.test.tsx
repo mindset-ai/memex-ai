@@ -48,7 +48,7 @@ beforeEach(() => {
   listMcpTokensApi.mockResolvedValue([
     { id: '1', label: 'Memex Desktop', prefix: 'mxt_active123', lastUsedAt: null, revokedAt: null },
   ]);
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpConnected: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpConnected: false } });
 });
 afterEach(() => removeShell());
 

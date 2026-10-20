@@ -1,5 +1,5 @@
 // spec-470 t-1 — the /home render branch (ac-9). HomeCanvas shows the new
-// build-prompt hero for a spec-less user (milestones.hasSpec=false) and today's
+// build-prompt hero for a spec-less user (journeyMilestones.hasSpec=false) and today's
 // onboarding tracker unchanged for a user who already has a spec. The hero is
 // stubbed to a sentinel (its own surface is covered by BuildPromptHero.spec-470);
 // this test asserts only the branch.
@@ -7,13 +7,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
-import type { JourneyStateResponse } from '../api/journey';
+import type { JourneyState } from '../api/journey';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-470/acs';
 
-function journeyState(hasSpec: boolean): JourneyStateResponse {
+function journeyState(hasSpec: boolean): JourneyState {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: true,
       mcpToolCalled: false,
@@ -34,7 +34,7 @@ function journeyState(hasSpec: boolean): JourneyStateResponse {
   };
 }
 
-let currentState: JourneyStateResponse = journeyState(false);
+let currentState: JourneyState = journeyState(false);
 vi.mock('../api/journey', async () => {
   const real = await vi.importActual<typeof import('../api/journey')>('../api/journey');
   return {
