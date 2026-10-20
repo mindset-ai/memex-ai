@@ -10,19 +10,24 @@
 --      grounded_by_user_id (0112) and archived_by_user_id (0131); placed_by_name is the
 --      std-32 denormalised snapshot; placed_channel is CHECKed against the std-32 channel
 --      vocabulary. Placement (t-3) fills the four; nothing here writes them.
---   2. `board_key_after(k)`: the SQL twin of `keyBetween(k, null)` — the key directly
---      after k with nothing above it, and 'V' (= keyBetween(null, null)) for an empty
---      board. IMMUTABLE and table-free. It validates exactly as the TS does (base-62,
---      no trailing '0', at most 256 characters in and out) and raises 22023 where the
---      TS throws a RangeError.
+--   2. `board_key_after(k)`: the SQL twin of `keyBetween(k, null)` — the append rule,
+--      one unit above k at fixed width (at least 5 digits), so appends never grow keys —
+--      and 'V' (= keyBetween(null, null)) for an empty board. IMMUTABLE and table-free.
+--      It validates exactly as the TS does (base-62, no trailing '0', at most 256
+--      characters in and out) and raises 22023 where the TS throws a RangeError.
 --   3. The seed backfill (dec-2): every Spec of every Memex, archived included, gets
 --      `boardSeedKey(n)` from a per-Memex row_number() n, in the bands done, verify,
 --      build, specify, draft (any other status after draft), oldest created_at first
---      within a band, then id. The key expression is the one board-key.ts documents.
---      A guard refuses n ≥ 62^4 before the UPDATE runs, because the SQL wraps silently
---      where boardSeedKey throws.
---   4. CHECK documents_spec_has_board_key (doc_type <> 'spec' OR board_key IS NOT NULL)
---      and the placed_channel CHECK, both NOT VALID here and VALIDATEd by 0164.
+--      within a band, then id. The key expression is the one board-key.ts documents:
+--      seeds start mid-space ('V001V' for n = 1), leaving as much room for prepends
+--      above the first Spec as for appends below the last. A guard refuses n ≥ 31·62³
+--      before the UPDATE runs, because the SQL wraps silently where boardSeedKey throws.
+--   4. Three CHECKs, all NOT VALID here and VALIDATEd by 0164:
+--      documents_spec_has_board_key (doc_type <> 'spec' OR board_key IS NOT NULL);
+--      documents_board_key_valid (every key is in the generator's grammar and at most
+--      256 characters — one malformed key would otherwise become its Memex's max and
+--      make every later insert or move into that Memex raise); and the placed_channel
+--      vocabulary.
 --   5. A BEFORE INSERT trigger gives a key-less Spec the bottom key of its Memex,
 --      `board_key_after(max(board_key))`, whatever code path inserts it — services,
 --      seeds, test helpers, raw SQL. Without it the CHECK would refuse every existing
@@ -36,6 +41,8 @@
 --      TARGET Memex's bottom key. It is computed in that same statement, inside the
 --      SECURITY DEFINER function's one transaction, from the target's rows — never
 --      under the source tenant, and the row is never in either Memex without a key.
+--      The same UPDATE clears a Spec's four placed_* columns: the system assigned the
+--      new position, so nobody placed it there.
 --
 -- ── STD-39, LOCK PROFILE ──
 --   apply-hand-migrations.mjs runs a file's statements in ONE transaction, and locks
@@ -47,7 +54,7 @@
 --     Memexes in prod; the largest Memex holds hundreds). It runs BEFORE the index
 --     exists, so the only index maintenance is the existing indexes'. The window sort
 --     is over the Spec rows only.
---   • The two CHECKs are NOT VALID: catalogue-only, no scan. Their VALIDATE (a full
+--   • The three CHECKs are NOT VALID: catalogue-only, no scan. Their VALIDATE (a full
 --     scan) is 0164, its own transaction, under SHARE UPDATE EXCLUSIVE, which blocks
 --     neither reads nor writes — inside this file it would scan under the ACCESS
 --     EXCLUSIVE already held (the 0161/0162 split).
@@ -68,8 +75,11 @@
 --
 -- ── WRITE-PATH COST (std-39) ──
 --   Every INSERT into documents now runs the trigger. For a non-Spec row it is one
---   comparison. For a key-less Spec it is one max() over the Memex's Specs, a single
---   backward probe of the new partial index (memex_id = $1, highest board_key), plus
+--   comparison. For a key-less Spec it is one max() over that Memex's Specs, which the
+--   new partial index serves: the planner may read it as a backward scan stopping at
+--   the first row, or (as it chose on a small local table) aggregate over the index
+--   range for memex_id = $1 — either way bounded by that one Memex's Spec count (the
+--   largest holds hundreds), never a scan of other Memexes or other doc types. Plus
 --   the key arithmetic on one short string. UPDATEs fire nothing.
 --
 -- ── RLS (std-36) — WHY THE TRIGGER IS SECURITY INVOKER ──
@@ -115,11 +125,13 @@ ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "placed_at" timestamp with time
 ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "placed_channel" text;
 --> statement-breakpoint
 
--- keyBetween(k, null) in SQL. The TS walk (packages/shared/src/board-key.ts, `between`
--- with hi = [TOP] and lean 'low') keeps k's leading run of 'z' (the largest digit,
--- which has no room above it), then writes the next digit of k plus one — or '1' when
--- the run is all of k. Everything after that digit is dropped: the result is the
--- shortest key above k. NULL is the empty board: keyBetween(null, null) = 'V'.
+-- keyBetween(k, null) in SQL — the append rule of packages/shared/src/board-key.ts
+-- (`after`; see OPEN ENDS there). k is read as a fixed-width base-62 number of width
+-- w = max(length(k), 5) (padding with '0' keeps its value) and incremented by one unit
+-- with carry. A result ending in '0' (only after a carry) takes '1' as its last digit.
+-- Only an all-'z' key has no larger value at its width; it extends to k || 'V'. So
+-- consecutive appends stay at their width instead of growing a character every 61
+-- appends. NULL is the empty board: keyBetween(null, null) = 'V'.
 CREATE OR REPLACE FUNCTION board_key_after(k text)
 RETURNS text
 LANGUAGE plpgsql
@@ -129,7 +141,9 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   digits constant text := '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-  run    integer;
+  w      integer;
+  padded text;
+  i      integer;
   result text;
 BEGIN
   IF k IS NULL THEN
@@ -143,11 +157,22 @@ BEGIN
     RAISE EXCEPTION 'Not a board key: % (expected base-62 digits 0-9A-Za-z, not ending in "0")', k
       USING ERRCODE = '22023';
   END IF;
-  run := length(substring(k COLLATE "C" from '^z*'));
-  IF run = length(k) THEN
-    result := k || '1';
+  w := greatest(length(k), 5);
+  padded := rpad(k, w, '0');
+  -- The rightmost digit that is not 'z' takes the carry.
+  i := w;
+  WHILE i > 0 AND substr(padded, i, 1) = 'z' LOOP
+    i := i - 1;
+  END LOOP;
+  IF i = 0 THEN
+    result := k || 'V';
   ELSE
-    result := left(k, run) || substr(digits, strpos(digits, substr(k, run + 1, 1)) + 1, 1);
+    result := left(padded, i - 1)
+           || substr(digits, strpos(digits, substr(padded, i, 1)) + 1, 1)
+           || repeat('0', w - i);
+    IF right(result, 1) = '0' THEN
+      result := left(result, w - 1) || '1';
+    END IF;
   END IF;
   IF length(result) > 256 THEN
     RAISE EXCEPTION 'Board key too long: the gap needs % characters (at most 256); re-key a neighbour', length(result)
@@ -158,17 +183,18 @@ END;
 $$;
 --> statement-breakpoint
 
--- Seed guard: boardSeedKey holds 0 <= n < 62^4; the SQL expression below wraps silently
--- past it, so refuse instead (no Memex is anywhere near 14,776,336 Specs).
+-- Seed guard: boardSeedKey holds 0 <= n < 31·62³ (seeds start mid-space at 'V000V');
+-- the SQL expression below wraps silently past it, so refuse instead (no Memex is
+-- anywhere near 7,388,168 Specs).
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM "documents"
      WHERE "doc_type" = 'spec'
      GROUP BY "memex_id"
-    HAVING count(*) >= 14776336
+    HAVING count(*) >= 7388168
   ) THEN
-    RAISE EXCEPTION 'board key seed overflow: a Memex holds 62^4 or more Specs';
+    RAISE EXCEPTION 'board key seed overflow: a Memex holds 31*62^3 or more Specs';
   END IF;
 END;
 $$;
@@ -176,10 +202,10 @@ $$;
 
 UPDATE "documents" AS d
 SET "board_key" =
-      substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (seed.n / 238328)::int % 62 + 1, 1)
-   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (seed.n / 3844)::int % 62 + 1, 1)
-   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (seed.n / 62)::int % 62 + 1, 1)
-   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (seed.n % 62)::int + 1, 1)
+      substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ((seed.n + 7388168) / 238328)::int % 62 + 1, 1)
+   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ((seed.n + 7388168) / 3844)::int % 62 + 1, 1)
+   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ((seed.n + 7388168) / 62)::int % 62 + 1, 1)
+   || substr('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ((seed.n + 7388168) % 62)::int + 1, 1)
    || 'V'
 FROM (
   SELECT "id",
@@ -208,6 +234,20 @@ ALTER TABLE "documents" DROP CONSTRAINT IF EXISTS "documents_spec_has_board_key"
 ALTER TABLE "documents"
   ADD CONSTRAINT "documents_spec_has_board_key"
   CHECK ("doc_type" <> 'spec' OR "board_key" IS NOT NULL)
+  NOT VALID;
+--> statement-breakpoint
+
+-- Every key in the column is one board_key_after accepts. One malformed row — a byte
+-- above 'z' sorts above every real key — would become its Memex's max() and make every
+-- later Spec insert or move into that Memex raise 22023. The C collation makes the
+-- regex ranges byte ranges.
+ALTER TABLE "documents" DROP CONSTRAINT IF EXISTS "documents_board_key_valid";
+--> statement-breakpoint
+
+ALTER TABLE "documents"
+  ADD CONSTRAINT "documents_board_key_valid"
+  CHECK ("board_key" IS NULL OR (length("board_key") <= 256
+         AND ("board_key" COLLATE "C") ~ '^[0-9A-Za-z]*[1-9A-Za-z]$'))
   NOT VALID;
 --> statement-breakpoint
 
@@ -256,8 +296,9 @@ CREATE INDEX IF NOT EXISTS "documents_spec_board_key_idx"
 --> statement-breakpoint
 
 -- 0094's move_doc, unchanged but for the UPDATE that moves the row: a Spec also takes
--- the TARGET Memex's bottom key there. The subquery reads the target's Specs with
--- owner privileges (SECURITY DEFINER), before the moved row joins them.
+-- the TARGET Memex's bottom key there, and loses its placement attribution. The
+-- subquery reads the target's Specs with owner privileges (SECURITY DEFINER), before
+-- the moved row joins them.
 CREATE OR REPLACE FUNCTION move_doc(
   p_doc_id        uuid,
   p_from_memex_id uuid,
@@ -321,6 +362,8 @@ BEGIN
     BEGIN
       -- spec-455 (dec-2, ac-17): a Spec takes the TARGET's bottom key in this same
       -- statement; a key from the source Memex's order would land it arbitrarily.
+      -- The system assigned that position, so nobody placed it there: the placement
+      -- attribution (dec-3) is cleared rather than left naming a placer of the old one.
       UPDATE documents
          SET memex_id = p_to_memex_id, handle = v_handle,
              board_key = CASE WHEN v_doc_type = 'spec'
@@ -331,7 +374,11 @@ BEGIN
                                         AND t.doc_type = 'spec'
                                    ))
                               ELSE board_key
-                         END
+                         END,
+             placed_by_user_id = CASE WHEN v_doc_type = 'spec' THEN NULL ELSE placed_by_user_id END,
+             placed_by_name    = CASE WHEN v_doc_type = 'spec' THEN NULL ELSE placed_by_name END,
+             placed_at         = CASE WHEN v_doc_type = 'spec' THEN NULL ELSE placed_at END,
+             placed_channel    = CASE WHEN v_doc_type = 'spec' THEN NULL ELSE placed_channel END
        WHERE id = p_doc_id;
       v_done := true;
     EXCEPTION WHEN unique_violation THEN

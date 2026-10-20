@@ -274,6 +274,13 @@ export const documents = pgTable("documents", {
   check("documents_status_valid", sql`${table.status} IN ('draft', 'review', 'implementation', 'done', 'approved', 'specify', 'build', 'verify')`),
   // spec-455 dec-2 (0163/0164): every Spec has a board key; other doc types need none.
   check("documents_spec_has_board_key", sql`${table.docType} <> 'spec' OR ${table.boardKey} IS NOT NULL`),
+  // spec-455: every key is one the generator accepts — a malformed key (a byte above
+  // 'z' sorts above every real key) would become its Memex's max and make every later
+  // Spec insert or move into that Memex raise in board_key_after.
+  check(
+    "documents_board_key_valid",
+    sql`${table.boardKey} IS NULL OR (length(${table.boardKey}) <= 256 AND (${table.boardKey} COLLATE "C") ~ '^[0-9A-Za-z]*[1-9A-Za-z]$')`,
+  ),
   // spec-455 dec-3: placed_channel is one of the std-32 surfaces (NULL = never placed).
   check("documents_placed_channel_valid", activityChannelCheck(table.placedChannel)),
   // spec-455 dec-2: serves the bottom-key max() in the insert trigger and move_doc, and

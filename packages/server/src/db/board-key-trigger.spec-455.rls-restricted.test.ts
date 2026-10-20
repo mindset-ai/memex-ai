@@ -23,6 +23,7 @@ import { moveDoc } from "../services/doc-move.js";
 import { upsertUserByEmail } from "../services/users.js";
 
 const AC17 = "mindset-prod/memex-building-itself/specs/spec-455/acs/ac-17";
+const AC7 = "mindset-prod/memex-building-itself/specs/spec-455/acs/ac-7";
 
 let memexA: string;
 let memexB: string;
@@ -78,6 +79,7 @@ afterAll(async () => {
 describe("spec-455 ac-17 under memex_app: the bottom key respects the tenant wall", () => {
   it("the insert trigger sees exactly the inserting Memex's Specs", async () => {
     tagAc(AC17);
+    tagAc(AC7);
     await insertSpec(memexA, "zzzzzzV"); // larger than anything in B
     await insertSpec(memexB, "0001V");
     await insertSpec(memexB, "0002V");

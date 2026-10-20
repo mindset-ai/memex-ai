@@ -163,18 +163,22 @@ describe("spec-455 ac-15: board_key, placement columns, CHECK and partial index"
     expect(fks).toHaveLength(0);
   });
 
-  it("has the two CHECKs, validated, and the partial (memex_id, board_key) index on Specs", async () => {
+  it("has the three CHECKs, validated, and the partial (memex_id, board_key) index on Specs", async () => {
     tagAc(AC(15));
     const checks = (await db.execute(sql`
       SELECT conname, convalidated, pg_get_constraintdef(oid) AS def
         FROM pg_constraint
        WHERE conrelid = 'documents'::regclass
-         AND conname IN ('documents_spec_has_board_key', 'documents_placed_channel_valid')
+         AND conname IN ('documents_spec_has_board_key', 'documents_placed_channel_valid', 'documents_board_key_valid')
        ORDER BY conname`)) as unknown as Array<{ conname: string; convalidated: boolean; def: string }>;
     expect(checks.map((c) => c.conname)).toEqual([
+      "documents_board_key_valid",
       "documents_placed_channel_valid",
       "documents_spec_has_board_key",
     ]);
+    const keyCheck = checks.find((c) => c.conname === "documents_board_key_valid")!.def;
+    expect(keyCheck).toContain("length(board_key) <= 256");
+    expect(keyCheck).toContain("^[0-9A-Za-z]*[1-9A-Za-z]$");
     for (const c of checks) expect(c.convalidated, `${c.conname} validated (0164)`).toBe(true);
     const specCheck = checks.find((c) => c.conname === "documents_spec_has_board_key")!.def;
     expect(specCheck).toMatch(/doc_type <> 'spec'::text\) OR \(board_key IS NOT NULL/);
@@ -232,6 +236,51 @@ describe("spec-455 ac-15: board_key, placement columns, CHECK and partial index"
       const doc = await insertDoc(memexId, { docType });
       expect(doc.boardKey, docType).toBeNull();
     }
+  });
+
+  it("refuses a malformed board key, so one bad row can never become a Memex's max", async () => {
+    tagAc(AC(15));
+    const memexId = await newMemex("bk15k");
+    const spec = await insertDoc(memexId, { boardKey: "V001V" });
+    // '~' and 'é' sort above 'z': either would become the Memex's max and make
+    // board_key_after raise for every later Spec insert or move into it.
+    for (const bad of ["V0~", "Vé", "A0", "", "a-b", "z".repeat(257)]) {
+      let err: unknown;
+      await db
+        .update(documents)
+        .set({ boardKey: bad })
+        .where(eq(documents.id, spec.id))
+        .catch((e) => {
+          err = e;
+        });
+      expect(pgError(err), JSON.stringify(bad)).toMatchObject({
+        code: "23514",
+        constraint_name: "documents_board_key_valid",
+      });
+      let insertErr: unknown;
+      await insertDoc(memexId, { boardKey: bad }).catch((e) => {
+        insertErr = e;
+      });
+      expect(pgError(insertErr).code, `insert ${JSON.stringify(bad)}`).toBe("23514");
+    }
+    // The longest valid key is accepted.
+    await db.update(documents).set({ boardKey: "z".repeat(256) }).where(eq(documents.id, spec.id));
+    expect(await keyOf(spec.id)).toBe("z".repeat(256));
+  });
+
+  it("pins the functions' security: INVOKER trigger + board_key_after, DEFINER move_doc, fixed search_path", async () => {
+    tagAc(AC(17));
+    const fns = (await db.execute(sql`
+      SELECT proname, prosecdef, proconfig
+        FROM pg_proc
+       WHERE proname IN ('documents_assign_board_key', 'board_key_after', 'move_doc')
+       ORDER BY proname`)) as unknown as Array<{ proname: string; prosecdef: boolean; proconfig: string[] | null }>;
+    const byName = Object.fromEntries(fns.map((f) => [f.proname, f]));
+    expect(Object.keys(byName).sort()).toEqual(["board_key_after", "documents_assign_board_key", "move_doc"]);
+    expect(byName.documents_assign_board_key.prosecdef).toBe(false);
+    expect(byName.board_key_after.prosecdef).toBe(false);
+    expect(byName.move_doc.prosecdef).toBe(true);
+    for (const f of fns) expect(f.proconfig, f.proname).toContain("search_path=public, pg_temp");
   });
 
   it("placed_channel accepts the std-32 vocabulary and refuses anything else", async () => {
@@ -365,7 +414,7 @@ describe("spec-455 ac-16 / ac-11: the seed backfill", () => {
     tagAc(AC(16));
     const update = SEED_UPDATE();
     const expr = update.slice(update.indexOf('SET "board_key" =') + 'SET "board_key" ='.length, update.indexOf("\nFROM ("));
-    const ns = [0, 1, 30, 31, 61, 62, 63, 3843, 3844, 3845, 238327, 238328, 238329, 14776334, 14776335];
+    const ns = [0, 1, 30, 31, 61, 62, 63, 3843, 3844, 3845, 238327, 238328, 238329, 7388166, 7388167];
     const rows = (await db.execute(sql`
       SELECT seed.n::bigint AS n, ${sql.raw(expr)} AS key
         FROM (SELECT unnest(ARRAY[${sql.raw(ns.join(","))}]::bigint[]) AS n) AS seed`)) as unknown as Array<{
@@ -387,12 +436,14 @@ describe("spec-455 ac-16 / ac-11: the seed backfill", () => {
     });
   });
 
-  it("the guard refuses a seed past 62^4 rather than wrapping", () => {
+  it("seeds start mid-space, and the guard refuses a seed past 31·62³ rather than wrapping", () => {
     tagAc(AC(16));
+    expect(boardSeedKey(1)).toBe("V001V");
     const guard = SEED_GUARD();
-    expect(guard).toMatch(/count\(\*\) >= 14776336/);
+    expect(guard).toMatch(/count\(\*\) >= 7388168/);
     expect(guard).toMatch(/RAISE EXCEPTION/);
-    expect(14776336).toBe(62 ** 4);
+    expect(7388168).toBe(31 * 62 ** 3);
+    expect(() => boardSeedKey(7388168)).toThrow(RangeError);
   });
 });
 
@@ -475,6 +526,7 @@ describe("spec-455 ac-17: board_key_after is keyBetween(k, null)", () => {
 describe("spec-455 ac-17: a new Spec lands at the bottom of its Memex", () => {
   it("an empty Memex's first Spec gets keyBetween(null, null); non-Specs don't count", async () => {
     tagAc(AC(17));
+    tagAc(AC(7));
     const memexId = await newMemex("bk17e");
     await insertDoc(memexId, { docType: "document" });
     const first = await insertDoc(memexId);
@@ -483,6 +535,7 @@ describe("spec-455 ac-17: a new Spec lands at the bottom of its Memex", () => {
 
   it("lands after every existing key in its Memex — archived Specs included — and only its own Memex", async () => {
     tagAc(AC(17));
+    tagAc(AC(7));
     const memexId = await newMemex("bk17");
     const other = await newMemex("bk17o");
     await insertDoc(other, { boardKey: "zzzzzzzzV" }); // a larger key in ANOTHER Memex
@@ -509,6 +562,7 @@ describe("spec-455 ac-17: a new Spec lands at the bottom of its Memex", () => {
 
   it("the real create path (createDocDraft) lands the new Spec at the bottom", async () => {
     tagAc(AC(17));
+    tagAc(AC(7));
     const memexId = await newMemex("bk17c");
     await insertDoc(memexId, { boardKey: "Q" });
     const created = await createDocDraft(memexId, "Created via the service", "Purpose", "spec");
@@ -553,6 +607,10 @@ describe("spec-455 ac-17: move_doc gives a moved Spec the destination's bottom k
     // The source key is LARGER than anything in the target, so keeping it, or computing
     // the bottom of the source, would both give a different answer.
     const moving = await insertDoc(source, { boardKey: "zzzzzzV" });
+    await db
+      .update(documents)
+      .set({ placedByUserId: userId, placedByName: "Placer", placedAt: day(4), placedChannel: "rest_ui" })
+      .where(eq(documents.id, moving.id));
     await insertDoc(source, { boardKey: "zzzzzzzzz1" });
     for (const k of ["0001V", "0002V", "y"]) await insertDoc(target, { boardKey: k });
     await insertDoc(target, { boardKey: "yz", archivedAt: day(2) });
@@ -560,12 +618,21 @@ describe("spec-455 ac-17: move_doc gives a moved Spec the destination's bottom k
     await moveDoc(source, moving.id, target, ctx());
 
     const [row] = await db
-      .select({ memexId: documents.memexId, boardKey: documents.boardKey })
+      .select({
+        memexId: documents.memexId,
+        boardKey: documents.boardKey,
+        placedByUserId: documents.placedByUserId,
+        placedByName: documents.placedByName,
+        placedAt: documents.placedAt,
+        placedChannel: documents.placedChannel,
+      })
       .from(documents)
       .where(eq(documents.id, moving.id));
     expect(row.memexId).toBe(target);
     expect(row.boardKey).toBe(keyBetween("yz", null));
     expect(row.boardKey).not.toBe("zzzzzzV");
+    // The system assigned this position in the target Memex: nobody placed it there.
+    expect(row).toMatchObject({ placedByUserId: null, placedByName: null, placedAt: null, placedChannel: null });
   });
 
   it("into an empty Memex a Spec takes the empty board's key", async () => {
@@ -611,5 +678,28 @@ describe("spec-455: the revert script undoes 0163 + 0164", () => {
       expect(fn.prosrc).not.toContain("board_key");
       expect(fn.prosrc).toContain("SET memex_id = p_to_memex_id, handle = v_handle");
     });
+  });
+
+  it("restores move_doc exactly as 0094 defined it", () => {
+    const moveDocBlock = (path: string) => {
+      const text = readFileSync(resolve(__dirname, path), "utf8").replace(/\r\n/g, "\n");
+      const start = text.indexOf("CREATE OR REPLACE FUNCTION move_doc(");
+      const terminator = "\n$" + "$;"; // the dollar-quote close, spelled so no tool collapses "$$"
+      const end = text.indexOf(terminator, start);
+      expect(start, path).toBeGreaterThanOrEqual(0);
+      expect(end, path).toBeGreaterThan(start);
+      return text.slice(start, end + terminator.length);
+    };
+    const original = moveDocBlock("../../drizzle/0094_move_doc_function.sql");
+    expect(original).toContain("SECURITY DEFINER");
+    expect(moveDocBlock("../../drizzle/reverts/0163_spec455_board_key.revert.sql")).toBe(original);
+  });
+
+  it("bounds its lock waits like the migration does", () => {
+    const revert = readFileSync(
+      resolve(__dirname, "../../drizzle/reverts/0163_spec455_board_key.revert.sql"),
+      "utf8",
+    ).replace(/\r\n/g, "\n");
+    expect(revert).toMatch(/BEGIN;\n+SET LOCAL lock_timeout = '5s';/);
   });
 });

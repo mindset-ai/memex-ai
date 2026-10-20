@@ -14,6 +14,7 @@
 --   psql "$DATABASE_URL" -c "DELETE FROM manual_migrations WHERE filename IN ('0163_spec455_board_key', '0164_spec455_board_key_validate');"
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION move_doc(
   p_doc_id        uuid,
@@ -145,6 +146,7 @@ DROP TRIGGER IF EXISTS documents_assign_board_key ON documents;
 DROP FUNCTION IF EXISTS documents_assign_board_key();
 DROP INDEX IF EXISTS documents_spec_board_key_idx;
 ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_spec_has_board_key;
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_board_key_valid;
 ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_placed_channel_valid;
 ALTER TABLE documents DROP COLUMN IF EXISTS placed_channel;
 ALTER TABLE documents DROP COLUMN IF EXISTS placed_at;
