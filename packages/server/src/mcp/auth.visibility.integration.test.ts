@@ -136,7 +136,7 @@ describe("spec-111 read/write authz split", () => {
       const a = await makeAccount("nonmember-priv-assert", "private");
 
       await expect(assertMembership(u.id, a.id)).rejects.toThrow(McpAuthError);
-      await expect(assertMembership(u.id, a.id)).rejects.toThrow(/not a member/);
+      await expect(assertMembership(u.id, a.id)).rejects.toThrow(/^Memex not found\./);
     });
   });
 

@@ -97,12 +97,12 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
     happyPathResolver();
     vi.mocked(assertReadAccessForMemex).mockRejectedValue(
       new Error(
-        'You are not a member of Memex "memex-A". Use list_memexes() to see your Memexes.',
+        'Memex "acme/memex-A" not found. Call list_memexes() to see the Memexes you can access.',
       ),
     );
 
     await expect(resolveRefForUser(USER_ID, REF, ORG_A)).rejects.toThrow(
-      /not a member of Memex/,
+      /not found/,
     );
 
     // The 4th positional argument is the OAuth Org scope — must be the same value
