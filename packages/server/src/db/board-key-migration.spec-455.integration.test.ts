@@ -1,0 +1,615 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { eq, inArray, sql } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
+import { boardSeedKey, compareBoardOrder, keyBetween } from "@memex/shared";
+import { db } from "./connection.js";
+import { documents, memexes, namespaces, orgMemberships } from "./schema.js";
+import { makeTestMemex } from "../services/test-helpers.js";
+import { createDocDraft } from "../services/documents.js";
+import { moveDoc } from "../services/doc-move.js";
+import { upsertUserByEmail } from "../services/users.js";
+
+// spec-455 t-2 — the board-key migration (0163 + 0164).
+//
+// The test database is already migrated, so the catalogue tests read the real result.
+// The seed backfill is proven by executing 0163's OWN guard + UPDATE statements (found by
+// content in the file, the way spec-181's migration test runs its real UP SQL) inside a
+// transaction that is always rolled back, so the statements proven here are the ones that
+// ship and the worker DB is left as it was.
+
+const SPEC = "mindset-prod/memex-building-itself/specs/spec-455";
+const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const MIGRATION_PATH = resolve(__dirname, "../../drizzle/0163_spec455_board_key.sql");
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** 0163's statements, split the way apply-hand-migrations.mjs splits them. */
+function migrationStatements(): string[] {
+  return readFileSync(MIGRATION_PATH, "utf8")
+    .replace(/\r\n/g, "\n")
+    .split("--> statement-breakpoint")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((l) => !l.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
+function statementMatching(re: RegExp): string {
+  const found = migrationStatements().filter((s) => re.test(s));
+  expect(found, `exactly one 0163 statement matches ${re}`).toHaveLength(1);
+  return found[0];
+}
+
+const SEED_GUARD = () => statementMatching(/board key seed overflow/);
+const SEED_UPDATE = () => statementMatching(/^UPDATE "documents"[\s\S]*row_number\(\)/);
+
+/** The pg error behind a drizzle error (drizzle wraps it in `cause`). */
+function pgError(err: unknown): { code?: string; constraint_name?: string } {
+  const e = err as { cause?: { code?: string; constraint_name?: string }; code?: string };
+  return e?.cause ?? (e as { code?: string; constraint_name?: string });
+}
+
+class Rollback extends Error {}
+
+/** Run `body` in a transaction that is always rolled back. */
+async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
+  await db
+    .transaction(async (tx) => {
+      await body(tx);
+      throw new Rollback();
+    })
+    .catch((err) => {
+      if (!(err instanceof Rollback)) throw err;
+    });
+}
+
+let handleSeq = 0;
+async function insertDoc(
+  memexId: string,
+  opts: {
+    docType?: string;
+    status?: string;
+    createdAt?: Date;
+    archivedAt?: Date | null;
+    boardKey?: string | null;
+  } = {},
+  tx: Tx | typeof db = db,
+) {
+  handleSeq += 1;
+  const docType = opts.docType ?? "spec";
+  const [row] = await tx
+    .insert(documents)
+    .values({
+      memexId,
+      handle: `${docType === "spec" ? "spec" : "doc"}-${9000 + handleSeq}`,
+      title: `board-key fixture ${handleSeq}`,
+      docType,
+      status: opts.status ?? "draft",
+      ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
+      ...(opts.archivedAt ? { archivedAt: opts.archivedAt } : {}),
+      ...(opts.boardKey !== undefined ? { boardKey: opts.boardKey } : {}),
+    })
+    .returning();
+  return row;
+}
+
+async function keyOf(id: string): Promise<string | null> {
+  const [row] = await db.select({ k: documents.boardKey }).from(documents).where(eq(documents.id, id));
+  return row?.k ?? null;
+}
+
+const memexIds: string[] = [];
+async function newMemex(prefix: string): Promise<string> {
+  const id = await makeTestMemex(prefix);
+  memexIds.push(id);
+  return id;
+}
+
+afterAll(async () => {
+  if (memexIds.length === 0) return;
+  await db.delete(documents).where(inArray(documents.memexId, memexIds)).catch(() => {});
+  await db.delete(memexes).where(inArray(memexes.id, memexIds)).catch(() => {});
+});
+
+const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n));
+
+// ── ac-15: the columns, the CHECK, the partial index ─────────────────────────
+
+describe("spec-455 ac-15: board_key, placement columns, CHECK and partial index", () => {
+  it("adds board_key (text, COLLATE \"C\") and four nullable placement columns, no defaults", async () => {
+    tagAc(AC(15));
+    const rows = (await db.execute(sql`
+      SELECT column_name, data_type, is_nullable, column_default, collation_name
+        FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'documents'
+         AND column_name IN ('board_key', 'placed_by_user_id', 'placed_by_name', 'placed_at', 'placed_channel')
+       ORDER BY column_name`)) as unknown as Array<{
+      column_name: string;
+      data_type: string;
+      is_nullable: string;
+      column_default: string | null;
+      collation_name: string | null;
+    }>;
+    const byName = Object.fromEntries(rows.map((r) => [r.column_name, r]));
+    expect(Object.keys(byName).sort()).toEqual(
+      ["board_key", "placed_at", "placed_by_name", "placed_by_user_id", "placed_channel"],
+    );
+    expect(byName.board_key).toMatchObject({ data_type: "text", collation_name: "C" });
+    expect(byName.placed_by_user_id.data_type).toBe("uuid");
+    expect(byName.placed_by_name.data_type).toBe("text");
+    expect(byName.placed_at.data_type).toBe("timestamp with time zone");
+    expect(byName.placed_channel.data_type).toBe("text");
+    for (const r of rows) {
+      expect(r.is_nullable, r.column_name).toBe("YES");
+      expect(r.column_default, r.column_name).toBeNull();
+    }
+
+    // placed_by_user_id carries no FK, like grounded_by_user_id.
+    const fks = (await db.execute(sql`
+      SELECT c.conname
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+       WHERE c.conrelid = 'documents'::regclass AND c.contype = 'f'
+         AND a.attname = 'placed_by_user_id'`)) as unknown as unknown[];
+    expect(fks).toHaveLength(0);
+  });
+
+  it("has the two CHECKs, validated, and the partial (memex_id, board_key) index on Specs", async () => {
+    tagAc(AC(15));
+    const checks = (await db.execute(sql`
+      SELECT conname, convalidated, pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+       WHERE conrelid = 'documents'::regclass
+         AND conname IN ('documents_spec_has_board_key', 'documents_placed_channel_valid')
+       ORDER BY conname`)) as unknown as Array<{ conname: string; convalidated: boolean; def: string }>;
+    expect(checks.map((c) => c.conname)).toEqual([
+      "documents_placed_channel_valid",
+      "documents_spec_has_board_key",
+    ]);
+    for (const c of checks) expect(c.convalidated, `${c.conname} validated (0164)`).toBe(true);
+    const specCheck = checks.find((c) => c.conname === "documents_spec_has_board_key")!.def;
+    expect(specCheck).toMatch(/doc_type <> 'spec'::text\) OR \(board_key IS NOT NULL/);
+    const channelCheck = checks.find((c) => c.conname === "documents_placed_channel_valid")!.def;
+    for (const ch of ["rest_ui", "mcp", "in_app_agent", "server"]) expect(channelCheck).toContain(`'${ch}'`);
+
+    const idx = (await db.execute(sql`
+      SELECT indexdef FROM pg_indexes
+       WHERE schemaname = 'public' AND tablename = 'documents'
+         AND indexname = 'documents_spec_board_key_idx'`)) as unknown as Array<{ indexdef: string }>;
+    expect(idx).toHaveLength(1);
+    expect(idx[0].indexdef).toContain("(memex_id, board_key)");
+    expect(idx[0].indexdef).toContain("WHERE (doc_type = 'spec'::text)");
+    expect(idx[0].indexdef).not.toMatch(/UNIQUE/i);
+  });
+
+  it("the database refuses a Spec without a key (trigger off on insert; and on update to NULL)", async () => {
+    tagAc(AC(15));
+    const memexId = await newMemex("bk15");
+
+    let insertErr: unknown;
+    await db
+      .transaction(async (tx) => {
+        await tx.execute(sql`ALTER TABLE documents DISABLE TRIGGER documents_assign_board_key`);
+        await insertDoc(memexId, { boardKey: null }, tx);
+      })
+      .catch((err) => {
+        insertErr = err;
+      });
+    expect(pgError(insertErr)).toMatchObject({
+      code: "23514",
+      constraint_name: "documents_spec_has_board_key",
+    });
+
+    const spec = await insertDoc(memexId);
+    let updateErr: unknown;
+    await db
+      .update(documents)
+      .set({ boardKey: null })
+      .where(eq(documents.id, spec.id))
+      .catch((err) => {
+        updateErr = err;
+      });
+    expect(pgError(updateErr)).toMatchObject({
+      code: "23514",
+      constraint_name: "documents_spec_has_board_key",
+    });
+    expect(await keyOf(spec.id)).not.toBeNull();
+  });
+
+  it("a non-Spec document needs no key and gets none", async () => {
+    tagAc(AC(15));
+    const memexId = await newMemex("bk15n");
+    for (const docType of ["document", "standard", "skill", "execution_plan"]) {
+      const doc = await insertDoc(memexId, { docType });
+      expect(doc.boardKey, docType).toBeNull();
+    }
+  });
+
+  it("placed_channel accepts the std-32 vocabulary and refuses anything else", async () => {
+    tagAc(AC(15));
+    const memexId = await newMemex("bk15c");
+    const spec = await insertDoc(memexId);
+    await db.update(documents).set({ placedChannel: "mcp" }).where(eq(documents.id, spec.id));
+    let err: unknown;
+    await db
+      .update(documents)
+      .set({ placedChannel: "carrier_pigeon" })
+      .where(eq(documents.id, spec.id))
+      .catch((e) => {
+        err = e;
+      });
+    expect(pgError(err)).toMatchObject({ code: "23514", constraint_name: "documents_placed_channel_valid" });
+  });
+});
+
+// ── ac-16 / ac-11: the seed backfill ──────────────────────────────────────────
+
+describe("spec-455 ac-16 / ac-11: the seed backfill", () => {
+  let memexA: string;
+  let memexB: string;
+  /** memexA's Specs in the order the backfill must produce. */
+  let expectedA: string[];
+  let expectedB: string[];
+  let nonSpecId: string;
+  let doneIds: string[];
+  let verifyIds: string[];
+
+  beforeAll(async () => {
+    memexA = await newMemex("bk16a");
+    memexB = await newMemex("bk16b");
+
+    // Inserted deliberately OUT of the expected order, with controlled created_at, so
+    // neither insertion order nor the trigger's keys can pass for the seed.
+    const s = async (status: string, created: number, archived = false) =>
+      (await insertDoc(memexA, { status, createdAt: day(created), archivedAt: archived ? day(90) : null })).id;
+    const draftNew = await s("draft", 40);
+    const buildOld = await s("build", 3);
+    const verifyNew = await s("verify", 30);
+    const legacy = await s("review", 1); // not a Spec phase: goes after the draft band
+    const doneNew = await s("done", 20);
+    const specifyOld = await s("specify", 2);
+    const draftOld = await s("draft", 5);
+    const buildArchived = await s("build", 1, true); // archived, oldest in its band
+    const verifyOld = await s("verify", 4);
+    const doneOld = await s("done", 6);
+    const specifyNew = await s("specify", 10);
+    const buildNew = await s("build", 50);
+    nonSpecId = (await insertDoc(memexA, { docType: "document", createdAt: day(0) })).id;
+
+    expectedA = [
+      doneOld, doneNew,
+      verifyOld, verifyNew,
+      buildArchived, buildOld, buildNew,
+      specifyOld, specifyNew,
+      draftOld, draftNew,
+      legacy,
+    ];
+    doneIds = [doneOld, doneNew];
+    verifyIds = [verifyOld, verifyNew];
+
+    const b1 = (await insertDoc(memexB, { status: "draft", createdAt: day(1) })).id;
+    const b0 = (await insertDoc(memexB, { status: "done", createdAt: day(9) })).id;
+    expectedB = [b0, b1];
+  });
+
+  async function boardOf(tx: Tx, memexId: string) {
+    return (await tx.execute(sql`
+      SELECT id, board_key AS "boardKey", status
+        FROM documents
+       WHERE memex_id = ${memexId} AND doc_type = 'spec'
+       ORDER BY board_key, id`)) as unknown as Array<{ id: string; boardKey: string; status: string }>;
+  }
+
+  async function runSeed(tx: Tx) {
+    await tx.execute(sql.raw(SEED_GUARD()));
+    await tx.execute(sql.raw(SEED_UPDATE()));
+  }
+
+  it("seeds bands done, verify, build, specify, draft, oldest first, archived included, per Memex", async () => {
+    tagAc(AC(16));
+    tagAc(AC(11));
+    await inRolledBackTx(async (tx) => {
+      await runSeed(tx);
+      const a = await boardOf(tx, memexA);
+      expect(a.map((r) => r.id)).toEqual(expectedA);
+      const b = await boardOf(tx, memexB);
+      expect(b.map((r) => r.id)).toEqual(expectedB);
+
+      // Every Spec keyed with boardSeedKey(n), n = 1.. restarting per Memex.
+      expect(a.map((r) => r.boardKey)).toEqual(expectedA.map((_, i) => boardSeedKey(i + 1)));
+      expect(b.map((r) => r.boardKey)).toEqual(expectedB.map((_, i) => boardSeedKey(i + 1)));
+
+      // Non-Spec documents are untouched.
+      const [doc] = (await tx.execute(
+        sql`SELECT board_key FROM documents WHERE id = ${nonSpecId}`,
+      )) as unknown as Array<{ board_key: string | null }>;
+      expect(doc.board_key).toBeNull();
+    });
+  });
+
+  it("the SQL order (ORDER BY board_key, id) is compareBoardOrder's order", async () => {
+    tagAc(AC(16));
+    await inRolledBackTx(async (tx) => {
+      await runSeed(tx);
+      const rows = await boardOf(tx, memexA);
+      const sorted = [...rows].reverse().sort(compareBoardOrder);
+      expect(sorted.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    });
+  });
+
+  it("the generator accepts every seeded key and can insert between any two adjacent seeds", async () => {
+    tagAc(AC(16));
+    await inRolledBackTx(async (tx) => {
+      await runSeed(tx);
+      const keys = (await boardOf(tx, memexA)).map((r) => r.boardKey);
+      expect(() => keyBetween(null, keys[0])).not.toThrow();
+      expect(keyBetween(keys[keys.length - 1], null) > keys[keys.length - 1]).toBe(true);
+      for (let i = 0; i + 1 < keys.length; i++) {
+        const mid = keyBetween(keys[i], keys[i + 1]);
+        expect(mid > keys[i] && mid < keys[i + 1], `${keys[i]} < ${mid} < ${keys[i + 1]}`).toBe(true);
+        expect(mid.length).toBeLessThanOrEqual(5);
+      }
+    });
+  });
+
+  it("the seed expression equals boardSeedKey(n) at every digit boundary", async () => {
+    tagAc(AC(16));
+    const update = SEED_UPDATE();
+    const expr = update.slice(update.indexOf('SET "board_key" =') + 'SET "board_key" ='.length, update.indexOf("\nFROM ("));
+    const ns = [0, 1, 30, 31, 61, 62, 63, 3843, 3844, 3845, 238327, 238328, 238329, 14776334, 14776335];
+    const rows = (await db.execute(sql`
+      SELECT seed.n::bigint AS n, ${sql.raw(expr)} AS key
+        FROM (SELECT unnest(ARRAY[${sql.raw(ns.join(","))}]::bigint[]) AS n) AS seed`)) as unknown as Array<{
+      n: string;
+      key: string;
+    }>;
+    expect(rows.map((r) => r.key)).toEqual(ns.map((n) => boardSeedKey(n)));
+  });
+
+  it("ac-11: a Spec reopened from Done returns to the top of Verify", async () => {
+    tagAc(AC(11));
+    await inRolledBackTx(async (tx) => {
+      await runSeed(tx);
+      // Reopen the most recently created done Spec: a status change never touches the key.
+      const reopened = doneIds[1];
+      await tx.execute(sql`UPDATE documents SET status = 'verify' WHERE id = ${reopened}`);
+      const verifyColumn = (await boardOf(tx, memexA)).filter((r) => r.status === "verify");
+      expect(verifyColumn.map((r) => r.id)).toEqual([reopened, ...verifyIds]);
+    });
+  });
+
+  it("the guard refuses a seed past 62^4 rather than wrapping", () => {
+    tagAc(AC(16));
+    const guard = SEED_GUARD();
+    expect(guard).toMatch(/count\(\*\) >= 14776336/);
+    expect(guard).toMatch(/RAISE EXCEPTION/);
+    expect(14776336).toBe(62 ** 4);
+  });
+});
+
+// ── ac-17: the bottom key — board_key_after, the insert trigger, move_doc ──────
+
+/** A deterministic PRNG (mulberry32) so the key corpus is the same every run. */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function keyCorpus(): string[] {
+  const edge = [
+    "V", "1", "9", "A", "Z", "a", "y", "z", "zz", "zzz", "zy", "zzy", "z1", "zz1", "zzz1",
+    "0000V", "0001V", "00zzV", "zzzzV", "01", "001", "0z", "A0B", "Zz", "zZ", "yz", "yzz",
+    "z".repeat(254) + "y", "z".repeat(255), "z".repeat(200) + "0V", "y".repeat(256),
+  ];
+  const rand = prng(455);
+  const random: string[] = [];
+  while (random.length < 400) {
+    const len = 1 + Math.floor(rand() * 24);
+    let k = "";
+    // Leading z runs are what the walk branches on, so make them common.
+    if (rand() < 0.4) k += "z".repeat(1 + Math.floor(rand() * 4));
+    while (k.length < len) k += DIGITS[Math.floor(rand() * 62)];
+    k = k.slice(0, len);
+    if (k.endsWith("0")) k = k.slice(0, -1) + DIGITS[1 + Math.floor(rand() * 61)];
+    random.push(k);
+  }
+  return [...edge, ...random];
+}
+
+async function sqlAfter(keys: string[]): Promise<Array<string>> {
+  const rows = (await db.execute(sql`
+    SELECT k.ord, board_key_after(k.key) AS after
+      FROM unnest(ARRAY[${sql.join(keys.map((k) => sql`${k}`), sql`, `)}]::text[]) WITH ORDINALITY AS k(key, ord)
+     ORDER BY k.ord`)) as unknown as Array<{ after: string }>;
+  return rows.map((r) => r.after);
+}
+
+async function sqlAfterError(key: string | null): Promise<string | undefined> {
+  try {
+    await db.execute(sql`SELECT board_key_after(${key}::text)`);
+    return undefined;
+  } catch (err) {
+    return pgError(err).code;
+  }
+}
+
+describe("spec-455 ac-17: board_key_after is keyBetween(k, null)", () => {
+  it("equals keyBetween(k, null) over a few hundred valid keys, and 'V' for an empty board", async () => {
+    tagAc(AC(17));
+    const keys = keyCorpus();
+    expect(keys.length).toBeGreaterThanOrEqual(400);
+    expect(await sqlAfter(keys)).toEqual(keys.map((k) => keyBetween(k, null)));
+
+    const [empty] = (await db.execute(sql`SELECT board_key_after(NULL) AS after`)) as unknown as Array<{
+      after: string;
+    }>;
+    expect(empty.after).toBe(keyBetween(null, null));
+  });
+
+  it("refuses what keyBetween refuses: malformed keys, over-long keys, a result over 256", async () => {
+    tagAc(AC(17));
+    for (const bad of ["", "A0", "ab-c", "é", "z".repeat(257), "z".repeat(256)]) {
+      expect(() => keyBetween(bad, null), JSON.stringify(bad)).toThrow(RangeError);
+      expect(await sqlAfterError(bad), JSON.stringify(bad)).toBe("22023");
+    }
+  });
+});
+
+describe("spec-455 ac-17: a new Spec lands at the bottom of its Memex", () => {
+  it("an empty Memex's first Spec gets keyBetween(null, null); non-Specs don't count", async () => {
+    tagAc(AC(17));
+    const memexId = await newMemex("bk17e");
+    await insertDoc(memexId, { docType: "document" });
+    const first = await insertDoc(memexId);
+    expect(first.boardKey).toBe(keyBetween(null, null));
+  });
+
+  it("lands after every existing key in its Memex — archived Specs included — and only its own Memex", async () => {
+    tagAc(AC(17));
+    const memexId = await newMemex("bk17");
+    const other = await newMemex("bk17o");
+    await insertDoc(other, { boardKey: "zzzzzzzzV" }); // a larger key in ANOTHER Memex
+    const keys = ["0001V", "A", "zz", "zzy"];
+    for (const k of keys) await insertDoc(memexId, { boardKey: k });
+    await insertDoc(memexId, { boardKey: "zzzA", archivedAt: day(3) });
+
+    const next = await insertDoc(memexId);
+    expect(next.boardKey).toBe(keyBetween("zzzA", null));
+    expect(next.boardKey! > "zzzA").toBe(true);
+    expect(next.boardKey! < "zzzzzzzzV").toBe(true);
+
+    const after = await insertDoc(memexId);
+    expect(after.boardKey).toBe(keyBetween(next.boardKey!, null));
+  });
+
+  it("keeps a key the insert supplies", async () => {
+    tagAc(AC(17));
+    const memexId = await newMemex("bk17k");
+    await insertDoc(memexId, { boardKey: "zzz" });
+    const explicit = await insertDoc(memexId, { boardKey: "0001V" });
+    expect(explicit.boardKey).toBe("0001V");
+  });
+
+  it("the real create path (createDocDraft) lands the new Spec at the bottom", async () => {
+    tagAc(AC(17));
+    const memexId = await newMemex("bk17c");
+    await insertDoc(memexId, { boardKey: "Q" });
+    const created = await createDocDraft(memexId, "Created via the service", "Purpose", "spec");
+    expect(await keyOf(created.id)).toBe(keyBetween("Q", null));
+  });
+});
+
+describe("spec-455 ac-17: move_doc gives a moved Spec the destination's bottom key", () => {
+  let source: string;
+  let target: string;
+  let emptyTarget: string;
+  let userId: string;
+
+  async function orgOf(memexId: string): Promise<string> {
+    const [row] = await db
+      .select({ orgId: namespaces.ownerOrgId })
+      .from(memexes)
+      .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+      .where(eq(memexes.id, memexId));
+    return row.orgId!;
+  }
+
+  beforeAll(async () => {
+    source = await newMemex("bkmvs");
+    target = await newMemex("bkmvt");
+    emptyTarget = await newMemex("bkmve");
+    userId = (await upsertUserByEmail(`spec455-move-${Date.now()}@memex.ai`)).id;
+    await db
+      .insert(orgMemberships)
+      .values(
+        await Promise.all(
+          [source, target, emptyTarget].map(async (m) => ({ userId, orgId: await orgOf(m), role: "member" })),
+        ),
+      )
+      .onConflictDoNothing();
+  });
+
+  const ctx = () => ({ actorUserId: userId, actorName: "Mover", channel: "rest_ui" as const });
+
+  it("lands after the target's largest key, and the source key is gone", async () => {
+    tagAc(AC(17));
+    // The source key is LARGER than anything in the target, so keeping it, or computing
+    // the bottom of the source, would both give a different answer.
+    const moving = await insertDoc(source, { boardKey: "zzzzzzV" });
+    await insertDoc(source, { boardKey: "zzzzzzzzz1" });
+    for (const k of ["0001V", "0002V", "y"]) await insertDoc(target, { boardKey: k });
+    await insertDoc(target, { boardKey: "yz", archivedAt: day(2) });
+
+    await moveDoc(source, moving.id, target, ctx());
+
+    const [row] = await db
+      .select({ memexId: documents.memexId, boardKey: documents.boardKey })
+      .from(documents)
+      .where(eq(documents.id, moving.id));
+    expect(row.memexId).toBe(target);
+    expect(row.boardKey).toBe(keyBetween("yz", null));
+    expect(row.boardKey).not.toBe("zzzzzzV");
+  });
+
+  it("into an empty Memex a Spec takes the empty board's key", async () => {
+    tagAc(AC(17));
+    const moving = await insertDoc(source, { boardKey: "M" });
+    await moveDoc(source, moving.id, emptyTarget, ctx());
+    expect(await keyOf(moving.id)).toBe(keyBetween(null, null));
+  });
+
+  it("a moved non-Spec document still has no key", async () => {
+    tagAc(AC(17));
+    const doc = await insertDoc(source, { docType: "document" });
+    await moveDoc(source, doc.id, target, ctx());
+    expect(await keyOf(doc.id)).toBeNull();
+  });
+});
+
+// ── the revert ────────────────────────────────────────────────────────────────
+
+describe("spec-455: the revert script undoes 0163 + 0164", () => {
+  it("drops the columns, CHECKs, index, trigger and functions and restores 0094's move_doc", async () => {
+    const revert = readFileSync(
+      resolve(__dirname, "../../drizzle/reverts/0163_spec455_board_key.revert.sql"),
+      "utf8",
+    )
+      .replace(/^\s*BEGIN\s*;/im, "")
+      .replace(/COMMIT\s*;\s*$/im, "");
+    await inRolledBackTx(async (tx) => {
+      await tx.execute(sql.raw(revert));
+      const cols = (await tx.execute(sql`
+        SELECT column_name FROM information_schema.columns
+         WHERE table_name = 'documents'
+           AND column_name IN ('board_key', 'placed_by_user_id', 'placed_by_name', 'placed_at', 'placed_channel')`)) as unknown as unknown[];
+      expect(cols).toHaveLength(0);
+      const leftovers = (await tx.execute(sql`
+        SELECT 1 FROM pg_proc WHERE proname IN ('board_key_after', 'documents_assign_board_key')
+        UNION ALL SELECT 1 FROM pg_trigger WHERE tgname = 'documents_assign_board_key'
+        UNION ALL SELECT 1 FROM pg_indexes WHERE indexname = 'documents_spec_board_key_idx'`)) as unknown as unknown[];
+      expect(leftovers).toHaveLength(0);
+      const [fn] = (await tx.execute(
+        sql`SELECT prosrc FROM pg_proc WHERE proname = 'move_doc'`,
+      )) as unknown as Array<{ prosrc: string }>;
+      expect(fn.prosrc).not.toContain("board_key");
+      expect(fn.prosrc).toContain("SET memex_id = p_to_memex_id, handle = v_handle");
+    });
+  });
+});
