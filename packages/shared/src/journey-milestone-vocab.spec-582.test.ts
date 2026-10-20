@@ -83,6 +83,48 @@ describe('journey-specific forms fail anywhere in the repo (spec-582 ac-4 rule 1
   });
 
   it.each([
+    [
+      'a mock key nesting a journey key',
+      'packages/ui/src/App.spec-146.test.tsx',
+      'getCachedJourneyState.mockReturnValue({ milestones: { identityConfirmed: true, hasSpec: true } });',
+    ],
+    [
+      'a mock key across lines',
+      'packages/ui/src/App.spec-146.test.tsx',
+      'const s = {\n  milestones:\n    {\n      mcpConnected: true,\n    },\n};',
+    ],
+    ['a quoted JSON fixture key', 'packages/ui/e2e/helpers/fixtures.ts', 'const body = { "milestones": { "hasSpec": true } };'],
+    [
+      'a Record<string, boolean> key',
+      'packages/ui/src/components/GettingStartedCard.test.tsx',
+      'value: null as null | { milestones: Record<string, boolean> },',
+    ],
+    [
+      'a Record<string, boolean> parameter',
+      'packages/ui/src/components/GettingStartedCard.test.tsx',
+      'function seedCache(milestones: Record<string, boolean>) {}',
+    ],
+  ])('%s fails outside the journey paths', (_form, path, code) => {
+    tagAc(AC_8);
+    expect(isJourneyPath(path)).toBe(false);
+    const text = `import x from 'y';\n${code}\n`;
+    const violations = one(path, text);
+    // Reported on the line the `milestones` key starts.
+    const line = text.slice(0, text.search(/["']?milestones/)).split('\n').length;
+    expect(violations).toEqual([expect.objectContaining({ path, line, rule: 'journey-key' })]);
+    expect(violations[0].suggestion).toMatch(/^["']?journeyMilestones/);
+  });
+
+  it.each([
+    ['a list of delivery milestones', 'const memex = { milestones: [ms1, ms2] };'],
+    ['a delivery milestone object', "const m = { milestones: { title: 'Q4 launch', progress: 0.4 } };"],
+    ['a delivery count map', 'const counts: { milestones: Record<string, number> } = { milestones: {} };'],
+  ])('%s in a key passes', (_form, code) => {
+    tagAc(AC_8);
+    expect(one('packages/ui/src/App.spec-146.test.tsx', code)).toEqual([]);
+  });
+
+  it.each([
     ['getUserMilestones', 'const m = await getUserMilestones(userId);', 'getUserJourneyMilestones'],
     ['collectUserMilestones', 'return collectUserMilestones(conn, userId);', 'collectUserJourneyMilestones'],
     ['milestoneStepIds', 'const ids = journey.milestoneStepIds;', 'journeyMilestoneStepIds'],
@@ -111,11 +153,15 @@ describe('any bare milestone fails under the journey paths (spec-582 ac-4 rule 2
     ]);
   });
 
-  it('a mock object key in a journey-path test fails', () => {
+  it('a mock object key in a journey-path test fails, once', () => {
     tagAc(AC_8);
     const path = 'packages/ui/src/pages/HomeCanvas.spec-999.test.tsx';
     const mock = "vi.mocked(fetchJourneyStateApi).mockResolvedValue({ milestones: { hasSpec: true } });";
-    expect(one(path, mock)).toEqual([expect.objectContaining({ path, rule: 'journey-path', found: 'milestones' })]);
+    expect(one(path, mock)).toEqual([expect.objectContaining({ path, line: 1 })]);
+    // Any other journey-path mock key is still the bare word.
+    expect(one(path, 'const s = { milestones: base };')).toEqual([
+      expect.objectContaining({ rule: 'journey-path', found: 'milestones' }),
+    ]);
   });
 
   it.each([
@@ -200,8 +246,55 @@ describe('the named exceptions pass (spec-582 ac-8)', () => {
     expect(one('packages/ui/src/api/journey.ts', client)).toEqual([]);
   });
 
+  it('the wire-contract assertions in routes/journey.api.test.ts', () => {
+    tagAc(AC_8);
+    const api = [
+      '    const { body } = await state(user.id);',
+      '    expect(body.milestones).toEqual({',
+      '      identityConfirmed: false,',
+      '    });',
+      '    expect((await state(user.id)).body.milestones.identityConfirmed).toBe(false);',
+      '    expect(body.milestones.hasSpec).toBe(true);',
+      '    expect(res.body?.milestones["planGrounded"]).toBe(true); // the wire milestones',
+    ].join('\n');
+    expect(one('packages/server/src/routes/journey.api.test.ts', api)).toEqual([]);
+  });
+
+  it('journey.api.test.ts comments and test titles stay under the bare-word rule', () => {
+    tagAc(AC_8);
+    const path = 'packages/server/src/routes/journey.api.test.ts';
+    expect(one(path, "// ac-3 — the step is derived from the user's real milestones")).toEqual([
+      expect.objectContaining({ path, line: 1, rule: 'journey-path' }),
+    ]);
+    expect(one(path, 'it("starts at the identity step, all milestones false", async () => {});')).toEqual([
+      expect.objectContaining({ path, line: 1, rule: 'journey-path' }),
+    ]);
+    // The exemption is that file only: the same read elsewhere is the old field.
+    expect(one('packages/server/src/services/journey-state.spec-337.test.ts', 'expect(body.milestones.hasSpec);')).toHaveLength(1);
+  });
+
+  it('the wire fixtures in ui/src/api/journey.spec-582.test.ts', () => {
+    tagAc(AC_8);
+    const wire = [
+      'const WIRE = { milestones: { hasSpec: true, mcpConnected: false }, currentStepId: null };',
+      'const QUOTED = { "milestones": { "acVerified": true } };',
+      "expect(state).not.toHaveProperty('milestones');",
+      'expect(body).toHaveProperty("milestones");',
+    ].join('\n');
+    expect(one('packages/ui/src/api/journey.spec-582.test.ts', wire)).toEqual([]);
+  });
+
+  it('the UI wire-fixture exception is narrow: that file, and only the wire forms', () => {
+    tagAc(AC_8);
+    const fixture = 'const WIRE = { milestones: { hasSpec: true } };';
+    // A journey-key READ in the same file still fails.
+    expect(one('packages/ui/src/api/journey.spec-582.test.ts', 'if (s.milestones.hasSpec) go();')).toHaveLength(1);
+    // The same fixture in another test file still fails.
+    expect(one('packages/ui/src/api/journey.spec-337.test.ts', fixture)).toHaveLength(1);
+  });
+
   it.each([
-    ['the comms key', "const KEY = 'activation.verified_milestone';"],
+    ['the comms key',"const KEY = 'activation.verified_milestone';"],
     ['the previewer template id', "{ id: 'activation-verified-milestone' }"],
     ['the send function', 'void fireVerifiedMilestoneForUser(userId);'],
     ['the builder and its input', 'buildVerifiedMilestoneEmail(input as VerifiedMilestoneEmailInput);'],

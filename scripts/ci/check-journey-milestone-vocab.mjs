@@ -15,7 +15,8 @@
 // Rules (spec-582 ac-4):
 // 1. Repo-wide, the journey-specific forms: `milestones` then `.`, `?.`, `!.` or
 //    `['…']` and one of the eight journey keys (whitespace and newlines allowed
-//    between the parts), and the identifiers getUserMilestones,
+//    between the parts); a `milestones` key whose value nests a journey key or is
+//    typed `Record<string, boolean>` (the mock forms); and the identifiers getUserMilestones,
 //    collectUserMilestones, milestoneStepIds and `*_MILESTONE_STEP_IDS`. Delivery
 //    milestones use none of the journey keys, so this never fires on their code.
 // 2. Under the journey, onboarding and Home paths (JOURNEY_PATHS), any bare
@@ -98,6 +99,27 @@ export const EXEMPT_SPANS = [
     why: "dec-1 wire → internal mapping",
   },
   { path: /^packages\/ui\/src\/api\/journey\.ts$/, pattern: BOUNDARY_COMMENT, why: "dec-1 boundary comment" },
+  // spec-582 dec-1: the wire contract's own tests read the wire field by its wire
+  // name. The server API test: every line that reads `body.milestones` (also
+  // `(await state(…)).body.milestones`), the bare word on that line included. Its
+  // comments and test titles stay under the bare-word rule.
+  {
+    path: /^packages\/server\/src\/routes\/journey\.api\.test\.ts$/,
+    pattern: /^.*\bbody\s*\??\.\s*milestones\b.*$/gm,
+    why: "dec-1 wire contract test (server)",
+  },
+  // The UI mapping test: only the wire forms — a `milestones:` fixture key and
+  // `milestones` named in a (not.)toHaveProperty assertion.
+  {
+    path: /^packages\/ui\/src\/api\/journey\.spec-582\.test\.ts$/,
+    pattern: /(?<![\w$])["']?milestones["']?(?=\s*:)/g,
+    why: "dec-1 wire fixture key (UI mapping test)",
+  },
+  {
+    path: /^packages\/ui\/src\/api\/journey\.spec-582\.test\.ts$/,
+    pattern: /\btoHaveProperty\(\s*(["'\x60])milestones\1/g,
+    why: "dec-1 wire assertion (UI mapping test)",
+  },
   // The spec-453 email family, wherever it is mentioned.
   { pattern: /verified[-_ ]?milestones?/gi, why: "spec-453 email family" },
   { pattern: /\w*VerifiedMilestone\w*/g, why: "spec-453 email family" },
@@ -111,6 +133,13 @@ const KEYS = JOURNEY_KEYS.join("|");
 const ACCESS = [
   new RegExp(String.raw`\bmilestones\s*!?\s*\??\.\s*(${KEYS})\b`, "g"),
   new RegExp(String.raw`\bmilestones\s*!?\s*(?:\?\.\s*)?\[\s*(['"\x60])(${KEYS})\1\s*\]`, "g"),
+];
+/** Rule 1, mock-key forms: a `milestones` key whose value nests a journey key
+ *  (`{ milestones: { hasSpec: true } }`) or is typed `Record<string, boolean>`.
+ *  A delivery milestone never nests those keys; `{ milestones: [ms1] }` passes. */
+const MOCK_KEYS = [
+  new RegExp(String.raw`(?<![\w$])(["']?)milestones\1\s*:\s*\{\s*(["']?)(${KEYS})\2\s*:`, "g"),
+  /(?<![\w$])(["']?)milestones\1\s*\??\s*:\s*Record\s*<\s*string\s*,\s*boolean\s*>/g,
 ];
 /** Rule 1, banned identifiers, with the spelling each one became. */
 const IDENTIFIERS = [
@@ -178,6 +207,11 @@ export function scan(files) {
     for (const pattern of ACCESS) {
       for (const m of body.matchAll(pattern)) {
         add(m.index, m[0], m[0].replace(/\s+/g, "").replace(/^milestones/, "journeyMilestones"), "journey-key");
+      }
+    }
+    for (const pattern of MOCK_KEYS) {
+      for (const m of body.matchAll(pattern)) {
+        add(m.index, m[0], m[0].replace(/\s+/g, " ").replace(/milestones/, "journeyMilestones"), "journey-key");
       }
     }
     for (const { pattern, allowed, suggest } of IDENTIFIERS) {
