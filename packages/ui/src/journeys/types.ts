@@ -39,7 +39,7 @@ export interface JourneyModule {
   views: Record<string, JourneyStepView>;
   // The server-derived steps (in order) a user can land on — drives the operator
   // preview control. Informational steps (navigate-only) are NOT listed here.
-  milestoneStepIds: readonly string[];
+  journeyMilestoneStepIds: readonly string[];
   // Per-journey (dec-1): show a progress map of attained/unattained steps. Off by
   // default; onboarding turns it on. Never shown on the cold first step.
   showProgressMap?: boolean;

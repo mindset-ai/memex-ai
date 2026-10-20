@@ -35,7 +35,7 @@ type Step = { id: string; attained: boolean };
 
 function stateFor(currentStepId: string, steps: Step[]) {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: false,
       mcpConnected: false,
       hasSpec: true,

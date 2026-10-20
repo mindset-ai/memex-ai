@@ -25,7 +25,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/acs
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
   fetchJourneyStateApi.mockResolvedValue({
-    milestones: {},
+    journeyMilestones: {},
     currentStepId: 'create-spec',
     steps: [],
     preview: false,
@@ -143,7 +143,7 @@ describe('spec-372 — specs-match-reality (ac-4, ac-6, ac-15)', () => {
 
   it('spec-372 issue-17: the done state shows a "✓ Grounded with your codebase" badge', async () => {
     tagAc(AC(46));
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { planGrounded: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { planGrounded: true } });
     render(<SpecsMatchRealityStep />); // non-preview so it polls and resolves to done
     const badge = await screen.findByTestId('specs-match-reality-done');
     expect(badge.textContent).toContain('Grounded with your codebase');
