@@ -102,11 +102,12 @@ describe("spec-535 t-3: the sensitivity fields on the web surface", () => {
 
   it("ac-3: both endpoints are write-gated the same way as archive / restore", async () => {
     tagAc(AC(3));
-    // requireMemexId(c) is the repo's write gate: it resolves only for a confirmed
-    // org member and throws otherwise. Asserting the routes use IT (rather than the
-    // permissive resolveReadableMemexId the GETs use) is the check that actually
-    // catches a mis-gated verb — an over-permissive route still returns 200 in a
-    // happy-path test.
+    // requireMemexId(c) reads the Memex the STRICT session resolved; the write gate
+    // itself is the strict session middleware, which refuses read-only callers
+    // before any handler runs (spec-596). Asserting the routes use requireMemexId
+    // (rather than the permissive resolveReadableMemexId the GETs use) catches a
+    // verb wired onto the read path — an over-permissive route still returns 200
+    // in a happy-path test.
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const src = readFileSync(join(__dirname, "documents.ts"), "utf-8");
