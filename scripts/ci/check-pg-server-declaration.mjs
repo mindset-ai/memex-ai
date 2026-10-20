@@ -20,13 +20,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PG_CAPABILITY_BYPASS } from "./e2e-preflight.mjs";
 
-// The three places that guessed a port before spec-524. Scoped deliberately:
+// The places that guessed a port before spec-524. Scoped deliberately:
 // `5432` is legitimate in documentation, fixtures and docker-compose, and a
 // guard that fires on those gets switched off — which is this Spec's subject.
 export const GUARDED = [
   "scripts/ci/workspace-alloc.mjs",
   "packages/server/src/db/test-db-url.ts",
   "Makefile",
+  // The fourth site: `make e2e` reaches the e2e server through this fallback.
+  "packages/ui/playwright.config.ts",
 ];
 
 // A Postgres port literal: either in a connection URL (`@host:5432/`) or handed

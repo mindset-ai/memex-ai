@@ -7,18 +7,28 @@ import { defineConfig, devices } from "@playwright/test";
 // Environment variables (optional):
 //   E2E_BASE_URL     — admin URL (default http://localhost:5173)
 //   E2E_API_URL      — API URL (default http://localhost:8090)
-//   E2E_DATABASE_URL — Postgres DSN for seeding (default postgres://postgres:postgres@localhost:5432/memex)
+//   E2E_DATABASE_URL — the database the e2e server runs against (default: the local `memex`
+//                      database on PGHOST/PGPORT, read from the repo-root .env by the Makefile)
+//   E2E_UI_PORT / E2E_SERVER_PORT — UI and API ports; `make e2e` / `make e2e-cold` derive
+//                      them per workspace (scripts/ci/workspace-alloc.mjs)
 //   E2E_SKIP_WEBSERVER=1 — skip auto-starting server+admin (useful when they're already running)
 
-// UI dev-server port. Defaults to 5173; override with E2E_UI_PORT (and the matching
-// VITE_PORT on the webServer command) when 5173 is held by another worktree's dev server.
+// UI dev-server port. `make e2e` / `make e2e-cold` pass the workspace's derived port as
+// E2E_UI_PORT, and the webServer below hands it to Vite as VITE_PORT; 5173 is only the
+// fallback for a bare `playwright test`.
 const ADMIN_PORT = Number(process.env.E2E_UI_PORT ?? 5173);
 // Use 8090 by default so E2E can coexist with a dev server already on 8080. Vite reads
 // VITE_API_PROXY to forward /api/* to this port.
 const SERVER_PORT = Number(process.env.E2E_SERVER_PORT ?? 8090);
+// The local Postgres server is DECLARED, not guessed (spec-524): PGHOST / PGPORT, which
+// the Makefile exports from the repo-root .env. With no PGPORT the url carries no port and
+// the driver applies its own default, exactly as scripts/ci/workspace-alloc.mjs does — so
+// an undeclared machine, CI included, resolves to the same server as before.
 const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??
-  "postgresql://postgres:postgres@localhost:5432/memex";
+  `postgresql://postgres:postgres@${process.env.PGHOST || "localhost"}${
+    process.env.PGPORT ? `:${process.env.PGPORT}` : ""
+  }/memex`;
 
 export default defineConfig({
   testDir: "./e2e",
