@@ -25,6 +25,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Where the workspace's packages live. `pnpm-workspace.yaml` is `packages/*`. */
 export const PACKAGES_DIR = "packages";
@@ -212,6 +213,8 @@ function main(repoRoot) {
   return 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare paths, not a hand-built `file://${argv[1]}` URL, which never matches
+// on Windows (backslashes, drive letter) — the script then did nothing and exited 0.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.exit(main(process.argv[2] ?? process.cwd()));
 }

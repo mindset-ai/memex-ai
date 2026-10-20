@@ -20,6 +20,7 @@
 // that is what actually gates the merge.
 
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { COVERAGE } from "./package-test-coverage.mjs";
 
 const SELF = "scripts/ci/affected-tests.mjs";
@@ -246,6 +247,8 @@ function emit(plan, json, base) {
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare paths, not a hand-built `file://${argv[1]}` URL, which never matches
+// on Windows (backslashes, drive letter) — the script then did nothing and exited 0.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

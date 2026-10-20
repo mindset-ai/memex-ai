@@ -6,6 +6,7 @@
 import postgres from "postgres";
 import { is } from "drizzle-orm";
 import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
+import { fileURLToPath } from "node:url";
 import * as schema from "../dist/index.js";
 
 // Objects the schema doesn't model as first-class tables — never count as drift.
@@ -109,7 +110,9 @@ async function main() {
 }
 
 // Run main() only when invoked directly (not when imported by tests).
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare paths, not a hand-built `file://${argv[1]}` URL, which never matches
+// on Windows (backslashes, drive letter) — the script then did nothing and exited 0.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
     console.error(err);
     process.exit(2);
