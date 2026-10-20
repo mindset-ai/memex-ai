@@ -82,13 +82,15 @@ export interface ActivityRowProps {
 // within the Spec's narrative and the Spec link is the meaningful destination.
 // The pattern uses \b boundaries so handles abutting prose punctuation still
 // match.
-const HANDLE_PATTERN = /\b((?:spec|b|std|doc|dec|t|c|s)-\d+)\b/g;
+// spec-590: `ms-N` (a milestone) owns a top-level page too, so it is linked.
+const HANDLE_PATTERN = /\b((?:spec|b|std|doc|ms|dec|t|c|s)-\d+)\b/g;
 
 // Handles that own a top-level page we can deep-link to.
 function handleHref(handle: string): string | null {
   if (/^(?:spec|b)-\d+$/.test(handle)) return tenantPath(`/specs/${handle}`);
   if (/^std-\d+$/.test(handle)) return tenantPath(`/standards/${handle}`);
   if (/^doc-\d+$/.test(handle)) return tenantPath(`/docs/${handle}`);
+  if (/^ms-\d+$/.test(handle)) return tenantPath(`/milestones/${handle}`);
   return null;
 }
 

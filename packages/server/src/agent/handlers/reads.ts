@@ -36,7 +36,9 @@ const getDoc: ReadView = (() => {
   return spec;
 })();
 
-const DOC_KINDS: readonly DocType[] = ["specs", "docs", "standards", "execution-plans"];
+// spec-590: milestones read as documents (content + export) until the milestone
+// read surface (t-12) gives them their own content and history views.
+const DOC_KINDS: readonly DocType[] = ["specs", "docs", "standards", "execution-plans", "milestones"];
 
 /** The read each (view, ref kind) pair delegates to. A pair absent here is refused. */
 const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
@@ -61,6 +63,7 @@ const KIND_LABEL: Readonly<Record<RefKind, string>> = {
   docs: "a document",
   standards: "a Standard",
   "execution-plans": "an execution plan",
+  milestones: "a milestone",
   sections: "a section",
   decisions: "a decision",
   tasks: "a task",

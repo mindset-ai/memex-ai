@@ -44,7 +44,7 @@ interface ForbiddenRule {
 // Deliberately NOT exempted: a handle after a bare doc-type (`standards/std-N`) or
 // after one path segment. Two segments before the doc-type is what makes a ref
 // addressable — anything shorter is a fragment that still resolves nowhere.
-const QUALIFIED_REF_PREFIX = String.raw`(?<![\w-])[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/(?:specs|docs|standards|execution-plans)\/`;
+const QUALIFIED_REF_PREFIX = String.raw`(?<![\w-])[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/(?:specs|docs|standards|execution-plans|milestones)\/`;
 
 const ENTITY_HANDLE_RULE: ForbiddenRule = {
   label: "bare entity handle (std-N / spec-N / dec-N / ac-N / doc-N / cl-N / t-N)",

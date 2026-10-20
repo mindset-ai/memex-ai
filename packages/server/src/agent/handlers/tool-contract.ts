@@ -642,8 +642,10 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 //   - comment(verb: "resolve") expects kind === 'comment'.
 //   - comment(verb: "add") / `list_comments` accept any of {section, decision, task}.
 
-type DocLikeKind = "spec" | "doc" | "standard" | "execution-plan";
-const DOC_LIKE_KINDS = new Set<DocLikeKind>(["spec", "doc", "standard", "execution-plan"]);
+// spec-590: a milestone is doc-like, so the existing `section` and `comment` verbs
+// accept a milestone ref (its need is written in ordinary doc sections).
+type DocLikeKind = "spec" | "doc" | "standard" | "execution-plan" | "milestone";
+const DOC_LIKE_KINDS = new Set<DocLikeKind>(["spec", "doc", "standard", "execution-plan", "milestone"]);
 
 export function isDocLikeKind(kind: ResolvedEntity["kind"]): kind is DocLikeKind {
   return DOC_LIKE_KINDS.has(kind as DocLikeKind);

@@ -44,10 +44,10 @@ interface HastRoot {
 // <ns>/<mx>/<doc-type>/<doc-handle>(/<child-type>/<child-handle>)?
 //
 // - <ns>, <mx>: kebab-lowercase, must start with a letter.
-// - <doc-type>: specs | docs | standards | execution-plans. Legacy `briefs`
-//   still matches so old chat history / agent prose keeps linking — the
+// - <doc-type>: specs | docs | standards | execution-plans | milestones. Legacy
+//   `briefs` still matches so old chat history / agent prose keeps linking — the
 //   server-side 301 handles the redirect.
-// - <doc-handle>: spec-N | b-N | doc-N | std-N.
+// - <doc-handle>: spec-N | b-N | doc-N | std-N | ms-N (milestones, spec-590).
 // - <child-type>: sections | decisions | tasks | comments.
 // - <child-handle>: s-N | dec-N | t-N | c-N.
 //
@@ -55,7 +55,7 @@ interface HastRoot {
 // swallowing trailing characters. The regex is `g` because we scan each text
 // node for *all* refs it contains.
 export const REF_PATTERN =
-  /\b([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)\/(specs|briefs|docs|standards|execution-plans)\/((?:spec|b|doc|std)-\d+)(?:\/(sections|decisions|tasks|comments)\/((?:s|dec|t|c)-\d+))?\b/g;
+  /\b([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)\/(specs|briefs|docs|standards|execution-plans|milestones)\/((?:spec|b|doc|std|ms)-\d+)(?:\/(sections|decisions|tasks|comments)\/((?:s|dec|t|c)-\d+))?\b/g;
 
 const SKIP_TAGS = new Set(['code', 'pre', 'a']);
 

@@ -100,7 +100,8 @@ export { formatSearchResults } from "./memex-search/formatting.js";
 
 import type { SearchMemexOptions } from "./memex-search/types.js";
 
-const HANDLE_REGEX = /^(spec|std|doc)-\d+$/i;
+// spec-590: `ms-N` (milestones) is a memex-global handle like the other three.
+const HANDLE_REGEX = /^(spec|std|doc|ms)-\d+$/i;
 
 // spec-191: the number-jump grammar for the ⌘K Jump-to lane (dec-2). An optional
 // type token + optional single `-`/space separator + a required integer, anchored
@@ -112,15 +113,21 @@ const HANDLE_REGEX = /^(spec|std|doc)-\d+$/i;
 // all three memex-global kinds (dec-1); a token scopes to one. `@name` assignee
 // queries never match — they carry no digit in this position. Capture groups:
 // [1] = optional type token, [2] = the integer.
-const NUMBER_JUMP_REGEX = /^(?:(spec|std|doc|s)[\s-]?)?(\d+)$/i;
+//
+// spec-590: `ms` (milestones) joins the token set, ahead of the lone `s` so `ms12`
+// scopes to the milestone and never reads as an `s` Spec short form.
+const NUMBER_JUMP_REGEX = /^(?:(spec|std|doc|ms|s)[\s-]?)?(\d+)$/i;
 
 // Number-jump rows rank below an exact full-handle hit (score 1) and above the
 // title-substring rows (0.5); the descending per-kind scores also keep the
 // spec→std→doc order (dec-1) stable regardless of how the parallel lookups resolve.
-const NUMBER_JUMP_SCORE: Record<"spec" | "std" | "doc", number> = {
+// spec-590: a milestone ranks last of the four, still above the title rows.
+type JumpKind = "spec" | "std" | "doc" | "ms";
+const NUMBER_JUMP_SCORE: Record<JumpKind, number> = {
   spec: 0.9,
   std: 0.8,
   doc: 0.7,
+  ms: 0.6,
 };
 
 // ── Public entry point ─────────────────────────────────
@@ -322,16 +329,19 @@ export async function resolveJumpTo(
   if (numberMatch) {
     const token = numberMatch[1]?.toLowerCase();
     const n = Number.parseInt(numberMatch[2], 10);
-    // token → ordered candidate kinds. No token → all three, specs first (dec-1).
-    // `s` is the single-letter short form for a Spec (std-1's `s-N` vocabulary).
-    const kinds: ReadonlyArray<"spec" | "std" | "doc"> =
+    // token → ordered candidate kinds. No token → every memex-global kind, specs
+    // first (dec-1); milestones (spec-590) last. `s` is the single-letter short
+    // form for a Spec (std-1's `s-N` vocabulary).
+    const kinds: ReadonlyArray<JumpKind> =
       token === undefined
-        ? ["spec", "std", "doc"]
+        ? ["spec", "std", "doc", "ms"]
         : token === "std"
           ? ["std"]
           : token === "doc"
             ? ["doc"]
-            : ["spec"]; // "s" | "spec"
+            : token === "ms"
+              ? ["ms"]
+              : ["spec"]; // "s" | "spec"
     // Resolve the (≤3) candidate handles in parallel, then push in kind order so
     // the spec→std→doc ranking is deterministic regardless of resolution timing.
     const resolved = await Promise.all(

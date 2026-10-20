@@ -12,7 +12,9 @@
 // prefixes, wrong case, leading/trailing slashes) are rejected. Tolerance for
 // user-typed input lives at the chat surface, not here.
 
-export type DocType = "specs" | "docs" | "standards" | "execution-plans";
+// `milestones` (spec-590): a milestone is a `documents` row (doc_type 'milestone')
+// with its own `ms-N` handle sequence per Memex — `<ns>/<mx>/milestones/ms-N`.
+export type DocType = "specs" | "docs" | "standards" | "execution-plans" | "milestones";
 // `issues` (spec-112): Issues hang off a Spec under `/issues/issue-N`, mirroring
 // how decisions/tasks/acs hang off the Spec. The `issue-N` handle is the per-Spec
 // issue seq minted by services/issues.ts — same `<prefix>-N` shape rule as
@@ -52,6 +54,7 @@ const DOC_TYPES = new Set<DocType>([
   "docs",
   "standards",
   "execution-plans",
+  "milestones",
 ]);
 
 const CHILD_TYPES = new Set<ChildType>([
@@ -70,6 +73,7 @@ const DOC_HANDLE_PREFIX: Record<DocType, string> = {
   docs: "doc",
   standards: "std",
   "execution-plans": "doc",
+  milestones: "ms",
 };
 
 const CHILD_HANDLE_PREFIX: Record<ChildType, string> = {
@@ -128,6 +132,7 @@ const CHILD_TYPE_BY_PREFIX: ReadonlyMap<string, ChildType> = new Map(
 const DOC_TYPE_BY_PREFIX: ReadonlyMap<string, DocType> = new Map([
   ["spec", "specs"],
   ["std", "standards"],
+  ["ms", "milestones"],
 ]);
 
 /** The canonical ref a malformed input unambiguously stands for, or null. Covers

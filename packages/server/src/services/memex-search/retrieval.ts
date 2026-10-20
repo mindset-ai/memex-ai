@@ -60,6 +60,9 @@ const DOC_TYPES_BY_KIND: Record<Exclude<MemexSearchKind, "decision" | "issue">, 
   spec: ["spec"],
   standard: ["standard"],
   document: ["document", "adr", "runbook"],
+  // spec-590: a milestone's need is written in ordinary doc sections, so it rides
+  // the section arm like any other document.
+  milestone: ["milestone"],
 };
 
 // All section docTypes in scope when `kind` is omitted (decisions are handled
@@ -68,6 +71,7 @@ const ALL_SECTION_DOC_TYPES = [
   ...DOC_TYPES_BY_KIND.spec,
   ...DOC_TYPES_BY_KIND.standard,
   ...DOC_TYPES_BY_KIND.document,
+  ...DOC_TYPES_BY_KIND.milestone,
 ];
 
 export function inScopeDocTypes(kind: MemexSearchKind | undefined): string[] | null {

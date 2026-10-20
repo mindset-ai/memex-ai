@@ -66,6 +66,7 @@ import { lookupRedirect } from "./redirects.js";
 //   - standards        → 'standard'
 //   - execution-plans  → 'execution_plan'
 //   - docs             → 'document'
+//   - milestones       → 'milestone'  (spec-590, `ms-N` handles)
 //
 // Note `docs` and `execution-plans` both use `doc-N` handles but live in
 // distinct doc_type rows — the URL grammar already disambiguates, so we
@@ -75,14 +76,19 @@ const DOC_TYPE_TO_DB: Record<DocType, string> = {
   docs: "document",
   standards: "standard",
   "execution-plans": "execution_plan",
+  milestones: "milestone",
 };
 
 // Reverse mapping doctype kind → entity discriminant.
-const DOC_TYPE_TO_KIND: Record<DocType, "spec" | "doc" | "standard" | "execution-plan"> = {
+const DOC_TYPE_TO_KIND: Record<
+  DocType,
+  "spec" | "doc" | "standard" | "execution-plan" | "milestone"
+> = {
   specs: "spec",
   docs: "doc",
   standards: "standard",
   "execution-plans": "execution-plan",
+  milestones: "milestone",
 };
 
 export type ResolvedEntity =
@@ -90,6 +96,9 @@ export type ResolvedEntity =
   | { kind: "doc"; row: Doc }
   | { kind: "standard"; row: Doc }
   | { kind: "execution-plan"; row: Doc }
+  // spec-590: a milestone resolves like any other document; its own fields live
+  // in the 1:1 `milestones` table, read by the milestone service, not here.
+  | { kind: "milestone"; row: Doc }
   | { kind: "section"; row: DocSection; doc: Doc }
   | { kind: "decision"; row: Decision; doc: Doc }
   | { kind: "task"; row: Task; doc: Doc }
