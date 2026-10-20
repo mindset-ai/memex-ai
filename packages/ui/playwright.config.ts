@@ -125,7 +125,24 @@ export default defineConfig({
           // slug — which breaks CI retries, since seed-org is not idempotent —
           // or a test endpoint that mutates server env, which is worse than the
           // coverage it buys.
-          command: `COST_PANEL_MEMEXES="*" GOOGLE_CLIENT_ID="" DEV_USER_EMAIL="dev@memex.ai" MEMEX_ANTHROPIC_FAKE=1 JOURNEY_PREVIEW_DOMAINS="memex.ai" APP_BASE_URL="http://localhost:${SERVER_PORT}" SLACK_TOKEN_ENCRYPTION="${process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext"}" DATABASE_URL="${DATABASE_URL}" MEMEX_WORKSPACE_ID="${process.env.MEMEX_WORKSPACE_ID ?? ""}" PORT=${SERVER_PORT} pnpm --filter @memex/server dev`,
+          //
+          // The variables ride `env`, not a `VAR=x cmd` prefix: Playwright runs the
+          // command through the platform shell, and cmd.exe on Windows has no such
+          // syntax (it tried to run `COST_PANEL_MEMEXES` as a program). Playwright
+          // layers `env` over process.env, so the effect on POSIX is unchanged.
+          command: "pnpm --filter @memex/server dev",
+          env: {
+            COST_PANEL_MEMEXES: "*",
+            GOOGLE_CLIENT_ID: "",
+            DEV_USER_EMAIL: "dev@memex.ai",
+            MEMEX_ANTHROPIC_FAKE: "1",
+            JOURNEY_PREVIEW_DOMAINS: "memex.ai",
+            APP_BASE_URL: `http://localhost:${SERVER_PORT}`,
+            SLACK_TOKEN_ENCRYPTION: process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext",
+            DATABASE_URL,
+            MEMEX_WORKSPACE_ID: process.env.MEMEX_WORKSPACE_ID ?? "",
+            PORT: String(SERVER_PORT),
+          },
           url: `http://localhost:${SERVER_PORT}/api/health`,
           reuseExistingServer: !process.env.CI,
           timeout: 60_000,
@@ -135,7 +152,12 @@ export default defineConfig({
         {
           // Same rationale for VITE_GOOGLE_CLIENT_ID on the admin side — the AuthContext
           // auto-bootstraps a dev session only when this env var is empty.
-          command: `VITE_GOOGLE_CLIENT_ID="" VITE_PORT=${ADMIN_PORT} VITE_API_PROXY="http://localhost:${SERVER_PORT}" pnpm --filter @memex/ui dev`,
+          command: "pnpm --filter @memex/ui dev",
+          env: {
+            VITE_GOOGLE_CLIENT_ID: "",
+            VITE_PORT: String(ADMIN_PORT),
+            VITE_API_PROXY: `http://localhost:${SERVER_PORT}`,
+          },
           url: `http://localhost:${ADMIN_PORT}`,
           reuseExistingServer: !process.env.CI,
           timeout: 60_000,
