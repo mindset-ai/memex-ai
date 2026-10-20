@@ -26,14 +26,15 @@
 // NO PREFIXES. A key returned for the gap (a, b) is never a prefix of `b`, so
 // every key that EXTENDS it still sorts before `b`.
 //
-// EQUAL NEIGHBOURS. `keyBetween(k, k)` is a placement between two rows tied on
-// `k`. It resolves the gap of keys that extend `k` — everything after `k` and
-// before the first key that does not start with `k` — exactly like any other
-// gap: its midpoint, `k + "V"`. The result is deterministic, sorts after both
-// tied rows, and (by NO PREFIXES) before the upper neighbour of the gap the tied
-// key was computed in, and the next placement can insert between `k` and it.
-// It can pass only a key placed LATER directly after `k`; a caller that knows the
-// first key after the tied rows that differs from `k` should pass that as `b`.
+// EQUAL NEIGHBOURS. Callers should pass DISTINCT neighbours. A drop between two
+// rows tied on a key is not resolved here: the placement service separates the
+// tie itself (it re-keys the tied neighbour), so the drop lands exactly where it
+// was dropped. `keyBetween(k, k)` is still defined, so it never throws on a tie:
+// it resolves the gap of keys that extend `k` like any other gap — its midpoint,
+// `k + "V"` — which is deterministic and sorts after `k`. By NO PREFIXES it also
+// sorts before the upper neighbour of the gap `k` was computed in, but it can
+// pass a key placed later directly after `k`, which is why it is not the tool
+// for separating a tie.
 //
 // LENGTH. Keys stay short under realistic use. Appending after the last key or
 // prepending before the first steps by one digit, so a key grows by about one
@@ -41,6 +42,9 @@
 // random placements stay logarithmically short; the worst case for ANY scheme
 // that never renumbers — every placement at the same spot of one gap — grows by
 // about one character per 5–6 placements (55–65 characters after 300).
+// A key is at most 256 characters, in and out: a longer input is refused, and
+// so is a gap that would need a longer result (re-key a neighbour instead).
+// Every walk over a key is one pass, so the cap also bounds the work.
 //
 // SEED FORMAT. `boardSeedKey(i)` is the key a migration gives the i-th existing
 // Spec: four fixed-width base-62 digits of `i`, then the digit `V`. Equivalently,
@@ -53,7 +57,9 @@
 //   substr(A, (n / 62)::int % 62 + 1, 1)     || substr(A, (n % 62)::int + 1, 1)        || 'V'
 //
 // (integer division throughout; `row_number()` is bigint, and its division
-// truncates). Between two adjacent seeds there is always a key of at most five
+// truncates). For n ≥ 62^4 this SQL wraps SILENTLY — the top digit rolls over
+// and the order breaks — where `boardSeedKey` throws, so a migration must guard
+// n itself. Between two adjacent seeds there is always a key of at most five
 // characters, and keys exist before the first seed and after the last.
 
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -64,6 +70,10 @@ const SEED_WIDTH = 4;
 const SEED_LIMIT = BASE ** SEED_WIDTH;
 const SEED_TAIL = "V";
 const KEY_GRAMMAR = /^[0-9A-Za-z]*[1-9A-Za-z]$/;
+/** Longest key accepted or returned — bounds every walk over a key's digits. */
+const MAX_KEY_LENGTH = 256;
+/** Most keys one group placement may ask for. */
+const MAX_GROUP = 500;
 
 type Digits = readonly number[];
 /** Where to put a key when a gap allows several of the shortest length. */
@@ -75,6 +85,9 @@ interface Gap {
 }
 
 function toDigits(key: string): Digits {
+  if (typeof key === "string" && key.length > MAX_KEY_LENGTH) {
+    throw new RangeError(`Board key too long: ${key.length} characters (at most ${MAX_KEY_LENGTH})`);
+  }
   if (typeof key !== "string" || !KEY_GRAMMAR.test(key)) {
     throw new RangeError(
       `Not a board key: ${JSON.stringify(key)} (expected base-62 digits 0-9A-Za-z, not ending in "0")`,
@@ -88,24 +101,33 @@ function toKey(digits: Digits): string {
 }
 
 /**
- * The shortest digit string strictly between `lo` and `hi`, never ending in 0.
- * `lo` is a key's digits (or empty, meaning 0); `hi` is a key's digits, or ends
- * in TOP (the open top of the gap). Requires lo < hi as fractions.
+ * A shortest digit string strictly between `lo` and `hi` that is not a prefix
+ * of `hi`, placed per `lean`; it never ends in 0. `lo` is a key's digits (or
+ * empty, meaning 0); `hi` is a key's digits, or ends in TOP (the open top of the
+ * gap). Requires lo < hi as fractions. One pass over the digits: O(length).
  */
 function between(lo: Digits, hi: Digits, lean: Lean): number[] {
+  const out: number[] = [];
   let i = 0;
-  while ((lo[i] ?? 0) === (hi[i] ?? 0)) i++;
-  const prefix = hi.slice(0, i);
-  const l = lo[i] ?? 0;
-  const h = hi[i];
-  if (h - l > 1) {
-    const d = lean === "low" ? l + 1 : lean === "high" ? h - 1 : Math.floor((l + h) / 2);
-    return [...prefix, d];
+  // The shared prefix.
+  while ((lo[i] ?? 0) === (hi[i] ?? 0)) out.push(hi[i++]);
+  let l = lo[i] ?? 0;
+  let h = hi[i];
+  // Adjacent digits: descend under `lo`'s digit, into the sub-gap below `prefix + h`,
+  // whose top is open. (`prefix + h` itself would fit when `hi` continues past it,
+  // but a prefix of `hi` is what the NO PREFIXES guarantee forbids.)
+  while (h - l < 2) {
+    out.push(l);
+    l = lo[++i] ?? 0;
+    h = TOP;
   }
-  // Adjacent digits: descend under `lo`'s digit, into the sub-gap below `prefix + h`.
-  // (`prefix + h` itself would fit when `hi` continues past it, but returning a
-  // prefix of `hi` is what the no-prefix guarantee in the module comment forbids.)
-  return [...prefix, l, ...between(lo.slice(i + 1), [TOP], lean)];
+  out.push(lean === "low" ? l + 1 : lean === "high" ? h - 1 : Math.floor((l + h) / 2));
+  if (out.length > MAX_KEY_LENGTH) {
+    throw new RangeError(
+      `Board key too long: the gap needs ${out.length} characters (at most ${MAX_KEY_LENGTH}); re-key a neighbour`,
+    );
+  }
+  return out;
 }
 
 /** Turn the public (a, b) pair into a validated gap. */
@@ -119,32 +141,40 @@ function gapOf(a: string | null, b: string | null): Gap {
   return { lo, hi, lean: "mid" };
 }
 
+/** Bisect a gap into `n` keys, appended to `out` in ascending order. */
+function bisectInto(lo: Digits, hi: Digits, n: number, out: Digits[]): void {
+  if (n === 0) return;
+  const half = Math.floor(n / 2);
+  const mid = between(lo, hi, "mid");
+  bisectInto(lo, mid, half, out);
+  out.push(mid);
+  bisectInto(mid, hi, n - half - 1, out);
+}
+
 function keysIn({ lo, hi, lean }: Gap, n: number): Digits[] {
-  if (n === 0) return [];
+  const keys: Digits[] = [];
   if (lean === "low") {
     // Append: each key steps just past the previous one.
-    return Array.from({ length: n }).reduce<Digits[]>(
-      (keys) => [...keys, between(keys[keys.length - 1] ?? lo, hi, "low")],
-      [],
-    );
+    for (let prev = lo; keys.length < n; ) keys.push((prev = between(prev, hi, "low")));
+    return keys;
   }
   if (lean === "high") {
     // Prepend: each key steps just below the next one.
-    return Array.from({ length: n })
-      .reduce<Digits[]>((keys) => [...keys, between(lo, keys[keys.length - 1] ?? hi, "high")], [])
-      .reverse();
+    for (let next = hi; keys.length < n; ) keys.push((next = between(lo, next, "high")));
+    return keys.reverse();
   }
   // Inside a gap: bisect, so the group shares the gap evenly.
-  const half = Math.floor(n / 2);
-  const mid = between(lo, hi, "mid");
-  return [...keysIn({ lo, hi: mid, lean }, half), mid, ...keysIn({ lo: mid, hi, lean }, n - half - 1)];
+  bisectInto(lo, hi, n, keys);
+  return keys;
 }
 
 /**
  * A key strictly between `a` and `b` — `null` means open-ended: `a = null` is
  * before the first key, `b = null` after the last. `a === b` is a placement
- * between two rows tied on that key, and returns `a + "V"` (see the module
- * comment). Throws RangeError for a malformed key or for a > b.
+ * between rows tied on that key: it returns `a + "V"`, but callers should pass
+ * distinct neighbours (see the module comment). Throws RangeError for a
+ * malformed key, a key over 256 characters, a > b, or a gap whose key would
+ * exceed 256 characters.
  */
 export function keyBetween(a: string | null, b: string | null): string {
   const { lo, hi, lean } = gapOf(a, b);
@@ -154,10 +184,12 @@ export function keyBetween(a: string | null, b: string | null): string {
 /**
  * `n` strictly ascending keys, all in the one gap `keyBetween(a, b)` would use —
  * for placing a group together. Throws RangeError as `keyBetween` does, and for
- * an `n` that is not a non-negative integer.
+ * an `n` that is not an integer in [0, 500].
  */
 export function keysBetween(a: string | null, b: string | null, n: number): string[] {
-  if (!Number.isInteger(n) || n < 0) throw new RangeError(`Key count must be a non-negative integer, got ${n}`);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_GROUP) {
+    throw new RangeError(`Key count must be an integer in [0, ${MAX_GROUP}], got ${n}`);
+  }
   return keysIn(gapOf(a, b), n).map(toKey);
 }
 

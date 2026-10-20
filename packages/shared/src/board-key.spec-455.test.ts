@@ -20,6 +20,11 @@ const expectStrictlyAscending = (keys: readonly string[]) => {
   expect(breaks).toEqual([]);
 };
 
+/** Every key is base-62 and never ends in the zero digit — asserted once per list. */
+const expectKeyGrammar = (keys: readonly string[]) => {
+  expect(keys.filter((k) => !/^[0-9A-Za-z]*[1-9A-Za-z]$/.test(k))).toEqual([]);
+};
+
 /** A deterministic PRNG, so a failing property run reproduces exactly. */
 const prng = (seed: number) => {
   let s = seed >>> 0;
@@ -65,12 +70,14 @@ describe('spec-455 t-1 — keys exist in every gap (ac-13)', () => {
       ['9', 'A'],
       ['Z', 'a'],
     ];
-    for (const [a, b] of pairs) {
+    const outputs = pairs.map(([a, b]) => {
       const k = keyBetween(a, b);
       expect(a < k && k < b, `${a} < ${k} < ${b}`).toBe(true);
       // No prefixes: every key extending k still sorts before b.
       expect(b.startsWith(k), `${b} starts with ${k}`).toBe(false);
-    }
+      return k;
+    });
+    expectKeyGrammar(outputs);
   });
 
   it('never produces a key that ends in the zero digit, so every gap stays open', () => {
@@ -120,19 +127,60 @@ describe('spec-455 t-1 — keys exist in every gap (ac-13)', () => {
       for (const n of [0, 1, 2, 5, 37]) {
         const keys = keysBetween(a, b, n);
         expect(keys).toHaveLength(n);
+        expectKeyGrammar(keys);
         expectStrictlyAscending([...(a === null ? [] : [a]), ...keys, ...(b === null ? [] : [b])]);
       }
     }
   });
 
-  it('refuses inputs that cannot be ordered: a > b, malformed keys, a negative count', () => {
+  it('refuses inputs that cannot be ordered: a > b, malformed keys, a bad count', () => {
     tagAc(AC(13));
-    expect(() => keyBetween('2', '1')).toThrow(RangeError);
-    expect(() => keyBetween('', null)).toThrow(RangeError);
-    expect(() => keyBetween('A0', null)).toThrow(RangeError);
-    expect(() => keyBetween('a-b', null)).toThrow(RangeError);
-    expect(() => keysBetween(null, null, -1)).toThrow(RangeError);
-    expect(() => keysBetween(null, null, 1.5)).toThrow(RangeError);
+    // Each refusal is matched by its message, so a RangeError from somewhere else
+    // (a stack overflow is one too) cannot pass for the guard.
+    expect(() => keyBetween('2', '1')).toThrow(/out of order/);
+    expect(() => keyBetween('', null)).toThrow(/Not a board key/);
+    expect(() => keyBetween('A0', null)).toThrow(/Not a board key/);
+    expect(() => keyBetween('a-b', null)).toThrow(/Not a board key/);
+    expect(() => keysBetween(null, null, -1)).toThrow(/Key count/);
+    expect(() => keysBetween(null, null, 1.5)).toThrow(/Key count/);
+    expect(() => keysBetween(null, null, 501)).toThrow(/Key count/);
+  });
+
+  it('refuses a key longer than 256 characters, on either side, without walking it', () => {
+    tagAc(AC(13));
+    const long = 'z'.repeat(257);
+    expect(() => keyBetween(long, null)).toThrow(/too long/);
+    expect(() => keyBetween(null, long)).toThrow(/too long/);
+    expect(() => keyBetween('z'.repeat(100_000), null)).toThrow(/too long/);
+    expect(() => keysBetween(null, 'z'.repeat(8000), 3)).toThrow(/too long/);
+  });
+
+  it('never returns a key it would refuse: a result past 256 characters is refused instead', () => {
+    tagAc(AC(13));
+    // The only key before this one is 257 characters long.
+    expect(() => keyBetween(null, `${'0'.repeat(255)}1`)).toThrow(/too long/);
+    expect(() => keyBetween('V'.repeat(256), 'V'.repeat(256))).toThrow(/too long/);
+  });
+
+  it('works fast on keys at the 256-character limit', () => {
+    tagAc(AC(13));
+    const a = 'V'.repeat(256);
+    const started = performance.now();
+    const keys = Array.from({ length: 2000 }, () => keyBetween(a, 'W'));
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(keys[0] > a && keys[0] < 'W').toBe(true);
+    expect(keyBetween(null, a) < a).toBe(true);
+  });
+
+  it('places a group of up to 500 at an open end quickly', () => {
+    tagAc(AC(13));
+    const started = performance.now();
+    const after = keysBetween('0001V', null, 500);
+    const before = keysBetween(null, '0001V', 500);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expectKeyGrammar([...after, ...before]);
+    expectStrictlyAscending(['0001V', ...after]);
+    expectStrictlyAscending([...before, '0001V']);
   });
 });
 
@@ -151,9 +199,9 @@ describe('spec-455 t-1 — seeded keys (ac-13)', () => {
 
   it('refuses an index the fixed width cannot hold', () => {
     tagAc(AC(13));
-    expect(() => boardSeedKey(-1)).toThrow(RangeError);
-    expect(() => boardSeedKey(62 ** 4)).toThrow(RangeError);
-    expect(() => boardSeedKey(2.5)).toThrow(RangeError);
+    expect(() => boardSeedKey(-1)).toThrow(/Seed index/);
+    expect(() => boardSeedKey(62 ** 4)).toThrow(/Seed index/);
+    expect(() => boardSeedKey(2.5)).toThrow(/Seed index/);
   });
 
   it('inserts between any two adjacent seeds, before the first and after the last', () => {
