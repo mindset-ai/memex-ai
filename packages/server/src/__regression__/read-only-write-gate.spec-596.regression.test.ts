@@ -11,14 +11,21 @@
 // write correctly gated — both "refuse". The read-only browsing e2e journey
 // (ac-6) is what catches a read-semantics POST that is missing its opt-out.
 //
-// Scope: tenant-prefixed routes only. Flat /api/<root> routes carry no path Memex,
-// so the caller's access level there is null and the gate does not apply.
+// Flat mounts (/api/docs/…, /api/tasks/…) carry no path Memex, so the gate does not
+// see them: the reader's access level there is null. They rely instead on an
+// invariant — a reader holds ≥2 memberships, so no Memex is auto-resolved and
+// requireMemexId refuses. A flat handler that derived its Memex from the ENTITY
+// instead would let a reader write past the gate. Both halves are pinned below:
+// the refusal itself (real entity, valid body), and a source scan, tied to the
+// router table, that every flat-mounted mutating handler uses requireMemexId(c).
+// User-level roots (me, orgs, auth, …) are not Memex writes, and roots with their
+// own auth (test-events, spec-checkout, webhooks, …) are out of scope.
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { app } from "../app.js";
-import { memexes, namespaces, users } from "../db/schema.js";
+import { documents, memexes, namespaces, users } from "../db/schema.js";
 import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
@@ -43,6 +50,25 @@ const READ_ONLY_OPT_OUTS: Array<(path: string) => boolean> = [
   (p) => p === `${TENANT}telemetry`,
 ];
 const isOptedOut = (path: string) => READ_ONLY_OPT_OUTS.some((match) => match(path));
+
+// The flat mounts of the tenant routers, minus the two that are opted out of the
+// gate (the in-app agent and the plan-readiness read).
+const FLAT_TENANT_ROOTS = ["docs", "comments", "tasks", "decisions", "issues", "acs"];
+
+function mutatingFlatTenantRoutes(): Array<{ method: string; path: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ method: string; path: string }> = [];
+  for (const r of app.routes) {
+    if (!MUTATING.has(r.method) || r.path.endsWith("*")) continue;
+    const root = r.path.split("/")[2];
+    if (!r.path.startsWith("/api/") || r.path.startsWith(TENANT) || !FLAT_TENANT_ROOTS.includes(root)) continue;
+    const key = `${r.method} ${r.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ method: r.method, path: r.path });
+  }
+  return out;
+}
 
 function mutatingTenantRoutes(): Array<{ method: string; path: string }> {
   const seen = new Set<string>();
@@ -90,7 +116,12 @@ function concretePath(pattern: string, nsSlug: string, memexSlug: string): strin
     .replace(/:[A-Za-z_]+(\{[^}]*\})?/g, crypto.randomUUID());
 }
 
-async function call(method: string, path: string, bearer: string): Promise<{ status: number; error?: unknown }> {
+async function call(
+  method: string,
+  path: string,
+  bearer: string,
+  body: unknown = {},
+): Promise<{ status: number; error?: unknown }> {
   const res = await app.request(path, {
     method,
     headers: {
@@ -98,10 +129,10 @@ async function call(method: string, path: string, bearer: string): Promise<{ sta
       "Content-Type": "application/json",
       Host: "memex.ai",
     },
-    body: method === "DELETE" ? undefined : "{}",
+    body: method === "DELETE" ? undefined : JSON.stringify(body),
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-  return { status: res.status, error: body.error };
+  const json = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return { status: res.status, error: json.error };
 }
 
 const refusedByGate = (r: { status: number; error?: unknown }) =>
@@ -111,6 +142,7 @@ describe("every mutating tenant route refuses a read-only caller (spec-596 ac-3)
   let reader: { bearer: string };
   let nsSlug: string;
   let memexSlug: string;
+  let docId: string;
 
   beforeAll(async () => {
     const owner = await seedUser();
@@ -133,6 +165,12 @@ describe("every mutating tenant route refuses a read-only caller (spec-596 ac-3)
     nsSlug = created.namespace.slug;
     memexSlug = memex.slug;
     reader = await seedUser();
+
+    const [doc] = await db
+      .insert(documents)
+      .values({ memexId: memex.id, handle: "spec-1", title: "Original title", docType: "spec" })
+      .returning();
+    docId = doc.id;
   });
 
   it("the router table yields the mutating tenant routes (sanity: the walk is not empty)", () => {
@@ -164,6 +202,40 @@ describe("every mutating tenant route refuses a read-only caller (spec-596 ac-3)
     const paths = mutatingTenantRoutes().map((r) => r.path);
     for (const [i, match] of READ_ONLY_OPT_OUTS.entries()) {
       expect(paths.some(match), `opt-out #${i} matches no route`).toBe(true);
+    }
+  });
+
+  // A generic flat walk cannot prove this: every handler 400s on the walk's `{}`
+  // body before it would write (measured — 47/47), so a handler deriving its Memex
+  // from the entity would stay green. The flat surface is pinned by the two things
+  // that actually protect it instead.
+  it("flat mounts: a reader with a REAL entity id and a VALID body gets no Memex context, and nothing is written", async () => {
+    tagAc(AC_GUARD);
+
+    const { status, error } = await call("POST", `/api/docs/${docId}/title`, reader.bearer, { title: "Rewritten flat" });
+    expect(status).toBe(400);
+    expect(String(error)).toMatch(/Memex context required/);
+    const [row] = await db.select({ title: documents.title }).from(documents).where(eq(documents.id, docId));
+    expect(row.title).toBe("Original title");
+  });
+
+  it("flat mounts: every mutating handler of a flat-mounted tenant router takes its Memex from requireMemexId(c), never from the entity", async () => {
+    tagAc(AC_GUARD);
+
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const fileFor: Record<string, string> = { docs: "documents.ts" };
+    for (const root of FLAT_TENANT_ROOTS) {
+      const src = readFileSync(join(__dirname, "../routes", fileFor[root] ?? `${root}.ts`), "utf-8");
+      const blocks = src.split(/\n(?=[a-zA-Z]+\.(?:get|post|put|patch|delete|on|use)\()/);
+      const handlers = blocks.filter((b) => /^[a-zA-Z]+\.(post|put|patch|delete)\("/.test(b));
+      // Tie the scan to the router table, so a handler the scan misses is a red test.
+      const tableCount = mutatingFlatTenantRoutes().filter((r) => r.path.split("/")[2] === root).length;
+      expect(handlers.length, `${root}: scanned handlers vs router table`).toBe(tableCount);
+      for (const b of handlers) {
+        const label = b.slice(0, b.indexOf("\n"));
+        expect(b.slice(0, 800), `${label} must take its Memex from requireMemexId(c)`).toMatch(/requireMemexId\(c\)/);
+      }
     }
   });
 });
