@@ -238,6 +238,14 @@ ifneq ($(strip $(PGPASSWORD)),)
 export PGPASSWORD
 endif
 
+# The host the e2e-cold recipe's psql/dropdb/createdb calls connect to. An explicit
+# `-h localhost` there OVERRIDES libpq's PGHOST, so a declared PGHOST was read by
+# the allocator and the server but silently ignored by these six calls. Defaults
+# to localhost (CI's TCP posture) only when nothing is declared. Seen on Windows +
+# Docker Desktop, where `localhost` resolves to ::1 first and the connection hangs
+# with no output; PGHOST=127.0.0.1 in .env is the fix, and it has to be honoured.
+E2E_PGHOST := $(or $(strip $(PGHOST)),localhost)
+
 E2E_DB_NAME  := $(shell node scripts/ci/workspace-alloc.mjs e2e-database-name)
 E2E_TPL_NAME := $(shell node scripts/ci/workspace-alloc.mjs e2e-template-name)
 E2E_COLD_DB  := $(shell node scripts/ci/workspace-alloc.mjs e2e-database-url)
@@ -248,17 +256,17 @@ E2E_UI_PORT_ := $(shell node scripts/ci/workspace-alloc.mjs e2e-ui-port)
 
 e2e-cold: e2e-preflight
 	@HASH=$$(cat packages/server/drizzle/*.sql | shasum -a 256 | cut -d' ' -f1); \
-	CUR=$$(psql -h localhost -U postgres -At -c \
+	CUR=$$(psql -h $(E2E_PGHOST) -U postgres -At -c \
 		"SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$(E2E_TPL_NAME)'" \
 		postgres 2>/dev/null); \
 	if [ "$$CUR" != "$$HASH" ]; then \
 		echo "⏳ (Re)building e2e template DB $(E2E_TPL_NAME) — migration set changed"; \
-		dropdb --if-exists -h localhost -U postgres $(E2E_TPL_NAME) || exit 1; \
-		createdb -h localhost -U postgres $(E2E_TPL_NAME) || exit 1; \
+		dropdb --if-exists -h $(E2E_PGHOST) -U postgres $(E2E_TPL_NAME) || exit 1; \
+		createdb -h $(E2E_PGHOST) -U postgres $(E2E_TPL_NAME) || exit 1; \
 		for f in packages/server/drizzle/*.sql; do \
 			psql -v ON_ERROR_STOP=1 "$(E2E_TPL_DB)" -f "$$f" > /dev/null || exit 1; \
 		done; \
-		psql -h localhost -U postgres -c "COMMENT ON DATABASE $(E2E_TPL_NAME) IS '$$HASH'" postgres > /dev/null || exit 1; \
+		psql -h $(E2E_PGHOST) -U postgres -c "COMMENT ON DATABASE $(E2E_TPL_NAME) IS '$$HASH'" postgres > /dev/null || exit 1; \
 	else \
 		echo "✓ e2e template DB $(E2E_TPL_NAME) up to date"; \
 	fi
@@ -266,8 +274,8 @@ e2e-cold: e2e-preflight
 	@# database and blocks a plain dropdb, aborting the whole run. The vitest tier
 	@# already does this (vitest.global-setup.ts uses DROP DATABASE ... WITH FORCE);
 	@# the e2e tier had not inherited it.
-	dropdb --if-exists --force -h localhost -U postgres $(E2E_DB_NAME)
-	createdb -h localhost -U postgres -T $(E2E_TPL_NAME) $(E2E_DB_NAME)
+	dropdb --if-exists --force -h $(E2E_PGHOST) -U postgres $(E2E_DB_NAME)
+	createdb -h $(E2E_PGHOST) -U postgres -T $(E2E_TPL_NAME) $(E2E_DB_NAME)
 	DATABASE_URL="$(E2E_COLD_DB)" E2E_DATABASE_URL="$(E2E_COLD_DB)" \
 		MEMEX_WORKSPACE_ID="$(E2E_WS_ID)" \
 		E2E_SERVER_PORT="$(E2E_API_PORT)" E2E_UI_PORT="$(E2E_UI_PORT_)" \

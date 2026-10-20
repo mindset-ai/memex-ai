@@ -389,7 +389,7 @@ function checkPgPassword() {
   const verdict = needsPgPassword({
     env: process.env,
     runPsql: () =>
-      execFileSync("psql", ["-h", "localhost", "-U", "postgres", "-At", "-c", "SELECT 1", "postgres"], {
+      execFileSync("psql", ["-h", process.env.PGHOST || "localhost", "-U", "postgres", "-At", "-c", "SELECT 1", "postgres"], {
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 5000,
       }),
