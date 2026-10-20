@@ -30,6 +30,14 @@ const DATABASE_URL =
     process.env.PGPORT ? `:${process.env.PGPORT}` : ""
   }/memex`;
 
+// How long each webServer may take to answer. Playwright starts them one after the
+// other, so a slow server boot eats the whole budget before the UI is even started.
+// 60s was measured too tight on a loaded Windows workstation: the API (`tsx watch`)
+// took 8-36s to answer /api/health from cold, and a full e2e-cold run failed outright
+// with "Timed out waiting 60000ms from config.webServer" four times in one day.
+// A healthy boot is unaffected; only a boot that would otherwise fail waits longer.
+const WEB_SERVER_BOOT_MS = 180_000;
+
 export default defineConfig({
   testDir: "./e2e",
   // spec-539: journeys are `*.spec.ts` — ONLY. Playwright's default testMatch also
@@ -155,7 +163,7 @@ export default defineConfig({
           },
           url: `http://localhost:${SERVER_PORT}/api/health`,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: WEB_SERVER_BOOT_MS,
           stdout: "ignore",
           stderr: "pipe",
         },
@@ -170,7 +178,7 @@ export default defineConfig({
           },
           url: `http://localhost:${ADMIN_PORT}`,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: WEB_SERVER_BOOT_MS,
           stdout: "ignore",
           stderr: "pipe",
         },
