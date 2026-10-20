@@ -33,7 +33,9 @@ const acsFor = (table: MilestoneTable) => (table === "milestone_events" ? [AC_22
 
 const worker = process.env.VITEST_POOL_ID ?? "0";
 const runId = `${worker}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-const RLS_ROLE = `ms_rls_tester_${worker}`;
+// Roles are CLUSTER-wide, and parallel worktrees share one cluster, so the name carries
+// this run's id, not just the worker slot (std-37).
+const RLS_ROLE = `ms_rls_${runId.replace(/[^a-z0-9]/g, "_")}`;
 const RLS_PASS = "ms_rls_test_only";
 
 let restrictedSql: postgres.Sql;
@@ -54,7 +56,9 @@ async function seedMilestone(memexId: string, n: number): Promise<void> {
   await db.insert(milestones).values({ documentId: doc.id, memexId, tagId: tag.id, rankKey: "V" });
   await db.insert(milestoneAssignees).values({ milestoneId: doc.id, userId, memexId });
   await db.insert(milestoneAcs).values({ memexId, milestoneId: doc.id, seq: 1, statement: "s", channel: "rest_ui" });
-  await db.insert(milestoneEvents).values({ memexId, milestoneId: doc.id, kind: "created", channel: "rest_ui" });
+  await db
+    .insert(milestoneEvents)
+    .values({ memexId, milestoneId: doc.id, milestoneHandle: `ms-${n}`, kind: "created", channel: "rest_ui" });
 }
 
 /**

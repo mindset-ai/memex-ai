@@ -17,13 +17,14 @@ import {
   MILESTONE_AC_STATUSES,
   MILESTONE_EVENT_KINDS,
   MILESTONE_STAGES,
+  type MilestoneEventInsert,
   type MilestoneOriginalPlan,
 } from "./schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { sweepActivityLog } from "../services/activity-log-sweep.js";
 
-// spec-590 t-3 — the milestone schema (migration 0165): milestones, milestone_assignees,
-// milestone_acs, milestone_events and the two memexes settings (dec-9..dec-12).
+// spec-590 t-3 — the milestone schema: migration 0165 (milestones, milestone_assignees,
+// milestone_acs, milestone_events) and 0166 (the two memexes settings), dec-9..dec-12.
 //
 // The worker DB is already migrated, so these tests read and write the real result.
 // The revert is proven inside a transaction that is always rolled back, so the worker
@@ -36,8 +37,10 @@ const AC_27 = `${SPEC}/acs/ac-27`;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE = resolve(__dirname, "../../drizzle");
-const MIGRATION = "0165_spec590_milestones.sql";
-const REVERT = "reverts/0165_spec590_milestones.revert.sql";
+const TABLES_MIGRATION = "0165_spec590_milestones.sql";
+const TABLES_REVERT = "reverts/0165_spec590_milestones.revert.sql";
+const SETTINGS_MIGRATION = "0166_spec590_memex_milestone_settings.sql";
+const SETTINGS_REVERT = "reverts/0166_spec590_memex_milestone_settings.revert.sql";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PgErr = { code?: string; constraint_name?: string };
@@ -70,10 +73,11 @@ async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
     });
 }
 
+const readDrizzle = (relPath: string) => readFileSync(resolve(DRIZZLE, relPath), "utf8").replace(/\r\n/g, "\n");
+
 /** A file's statements, split the way apply-hand-migrations.mjs splits them. */
 function statements(relPath: string): string[] {
-  return readFileSync(resolve(DRIZZLE, relPath), "utf8")
-    .replace(/\r\n/g, "\n")
+  return readDrizzle(relPath)
     .split("--> statement-breakpoint")
     .map((s) =>
       s
@@ -84,6 +88,12 @@ function statements(relPath: string): string[] {
     )
     .filter(Boolean);
 }
+
+/** A revert file's body, without its BEGIN / COMMIT, to run inside a test transaction. */
+const revertBody = (relPath: string) =>
+  readDrizzle(relPath)
+    .replace(/^\s*BEGIN\s*;/im, "")
+    .replace(/COMMIT\s*;\s*$/im, "");
 
 const runId = `${process.env.VITEST_POOL_ID ?? "0"}-${Date.now().toString(36)}`;
 let seq = 0;
@@ -120,20 +130,31 @@ async function newTag(memexId: string): Promise<string> {
 }
 
 /** A milestone in Plan: its documents row, a fresh tag, and the milestones row. */
-async function newMilestone(memexId: string): Promise<{ id: string; tagId: string }> {
+async function newMilestone(memexId: string): Promise<{ id: string; handle: string; tagId: string }> {
   const doc = await newDoc(memexId, "milestone");
   const tagId = await newTag(memexId);
   await db.insert(milestones).values({ documentId: doc.id, memexId, tagId, rankKey: "V" });
-  return { id: doc.id, tagId };
+  return { id: doc.id, handle: doc.handle, tagId };
+}
+
+/** A minimal valid milestone_events row for `m`, with overrides. */
+function event(
+  memexId: string,
+  m: { id: string; handle: string },
+  extra: Partial<MilestoneEventInsert> = {},
+): MilestoneEventInsert {
+  return { memexId, milestoneId: m.id, milestoneHandle: m.handle, kind: "created", channel: "server", ...extra };
 }
 
 const PLAN: MilestoneOriginalPlan = { targetDate: "2026-12-01", specs: [], acs: [] };
 
 let memexId: string;
+let otherMemexId: string;
 
 beforeAll(async () => {
   memexId = await makeTestMemex("ms-schema");
-  memexIds.push(memexId);
+  otherMemexId = await makeTestMemex("ms-schema-b");
+  memexIds.push(memexId, otherMemexId);
 });
 
 afterAll(async () => {
@@ -166,6 +187,16 @@ describe("spec-590 ac-27: milestones — 1:1 with documents, tag binding, stage,
     );
   });
 
+  it("a milestone's Memex must be its document's Memex", async () => {
+    tagAc(AC_27);
+    const doc = await newDoc(memexId, "milestone");
+    const tagId = await newTag(otherMemexId);
+    await expectPgError(
+      db.insert(milestones).values({ documentId: doc.id, memexId: otherMemexId, tagId, rankKey: "V" }),
+      { code: "23503", constraint_name: "milestones_document_id_memex_id_documents_fk" },
+    );
+  });
+
   it("tag_id is UNIQUE: two milestones cannot bind one tag", async () => {
     tagAc(AC_27);
     const m = await newMilestone(memexId);
@@ -184,7 +215,7 @@ describe("spec-590 ac-27: milestones — 1:1 with documents, tag binding, stage,
       code: "23503",
       constraint_name: "milestones_tag_id_tags_id_fk",
     });
-    // RESTRICT ('r'), not the deferrable-in-spirit NO ACTION ('a').
+    // RESTRICT ('r'), not NO ACTION ('a').
     const [fk] = (await db.execute(sql`
       SELECT confdeltype FROM pg_constraint WHERE conname = 'milestones_tag_id_tags_id_fk'`)) as unknown as Array<{
       confdeltype: string;
@@ -271,17 +302,14 @@ describe("spec-590 ac-27: milestones — 1:1 with documents, tag binding, stage,
     expect(row.ownerUserId).toBeNull();
   });
 
-  it("deleting the documents row cascades to the milestone, its assignees and ACs; its events keep their row", async () => {
+  it("deleting the documents row cascades to the milestone, its assignees and ACs; its events keep their row and tenant", async () => {
     tagAc(AC_27);
     tagAc(AC_22);
     const m = await newMilestone(memexId);
     const assignee = await newUser("assignee");
     await db.insert(milestoneAssignees).values({ milestoneId: m.id, userId: assignee, memexId });
     await db.insert(milestoneAcs).values({ memexId, milestoneId: m.id, seq: 1, statement: "s", channel: "mcp" });
-    const [ev] = await db
-      .insert(milestoneEvents)
-      .values({ memexId, milestoneId: m.id, kind: "created", channel: "mcp" })
-      .returning({ id: milestoneEvents.id });
+    const [ev] = await db.insert(milestoneEvents).values(event(memexId, m)).returning({ id: milestoneEvents.id });
 
     await db.delete(documents).where(eq(documents.id, m.id));
 
@@ -289,7 +317,31 @@ describe("spec-590 ac-27: milestones — 1:1 with documents, tag binding, stage,
     expect(await db.select().from(milestoneAssignees).where(eq(milestoneAssignees.milestoneId, m.id))).toHaveLength(0);
     expect(await db.select().from(milestoneAcs).where(eq(milestoneAcs.milestoneId, m.id))).toHaveLength(0);
     const [kept] = await db.select().from(milestoneEvents).where(eq(milestoneEvents.id, ev.id));
-    expect(kept).toMatchObject({ milestoneId: null, kind: "created" });
+    // SET NULL (milestone_id) only: the tenant and the handle snapshot survive.
+    expect(kept).toMatchObject({ milestoneId: null, memexId, milestoneHandle: m.handle, kind: "created" });
+  });
+});
+
+// ── tenant consistency of the child tables ────────────────────────────────────
+
+describe("spec-590: a child row's Memex must be its milestone's Memex", () => {
+  it("milestone_assignees, milestone_acs and milestone_events refuse a mismatched memex_id", async () => {
+    tagAc(AC_27);
+    tagAc(AC_22);
+    const m = await newMilestone(memexId);
+    const u = await newUser("cross");
+    await expectPgError(
+      db.insert(milestoneAssignees).values({ milestoneId: m.id, userId: u, memexId: otherMemexId }),
+      { code: "23503", constraint_name: "milestone_assignees_milestone_memex_fk" },
+    );
+    await expectPgError(
+      db.insert(milestoneAcs).values({ memexId: otherMemexId, milestoneId: m.id, seq: 1, statement: "s", channel: "mcp" }),
+      { code: "23503", constraint_name: "milestone_acs_milestone_memex_fk" },
+    );
+    await expectPgError(db.insert(milestoneEvents).values(event(otherMemexId, m)), {
+      code: "23503",
+      constraint_name: "milestone_events_milestone_memex_fk",
+    });
   });
 });
 
@@ -358,17 +410,31 @@ describe("spec-590: milestone_acs — per-milestone seq, closed status, std-32 c
 // ── milestone_events (dec-9) ─────────────────────────────────────────────────
 
 describe("spec-590 ac-22: milestone_events — the durable history contract", () => {
-  it("carries the std-32 contract columns, with channel NOT NULL", async () => {
+  it("carries the std-32 contract columns and both handle snapshots", async () => {
     tagAc(AC_22);
     const cols = (await db.execute(sql`
       SELECT column_name, is_nullable FROM information_schema.columns
        WHERE table_name = 'milestone_events'`)) as unknown as Array<{ column_name: string; is_nullable: string }>;
     const byName = new Map(cols.map((c) => [c.column_name, c.is_nullable]));
-    for (const c of ["actor_user_id", "actor_name", "channel", "created_at", "spec_id", "spec_handle", "from_value", "to_value", "reason"]) {
+    for (const c of [
+      "actor_user_id",
+      "actor_name",
+      "channel",
+      "created_at",
+      "milestone_id",
+      "milestone_handle",
+      "spec_id",
+      "spec_handle",
+      "from_value",
+      "to_value",
+      "reason",
+    ]) {
       expect(byName.has(c), c).toBe(true);
     }
     expect(byName.get("channel")).toBe("NO");
     expect(byName.get("created_at")).toBe("NO");
+    expect(byName.get("milestone_handle")).toBe("NO");
+    expect(byName.get("milestone_id")).toBe("YES");
     expect(byName.get("reason")).toBe("YES");
   });
 
@@ -389,11 +455,11 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     const m = await newMilestone(memexId);
     await db
       .insert(milestoneEvents)
-      .values(MILESTONE_EVENT_KINDS.map((kind) => ({ memexId, milestoneId: m.id, kind, channel: "server" })));
-    await expectPgError(
-      db.insert(milestoneEvents).values({ memexId, milestoneId: m.id, kind: "paused" as never, channel: "server" }),
-      { code: "23514", constraint_name: "milestone_events_kind_valid" },
-    );
+      .values(MILESTONE_EVENT_KINDS.map((kind) => event(memexId, m, { kind, specHandle: "spec-1" })));
+    await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { kind: "paused" as never })), {
+      code: "23514",
+      constraint_name: "milestone_events_kind_valid",
+    });
     // The CHECK in the database is the TS list, value for value.
     const [def] = (await db.execute(sql`
       SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
@@ -402,13 +468,45 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     expect(inDb).toEqual([...MILESTONE_EVENT_KINDS].sort());
   });
 
-  it("channel is CHECKed against the std-32 vocabulary", async () => {
+  it("a scope change names its Spec; other kinds need not", async () => {
+    tagAc(AC_22);
+    const m = await newMilestone(memexId);
+    for (const kind of ["spec_joined", "spec_left"] as const) {
+      await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { kind })), {
+        code: "23514",
+        constraint_name: "milestone_events_scope_change_names_its_spec",
+      });
+    }
+    await db.insert(milestoneEvents).values(event(memexId, m, { kind: "rank_changed" }));
+  });
+
+  it("reason is NULL or non-blank", async () => {
+    tagAc(AC_22);
+    const m = await newMilestone(memexId);
+    await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { reason: "   " })), {
+      code: "23514",
+      constraint_name: "milestone_events_reason_not_blank",
+    });
+    await db.insert(milestoneEvents).values(event(memexId, m, { reason: null }));
+  });
+
+  it("milestone_handle is NOT NULL", async () => {
     tagAc(AC_22);
     const m = await newMilestone(memexId);
     await expectPgError(
-      db.insert(milestoneEvents).values({ memexId, milestoneId: m.id, kind: "created", channel: "email" }),
-      { code: "23514", constraint_name: "milestone_events_channel_valid" },
+      db.execute(sql`INSERT INTO milestone_events (memex_id, milestone_id, kind, channel)
+                     VALUES (${memexId}, ${m.id}, 'created', 'server')`),
+      { code: "23502" },
     );
+  });
+
+  it("channel is CHECKed against the std-32 vocabulary", async () => {
+    tagAc(AC_22);
+    const m = await newMilestone(memexId);
+    await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { channel: "email" })), {
+      code: "23514",
+      constraint_name: "milestone_events_channel_valid",
+    });
   });
 
   it("spec_id and actor_user_id are SET NULL; the handle and name snapshots still read", async () => {
@@ -418,18 +516,18 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     const actor = await newUser("actor");
     const [ev] = await db
       .insert(milestoneEvents)
-      .values({
-        memexId,
-        milestoneId: m.id,
-        specId: spec.id,
-        specHandle: spec.handle,
-        kind: "spec_joined",
-        actorUserId: actor,
-        actorName: "Fixture actor",
-        channel: "mcp",
-        reason: "fits the need",
-        toValue: { position: 3 },
-      })
+      .values(
+        event(memexId, m, {
+          specId: spec.id,
+          specHandle: spec.handle,
+          kind: "spec_joined",
+          actorUserId: actor,
+          actorName: "Fixture actor",
+          channel: "mcp",
+          reason: "fits the need",
+          toValue: { position: 3 },
+        }),
+      )
       .returning({ id: milestoneEvents.id });
 
     await db.delete(documents).where(eq(documents.id, spec.id));
@@ -447,13 +545,15 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     });
   });
 
-  it("is indexed on (milestone_id, created_at)", async () => {
+  it("is indexed on (milestone_id, created_at) and on (memex_id, created_at)", async () => {
     tagAc(AC_22);
-    const [idx] = (await db.execute(sql`
-      SELECT indexdef FROM pg_indexes WHERE indexname = 'milestone_events_milestone_id_created_at_idx'`)) as unknown as Array<{
-      indexdef: string;
-    }>;
-    expect(idx.indexdef).toMatch(/\(milestone_id, created_at\)/);
+    const idx = (await db.execute(sql`
+      SELECT indexname, indexdef FROM pg_indexes
+       WHERE indexname IN ('milestone_events_milestone_id_created_at_idx', 'milestone_events_memex_id_created_at_idx')
+       ORDER BY indexname`)) as unknown as Array<{ indexname: string; indexdef: string }>;
+    expect(idx).toHaveLength(2);
+    expect(idx[0].indexdef).toMatch(/\(memex_id, created_at\)/);
+    expect(idx[1].indexdef).toMatch(/\(milestone_id, created_at\)/);
   });
 
   it("is not touched by the activity_log retention sweep", async () => {
@@ -462,7 +562,7 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     const old = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
     const [ev] = await db
       .insert(milestoneEvents)
-      .values({ memexId, milestoneId: m.id, kind: "created", channel: "server", createdAt: old })
+      .values(event(memexId, m, { createdAt: old }))
       .returning({ id: milestoneEvents.id });
 
     await sweepActivityLog(30);
@@ -501,28 +601,32 @@ describe("spec-590 ac-27: memexes.milestones_enabled and milestone_tag_group", (
   });
 });
 
-// ── the migration file and its revert (std-39) ────────────────────────────────
+// ── the migration files and their reverts (std-39) ────────────────────────────
 
-describe("spec-590: migration 0165 and its revert", () => {
-  it("bounds its lock waits before its first statement, in the migration and the revert", () => {
+describe("spec-590: migrations 0165 + 0166 and their reverts", () => {
+  it("each file bounds its lock waits before its first statement, as does each revert", () => {
     tagAc(AC_27);
-    expect(statements(MIGRATION)[0]).toMatch(/^SET LOCAL lock_timeout = '5s';$/);
-    const revert = readFileSync(resolve(DRIZZLE, REVERT), "utf8").replace(/\r\n/g, "\n");
-    expect(revert).toMatch(/BEGIN;\n+SET LOCAL lock_timeout = '5s';/);
+    for (const file of [TABLES_MIGRATION, SETTINGS_MIGRATION]) {
+      expect(statements(file)[0], file).toMatch(/^SET LOCAL lock_timeout = '5s';$/);
+      expect(readDrizzle(file), file).toMatch(/STD-39, LOCK PROFILE/);
+    }
+    for (const file of [TABLES_REVERT, SETTINGS_REVERT]) {
+      expect(readDrizzle(file), file).toMatch(/BEGIN;\n+SET LOCAL lock_timeout = '5s';/);
+    }
   });
 
-  it("states its std-39 lock profile in the header", () => {
+  it("the ACCESS EXCLUSIVE on memexes is in a file that holds no other lock", () => {
     tagAc(AC_27);
-    const text = readFileSync(resolve(DRIZZLE, MIGRATION), "utf8");
-    expect(text).toMatch(/STD-39, LOCK PROFILE/);
+    // 0165 never alters memexes (it only references it), and 0166 alters nothing else.
+    expect(statements(TABLES_MIGRATION).filter((s) => /ALTER TABLE\s+"?memexes"?/i.test(s))).toEqual([]);
+    const settings = statements(SETTINGS_MIGRATION).slice(1);
+    expect(settings).toHaveLength(2);
+    for (const s of settings) expect(s).toMatch(/^ALTER TABLE "memexes" ADD COLUMN IF NOT EXISTS/);
   });
 
-  it("revert removes all four tables and both columns, and the migration then re-applies cleanly", async () => {
+  it("revert 0166 then 0165 removes both columns and all four tables, and the migrations then re-apply cleanly", async () => {
     tagAc(AC_27);
     tagAc(AC_22);
-    const revert = readFileSync(resolve(DRIZZLE, REVERT), "utf8")
-      .replace(/^\s*BEGIN\s*;/im, "")
-      .replace(/COMMIT\s*;\s*$/im, "");
     const tables = sql`
       SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public'
@@ -531,10 +635,13 @@ describe("spec-590: migration 0165 and its revert", () => {
       SELECT column_name FROM information_schema.columns
        WHERE table_name = 'memexes' AND column_name IN ('milestones_enabled', 'milestone_tag_group')`;
     await inRolledBackTx(async (tx) => {
-      await tx.execute(sql.raw(revert));
+      await tx.execute(sql.raw(revertBody(SETTINGS_REVERT)));
+      await tx.execute(sql.raw(revertBody(TABLES_REVERT)));
       expect(await tx.execute(tables)).toHaveLength(0);
       expect(await tx.execute(columns)).toHaveLength(0);
-      for (const stmt of statements(MIGRATION)) await tx.execute(sql.raw(stmt));
+      for (const file of [TABLES_MIGRATION, SETTINGS_MIGRATION]) {
+        for (const stmt of statements(file)) await tx.execute(sql.raw(stmt));
+      }
       expect(await tx.execute(tables)).toHaveLength(4);
       expect(await tx.execute(columns)).toHaveLength(2);
       const policies = (await tx.execute(sql`
@@ -547,11 +654,13 @@ describe("spec-590: migration 0165 and its revert", () => {
 // ── licence (std-25, dec-8) ──────────────────────────────────────────────────
 
 describe("spec-590 ac-21: no file t-3 adds or changes carries the .ee. marker", () => {
-  it("the migration, revert, schema, RLS list and tests are all fair-code paths", () => {
+  it("the migrations, reverts, schema, RLS list and tests are all fair-code paths", () => {
     tagAc(AC_21);
     const files = [
-      `packages/server/drizzle/${MIGRATION}`,
-      `packages/server/drizzle/${REVERT}`,
+      `packages/server/drizzle/${TABLES_MIGRATION}`,
+      `packages/server/drizzle/${TABLES_REVERT}`,
+      `packages/server/drizzle/${SETTINGS_MIGRATION}`,
+      `packages/server/drizzle/${SETTINGS_REVERT}`,
       "packages/server/src/db/schema.ts",
       "packages/server/src/db/rls-tables.ts",
       "packages/server/src/db/milestones-schema.spec-590.integration.test.ts",

@@ -1827,11 +1827,11 @@ export const memexes = pgTable(
     // blocker; this column is how the SPA knows whether to show it. Existing rows were
     // backfilled to now() by migration 0127 (they already carry their content).
     provisionedAt: timestamp("provisioned_at", { withTimezone: true }),
-    // spec-590 dec-11 (0165): the per-Memex Milestones switch — the only switch, default
+    // spec-590 dec-11 (0166): the per-Memex Milestones switch — the only switch, default
     // off, set by an org admin through PATCH /memexes/:id. Off hides milestones and keeps
     // their data; the tag service's bound-tag guards and scope history run either way.
     milestonesEnabled: boolean("milestones_enabled").notNull().default(false),
-    // spec-590 dec-11/dec-12 (0165): the tag group (a tag's `scope` text) whose tags
+    // spec-590 dec-11/dec-12 (0166): the tag group (a tag's `scope` text) whose tags
     // bind milestones. A Spec is in a milestone when it carries the milestone's bound
     // tag; changing this moves every bound tag into the new group (dec-12).
     milestoneTagGroup: text("milestone_tag_group").notNull().default("milestone"),
@@ -4448,7 +4448,7 @@ export type SpecLifecycleEvent = InferSelectModel<typeof specLifecycleEvents>;
 export type SpecLifecycleEventInsert = InferInsertModel<typeof specLifecycleEvents>;
 
 // ══════════════════════════════════════
-// Milestones (spec-590, migration 0165)
+// Milestones (spec-590, migration 0165; the memexes settings are 0166)
 // ══════════════════════════════════════
 //
 // A milestone is a `documents` row (doc_type 'milestone', handle ms-N: title,
@@ -4456,6 +4456,12 @@ export type SpecLifecycleEventInsert = InferInsertModel<typeof specLifecycleEven
 // RLS tenant tables — ENABLE, never FORCE, with the memex_id isolation policy — and
 // listed in RLS_TENANT_TABLES (std-36). memex_id carries a FK to memexes on each, as
 // spec_lifecycle_events does.
+//
+// Tenant consistency is a database fact, not a convention: a milestone references its
+// document by (document_id, memex_id), and each child table references its milestone by
+// (milestone_id, memex_id), so no row can sit in a different Memex from its parent (the
+// spec-563 shape). The milestone FK has no ON UPDATE action, so move_doc on a milestone
+// fails at the database too; the service refuses it first.
 
 /** dec-11: the stages this Spec ships. spec-591 widens the CHECK for sign-off and done. */
 export const MILESTONE_STAGES = ["plan", "in_progress"] as const;
@@ -4511,7 +4517,9 @@ const inList = (values: readonly string[]) =>
 
 // dec-11: the milestone's own fields, 1:1 with its documents row.
 //
-// - document_id is PK and FK: deleting the documents row deletes the milestone.
+// - document_id is PK; (document_id, memex_id) is the FK to documents(id, memex_id), so
+//   deleting the documents row deletes the milestone and the two can never disagree on
+//   the Memex. The pair is also UNIQUE: it is what the child tables reference.
 // - tag_id is UNIQUE (one milestone per tag) and ON DELETE RESTRICT (dec-12): a bound
 //   tag cannot be deleted, archived and done milestones included. The tag service
 //   refuses first, naming the milestone; the FK is the backstop.
@@ -4529,9 +4537,7 @@ const inList = (values: readonly string[]) =>
 export const milestones = pgTable(
   "milestones",
   {
-    documentId: uuid("document_id")
-      .primaryKey()
-      .references(() => documents.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").primaryKey(),
     memexId: uuid("memex_id")
       .notNull()
       .references(() => memexes.id, { onDelete: "cascade" }),
@@ -4547,6 +4553,12 @@ export const milestones = pgTable(
     references: jsonb("references").$type<MilestoneReference[]>().notNull().default([]),
   },
   (table) => [
+    foreignKey({
+      columns: [table.documentId, table.memexId],
+      foreignColumns: [documents.id, documents.memexId],
+      name: "milestones_document_id_memex_id_documents_fk",
+    }).onDelete("cascade"),
+    unique("milestones_document_id_memex_id_key").on(table.documentId, table.memexId),
     unique("milestones_tag_id_unique").on(table.tagId),
     index("milestones_memex_id_rank_key_idx").on(table.memexId, table.rankKey),
     check("milestones_stage_valid", sql`${table.stage} IN (${inList(MILESTONE_STAGES)})`),
@@ -4575,9 +4587,7 @@ export const milestones = pgTable(
 export const milestoneAssignees = pgTable(
   "milestone_assignees",
   {
-    milestoneId: uuid("milestone_id")
-      .notNull()
-      .references(() => milestones.documentId, { onDelete: "cascade" }),
+    milestoneId: uuid("milestone_id").notNull(),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -4588,6 +4598,11 @@ export const milestoneAssignees = pgTable(
   },
   (table) => [
     primaryKey({ name: "milestone_assignees_pkey", columns: [table.milestoneId, table.userId] }),
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_assignees_milestone_memex_fk",
+    }).onDelete("cascade"),
   ],
 );
 
@@ -4602,9 +4617,7 @@ export const milestoneAcs = pgTable(
     memexId: uuid("memex_id")
       .notNull()
       .references(() => memexes.id, { onDelete: "cascade" }),
-    milestoneId: uuid("milestone_id")
-      .notNull()
-      .references(() => milestones.documentId, { onDelete: "cascade" }),
+    milestoneId: uuid("milestone_id").notNull(),
     seq: integer("seq").notNull(),
     statement: text("statement").notNull(),
     status: text("status").$type<MilestoneAcStatus>().notNull().default("active"),
@@ -4619,6 +4632,11 @@ export const milestoneAcs = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_acs_milestone_memex_fk",
+    }).onDelete("cascade"),
     unique("milestone_acs_milestone_id_seq_unique").on(table.milestoneId, table.seq),
     check("milestone_acs_status_valid", sql`${table.status} IN (${inList(MILESTONE_AC_STATUSES)})`),
     check("milestone_acs_channel_valid", activityChannelCheck(table.channel)),
@@ -4629,10 +4647,11 @@ export const milestoneAcs = pgTable(
 // rank, target, owner and assignee change. Modelled on spec_lifecycle_events, and for
 // the same reasons not activity_log (30-day sweep, advisory writes, payload-only
 // fields). Every FK except memex_id is SET NULL, so no deletion erases the record;
-// spec_handle is the snapshot that still reads once spec_id is gone. from_value /
-// to_value are jsonb because some kinds carry lists (assignees) or positions (rank).
-// No age cap: phase 2 reads the whole history (std-39 cl-4; tens to hundreds of rows
-// per milestone per year).
+// milestone_handle and spec_handle are the snapshots that still read once milestone_id
+// or spec_id is gone (every write path sets milestone_handle). from_value / to_value are
+// jsonb because some kinds carry lists (assignees) or positions (rank). No age cap and
+// never swept: phase 2 reads the whole history (std-39 cl-4; tens to hundreds of rows
+// per milestone per year), so every access path is indexed.
 export const milestoneEvents = pgTable(
   "milestone_events",
   {
@@ -4640,13 +4659,14 @@ export const milestoneEvents = pgTable(
     memexId: uuid("memex_id")
       .notNull()
       .references(() => memexes.id, { onDelete: "cascade" }),
-    milestoneId: uuid("milestone_id").references(() => milestones.documentId, { onDelete: "set null" }),
+    milestoneId: uuid("milestone_id"),
+    milestoneHandle: text("milestone_handle").notNull(),
     specId: uuid("spec_id").references(() => documents.id, { onDelete: "set null" }),
     specHandle: text("spec_handle"),
     kind: text("kind").$type<MilestoneEventKind>().notNull(),
     fromValue: jsonb("from_value"),
     toValue: jsonb("to_value"),
-    // Nullable: spec-593 adds the asking.
+    // Nullable (spec-593 adds the asking), but never blank.
     reason: text("reason"),
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
@@ -4654,13 +4674,32 @@ export const milestoneEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    // The migration declares this `ON DELETE SET NULL (milestone_id)` (Postgres 15+):
+    // only the link is cleared, memex_id stays. Drizzle cannot express the column list.
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_events_milestone_memex_fk",
+    }).onDelete("set null"),
     index("milestone_events_milestone_id_created_at_idx").on(table.milestoneId, table.createdAt),
+    // Per-Memex reads and the memexes ON DELETE CASCADE: without it a Memex delete would
+    // scan every Memex's events (std-39).
+    index("milestone_events_memex_id_created_at_idx").on(table.memexId, table.createdAt),
     // Serves the spec_id SET NULL when a documents row is deleted: without it every
     // document delete would scan this table across all Memexes (std-39).
     index("milestone_events_spec_id_idx")
       .on(table.specId)
       .where(sql`${table.specId} IS NOT NULL`),
     check("milestone_events_kind_valid", sql`${table.kind} IN (${inList(MILESTONE_EVENT_KINDS)})`),
+    // A scope change that cannot name its Spec answers nothing once spec_id is gone.
+    check(
+      "milestone_events_scope_change_names_its_spec",
+      sql`${table.kind} NOT IN ('spec_joined', 'spec_left') OR ${table.specHandle} IS NOT NULL`,
+    ),
+    check(
+      "milestone_events_reason_not_blank",
+      sql`${table.reason} IS NULL OR length(btrim(${table.reason})) > 0`,
+    ),
     check("milestone_events_channel_valid", activityChannelCheck(table.channel)),
   ],
 );
