@@ -16,6 +16,7 @@ import {
   resolveWorkspaceForRead,
 } from "./auth.js";
 import { resolveRefForUser } from "./tools.js";
+import { insertRedirect } from "../services/redirects.js";
 
 const AC_UNIFORM = "mindset-prod/memex-building-itself/specs/spec-596/acs/ac-5";
 
@@ -55,11 +56,12 @@ const expected = (label: string) =>
 
 describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
   let stranger: string;
+  let owner: string;
   let nsSlug: string;
   let privateDocId: string;
 
   beforeAll(async () => {
-    const owner = await seedUser();
+    owner = await seedUser();
     const created = await createOrgForUser({
       slug: `uf-${crypto.randomUUID().slice(0, 8)}`,
       name: "Uniform Co",
@@ -75,6 +77,8 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
       .values({ memexId: secret.id, handle: "spec-1", title: "Hidden", docType: "spec" })
       .returning();
     privateDocId = doc.id;
+    // A Memex rename leaves a redirect from the old path to the new one.
+    await insertRedirect(`${created.namespace.slug}/old-secret`, `${created.namespace.slug}/secret`, "memex_rename");
     nsSlug = created.namespace.slug;
     stranger = await seedUser();
   });
@@ -121,5 +125,16 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
       const message = await refusal(() => resolveRefForUser(stranger, `${mx}/specs/${spec}`));
       expect(message, what).toBe(expected(mx));
     }
+  });
+
+  it("ref path after a rename: a member's old ref still redirects; a stranger's gets the uniform refusal (ac-5)", async () => {
+    tagAc(AC_UNIFORM);
+    const oldRef = `${nsSlug}/old-secret/specs/spec-1`;
+
+    const forMember = await refusal(() => resolveRefForUser(owner, oldRef));
+    expect(forMember).toContain(`now lives at "${nsSlug}/secret/specs/spec-1"`);
+
+    // The redirect must not tell a stranger the private Memex's new name.
+    expect(await refusal(() => resolveRefForUser(stranger, oldRef))).toBe(expected(`${nsSlug}/old-secret`));
   });
 });

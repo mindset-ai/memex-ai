@@ -21,7 +21,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // resolveRefForUser → the Org-scope check silently becomes a no-op for ref-based
 // tool calls. The result is a cross-Org leak invisible to existing tests.
 
-vi.mock("../mcp/auth.js", () => ({
+vi.mock("../mcp/auth.js", async (importOriginal) => ({
+  // The real error class, so resolveRefForUser can tell a std-7 refusal from a crash.
+  McpAuthError: (await importOriginal<typeof import("../mcp/auth.js")>()).McpAuthError,
   assertReadAccessForMemex: vi.fn(),
   // spec-596 t-4: the Memex-level pre-gate that runs before the canonical resolver.
   resolveWorkspaceForRead: vi.fn(),
@@ -32,7 +34,7 @@ vi.mock("../services/resolver.js", () => ({
 }));
 
 import { resolveRefForUser } from "../mcp/tools.js";
-import { assertReadAccessForMemex, resolveWorkspaceForRead } from "../mcp/auth.js";
+import { assertReadAccessForMemex, McpAuthError, resolveWorkspaceForRead } from "../mcp/auth.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 
 const USER_ID = "user-1";
@@ -78,11 +80,14 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
     );
   });
 
-  it("spec-596 t-4: a pre-gate refusal stops the call before the canonical resolver runs", async () => {
-    vi.mocked(resolveWorkspaceForRead).mockRejectedValue(new Error('Memex "acme/work" not found.'));
+  it("spec-596 t-4: on a pre-gate refusal the caller gets THAT refusal, never the resolver's reason", async () => {
+    const refusal = new McpAuthError('Memex "acme/work" not found. Call list_memexes() to see the Memexes you can access.');
+    vi.mocked(resolveWorkspaceForRead).mockRejectedValue(refusal);
+    // The resolver still runs (only it can find a rename redirect), and here finds nothing.
+    vi.mocked(resolveCanonicalRef).mockResolvedValue({ notFound: true, reason: "doc_not_found: spec-1" } as never);
 
-    await expect(resolveRefForUser(USER_ID, REF, ORG_B)).rejects.toThrow(/not found/);
-    expect(resolveCanonicalRef).not.toHaveBeenCalled();
+    await expect(resolveRefForUser(USER_ID, REF, ORG_B)).rejects.toBe(refusal);
+    expect(assertReadAccessForMemex).not.toHaveBeenCalled();
   });
 
   it("PAT path — orgFilter=undefined → assertReadAccessForMemex called with undefined orgFilter (legacy behaviour)", async () => {
