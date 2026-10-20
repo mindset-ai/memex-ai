@@ -59,11 +59,15 @@ const FLAT_EXCLUSIONS: Record<string, string[]> = {
   // Writes to the caller's own account / org / platform, not to a Memex.
   userLevel: ["me", "orgs", "namespaces", "invites", "hook-keys", "backstage", "consent", "waitlist"],
   // Authenticated by something other than a web session (token, key, signature).
-  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share", "__dev__"],
+  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share"],
   // Opted out of the gate on purpose (dec-3) — reads in substance.
   optedOut: ["llm", "execution-plans", "telemetry"],
 };
-const EXCLUDED_ROOTS = new Set(Object.values(FLAT_EXCLUSIONS).flat());
+// Mounted only under an env flag (OAUTH_ENABLED, MEMEX_ANTHROPIC_FAKE, dev tools), so
+// present in some runs and absent in others: excluded from the scan AND from the
+// staleness check, or the suite's verdict would depend on who runs it.
+const CONDITIONAL_ROOTS = ["oauth", "__test__", "__dev__"];
+const EXCLUDED_ROOTS = new Set([...Object.values(FLAT_EXCLUSIONS).flat(), ...CONDITIONAL_ROOTS]);
 
 function mutatingFlatRoutes(): Array<{ method: string; path: string; root: string }> {
   const seen = new Set<string>();
@@ -246,7 +250,7 @@ describe("every mutating tenant route refuses a read-only caller (spec-596 ac-3)
       const file = join(__dirname, "../routes", ROUTER_FILE[root] ?? `${root}.ts`);
       expect(existsSync(file), `flat root "${root}": name its router file in ROUTER_FILE, or exclude it with a reason`).toBe(true);
       // Comments stripped, so a comment mentioning requireMemexId(c) cannot satisfy the scan.
-      const src = readFileSync(file, "utf-8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const src = readFileSync(file, "utf-8").replace(/^\s*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
       const blocks = src.split(/\n(?=[a-zA-Z]+\.(?:get|post|put|patch|delete|on|use)\()/);
       const handlers = blocks.filter((b) => /^[a-zA-Z]+\.(post|put|patch|delete)\("/.test(b));
       // Tie the scan to the router table, so a handler the scan misses is a red test.
