@@ -15,6 +15,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
+import { recordPublicMemexVisit } from "../services/users.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-596/acs";
 const AC_REFUSED = `${SPEC}/ac-1`;
@@ -23,6 +24,7 @@ const AC_403_MESSAGE = `${SPEC}/ac-7`;
 const AC_PRIVATE_404 = `${SPEC}/ac-8`;
 const AC_GATE_SCOPE = `${SPEC}/ac-9`;
 const AC_OPT_OUTS = `${SPEC}/ac-11`;
+const AC_READINESS = `${SPEC}/ac-12`;
 
 const createdUserIds: string[] = [];
 const createdNamespaceIds: string[] = [];
@@ -72,7 +74,7 @@ async function seedMemex(opts: { visibility: "public" | "private"; isFeaturedDem
     .insert(documents)
     .values({ memexId: memex.id, handle: "spec-1", title: "Original title", docType: "spec" })
     .returning();
-  return { owner, base: `/api/${created.namespace.slug}/${memex.slug}`, docId: doc.id };
+  return { owner, base: `/api/${created.namespace.slug}/${memex.slug}`, docId: doc.id, memexId: memex.id };
 }
 
 function req(path: string, init: RequestInit & { bearer?: string } = {}): Promise<Response> {
@@ -188,5 +190,31 @@ describe("strict session middleware — write gate (spec-596 t-1)", () => {
       body: JSON.stringify({}),
     });
     expect(res.status).toBe(400);
+  });
+
+  it("lets a read-only caller run the batched plan-readiness read (ac-12)", async () => {
+    tagAc(AC_READINESS);
+
+    // POST only because the id list can outgrow a query string; it reads.
+    const res = await req(`${featured.base}/execution-plans/readiness`, {
+      method: "POST",
+      bearer: reader.bearer,
+      body: JSON.stringify({ taskIds: [] }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a reader whose read-only access comes from a visited pin, not only a featured entry (ac-1)", async () => {
+    tagAc(AC_REFUSED);
+
+    const visited = await seedMemex({ visibility: "public", isFeaturedDemo: false });
+    await recordPublicMemexVisit(reader.userId, visited.memexId);
+    const res = await req(`${visited.base}/docs/${visited.docId}/title`, {
+      method: "POST",
+      bearer: reader.bearer,
+      body: JSON.stringify({ title: "Rewritten by a visitor" }),
+    });
+    expect(res.status).toBe(403);
+    expect(await titleOf(visited.docId)).toBe("Original title");
   });
 });
