@@ -424,7 +424,12 @@ async function main(argv) {
   // manifest has not seen yet. Re-reading the manifest would drop them.
   const planned = mode === "sync" ? await sync({ repo, root, curation }) : null;
   const standards = planned ? planned.standards : loadManifest(manifestPath);
-  const current = readFileSync(claudeMd, "utf8");
+  // Line endings are not content. git stores CLAUDE.md with LF, but a Windows
+  // checkout with core.autocrlf holds it with CRLF, so a byte compare called a
+  // current index stale. Compare in LF, and write back in the file's own style.
+  const raw = readFileSync(claudeMd, "utf8");
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const current = raw.replace(/\r\n/g, "\n");
   const next = applyRegions(current, renderForRepo(standards, repo));
   // What THIS repo's index should contain — not the whole Memex (dec-2).
   const expected = standards
@@ -440,7 +445,7 @@ async function main(argv) {
       );
       return 0;
     }
-    writeFileSync(claudeMd, next);
+    writeFileSync(claudeMd, eol === "\n" ? next : next.replace(/\n/g, eol));
     process.stdout.write(
       `✓ ${repo}: regenerated the CLAUDE.md standards index ` +
         `(${expected.length} of ${standards.length} standards bind this repo)\n`,
