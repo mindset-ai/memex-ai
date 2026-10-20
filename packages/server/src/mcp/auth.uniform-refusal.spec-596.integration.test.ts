@@ -79,6 +79,15 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
     privateDocId = doc.id;
     // A Memex rename leaves a redirect from the old path to the new one.
     await insertRedirect(`${created.namespace.slug}/old-secret`, `${created.namespace.slug}/secret`, "memex_rename");
+    // A legacy cross-Memex Spec move: from a PUBLIC Memex into the private one.
+    await db
+      .insert(memexes)
+      .values({ namespaceId: created.namespace.id, slug: "open", name: "Open", visibility: "public" });
+    await insertRedirect(
+      `${created.namespace.slug}/open/specs/spec-5`,
+      `${created.namespace.slug}/secret/specs/spec-1`,
+      "brief_move",
+    );
     nsSlug = created.namespace.slug;
     stranger = await seedUser();
   });
@@ -136,5 +145,14 @@ describe("MCP workspace resolution — one refusal text (spec-596 t-4)", () => {
 
     // The redirect must not tell a stranger the private Memex's new name.
     expect(await refusal(() => resolveRefForUser(stranger, oldRef))).toBe(expected(`${nsSlug}/old-secret`));
+  });
+
+  it("ref path: a move from a readable Memex into a private one never names the private destination (ac-5)", async () => {
+    tagAc(AC_UNIFORM);
+    const ref = `${nsSlug}/open/specs/spec-5`;
+
+    const message = await refusal(() => resolveRefForUser(stranger, ref));
+    expect(message).toBe(`Ref "${ref}" not found.`);
+    expect(message).not.toContain("secret");
   });
 });

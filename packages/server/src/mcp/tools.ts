@@ -758,7 +758,12 @@ export async function resolveRefForUser(
           resolveWorkspaceForRead(userId, `${target.ref.namespace}/${target.ref.memex}`, orgFilter),
         )
       : refused;
-    if (targetRefused) throw refused ?? targetRefused;
+    if (targetRefused) {
+      // Unreadable source: its own refusal. Readable source moved into a Memex
+      // the caller can't read: answer like a missing ref — the target's refusal
+      // would name the private destination.
+      throw refused ?? new NotFoundError(`Ref "${ref}" not found.`);
+    }
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
