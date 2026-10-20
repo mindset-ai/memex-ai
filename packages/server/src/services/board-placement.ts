@@ -11,20 +11,12 @@
 // get consecutive keys from `keysBetween(lo, hi, n)`, where lo / hi are the keys either
 // side of the drop point once the placed Specs are lifted out. No other Spec moves.
 //
-// THE dec-4 EXCEPTION. Two cases have no key for the placed rows alone, and in both the
-// window around the drop point is widened and the neighbours inside it re-keyed along
-// with the placed Specs, as ONE ascending `keysBetween` sequence:
-//   • a TIE — lo and hi share a key (concurrent placements into one gap compute equal
-//     keys; dec-1 accepts that). The window widens across the tied run on the far side
-//     of the drop point (in board order, i.e. id order within the tie) up to the first
-//     key strictly greater than the tie, or the open bottom.
-//   • a TOO-LONG GAP — `keysBetween` throws RangeError because a key would exceed 256
-//     characters. The window widens one neighbour at a time on the far side, then (once
-//     the far side reaches the open bottom) on the near side, until it succeeds.
-// A window that would need more than 500 keys falls back to re-keying the whole board as
-// consecutive appends, which always succeeds — so a placement is NEVER refused because
-// of keys. Re-keyed neighbours change `board_key` only; their placed_* attribution is
-// left as it was (nobody placed them).
+// THE dec-4 EXCEPTION. When the gap is a tie between equal keys, or too long for the
+// generator, neighbours are re-keyed together with the placed Specs so the drop lands
+// exactly where it was dropped; a placement is NEVER refused because of keys. The policy
+// (which side widens, the headroom rule, the whole-board fallback) lives in the pure
+// board-placement-plan.ts. Re-keyed neighbours change `board_key` only; their placed_*
+// attribution is left as it was (nobody placed them).
 //
 // TENANCY (std-7, std-36). Every handle — placed and anchor — is resolved inside the
 // named Memex only, under its RLS context (`runWithMemexId`), and every statement also
@@ -33,28 +25,35 @@
 // same NotFoundError whether it is absent, archived, a non-Spec doc, or another
 // Memex's: the message names only the handle the caller supplied.
 //
-// ATOMICITY. The read of the order and every write commit in one transaction. The
-// placed rows' UPDATE re-asserts memex_id / doc_type / archived_at and must touch every
-// placed Spec, or the whole placement rolls back as not-found (a Spec moved away or
-// archived between the read and the write). Last write wins: no version check, and no
-// lock on the board — a concurrent placement can at worst produce a tie, which the next
-// placement into that gap separates.
+// ATOMICITY AND LOCKING. The read of the order and every write commit in one
+// transaction. Before writing, the rows about to change — placed and re-keyed together —
+// are locked with SELECT … ORDER BY id FOR UPDATE, so two placements touching the same
+// Specs always lock them in the same order and cannot deadlock, whatever order their
+// callers named them in. There is deliberately no board-wide lock or queue: the order is
+// read before those row locks, so last write wins. A concurrent placement can leave a tie
+// (the next placement into that gap separates it), and a placement computed from a stale
+// read can land a Spec next to where a neighbour USED to be — e.g. T1 moves C while T2
+// places D after C's old position. That is the accepted cost of never blocking a drag.
+// The UPDATE re-asserts memex_id / doc_type, and archived_at for the placed rows, and
+// must touch every placed Spec, or the whole placement rolls back as not-found (a Spec
+// moved away or archived between the read and the write).
 //
 // BUS (std-8). One `spec_placement / updated` event per call through mutate(), however
 // many rows were written: Memex-scoped, no docId, `payload: { handles }`.
 //
 // COST (std-39). One indexed read of the Memex's Spec rows (id, handle, key, archived_at
 // — bounded by that Memex's Spec count, served by documents_spec_board_key_idx's
-// memex_id prefix) and at most two batched UPDATEs (placed rows; re-keyed neighbours),
-// each a single statement over a VALUES list, whatever the group size.
+// memex_id prefix), one row-lock SELECT over the rows being written, and one UPDATE over
+// a VALUES list, whatever the group size.
 
 import { and, eq, sql } from "drizzle-orm";
-import { compareBoardOrder, keysBetween } from "@memex/shared";
+import { compareBoardOrder } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { resolveActorColumns } from "./actor.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
+import { MAX_PLACED, planPlacement } from "./board-placement-plan.js";
 
 /** Where the placed Specs go: directly after or before one Spec, or the top of the board. */
 export type PlacementTarget = { readonly after: string } | { readonly before: string } | { readonly top: true };
@@ -64,19 +63,11 @@ export interface PlacementResult {
   readonly placed: ReadonlyArray<{ readonly handle: string; readonly boardKey: string }>;
 }
 
-/** Most Specs one placement may carry — the key generator's group limit. */
-const MAX_PLACED = 500;
-
 interface BoardRow {
   readonly id: string;
   readonly handle: string;
   readonly boardKey: string;
   readonly archived: boolean;
-}
-
-interface KeyedRow {
-  readonly id: string;
-  readonly boardKey: string;
 }
 
 type Anchor = { readonly side: "after" | "before"; readonly handle: string } | { readonly side: "top" };
@@ -87,6 +78,9 @@ function specNotFound(handle: string): NotFoundError {
 }
 
 function anchorOf(where: PlacementTarget): Anchor {
+  if (where === null || typeof where !== "object") {
+    throw new ValidationError("A placement takes exactly one of after, before or top");
+  }
   const w = where as Partial<Record<"after" | "before" | "top", unknown>>;
   const given = (["after", "before", "top"] as const).filter((k) => w[k] !== undefined);
   if (given.length !== 1) {
@@ -121,80 +115,6 @@ function validateInput(handles: readonly string[], anchor: Anchor): void {
   }
   if (anchor.side !== "top" && seen.has(anchor.handle)) {
     throw new ValidationError(`${anchor.handle} cannot be placed relative to itself`);
-  }
-}
-
-/**
- * Keys for `total` rows, the whole board, as consecutive appends from the empty
- * board's key. Never throws: appends step at fixed width, in chunks of the
- * generator's group limit. The last resort of the widening below.
- */
-function wholeBoardKeys(total: number): string[] {
-  const keys: string[] = [];
-  let last: string | null = null;
-  while (keys.length < total) {
-    const chunk = keysBetween(last, null, Math.min(MAX_PLACED, total - keys.length));
-    keys.push(...chunk);
-    last = chunk[chunk.length - 1];
-  }
-  return keys;
-}
-
-/**
- * The keys for a drop at index `p` of `rest` (the board with the placed Specs lifted
- * out): `n` keys for the placed Specs, plus new keys for any neighbours the window had
- * to take in (dec-4). The window is (rest[a], rest[b]) exclusive — `a = -1` is the open
- * top, `b = rest.length` the open bottom — and starts as the gap at the drop point.
- */
-function planKeys(
-  rest: readonly BoardRow[],
-  p: number,
-  n: number,
-): { placedKeys: string[]; rekeyed: KeyedRow[] } {
-  let a = p - 1;
-  let b = p;
-  const keyAt = (i: number): string | null => (i < 0 || i >= rest.length ? null : rest[i].boardKey);
-
-  for (;;) {
-    const left = rest.slice(a + 1, p);
-    const right = rest.slice(p, b);
-    const total = left.length + n + right.length;
-    const lo = keyAt(a);
-    const hi = keyAt(b);
-
-    let keys: string[] | null = null;
-    if (a < 0 && b >= rest.length) {
-      // The whole board is in the window: open at both ends, so this cannot fail.
-      keys = total <= MAX_PLACED ? keysBetween(null, null, total) : wholeBoardKeys(total);
-    } else if (total > MAX_PLACED) {
-      // Widening only grows the window; go straight to the whole board.
-      a = -1;
-      b = rest.length;
-      continue;
-    } else if (lo === null || hi === null || lo < hi) {
-      try {
-        keys = keysBetween(lo, hi, total);
-      } catch (err) {
-        if (!(err instanceof RangeError)) throw err;
-        keys = null; // too long a gap: widen below
-      }
-    }
-    // lo === hi (a tie) leaves keys null: no key for the placed rows lands between.
-
-    if (keys !== null) {
-      const window = [...left, ...right];
-      const neighbourKeys = [...keys.slice(0, left.length), ...keys.slice(left.length + n)];
-      return {
-        placedKeys: keys.slice(left.length, left.length + n),
-        rekeyed: window
-          .map((row, i) => ({ id: row.id, boardKey: neighbourKeys[i] }))
-          .filter((row, i) => row.boardKey !== window[i].boardKey),
-      };
-    }
-    // Widen by one neighbour: the far side (after the drop point) first, the near
-    // side once the far side has reached the open bottom.
-    if (b < rest.length) b += 1;
-    else a -= 1;
   }
 }
 
@@ -271,46 +191,46 @@ export async function placeSpecs(
           const anchorId = anchor.side === "top" ? null : resolve(anchor.handle).id;
           const placedIds = new Set(placed.map((r) => r.id));
           const rest = board.filter((r) => !placedIds.has(r.id));
-          const { placedKeys, rekeyed } = planKeys(rest, dropIndex(rest, anchor, anchorId), placed.length);
+          const { placedKeys, rekeyed } = planPlacement(rest, dropIndex(rest, anchor, anchorId), placed.length);
 
-          const placedValues = sql.join(
-            placed.map((r, i) => sql`(${r.id}::uuid, ${placedKeys[i]}::text)`),
+          // Every row this placement writes, sorted by id: the lock order and the
+          // write order are the same for every caller, so no two placements deadlock.
+          const writes = [
+            ...placed.map((r, i) => ({ id: r.id, boardKey: placedKeys[i], placed: true })),
+            ...rekeyed.map((r) => ({ id: r.id, boardKey: r.boardKey, placed: false })),
+          ].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+          await tx.execute(sql`
+            SELECT id FROM documents
+             WHERE id IN (${sql.join(writes.map((w) => sql`${w.id}::uuid`), sql`, `)})
+               AND memex_id = ${memexId}::uuid
+             ORDER BY id
+               FOR UPDATE
+          `);
+          const values = sql.join(
+            writes.map((w) => sql`(${w.id}::uuid, ${w.boardKey}::text, ${w.placed}::boolean)`),
             sql`, `,
           );
+          // Placed rows take the key and the four placement columns; re-keyed neighbours
+          // (dec-4) take the key only.
           const written = (await tx.execute(sql`
             UPDATE documents AS d
                SET board_key         = v.board_key,
-                   placed_by_user_id = ${actor.actorUserId}::uuid,
-                   placed_by_name    = ${actor.actorName}::text,
-                   placed_at         = now(),
-                   placed_channel    = ${actor.channel}::text
-              FROM (VALUES ${placedValues}) AS v(id, board_key)
+                   placed_by_user_id = CASE WHEN v.placed THEN ${actor.actorUserId}::uuid ELSE d.placed_by_user_id END,
+                   placed_by_name    = CASE WHEN v.placed THEN ${actor.actorName}::text ELSE d.placed_by_name END,
+                   placed_at         = CASE WHEN v.placed THEN now() ELSE d.placed_at END,
+                   placed_channel    = CASE WHEN v.placed THEN ${actor.channel}::text ELSE d.placed_channel END
+              FROM (VALUES ${values}) AS v(id, board_key, placed)
              WHERE d.id = v.id
                AND d.memex_id = ${memexId}::uuid
                AND d.doc_type = 'spec'
-               AND d.archived_at IS NULL
-            RETURNING d.id
-          `)) as unknown as Array<{ id: string }>;
-          if (written.length !== placed.length) {
+               AND (NOT v.placed OR d.archived_at IS NULL)
+            RETURNING d.id, v.placed
+          `)) as unknown as Array<{ id: string; placed: boolean }>;
+          const landed = new Set(written.filter((w) => w.placed).map((w) => w.id));
+          const missing = placed.find((r) => !landed.has(r.id));
+          if (missing) {
             // A placed Spec left the Memex or was archived after the read: roll back.
-            const landed = new Set(written.map((w) => w.id));
-            throw specNotFound(placed.find((r) => !landed.has(r.id))?.handle ?? placed[0].handle);
-          }
-
-          if (rekeyed.length > 0) {
-            // dec-4: the neighbours taken into the window change key only.
-            const rekeyValues = sql.join(
-              rekeyed.map((r) => sql`(${r.id}::uuid, ${r.boardKey}::text)`),
-              sql`, `,
-            );
-            await tx.execute(sql`
-              UPDATE documents AS d
-                 SET board_key = v.board_key
-                FROM (VALUES ${rekeyValues}) AS v(id, board_key)
-               WHERE d.id = v.id
-                 AND d.memex_id = ${memexId}::uuid
-                 AND d.doc_type = 'spec'
-            `);
+            throw specNotFound(missing.handle);
           }
 
           return { placed: placed.map((r, i) => ({ handle: r.handle, boardKey: placedKeys[i] })) };

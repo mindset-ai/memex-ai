@@ -314,7 +314,9 @@ describe("spec-455: placement targets", () => {
     const memexId = await newMemex();
     await seed(memexId, [
       { handle: "spec-1", key: "V001V" },
-      { handle: "spec-2", key: "V001k", archived: true },
+      // Not "V001k": that is exactly keyBetween("V001V", "V002V"), which would tie the
+      // placed key with this row and leave the assertion to a uuid coin flip.
+      { handle: "spec-2", key: "V001s", archived: true },
       { handle: "spec-3", key: "V002V" },
       { handle: "spec-4", key: "V003V" },
     ]);
@@ -323,13 +325,14 @@ describe("spec-455: placement targets", () => {
     const after = await keys(memexId);
     // The drop is directly after spec-1, so the placed key falls below the archived row.
     expect(await order(memexId)).toEqual(["spec-1", "spec-4", "spec-2", "spec-3"]);
+    expect(after["spec-4"] < after["spec-2"]).toBe(true);
     expect(after["spec-2"]).toBe(before["spec-2"]);
   });
 });
 
 // ── ac-24: ties and too-long gaps re-key neighbours; never refused ───────────
 
-describe("spec-455 ac-24: a tied or too-long gap re-keys the far-side neighbours", () => {
+describe("spec-455 ac-24: a tied or too-long gap re-keys neighbours instead of refusing", () => {
   it("re-keys the tied run after the drop point and lands the Spec exactly there", async () => {
     tagAc(AC(24));
     tagAc(AC(14));
@@ -384,33 +387,37 @@ describe("spec-455 ac-24: a tied or too-long gap re-keys the far-side neighbours
     expect(await order(memexId)).toEqual(["spec-2", "spec-1", "spec-3"]);
   });
 
-  it("widens a too-long gap on the far side instead of refusing it", async () => {
+  it("widens a too-long gap toward the shorter key, away from the long one, instead of refusing it", async () => {
     tagAc(AC(24));
     const memexId = await newMemex();
-    // keyBetween("V", <256-char key just above "V">) needs 257 characters.
+    // keyBetween("V", <256-char key just above "V">) needs 257 characters. The long key
+    // is the far boundary, so the window walks the other way and re-keys spec-1.
     const longKey = "V" + "0".repeat(254) + "1";
     await seed(memexId, [
-      { handle: "spec-1", key: "V" },
-      { handle: "spec-2", key: longKey, placedByName: "Earlier placer" },
+      { handle: "spec-0", key: "T" },
+      { handle: "spec-1", key: "V", placedByName: "Earlier placer" },
+      { handle: "spec-2", key: longKey },
       { handle: "spec-3", key: "W" },
       { handle: "spec-4", key: "X" },
     ]);
-    const spec2Before = await rowOf(memexId, "spec-2");
+    const spec1Before = await rowOf(memexId, "spec-1");
 
     await placeSpecs(await ctxFor(), memexId, ["spec-4"], { after: "spec-1" });
     const after = await keys(memexId);
 
-    expect(await order(memexId)).toEqual(["spec-1", "spec-4", "spec-2", "spec-3"]);
-    expect(after["spec-1"]).toBe("V");
+    expect(await order(memexId)).toEqual(["spec-0", "spec-1", "spec-4", "spec-2", "spec-3"]);
+    expect(after["spec-0"]).toBe("T");
+    expect(after["spec-2"]).toBe(longKey);
     expect(after["spec-3"]).toBe("W");
-    expect(after["spec-2"]).not.toBe(longKey);
-    expect(after["spec-4"].length).toBeLessThanOrEqual(256);
-    const spec2After = await rowOf(memexId, "spec-2");
-    expect(spec2After.placedByName).toBe(spec2Before.placedByName);
-    expect(spec2After.placedAt?.toISOString()).toBe(spec2Before.placedAt?.toISOString());
+    expect(after["spec-1"]).not.toBe("V");
+    expect(after["spec-4"].length).toBeLessThanOrEqual(64);
+    // The re-keyed neighbour keeps its placement attribution: nobody placed it.
+    const spec1After = await rowOf(memexId, "spec-1");
+    expect(spec1After.placedByName).toBe(spec1Before.placedByName);
+    expect(spec1After.placedAt?.toISOString()).toBe(spec1Before.placedAt?.toISOString());
   });
 
-  it("widens on the near side once the far side reaches the open bottom", async () => {
+  it("widens on the near side when the far side is the open bottom", async () => {
     tagAc(AC(24));
     const memexId = await newMemex();
     // Nothing can follow a 256-character run of "z" at its own length.
@@ -424,6 +431,25 @@ describe("spec-455 ac-24: a tied or too-long gap re-keys the far-side neighbours
     const after = await keys(memexId);
     expect(after["spec-1"]).toBe("y");
     expect(after["spec-2"].length).toBeLessThanOrEqual(256);
+  });
+});
+
+describe("spec-455 ac-24: a window past 500 keys re-keys the whole board", () => {
+  it("places after the first of 600 tied Specs, exactly there, without refusing", async () => {
+    tagAc(AC(24));
+    tagAc(AC(14));
+    const memexId = await newMemex();
+    const tied = Array.from({ length: 600 }, (_, i) => ({ handle: `spec-${i + 1}`, key: "V001V" }));
+    await seed(memexId, [...tied, { handle: "spec-601", key: "V009V" }]);
+    const before = await order(memexId);
+    expect(before.at(-1)).toBe("spec-601");
+
+    await placeSpecs(await ctxFor(), memexId, ["spec-601"], { after: before[0] });
+
+    const expected = [before[0], "spec-601", ...before.slice(1, -1)];
+    expect(await order(memexId)).toEqual(expected);
+    const ks = await keys(memexId);
+    expect(new Set(Object.values(ks)).size).toBe(601);
   });
 });
 
@@ -605,7 +631,7 @@ describe("spec-455 ac-23: handles resolve only to active Specs of the named Meme
     expect(duplicate).toBeInstanceOf(ValidationError);
   });
 
-  it("refuses an empty list, more than 500 handles, and an ambiguous target", async () => {
+  it("refuses an empty list, more than 500 handles, an ambiguous target and no target", async () => {
     tagAc(AC(23));
     const memexId = await newMemex();
     await seed(memexId, [{ handle: "spec-1", key: "V001V" }]);
@@ -615,6 +641,8 @@ describe("spec-455 ac-23: handles resolve only to active Specs of the named Meme
     expect(await rejection(placeSpecs(ctx, memexId, many, { top: true }))).toBeInstanceOf(ValidationError);
     const both = { after: "spec-1", top: true } as unknown as { top: true };
     expect(await rejection(placeSpecs(ctx, memexId, ["spec-1"], both))).toBeInstanceOf(ValidationError);
+    const none = null as unknown as { top: true };
+    expect(await rejection(placeSpecs(ctx, memexId, ["spec-1"], none))).toBeInstanceOf(ValidationError);
   });
 
   it("never touches another Memex's rows, even ones sharing the handles", async () => {
@@ -656,5 +684,116 @@ describe("spec-455 ac-4: a status change leaves the board key alone", () => {
     expect(after.boardKey).toBe(before.boardKey);
     expect(after.placedAt?.toISOString()).toBe(before.placedAt?.toISOString());
     expect(await order(memexId)).toEqual(["spec-2", "spec-1"]);
+  });
+});
+
+// ── M2: opposite-order placements of the same Specs never deadlock ───────────
+
+describe("spec-455: concurrent placements lock rows in one order", () => {
+  /** Poll until `n` backends of this test database are waiting on a lock (std-37). */
+  async function untilWaiting(n: number): Promise<void> {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const [row] = (await db.execute(sql`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as Array<{
+        waiting: number;
+      }>;
+      if (row.waiting >= n) return;
+      if (Date.now() > deadline) throw new Error(`expected ${n} lock waiters, saw ${row.waiting}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  /**
+   * Hold `ids` in a separate transaction until the returned release() is called, so the
+   * placements under test queue behind them and then race the moment they are freed.
+   */
+  async function hold(ids: string[]): Promise<{ release: () => Promise<void> }> {
+    let free!: () => void;
+    const freed = new Promise<void>((r) => (free = r));
+    let held!: () => void;
+    const isHeld = new Promise<void>((r) => (held = r));
+    const blocker = db.transaction(async (tx) => {
+      await tx.execute(sql`
+        SELECT id FROM documents
+         WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+         ORDER BY id FOR UPDATE`);
+      held();
+      await freed;
+    });
+    await isHeld;
+    return {
+      release: async () => {
+        free();
+        await blocker;
+      },
+    };
+  }
+
+  function assertAllSettledOk(results: PromiseSettledResult<unknown>[]): void {
+    for (const r of results) {
+      if (r.status === "rejected") {
+        const code = (r.reason as { cause?: { code?: string } })?.cause?.code;
+        throw new Error(`a placement failed (${code ?? "no code"}): ${String(r.reason)}`);
+      }
+    }
+  }
+
+  it("completes place([A,B]) and place([B,A]) racing on separate connections, with no 40P01", async () => {
+    const ctx = await ctxFor();
+    for (let round = 0; round < 3; round++) {
+      const memexId = await newMemex();
+      const ids = await seed(memexId, [
+        { handle: "spec-1", key: "V001V" },
+        { handle: "spec-2", key: "V002V" },
+        { handle: "spec-3", key: "V003V" },
+        { handle: "spec-4", key: "V004V" },
+      ]);
+      const blocker = await hold([ids["spec-1"], ids["spec-2"]]);
+      const racing = Promise.allSettled([
+        placeSpecs(ctx, memexId, ["spec-1", "spec-2"], { after: "spec-3" }),
+        placeSpecs(ctx, memexId, ["spec-2", "spec-1"], { after: "spec-4" }),
+      ]);
+      await untilWaiting(2);
+      await blocker.release();
+      assertAllSettledOk(await racing);
+      // Last write wins: the board holds one of the two outcomes, whole.
+      expect([
+        ["spec-3", "spec-1", "spec-2", "spec-4"],
+        ["spec-3", "spec-4", "spec-2", "spec-1"],
+      ]).toContainEqual(await order(memexId));
+    }
+  });
+
+  it("does not deadlock when each placement re-keys the Spec the other places", async () => {
+    tagAc(AC(24));
+    const ctx = await ctxFor();
+    for (let round = 0; round < 3; round++) {
+      const memexId = await newMemex();
+      const [lowX, , highB] = uniqueIds();
+      const [lowY, , highA] = uniqueIds();
+      // X/B and Y/A are tied pairs. Placing A after X separates the X/B tie by
+      // re-keying B; placing B after Y re-keys A. So T1 writes {A placed, B re-keyed}
+      // and T2 writes {B placed, A re-keyed}: placed-rows-first locking would take A then
+      // B in T1 and B then A in T2.
+      const ids = await seed(memexId, [
+        { handle: "spec-1", key: "V001V", id: lowX }, // X
+        { handle: "spec-2", key: "V001V", id: highB }, // B
+        { handle: "spec-3", key: "V005V", id: lowY }, // Y
+        { handle: "spec-4", key: "V005V", id: highA }, // A
+        { handle: "spec-5", key: "V009V" },
+      ]);
+      const blocker = await hold([ids["spec-2"], ids["spec-4"]]);
+      const racing = Promise.allSettled([
+        placeSpecs(ctx, memexId, ["spec-4"], { after: "spec-1" }),
+        placeSpecs(ctx, memexId, ["spec-2"], { after: "spec-3" }),
+      ]);
+      await untilWaiting(2);
+      await blocker.release();
+      assertAllSettledOk(await racing);
+      const final = await order(memexId);
+      expect(final).toHaveLength(5);
+    }
   });
 });
