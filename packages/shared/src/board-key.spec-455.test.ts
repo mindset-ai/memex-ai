@@ -229,7 +229,7 @@ describe('spec-455 t-1 — seeded keys (ac-13)', () => {
 });
 
 describe('spec-455 t-1 — keys stay short under realistic use (ac-13)', () => {
-  it('100,000 consecutive appends after a seed stay at most 8 characters, strictly ascending', () => {
+  it('100,000 consecutive appends after a seed stay exactly 5 characters, strictly ascending', () => {
     tagAc(AC(13));
     let last = boardSeedKey(40);
     let maxLength = 0;
@@ -241,10 +241,10 @@ describe('spec-455 t-1 — keys stay short under realistic use (ac-13)', () => {
       last = next;
     }
     expect(breaks).toEqual([]);
-    expect(maxLength).toBeLessThanOrEqual(8);
+    expect(maxLength).toBe(5);
   });
 
-  it('100,000 consecutive prepends before the first seed stay at most 8 characters, strictly descending', () => {
+  it('100,000 consecutive prepends before the first seed stay exactly 5 characters, strictly descending', () => {
     tagAc(AC(13));
     let first = boardSeedKey(1);
     let maxLength = 0;
@@ -258,49 +258,92 @@ describe('spec-455 t-1 — keys stay short under realistic use (ac-13)', () => {
       first = next;
     }
     expect(breaks).toEqual([]);
-    expect(maxLength).toBeLessThanOrEqual(8);
+    expect(maxLength).toBe(5);
   });
 
-  it('appends and prepends from an empty board stay short too', () => {
+  it('appends and prepends from an empty board stay 5 characters and strictly ordered', () => {
     tagAc(AC(13));
     let last = keyBetween(null, null);
     let first = last;
+    let maxLength = 0;
+    const breaks: string[] = [];
     for (let i = 0; i < 100_000; i++) {
-      last = keyBetween(last, null);
-      first = keyBetween(null, first);
+      const after = keyBetween(last, null);
+      const before = keyBetween(null, first);
+      if (!(last < after)) breaks.push(`${last} -> ${after}`);
+      if (!(before < first)) breaks.push(`${before} <- ${first}`);
+      maxLength = Math.max(maxLength, after.length, before.length);
+      last = after;
+      first = before;
     }
-    expect(last.length).toBeLessThanOrEqual(8);
-    expect(first.length).toBeLessThanOrEqual(8);
+    expect(breaks).toEqual([]);
+    expect(maxLength).toBe(5);
+  });
+
+  it('an append after, or a prepend before, a long key comes back to at most 5 characters', () => {
+    tagAc(AC(13));
+    const long55 = `V${'k3Q'.repeat(18)}`;
+    const long251 = `${'V'.repeat(250)}W`;
+    expect(long55).toHaveLength(55);
+    for (const k of [long55, long251]) {
+      const after = keyBetween(k, null);
+      const before = keyBetween(null, k);
+      expect(after.length, `after ${k.length}`).toBeLessThanOrEqual(5);
+      expect(before.length, `before ${k.length}`).toBeLessThanOrEqual(5);
+      expect(k < after && before < k).toBe(true);
+      expect(k.startsWith(before)).toBe(false);
+    }
+  });
+
+  it('1,000 cycles of insert-between-the-last-two, move-the-last-to-the-top, append stay under the cap', () => {
+    tagAc(AC(13));
+    let order = [boardSeedKey(1), boardSeedKey(2)];
+    let maxLength = 0;
+    for (let i = 0; i < 1000; i++) {
+      const n = order.length;
+      // Insert between the last two.
+      order = [...order.slice(0, n - 1), keyBetween(order[n - 2], order[n - 1]), order[n - 1]];
+      // Move the last to the top.
+      order = [keyBetween(null, order[0]), ...order.slice(0, -1)];
+      // Append.
+      order = [...order, keyBetween(order[order.length - 1], null)];
+      maxLength = Math.max(maxLength, ...order.slice(-3).map((k) => k.length), order[0].length);
+    }
+    expectStrictlyAscending(order);
+    expect(maxLength).toBeLessThan(256);
   });
 });
 
 describe('spec-455 t-1 — open-ended placement works at fixed width (ac-13)', () => {
-  it('an append increments the key as a fixed-width (at least 5-digit) base-62 number', () => {
+  it('an append increments a prefix of the key as a fixed-width (at least 5-digit) base-62 number', () => {
     tagAc(AC(13));
     expect(keyBetween('V001V', null)).toBe('V001W');
     expect(keyBetween('V001z', null)).toBe('V0021'); // carry; a result ending in 0 skips to 1
     expect(keyBetween('Vzzzz', null)).toBe('W0001');
     expect(keyBetween('V', null)).toBe('V0001'); // short keys are read at width 5
     expect(keyBetween('zz', null)).toBe('zz001');
-    expect(keyBetween('V001VV', null)).toBe('V001VW'); // longer keys keep their width
+    expect(keyBetween('V001VV', null)).toBe('V001W'); // only the 5-digit prefix is stepped
+    expect(keyBetween('zzzzzzA', null)).toBe('zzzzzzB'); // the prefix reaches past the leading z run
   });
 
-  it('extends only when every digit is already the largest', () => {
+  it('extends only when every digit is already the largest, by 1', () => {
     tagAc(AC(13));
-    expect(keyBetween('zzzzz', null)).toBe('zzzzzV');
-    expect(keyBetween('zzzzzV', null)).toBe('zzzzzW');
+    expect(keyBetween('zzzzz', null)).toBe('zzzzz1');
+    expect(keyBetween('zzzzz1', null)).toBe('zzzzz2');
+    expect(keyBetween('zzzzzy', null)).toBe('zzzzzz');
     expect(() => keyBetween('z'.repeat(256), null)).toThrow(/too long/);
-    expect(keyBetween('z'.repeat(255), null)).toBe(`${'z'.repeat(255)}V`);
+    expect(keyBetween('z'.repeat(255), null)).toBe(`${'z'.repeat(255)}1`);
   });
 
-  it('a prepend decrements the key at the same fixed width, never returning a prefix of it', () => {
+  it('a prepend decrements a prefix of the key at fixed width, never returning a prefix of it', () => {
     tagAc(AC(13));
     expect(keyBetween(null, 'V001V')).toBe('V001U');
     expect(keyBetween(null, 'V0011')).toBe('V000z'); // a result ending in 0 skips to the next lower
     expect(keyBetween(null, 'V0001')).toBe('Uzzzz'); // not 'V', which is a prefix of 'V0001'
     expect(keyBetween(null, 'V')).toBe('Uzzzz');
     expect(keyBetween(null, '1')).toBe('0zzzz');
-    expect(keyBetween(null, 'V001VV')).toBe('V001VU');
+    expect(keyBetween(null, 'V001VV')).toBe('V001U'); // only the 5-digit prefix is stepped
+    expect(keyBetween(null, '000000A')).toBe('0000009'); // the prefix reaches past the leading 0 run
   });
 
   it('extends downward only at the floor of its width', () => {

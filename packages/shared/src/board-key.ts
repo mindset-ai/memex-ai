@@ -38,21 +38,24 @@
 //
 // OPEN ENDS WORK AT FIXED WIDTH. Appending after the last key and prepending
 // before the first are the board's commonest moves (every new Spec appends; a hot
-// fix goes to the top), so they must not grow keys. A key at an open end is read
-// as a fixed-width base-62 number of width w = max(its length, 5) — padding a
-// short key with `0` digits does not change its value — and stepped by one unit
-// at that width:
-//   • append (`keyBetween(k, null)`): k + 1, with carry. A result ending in `0`
-//     (only after a carry) takes `1` as its last digit instead, which keeps it
-//     valid and still larger. Only a key that is all `z` (at width ≥ 5) has no
-//     larger value at its width; it extends to k + `V`.
-//   • prepend (`keyBetween(null, k)`): k − 1, with borrow. A result ending in
-//     `0` steps down once more (it would otherwise strip to a PREFIX of k, like
-//     `V` for `V0001`). Only the floor of a width, `0…01`, has no smaller value;
-//     it extends to w zeros + `z`.
-// So consecutive appends or prepends stay at their width: 31 × 62^4 appends from
-// a mid-space key before a fifth-digit carry runs out (measured: 100,000 of
-// either from a seed stay 5 characters). A group at an open end is the run of
+// fix goes to the top), so they must not grow keys. An open-ended step works on a
+// PREFIX of the key, read as a fixed-width base-62 number — padding a short key
+// with `0` digits does not change its value. The prefix runs up to and including
+// the first digit that is not at the edge being stepped away from (not `z` for an
+// append, not `0` for a prepend), and is never narrower than 5:
+//   • append (`keyBetween(k, null)`): prefix + 1, with carry. A result ending in
+//     `0` (only after a carry) takes `1` as its last digit instead. It differs
+//     from k inside the prefix with a larger digit, so it sorts after k. Only a
+//     key that is all `z` (width ≥ 5) has no larger prefix; it extends to k + `1`.
+//   • prepend (`keyBetween(null, k)`): prefix − 1, with borrow. A result ending
+//     in `0` steps down once more (it would otherwise strip to a PREFIX of k, like
+//     `V` for `V0001`). Only a prefix at the floor of its width, `0…01`, has no
+//     smaller value; it extends to that many zeros + `z`.
+// So consecutive appends or prepends stay at 5 characters: 31 × 62^4 appends from
+// a mid-space key before the prefix runs out (measured: 100,000 of either from a
+// seed, or from an empty board, stay exactly 5 characters), and a step away from a
+// long neighbour — a 251-character key the gap rules grew — comes back to 5
+// instead of inheriting its width. A group at an open end is the run of
 // consecutive appends or prepends.
 //
 // LENGTH. Inside a gap the key is the midpoint, so random placements stay
@@ -87,7 +90,7 @@ const BASE = DIGITS.length;
 const LARGEST = BASE - 1;
 /** The open top of a gap: one past the largest digit, so `[BASE]` is the fraction 1. */
 const TOP = BASE;
-/** The digit `V`: the seed tail, the empty board's key, the all-`z` append's extension. */
+/** The digit `V`: the seed tail, the empty board's key, the seeds' top digit. */
 const MIDDLE = 31;
 /** The narrowest width an open-ended append or prepend steps at. */
 const OPEN_WIDTH = 5;
@@ -167,15 +170,29 @@ function between(lo: Digits, hi: Digits): number[] {
 }
 
 /**
- * The key one unit above `k` at width max(length, 5), with carry; a result ending
- * in 0 takes 1 instead. Only an all-`z` key (no larger value at its width) extends,
- * to `k + V`. See OPEN ENDS in the module comment.
+ * The prefix of `k` (read at open width) that an open-ended step works on: up to
+ * and including the first digit that is not `edge`, and never narrower than 5.
+ * Null when every digit is `edge`. Stepping only this prefix is what lets a long
+ * neighbour's key come back to five characters instead of passing its width on.
+ */
+function stepPrefix(k: Digits, edge: number): number[] | null {
+  const padded = atOpenWidth(k);
+  const first = padded.findIndex((d) => d !== edge);
+  return first < 0 ? null : padded.slice(0, Math.max(OPEN_WIDTH, first + 1));
+}
+
+/**
+ * The key one unit above `k`'s step prefix (see `stepPrefix`), with carry; a
+ * result ending in 0 takes 1 instead. It differs from `k` inside the prefix with
+ * a larger digit, so it sorts after `k`. Only an all-`z` key (width ≥ 5) has no
+ * larger prefix; it extends to `k + 1`. See OPEN ENDS in the module comment.
  */
 function after(k: Digits): number[] {
-  const out = atOpenWidth(k);
+  const out = stepPrefix(k, LARGEST);
+  if (out === null) return capped([...k, 1]);
+  // The carry stops at the prefix's first non-`z` digit at the latest.
   let i = out.length - 1;
-  while (i >= 0 && out[i] === LARGEST) i--;
-  if (i < 0) return capped([...k, MIDDLE]);
+  while (out[i] === LARGEST) i--;
   out[i] += 1;
   out.fill(0, i + 1);
   if (out[out.length - 1] === 0) out[out.length - 1] = 1;
@@ -194,16 +211,18 @@ function decrement(digits: Digits): number[] | null {
 }
 
 /**
- * The key one unit below `k` at width max(length, 5), with borrow; a result
- * ending in 0 steps down once more, so it is never a prefix of `k`. Only the
- * floor of a width (`0…01`) extends, to w zeros + `z`. See OPEN ENDS.
+ * The key one unit below `k`'s step prefix (see `stepPrefix`), with borrow; a
+ * result ending in 0 steps down once more, so it is never a prefix of `k`. Only
+ * a prefix at the floor of its width (`0…01`) extends, to that many zeros + `z`.
+ * See OPEN ENDS.
  */
 function before(k: Digits): number[] {
-  const padded = atOpenWidth(k);
-  let out = decrement(padded);
-  if (out !== null && out[padded.length - 1] === 0) out = decrement(out);
+  // A valid key ends in a non-zero digit, so it always has a step prefix.
+  const prefix = stepPrefix(k, 0) as number[];
+  let out = decrement(prefix);
+  if (out !== null && out[prefix.length - 1] === 0) out = decrement(out);
   if (out === null || out.every((d) => d === 0)) {
-    return capped([...new Array<number>(padded.length).fill(0), LARGEST]);
+    return capped([...new Array<number>(prefix.length).fill(0), LARGEST]);
   }
   return out;
 }

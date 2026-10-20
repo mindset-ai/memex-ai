@@ -468,6 +468,10 @@ function keyCorpus(): string[] {
     "V", "1", "9", "A", "Z", "a", "y", "z", "zz", "zzz", "zy", "zzy", "z1", "zz1", "zzz1",
     "0000V", "0001V", "00zzV", "zzzzV", "01", "001", "0z", "A0B", "Zz", "zZ", "yz", "yzz",
     "z".repeat(254) + "y", "z".repeat(255), "z".repeat(200) + "0V", "y".repeat(256),
+    // The carry and its trailing-'0'-to-'1' rule, and the all-'z' extension.
+    "V001z", "V00zz", "Vzzzz", "0000z", "zzzzy", "zzzzz", "zzzzzz", "zzzzzzA",
+    // Long keys: only the step prefix is stepped, so the result comes back short.
+    `V${"k3Q".repeat(18)}`, "V".repeat(250) + "W", "V001VV", "zzzzzzzz" + "0".repeat(40) + "1",
   ];
   const rand = prng(455);
   const random: string[] = [];

@@ -126,12 +126,13 @@ ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "placed_channel" text;
 --> statement-breakpoint
 
 -- keyBetween(k, null) in SQL — the append rule of packages/shared/src/board-key.ts
--- (`after`; see OPEN ENDS there). k is read as a fixed-width base-62 number of width
--- w = max(length(k), 5) (padding with '0' keeps its value) and incremented by one unit
--- with carry. A result ending in '0' (only after a carry) takes '1' as its last digit.
--- Only an all-'z' key has no larger value at its width; it extends to k || 'V'. So
--- consecutive appends stay at their width instead of growing a character every 61
--- appends. NULL is the empty board: keyBetween(null, null) = 'V'.
+-- (`after`; see OPEN ENDS there). k is padded with '0' to at least 5 digits (which
+-- keeps its value); its STEP PREFIX runs up to and including the first digit that is
+-- not 'z', and is never narrower than 5. That prefix is incremented by one unit with
+-- carry, and a result ending in '0' (only after a carry) takes '1' as its last digit.
+-- Only an all-'z' key has no larger prefix; it extends to k || '1'. So appends stay at
+-- 5 characters, and an append after a long key comes back to 5 instead of inheriting
+-- its width. NULL is the empty board: keyBetween(null, null) = 'V'.
 CREATE OR REPLACE FUNCTION board_key_after(k text)
 RETURNS text
 LANGUAGE plpgsql
@@ -157,16 +158,20 @@ BEGIN
     RAISE EXCEPTION 'Not a board key: % (expected base-62 digits 0-9A-Za-z, not ending in "0")', k
       USING ERRCODE = '22023';
   END IF;
-  w := greatest(length(k), 5);
-  padded := rpad(k, w, '0');
-  -- The rightmost digit that is not 'z' takes the carry.
-  i := w;
-  WHILE i > 0 AND substr(padded, i, 1) = 'z' LOOP
-    i := i - 1;
-  END LOOP;
-  IF i = 0 THEN
-    result := k || 'V';
+  padded := rpad(k, greatest(length(k), 5), '0');
+  -- The step prefix: through the first digit that is not 'z', at least 5 wide.
+  i := length(substring(padded COLLATE "C" from '^z*')) + 1;
+  IF i > length(padded) THEN
+    result := k || '1';
   ELSE
+    w := greatest(5, i);
+    padded := left(padded, w);
+    -- The rightmost digit of the prefix that is not 'z' takes the carry; it is at
+    -- position i at the latest.
+    i := w;
+    WHILE substr(padded, i, 1) = 'z' LOOP
+      i := i - 1;
+    END LOOP;
     result := left(padded, i - 1)
            || substr(digits, strpos(digits, substr(padded, i, 1)) + 1, 1)
            || repeat('0', w - i);
