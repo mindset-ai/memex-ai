@@ -106,6 +106,10 @@ export interface DocSummary {
   groundedAt?: Date | null;
   groundedByName?: string | null;
   groundedStale?: boolean;
+  // spec-455 t-5: the Spec's place in its Memex's one board order — a fractional key,
+  // compared by key then id (compareBoardOrder). Always projected by listDocs; null
+  // for non-Spec docs. Optional for other DocSummary constructors.
+  boardKey?: string | null;
   // Set when ?include=driftCount is requested (t-19 W2). Open `commentType='drift'` count
   // joined via doc_sections.doc_id = this.id. Undefined when not requested so callers
   // that don't pass `include` aren't paying for the join.

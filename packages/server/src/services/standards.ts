@@ -952,6 +952,13 @@ export async function findStandardsAffectedByDecision(
           // spec-448 t-1: not selected above (this reconstructs a partial Doc,
           // like the other stub fields in this literal) — placeholder default.
           version: 1,
+          // spec-455: board key + placement attribution are Spec-only and not selected
+          // above; a Standard has no board key, so null is also its true value.
+          boardKey: null,
+          placedByUserId: null,
+          placedByName: null,
+          placedAt: null,
+          placedChannel: null,
         },
         matchingSections: [],
       };

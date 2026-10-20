@@ -224,6 +224,8 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "spec:supersede": { supersededBy: null },
   "spec:override": { reason: "x" },
   "spec:update": { title: "x" },
+  // spec-455 t-5: a drop point; the lead `ref` is still validated before it.
+  "spec:place": { top: true },
   "task:create": { title: "x", description: "x" },
   // At least one mutating field — status keeps the spec happy.
   "task:update": { status: "in_progress" },

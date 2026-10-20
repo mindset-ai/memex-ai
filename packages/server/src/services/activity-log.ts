@@ -21,7 +21,8 @@ import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
 import { activityLog, documents } from "../db/schema.js";
 import type { ActivityLog, ActivityLogInsert } from "../db/schema.js";
-import { bus, type ChangeEvent, type Unsubscribe } from "./bus.js";
+import { NON_TIMELINE_ENTITIES } from "@memex/shared";
+import { bus, type ChangeEntity, type ChangeEvent, type Unsubscribe } from "./bus.js";
 import { stripUuids, containsUuid } from "./shared/identifiers.js";
 
 function log(...args: unknown[]): void {
@@ -145,19 +146,24 @@ function hasPersistableScope(event: ChangeEvent): boolean {
 }
 
 // Entities whose bus events are deliberately NOT persisted to the activity_log
-// timeline. `test_event` is a high-volume CI telemetry firehose (one event per
-// AC per test run — thousands/day) whose system of record is already the
-// `test_events` table (+ test_event_latest summary). Mirroring it into the
-// human-readable activity_log floods the Pulse Event Log with unreadable line
-// noise and bloats the table for no benefit. The bus emission is KEPT (live SSE
-// subscribers — AC-health chips, and the Pulse "test signals" volume monitor —
-// still wake on it); only the durable activity_log row is suppressed. Test
-// signals surface in Pulse as an aggregate volume graphic, not per-line.
-// (Per-spec test outcomes still reach the agent's `── ACTIVITY ──` footer via
-// the activity_view's dedicated test_events arm, which reads the source table.)
-const NON_TIMELINE_ENTITIES: ReadonlySet<ChangeEvent["entity"]> = new Set([
-  "test_event",
-]);
+// timeline ("bus yes, feed no"). The list lives in @memex/shared so the Pulse UI
+// drops exactly the same entities from its live feed. The bus emission is KEPT
+// for each — live SSE subscribers still wake on it; only the durable
+// activity_log row is suppressed, so Pulse history, the hourly count and the
+// agent's `── ACTIVITY ──` footer (activity_view's activity_log arm) never show
+// it.
+//   - `test_event` is a high-volume CI telemetry firehose (one event per AC per
+//     test run — thousands/day) whose system of record is already the
+//     `test_events` table (+ test_event_latest summary). Mirroring it here would
+//     flood the Pulse Event Log with line noise and bloat the table. AC-health
+//     chips and the Pulse "test signals" volume monitor read it live; per-spec
+//     test outcomes still reach the ACTIVITY footer via activity_view's dedicated
+//     test_events arm, which reads the source table.
+//   - `spec_placement` is a board reorder (spec-455). The live board must follow
+//     a drag, but arranging cards is not work: a timeline line per placement
+//     would be noise, and the placement's who/when already lives on the Spec row.
+// Typed as ChangeEntity, so an entry the bus does not know fails this typecheck.
+const NON_TIMELINE: ReadonlySet<ChangeEntity> = new Set<ChangeEntity>(NON_TIMELINE_ENTITIES);
 
 /**
  * Persist one event. Advisory: any failure is logged and swallowed so the
@@ -169,9 +175,9 @@ export async function persistEvent(
   conn: Db = db,
 ): Promise<ActivityLog | null> {
   if (!hasPersistableScope(event)) return null;
-  // High-volume telemetry (test_event) is emitted on the bus for live consumers
-  // but never written to the activity_log timeline (see NON_TIMELINE_ENTITIES).
-  if (NON_TIMELINE_ENTITIES.has(event.entity)) return null;
+  // CI telemetry and board placements are emitted on the bus for live consumers
+  // but never written to the activity_log timeline (see NON_TIMELINE).
+  if (NON_TIMELINE.has(event.entity)) return null;
   // ac-21 — surface a missing channel as a visible defect BEFORE the persist
   // step coerces it (the row is still written; the defect is no longer silent).
   flagAttributionDefect(event);

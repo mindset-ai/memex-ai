@@ -1535,6 +1535,13 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
       ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
+      // spec-455 t-5: spec(verb: place) — the probe Spec to the top of its own board.
+      [
+        "spec:place",
+        {
+          input: () => ({ verb: "place", ref: docRef(slugs, docHandle), top: true }),
+        },
+      ],
       // spec-511 t-12 (dec-8): spec(verb: supersede | override).
       [
         "spec:supersede",

@@ -59,8 +59,8 @@ SHELL := /bin/bash
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
 check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-comment-citations check-journey-milestone-vocab lint standards-check
-	@node scripts/ci/workspace-alloc.mjs --all > /dev/null || \
-		{ echo "✗ workspace allocator failed — see scripts/ci/workspace-alloc.mjs"; exit 1; }
+	@test -n "$$(node scripts/ci/workspace-alloc.mjs --all)" || \
+		{ echo "✗ workspace allocator failed or printed nothing — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
 
 ## Which suites are worth running for your current diff (advisory — CI still
@@ -249,6 +249,23 @@ ifneq ($(strip $(PGPASSWORD)),)
 export PGPASSWORD
 endif
 
+# The host the e2e-cold recipe's psql/dropdb/createdb calls connect to. An explicit
+# `-h localhost` there OVERRIDES libpq's PGHOST, so a declared PGHOST was read by
+# the allocator and the server but silently ignored by these six calls. Defaults
+# to localhost (CI's TCP posture) only when nothing is declared. Seen on Windows +
+# Docker Desktop, where `localhost` resolves to ::1 first and the connection hangs
+# with no output; PGHOST=127.0.0.1 in .env is the fix, and it has to be honoured.
+E2E_PGHOST := $(or $(strip $(PGHOST)),localhost)
+
+# $(shell) turns a failed or silent allocator into an empty string, and an empty
+# port or database name sends Playwright back to its literal defaults: the
+# spec-512 false pass, where a run tests another workspace's servers and reports
+# green. So every recipe that uses these values first refuses an empty one.
+# Usage, as a recipe line: $(call require-alloc,name=$(VALUE) name2=$(VALUE2))
+define require-alloc
+@for v in $(1); do case "$$v" in *=) printf '%s\n' "✗ workspace allocator printed nothing for $${v%=} — refusing to fall back to a default." "  Run: node scripts/ci/workspace-alloc.mjs --all" "  Check: scripts/ci/workspace-alloc.mjs" >&2; exit 1;; esac; done
+endef
+
 E2E_DB_NAME  := $(shell node scripts/ci/workspace-alloc.mjs e2e-database-name)
 E2E_TPL_NAME := $(shell node scripts/ci/workspace-alloc.mjs e2e-template-name)
 E2E_COLD_DB  := $(shell node scripts/ci/workspace-alloc.mjs e2e-database-url)
@@ -259,17 +276,17 @@ E2E_UI_PORT_ := $(shell node scripts/ci/workspace-alloc.mjs e2e-ui-port)
 
 e2e-cold: e2e-preflight
 	@HASH=$$(cat packages/server/drizzle/*.sql | shasum -a 256 | cut -d' ' -f1); \
-	CUR=$$(psql -h localhost -U postgres -At -c \
+	CUR=$$(psql -h '$(E2E_PGHOST)' -U postgres -At -c \
 		"SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$(E2E_TPL_NAME)'" \
 		postgres 2>/dev/null); \
 	if [ "$$CUR" != "$$HASH" ]; then \
 		echo "⏳ (Re)building e2e template DB $(E2E_TPL_NAME) — migration set changed"; \
-		dropdb --if-exists -h localhost -U postgres $(E2E_TPL_NAME) || exit 1; \
-		createdb -h localhost -U postgres $(E2E_TPL_NAME) || exit 1; \
+		dropdb --if-exists -h '$(E2E_PGHOST)' -U postgres $(E2E_TPL_NAME) || exit 1; \
+		createdb -h '$(E2E_PGHOST)' -U postgres $(E2E_TPL_NAME) || exit 1; \
 		for f in packages/server/drizzle/*.sql; do \
 			psql -v ON_ERROR_STOP=1 "$(E2E_TPL_DB)" -f "$$f" > /dev/null || exit 1; \
 		done; \
-		psql -h localhost -U postgres -c "COMMENT ON DATABASE $(E2E_TPL_NAME) IS '$$HASH'" postgres > /dev/null || exit 1; \
+		psql -h '$(E2E_PGHOST)' -U postgres -c "COMMENT ON DATABASE $(E2E_TPL_NAME) IS '$$HASH'" postgres > /dev/null || exit 1; \
 	else \
 		echo "✓ e2e template DB $(E2E_TPL_NAME) up to date"; \
 	fi
@@ -277,8 +294,8 @@ e2e-cold: e2e-preflight
 	@# database and blocks a plain dropdb, aborting the whole run. The vitest tier
 	@# already does this (vitest.global-setup.ts uses DROP DATABASE ... WITH FORCE);
 	@# the e2e tier had not inherited it.
-	dropdb --if-exists --force -h localhost -U postgres $(E2E_DB_NAME)
-	createdb -h localhost -U postgres -T $(E2E_TPL_NAME) $(E2E_DB_NAME)
+	dropdb --if-exists --force -h '$(E2E_PGHOST)' -U postgres $(E2E_DB_NAME)
+	createdb -h '$(E2E_PGHOST)' -U postgres -T $(E2E_TPL_NAME) $(E2E_DB_NAME)
 	DATABASE_URL="$(E2E_COLD_DB)" E2E_DATABASE_URL="$(E2E_COLD_DB)" \
 		MEMEX_WORKSPACE_ID="$(E2E_WS_ID)" \
 		E2E_SERVER_PORT="$(E2E_API_PORT)" E2E_UI_PORT="$(E2E_UI_PORT_)" \
@@ -290,6 +307,7 @@ e2e-cold: e2e-preflight
 ## Checks: foreign server holding our port, PGPASSWORD hang, stale @memex/shared
 ## build, and where AC emission would land.
 e2e-preflight:
+	$(call require-alloc,workspace-id=$(E2E_WS_ID) e2e-api-port=$(E2E_API_PORT) e2e-ui-port=$(E2E_UI_PORT_) e2e-database-name=$(E2E_DB_NAME) e2e-template-name=$(E2E_TPL_NAME) e2e-database-url=$(E2E_COLD_DB) e2e-template-url=$(E2E_TPL_DB))
 	@node scripts/ci/e2e-preflight.mjs
 
 ## Smoke test — verify a running server responds (one-line health curl)
@@ -331,6 +349,7 @@ smoke-prod-with-db:
 DEV_API_PORT := $(shell node scripts/ci/workspace-alloc.mjs dev-api-port)
 DEV_UI_PORT  := $(shell node scripts/ci/workspace-alloc.mjs dev-ui-port)
 dev:
+	$(call require-alloc,workspace-id=$(E2E_WS_ID) dev-api-port=$(DEV_API_PORT) dev-ui-port=$(DEV_UI_PORT))
 	@echo "▶ dev server  http://localhost:$(DEV_API_PORT)"
 	@echo "▶ dev UI      http://localhost:$(DEV_UI_PORT)"
 	MEMEX_WORKSPACE_ID="$(E2E_WS_ID)" PORT=$(DEV_API_PORT) pnpm dev:server & \

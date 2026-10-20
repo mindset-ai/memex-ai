@@ -36,6 +36,7 @@ import * as docMoveSvc from "../services/doc-move.js";
 import * as execPlansSvc from "../services/execution_plans.js";
 import * as narrativeSvc from "../services/narrative.js";
 import * as standardsSvc from "../services/standards.js";
+import * as placementSvc from "../services/board-placement.js";
 
 interface Fixtures {
   memexId: string;
@@ -189,6 +190,15 @@ const SERVICE_REGISTRY: RegistryEntry[] = [
         description: "Test",
         sections: [{ sectionType: "rule", content: "Be excellent." }],
       }),
+  },
+  // board-placement.ts (spec-455) — one Memex-scoped spec_placement event per call.
+  {
+    name: "board-placement.placeSpecs",
+    expected: { entity: "spec_placement", action: "updated" },
+    invoke: async (f) => {
+      const doc = await documentsSvc.createDocDraft(f.memexId, "Placed Spec", "Place me", "spec");
+      return placementSvc.placeSpecs({ channel: "rest_ui" }, f.memexId, [doc.handle], { top: true });
+    },
   },
   // tasks.ts deleteTask (do last — destroys f.taskId).
   {

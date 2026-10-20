@@ -11,7 +11,8 @@ import {
   proposeAcSupersession,
   acceptAcSupersession,
 } from "../services/ac-supersession.js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
+import { compareBoardOrder } from "@memex/shared";
 import {
   clearFakeQueue,
   enqueueFakeResponse,
@@ -881,6 +882,42 @@ testOnlyRouter.get("/doc-status/:id", async (c) => {
   });
   if (!doc) return c.json({ error: `Document ${docId} not found` }, 404);
   return c.json({ status: doc.status });
+});
+
+// spec-455 t-7: a Memex's live Specs in the one board order (key, then id), with
+// each Spec's phase and status_changed_at. The board journey reads this to check
+// that a drag changed the STORED order, not just the rendered one, and that the
+// Specs it completed carry strictly increasing completion times. Read-only, and
+// bounded by one Memex's Spec count (std-39).
+testOnlyRouter.get("/board-order", async (c) => {
+  const memexId = c.req.query("memexId");
+  if (!memexId) return c.json({ error: "memexId query param required" }, 400);
+  const rows = await db.query.documents.findMany({
+    where: and(
+      eq(documents.memexId, memexId),
+      eq(documents.docType, "spec"),
+      isNull(documents.archivedAt),
+    ),
+    columns: {
+      id: true,
+      handle: true,
+      title: true,
+      status: true,
+      boardKey: true,
+      statusChangedAt: true,
+    },
+  });
+  const specs = rows
+    .filter((r): r is typeof r & { boardKey: string } => typeof r.boardKey === "string")
+    .sort(compareBoardOrder)
+    .map((r) => ({
+      handle: r.handle,
+      title: r.title,
+      status: r.status,
+      boardKey: r.boardKey,
+      statusChangedAt: r.statusChangedAt.toISOString(),
+    }));
+  return c.json({ specs });
 });
 
 // spec-196 t-5: set a doc's status through the real updateDocStatus service
