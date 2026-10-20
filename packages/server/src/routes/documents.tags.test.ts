@@ -8,7 +8,8 @@
 // resolve via the `currentMemexId` the tenant stub injects; per-doc tags are attached
 // only under `?include=tags` (the develop include-token convention, not the
 // pre-develop unconditional attach). Mutating routes read `currentUserId` as the
-// link's `added_by` and pass a `{channel:'rest_ui'}` RequestCtx (spec-122 attribution).
+// link's `added_by` and pass restCtx(c): the session user as actor plus the rest_ui
+// channel (spec-122 attribution; spec-590 t-5 added the actor to attach/remove).
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMiddleware } from "hono/factory";
@@ -268,7 +269,7 @@ describe("GET /api/docs/:id (tags inline)", () => {
 describe("POST /api/docs/:id/tags", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("applies tags via applyTagStrings (one batch call) with the session user as added_by and a rest_ui channel", async () => {
+  it("applies tags via applyTagStrings (one batch call) with the session user as added_by and as the rest_ui actor", async () => {
     vi.mocked(applyTagStrings).mockResolvedValue([tag("priority", "high"), tag(null, "bug")]);
     vi.mocked(listDocTags).mockResolvedValue([tag(null, "bug"), tag("priority", "high")]);
 
@@ -283,7 +284,7 @@ describe("POST /api/docs/:id/tags", () => {
     expect(body.tags).toHaveLength(2);
     expect(applyTagStrings).toHaveBeenCalledTimes(1);
     expect(applyTagStrings).toHaveBeenCalledWith(
-      { channel: "rest_ui" },
+      expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,
       "uuid-1",
       ["priority::high", "bug"],
@@ -318,7 +319,7 @@ describe("POST /api/docs/:id/tags/remove", () => {
     const body = await res.json();
     expect(body.tags).toHaveLength(1);
     expect(removeTagFromDoc).toHaveBeenCalledWith(
-      { channel: "rest_ui" },
+      expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,
       "uuid-1",
       "flat-bug",

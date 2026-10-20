@@ -10,20 +10,22 @@
 // All writes go through mutate() per std-8. Tag-catalogue creates emit `tag` created;
 // changes to a tag *on a Spec* emit `document` updated so the Spec's card refreshes.
 //
-// Attribution (develop's spec-122 actor/channel contract): WHO acted is carried on
-// the bus ChangeEvent's `channel` (rest_ui→human, mcp→mcp_agent, server→system) →
-// activity_log (services/activity-log.ts). So every mutate() call here MUST receive a
-// RequestCtx with the originating channel — REST passes {channel:'rest_ui'}, MCP passes
-// {channel:'mcp', userId}. The denormalised bridge column mirrors doc_assignees: a
+// Attribution (spec-122 actor/channel contract, std-32): every mutate() call here
+// receives the originating RequestCtx — REST passes restCtx(c), MCP and the in-app agent
+// pass reqCtx(ctx) — so the bus ChangeEvent → activity_log row carries actor_user_id,
+// actor_name and channel. When a surface supplies only the actor id, the write path
+// resolves the display name (withActorName; spec-590 t-5). The denormalised bridge
+// column mirrors doc_assignees: a
 // single `added_by` FK to users (db/schema.ts) — passed here as `addedBy` (string|null),
 // NOT the author_name/author_namespace_id stub the pre-develop reference carried.
 
-import { and, eq, isNull, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, forwardBrand, type Mutated, type RequestCtx } from "./mutate.js";
+import { resolveActorColumns } from "./actor.js";
 import type { ChangeKey } from "./mutate.js";
 
 const SCOPE_SEPARATOR = "::";
@@ -194,15 +196,78 @@ export async function findTag(
   return existing ?? null;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * std-32 cl-8: the activity row a tag write emits carries WHO as well as HOW. An entry
+ * point that knows only the actor's id (the MCP surface: reqCtx leaves actorName for
+ * the service to resolve) gets the denormalised display name here, once, before the
+ * write — one PK lookup, skipped when the ctx already carries the name. An unknown
+ * actor id leaves the ctx as it was: attribution never breaks a write.
+ */
+async function withActorName(ctx: RequestCtx): Promise<RequestCtx> {
+  if (!ctx.actorUserId || ctx.actorName !== undefined) return ctx;
+  const { actorName } = await resolveActorColumns(ctx);
+  return actorName === null ? ctx : { ...ctx, actorName };
+}
+
+/**
+ * spec-590 dec-13: lock the Spec's documents row, and only that row, for the rest of
+ * the tag transaction. FOR NO KEY UPDATE, not FOR UPDATE, so concurrent inserts that
+ * merely reference the Spec (their FK check takes KEY SHARE) are not blocked; two tag
+ * writes to the same Spec still queue behind each other. The tag path never takes a
+ * second documents row lock, so it cannot form a lock-order cycle with placeSpecs or a
+ * phase change (spec-590 Architecture, tag service bullet 6; std-39). The memex
+ * predicate makes a Spec from another Memex a not-found, never a cross-tenant link.
+ */
+async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<void> {
+  const [row] = await tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
+    .for("no key update");
+  if (!row) throw new NotFoundError(`Document ${docId} not found in this Memex`);
+}
+
+/**
+ * The Spec's OTHER links in `scope`, as a WHERE predicate for the clear. The scope
+ * compares case-insensitively (spec-590 dec-13), matching the catalogue's own CI
+ * identity (getOrCreateTag / findTagCI / renameTag), so `Milestone::b` displaces
+ * `milestone::a`. A predicate, not a write: the DELETE itself stays lexically inside
+ * setTagOnDoc's mutate() callback, where the std-8 static scan can see it.
+ */
+function sameScopeLinks(memexId: string, docId: string, scope: string, keepTagId: string): SQL {
+  const sameScopeTagIds = db
+    .select({ id: tags.id })
+    .from(tags)
+    .where(and(eq(tags.memexId, memexId), sql`lower(${tags.scope}) = lower(${scope})`));
+  return and(
+    // Explicit tenant predicate for consistency with removeTagFromDoc and the
+    // "memex_id on every tag write" invariant. The sameScopeTagIds subquery already
+    // scopes by memexId, so this is belt-and-suspenders.
+    eq(documentTags.memexId, memexId),
+    eq(documentTags.docId, docId),
+    inArray(documentTags.tagId, sameScopeTagIds),
+    ne(documentTags.tagId, keepTagId),
+  ) as SQL;
+}
+
 /**
  * Attach a tag to a Spec. If the tag is scoped (non-null scope), first remove any
- * OTHER tag in that scope from this Spec — the write-path enforcement of mutual
- * exclusivity (dec-1). Flat tags are never displaced. Idempotent on (document_id,
- * tag_id): re-applying the same tag is a no-op that returns null.
+ * OTHER tag in that scope (compared case-insensitively) from this Spec — the
+ * write-path enforcement of mutual exclusivity (dec-1). Flat tags are never displaced.
+ * Idempotent on (document_id, tag_id): re-applying the same tag is a no-op that
+ * returns null.
+ *
+ * spec-590 dec-13: the clear and the insert run in ONE transaction that first locks
+ * the Spec's row (lockSpecRow), so two concurrent applies of different same-scope tags
+ * queue instead of both landing. Every attach route funnels through here:
+ * applyTagString (MCP `spec update`, the in-app agent) and applyTagStrings (the REST
+ * attach the TagPicker calls, and the e2e seeding surface).
  *
  * `addedBy` is the user the link is attributed to (doc_assignees.assigned_by parallel);
- * it is stored on the row (ON DELETE SET NULL). Actor *kind* travels on the bus event's
- * channel (ctx.channel) → activity_log, not here.
+ * it is stored on the row (ON DELETE SET NULL). The actor (actorUserId / actorName)
+ * and the channel ride the RequestCtx onto the bus event → activity_log (std-32).
  */
 export async function setTagOnDoc(
   ctx: RequestCtx,
@@ -211,43 +276,28 @@ export async function setTagOnDoc(
   tag: Tag,
   addedBy?: string | null,
 ): Promise<Mutated<DocumentTag | null>> {
+  const actorCtx = await withActorName(ctx);
   return mutate(
-    ctx,
+    actorCtx,
     { memexId, docId, entity: "document", action: "updated" },
-    async () => {
-      if (tag.scope !== null) {
-        // One value per scope on a given Spec: drop other tags sharing this scope.
-        const sameScopeTagIds = db
-          .select({ id: tags.id })
-          .from(tags)
-          .where(and(eq(tags.memexId, memexId), eq(tags.scope, tag.scope)));
-        await db
-          .delete(documentTags)
-          .where(
-            and(
-              // Explicit tenant predicate for consistency with removeTagFromDoc and
-              // the "memex_id on every tag write" invariant. The sameScopeTagIds
-              // subquery already scopes by memexId, so this is belt-and-suspenders.
-              eq(documentTags.memexId, memexId),
-              eq(documentTags.docId, docId),
-              inArray(documentTags.tagId, sameScopeTagIds),
-              ne(documentTags.tagId, tag.id),
-            ),
-          );
-      }
-
-      const [row] = await db
-        .insert(documentTags)
-        .values({
-          memexId,
-          docId,
-          tagId: tag.id,
-          addedBy: addedBy ?? null,
-        })
-        .onConflictDoNothing()
-        .returning();
-      return row ?? null;
-    },
+    () =>
+      db.transaction(async (tx) => {
+        await lockSpecRow(tx, memexId, docId);
+        if (tag.scope !== null) {
+          await tx.delete(documentTags).where(sameScopeLinks(memexId, docId, tag.scope, tag.id));
+        }
+        const [row] = await tx
+          .insert(documentTags)
+          .values({
+            memexId,
+            docId,
+            tagId: tag.id,
+            addedBy: addedBy ?? null,
+          })
+          .onConflictDoNothing()
+          .returning();
+        return row ?? null;
+      }),
   );
 }
 
@@ -263,8 +313,9 @@ export async function removeTagFromDoc(
   docId: string,
   tagId: string,
 ): Promise<Mutated<{ removed: number }>> {
+  const actorCtx = await withActorName(ctx);
   return mutate(
-    ctx,
+    actorCtx,
     { memexId, docId, entity: "document", action: "updated" },
     async () => {
       const deleted = await db
@@ -624,11 +675,12 @@ export async function applyTagString(
 ): Promise<Mutated<Tag>> {
   await assertDocInMemex(memexId, docId);
   const { scope, value } = parseTagInput(raw);
-  const tag = await getOrCreateTag(ctx, memexId, scope, value);
+  const actorCtx = await withActorName(ctx);
+  const tag = await getOrCreateTag(actorCtx, memexId, scope, value);
   // setTagOnDoc is the observable write (emits `document` updated) and returns the
   // Mutated brand. Forward that brand onto the resolved tag so the compile-time
   // guarantee survives this orchestrator boundary (spec-156 ac-20) — no second emit.
-  const link = await setTagOnDoc(ctx, memexId, docId, tag, addedBy);
+  const link = await setTagOnDoc(actorCtx, memexId, docId, tag, addedBy);
   return forwardBrand(link, tag);
 }
 
@@ -649,11 +701,13 @@ export async function applyTagStrings(
   addedBy?: string | null,
 ): Promise<Tag[]> {
   await assertDocInMemex(memexId, docId);
+  // Resolve the actor's name once for the batch, not once per tag.
+  const actorCtx = await withActorName(ctx);
   const applied: Tag[] = [];
   for (const raw of raws) {
     const { scope, value } = parseTagInput(raw);
-    const tag = await getOrCreateTag(ctx, memexId, scope, value);
-    await setTagOnDoc(ctx, memexId, docId, tag, addedBy);
+    const tag = await getOrCreateTag(actorCtx, memexId, scope, value);
+    await setTagOnDoc(actorCtx, memexId, docId, tag, addedBy);
     applied.push(tag);
   }
   return applied;
