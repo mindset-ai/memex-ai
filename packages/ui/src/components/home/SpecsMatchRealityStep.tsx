@@ -2,7 +2,7 @@
 // to the repo, the agent grounds the whole plan in what's actually there: decisions + ACs
 // are refined, the work is broken into tasks, and a unit test is written for each AC. A
 // copyable prompt drives the stage; four product shots show the four outcomes (caption +
-// description above each). Advances on the planGrounded milestone (spec-337). The product
+// description above each). Advances on the planGrounded journeyMilestone (spec-337). The product
 // shots are ALWAYS DARK regardless of theme (the design ships dark assets), so each sits on
 // its own fixed-dark surface rather than theme tokens.
 import { useEffect, useRef, useState } from 'react';
@@ -53,7 +53,7 @@ export function SpecsMatchRealityStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        const met = !!s.milestones?.planGrounded;
+        const met = !!s.journeyMilestones?.planGrounded;
         // First read after this step opens. If planGrounded is already met the user is
         // REVISITING a completed step — show it as done but do NOT advance them off it
         // (spec-336 dec-6: viewing never bumps you forward). Only a transition observed

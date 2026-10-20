@@ -54,10 +54,10 @@ vi.mock('../hooks/useDriftInboxCount', () => ({ useDriftInboxCount: () => 0 }));
 // Keep the Getting Started card out of the way for this menu test: seed it as
 // connected (app row retired) so it doesn't fire a real journey fetch.
 vi.mock('../journeys/journeyStateCache', () => ({
-  getCachedJourneyState: () => ({ milestones: { mcpConnected: true } }),
+  getCachedJourneyState: () => ({ journeyMilestones: { mcpConnected: true } }),
 }));
 vi.mock('../api/journey', () => ({
-  fetchJourneyStateApi: () => Promise.resolve({ milestones: { mcpConnected: true } }),
+  fetchJourneyStateApi: () => Promise.resolve({ journeyMilestones: { mcpConnected: true } }),
 }));
 vi.mock('../hooks/useTelemetry', () => ({
   useTelemetry: () => ({ track: vi.fn(), optedOut: false, setOptOut: vi.fn() }),

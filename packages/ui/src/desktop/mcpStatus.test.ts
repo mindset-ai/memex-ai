@@ -13,7 +13,7 @@ const AC_DERIVE = 'mindset-prod/memex-building-itself/specs/spec-304/acs/ac-48';
 const AC_INDICATOR =
   'mindset-prod/memex-building-itself/specs/spec-304/acs/ac-49';
 // issue-23 → t-57: "connected" must be PER-TOKEN (lastUsedAt), not the
-// user-scoped journey milestone.
+// user-scoped `journeyMilestones.mcpConnected` flag.
 const AC_PER_TOKEN =
   'mindset-prod/memex-building-itself/specs/spec-304/acs/ac-52';
 // t-56 → dec-23: Claude Desktop connector status derives from the mcp.connected
@@ -103,10 +103,10 @@ describe('spec-304 ac-48: per-client status derivation (local ⨝ active tokens 
   });
 });
 
-describe('spec-304 ac-52 (issue-23): "connected" is PER-TOKEN, never the user-scoped milestone', () => {
+describe('spec-304 ac-52 (issue-23): "connected" is PER-TOKEN, never the user-scoped journeyMilestones.mcpConnected flag', () => {
   it('a freshly-installed token (lastUsedAt null) reads "MCP ready" — NOT connected — even when the user has connected elsewhere', () => {
     tagAc(AC_PER_TOKEN);
-    // The bug: a prior MCP connection set the user-scoped mcp.connected milestone
+    // The bug: a prior MCP connection set the user-scoped journeyMilestones.mcpConnected flag
     // true, so the just-reinstalled client falsely showed "MCP connected" before
     // its OWN token handshaked. The fix joins on the token's lastUsedAt: a fresh
     // mint is null until THAT token hits /mcp.

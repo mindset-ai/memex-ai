@@ -1,5 +1,5 @@
 // spec-305 — the reusable SDD-arc prompt card (resolve-decision, add-ac).
-// ac-13 — derived milestones (resolved-decision / AC) gate these steps; they advance
+// ac-13 — derived journeyMilestones (resolved-decision / AC) gate these steps; they advance
 //         the moment the agent does the work.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -15,7 +15,7 @@ const AC372 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: {} });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: {} });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -49,12 +49,12 @@ describe('AgentPromptStep', () => {
     render(<AgentPromptStep stepId="resolve-decision" preview />);
     expect(screen.getByTestId('agent-prompt').textContent).toMatch(/Look at <insert a spec number of one of your specs>,/);
   });
-  it('advances when the step milestone becomes met while the step is open', async () => {
+  it('advances when the step journeyMilestone becomes met while the step is open', async () => {
     tagAc(AC(13));
     vi.useFakeTimers();
     fetchJourneyStateApi
-      .mockResolvedValueOnce({ milestones: {} }) // on arrival: not yet resolved
-      .mockResolvedValue({ milestones: { hasResolvedDecision: true } }); // a later poll: resolved
+      .mockResolvedValueOnce({ journeyMilestones: {} }) // on arrival: not yet resolved
+      .mockResolvedValue({ journeyMilestones: { hasResolvedDecision: true } }); // a later poll: resolved
     const onComplete = vi.fn();
     render(<AgentPromptStep stepId="resolve-decision" onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — not met, no advance
@@ -64,12 +64,12 @@ describe('AgentPromptStep', () => {
     expect(onComplete).toHaveBeenCalled();
   });
 
-  it('does NOT advance when the milestone is already met on arrival (revisiting a completed step)', async () => {
+  it('does NOT advance when the journeyMilestone is already met on arrival (revisiting a completed step)', async () => {
     // spec-336 dec-6: viewing a finished step shows it as done but never bumps you forward.
     tagAc(AC(13));
     tagAc(AC372(46)); // spec-372 issue-17 — done shows the "✓ Decisions raised" badge
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { hasResolvedDecision: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { hasResolvedDecision: true } });
     const onComplete = vi.fn();
     render(<AgentPromptStep stepId="resolve-decision" onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — already met: show done, suppress advance
@@ -85,7 +85,7 @@ describe('AgentPromptStep', () => {
   it('spec-372 issue-17: the add-ac done state shows a "✓ Acceptance criteria raised" badge', async () => {
     tagAc(AC372(46));
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { hasAc: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { hasAc: true } });
     render(<AgentPromptStep stepId="add-ac" />);
     await vi.advanceTimersByTimeAsync(0); // first read — already met → done
     await vi.advanceTimersByTimeAsync(4000);

@@ -238,7 +238,7 @@ testOnlyRouter.post("/user-avatar", async (c) => {
 // A helper that silently suppresses nothing is worse than no helper, so neither is kept.
 
 // spec-305/307 — set/clear a user's identity state. needsOnboarding keys off
-// identity_confirmed_at; the journey identity MILESTONE keys off role_coords (spec-307:
+// identity_confirmed_at; the journey identity journeyMilestone keys off role_coords (spec-307:
 // did the user place themselves on the triangle). Confirm/un-confirm sets/clears BOTH so
 // they stay in lock-step — the onboarding journey un-confirms the dev user to land on the
 // welcome step, and the fixture re-confirms afterwards so it can't leak into other journeys.
@@ -277,7 +277,7 @@ const seedSpecSchema = z.object({
   purpose: z.string().optional(),
   createdByUserId: z.string().uuid().optional(),
   // spec-421: seed a DEMO spec (isDemo=true) so journeys can assert that demo specs
-  // (spec-178 seeds 5 per Memex) do NOT count toward the hasSpec milestone / landing.
+  // (spec-178 seeds 5 per Memex) do NOT count toward the hasSpec journeyMilestone / landing.
   isDemo: z.boolean().optional(),
 });
 // spec-515 t-10 / ac-2 — the one-click unsubscribe journey needs the real
@@ -410,7 +410,7 @@ testOnlyRouter.post("/clear-org-memberships", async (c) => {
 });
 
 // spec-421: delete every NON-DEMO spec a user authored, so the per-test dev baseline
-// starts with hasSpec=false. The first-load landing now routes by the hasSpec milestone
+// starts with hasSpec=false. The first-load landing now routes by the hasSpec journeyMilestone
 // (spec-421 dec-5), so a real spec leaked by an earlier journey would otherwise send the
 // shared dev user to the Specs board where a journey expects /home. Demo specs (spec-178)
 // are left intact — they never count toward hasSpec.

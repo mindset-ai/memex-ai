@@ -1,7 +1,7 @@
 // spec-460 dec-2: a compact "Getting Started" card at the bottom of the sidebar,
 // above the user card. Two state-aware rows:
 //   1. Get the desktop app — the one-click MCP-setup path. Auto-retires when the
-//      user's MCP is connected by ANY means (the spec-434 journey milestone).
+//      user's MCP is connected by ANY means (spec-434's `journeyMilestones.mcpConnected`).
 //   2. Book a 30-min call — dismiss-only (dec-8); no hasSpec auto-retire.
 // When no rows remain (or the card is dismissed) the card unmounts entirely, so the
 // sidebar returns to exactly its pre-feature chrome. Persistent until the job is
@@ -73,7 +73,7 @@ export function GettingStartedCard({ userId }: { userId: string }) {
   // render. `resolved` is false only on a cold reload with no cache yet.
   const seeded = getCachedJourneyState();
   const [resolved, setResolved] = useState(seeded !== null);
-  const [mcpConnected, setMcpConnected] = useState(!!seeded?.milestones?.mcpConnected);
+  const [mcpConnected, setMcpConnected] = useState(!!seeded?.journeyMilestones?.mcpConnected);
   const [callDismissed, setCallDismissed] = useState(() => readFlag(callDismissedKey(userId)));
   const [cardDismissed, setCardDismissed] = useState(() => readFlag(cardDismissedKey(userId)));
 
@@ -87,7 +87,7 @@ export function GettingStartedCard({ userId }: { userId: string }) {
     void fetchJourneyStateApi()
       .then((s) => {
         if (!alive) return;
-        setMcpConnected(!!s.milestones?.mcpConnected);
+        setMcpConnected(!!s.journeyMilestones?.mcpConnected);
         setResolved(true);
       })
       .catch(() => {

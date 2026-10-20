@@ -58,7 +58,7 @@ SHELL := /bin/bash
 ## The sub-minute guard battery: no database, no network. This is what replaces
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
-check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-comment-citations lint standards-check
+check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-comment-citations check-journey-milestone-vocab lint standards-check
 	@node scripts/ci/workspace-alloc.mjs --all > /dev/null || \
 		{ echo "✗ workspace allocator failed — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
@@ -132,6 +132,17 @@ check-guard-skips:
 ## twin runs in the @memex/shared suite and as its own step in the CI shared job.
 check-comment-citations:
 	node scripts/ci/check-comment-citations.mjs
+
+## spec-582 (ac-4) — "milestone" means a delivery Milestone; the onboarding journey
+## says journeyMilestone. Fails on the journey-specific forms anywhere under
+## packages/ (`milestones.` + a journey key, getUserMilestones, milestoneStepIds,
+## *_MILESTONE_STEP_IDS) and on any bare milestone(s) under the journey, onboarding
+## and Home paths, allowing only the named exceptions (by path + pattern). Offline by
+## construction: `git ls-files` + file reads. The twin runs in the @memex/shared
+## suite (journey-milestone-vocab.spec-582.test.ts), because `make check` runs in no
+## CI job.
+check-journey-milestone-vocab:
+	node scripts/ci/check-journey-milestone-vocab.mjs
 
 ## Server: unit tests only (mocked, no DB required)
 test-unit:

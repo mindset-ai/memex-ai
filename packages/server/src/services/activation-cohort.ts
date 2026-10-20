@@ -2,7 +2,7 @@
 // consumes. Cohorts are derived at SEND TIME from the reliable `users` row + funnel
 // state, NEVER from the `account.created` event (ac-8: an SSO/magic-link user emits no
 // account.created but must still be evaluated). We reuse the existing per-user
-// derivation in journey-state.ts (getUserMilestones — usage_events for mcp.connected /
+// derivation in journey-state.ts (getUserJourneyMilestones — usage_events for mcp.connected /
 // mcp.tool_called, documents for the spec count) rather than invent parallel flags.
 //
 // The two cohorts are mutually exclusive by construction: connected-inactive requires
@@ -11,7 +11,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
 import { users, usageEvents } from "../db/schema.js";
-import { getUserMilestones } from "./journey-state.js";
+import { getUserJourneyMilestones } from "./journey-state.js";
 
 export type ActivationCohort = "connected_inactive" | "signed_in_dormant";
 
@@ -58,7 +58,7 @@ async function firstMcpConnectedAt(userId: string, conn: Db): Promise<Date | nul
 
 /**
  * Evaluate a user's current activation state (cohort + dwell anchor). Reads the users
- * row and reuses getUserMilestones (which self-wraps in the user's RLS context). Returns
+ * row and reuses getUserJourneyMilestones (which self-wraps in the user's RLS context). Returns
  * `{cohort:null}` for an activated, unverified, or unknown user. The dwell anchor is the
  * cohort-entry time: first mcp.connected for connected-inactive, email_verified_at for
  * signed-in-dormant.
@@ -71,7 +71,7 @@ export async function evaluateActivationState(userId: string, conn: Db = db): Pr
     .limit(1);
   if (!u) return { cohort: null, enteredAt: null };
 
-  const m = await getUserMilestones(userId, conn);
+  const m = await getUserJourneyMilestones(userId, conn);
   const cohort = classifyActivationCohort({
     emailVerifiedAt: u.emailVerifiedAt,
     mcpConnected: m.mcpConnected,
