@@ -480,6 +480,38 @@ export async function resolveCommentReferences(
   return out;
 }
 
+/**
+ * spec-511 issue-11: what a comment is on — its section, decision or task, as the
+ * child-ref part `buildChildRef` takes. Scoped to `memexId` (std-7): a target outside
+ * it is NotFound, as an absent one is.
+ */
+export async function getCommentTarget(
+  memexId: string,
+  comment: Pick<DocComment, "sectionId" | "decisionId" | "taskId">,
+): Promise<{ type: "sections" | "decisions" | "tasks"; seq: number }> {
+  if (comment.sectionId) {
+    const [row] = await db
+      .select({ seq: docSections.seq })
+      .from(docSections)
+      .innerJoin(documents, eq(documents.id, docSections.docId))
+      .where(and(eq(docSections.id, comment.sectionId), eq(documents.memexId, memexId)));
+    if (row) return { type: "sections", seq: row.seq };
+  } else if (comment.decisionId) {
+    const row = await db.query.decisions.findFirst({
+      where: and(eq(decisions.id, comment.decisionId), eq(decisions.memexId, memexId)),
+      columns: { seq: true },
+    });
+    if (row) return { type: "decisions", seq: row.seq };
+  } else if (comment.taskId) {
+    const row = await db.query.tasks.findFirst({
+      where: and(eq(tasks.id, comment.taskId), eq(tasks.memexId, memexId)),
+      columns: { seq: true },
+    });
+    if (row) return { type: "tasks", seq: row.seq };
+  }
+  throw new NotFoundError("Comment target not found");
+}
+
 // ── Helpers ─────────────────────────────────────────────────
 
 /** Resolve the parent document for a comment target (section, decision, or task). */

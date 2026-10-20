@@ -28,6 +28,7 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 /** The spec-249 status overview leads with `decisions: N (M unresolved) · tasks: …`. */
 const OVERVIEW = /decisions: \d+ \(\d+ unresolved\) · tasks:/;
 const AC_ALIAS = `${SPEC}/acs/ac-11`;
+const AC_COMMENT_REF = `${SPEC}/acs/ac-35`;
 
 const FOLDED: Record<string, string> = {
   get_ac: "content",
@@ -204,12 +205,76 @@ describe("no view but a document read gains the orient overview (ac-18)", () => 
   });
 });
 
+// spec-511 issue-11 (t-19): every comment write and list hands out `…/comments/c-N`, and
+// the terse list shows only a 50-character snippet, so the next call is to read that
+// ref. get refused it and sent the caller to the whole parent document: 122 refusals in
+// prod in a week (t-16 c-49). A comment ref now reads back as that comment.
+describe("get(view: content) on a comment ref returns that comment (issue-11)", () => {
+  const LONG = "Eviction must be LRU, not TTL: the hot keys are read every few seconds and a TTL would drop them mid-burst.";
+
+  it("returns the comment in full, with its target ref, and not the document", async () => {
+    tagAc(AC_COMMENT_REF);
+    const added = await call("comment", { verb: "add", ref: `${specRef}/decisions/dec-1`, content: LONG, type: "question" });
+    const commentRef = added.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
+
+    const read = await body("get", { ref: commentRef });
+    expect(read).toContain(`ref: ${commentRef}`);
+    expect(read).toContain(LONG); // the full text, where the terse list stops at 50 characters
+    expect(read).toContain(`on: ${specRef}/decisions/dec-1`);
+    expect(read).toMatch(/\[OPEN\]/);
+    expect(read).toMatch(/QUESTION/);
+    expect(read).not.toContain("Cache rows"); // a task's title: the document was not read
+    expect(read).not.toMatch(UUID_RE);
+  });
+
+  it("a resolved comment reads back resolved, with its resolution", async () => {
+    tagAc(AC_COMMENT_REF);
+    const added = await call("comment", { verb: "add", ref: `${specRef}/tasks/t-1`, content: "Is the cache shared?" });
+    const commentRef = added.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
+    await call("comment", { verb: "resolve", ref: commentRef, resolution: "Per-instance." });
+
+    const read = await body("get", { ref: commentRef });
+    expect(read).toMatch(/\[RESOLVED\]/);
+    expect(read).toContain("Resolution: Per-instance.");
+    expect(read).toContain(`on: ${specRef}/tasks/t-1`);
+  });
+
+  it("a cross-reference names its target by handle, never by UUID (std-10)", async () => {
+    tagAc(AC_COMMENT_REF);
+    const added = await call("comment", {
+      verb: "add",
+      ref: `${specRef}/tasks/t-1`,
+      content: "See the store decision.",
+      type: "cross_reference",
+      referenceRef: `${specRef}/decisions/dec-1`,
+    });
+    const commentRef = added.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
+
+    const read = await body("get", { ref: commentRef });
+    expect(read).toContain("Cross-reference: decision → D-1");
+    expect(read).not.toMatch(UUID_RE);
+  });
+
+  it("a comment ref that names no comment is NotFound, not a shape refusal", async () => {
+    tagAc(AC_COMMENT_REF);
+    await expect(call("get", { ref: `${specRef}/comments/c-999` })).rejects.toThrow(/not found/i);
+    await expect(call("get", { ref: `${specRef}/comments/c-999` })).rejects.not.toThrow(/No view reads/);
+  });
+
+  it("content is the only view on a comment ref", async () => {
+    tagAc(AC_COMMENT_REF);
+    await expect(call("get", { ref: `${specRef}/comments/c-1`, view: "export" })).rejects.toThrow(
+      /does not apply to a comment ref\. For a comment ref, the views are: content\./,
+    );
+  });
+});
+
 describe("a view that does not apply is refused from the ref's shape, before any lookup", () => {
   it.each([
     ["tests", "/sections/s-1", /does not apply to a section ref\. For a section ref, the views are: content\./],
     ["prompt", "/acs/ac-1", /does not apply to an AC ref\. For an AC ref, the views are: content, tests\./],
     ["roles", "/decisions/dec-1", /the views are: content\./],
-    ["content", "/comments/c-1", /No view reads a comment ref/],
+    ["content", "/clauses/cl-1", /No view reads a clause ref/],
   ])("view %s on %s", async (view, suffix, message) => {
     tagAc(AC_VIEWS);
     await expect(call("get", { ref: `${specRef}${suffix}`, view })).rejects.toThrow(message);

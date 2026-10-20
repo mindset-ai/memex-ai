@@ -20,6 +20,8 @@ import {
   listCommentsForDoc,
   reviewDocComments,
   resolveComment,
+  getCommentTarget,
+  resolveCommentReferences,
   type CommentExtras,
   type ListCommentsOptions,
 } from "../../services/comments.js";
@@ -36,6 +38,7 @@ import {
   formatDocComments,
   formatReviewComments,
   formatDocStatusHeader,
+  type CommentReferenceLookup,
 } from "../../formatting/formatters.js";
 import {
   type ReadView,
@@ -421,5 +424,36 @@ export const commentsListView: ReadView = {
     return comments
       .map((c) => `- ${formatTerseComment(c, slugs, doc)}`)
       .join("\n");
+  },
+};
+
+/**
+ * spec-511 issue-11: get(view: "content") on a comment ref — the comment in full and
+ * what it is on. The terse list shows a 50-character snippet and hands out this ref,
+ * so reading it back is the next call; before, get refused it and pointed at the whole
+ * document. Cross-references render through their handles (std-10: no UUID out).
+ */
+export const commentContentView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "comment") {
+      throw new ValidationError(`get(view: "content") expects a comment ref here; got ${resolved.entity.kind}.`);
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    const comment = entity.row;
+    const target = await getCommentTarget(memexId, comment);
+    // The service names a Spec target "brief" (b-105's wire allowlist); the formatter says "spec".
+    const references: CommentReferenceLookup = new Map(
+      [...(await resolveCommentReferences([comment]))].map(([id, r]) => [
+        id,
+        { kind: r.kind === "brief" ? "spec" : r.kind, handle: r.handle },
+      ]),
+    );
+    return [
+      `ref: ${buildChildRef(slugs, doc, { type: "comments", seq: comment.seq })}`,
+      `on: ${buildChildRef(slugs, doc, target)}`,
+      formatComment(comment, references),
+    ].join("\n");
   },
 };

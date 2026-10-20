@@ -16,7 +16,7 @@ import { assertRefNotUuid } from "../../mcp/refs.js";
 import { type ChildType, type DocType, formatRef, type ParsedRef, parseRef } from "../../services/refs.js";
 import { COMMENT_TYPES } from "../../types/roles.js";
 import { acContentView, acsListView, testsView } from "./acs.js";
-import { commentsListView } from "./comments.js";
+import { commentContentView, commentsListView } from "./comments.js";
 import { docsTools, exportView, promptView } from "./docs.js";
 import { issueContentView, issuesListView } from "./issues.js";
 import { rolesView } from "./roles.js";
@@ -47,6 +47,7 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
     tasks: getDoc,
     acs: acContentView,
     issues: issueContentView,
+    comments: commentContentView,
   },
   tests: { acs: testsView },
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
@@ -204,7 +205,7 @@ export const readsTools: ToolSpec[] = [
     annotations: { title: "Get", readOnlyHint: true, destructiveHint: false },
     description:
       "Read anything by canonical ref; `view` chooses what comes back.\n" +
-      "  - **content** (default): a document ref returns the whole document; a section, decision or task ref returns that child in full (exactly what `get_doc` returns); an AC or Issue ref returns that AC or Issue.\n" +
+      "  - **content** (default): a document ref returns the whole document; a section, decision or task ref returns that child in full (exactly what `get_doc` returns); an AC or Issue ref returns that AC or Issue; a comment ref returns that comment in full and the ref of what it is on.\n" +
       "  - **tests** (AC ref): the per-test_identifier digest — latest status, emission count, PINNING/retired flags. Use it to find which identifier holds an AC red before retiring an orphan.\n" +
       "  - **export** (document ref): the document as lossless markdown with every comment thread expanded inline at its anchor, for pasting into an external LLM or editor.\n" +
       "  - **prompt** (Spec ref): the handoff prompt for the Spec's current phase — the exact text the web UI's copy-prompt button produces. Call it after orienting on a Spec or right after a phase transition.\n" +
@@ -214,7 +215,7 @@ export const readsTools: ToolSpec[] = [
       ref: z
         .string()
         .describe(
-          "Canonical ref, e.g. `<ns>/<mx>/specs/spec-N`, `…/specs/spec-N/decisions/dec-M`, `…/acs/ac-M`, `…/issues/issue-M`. NOT a UUID.",
+          "Canonical ref, e.g. `<ns>/<mx>/specs/spec-N`, `…/specs/spec-N/decisions/dec-M`, `…/acs/ac-M`, `…/issues/issue-M`, `…/comments/c-M`. NOT a UUID.",
         ),
       view: z
         .enum(VIEWS)
