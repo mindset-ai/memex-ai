@@ -4,7 +4,7 @@
 // identity+connect, lift the rest to an on-demand walkthrough". Coordinated with Wic:
 // spec-336 supersedes spec-305's journey content.)
 //
-// A self-contained module (spec-303 dec-1): its ordered steps and the milestone that
+// A self-contained module (spec-303 dec-1): its ordered steps and the journeyMilestone that
 // completes each live here; the engine + Home Canvas load it from the registry. The six
 // steps mirror the v2 design's six-node rail one-for-one (spec-336 dec-2):
 //
@@ -18,10 +18,10 @@
 //   5. specs-match-reality → planGrounded        "Specs that match reality" (BUILDER-ONLY)
 //   6. agents-build        → null (terminal)     "Agents build in lockstep" (BUILDER-ONLY)
 //
-// Every milestone stays USER-scoped and (except identity) DERIVED from real activity —
+// Every journeyMilestone stays USER-scoped and (except identity) DERIVED from real activity —
 // each step's orb ticks and the % advances ONLY on real completion, never on viewing
-// (spec-336 dec-5/dec-6). `identityConfirmed` is the one CAPTURED milestone (the role the
-// user places on the triangle, spec-305 dec-4). The two builder-only steps' milestones
+// (spec-336 dec-5/dec-6). `identityConfirmed` is the one CAPTURED journeyMilestone (the role the
+// user places on the triangle, spec-305 dec-4). The two builder-only steps' journeyMilestones
 // come from spec-337 (planGrounded) and the terminal-all-met rule.
 //
 // Role branching is UI-SIDE (spec-336 dec-3): the server returns ALL six steps + the
@@ -49,7 +49,7 @@ export type JourneyMilestone =
 
 export interface JourneyStepDef {
   id: string;
-  // The milestone that, once reached, completes this step and advances the user.
+  // The journeyMilestone that, once reached, completes this step and advances the user.
   // The terminal step has none.
   completedBy: JourneyMilestone | null;
 }
@@ -59,14 +59,14 @@ export interface JourneyDef {
   steps: readonly JourneyStepDef[];
 }
 
-// Ordered: the current step is the first whose completing milestone is unmet. A later
+// Ordered: the current step is the first whose completing journeyMilestone is unmet. A later
 // step's orb can still tick before an earlier one (attainment is per-step and derived),
 // which the rail makes legible (spec-303 dec-4).
 //
 // The two trailing steps (specs-match-reality, agents-build) are builder-only — the
 // server still emits them; the Home Canvas hides them for non-builder personas
 // (spec-336 dec-3). `agents-build` is terminal (completedBy: null): it ticks once every
-// prior step's milestone is met (stepStatuses' all-milestones-met rule).
+// prior step's journeyMilestone is met (stepStatuses' all-journeyMilestones-met rule).
 //
 // spec-421: the old two-stage create-spec card is split into two discrete steps.
 // create-spec completes on mcpConnected; create-first-spec completes on hasSpec.
@@ -74,7 +74,7 @@ export interface JourneyDef {
 //
 // spec-482 dec-5 (ac-15): the "Connect MCP" rail step is verified INDEPENDENTLY,
 // via observed MCP TRAFFIC — an `mcp.tool_called` usage_event ever recorded
-// (the `mcpToolCalled` milestone) — NOT the `mcp.connected` handshake. A handshake
+// (the `mcpToolCalled` journeyMilestone) — NOT the `mcp.connected` handshake. A handshake
 // with no tool call isn't a meaningful connection; the same observed-traffic
 // definition the mcp-connection signal (services/mcp-connection.ts, t-2) uses.
 // This is a stricter signal than the old mcpConnected gate and never keys off the
