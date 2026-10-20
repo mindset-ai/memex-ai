@@ -121,6 +121,13 @@ export interface DocSummary {
   groundedAt?: string | null;
   groundedByName?: string | null;
   groundedStale?: boolean;
+  /**
+   * spec-455 t-5: the Spec's place in the Memex's one board order — a fractional
+   * key, ordered by key then id (`compareBoardOrder` in @memex/shared). Null for
+   * non-Spec docs. Never shown to a person: the order IS the position (no rank
+   * numbers on cards), and placement is always relative (`placeSpecs`).
+   */
+  boardKey?: string | null;
   /** Set when fetchDocs is called with `{ include: ['driftCount'] }` — open drift
    *  comment count for the doc. Undefined when not requested. (t-19 W2) */
   driftCount?: number;

@@ -253,6 +253,11 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // override_done_gate, the same user can override from the board, and the tool
       // tells the agent to propose through render_confirmation first.
       "spec:override",
+      // spec-455 t-5: place is a fourth verb on the same tool, so it rides in with it.
+      // Admitted on purpose: it only re-orders the board of the creation agent's own
+      // Memex, relative to another Spec, writes no content and deletes nothing, and the
+      // same user can make the identical change by dragging a card.
+      "spec:place",
       "spec:supersede",
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became
       // spec(verb: update). Both were on this surface, so the one verb is too.

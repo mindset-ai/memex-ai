@@ -22,6 +22,7 @@ import {
 } from "../../services/supersession.js";
 import { overrideDoneGate } from "../../services/done-gate.js";
 import { updateDocVerb } from "./docs.js";
+import { placeVerb } from "./spec-place.js";
 import {
   ValidationError,
 } from "../../types/errors.js";
@@ -150,20 +151,29 @@ const overrideVerb: SpecVerb = async (input, ctx) => {
 // arguments, so they are refused here, not dropped. `reason` is shared: override
 // requires it, update reads it when a move reopens a closed Spec.
 const UPDATE_ONLY_ARGS = ["status", "from", "title", "tags", "removeTags"] as const;
+// spec-455 t-5: place's own arguments. The other verbs refuse them; place refuses
+// every argument it does not declare (spec-place.ts), not just these lists.
+const PLACE_ONLY_ARGS = ["refs", "after", "before", "top"] as const;
 
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note"] },
+  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note", ...PLACE_ONLY_ARGS] },
   supersede: {
     run: supersedeVerb,
     needs: ["ref", "supersededBy"],
-    forbids: ["reason", ...UPDATE_ONLY_ARGS],
+    forbids: ["reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
   },
   override: {
     run: overrideVerb,
     needs: ["ref", "reason"],
-    forbids: ["supersededBy", "note", ...UPDATE_ONLY_ARGS],
+    forbids: ["supersededBy", "note", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
+  },
+  // spec-455 t-5: a board placement, relative to another Spec (never a position).
+  place: {
+    run: placeVerb,
+    needs: ["ref"],
+    forbids: ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS],
   },
 };
 
@@ -450,9 +460,12 @@ export const lifecycleTools: ToolSpec[] = [
       "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through draft → specify → build → verify → done; backward moves and pauses are supported. Run `assess_spec({mode:'phase', target:<phase>})` BEFORE any forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged — `from: 'draft'` publishes a draft and never walks a published Spec back. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
       "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. Use this when you author or discover a Spec that absorbs, replaces or re-architects an earlier one, instead of noting it in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
       "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. If you think a Spec's premise is gone, register an Issue against it (type 'todo') while it is still live and let a person decide.\n" +
-      "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path; reach for this only when neither is right. Refused when nothing is blocked. Propose through `render_confirmation` FIRST.",
+      "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path; reach for this only when neither is right. Refused when nothing is blocked. Propose through `render_confirmation` FIRST.\n" +
+      "place: set where Specs sit in their Memex's one board order (shared by the whole team, across every phase; Done is listed by completion date instead). Placement is RELATIVE and by ref: the Spec named by `ref` — followed, for a group, by the Specs in `refs`, in that order — goes directly `after` or `before` another Spec, or to the `top` of the board (e.g. a hot fix). There is no position, index or key argument; one is refused. Every ref must be in the same Memex. One call is one write and one board update, and nothing locks: the last write wins, so a placement made by someone after you moves the Specs again. Read the board again before placing relative to it.",
     schema: {
-      verb: z.enum(["update", "supersede", "override"]).describe("update | supersede | override."),
+      verb: z
+        .enum(["update", "supersede", "override", "place"])
+        .describe("update | supersede | override | place."),
       ref: z
         .string()
         .describe(
@@ -497,6 +510,24 @@ export const lifecycleTools: ToolSpec[] = [
           // ships to arbitrary codebases.
           "override (required): why this Spec closes with the rewrite unaccepted. update: WHY a closed Spec is being reopened, required only when `status` moves a Spec out of 'done'. Recorded verbatim against your name — the server never invents one.",
         ),
+      refs: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "place, optional: further Spec refs placed directly after `ref`, in the order given — the whole group lands together in one write. Same Memex as `ref`.",
+        ),
+      after: z
+        .string()
+        .optional()
+        .describe("place: canonical ref of the Spec the placed Specs go directly AFTER. Give exactly one of after / before / top."),
+      before: z
+        .string()
+        .optional()
+        .describe("place: canonical ref of the Spec the placed Specs go directly BEFORE. Give exactly one of after / before / top."),
+      top: z
+        .boolean()
+        .optional()
+        .describe("place: `true` puts the placed Specs at the very top of the board. Give exactly one of after / before / top."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
@@ -507,7 +538,7 @@ export const lifecycleTools: ToolSpec[] = [
           : undefined;
       if (!verb) {
         throw new ValidationError(
-          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of update, supersede, override.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of update, supersede, override, place.`,
         );
       }
       const name = input.verb as string;

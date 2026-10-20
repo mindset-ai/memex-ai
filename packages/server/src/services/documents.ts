@@ -686,6 +686,10 @@ export async function listDocs(
       groundedInCode: documents.groundedInCode,
       groundedAt: documents.groundedAt,
       groundedByName: documents.groundedByName,
+      // spec-455 t-5: each Spec's place in the Memex's one board order, so the board
+      // orders without a second call (by key, then id — compareBoardOrder). Null for
+      // non-Spec docs, which have no place on the board.
+      boardKey: documents.boardKey,
       sectionCount: count(docSections.id),
       // LEFT JOIN — null when the doc predates migration 0036 or the creator
       // has been deleted (FK is ON DELETE SET NULL). The React UI renders

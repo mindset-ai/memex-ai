@@ -11,6 +11,10 @@ import {
 } from "../services/documents.js";
 // spec-566 t-7 — the attributed act that clears the done-gate.
 import { overrideDoneGate } from "../services/done-gate.js";
+// spec-455 t-5 — the one placement write behind a board drag.
+import { placeSpecs, type PlacementTarget } from "../services/board-placement.js";
+import { canWriteMemex } from "../mcp/auth.js";
+import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 import { moveDoc } from "../services/doc-move.js";
 import { splitSection, updateSection } from "../services/sections.js";
@@ -453,6 +457,62 @@ docs.post("/:id/status", async (c) => {
   });
   return c.json(updated);
 });
+
+// spec-455 t-5 — the board's placement write: put Specs directly after / before one
+// Spec, or at the top, of the Memex's one board order. Memex-scoped (the body names
+// Specs by handle; the path names no doc), so it hangs off /docs like /tags rather
+// than under /:id. All placement logic lives in placeSpecs; this route checks the
+// body's SHAPE, gates and attributes, nothing more.
+//
+// GATE (std-4): the org-membership write check a phase drag relies on, made explicit
+// with canWriteMemex — and no per-Spec role check. requireMemexId alone is not
+// enough: the strict session middleware also resolves a signed-in VISITOR of a
+// public Memex (read access, via user_memex_access), and a placement is a write.
+// The refusal is the std-7 404, byte-identical to the middleware's non-member one.
+//
+// ERRORS: placeSpecs' ValidationError → 400 and NotFoundError → 404 (one message
+// whatever the reason, std-7) map through the shared error handler.
+docs.post("/placement", async (c) => {
+  const memexId = requireMemexId(c);
+  const user = c.get("user") as User | undefined;
+  if (!user || !(await canWriteMemex(user.id, memexId).catch(() => false))) {
+    throw new NotFoundError("Not found");
+  }
+  const body = await parseJsonBodyOrNull<Record<string, unknown>>(c);
+  const handles = requireStringArray(body?.handles, "handles", {
+    message: "Body must include 'handles', an array of Spec handles",
+  });
+  const result = await placeSpecs(restCtx(c), memexId, handles, placementTargetOf(body ?? {}));
+  return c.json({ placed: result.placed });
+});
+
+const PLACEMENT_BODY_KEYS = new Set(["handles", "after", "before", "top"]);
+
+/**
+ * The drop point of a placement body: exactly one of `after` / `before` (a Spec
+ * handle) or `top: true`. Any other key — a position, an index, a key — is refused
+ * rather than ignored: a placement is only ever relative to another Spec.
+ */
+function placementTargetOf(body: Record<string, unknown>): PlacementTarget {
+  const stray = Object.keys(body).filter((k) => !PLACEMENT_BODY_KEYS.has(k));
+  if (stray.length > 0) {
+    throw new ValidationError(
+      `A placement does not take ${stray.map((k) => `'${k}'`).join(", ")} — name the drop point with exactly one of 'after', 'before' or 'top: true'`,
+    );
+  }
+  const given = (["after", "before", "top"] as const).filter((k) => body[k] !== undefined);
+  if (given.length !== 1) {
+    throw new ValidationError("A placement takes exactly one of 'after', 'before' or 'top: true'");
+  }
+  if (given[0] === "top") {
+    if (body.top !== true) throw new ValidationError("'top' must be true");
+    return { top: true };
+  }
+  const anchor = requireString(body[given[0]], given[0], {
+    message: `'${given[0]}' must be a Spec handle`,
+  });
+  return given[0] === "after" ? { after: anchor } : { before: anchor };
+}
 
 // spec-566 t-7 (dec-7 / dec-10) — close a Spec over an unaccepted supersession
 // proposal, on the record. The board calls this after `POST /:id/status` comes
