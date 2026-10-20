@@ -31,8 +31,9 @@ export interface RoleCoords {
   pm: number;
 }
 
-export interface JourneyStateResponse {
-  milestones: JourneyMilestones;
+/** The internal journey state every UI surface, the cache and test mocks read. */
+export interface JourneyState {
+  journeyMilestones: JourneyMilestones;
   // spec-336: raw role placement — the Home Canvas derives builder-ness from it
   // (via the shared personaLabel helper) to decide the visible step set.
   roleCoords: RoleCoords | null;
@@ -44,15 +45,25 @@ export interface JourneyStateResponse {
   canPreview: boolean;
 }
 
+// spec-582 dec-1 boundary: the wire keeps `milestones` (an open tab on an older bundle still reads it); renamed to `journeyMilestones` here.
+type JourneyStateWire = Omit<JourneyState, 'journeyMilestones'> & {
+  milestones: JourneyMilestones;
+};
+
+/** Wire → internal. Builds a new object; the parsed body is never mutated. */
+function toJourneyState({ milestones, ...rest }: JourneyStateWire): JourneyState {
+  return { ...rest, journeyMilestones: milestones };
+}
+
 /** Fetch the user's derived journey position. `previewStep` (operator-only,
  * enforced server-side) pins the returned step without touching real state. */
 export async function fetchJourneyStateApi(
   previewStep?: string | null,
-): Promise<JourneyStateResponse> {
+): Promise<JourneyState> {
   const q = previewStep ? `?preview=${encodeURIComponent(previewStep)}` : '';
   const res = await fetchWithRetry(`${BASE_URL}/me/journey-state${q}`);
   if (!res.ok) throw new Error(`journey-state ${res.status}`);
-  return (await res.json()) as JourneyStateResponse;
+  return toJourneyState((await res.json()) as JourneyStateWire);
 }
 
 /** Record that a step was shown / a CTA was taken (ac-7). Advisory: measurement
