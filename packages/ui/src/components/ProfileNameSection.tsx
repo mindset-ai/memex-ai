@@ -41,7 +41,7 @@ export function ProfileNameSection() {
       // "completed the onboarding identity step", not "last edited their name". It is
       // inert TODAY because the only readers treat it as a boolean
       // (`needsOnboarding = !user.identityConfirmedAt`, services/auth.ts:177 and :273,
-      // and journey-state.ts:97 keys the identity milestone off role_coords instead).
+      // and journey-state.ts:97 keys `journeyMilestones.identityConfirmed` off role_coords instead).
       // If you are here because you want to read that column as a DATE: it will give you
       // "last renamed", not "onboarded at". Fix the endpoint (make confirmIdentity
       // opt-in) rather than inferring anything from the value.

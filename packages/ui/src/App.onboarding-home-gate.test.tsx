@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SessionPayload } from './api/client';
-import type { JourneyStateResponse } from './api/journey';
+import type { JourneyState } from './api/journey';
 import { resetCachedJourneyState } from './journeys/journeyStateCache';
 
 // spec-421 dec-5 / issue-1 — RootRedirect decides the first-load landing from a
@@ -50,10 +50,10 @@ function makeSession(opts: { hiddenFeatures: string[]; emailVerified?: boolean }
   };
 }
 
-function journeyState(graduated: boolean): JourneyStateResponse {
+function journeyState(graduated: boolean): JourneyState {
   // graduated ⇔ every derived step attained (the isJourneyGraduated seam).
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: true,
       mcpToolCalled: false,
@@ -76,7 +76,7 @@ function journeyState(graduated: boolean): JourneyStateResponse {
 
 // Controllable journey-state read + a spy so we can assert it is NOT called when 'home'
 // is hidden (ac-17). Default: a never-resolving promise (the "still assessing" state).
-let journeyFetch: () => Promise<JourneyStateResponse> = () => new Promise(() => {});
+let journeyFetch: () => Promise<JourneyState> = () => new Promise(() => {});
 const fetchJourneyStateApi = vi.fn(() => journeyFetch());
 
 const trackMock = vi.fn();

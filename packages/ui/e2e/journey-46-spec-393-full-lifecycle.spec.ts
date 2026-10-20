@@ -8,7 +8,7 @@
 // journey-19 (which stops at specify→build) never reaches.
 //
 // Kill the shared-dev@ race (spec-393 dec-4 / ac-14): the structural race the
-// spec-388 review found is journeys SHARING the dev user's MEMEX/spec milestone
+// spec-388 review found is journeys SHARING the dev user's MEMEX/spec journeyMilestones
 // state (hasSpec-style flags that bleed across the serial suite). The fix is a
 // UNIQUE, per-journey org + memex + spec whose state is isolated to this test —
 // which is exactly what we seed below (resources.slug → torn down in afterEach).
@@ -78,7 +78,7 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
   page,
   resources,
 }) => {
-  // ── A UNIQUE per-journey org + memex + spec (isolated milestone state) ──────
+  // ── A UNIQUE per-journey org + memex + spec (isolated journeyMilestones state) ─
   // Owned by dev so the auto-authed browser is a member/editor of THIS memex; the
   // per-journey uniqueness (resources.slug) is what kills the shared-state bleed.
   await ensureUser(DEV_EMAIL);

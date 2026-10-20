@@ -3584,9 +3584,9 @@ export const experiments = pgTable(
     // Lifecycle: draft → running → concluded. Concluding is a HUMAN call in
     // Backstage (spec-109: agent proposes, human validates), never an auto trip.
     status: text("status").notNull().default("draft"),
-    // The success predicate as structured data (e.g. which milestone decides the
-    // verdict). Decorative shape lives here; the load-bearing window is its own
-    // first-class column below (std-32).
+    // The success predicate as structured data (e.g. which journeyMilestone decides the
+    // verdict; its persisted key stays `milestone`). Decorative shape lives here; the
+    // load-bearing window is its own first-class column below (std-32).
     outcomeRule: jsonb("outcome_rule").$type<Record<string, unknown>>(),
     // The success window N in DAYS — per-experiment, default 7 (dec-2). First-class
     // column (not buried in outcome_rule jsonb) because the 3-hourly verdict sweep

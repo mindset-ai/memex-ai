@@ -8,7 +8,7 @@
 //
 // Two ideas are decoupled (spec-336 dec-5/dec-6):
 //   • ATTAINMENT — a step's orb tick + the overall % — is DERIVED from real, user-scoped
-//     milestones (getUserJourneyState). It advances ONLY on real completion, never on
+//     journeyMilestones (getUserJourneyState). It advances ONLY on real completion, never on
 //     viewing. Self-healing, never stored as a cursor (spec-303 dec-3).
 //   • VIEWING — which step's content the panel shows — is a free, remembered cursor.
 //     Clicking any node views it (no gating) and changes neither an orb nor the %. The
@@ -30,7 +30,7 @@ import {
   fetchJourneyStateApi,
   postJourneyEventApi,
   postPersonaSelectedApi,
-  type JourneyStateResponse,
+  type JourneyState,
   type RoleCoords,
 } from '../api/journey';
 import { fetchDocs } from '../api/docs';
@@ -150,7 +150,7 @@ export function HomeCanvas() {
   // are operator-pinned and must not seed from (or write to) the shared cache. On a cold
   // load with no prior assessment this is null → the tracker region renders nothing until
   // the read below resolves (a momentary blank, never a wrong/stale state).
-  const [state, setState] = useState<JourneyStateResponse | null>(() =>
+  const [state, setState] = useState<JourneyState | null>(() =>
     previewParam ? null : getCachedJourneyState(),
   );
   const [cursor, setCursor] = useState<string | null>(null);
@@ -185,7 +185,7 @@ export function HomeCanvas() {
           // cache still says hasSpec=false). Later SSE-triggered reads (e.g. the hero's
           // own create) then can't unmount the hero mid-flow.
           if (heroDecisionRef.current === null) {
-            heroDecisionRef.current = !s.milestones.hasSpec;
+            heroDecisionRef.current = !s.journeyMilestones.hasSpec;
           }
         }
       })
@@ -194,7 +194,7 @@ export function HomeCanvas() {
       });
   }, [previewParam]);
 
-  // A step's milestone was just met (the user completed the step they're viewing). Drop
+  // A step's journeyMilestone was just met (the user completed the step they're viewing). Drop
   // any viewing pin and refetch so the canvas follows the server to the next step — even
   // if the user was pinned to the now-completed step (otherwise the pin would strand them
   // on a done step and the advance would be invisible).
@@ -268,7 +268,7 @@ export function HomeCanvas() {
   }, [displayStepId, preview, user?.id]);
 
   useEffect(() => {
-    if (displayStepId && !preview && journey.milestoneStepIds.includes(displayStepId)) {
+    if (displayStepId && !preview && journey.journeyMilestoneStepIds.includes(displayStepId)) {
       postJourneyEventApi(displayStepId, 'shown');
     }
   }, [displayStepId, preview, journey]);
@@ -318,7 +318,7 @@ export function HomeCanvas() {
 
   const trackStepCta = useCallback(
     (target: string) => {
-      if (displayStepId && !preview && journey.milestoneStepIds.includes(displayStepId)) {
+      if (displayStepId && !preview && journey.journeyMilestoneStepIds.includes(displayStepId)) {
         postJourneyEventApi(displayStepId, 'cta', target);
       }
     },
@@ -327,7 +327,7 @@ export function HomeCanvas() {
 
   const handleCta = useCallback(
     (cta: JourneyCta) => {
-      if (displayStepId && !preview && journey.milestoneStepIds.includes(displayStepId)) {
+      if (displayStepId && !preview && journey.journeyMilestoneStepIds.includes(displayStepId)) {
         postJourneyEventApi(displayStepId, 'cta', cta.target);
       }
       if (cta.kind === 'navigate') {
@@ -392,7 +392,7 @@ export function HomeCanvas() {
 
   // spec-470 (dec-5): spec-less users get the Lovable-style build-prompt hero in
   // place of the onboarding tracker. `hasSpec` comes from the journey state
-  // already fetched above (milestones.hasSpec). Operator preview always sees the
+  // already fetched above (journeyMilestones.hasSpec). Operator preview always sees the
   // real tracker. While `state` is still null (cold load) we leave the decision
   // unfrozen and render the tracker region's momentary blank rather than flashing
   // the hero then swapping it out.
@@ -407,7 +407,7 @@ export function HomeCanvas() {
     !preview &&
     (heroDecisionRef.current !== null
       ? heroDecisionRef.current === true
-      : !!state && !state.milestones.hasSpec);
+      : !!state && !state.journeyMilestones.hasSpec);
   if (showHero) {
     return (
       <BuildPromptHero

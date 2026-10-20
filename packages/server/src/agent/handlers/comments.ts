@@ -8,6 +8,7 @@ import {
 } from "zod";
 import {
   buildChildRef,
+  buildDocRef,
 } from "../../mcp/refs.js";
 import {
   addComment,
@@ -20,6 +21,9 @@ import {
   listCommentsForDoc,
   reviewDocComments,
   resolveComment,
+  getCommentTarget,
+  getCommentReference,
+  type CommentPointer,
   type CommentExtras,
   type ListCommentsOptions,
 } from "../../services/comments.js";
@@ -36,6 +40,7 @@ import {
   formatDocComments,
   formatReviewComments,
   formatDocStatusHeader,
+  type CommentReferenceLookup,
 } from "../../formatting/formatters.js";
 import {
   type ReadView,
@@ -421,5 +426,42 @@ export const commentsListView: ReadView = {
     return comments
       .map((c) => `- ${formatTerseComment(c, slugs, doc)}`)
       .join("\n");
+  },
+};
+
+/** The canonical ref a pointer names. */
+function pointerRef(slugs: { namespace: string; memex: string }, pointer: CommentPointer): string {
+  return pointer.child ? buildChildRef(slugs, pointer.doc, pointer.child) : buildDocRef(slugs, pointer.doc);
+}
+
+/**
+ * spec-511 issue-11: get(view: "content") on a comment ref — the comment in full and
+ * what it is on. The terse list shows a 50-character snippet and hands out this ref,
+ * so reading it back is the next call; before, get refused it and pointed at the whole
+ * document. A cross-reference renders as a canonical ref the reader can pass back to
+ * `get`; one that does not resolve is dropped rather than shown by UUID (std-10).
+ */
+export const commentContentView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "comment") {
+      throw new ValidationError(`get(view: "content") expects a comment ref here; got ${resolved.entity.kind}.`);
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    const comment = entity.row;
+    const target = await getCommentTarget(memexId, comment);
+    const reference = await getCommentReference(memexId, comment);
+    const lookup: CommentReferenceLookup = new Map(
+      reference ? [[comment.id, { kind: reference.kind, handle: pointerRef(slugs, reference.pointer) }]] : [],
+    );
+    const shown = reference
+      ? comment
+      : { ...comment, referenceBriefId: null, referenceStandardId: null, referenceDecisionId: null, referenceTaskId: null };
+    return [
+      `ref: ${buildChildRef(slugs, doc, { type: "comments", seq: comment.seq })}`,
+      `on: ${buildChildRef(slugs, doc, target)}`,
+      formatComment(shown, lookup),
+    ].join("\n");
   },
 };

@@ -7,7 +7,7 @@
 // structured Spec (sections + decisions + ACs as rows, reusing spec-230). The user
 // lands on the populated Spec (openOnCreate).
 //
-// Rendered by HomeCanvas when milestones.hasSpec is false (spec-470 dec-5); once the
+// Rendered by HomeCanvas when journeyMilestones.hasSpec is false (spec-470 dec-5); once the
 // user has a spec the hero simply stops rendering (implicit graduation). Reuses the
 // onboarding visual language — Inter (font-onboarding), brand blue (text-accent /
 // bg-accent = #0482DC), theme-aware design tokens ([per std-27]).
