@@ -192,7 +192,7 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "board.reorder_drag",
     description:
-      "A spec card was dropped onto a slot between cards on the board, placing it in the Memex's one board order (spec-455; the interaction). props.phase is the phase enum of the column dropped into; props.crossColumn (bool) is true when the same drop also changed phase (board.phase_drag fires alongside); props.anchor is how it was placed (after | before | top). Never a position, key or handle. The OUTCOME is the spec_placement bus event, which stays off the timeline.",
+      "A spec card was placed in the Memex's one board order from the board (spec-455): dropped onto a slot between cards, or moved with its menu's Move to top / Move up / Move down. Records the INTENT: on a cross-column drop it fires before the phase move runs, so it fires even when the phase move is then refused (the done-gate) and nothing is placed. props.phase is the phase enum of the column; props.crossColumn (bool) is true when the same drop also changed phase (board.phase_drag fires alongside); props.anchor is how it was placed (after | before | top — top only from Move to top); props.via is drag | menu. Never a position, key or handle. The OUTCOME is the spec_placement bus event, which stays off the timeline.",
     source: "frontend",
   },
   {

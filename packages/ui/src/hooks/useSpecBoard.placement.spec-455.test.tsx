@@ -278,3 +278,255 @@ describe('ac-5 — a drop onto a slot in another column moves phase, then places
     expect(get('1').boardKey).toBe('V000V');
   });
 });
+
+// ── review follow-ups: out-of-order replies (M1) ───────────────────────────
+//
+// A retried request can land after a later move of the same card. Each move
+// takes a per-card sequence; only the latest move's reply may touch the card.
+
+type Placed = { placed: { handle: string; boardKey: string }[] };
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('M1 — a stale reply never overwrites a later move', () => {
+  it('first move fails AFTER the second succeeded: the card keeps the second key', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = deferred<Placed>();
+    const second = deferred<Placed>();
+    vi.mocked(placeSpecs).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { hook, get, column } = setup();
+
+    let p1: Promise<void> = Promise.resolve();
+    let p2: Promise<void> = Promise.resolve();
+    act(() => {
+      p1 = hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 0, cards: column('build') });
+    });
+    act(() => {
+      p2 = hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 1, cards: column('build') });
+    });
+    await act(async () => {
+      second.resolve({ placed: [{ handle: 'spec-3', boardKey: 'V000i' }] });
+      await p2;
+    });
+    expect(get('3').boardKey).toBe('V000i');
+    await act(async () => {
+      first.reject(new ApiError(503, 'retried, then gave up'));
+      await p1;
+    });
+    // The stale failure neither rolls the key back nor tells the user anything.
+    expect(get('3').boardKey).toBe('V000i');
+    expect(hook.result.current.notice).toBeNull();
+    err.mockRestore();
+  });
+
+  it('first move succeeds AFTER the second: the first key is ignored', async () => {
+    tagAc(`${AC}/ac-1`);
+    const first = deferred<Placed>();
+    const second = deferred<Placed>();
+    vi.mocked(placeSpecs).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { hook, get, column } = setup();
+
+    let p1: Promise<void> = Promise.resolve();
+    let p2: Promise<void> = Promise.resolve();
+    act(() => {
+      p1 = hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 0, cards: column('build') });
+    });
+    act(() => {
+      p2 = hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 1, cards: column('build') });
+    });
+    await act(async () => {
+      second.resolve({ placed: [{ handle: 'spec-3', boardKey: 'V000i' }] });
+      await p2;
+    });
+    await act(async () => {
+      first.resolve({ placed: [{ handle: 'spec-3', boardKey: 'U0zzV' }] });
+      await p1;
+    });
+    expect(get('3').boardKey).toBe('V000i');
+  });
+
+  it('a phase rollback restores only the moved card, never a stale board snapshot', async () => {
+    tagAc(`${AC}/ac-5`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const phase = deferred<void>();
+    vi.mocked(updateDocStatus).mockReturnValueOnce(phase.promise);
+    let docs = board();
+    const setDocs = vi.fn((next: unknown) => {
+      docs = typeof next === 'function' ? (next as (p: DocSummary[]) => DocSummary[])(docs) : (next as DocSummary[]);
+    });
+    const hook = renderHook(() =>
+      useSpecBoard({ docs, setDocs: setDocs as never, canWrite: true, setDoneExpanded: vi.fn() }),
+    );
+
+    let p: Promise<void> = Promise.resolve();
+    act(() => {
+      p = hook.result.current.handleDrop(dropEvent('1'), 'verify', null);
+    });
+    // Meanwhile a refetch lands with someone else's change to spec-2.
+    act(() => {
+      setDocs((prev: DocSummary[]) =>
+        prev.map((d) => (d.id === '2' ? { ...d, boardKey: 'U000V', title: 'Renamed' } : d)),
+      );
+    });
+    await act(async () => {
+      phase.reject(new ApiError(500, 'boom'));
+      await p;
+    });
+    const by = (id: string) => docs.find((d) => d.id === id)!;
+    expect(by('1').status).toBe('build');
+    expect(by('2').boardKey).toBe('U000V');
+    expect(by('2').title).toBe('Renamed');
+    err.mockRestore();
+  });
+
+  it('a phase move overtaken by a later move of the same card does not place', async () => {
+    tagAc(`${AC}/ac-5`);
+    const phase = deferred<void>();
+    vi.mocked(updateDocStatus).mockReturnValueOnce(phase.promise).mockResolvedValue(undefined);
+    vi.mocked(placeSpecs).mockResolvedValue({ placed: [] });
+    const { hook, column } = setup();
+
+    let p1: Promise<void> = Promise.resolve();
+    act(() => {
+      p1 = hook.result.current.handleDrop(dropEvent('1'), 'verify', { index: 1, cards: column('verify') });
+    });
+    await act(async () => {
+      await hook.result.current.handleDrop(dropEvent('1'), 'verify', null);
+    });
+    await act(async () => {
+      phase.resolve();
+      await p1;
+    });
+    expect(placeSpecs).not.toHaveBeenCalled();
+  });
+});
+
+describe('review follow-ups — the drop details', () => {
+  it('a legacy-status card dropped in the column it shows in is a reorder, not a phase move (L6)', async () => {
+    tagAc(`${AC}/ac-1`);
+    vi.mocked(placeSpecs).mockResolvedValue({ placed: [] });
+    let docs: DocSummary[] = [doc('r', 'specify', 'V000V'), { ...doc('s', 'specify', 'V001V'), status: 'review' }];
+    const setDocs = vi.fn((next: unknown) => {
+      docs = typeof next === 'function' ? (next as (p: DocSummary[]) => DocSummary[])(docs) : (next as DocSummary[]);
+    });
+    const hook = renderHook(() =>
+      useSpecBoard({ docs, setDocs: setDocs as never, canWrite: true, setDoneExpanded: vi.fn() }),
+    );
+    await act(async () => {
+      await hook.result.current.handleDrop(dropEvent('s'), 'specify', { index: 0, cards: docs });
+    });
+    expect(updateDocStatus).not.toHaveBeenCalled();
+    expect(placeSpecs).toHaveBeenCalledWith(['spec-s'], { before: 'spec-r' });
+    expect(docs.find((d) => d.id === 's')!.status).toBe('review');
+  });
+
+  it('an optimistic move into Done stamps a completion time so it sorts to the top (L3)', async () => {
+    tagAc(`${AC}/ac-6`);
+    const phase = deferred<void>();
+    vi.mocked(updateDocStatus).mockReturnValueOnce(phase.promise);
+    const { hook, get } = setup();
+    const before = Date.now();
+    let p: Promise<void> = Promise.resolve();
+    act(() => {
+      p = hook.result.current.handleDrop(dropEvent('1'), 'done', null);
+    });
+    expect(Date.parse(get('1').statusChangedAt)).toBeGreaterThanOrEqual(before);
+    await act(async () => {
+      phase.resolve();
+      await p;
+    });
+  });
+
+  it('a failed placement tells the user (L4)', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
+    const { hook, column } = setup();
+    await act(async () => {
+      await hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 0, cards: column('build') });
+    });
+    expect(hook.result.current.notice).toMatch(/spec-3/);
+    err.mockRestore();
+  });
+
+  it('the hovered slot clears on leaving the column, on a slot-less dragover, and on drag end', () => {
+    tagAc(`${AC}/ac-1`);
+    const { hook } = setup();
+    const over = { preventDefault: () => {}, dataTransfer: { dropEffect: '' } } as unknown as React.DragEvent<HTMLElement>;
+    act(() => hook.result.current.handleDragOver(over, 'build', 2));
+    expect(hook.result.current.hoverSlot).toEqual({ column: 'build', index: 2 });
+    act(() => hook.result.current.handleDragOver(over, 'build'));
+    expect(hook.result.current.hoverSlot).toBeNull();
+
+    act(() => hook.result.current.handleDragOver(over, 'build', 1));
+    act(() => hook.result.current.handleDragLeave('verify'));
+    expect(hook.result.current.hoverSlot).toEqual({ column: 'build', index: 1 });
+    act(() => hook.result.current.handleDragLeave('build'));
+    expect(hook.result.current.hoverSlot).toBeNull();
+    expect(hook.result.current.dragOverColumn).toBeNull();
+
+    act(() => hook.result.current.handleDragOver(over, 'build', 0));
+    act(() => hook.result.current.handleDragEnd());
+    expect(hook.result.current.hoverSlot).toBeNull();
+  });
+});
+
+describe('M2 — the card menu reorders without a drag (WCAG 2.2 SC 2.5.7)', () => {
+  it('moves a card with the same placement call, optimistically, and announces it', async () => {
+    tagAc(`${AC}/ac-1`);
+    vi.mocked(placeSpecs).mockResolvedValue({ placed: [] });
+    const { hook, get } = setup();
+    await act(async () => {
+      await hook.result.current.moveCard(get('3'), { before: 'spec-2' }, 'up');
+    });
+    expect(placeSpecs).toHaveBeenCalledWith(['spec-3'], { before: 'spec-2' });
+    expect(get('3').boardKey! < get('2').boardKey!).toBe(true);
+    expect(hook.result.current.announcement).toBe('spec-3 moved up');
+    expect(track).toHaveBeenCalledWith(
+      'board.reorder_drag',
+      expect.objectContaining({ via: 'menu', anchor: 'before' }),
+    );
+  });
+
+  it('Move to top sends top', async () => {
+    tagAc(`${AC}/ac-1`);
+    vi.mocked(placeSpecs).mockResolvedValue({ placed: [] });
+    const { hook, get } = setup();
+    await act(async () => {
+      await hook.result.current.moveCard(get('3'), { top: true }, 'to top');
+    });
+    expect(placeSpecs).toHaveBeenCalledWith(['spec-3'], { top: true });
+    expect(hook.result.current.announcement).toBe('spec-3 moved to top');
+  });
+
+  it('a failed menu move rolls back, says so, and announces nothing', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
+    const { hook, get } = setup();
+    await act(async () => {
+      await hook.result.current.moveCard(get('1'), { after: 'spec-2' }, 'down');
+    });
+    expect(get('1').boardKey).toBe('V000V');
+    expect(hook.result.current.notice).toMatch(/spec-1/);
+    expect(hook.result.current.announcement).toBe('');
+    err.mockRestore();
+  });
+
+  it('read-only users cannot move from the menu', async () => {
+    tagAc(`${AC}/ac-1`);
+    const { hook, get } = setup({ canWrite: false });
+    await act(async () => {
+      await hook.result.current.moveCard(get('3'), { top: true }, 'to top');
+    });
+    expect(placeSpecs).not.toHaveBeenCalled();
+  });
+});

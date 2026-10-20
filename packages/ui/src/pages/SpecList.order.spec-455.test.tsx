@@ -11,7 +11,8 @@
 //   ac-1  an in-column drop places the card (top of the column included); a
 //         read-only viewer makes no call
 //   ac-5  a cross-column slot drop is a phase move then a placement; into Done,
-//         or onto a column's empty area, it is a phase move only
+//         or onto a column with no cards, it is a phase move only; the space
+//         below a column's last card is the slot after it
 //   ac-8  no card shows an order number; cards show their `spec-N` handle
 //   ac-9  a refetch after someone else's placement re-sorts the board
 
@@ -243,14 +244,94 @@ describe('ac-5 — a drop onto a slot in another column moves phase, then places
     expect(placeSpecsMock).not.toHaveBeenCalled();
   });
 
-  it("a drop on a column's empty area is a phase move only", async () => {
+  it('a drop on a column with no cards is a phase move only, so the card keeps its place', async () => {
     tagAc(`${AC}/ac-5`);
     await renderBoard();
-    dragOnto(d1, column('verify'), null);
-    await waitFor(() => expect(updateDocStatusMock).toHaveBeenCalledWith('d1', 'verify'));
+    // Build has no cards: nothing to place against.
+    dragOnto(d1, column('build'), null);
+    await waitFor(() => expect(updateDocStatusMock).toHaveBeenCalledWith('d1', 'build'));
     expect(placeSpecsMock).not.toHaveBeenCalled();
-    // It keeps its place: last by key, so last in verify too.
-    await waitFor(() => expect(titlesIn('verify')).toEqual(['Title v1', 'Title v2', 'Title d1']));
+    await waitFor(() => expect(titlesIn('build')).toEqual(['Title d1']));
+  });
+
+  it('a drop in the space below the last card lands at the bottom of that column (L5)', async () => {
+    tagAc(`${AC}/ac-5`);
+    await renderBoard();
+    // d2 holds the lowest draft key, so without a slot it would sort above v1/v2.
+    dragOnto(d2, within(column('verify')).getByTestId('column-tail'), null);
+    await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-12'], { after: 'spec-22' }));
+    expect(updateDocStatusMock).toHaveBeenCalledWith('d2', 'verify');
+    await waitFor(() => expect(titlesIn('verify')).toEqual(['Title v1', 'Title v2', 'Title d2']));
+  });
+});
+
+describe('M2 — the card menu reorders without a drag (WCAG 2.2 SC 2.5.7)', () => {
+  // Not "Move to another memex", which is a different action.
+  const MOVES = ['Move to top', 'Move up', 'Move down'];
+  const menuOf = (title: string) =>
+    within(cardOf(title)).getByRole('button', { name: `Actions for ${title}` });
+  const itemsOf = (title: string) => {
+    fireEvent.click(menuOf(title));
+    const labels = screen.getAllByRole('menuitem').map((m) => m.textContent?.trim());
+    fireEvent.keyDown(document, { key: 'Escape' });
+    return labels;
+  };
+
+  it('offers Move to top / Move up / Move down, hidden at the edge a card cannot pass', async () => {
+    tagAc(`${AC}/ac-1`);
+    await renderBoard();
+    // draft shows d2, d3, d1.
+    expect(itemsOf('Title d2').filter((l) => MOVES.includes(l ?? ''))).toEqual(['Move down']);
+    expect(itemsOf('Title d3').filter((l) => MOVES.includes(l ?? ''))).toEqual(['Move to top', 'Move up', 'Move down']);
+    expect(itemsOf('Title d1').filter((l) => MOVES.includes(l ?? ''))).toEqual(['Move to top', 'Move up']);
+  });
+
+  it('Move up places the card before the visible card above, and announces it politely', async () => {
+    tagAc(`${AC}/ac-1`);
+    await renderBoard();
+    fireEvent.click(menuOf('Title d1'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-11'], { before: 'spec-13' }));
+    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d1', 'Title d3']));
+    const announcer = screen.getByTestId('board-announcer');
+    expect(announcer).toHaveAttribute('aria-live', 'polite');
+    await waitFor(() => expect(announcer).toHaveTextContent('spec-11 moved up'));
+  });
+
+  it('Move to top sends top, and Move down sends after the visible card below', async () => {
+    tagAc(`${AC}/ac-1`);
+    await renderBoard();
+    fireEvent.click(menuOf('Title d3'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to top' }));
+    await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-13'], { top: true }));
+    fireEvent.click(menuOf('Title d2'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-12'], { after: 'spec-11' }));
+  });
+
+  it('a failed move shows a notice and the card goes back', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    placeSpecsMock.mockRejectedValue(new Error('boom'));
+    await renderBoard();
+    fireEvent.click(menuOf('Title d1'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    expect(await screen.findByTestId('board-notice')).toHaveTextContent('spec-11');
+    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']));
+    err.mockRestore();
+  });
+
+  it('Done cards get no Move items', async () => {
+    tagAc(`${AC}/ac-1`);
+    await renderBoard();
+    fireEvent.click(screen.getByRole('button', { name: /Expand Done column/ }));
+    expect(itemsOf('Title x1').filter((l) => MOVES.includes(l ?? ''))).toEqual([]);
+  });
+
+  it('the drop-only elements stay out of the accessibility tree', async () => {
+    tagAc(`${AC}/ac-1`);
+    await renderBoard();
+    for (const tail of screen.getAllByTestId('column-tail')) expect(tail).toHaveAttribute('aria-hidden', 'true');
   });
 });
 

@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { compareBoardOrder, keyBetween } from '@memex/shared';
 
-import { dropTarget, orderColumn, provisionalKey } from './boardOrder';
+import { columnOf, dropTarget, orderColumn, provisionalKey } from './boardOrder';
 import type { DocSummary } from '../../api/types';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-455/acs';
@@ -74,6 +74,25 @@ describe('orderColumn — the order a column shows', () => {
       card('mid', { status: 'done', boardKey: 'V001V', statusChangedAt: '2026-06-01T00:00:00Z' }),
     ];
     expect(orderColumn('done', docs).map((d) => d.id)).toEqual(['late', 'mid', 'early']);
+  });
+
+  it('compares keys as bytes, not by locale (Z sorts before a)', () => {
+    tagAc(`${AC}/ac-2`);
+    // localeCompare would put 'a' before 'Z'; Postgres COLLATE "C" and
+    // compareBoardOrder put 'Z' (0x5A) before 'a' (0x61).
+    const docs = [card('lower', { boardKey: 'Va00V' }), card('upper', { boardKey: 'VZ00V' })];
+    expect(orderColumn('build', docs).map((d) => d.id)).toEqual(['upper', 'lower']);
+  });
+
+  it('Done breaks a completion-time tie by id', () => {
+    tagAc(`${AC}/ac-6`);
+    const at = '2026-07-01T00:00:00Z';
+    const docs = [
+      card('z', { status: 'done', statusChangedAt: at, boardKey: 'V000V' }),
+      card('a', { status: 'done', statusChangedAt: at, boardKey: 'V009V' }),
+    ];
+    expect(orderColumn('done', docs).map((d) => d.id)).toEqual(['a', 'z']);
+    expect(orderColumn('done', [...docs].reverse()).map((d) => d.id)).toEqual(['a', 'z']);
   });
 
   it('does not reorder the array it was given', () => {
@@ -138,15 +157,21 @@ describe('dropTarget — where a drop on a slot places the card', () => {
     expect(dropTarget(column, 'x', 1.5)).toBeNull();
   });
 
-  it('reads only the VISIBLE neighbours, so a filtered column anchors as the full one would', () => {
+  it('reads only the VISIBLE neighbours: a hidden card is never the anchor', () => {
     tagAc(`${AC}/ac-3`);
-    // Full column: 1, h, 2 (h is hidden by a tag filter). Filtered: 1, 2.
+    // Full column: 1, h, 2 — h is hidden by a tag filter, so the filtered
+    // column shows 1, 2. Dropping between 1 and 2 on the filtered board must
+    // anchor on spec-1 (the card the person sees above the slot), never on h,
+    // which sits between them in the full column.
     const full = [card('1'), card('h'), card('2')];
     const filtered = [card('1'), card('2')];
-    // Dropping directly below spec-1 on the full board and between 1 and 2 on
-    // the filtered board both have spec-1 as the visible card above.
-    expect(dropTarget(filtered, 'x', 1)).toEqual(dropTarget(full, 'x', 1));
-    expect(dropTarget(filtered, 'x', 0)).toEqual(dropTarget(full, 'x', 0));
+    expect(dropTarget(filtered, 'x', 1)).toEqual({ after: 'spec-1' });
+    expect(dropTarget(full, 'x', 2)).toEqual({ after: 'spec-h' });
+    // Below the last visible card: after spec-2 on both, as nothing is hidden there.
+    expect(dropTarget(filtered, 'x', 2)).toEqual(dropTarget(full, 'x', 3));
+    // A filtered drag of a card whose full-column neighbour is hidden: spec-2
+    // dragged above spec-1 goes before spec-1, wherever h sits.
+    expect(dropTarget(filtered, '2', 0)).toEqual({ before: 'spec-1' });
   });
 });
 
@@ -179,8 +204,38 @@ describe('provisionalKey — the key a card holds until the server answers', () 
     expect(provisionalKey(board, 'b', { top: true })).toBe(keyBetween(null, 'V000V'));
   });
 
+  it('a tie on the drop side yields no provisional key rather than landing a slot off', () => {
+    tagAc(`${AC}/ac-1`);
+    // b and b2 share a key (two concurrent placements into one gap). No key
+    // lands between them, so the card waits for the server, which separates
+    // the tie (dec-4).
+    const tied = [...board, card('b2', { boardKey: 'V001V' })];
+    expect(provisionalKey(tied, 'c', { after: 'spec-b' })).toBeNull();
+    expect(provisionalKey(tied, 'c', { before: 'spec-b2' })).toBeNull();
+    // Away from the tie a key is still offered.
+    expect(provisionalKey(tied, 'c', { after: 'spec-a' })).toBe(keyBetween('V000V', 'V001V'));
+  });
+
+  it('a malformed key the generator refuses yields null, and nothing throws', () => {
+    tagAc(`${AC}/ac-1`);
+    const bad = [card('a', { boardKey: 'not a key!' }), card('b', { boardKey: 'V001V' })];
+    expect(() => provisionalKey(bad, 'b', { after: 'spec-a' })).not.toThrow();
+    expect(provisionalKey(bad, 'b', { after: 'spec-a' })).toBeNull();
+  });
+
   it('an unknown anchor yields no provisional key (the server key arrives instead)', () => {
     tagAc(`${AC}/ac-1`);
     expect(provisionalKey(board, 'a', { after: 'spec-nope' })).toBeNull();
+  });
+});
+
+describe('columnOf — the column a status renders in', () => {
+  it('maps legacy statuses to the column they show in, and drops non-board ones', () => {
+    tagAc(`${AC}/ac-2`);
+    expect(columnOf('review')).toBe('specify');
+    expect(columnOf('implementation')).toBe('build');
+    expect(columnOf('verify')).toBe('verify');
+    expect(columnOf('done')).toBe('done');
+    expect(columnOf('approved')).toBeNull();
   });
 });

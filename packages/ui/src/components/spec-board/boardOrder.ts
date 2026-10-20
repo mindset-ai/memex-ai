@@ -41,6 +41,21 @@ function byCompletionNewestFirst(x: DocSummary, y: DocSummary): number {
   return dy - dx || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 }
 
+/**
+ * The board column a status renders in: legacy `review` / `implementation` map to
+ * `specify` / `build` (doc-10 backfill), and anything that is not a board phase
+ * (`approved`, a non-Spec status) has no column. The page buckets cards by this,
+ * and a drop compares against it, so a legacy-status card dropped in the column
+ * it is shown in is not mistaken for a cross-column move.
+ */
+export function columnOf(status: string): SpecKanbanStatus | null {
+  if (status === 'review') return 'specify';
+  if (status === 'implementation') return 'build';
+  return (BOARD_COLUMNS as readonly string[]).includes(status) ? (status as SpecKanbanStatus) : null;
+}
+
+const BOARD_COLUMNS: readonly SpecKanbanStatus[] = ['draft', 'specify', 'build', 'verify', 'done'];
+
 /** The cards of one column, in the order that column shows them. Returns a new array. */
 export function orderColumn(column: SpecKanbanStatus, docs: readonly DocSummary[]): DocSummary[] {
   return [...docs].sort(column === 'done' ? byCompletionNewestFirst : byBoardOrder);
@@ -83,7 +98,9 @@ export function dropTarget(
  * the anchor and its neighbour in the loaded board order. The loaded board may be
  * tag-filtered, so this neighbour can differ from the server's, but it still
  * lands the card between the same VISIBLE cards. Null when the anchor is not
- * loaded or no key fits; the card then waits for the server.
+ * loaded, when the anchor is tied with its neighbour on the drop side (no key
+ * lands between two equal keys; the server separates the tie, dec-4), or when no
+ * key fits; the card then waits for the server instead of landing a slot off.
  */
 export function provisionalKey(
   boardDocs: readonly DocSummary[],
@@ -96,9 +113,10 @@ export function provisionalKey(
     const handle = 'after' in target ? target.after : target.before;
     const at = board.findIndex((d) => d.handle === handle);
     if (at < 0) return null;
-    return 'after' in target
-      ? keyBetween(board[at]!.boardKey, board[at + 1]?.boardKey ?? null)
-      : keyBetween(board[at - 1]?.boardKey ?? null, board[at]!.boardKey);
+    const anchor = board[at]!.boardKey;
+    const neighbour = ('after' in target ? board[at + 1] : board[at - 1])?.boardKey ?? null;
+    if (neighbour === anchor) return null;
+    return 'after' in target ? keyBetween(anchor, neighbour) : keyBetween(neighbour, anchor);
   } catch {
     // A tied or exhausted gap the generator refuses: the server re-keys it
     // (dec-4), so the card simply waits for the server's answer.

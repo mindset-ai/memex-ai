@@ -1,10 +1,10 @@
-import { useState, type DragEvent, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type Dispatch, type SetStateAction } from 'react';
 import { DONE_GATE_BLOCKED, placeSpecs, updateDocStatus, type PlacementTarget } from '../api/client';
 import { ApiError } from '../api/errors';
 import { type DocSummary } from '../api/types';
 import { useTelemetry } from './useTelemetry';
 import { type SpecKanbanStatus } from '../components/spec-board/types';
-import { dropTarget, provisionalKey } from '../components/spec-board/boardOrder';
+import { columnOf, dropTarget, provisionalKey } from '../components/spec-board/boardOrder';
 
 interface UseSpecBoardArgs {
   // The current board docs + their setter — the drop handler reads the dragged
@@ -35,8 +35,8 @@ export interface GateBlockedDrop {
 
 /**
  * spec-455 t-6 — a drop onto a slot between cards: slot `index` of the column's
- * VISIBLE cards as rendered (`cards`). A drop with no slot is a drop on the
- * column's empty area.
+ * VISIBLE cards as rendered (`cards`). A drop with no slot is a drop on a column
+ * with no cards to place against.
  */
 export interface DropSlot {
   index: number;
@@ -49,6 +49,9 @@ export interface HoverSlot {
   index: number;
 }
 
+/** spec-455 (WCAG 2.2 SC 2.5.7): the non-drag reorder verbs on a card's menu. */
+export type MoveVerb = 'to top' | 'up' | 'down';
+
 export interface SpecBoardDnd {
   draggingId: string | null;
   dragOverColumn: SpecKanbanStatus | null;
@@ -59,7 +62,15 @@ export interface SpecBoardDnd {
   handleDragEnd: () => void;
   /** `slot` is the hovered slot index when the pointer is over a card. */
   handleDragOver: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus, slot?: number | null) => void;
+  /** The pointer left `column` (the column decides what "left" means). */
+  handleDragLeave: (column: SpecKanbanStatus) => void;
   handleDrop: (e: DragEvent<HTMLElement>, column: SpecKanbanStatus, slot?: DropSlot | null) => Promise<void>;
+  /** spec-455: place a card from its menu — the non-drag path to the same order. */
+  moveCard: (doc: DocSummary, target: PlacementTarget, verb: MoveVerb) => Promise<void>;
+  /** Screen-reader announcement of the last menu move (a polite live region). */
+  announcement: string;
+  /** A visible notice when a placement failed and the card went back. */
+  notice: string | null;
   /** spec-566 ac-29: set when a drop hit the done-gate. The page renders the
    *  override affordance from it; null the rest of the time. */
   gateBlocked: GateBlockedDrop | null;
@@ -70,6 +81,16 @@ export interface SpecBoardDnd {
 }
 
 const anchorKind = (t: PlacementTarget) => ('top' in t ? 'top' : 'after' in t ? 'after' : 'before');
+const NOTICE_MS = 5000;
+
+/** The card as it was: what a rollback restores, and nothing else. */
+type CardPlace = Pick<DocSummary, 'id' | 'status' | 'boardKey' | 'statusChangedAt'>;
+const placeOf = (d: DocSummary): CardPlace => ({
+  id: d.id,
+  status: d.status,
+  boardKey: d.boardKey,
+  statusChangedAt: d.statusChangedAt,
+});
 
 /**
  * The Specs board drag-and-drop state machine, lifted out of SpecList (spec-365
@@ -81,8 +102,13 @@ const anchorKind = (t: PlacementTarget) => ('top' in t ? 'top' : 'after' in t ? 
  *    optimistic, rolled back on failure, `board.reorder_drag`). Across columns
  *    the phase move runs first and a refused move places nothing. Done is
  *    date-ordered, so a drop there is a phase move only, as is a drop on a
- *    column's empty area;
+ *    column with no cards. The card menu's Move items take the same path;
  *  - the read-only guard, and the Done-column auto-expand-on-drop.
+ *
+ * Replies can arrive out of order (a retried request can land after a later
+ * move's), so every move takes a per-card sequence number and a reply is applied
+ * only while its move is still that card's latest. A rollback restores only the
+ * moved card's own fields, never a whole-board snapshot.
  */
 export function useSpecBoard({
   docs,
@@ -95,6 +121,35 @@ export function useSpecBoard({
   const [dragOverColumn, setDragOverColumn] = useState<SpecKanbanStatus | null>(null);
   const [hoverSlot, setHoverSlot] = useState<HoverSlot | null>(null);
   const [gateBlocked, setGateBlocked] = useState<GateBlockedDrop | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const moveSeq = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  /** Start a move of `docId`; the returned check says whether it is still the latest. */
+  const beginMove = (docId: string) => {
+    const n = (moveSeq.current.get(docId) ?? 0) + 1;
+    moveSeq.current.set(docId, n);
+    return () => moveSeq.current.get(docId) === n;
+  };
+
+  /** Patch one card in place; the rest of the board is untouched. */
+  const patchCard = (docId: string, patch: Partial<DocSummary>) =>
+    setDocs((prev) => prev.map((d) => (d.id === docId ? { ...d, ...patch } : d)));
+
+  /** Put one card back exactly where it was (phase, key, completion date). */
+  const restoreCard = ({ id, ...was }: CardPlace) => patchCard(id, was);
+
+  /** The optimistic fields for a card moving into `column`. */
+  const movedInto = (doc: DocSummary, column: SpecKanbanStatus): Partial<DocSummary> =>
+    columnOf(doc.status) === column
+      ? {}
+      : { status: column, ...(column === 'done' ? { statusChangedAt: new Date().toISOString() } : {}) };
 
   const handleDragStart = (e: DragEvent<HTMLElement>, docId: string) => {
     setDraggingId(docId);
@@ -119,24 +174,30 @@ export function useSpecBoard({
     }
   };
 
-  /** Set one card's key without touching anything else on it (or on the board). */
-  const setKey = (docId: string, boardKey: DocSummary['boardKey']) =>
-    setDocs((prev) => prev.map((d) => (d.id === docId ? { ...d, boardKey } : d)));
+  const handleDragLeave = (column: SpecKanbanStatus) => {
+    setDragOverColumn((c) => (c === column ? null : c));
+    setHoverSlot((s) => (s?.column === column ? null : s));
+  };
 
   /**
    * Place one card at `target` (its provisional key is already applied). On
-   * success the server's key replaces the provisional one; on failure the card's
-   * key goes back to `restoreKey`. Only the key is restored, so a phase move that
-   * already succeeded stands.
+   * success the server's key replaces the provisional one; on failure only the
+   * key goes back, so a phase move that already succeeded stands. Either reply
+   * is dropped if a later move of the same card has started since.
    */
-  const place = async (doc: DocSummary, target: PlacementTarget, restoreKey: DocSummary['boardKey']) => {
+  const place = async (doc: DocSummary, target: PlacementTarget, isLatest: () => boolean): Promise<boolean> => {
     try {
       const { placed } = await placeSpecs([doc.handle], target);
       const mine = placed.find((p) => p.handle === doc.handle);
-      if (mine) setKey(doc.id, mine.boardKey);
+      if (mine && isLatest()) patchCard(doc.id, { boardKey: mine.boardKey });
+      return true;
     } catch (err) {
       console.error('Failed to place spec', err);
-      setKey(doc.id, restoreKey);
+      if (isLatest()) {
+        patchCard(doc.id, { boardKey: doc.boardKey });
+        setNotice(`Couldn't move ${doc.handle}. It's back where it was.`);
+      }
+      return false;
     }
   };
 
@@ -155,9 +216,12 @@ export function useSpecBoard({
     if (!current) return;
 
     // spec-455: Done is ordered by completion date, never by the board order, so
-    // a slot there means nothing; no slot means the column's empty area.
+    // a slot there means nothing; no slot means a column with nothing to place
+    // against.
     const target = slot && column !== 'done' ? dropTarget(slot.cards, docId, slot.index) : null;
-    const crossColumn = current.status !== column;
+    // Compared as the page buckets it, so a legacy `review` card dropped in the
+    // Specify column it is shown in is a reorder, not a phase move.
+    const crossColumn = columnOf(current.status) !== column;
     if (!crossColumn && !target) return;
 
     if (crossColumn) {
@@ -165,38 +229,51 @@ export function useSpecBoard({
       // (back-end); this captures whether drag-to-move is used vs the detail view.
       track('board.phase_drag', { from: current.status, to: column });
     }
-    if (target) track('board.reorder_drag', { phase: column, crossColumn, anchor: anchorKind(target) });
+    if (target) track('board.reorder_drag', { phase: column, crossColumn, anchor: anchorKind(target), via: 'drag' });
 
     // Promote the drag-time auto-expand to a sticky open state once a card
     // actually lands in Done, so the user can see what they just dropped.
     if (column === 'done') setDoneExpanded(true);
 
+    const isLatest = beginMove(docId);
+    const was = placeOf(current);
     const key = target ? provisionalKey(docs, docId, target) : null;
-    const previous = docs;
-    setDocs((prev) =>
-      prev.map((d) => (d.id === docId ? { ...d, status: column, ...(key ? { boardKey: key } : {}) } : d)),
-    );
+    patchCard(docId, { ...movedInto(current, column), ...(key ? { boardKey: key } : {}) });
 
     if (crossColumn) {
       try {
         await updateDocStatus(docId, column);
       } catch (err) {
-        // A refused phase move places nothing: the whole drop rolls back.
-        setDocs(previous);
+        // A refused phase move places nothing: the card goes back, phase and key.
+        if (isLatest()) restoreCard(was);
         // spec-566 dec-10 (ac-29) — the branch that separates this from
         // spec-391's reverted block. A gate refusal is not a fault: roll the card
         // back, AND hand the user the override. Rolling back in silence is what
         // "moving a card on the kanban must never error out" was really objecting
         // to, and it is what this branch exists to not do.
         if (err instanceof ApiError && err.code === DONE_GATE_BLOCKED) {
-          setGateBlocked({ docId, message: err.message, target: column });
+          if (isLatest()) setGateBlocked({ docId, message: err.message, target: column });
           return;
         }
         console.error('Failed to update status', err);
         return;
       }
+      // A later move of this card has taken over; its own reply decides.
+      if (!isLatest()) return;
     }
-    if (target) await place(current, target, current.boardKey);
+    if (target) await place(current, target, isLatest);
+  };
+
+  const moveCard = async (doc: DocSummary, target: PlacementTarget, verb: MoveVerb) => {
+    if (!canWrite) return;
+    const phase = columnOf(doc.status);
+    if (!phase || phase === 'done') return;
+    track('board.reorder_drag', { phase, crossColumn: false, anchor: anchorKind(target), via: 'menu' });
+    const isLatest = beginMove(doc.id);
+    const key = provisionalKey(docs, doc.id, target);
+    if (key) patchCard(doc.id, { boardKey: key });
+    const ok = await place(doc, target, isLatest);
+    if (ok && isLatest()) setAnnouncement(`${doc.handle} moved ${verb}`);
   };
 
   /**
@@ -209,15 +286,16 @@ export function useSpecBoard({
     const pending = gateBlocked;
     if (!pending) return;
     setGateBlocked(null);
-    const previous = docs;
-    setDocs((prev) =>
-      prev.map((d) => (d.id === pending.docId ? { ...d, status: pending.target } : d)),
-    );
+    const current = docs.find((d) => d.id === pending.docId);
+    if (!current) return;
+    const isLatest = beginMove(pending.docId);
+    const was = placeOf(current);
+    patchCard(pending.docId, movedInto(current, pending.target));
     try {
       await updateDocStatus(pending.docId, pending.target);
     } catch (err) {
       console.error('Failed to update status after override', err);
-      setDocs(previous);
+      if (isLatest()) restoreCard(was);
     }
   };
 
@@ -229,7 +307,11 @@ export function useSpecBoard({
     handleDragStart,
     handleDragEnd,
     handleDragOver,
+    handleDragLeave,
     handleDrop,
+    moveCard,
+    announcement,
+    notice,
     gateBlocked,
     clearGateBlocked: () => setGateBlocked(null),
     completeAfterOverride,
