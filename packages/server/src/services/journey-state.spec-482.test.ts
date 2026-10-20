@@ -93,14 +93,13 @@ describe("spec-482 t-11 — rail journeyMilestone semantics", () => {
       const journeySrc = readFileSync(join(here, "..", "journeys", "onboarding.ts"), "utf8");
       expect(journeySrc).toMatch(/id:\s*"create-spec",\s*completedBy:\s*"mcpToolCalled"/);
 
-      // UI component reads the same observed-traffic journeyMilestone (not mcpConnected).
-      // spec-582: accepts the internal journeyMilestones read (after the UI rename) and the
-      // pre-rename read, so this holds on either side of the UI boundary change.
+      // UI component reads the same observed-traffic journeyMilestone (not mcpConnected),
+      // through the internal journey-state name the UI client maps to (spec-582 dec-1).
       const uiSrc = readFileSync(
         join(here, "..", "..", "..", "ui", "src", "components", "home", "CreateSpecStep.tsx"),
         "utf8",
       );
-      expect(uiSrc).toMatch(/(?:journeyM|m)ilestones\?\.mcpToolCalled/);
+      expect(uiSrc).toMatch(/journeyMilestones\?\.mcpToolCalled/);
     });
   });
 });
