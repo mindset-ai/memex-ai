@@ -189,13 +189,14 @@ export async function updateDocVerb(
   // Tag writes route through the tags service (never raw inserts): applyTagString
   // handles create-or-pick + per-scope mutual exclusivity; removeTagString resolves
   // the existing tag and drops the link (no-op if absent). Attribution: the link's
-  // added_by is ctx.userId (mirrors the assign handler), and the channel records
-  // the actor *kind* on the bus event → activity_log (spec-122).
-  // spec-156 ac-19: derive the channel from the invoking surface instead of
-  // hardcoding `mcp` — the in-app agent path sets `in_app_agent`, so Pulse
-  // attributes agent-driven tagging correctly. Defaults to `mcp` for the MCP
-  // surface (and any ctx that doesn't set it).
-  const tagCtx = { channel: ctx.channel ?? "mcp", userId: ctx.userId };
+  // added_by is ctx.userId (mirrors the assign handler), and reqCtx carries the
+  // actor (actorUserId, plus actorName where the surface knows it; the tags service
+  // resolves it otherwise) and the channel onto the bus event → activity_log, so the
+  // row is never unattributed (std-32 cl-8; spec-590 t-5 — this was `{channel,
+  // userId}`, and userId is not a RequestCtx field). spec-156 ac-19: the channel
+  // follows the invoking surface (`in_app_agent` for the in-app agent), defaulting
+  // to `mcp`, as reqCtx does.
+  const tagCtx = reqCtx(ctx);
   const appliedTags: string[] = [];
   const removedTags: string[] = [];
   if (tagsToAdd) {
