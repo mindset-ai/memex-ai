@@ -49,10 +49,10 @@ vi.mock('../hooks/useMemexAccess', () => ({
 }));
 vi.mock('../hooks/useDriftInboxCount', () => ({ useDriftInboxCount: () => 0 }));
 vi.mock('../journeys/journeyStateCache', () => ({
-  getCachedJourneyState: () => ({ milestones: { mcpConnected: true } }),
+  getCachedJourneyState: () => ({ journeyMilestones: { mcpConnected: true } }),
 }));
 vi.mock('../api/journey', () => ({
-  fetchJourneyStateApi: () => Promise.resolve({ milestones: { mcpConnected: true } }),
+  fetchJourneyStateApi: () => Promise.resolve({ journeyMilestones: { mcpConnected: true } }),
 }));
 vi.mock('../hooks/useTelemetry', () => ({
   useTelemetry: () => ({ track: vi.fn(), optedOut: false, setOptOut: vi.fn() }),

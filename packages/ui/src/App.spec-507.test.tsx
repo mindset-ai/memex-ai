@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SessionPayload } from './api/client';
-import type { JourneyStateResponse } from './api/journey';
+import type { JourneyState } from './api/journey';
 import { resetCachedJourneyState, setCachedJourneyState } from './journeys/journeyStateCache';
 
 // spec-507 — the spec-444 welcome-video gate is retired. Four independent redirect
@@ -63,9 +63,9 @@ function makeSession(): SessionPayload {
   } as unknown as SessionPayload;
 }
 
-function journeyState(hasSpec: boolean): JourneyStateResponse {
+function journeyState(hasSpec: boolean): JourneyState {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: false,
       mcpToolCalled: false,
@@ -83,7 +83,7 @@ function journeyState(hasSpec: boolean): JourneyStateResponse {
   };
 }
 
-let journeyFetch: () => Promise<JourneyStateResponse> = () => new Promise(() => {});
+let journeyFetch: () => Promise<JourneyState> = () => new Promise(() => {});
 const fetchJourneyStateApi = vi.fn(() => journeyFetch());
 
 vi.mock('./api/journey', async () => {
