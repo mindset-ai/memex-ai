@@ -42,5 +42,8 @@ export declare function isJourneyPath(path: string): boolean;
 /** Every violation in `files`. Pure: reads only what it is given. */
 export declare function scan(files: readonly VocabFile[]): VocabViolation[];
 
+/** The tracked text files under `packages/` of the checkout at `root` (shells out to `git ls-files`). */
+export declare function readRepoFiles(root: string): VocabFile[];
+
 /** The report printed by the CLI for a scan result. */
 export declare function summarize(violations: readonly VocabViolation[]): string;

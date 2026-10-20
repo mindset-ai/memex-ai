@@ -6,18 +6,26 @@
 // nothing. Every failing form below must fail it, every named exception must pass,
 // and so must code that is about delivery milestones.
 //
-// The repo-scan twin (zero violations over `git ls-files packages`) lands with
-// spec-582 t-6, once the rename has: until then the real tree is red by design.
+// The repo-scan twin (spec-582 t-6, ac-1 / ac-4, at the end of this file) runs the
+// same scan over `git ls-files packages` and must find zero violations. It is the
+// lane CI runs: `make check` runs in no CI job.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, expect, it } from 'vitest';
 import {
   JOURNEY_KEYS,
   isJourneyPath,
+  readRepoFiles,
   scan,
   summarize,
 } from '../../../scripts/ci/check-journey-milestone-vocab.mjs';
 
+const AC_1 = 'mindset-prod/memex-building-itself/specs/spec-582/acs/ac-1';
+const AC_4 = 'mindset-prod/memex-building-itself/specs/spec-582/acs/ac-4';
 const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-582/acs/ac-8';
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 /** A path outside every journey path: only the repo-wide rule applies here. */
 const ELSEWHERE = 'packages/ui/src/components/GettingStartedCard.tsx';
@@ -367,5 +375,45 @@ describe('delivery-milestone code and the renamed spelling pass (spec-582 ac-4)'
     ].join('\n');
     expect(one(JOURNEY, renamed)).toEqual([]);
     expect(one('packages/server/src/services/journey-state.ts', renamed)).toEqual([]);
+  });
+});
+
+describe('the real tree (spec-582 t-6): the twin of `make check-journey-milestone-vocab`', () => {
+  it('`git ls-files packages` carries no journey-sense bare milestone', () => {
+    tagAc(AC_1);
+    tagAc(AC_4);
+    const files = readRepoFiles(REPO_ROOT);
+    // Non-vacuous: the scan read the tree, and the renamed journey code is in it.
+    expect(files.length).toBeGreaterThan(1000);
+    const journeyState = files.find((f) => f.path === 'packages/server/src/services/journey-state.ts');
+    expect(journeyState?.text).toContain('journeyMilestones');
+
+    const violations = scan(files);
+    expect(violations, summarize(violations)).toEqual([]);
+  }, 60_000);
+
+  it('the real journey code goes red if the rename is undone (the twin is not blind)', () => {
+    tagAc(AC_4);
+    const files = readRepoFiles(REPO_ROOT).filter((f) =>
+      [
+        'packages/server/src/services/journey-state.ts',
+        'packages/ui/src/journeys/landing.ts',
+        'packages/ui/src/components/GettingStartedCard.tsx',
+      ].includes(f.path),
+    );
+    expect(files).toHaveLength(3);
+    const reverted = files.map((f) => ({
+      path: f.path,
+      text: f.text.replace(/journeyMilestones/g, 'milestones').replace(/getUserJourneyMilestones/g, 'getUserMilestones'),
+    }));
+    const flagged = new Set(scan(reverted).map((v) => v.path));
+    expect([...flagged].sort()).toEqual(files.map((f) => f.path).sort());
+  }, 60_000);
+
+  it('`make check` runs the guard', () => {
+    tagAc(AC_4);
+    const makefile = readFileSync(join(REPO_ROOT, 'Makefile'), 'utf8');
+    expect(makefile).toMatch(/^check:.*\bcheck-journey-milestone-vocab\b/m);
+    expect(makefile).toMatch(/^check-journey-milestone-vocab:\r?\n\tnode scripts\/ci\/check-journey-milestone-vocab\.mjs\r?$/m);
   });
 });

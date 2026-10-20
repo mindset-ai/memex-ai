@@ -1,6 +1,6 @@
 // "milestone" means a delivery Milestone; the onboarding journey says journeyMilestone (spec-582).
 //
-//   node scripts/ci/check-journey-milestone-vocab.mjs    # offline lane (`make check`, from spec-582 t-6)
+//   node scripts/ci/check-journey-milestone-vocab.mjs    # offline lane (`make check`)
 //
 // Why this exists: the onboarding journey called its step-completion signals
 // "milestones" before Memex had Milestones. spec-582 renamed the journey sense to
@@ -245,12 +245,20 @@ export function summarize(violations) {
 /** Text files worth reading; binaries and lockfiles are skipped. */
 const SCANNED = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|md|sql|json|ya?ml|sh|css|html)$/;
 
+/**
+ * The tracked text files under `packages/` of the checkout at `root`: what the CLI
+ * scans, and what the `@memex/shared` twin scans, so the two lanes cannot drift.
+ */
+export function readRepoFiles(root) {
+  return execFileSync("git", ["ls-files", "packages"], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter((p) => SCANNED.test(p))
+    .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const paths = execFileSync("git", ["ls-files", "packages"], { cwd: root, encoding: "utf8" })
-    .split("\n")
-    .filter((p) => SCANNED.test(p));
-  const violations = scan(paths.map((path) => ({ path, text: readFileSync(join(root, path), "utf8") })));
+  const violations = scan(readRepoFiles(root));
   const report = summarize(violations);
   if (violations.length > 0) {
     console.error(report);
