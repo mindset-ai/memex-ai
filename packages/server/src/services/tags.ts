@@ -74,7 +74,7 @@
 // gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
-import { compareBoardOrder } from "@memex/shared";
+import { compareBoardOrder, TAG_PART_MAX_LENGTH } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
@@ -99,8 +99,9 @@ const SCOPE_SEPARATOR = "::";
 // spec-418 t-2 (ac-37): the boundary bound on a tag scope/value. An impl detail, not
 // a fork surface — chosen to comfortably hold any real `scope::value` while rejecting
 // the pathological (a pasted paragraph, a mangled control-char blob). Both parts share
-// the bound because they're the same kind of short human label.
-const MAX_TAG_PART_LENGTH = 128;
+// the bound because they're the same kind of short human label. Read from @memex/shared
+// so a client pre-check states the same number (spec-590, std-50).
+const MAX_TAG_PART_LENGTH = TAG_PART_MAX_LENGTH;
 
 // C0 controls (U+0000–U+001F) + DEL (U+007F). A tag is a short human label; a control
 // char in it is always corruption (accidental paste, mangled encoding), never intent.

@@ -1,0 +1,157 @@
+// spec-590 t-15 — the ranked list of milestones, re-ranked by drag or by each row's ⋯
+// menu (ac-7, ac-45). One labelled <ol>, in the server's priority order, numbered from 1.
+//
+// Drag: native HTML drag-and-drop, as the Specs board does it (spec-455). A drop over a
+// row lands in the gap above or below it, split at the row's midpoint; the gap becomes a
+// rank target by the board's own rule (rankMoves.dragRankTarget), and a drop where the
+// row already sits writes nothing. Pointer-only and hidden from assistive technology —
+// the ⋯ menu is the keyboard path, and it makes the same write.
+//
+// FOCUS (ac-45): a menu move re-inserts the moved <li>, and a real browser then drops
+// focus to <body>. So the list remembers which row's menu made the move and, each time
+// the rows re-render (the optimistic order, a rollback, the server's order), puts focus
+// back on that row's ⋯ button — but only while focus is lost or already there. It stops
+// following as soon as the person focuses or presses anything else.
+//
+// No overflow container: the ⋯ menu opens in place (for tab order), and a scroll box
+// would clip it on the last rows. Narrow screens get a two-line row instead.
+//
+// The list knows nothing about the server: it hands `onMove` a row and a rank target.
+
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import type { MilestoneListItem, MilestoneRankTarget } from '../../../api/milestones';
+import { HEADER_GRID, MilestoneRow, type MilestoneRowDrag } from './MilestoneRow';
+import { RowMoveMenu } from './RowMoveMenu';
+import { dragRankTarget, menuRankTarget } from './rankMoves';
+
+export interface MilestoneListProps {
+  items: readonly MilestoneListItem[];
+  /** False for a read-only visitor: no drag handles, no ⋯ menus. */
+  canWrite: boolean;
+  onMove: (item: MilestoneListItem, target: MilestoneRankTarget) => void;
+}
+
+/** Gap `i` is above row `i`, gap `i + 1` below it. A drag with no pointer position reads as the lower half. */
+function gapOf(e: DragEvent<HTMLElement>, i: number): number {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
+}
+
+export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [hoverGap, setHoverGap] = useState<number | null>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const followHandle = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const handle = followHandle.current;
+    if (!handle) return;
+    const button = Array.from(listRef.current?.querySelectorAll<HTMLElement>('li[data-handle]') ?? [])
+      .find((li) => li.dataset.handle === handle)
+      ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const active = document.activeElement;
+    if (button && (!active || active === document.body || active === button)) button.focus();
+  }, [items]);
+
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const row = e.target instanceof Element ? e.target.closest<HTMLElement>('li[data-handle]') : null;
+      if (row?.dataset.handle !== followHandle.current) followHandle.current = null;
+    };
+    const onPointer = () => {
+      followHandle.current = null;
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('mousedown', onPointer);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('mousedown', onPointer);
+    };
+  }, []);
+
+  const endDrag = () => {
+    setDraggingId(null);
+    setHoverGap(null);
+  };
+
+  // The line shows only where a drop would actually move the row.
+  const lineAt =
+    draggingId !== null && hoverGap !== null && dragRankTarget(items, draggingId, hoverGap) !== null ? hoverGap : null;
+
+  const dragFor = (item: MilestoneListItem, i: number): MilestoneRowDrag => ({
+    dragging: draggingId === item.id,
+    dropEdge: lineAt === i ? 'top' : lineAt === items.length && i === items.length - 1 ? 'bottom' : null,
+    onDragStart: (e) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', item.id);
+      setDraggingId(item.id);
+    },
+    onDragEnd: endDrag,
+    onDragOver: (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const gap = gapOf(e, i);
+      if (gap !== hoverGap) setHoverGap(gap);
+    },
+    onDrop: (e) => {
+      e.preventDefault();
+      const draggedId = e.dataTransfer.getData('text/plain') || draggingId;
+      const gap = gapOf(e, i);
+      endDrag();
+      const dragged = items.find((m) => m.id === draggedId);
+      const target = dragged ? dragRankTarget(items, dragged.id, gap) : null;
+      if (dragged && target) onMove(dragged, target);
+    },
+  });
+
+  const menuFor = (item: MilestoneListItem, i: number) => (
+    <RowMoveMenu
+      label={`Re-order ${item.title}`}
+      canMoveUp={i > 0}
+      canMoveDown={i < items.length - 1}
+      onMove={(verb) => {
+        const target = menuRankTarget(items, i, verb);
+        if (!target) return;
+        followHandle.current = item.handle;
+        onMove(item, target);
+      }}
+    />
+  );
+
+  return (
+    <div className="rounded-lg border border-edge-subtle">
+      <div
+        aria-hidden="true"
+        className={`${HEADER_GRID} px-3 py-2 border-b border-edge-subtle text-[11px] font-medium uppercase tracking-wider text-muted`}
+      >
+        <span />
+        <span className="text-right">#</span>
+        <span>Milestone</span>
+        <span>Stage</span>
+        <span>Specs</span>
+        <span>Target</span>
+        <span>Status</span>
+        <span />
+      </div>
+      <ol
+        ref={listRef}
+        aria-label="Milestones in priority order"
+        data-testid="milestones-list"
+        onDragLeave={(e) => {
+          // dragleave also fires crossing between rows; only leaving the list clears the line.
+          const to = e.relatedTarget;
+          if (!(to instanceof Node) || !e.currentTarget.contains(to)) setHoverGap(null);
+        }}
+      >
+        {items.map((item, i) => (
+          <MilestoneRow
+            key={item.id}
+            item={item}
+            drag={canWrite ? dragFor(item, i) : null}
+            menu={canWrite ? menuFor(item, i) : null}
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}

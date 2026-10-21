@@ -10,6 +10,16 @@ export type MilestoneReferenceKind = (typeof MILESTONE_REFERENCE_KINDS)[number];
 /** The caps on a milestone's references: label, note and url lengths, and how many. */
 export const MILESTONE_REFERENCE_LIMITS = { label: 200, note: 1000, url: 2048, count: 50 } as const;
 
+/** The longest milestone title (one line of plain text). */
+export const MILESTONE_TITLE_MAX = 500;
+
+/** The most assignees one create / update may name. */
+export const MILESTONE_ASSIGNEES_MAX = 100;
+
+/** A target date's year bounds: every accepted `YYYY-MM-DD` is one Postgres stores. */
+export const MILESTONE_TARGET_YEAR_MIN = 1970;
+export const MILESTONE_TARGET_YEAR_MAX = 9999;
+
 /** The most Specs one `order` call may name; a milestone's not-Done list is far shorter. */
 export const MILESTONE_ORDER_MAX = 500;
 

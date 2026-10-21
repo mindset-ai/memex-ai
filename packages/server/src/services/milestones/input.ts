@@ -11,6 +11,9 @@
 import {
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_TARGET_YEAR_MAX,
+  MILESTONE_TARGET_YEAR_MIN,
+  MILESTONE_TITLE_MAX,
   type MilestoneReferenceKind,
 } from "@memex/shared";
 import type { MilestoneReference } from "../../db/schema.js";
@@ -24,10 +27,10 @@ import { ValidationError } from "../../types/errors.js";
  */
 export { MILESTONE_REFERENCE_KINDS, type MilestoneReferenceKind };
 export const REFERENCE_LIMITS = MILESTONE_REFERENCE_LIMITS;
-const TITLE_MAX = 500;
+const TITLE_MAX = MILESTONE_TITLE_MAX;
 const STATEMENT_MAX = 2000;
-const TARGET_YEAR_MIN = 1970;
-const TARGET_YEAR_MAX = 9999;
+const TARGET_YEAR_MIN = MILESTONE_TARGET_YEAR_MIN;
+const TARGET_YEAR_MAX = MILESTONE_TARGET_YEAR_MAX;
 
 const REFERENCE_KEYS = new Set(["kind", "label", "url", "note"]);
 // C0 controls other than tab / newline / carriage return, and DEL: always corruption.
