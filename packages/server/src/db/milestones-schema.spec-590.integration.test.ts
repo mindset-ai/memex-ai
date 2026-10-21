@@ -23,8 +23,8 @@ import {
 import { makeTestMemex } from "../services/test-helpers.js";
 import { sweepActivityLog } from "../services/activity-log-sweep.js";
 
-// spec-590 t-3 — the milestone schema: migration 0165 (milestones, milestone_assignees,
-// milestone_acs, milestone_events) and 0166 (the two memexes settings), dec-9..dec-12.
+// spec-590 t-3 — the milestone schema: migration 0166 (milestones, milestone_assignees,
+// milestone_acs, milestone_events) and 0167 (the two memexes settings), dec-9..dec-12.
 //
 // The worker DB is already migrated, so these tests read and write the real result.
 // The revert is proven inside a transaction that is always rolled back, so the worker
@@ -37,10 +37,10 @@ const AC_27 = `${SPEC}/acs/ac-27`;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE = resolve(__dirname, "../../drizzle");
-const TABLES_MIGRATION = "0165_spec590_milestones.sql";
-const TABLES_REVERT = "reverts/0165_spec590_milestones.revert.sql";
-const SETTINGS_MIGRATION = "0166_spec590_memex_milestone_settings.sql";
-const SETTINGS_REVERT = "reverts/0166_spec590_memex_milestone_settings.revert.sql";
+const TABLES_MIGRATION = "0166_spec590_milestones.sql";
+const TABLES_REVERT = "reverts/0166_spec590_milestones.revert.sql";
+const SETTINGS_MIGRATION = "0167_spec590_memex_milestone_settings.sql";
+const SETTINGS_REVERT = "reverts/0167_spec590_memex_milestone_settings.revert.sql";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PgErr = { code?: string; constraint_name?: string };
@@ -603,7 +603,7 @@ describe("spec-590 ac-27: memexes.milestones_enabled and milestone_tag_group", (
 
 // ── the migration files and their reverts (std-39) ────────────────────────────
 
-describe("spec-590: migrations 0165 + 0166 and their reverts", () => {
+describe("spec-590: migrations 0166 + 0167 and their reverts", () => {
   it("each file bounds its lock waits before its first statement, as does each revert", () => {
     tagAc(AC_27);
     for (const file of [TABLES_MIGRATION, SETTINGS_MIGRATION]) {
@@ -617,14 +617,14 @@ describe("spec-590: migrations 0165 + 0166 and their reverts", () => {
 
   it("the ACCESS EXCLUSIVE on memexes is in a file that holds no other lock", () => {
     tagAc(AC_27);
-    // 0165 never alters memexes (it only references it), and 0166 alters nothing else.
+    // 0166 never alters memexes (it only references it), and 0167 alters nothing else.
     expect(statements(TABLES_MIGRATION).filter((s) => /ALTER TABLE\s+"?memexes"?/i.test(s))).toEqual([]);
     const settings = statements(SETTINGS_MIGRATION).slice(1);
     expect(settings).toHaveLength(2);
     for (const s of settings) expect(s).toMatch(/^ALTER TABLE "memexes" ADD COLUMN IF NOT EXISTS/);
   });
 
-  it("revert 0166 then 0165 removes both columns and all four tables, and the migrations then re-apply cleanly", async () => {
+  it("revert 0167 then 0166 removes both columns and all four tables, and the migrations then re-apply cleanly", async () => {
     tagAc(AC_27);
     tagAc(AC_22);
     const tables = sql`

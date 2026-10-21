@@ -172,14 +172,18 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
 
     // ── ac-10: ArrowDown moves the roving selection, Enter navigates ─────────
     // Two rows: the seeded Spec under Jump to, and the companion (whose text names
-    // the title) under content. cmdk auto-selects the first; ArrowDown must move
-    // the one selected option to the companion, ArrowUp back, and Enter navigates
-    // to the Spec the selection is on.
+    // the title) under content. ArrowDown must move the one selected option to the
+    // companion, ArrowUp back, and Enter navigates to the Spec the selection is on.
+    // The selection starts from the top row via Home: cmdk keeps the highlighted row
+    // across a query change while that row is still listed, and the companion was
+    // highlighted by the byline query above, so "the first row is selected" is not
+    // what a fresh title query leaves behind here.
     const selected = dialog.locator('[role="option"][aria-selected="true"]');
     const companionPath = `${nsSlug}/${mxSlug}/specs/${bylineHandle}`;
     await expect(
       dialog.locator(`[data-testid="search-result"][data-path="${companionPath}"]`),
     ).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Home");
     await expect(selected).toHaveCount(1);
     await expect(selected).toHaveAttribute("data-path", `${nsSlug}/${mxSlug}/specs/${specHandle}`);
     await page.keyboard.press("ArrowDown");

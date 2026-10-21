@@ -15,7 +15,7 @@ import {
   type SeededMilestone,
 } from "./helpers/milestones.js";
 
-// Journey 101 (spec-590 t-20) — journey B: the ranked Milestones page, and a Memex
+// Journey 102 (spec-590 t-20; numbered 101 until t-26) — journey B: the ranked Milestones page, and a Memex
 // with Milestones off (std-28; prototype story 4 without filters or pausing).
 //
 //   1. Three seeded milestones list in rank order, each row with its stage, Specs,
@@ -60,7 +60,7 @@ test.afterEach(async ({}, testInfo) => {
   await emitAcEvents(
     acRefs,
     testInfo.status === "passed" ? "pass" : "fail",
-    `packages/ui/e2e/journey-101-spec-590-milestones-page.spec.ts::${testInfo.title}`,
+    `packages/ui/e2e/journey-102-spec-590-milestones-page.spec.ts::${testInfo.title}`,
     testInfo.duration,
   );
 });
@@ -241,7 +241,7 @@ async function tabUntilFocused(page: Page, target: Locator, maxPresses = 200): P
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
-  const ranked = await seedRankedTenant(resources, "j101a");
+  const ranked = await seedRankedTenant(resources, "j102a");
   const { tenant } = ranked;
   const [orchard, beacon, kestrel] = ranked.milestones;
 
@@ -292,7 +292,7 @@ test(T1, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
-  const ranked = await seedRankedTenant(resources, "j101b");
+  const ranked = await seedRankedTenant(resources, "j102b");
   const { tenant } = ranked;
   const [orchard, beacon, kestrel] = ranked.milestones;
 
@@ -359,7 +359,7 @@ test(T2, async ({ page, resources }) => {
 
 test(T3, async ({ page, resources }) => {
   // Milestones is off by default on every Memex; read it back rather than assume it.
-  const tenant = await seedOrgTenant({ slug: resources.slug("j101c") });
+  const tenant = await seedOrgTenant({ slug: resources.slug("j102c") });
   await seedSpec({ memexId: tenant.memexId, title: "Heron intake" });
   await expect(listMilestones(tenant.memexId)).resolves.toEqual([]);
 

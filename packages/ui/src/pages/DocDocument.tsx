@@ -777,6 +777,7 @@ export function DocDocument() {
       )}
       <AcPanel
         docId={doc.id}
+        canWrite={canWrite}
         specPhase={phase}
         /* spec-566 dec-7 (ac-22): a Spec-level count the AC rows cannot carry. */
         gateOverrides={doc.gateOverrides ?? 0}
@@ -1004,7 +1005,7 @@ export function DocDocument() {
               <span className="opacity-40">&middot;</span>
               <BylineAssignees docId={doc.id} />
               <span className="opacity-40">&middot;</span>
-              <TagPicker docId={doc.id} tags={doc.tags ?? []} onTagsChange={handleTagsChange} />
+              <TagPicker docId={doc.id} tags={doc.tags ?? []} onTagsChange={handleTagsChange} canWrite={canWrite} />
               {/* spec-535 dec-4: the SETTER lives here, where the requirement asked
                   for it. The warning is a banner near the title, not a chip on this
                   row — everything here is neutral grey metadata, and a danger signal

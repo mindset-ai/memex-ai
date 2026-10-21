@@ -35,10 +35,10 @@
 --     COLUMNs with no default (catalogue-only, no rewrite), the FK, and the two CHECKs.
 --     Adding a CHECK scans the table under that lock. It is NOT split into NOT VALID +
 --     VALIDATE (the 0161/0162, 0163/0164 pattern) on purpose: milestone_events is new in
---     this same release (0165), so when this file runs the table is empty everywhere;
+--     this same release (0166), so when this file runs the table is empty everywhere;
 --     and it is a page-only table, never on a request path outside milestones. The scan
 --     reads nothing and the lock is held for milliseconds.
---   • lock_timeout bounds every wait (as 0160/0161/0163/0165): if live traffic holds
+--   • lock_timeout bounds every wait (as 0160/0161/0163/0166): if live traffic holds
 --     either table for 5s the file fails fast, nothing is half-applied, and the next
 --     deploy retries it. While users is held, user writes (sign-up, profile) queue for at
 --     most that long.
@@ -47,12 +47,12 @@
 --   No new rows: adding a reason UPDATEs one existing row, once (a second add is refused
 --   by `reason IS NULL` in the UPDATE's WHERE). No new index: the write finds its row by
 --   primary key, and the history reads already ride (milestone_id, created_at). The user
---   FK has no index, like actor_user_id's (0165): it fires only on a user delete.
+--   FK has no index, like actor_user_id's (0166): it fires only on a user delete.
 --
--- RLS unchanged [std-36]: milestone_events is already a tenant table (0165); new
+-- RLS unchanged [std-36]: milestone_events is already a tenant table (0166); new
 -- columns inherit its policy.
 --
--- Revert: drizzle/reverts/0167_spec590_milestone_event_reason_added.revert.sql.
+-- Revert: drizzle/reverts/0168_spec590_milestone_event_reason_added.revert.sql.
 
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint

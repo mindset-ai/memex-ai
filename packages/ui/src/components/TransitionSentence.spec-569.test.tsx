@@ -61,7 +61,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
   it('fires in `build`, where spec-524 actually happened', () => {
     tagAc(AC(10));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({
           currentPhase: 'build',
           viewedTab: 'build',
@@ -78,7 +78,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
   it('fires in `verify` too', () => {
     tagAc(AC(10));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({
           currentPhase: 'verify',
           viewedTab: 'verify',
@@ -92,7 +92,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
   it('fires with ZERO decisions — the decision gate does not apply to it', () => {
     tagAc(AC(10));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({
           currentPhase: 'build',
           viewedTab: 'build',
@@ -113,7 +113,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
     // substring — true for any implementation. Caught in review by deleting the
     // guard and watching this file stay 8/8 green.
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({
           currentPhase: 'draft',
           viewedTab: 'build',
@@ -135,7 +135,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
     // component renders nothing — which reds the day `done` gains a forward
     // move and the clause starts earning its keep.
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({
           currentPhase: 'done',
           viewedTab: 'build',
@@ -149,7 +149,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
   it('does not double up when both a decision and a criterion are unreflected', () => {
     tagAc(AC(10));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({ narrativeStale: true, staleCriterionCount: 1 })}
       />,
     );
@@ -163,7 +163,7 @@ describe('spec-569 dec-2(b) — criteria get their own staleness path (ac-10)', 
 describe('spec-569 ac-11 — the decision path did NOT move', () => {
   it('a stale decision still renders spec-196 dec-3 copy, verbatim', () => {
     tagAc(AC(11));
-    render(<TransitionSentence {...props({ narrativeStale: true })} />);
+    render(<TransitionSentence canTransition {...props({ narrativeStale: true })} />);
     expect(text()).toContain(
       'The spec narrative must be updated to reflect the resolved decisions before this spec can move to Build — use the refresh action to generate the update prompt.',
     );
@@ -172,7 +172,7 @@ describe('spec-569 ac-11 — the decision path did NOT move', () => {
   it('an OPEN decision still suppresses the narrative blocker (spec-196 gating intact)', () => {
     tagAc(AC(11));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({ openDecisionCount: 1, narrativeStale: true })}
       />,
     );
@@ -183,7 +183,7 @@ describe('spec-569 ac-11 — the decision path did NOT move', () => {
   it('a stale DECISION outside `specify` still stays silent — only criteria cross phases', () => {
     tagAc(AC(11));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...props({ currentPhase: 'build', viewedTab: 'build', narrativeStale: true })}
       />,
     );

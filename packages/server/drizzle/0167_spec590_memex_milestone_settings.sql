@@ -7,8 +7,8 @@
 --     The tag group (a tag's `scope` text) whose tags bind milestones (dec-12).
 --
 -- ── STD-39, LOCK PROFILE ──
---   A file of its own, split out of 0165 on purpose. ADD COLUMN takes ACCESS EXCLUSIVE
---   on memexes, which every request reads to resolve its Memex. In 0165 that request
+--   A file of its own, split out of 0166 on purpose. ADD COLUMN takes ACCESS EXCLUSIVE
+--   on memexes, which every request reads to resolve its Memex. In 0166 that request
 --   would have come while the transaction already held SHARE ROW EXCLUSIVE on
 --   documents, tags and users (its FKs), so an ordinary "read memexes, then write
 --   documents" request could deadlock with the deploy. Here the transaction holds
@@ -25,7 +25,7 @@
 --
 -- RLS posture unchanged [std-36]: memexes is not a tenant table.
 --
--- Revert: drizzle/reverts/0166_spec590_memex_milestone_settings.revert.sql.
+-- Revert: drizzle/reverts/0167_spec590_memex_milestone_settings.revert.sql.
 
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint

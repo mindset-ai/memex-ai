@@ -26,18 +26,28 @@
 // Memex's: the message names only the handle the caller supplied.
 //
 // ATOMICITY AND LOCKING. The read of the order and every write commit in one
-// transaction. Before writing, the rows about to change — placed and re-keyed together —
-// are locked with SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the
-// same Specs always lock them in the same order and cannot deadlock, whatever order their
-// callers named them in. The mode is NO KEY UPDATE, not FOR UPDATE (spec-590 t-24, ac-49):
-// the UPDATE writes board_key and placed_* only, no key column, so it needs no more. It
-// still conflicts with itself, so placements and spec-590's `milestone order` (which locks
-// the same way) still queue on shared rows. It does NOT conflict with the KEY SHARE a
-// foreign-key check takes, and FOR UPDATE would: with it, "placement holds A and waits for
-// B; a tag apply holds B and waits for the tag-scope advisory lock; createMilestone holds
-// that lock and waits for KEY SHARE on A (milestone_events.spec_id)" is a deadlock cycle.
-// There is deliberately no board-wide lock or queue: the order is
-// read before those row locks, so last write wins. A concurrent placement can leave a tie
+// transaction. Before the read, the transaction holds the Memex's advisory lock SHARED
+// (`board_key_lock_id`, 0165): placements and Spec inserts share it and never block each
+// other, while an insert's compaction (which rewrites every key of the Memex) takes it
+// EXCLUSIVE, so a placement waits at most for one compacting transaction and never plans
+// from keys a compaction is about to replace. The advisory lock is taken FIRST, while the
+// transaction holds nothing, so that wait can never close a cycle. Before writing, the
+// rows about to change — placed and re-keyed together — are locked with
+// SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the same Specs always
+// lock them in the same order and cannot deadlock, whatever order their callers named them
+// in. 0165's re-seed and board_key_compact lock the same way.
+// The mode is NO KEY UPDATE, not FOR UPDATE (spec-590 t-24, ac-49; spec-455 t-9 reached
+// the same mode): the UPDATE writes board_key and placed_* only, no key column, so it
+// needs no more. It still conflicts with itself, so placements and spec-590's
+// `milestone order` (which locks the same way) still queue on shared rows. (`milestone
+// order` takes no advisory lock: it mints no key and reads the keys it writes only after
+// locking those rows, so a compaction cannot interleave with it — see its header.) It does NOT
+// conflict with the KEY SHARE a foreign-key check takes, and FOR UPDATE would: with it,
+// "placement holds A and waits for B; a tag apply holds B and waits for the tag-scope
+// advisory lock; createMilestone holds that lock and waits for KEY SHARE on A
+// (milestone_events.spec_id)" is a deadlock cycle.
+// There is deliberately no board-wide lock or queue: the order is read before those
+// row locks, so last write wins. A concurrent placement can leave a tie
 // (the next placement into that gap separates it), and a placement computed from a stale
 // read can land a Spec next to where a neighbour USED to be — e.g. T1 moves C while T2
 // places D after C's old position. That is the accepted cost of never blocking a drag.
@@ -173,6 +183,10 @@ export async function placeSpecs(
       },
       () =>
         db.transaction(async (tx): Promise<PlacementResult> => {
+          // Hold the Memex SHARED before reading the board (0165's board_key_lock_id):
+          // a compaction rewrites every key under it EXCLUSIVE, so keys planned from
+          // this read can never be written over a compaction committed in between.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(board_key_lock_id(${memexId}::uuid))`);
           const rows = await tx
             .select({
               id: documents.id,

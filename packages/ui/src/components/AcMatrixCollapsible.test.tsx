@@ -35,7 +35,7 @@ describe('AcMatrixCollapsible', () => {
       },
     ]);
 
-    render(<AcMatrixCollapsible acId="ac-uuid-1" testCount={1} />);
+    render(<AcMatrixCollapsible canDelete acId="ac-uuid-1" testCount={1} />);
 
     // Initially closed: no fetch fired, no matrix mounted.
     const wrapper = screen.getByTestId('ac-matrix-collapsible');
@@ -59,7 +59,7 @@ describe('AcMatrixCollapsible', () => {
     vi.mocked(fetchAcTestMatrix).mockResolvedValue([]);
 
     const { container } = render(
-      <AcMatrixCollapsible acId="ac-uuid-1" testCount={0} />,
+      <AcMatrixCollapsible canDelete acId="ac-uuid-1" testCount={0} />,
     );
     fireEvent.click(screen.getByRole('button', { name: /show test history/i }));
     await waitFor(() =>
@@ -83,8 +83,8 @@ describe('AcMatrixCollapsible', () => {
 
     render(
       <>
-        <AcMatrixCollapsible acId="ac-1" testCount={1} />
-        <AcMatrixCollapsible acId="ac-2" testCount={1} />
+        <AcMatrixCollapsible canDelete acId="ac-1" testCount={1} />
+        <AcMatrixCollapsible canDelete acId="ac-2" testCount={1} />
       </>,
     );
 
@@ -111,7 +111,7 @@ describe('AcMatrixCollapsible', () => {
     tagAc(`${B96}/acs/ac-10`);
     vi.mocked(fetchAcTestMatrix).mockResolvedValue([]);
 
-    render(<AcMatrixCollapsible acId="ac-uuid-1" testCount={0} />);
+    render(<AcMatrixCollapsible canDelete acId="ac-uuid-1" testCount={0} />);
     const toggle = screen.getByRole('button', { name: /show test history/i });
 
     fireEvent.click(toggle);
@@ -131,7 +131,7 @@ describe('AcMatrixCollapsible', () => {
     tagAc(`${B96}/acs/ac-1`);
     vi.mocked(fetchAcTestMatrix).mockRejectedValue(new Error('boom'));
 
-    render(<AcMatrixCollapsible acId="ac-uuid-1" />);
+    render(<AcMatrixCollapsible canDelete acId="ac-uuid-1" />);
     fireEvent.click(screen.getByRole('button', { name: /show test history/i }));
 
     await waitFor(() =>

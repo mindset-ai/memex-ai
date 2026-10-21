@@ -26,6 +26,8 @@ import {
   tasks,
   docSections,
   docComments,
+  memexes,
+  namespaces,
 } from "../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
 import { formatArchivedDocStub } from "../services/archived-docs.js";
@@ -894,6 +896,17 @@ function buildAgentCtx(
   };
 }
 
+// The bound Memex's `<namespace>/<memex>` path (lowercase, as parseRef yields).
+async function boundMemexPath(memexId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ ns: namespaces.slug, mx: memexes.slug })
+    .from(memexes)
+    .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
+    .where(eq(memexes.id, memexId))
+    .limit(1);
+  return row ? `${row.ns}/${row.mx}`.toLowerCase() : null;
+}
+
 async function resolveRefForAgent(
   ref: string,
   boundMemexId: string,
@@ -902,12 +915,22 @@ async function resolveRefForAgent(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
+  // spec-596 t-6 (std-7): the resolver takes no caller identity, so its not-found
+  // reason and redirect targets describe OTHER Memexes too. Outside the bound
+  // Memex every answer is the same not-found; only a redirect INTO the bound
+  // Memex (its own rename) is told.
+  const bound = await boundMemexPath(boundMemexId);
+  const inBound = (ns: string, mx: string) => `${ns}/${mx}` === bound;
+  const outside = new NotFoundError(`Ref "${ref}" not found.`);
   const result = await resolveCanonicalRef(parsed.ref);
   if ("redirected" in result) {
+    const target = parseRef(result.newRef);
+    if (!target.ok || !inBound(target.ref.namespace, target.ref.memex)) throw outside;
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
   }
+  if (!inBound(parsed.ref.namespace, parsed.ref.memex)) throw outside;
   if ("notFound" in result) {
     throw new NotFoundError(`Ref "${ref}" not found (${result.reason})`);
   }

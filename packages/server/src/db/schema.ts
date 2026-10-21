@@ -1827,11 +1827,11 @@ export const memexes = pgTable(
     // blocker; this column is how the SPA knows whether to show it. Existing rows were
     // backfilled to now() by migration 0127 (they already carry their content).
     provisionedAt: timestamp("provisioned_at", { withTimezone: true }),
-    // spec-590 dec-11 (0166): the per-Memex Milestones switch — the only switch, default
+    // spec-590 dec-11 (0167): the per-Memex Milestones switch — the only switch, default
     // off, set by an org admin through PATCH /memexes/:id. Off hides milestones and keeps
     // their data; the tag service's bound-tag guards and scope history run either way.
     milestonesEnabled: boolean("milestones_enabled").notNull().default(false),
-    // spec-590 dec-11/dec-12 (0166): the tag group (a tag's `scope` text) whose tags
+    // spec-590 dec-11/dec-12 (0167): the tag group (a tag's `scope` text) whose tags
     // bind milestones. A Spec is in a milestone when it carries the milestone's bound
     // tag; changing this moves every bound tag into the new group (dec-12).
     milestoneTagGroup: text("milestone_tag_group").notNull().default("milestone"),
@@ -4448,7 +4448,7 @@ export type SpecLifecycleEvent = InferSelectModel<typeof specLifecycleEvents>;
 export type SpecLifecycleEventInsert = InferInsertModel<typeof specLifecycleEvents>;
 
 // ══════════════════════════════════════
-// Milestones (spec-590, migration 0165; the memexes settings are 0166)
+// Milestones (spec-590, migration 0166; the memexes settings are 0167)
 // ══════════════════════════════════════
 //
 // A milestone is a `documents` row (doc_type 'milestone', handle ms-N: title,
@@ -4672,7 +4672,7 @@ export const milestoneEvents = pgTable(
     actorName: text("actor_name"),
     channel: text("channel").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    // dec-16 (t-25, migration 0167): who added the reason later, and when, for a
+    // dec-16 (t-25, migration 0168): who added the reason later, and when, for a
     // spec_joined / spec_left row recorded without one. The actor columns above stay the
     // scope change's own; these are the reason's. Name and time are set together; the
     // user id is cleared alone when that user is deleted, as actor_user_id is.

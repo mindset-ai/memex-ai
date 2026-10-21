@@ -35,8 +35,10 @@ import {
 //
 // Seeding goes over the env-gated test surface [per std-28]; navigation is
 // path-based [per std-2]. Each test gets its own fresh tenant, so the board holds
-// exactly the Specs the test seeded, in creation order (a new Spec is appended to
-// the bottom of the board order, ac-7).
+// exactly the Specs the test seeded. A new Spec lands at the TOP of its column
+// (dec-5, ac-7), so each test seeds its Specs in REVERSE of the order it wants the
+// board to show — `seedInDisplayOrder` — and a board that put new Specs anywhere
+// else would fail the first order check of every test.
 
 const AC455 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-455/acs/ac-${n}`;
 const ACS_BY_TEST: Record<string, string[]> = {};
@@ -106,6 +108,14 @@ async function reloadBoard(page: Page): Promise<void> {
   });
 }
 
+/** Seed `titles` so the Draft column lists them in that order: each new Spec tops
+ *  its column (dec-5), so they are created last-first. Returns their doc ids. */
+async function seedInDisplayOrder(memexId: string, titles: readonly string[]): Promise<Record<string, string>> {
+  const ids: Record<string, string> = {};
+  for (const title of [...titles].reverse()) ids[title] = (await seedSpec({ memexId, title })).docId;
+  return ids;
+}
+
 const isPlacement = (method: string, url: string) => method === "POST" && url.includes("/docs/placement");
 
 const placementSaved = (page: Page) =>
@@ -166,7 +176,7 @@ ACS_BY_TEST[T1] = [AC455(22), AC455(1)];
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j100a") });
   const titles = ["Alpha ledger", "Bravo export", "Charlie import"] as const;
-  for (const title of titles) await seedSpec({ memexId: tenant.memexId, title });
+  await seedInDisplayOrder(tenant.memexId, titles);
 
   await openBoard(page, tenant);
   await expectOrder(page, "draft", ["Alpha ledger", "Bravo export", "Charlie import"], titles);
@@ -204,8 +214,7 @@ ACS_BY_TEST[T2] = [AC455(22), AC455(5)];
 test(T2, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j100b") });
   const titles = ["Mover draft", "Stayer draft", "Papa spec", "Quebec spec", "Romeo spec"] as const;
-  const ids: Record<string, string> = {};
-  for (const title of titles) ids[title] = (await seedSpec({ memexId: tenant.memexId, title })).docId;
+  const ids = await seedInDisplayOrder(tenant.memexId, titles);
   for (const title of ["Papa spec", "Quebec spec", "Romeo spec"]) {
     await setDocStatus({ memexId: tenant.memexId, docId: ids[title]!, status: "specify" });
   }
@@ -245,10 +254,8 @@ test(T3, async ({ page, resources }) => {
   // Board order: tagged and untagged Specs interleaved.
   const titles = ["Tango one", "Uniform plain", "Tango two", "Victor plain", "Tango three"] as const;
   const tagged = new Set(["Tango one", "Tango two", "Tango three"]);
-  for (const title of titles) {
-    const { docId } = await seedSpec({ memexId: tenant.memexId, title });
-    if (tagged.has(title)) await seedTags({ memexId: tenant.memexId, docId, tags: [tag] });
-  }
+  const ids = await seedInDisplayOrder(tenant.memexId, titles);
+  for (const title of tagged) await seedTags({ memexId: tenant.memexId, docId: ids[title]!, tags: [tag] });
 
   await openBoard(page, tenant);
   await expectOrder(page, "draft", [...titles], titles);
@@ -289,10 +296,9 @@ ACS_BY_TEST[T4] = [AC455(22), AC455(6)];
 
 test(T4, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j100d") });
-  // Board order is creation order: Delta one, Delta two, Delta three, Echo late.
+  // Board order: Delta one, Delta two, Delta three, Echo late.
   const titles = ["Delta one", "Delta two", "Delta three", "Echo late"] as const;
-  const ids: Record<string, string> = {};
-  for (const title of titles) ids[title] = (await seedSpec({ memexId: tenant.memexId, title })).docId;
+  const ids = await seedInDisplayOrder(tenant.memexId, titles);
   await setDocStatus({ memexId: tenant.memexId, docId: ids["Echo late"]!, status: "build" });
 
   // Completed in an order that disagrees with the board order: two, three, one.

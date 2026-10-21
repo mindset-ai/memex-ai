@@ -56,6 +56,21 @@
 //     placeSpecs to it as well): with FOR UPDATE, "order holds A and waits for B; the apply holds B and waits for the
 //     advisory lock; the create holds it and waits for KEY SHARE on A" is a cycle.
 //   - a phase change or any other single-row writer holds one row — no cycle.
+//   - spec-455's compaction (0165, board_key_compact, run by a Spec insert's trigger)
+//     never waits: it TRIES the Memex's advisory lock and takes the Spec rows NOWAIT, so
+//     it cannot sit in a cycle. While this write holds member rows, a compaction is
+//     refused (55P03) and deferred to a later insert; while a compaction holds them, this
+//     write's row-lock statement queues — holding nothing yet — until it commits.
+// SPEC-455's PER-MEMEX LOCK (board_key_lock_id) is deliberately NOT taken here. placeSpecs
+// needs it because it reads the whole board, plans NEW keys between neighbours it never
+// locks, and only then locks the rows it writes, so a compaction committed in between
+// would leave its keys planned from an order that no longer exists. This write mints no
+// key: it reads the keys it writes only AFTER locking exactly those rows (READ COMMITTED,
+// a fresh snapshot per statement), so a compaction either commits before that read — and
+// the keys handed out are the compacted ones — or is deferred until this commits. The
+// outer preview read may be stale; it decides only whether to write at all. Pinned by
+// "a compaction that commits while the order waits…" in order.spec-590.integration.test.ts,
+// which goes red if the plan is taken from the preview.
 // The re-check is exact only for changes that take a member's row lock: going Done or
 // being archived update the row itself, and a tag REMOVE must lock the Spec row too —
 // t-8 makes removeTagFromDoc take lockSpecRow, and the two ship together. A Spec JOINING

@@ -7,8 +7,9 @@
 //   - a member gives a reason-less scope change its reason; the history read returns it
 //     with the event id the page addresses it by and who added it, and when; the
 //     scope change's own actor stays; no history row is added (ac-48, ac-50);
-//   - the gates: anonymous 401, a non-member and a public-Memex visitor the same 404,
-//     switch off the fixed sentence, an unknown body key refused;
+//   - the gates: anonymous 401, a caller who cannot read the Memex the plain 404 (std-7),
+//     a public-Memex visitor (who can read) spec-596's read-only 403, switch off the fixed
+//     sentence, an unknown body key refused;
 //   - the refusals reach the client with their status: already has a reason 409, wrong
 //     kind 400, another Memex's or an unknown event 404 (std-7).
 //
@@ -28,12 +29,13 @@ vi.hoisted(() => {
 
 import { db } from "../db/connection.js";
 import { app } from "../app.js";
-import { memexes, milestoneEvents, namespaces, orgMemberships, users } from "../db/schema.js";
+import { memexes, milestoneEvents, namespaces, orgMemberships, userMemexAccess, users } from "../db/schema.js";
 import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { createDocDraft } from "../services/documents.js";
 import { MILESTONES_DISABLED_MESSAGE } from "../services/milestones/index.js";
+import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 const run = crypto.randomUUID().slice(0, 8);
@@ -218,7 +220,7 @@ describe("adding a reason later over REST", () => {
 });
 
 describe("the route's gates", () => {
-  it("anonymous is 401; a non-member and a public-Memex visitor get the same 404; nothing is written", async () => {
+  it("anonymous is 401; a caller who cannot read gets the plain 404, a public-Memex visitor the read-only 403; nothing is written", async () => {
     tagAc(AC(48));
     const ms = await reasonlessJoin(home, owner);
     const path = at(home, reasonPath(ms.handle, ms.event.id));
@@ -227,10 +229,18 @@ describe("the route's gates", () => {
     expect(outsiderRes.status).toBe(404);
     expect(await json(outsiderRes)).toEqual({ error: "Not found" });
 
+    // Before any visit the outsider cannot read the public Memex either: the same 404.
     const open = await reasonlessJoin(pub, owner);
-    const visitor = await call(outsider, "POST", at(pub, reasonPath(open.handle, open.event.id)), { reason: "Visitor" });
-    expect(visitor.status).toBe(404);
-    expect(await json(visitor)).toEqual({ error: "Not found" });
+    const openPath = at(pub, reasonPath(open.handle, open.event.id));
+    const unvisited = await call(outsider, "POST", openPath, { reason: "Not yet a visitor" });
+    expect(unvisited.status).toBe(404);
+    expect(await json(unvisited)).toEqual({ error: "Not found" });
+    // A recorded visit (spec-111) lets them read; spec-596's write gate then refuses the
+    // write with 403 and the read-only sentence, before the route runs (dec-1, dec-2).
+    await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
+    const visitor = await call(outsider, "POST", openPath, { reason: "Visitor" });
+    expect(visitor.status).toBe(403);
+    expect(await json(visitor)).toEqual({ error: READ_ONLY_PUBLIC_MESSAGE });
     expect((await history(home, owner, ms.handle)).find((e) => e.id === ms.event.id)?.reason).toBeNull();
     expect((await history(pub, owner, open.handle)).find((e) => e.id === open.event.id)?.reason).toBeNull();
   });

@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { compareBoardOrder } from "@memex/shared";
+import { boardSeedKey, compareBoardOrder } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import { documents, memexes } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
@@ -463,5 +463,35 @@ describe("reorderMilestoneSpecs — locks (std-39)", () => {
     }
     // Nothing landed: m2 (which the trigger let through) was rolled back with the rest.
     expect(await board(s.memex.memexId)).toEqual(was);
+  });
+
+  it("a compaction that commits while the order waits is the one it re-orders: no pre-compaction key is written (spec-455 t-9)", async () => {
+    tagAc(AC(34));
+    const s = await scenario("msordc");
+    // tx A is a compacting Spec insert, stood in for by what 0165's trigger does: the
+    // Memex's advisory lock EXCLUSIVE, then board_key_compact, which locks every Spec row
+    // in id order and rewrites every key to a short seed, the board order unchanged. The
+    // order starts meanwhile: its preview reads the OLD keys, then it must wait for the
+    // rows and plan from the keys the compaction left — never write an old key back
+    // among the new ones (the race spec-455 t-9 closed for placeSpecs).
+    let op: Promise<unknown> = Promise.resolve();
+    const rewritten = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(board_key_lock_id(${s.memex.memexId}::uuid))`);
+      const [row] = (await tx.execute(
+        sql`SELECT board_key_compact(${s.memex.memexId}::uuid) AS n`,
+      )) as unknown as Array<{ n: number }>;
+      op = reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, handles([s.m4, s.m3, s.m2, s.m1]));
+      expect(await settledOrWaiting(tx, op)).toBe("waiting");
+      return row.n;
+    });
+    await op;
+    // Precondition: the compaction really did replace keys the order had already read.
+    expect(rewritten).toBeGreaterThan(0);
+    const now = await board(s.memex.memexId);
+    // Exactly the compacted keys (positions 1..8 as seeds): nothing minted, nothing stale.
+    expect(keysOf(now)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => boardSeedKey(n)).sort());
+    expect(now.map((r) => r.handle)).toEqual(
+      handles([s.before, s.m4, s.m3, s.between, s.done, s.m2, s.m1, s.after]),
+    );
   });
 });

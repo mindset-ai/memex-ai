@@ -6,8 +6,9 @@
 // gates on Memex write access (canWriteMemex, std-4 — no per-Spec role), builds the
 // rest_ui RequestCtx and calls placeSpecs. So what is pinned here is the surface:
 //   • a member places (after / before / top / a group) and the DB order follows;
-//   • a non-member, and a signed-in visitor of a PUBLIC Memex (read access only),
-//     are refused with the same 404 a missing Memex gets (std-7), nothing written;
+//   • a non-member is refused with the same 404 a missing Memex gets (std-7), and a
+//     signed-in visitor of a PUBLIC Memex (read access only) with the session write
+//     gate's 403 (spec-596 dec-1 — they can already read it); nothing written;
 //   • an absent, archived or other-Memex handle all give one 404 body (std-7);
 //   • a malformed body is a 400;
 //   • the row records channel rest_ui and the placer (std-32).
@@ -36,6 +37,7 @@ import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { archiveDoc, createDocDraft } from "../services/documents.js";
 import { recordPublicMemexVisit } from "../services/users.js";
+import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-455/acs/ac-${n}`;
 
@@ -140,12 +142,12 @@ beforeAll(async () => {
 describe("POST /docs/placement — a member places (ac-1, ac-23)", () => {
   it("places after, before and at the top; the response and the DB order agree", async () => {
     tagAc(AC(1));
-    const a = await makeSpec("A");
-    const b = await makeSpec("B");
+    // A new Spec lands at the top of its column (dec-5), so they are created last-first.
     const c = await makeSpec("C");
+    const b = await makeSpec("B");
+    const a = await makeSpec("A");
     const before = await order();
-    // New Specs land at the bottom, in creation order.
-    expect(before.slice(-3)).toEqual([a, b, c]);
+    expect(before.slice(0, 3)).toEqual([a, b, c]);
 
     // c directly after a.
     let res = await place({ handles: [c], after: a });
@@ -207,18 +209,19 @@ describe("POST /docs/placement — who may place (ac-1)", () => {
     expect(await keysSnapshot()).toBe(snapshot);
   });
 
-  it("refuses a read-only visitor of a PUBLIC Memex with the same 404 (canWriteMemex)", async () => {
+  it("refuses a read-only visitor of a PUBLIC Memex at the write gate (403, spec-596 dec-1)", async () => {
     tagAc(AC(1));
     const s = await makeSpec("Visitor target");
-    // A signed-in non-member who has visited a public Memex passes the strict
-    // session middleware with read access; only the write check stops them.
+    // A signed-in non-member who has visited a public Memex resolves read access;
+    // the strict session middleware's write gate refuses them before the handler
+    // (whose own canWriteMemex check stays as defence in depth).
     await db.update(memexes).set({ visibility: "public" }).where(eq(memexes.id, memexId));
     try {
       await recordPublicMemexVisit(visitor.userId, memexId);
       const snapshot = await keysSnapshot();
       const res = await place({ handles: [s], top: true }, visitor.bearer);
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: "Not found" });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: READ_ONLY_PUBLIC_MESSAGE });
       expect(await keysSnapshot()).toBe(snapshot);
     } finally {
       await db.update(memexes).set({ visibility: "private" }).where(eq(memexes.id, memexId));

@@ -5,7 +5,7 @@
 // and only the page's "Move here" demands a reason (dec-15). So a spec_joined /
 // spec_left row can carry none; this write explains it after the fact. It sets `reason`
 // on that ONE row and stamps who added it and when in the row's own reason_added_*
-// columns (0167). The row's actor, channel, kind, values and created_at stay the scope
+// columns (0168). The row's actor, channel, kind, values and created_at stay the scope
 // change's own, and no new milestone_events row is written: adding a reason is not a
 // scope change.
 //

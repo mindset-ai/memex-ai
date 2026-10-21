@@ -8,7 +8,7 @@ import { db } from "./connection.js";
 import { documents, memexes, milestoneEvents, milestones, tags, users, type MilestoneEventInsert } from "./schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 
-// spec-590 t-25 (dec-16; ac-50) — migration 0167: who added a scope change's reason
+// spec-590 t-25 (dec-16; ac-50) — migration 0168: who added a scope change's reason
 // later, and when. Three nullable columns on milestone_events and the CHECKs that keep
 // them honest. No column on documents. The worker DB is already migrated; the revert is
 // proven inside a transaction that is always rolled back.
@@ -19,8 +19,8 @@ const AC_21 = `${SPEC}/acs/ac-21`;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE = resolve(__dirname, "../../drizzle");
-const MIGRATION = "0167_spec590_milestone_event_reason_added.sql";
-const REVERT = "reverts/0167_spec590_milestone_event_reason_added.revert.sql";
+const MIGRATION = "0168_spec590_milestone_event_reason_added.sql";
+const REVERT = "reverts/0168_spec590_milestone_event_reason_added.revert.sql";
 const COLUMNS = ["reason_added_by_user_id", "reason_added_by_name", "reason_added_at"] as const;
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -233,7 +233,7 @@ describe("spec-590 ac-50: milestone_events — who added a reason later, and whe
   });
 });
 
-describe("spec-590 ac-50: migration 0167 and its revert", () => {
+describe("spec-590 ac-50: migration 0168 and its revert", () => {
   it("bounds its lock waits, takes users before milestone_events, and states its lock profile", () => {
     tagAc(AC_50);
     const stmts = statements(MIGRATION);

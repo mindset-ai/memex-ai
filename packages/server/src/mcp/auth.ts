@@ -49,6 +49,15 @@ export function isUuid(s: string): boolean {
   return UUID_RE.test(s);
 }
 
+// spec-596 t-4 (std-7): the ONE refusal for a missing namespace, a missing Memex,
+// and a Memex the caller cannot reach — identical, so a caller cannot tell which
+// Memexes exist. `label` is the identifier the caller supplied; when only an
+// internal id is known it is omitted rather than echoing a UUID back.
+function memexNotFound(label?: string): McpAuthError {
+  const named = label ? `Memex "${label}"` : "Memex";
+  return new McpAuthError(`${named} not found. Call list_memexes() to see the Memexes you can access.`);
+}
+
 // Resolves a memex hint (`<namespace>/<memex>` slash form, bare namespace slug, or
 // UUID) to a memexId after verifying the user is an active member.
 //
@@ -147,7 +156,7 @@ async function resolveWorkspaceId(
         // hold the membership row, so the consumer needs no extra lookup.
         const autoPickedRef =
           chosen ? `${chosen.slug}/${chosen.memexSlug}` : undefined;
-        return { memexId: recent, slug: chosen?.slug, autoPicked: true, autoPickedRef };
+        return { memexId: recent, slug: autoPickedRef, autoPicked: true, autoPickedRef };
       }
       // No prior activity to default to → fall through to the hard error; never guess.
     }
@@ -163,15 +172,13 @@ async function resolveWorkspaceId(
   }
 
   let memex: { id: string; namespaceId: string } | undefined;
-  let slug: string | undefined;
+  // spec-596 t-4: the label every refusal names — the identifier as the caller
+  // supplied it, so a missing and an unreachable Memex read identically.
+  let label: string = memexArg.trim();
 
   if (isUuid(memexArg)) {
     const m = await db.query.memexes.findFirst({ where: eq(memexes.id, memexArg) });
-    if (m) {
-      memex = { id: m.id, namespaceId: m.namespaceId };
-      const ns = await db.query.namespaces.findFirst({ where: eq(namespaces.id, m.namespaceId) });
-      slug = ns?.slug;
-    }
+    if (m) memex = { id: m.id, namespaceId: m.namespaceId };
   } else {
     // F.5: parsing is a single split on '/'.
     // b-42 t-3 — bare-namespace form (no `/`) was previously auto-resolved when
@@ -188,6 +195,7 @@ async function resolveWorkspaceId(
     }
     const nsSlug = trimmed.slice(0, slashIndex);
     const mxSlug = trimmed.slice(slashIndex + 1);
+    label = trimmed;
     if (!nsSlug || !mxSlug || mxSlug.includes("/")) {
       throw new McpAuthError(
         `Invalid memex identifier "${memexArg}". Expected \`<namespace>/<memex>\` (e.g. "mindset/website-rewrite"). Call list_memexes() to see available identifiers.`,
@@ -196,12 +204,7 @@ async function resolveWorkspaceId(
     const ns = await db.query.namespaces.findFirst({
       where: eq(namespaces.slug, nsSlug),
     });
-    if (!ns) {
-      throw new McpAuthError(
-        `Namespace "${nsSlug}" not found. Call list_memexes() to see available identifiers.`,
-      );
-    }
-    slug = ns.slug;
+    if (!ns) throw memexNotFound(label);
     const m = await db.query.memexes.findFirst({
       where: (row, { and: andCond, eq: eqCond }) =>
         andCond(eqCond(row.namespaceId, ns.id), eqCond(row.slug, mxSlug)),
@@ -209,13 +212,9 @@ async function resolveWorkspaceId(
     if (m) memex = { id: m.id, namespaceId: m.namespaceId };
   }
 
-  if (!memex) {
-    throw new McpAuthError(
-      `Memex "${memexArg}" not found. Use \`<namespace>/<memex>\` form (e.g. "mindset/website-rewrite"). Call list_memexes() to see available identifiers.`,
-    );
-  }
+  if (!memex) throw memexNotFound(label);
 
-  return { memexId: memex.id, slug };
+  return { memexId: memex.id, slug: label };
 }
 
 // spec-471 dec-1 #3: the caller's most-recently-active memex, restricted to the
@@ -285,10 +284,7 @@ async function assertReadAccessAndWriteFlag(
   if (!canRead) {
     // std-7: a non-member hitting a private memex must be indistinguishable
     // from one that does not exist. Reuse the membership-miss message.
-    const label = slugForError ? `"${slugForError}"` : `"${memexId}"`;
-    throw new McpAuthError(
-      `You are not a member of Memex ${label}. Use list_memexes() to see your Memexes.`,
-    );
+    throw memexNotFound(slugForError);
   }
   // Anonymous callers can never write. For authenticated callers, write access
   // is the existing membership predicate.
@@ -310,14 +306,9 @@ async function loadMemexAndNamespace(
   ns: { kind: string; ownerUserId: string | null; ownerOrgId: string | null };
 }> {
   const memex = await db.query.memexes.findFirst({ where: eq(memexes.id, memexId) });
-  if (!memex) {
-    const label = slugForError ? `"${slugForError}"` : `"${memexId}"`;
-    throw new McpAuthError(`Memex ${label} not found.`);
-  }
+  if (!memex) throw memexNotFound(slugForError);
   const ns = await db.query.namespaces.findFirst({ where: eq(namespaces.id, memex.namespaceId) });
-  if (!ns) {
-    throw new McpAuthError(`Memex namespace not found.`);
-  }
+  if (!ns) throw memexNotFound(slugForError);
   return {
     memex: { id: memex.id, namespaceId: memex.namespaceId, visibility: memex.visibility },
     ns: { kind: ns.kind, ownerUserId: ns.ownerUserId, ownerOrgId: ns.ownerOrgId },
@@ -403,10 +394,7 @@ export async function assertMembershipForMemex(
 
   const allowed = await canWriteMemex(userId, memexId, slugForError, orgFilter);
   if (!allowed) {
-    const label = slugForError ? `"${slugForError}"` : `"${memexId}"`;
-    throw new McpAuthError(
-      `You are not a member of Memex ${label}. Use list_memexes() to see your Memexes.`,
-    );
+    throw memexNotFound(slugForError);
   }
 }
 
@@ -422,7 +410,9 @@ export async function resolveMemexFromEntity(
   orgFilter?: string | null,
 ): Promise<string> {
   const memexId = await lookupMemexIdForEntity(kind, id);
-  await assertMembershipForMemex(userId, memexId, undefined, orgFilter);
+  await asEntityNotFound(kind, id, () =>
+    assertMembershipForMemex(userId, memexId, undefined, orgFilter),
+  );
   return memexId;
 }
 
@@ -436,7 +426,24 @@ export async function resolveMemexFromEntityForRead(
   orgFilter?: string | null,
 ): Promise<{ memexId: string; readOnly: boolean }> {
   const memexId = await lookupMemexIdForEntity(kind, id);
-  return assertReadAccessAndWriteFlag(userId, memexId, undefined, orgFilter);
+  return asEntityNotFound(kind, id, () =>
+    assertReadAccessAndWriteFlag(userId, memexId, undefined, orgFilter),
+  );
+}
+
+// spec-596 t-4 (std-7): an entity in a Memex the caller cannot reach reads exactly
+// like an entity that does not exist — the same text lookupMemexIdForEntity throws.
+async function asEntityNotFound<T>(kind: string, id: string, gate: () => Promise<T>): Promise<T> {
+  try {
+    return await gate();
+  } catch (err) {
+    if (err instanceof McpAuthError) throw entityNotFound(kind, id);
+    throw err;
+  }
+}
+
+function entityNotFound(kind: string, id: string): McpAuthError {
+  return new McpAuthError(`${kind} "${id}" not found.`);
 }
 
 // Internal: walk an entity UUID to its owning memexId without authorization.
@@ -497,9 +504,7 @@ async function lookupMemexIdForEntity(
     }
   }
 
-  if (!memexId) {
-    throw new McpAuthError(`${kind} "${id}" not found.`);
-  }
+  if (!memexId) throw entityNotFound(kind, id);
 
   return memexId;
 }

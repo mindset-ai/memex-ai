@@ -63,7 +63,7 @@ describe('spec-325 — section-level comments render in the gutter (dec-2, dec-4
   it('a section-level comment (no anchorSnippet, no body marker) renders a gutter indicator (ac-6)', () => {
     tagAc(AC(6));
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection()}
         sectionNumber={1}
         commentCount={1}
@@ -79,7 +79,7 @@ describe('spec-325 — section-level comments render in the gutter (dec-2, dec-4
     tagAc(AC(6));
     const user = userEvent.setup();
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection()}
         sectionNumber={1}
         commentCount={1}
@@ -96,7 +96,7 @@ describe('spec-325 — section-level comments render in the gutter (dec-2, dec-4
   it('positions a lone section-level indicator at the section top (ac-7)', () => {
     tagAc(AC(7));
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection()}
         sectionNumber={1}
         commentCount={1}
@@ -110,7 +110,7 @@ describe('spec-325 — section-level comments render in the gutter (dec-2, dec-4
   it('stacks a section-level indicator below a top-of-body span indicator on collision (ac-7)', () => {
     tagAc(AC(7));
     render(
-      <SectionCard
+      <SectionCard canWrite
         // span comment c-1 carries a marker (measured to top 0 in jsdom); c-2 is section-level.
         section={makeSection({ content: `Intro ${endMarker(1)} body.` })}
         sectionNumber={1}
@@ -131,7 +131,7 @@ describe('spec-325 — section-level comments render in the gutter (dec-2, dec-4
   it('does not regress span-only rendering: a span comment still renders its indicator (ac-4)', () => {
     tagAc(AC(4));
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro ${endMarker(1)} body.` })}
         sectionNumber={1}
         commentCount={1}
@@ -148,7 +148,7 @@ describe('spec-325 — a deep-link emulates a click on the gutter card (dec-1, d
     tagAc(AC(3)); // scope: the comment's content is visible alongside its section, not stranded
     tagAc(AC(8));
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection()}
         sectionNumber={1}
         commentCount={1}
@@ -169,7 +169,7 @@ describe('spec-325 — a deep-link emulates a click on the gutter card (dec-1, d
     tagAc(AC(3)); // scope: the anchored passage's comment content is visible alongside it
     tagAc(AC(8));
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro ${endMarker(2)} body.` })}
         sectionNumber={1}
         commentCount={1}
@@ -186,7 +186,7 @@ describe('spec-325 — a deep-link emulates a click on the gutter card (dec-1, d
 
   it('does nothing when this section does not own the deep-linked comment', async () => {
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection()}
         sectionNumber={1}
         commentCount={1}

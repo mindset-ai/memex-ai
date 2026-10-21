@@ -2,7 +2,7 @@
 --
 -- A milestone is a `documents` row (doc_type 'milestone', handle ms-N) plus its own
 -- fields, which live in four new tables beside it rather than as nullable columns on
--- documents (dec-11). The two memexes settings are 0166, a file of their own (see the
+-- documents (dec-11). The two memexes settings are 0167, a file of their own (see the
 -- lock profile below).
 --
 --   1. milestones (1:1 with documents). document_id is PK. (document_id, memex_id) is a
@@ -67,7 +67,7 @@
 --   • That is why the memexes ADD COLUMNs are NOT here. ADD COLUMN takes ACCESS
 --     EXCLUSIVE on memexes, which every request reads to resolve its Memex; asking for it
 --     while holding SHARE ROW EXCLUSIVE on documents / tags / users would let an ordinary
---     "read memexes, then write documents" request deadlock with the deploy. 0166 runs
+--     "read memexes, then write documents" request deadlock with the deploy. 0167 runs
 --     them in a transaction of their own that holds nothing else.
 --   • lock_timeout bounds the wait for every lock (as 0160/0161/0163): if live traffic
 --     holds a parent for 5s the file fails fast and the next deploy retries.
@@ -97,7 +97,7 @@
 --   pg-policy parity test checks. 0081's default privileges already cover new tables;
 --   the GRANTs are explicit anyway, as 0135 explains.
 --
--- Revert: drizzle/reverts/0165_spec590_milestones.revert.sql (after 0166's).
+-- Revert: drizzle/reverts/0166_spec590_milestones.revert.sql (after 0167's).
 
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint

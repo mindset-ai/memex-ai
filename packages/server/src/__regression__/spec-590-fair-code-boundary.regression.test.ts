@@ -53,8 +53,8 @@ const ANCHORS = [
   "packages/server/src/routes/milestones.ts",
   "packages/server/src/agent/handlers/milestones.ts",
   "packages/server/src/agent/handlers/milestone-reads.ts",
-  "packages/server/drizzle/0165_spec590_milestones.sql",
-  "packages/server/drizzle/0166_spec590_memex_milestone_settings.sql",
+  "packages/server/drizzle/0166_spec590_milestones.sql",
+  "packages/server/drizzle/0167_spec590_memex_milestone_settings.sql",
   "packages/shared/src/milestones.ts",
   "packages/ui/src/api/milestones.ts",
 ];

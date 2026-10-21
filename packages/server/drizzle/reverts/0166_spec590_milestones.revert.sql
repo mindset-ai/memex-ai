@@ -1,4 +1,4 @@
--- spec-590 t-3: revert 0165 — the milestone tables. Run 0166's revert first.
+-- spec-590 t-3: revert 0166 — the milestone tables. Run 0167's revert first.
 --
 -- Drops the four milestone tables (their policies, indexes and constraints go with
 -- them). Children first: milestone_events, milestone_acs and milestone_assignees
@@ -15,7 +15,7 @@
 -- wait, as in the migration. Run it in a quiet window.
 --
 -- Then un-record the file so the runner would apply it again:
---   psql "$DATABASE_URL" -c "DELETE FROM manual_migrations WHERE filename = '0165_spec590_milestones';"
+--   psql "$DATABASE_URL" -c "DELETE FROM manual_migrations WHERE filename = '0166_spec590_milestones';"
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -73,7 +73,7 @@ export interface TransitionSentenceProps {
    * (they're the page's phase status) but the transition questions and Yes/No
    * buttons never appear (spec-182 issue-1).
    */
-  canTransition?: boolean;
+  canTransition: boolean;
   /** Total decisions on the Spec — distinguishes "none created" from "open". */
   totalDecisionCount?: number;
   /** Unresolved decisions (shared countUnresolvedDecisions semantics). */
@@ -255,7 +255,7 @@ export function TransitionSentence({
   doc,
   currentPhase,
   viewedTab,
-  canTransition = true,
+  canTransition,
   totalDecisionCount = 0,
   openDecisionCount = 0,
   hasAcceptanceCriteria = false,
