@@ -58,6 +58,7 @@ function makeDoc(overrides: Partial<Doc> = {}): Doc {
     placedByName: null,
     placedAt: null,
     placedChannel: null,
+    pausedAt: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

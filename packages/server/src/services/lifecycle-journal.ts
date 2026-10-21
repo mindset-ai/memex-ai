@@ -43,7 +43,12 @@ export type LifecycleEventKind =
   | "spec_reopened"
   // spec-583 dec-5 (0160): a supersession accepted IN PLACE — same handle, new
   // statement. Not a status change, so it needs a kind of its own to be recorded.
-  | "ac_statement_revised";
+  | "ac_statement_revised"
+  // spec-589 dec-4 (0169): a pause, its end, and dec-1's proceed. Not spec-prefixed so
+  // a milestone pause (spec-592) can use them; spec-589 owns what they mean (c-3).
+  | "paused"
+  | "unpaused"
+  | "pause_overridden";
 
 export interface LifecycleEventInput {
   memexId: string;

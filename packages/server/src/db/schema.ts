@@ -246,6 +246,15 @@ export const documents = pgTable("documents", {
   placedByName: text("placed_by_name"),
   placedAt: timestamp("placed_at", { withTimezone: true }),
   placedChannel: text("placed_channel"),
+  // spec-589 dec-4 (migration 0169) — the PAUSE flag: set = paused, NULL = not. The
+  // time of the pause that is open now; re-pausing keeps it. The ONLY pause column:
+  // who paused it and why live in spec_lifecycle_events (kinds 'paused' / 'unpaused' /
+  // 'pause_overridden'), read by services/spec-pause.ts `latestPauseByDoc` for paused
+  // rows only. A column, not a journal lookup, because the resolver already loads the
+  // whole row on every agent call, so the workable gate (dec-1) reads it for free.
+  // Advisory: it stops agents' work calls until someone unpauses or proceeds, and
+  // never stops a person. Shared by Specs and milestones (spec-592).
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
 }, (table) => [
   unique("documents_memex_id_handle_unique").on(table.memexId, table.handle),
   index("documents_memex_id_idx").on(table.memexId),
@@ -4431,7 +4440,9 @@ export const specLifecycleEvents = pgTable(
     index("spec_lifecycle_events_brief_id_created_at_idx").on(table.briefId, table.createdAt),
     check(
       "spec_lifecycle_events_kind_valid",
-      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened', 'ac_statement_revised')`
+      // spec-589 (0169): 'paused' / 'unpaused' / 'pause_overridden' — a pause, its
+      // end, and dec-1's proceed (carry on with the pause in place).
+      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened', 'ac_statement_revised', 'paused', 'unpaused', 'pause_overridden')`
     ),
     check("spec_lifecycle_events_reason_present", sql`length(btrim(${table.reason})) > 0`),
     // A retirement that cannot name what it retired answers none of the three
