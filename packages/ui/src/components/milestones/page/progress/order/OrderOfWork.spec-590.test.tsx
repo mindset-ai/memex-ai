@@ -43,17 +43,19 @@ function inProgress(specs: MilestoneSpecView[] = SPECS): MilestoneDetail {
   return milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z', specs });
 }
 
+const noHold = () => () => undefined;
+
 function renderOrder(milestone = inProgress(), canWrite = true) {
   const onChanged = vi.fn();
   const view = render(
     <MemoryRouter>
-      <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={noHold} />
     </MemoryRouter>,
   );
   const rerender = (next: MilestoneDetail) =>
     view.rerender(
       <MemoryRouter>
-        <OrderOfWork milestone={next} canWrite={canWrite} onChanged={onChanged} />
+        <OrderOfWork milestone={next} canWrite={canWrite} onChanged={onChanged} hold={noHold} />
       </MemoryRouter>,
     );
   return { onChanged, rerender };

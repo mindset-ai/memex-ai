@@ -35,7 +35,7 @@ export interface PlacementRefresh {
   reload: () => void;
 }
 
-export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () => void): PlacementRefresh {
+export function usePlacementRefresh(onChanged: () => void, shellHold: () => () => void): PlacementRefresh {
   const lastAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holds = useRef(0);
@@ -70,7 +70,7 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
   });
 
   const hold = useCallback(() => {
-    const releaseShell = shellHold?.();
+    const releaseShell = shellHold();
     holds.current += 1;
     if (timer.current) {
       clearTimeout(timer.current);
@@ -82,7 +82,7 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
       if (released) return;
       released = true;
       holds.current -= 1;
-      releaseShell?.();
+      releaseShell();
       if (holds.current === 0 && missed.current) refetch();
     };
   }, [shellHold, refetch]);

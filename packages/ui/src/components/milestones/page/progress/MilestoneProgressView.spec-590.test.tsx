@@ -76,7 +76,7 @@ function inProgress(): MilestoneDetail {
   });
 }
 
-function renderView(canWrite = true, hold?: () => () => void) {
+function renderView(canWrite = true, hold: () => () => void = () => () => undefined) {
   const onChanged = vi.fn();
   render(
     <MemoryRouter>

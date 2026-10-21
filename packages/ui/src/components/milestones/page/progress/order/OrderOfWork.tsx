@@ -29,10 +29,8 @@ export interface OrderOfWorkProps {
   canWrite: boolean;
   onChanged: () => void;
   /** Hold live refetches while a move is in flight; returns the release. */
-  hold?: () => () => void;
+  hold: () => () => void;
 }
-
-const NO_HOLD = () => () => undefined;
 
 /** Gap `i` is above row `i`, gap `i + 1` below it. A drag with no pointer position reads as the lower half. */
 function gapOf(e: DragEvent<HTMLElement>, i: number): number {
@@ -74,7 +72,7 @@ function useFollowMovedRow(rows: readonly MilestoneSpecView[]) {
   return { listRef, follow: (handle: string) => (followHandle.current = handle) };
 }
 
-export function OrderOfWork({ milestone, canWrite, onChanged, hold = NO_HOLD }: OrderOfWorkProps) {
+export function OrderOfWork({ milestone, canWrite, onChanged, hold }: OrderOfWorkProps) {
   const { rows, move, error, announcement } = useOrderOfWork(milestone, onChanged, hold);
   const [draggingHandle, setDraggingHandle] = useState<string | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
