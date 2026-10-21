@@ -13,7 +13,9 @@
 //   - "Move here" needs a reason; a plain REST tag attach moves a Spec without one, and
 //     both record attributed spec_left / spec_joined (ac-3, ac-47, dec-15);
 //   - the page's Spec search: this Memex's live Specs only (ac-16);
-//   - the generic archive / restore routes refuse a milestone (c-29).
+//   - the generic archive / restore routes refuse a milestone (c-29);
+//   - the page's need sections: an ordinary doc section of a suggested (or own) type,
+//     attributed, writers only, refused while switched off (ac-15, t-16).
 //
 // Fixtures follow std-37: unique users, orgs and Memexes per run; fresh milestones and
 // Specs per case. EMBEDDING_DISABLED keeps search on its FTS arm (no network).
@@ -33,7 +35,7 @@ vi.hoisted(() => {
 
 import { db } from "../db/connection.js";
 import { app } from "../app.js";
-import { documents, memexes, milestoneEvents, milestones, namespaces, orgMemberships, userMemexAccess, users } from "../db/schema.js";
+import { docSections, documents, memexes, milestoneEvents, milestones, namespaces, orgMemberships, userMemexAccess, users } from "../db/schema.js";
 import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
@@ -273,6 +275,8 @@ describe("with Milestones off", () => {
       ["POST", `/milestones/${hidden.handle}/rank`, { top: true }],
       ["POST", `/milestones/${hidden.handle}/archive`, {}],
       ["POST", `/milestones/${hidden.handle}/specs`, { spec: "spec-1" }],
+      // t-16: a need section from the page's chips.
+      ["POST", `/milestones/${hidden.handle}/sections`, { sectionType: "problem", title: "Problem space", content: "x" }],
       // t-25: add a reason later. The switch answers before the event id is looked at.
       ["POST", `/milestones/${hidden.handle}/history/00000000-0000-4000-8000-000000000000/reason`, { reason: "Why" }],
     ];
@@ -667,5 +671,102 @@ describe("ACs, order, rank and history", () => {
 
     const [stored] = await db.select({ tagId: milestones.tagId }).from(milestones).where(and(eq(milestones.documentId, ms.id)));
     expect(stored.tagId).toBeTruthy();
+  });
+});
+
+// ── the need's sections, from the page's chips (ac-15, t-16) ────────────────
+
+describe("adding a need section", () => {
+  const sectionRows = (docId: string) =>
+    db
+      .select({
+        sectionType: docSections.sectionType,
+        title: docSections.title,
+        content: docSections.content,
+        actorUserId: docSections.actorUserId,
+        actorName: docSections.actorName,
+        channel: docSections.channel,
+      })
+      .from(docSections)
+      .where(eq(docSections.docId, docId))
+      .orderBy(asc(docSections.seq));
+
+  it("writes an ordinary doc section of the chosen suggested type, attributed, and the read returns it", async () => {
+    tagAc(AC(15));
+    const ms = await createMs(home, owner);
+    const res = await call(member, "POST", at(home, `/milestones/${ms.handle}/sections`), {
+      sectionType: "use-cases",
+      title: "Use cases",
+      content: "A launch lead checks the plan each morning.",
+    });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ sectionType: "use-cases", title: "Use cases" });
+
+    expect(await sectionRows(ms.id)).toEqual([
+      {
+        sectionType: "use-cases",
+        title: "Use cases",
+        content: "A launch lead checks the plan each morning.",
+        actorUserId: member.id,
+        actorName: "Milestone Routes Member",
+        channel: "rest_ui",
+      },
+    ]);
+    const detail = await json(await call(member, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect((detail.sections as Array<{ sectionType: string; content: string }>).map((s) => s.sectionType)).toEqual(["use-cases"]);
+  });
+
+  it("refuses a suggested type already in use; numbers repeated own sections", async () => {
+    tagAc(AC(15));
+    const ms = await createMs(home, owner);
+    const path = at(home, `/milestones/${ms.handle}/sections`);
+    expect((await call(owner, "POST", path, { sectionType: "problem", title: "Problem space", content: "One" })).status).toBe(201);
+    const again = await call(owner, "POST", path, { sectionType: "problem", title: "Problem space", content: "Two" });
+    expect(again.status).toBe(400);
+    expect((await json(again)).error).toBe(`${ms.handle} already has a "Problem space" section`);
+
+    expect((await call(owner, "POST", path, { sectionType: "custom", title: "Rollout risks", content: "A" })).status).toBe(201);
+    expect((await call(owner, "POST", path, { sectionType: "custom", title: "Pricing", content: "B" })).status).toBe(201);
+    expect((await sectionRows(ms.id)).map((r) => [r.sectionType, r.title])).toEqual([
+      ["problem", "Problem space"],
+      ["custom", "Rollout risks"],
+      ["custom-2", "Pricing"],
+    ]);
+  });
+
+  it("refuses a type outside the suggested keys and custom, a stray field, an empty content and a two-line title", async () => {
+    tagAc(AC(15));
+    const ms = await createMs(home, owner);
+    const path = at(home, `/milestones/${ms.handle}/sections`);
+    const cases: Array<[unknown, RegExp]> = [
+      [{ sectionType: "purpose", title: "Purpose", content: "x" }, /must be one of problem, who, goals, use-cases, out-of-scope, open-questions, custom/],
+      [{ sectionType: "problem", title: "Problem space", content: "x", seq: 3 }, /does not take 'seq'/],
+      [{ sectionType: "problem", title: "Problem space", content: "   " }, /content cannot be empty/],
+      [{ sectionType: "custom", title: "Two\nlines", content: "x" }, /plain text/],
+    ];
+    for (const [body, message] of cases) {
+      const res = await call(owner, "POST", path, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect((await json(res)).error).toMatch(message);
+    }
+    expect(await sectionRows(ms.id)).toEqual([]);
+  });
+
+  it("a non-writer gets the plain not-found and nothing is written", async () => {
+    tagAc(AC(15));
+    tagAc(AC(37));
+    const ms = await createMs(home, owner);
+    const body = { sectionType: "problem", title: "Problem space", content: "x" };
+    const outside = await call(outsider, "POST", at(home, `/milestones/${ms.handle}/sections`), body);
+    expect(outside.status).toBe(404);
+    expect(await json(outside)).toEqual({ error: "Not found" });
+
+    await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
+    const open = await createMs(pub, owner);
+    const visitor = await call(outsider, "POST", at(pub, `/milestones/${open.handle}/sections`), body);
+    expect(visitor.status).toBe(404);
+    expect(await json(visitor)).toEqual({ error: "Not found" });
+    expect(await sectionRows(ms.id)).toEqual([]);
+    expect(await sectionRows(open.id)).toEqual([]);
   });
 });

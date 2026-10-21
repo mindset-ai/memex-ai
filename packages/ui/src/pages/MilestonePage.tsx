@@ -1,16 +1,69 @@
-// spec-590 t-14 — PLACEHOLDER for one milestone's page. t-16 replaces this file whole;
-// App.tsx already routes `milestones/:handle` here behind MilestonesRouteGate, so t-16
-// does not touch App.tsx. Keep the named export `MilestonePage` (no props); the ms-N
-// handle comes from the route param `handle`.
+// spec-590 t-16 — one milestone's page (Design & UX § The milestone page; S5–S9, S11).
+//
+// App.tsx routes `milestones/:handle` here behind MilestonesRouteGate (t-14). The page
+// reads the milestone once and keeps it live over the milestone's own change stream
+// (useMilestoneDetail). What it shows:
+//   - Milestones switched off (the REST read says so) → the switched-off page (std-34);
+//   - an unknown, unreadable or archived ms-N → the ordinary not-found (std-7);
+//   - otherwise the shell: header, stage bar, and the Plan or In progress view.
+// Write affordances follow write access to the Memex (std-4): a read-only visitor sees
+// the milestone and nothing to change.
+//
+// The need's suggested-section chips write through the milestone's own sections route
+// (addMilestoneSection, ac-15); the reload after it coalesces with the stream's echo.
 
-import { useParams } from 'react-router-dom';
-import { PageHeader } from '../components/PageHeader';
+import { Link, useParams } from 'react-router-dom';
+import { addMilestoneSection } from '../api/milestones';
+import { Button } from '../components/ui/Button';
+import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitchedOff';
+import { MilestoneShell } from '../components/milestones/page/MilestoneShell';
+import { useMilestoneDetail } from '../components/milestones/page/useMilestoneDetail';
+import { useMemexAccess } from '../hooks/useMemexAccess';
+import { tenantPath } from '../utils/tenantUrl';
 
 export function MilestonePage() {
   const { handle } = useParams<{ handle: string }>();
+  const { canWrite } = useMemexAccess();
+  const { state, reload, hold } = useMilestoneDetail(handle);
+
+  if (state.status === 'off') return <MilestonesSwitchedOff />;
+  if (state.status === 'notFound') return <MilestoneNotFound />;
+  if (state.status === 'loading') {
+    return <p className="max-w-6xl mx-auto px-6 py-6 text-sm text-muted">Loading milestone…</p>;
+  }
+  if (state.status === 'error') {
+    return (
+      <div role="alert" className="max-w-6xl mx-auto px-6 py-6 space-y-2 text-sm text-status-danger-text">
+        <p>{state.message}</p>
+        <Button type="button" variant="secondary" size="sm" onClick={reload}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  const milestone = state.milestone;
   return (
-    <div className="max-w-5xl mx-auto px-6 py-6 space-y-4" data-testid="milestone-page">
-      <PageHeader title={handle ?? 'Milestone'} />
+    <MilestoneShell
+      milestone={milestone}
+      canWrite={canWrite}
+      onChanged={reload}
+      hold={hold}
+      refreshError={state.refreshError}
+      onAddSection={async (section) => {
+        await addMilestoneSection(milestone.handle, section);
+        reload();
+      }}
+    />
+  );
+}
+
+function MilestoneNotFound() {
+  return (
+    <div className="max-w-3xl mx-auto px-6 py-12" data-testid="milestone-not-found">
+      <Link to={tenantPath('/milestones')} className="text-sm text-secondary hover:text-primary mb-8 inline-block">
+        &larr; Back to milestones
+      </Link>
+      <div className="text-secondary text-center py-16 border border-edge rounded-lg bg-panel">Milestone not found</div>
     </div>
   );
 }

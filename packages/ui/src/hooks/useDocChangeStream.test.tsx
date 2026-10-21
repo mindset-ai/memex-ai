@@ -1,3 +1,4 @@
+import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
@@ -260,6 +261,26 @@ describe('useDocChangeStream', () => {
       expect(onEvent).toHaveBeenCalledWith([
         expect.objectContaining({ entity: 'ac', action: 'updated' }),
         expect.objectContaining({ entity: 'issue', action: 'created' }),
+      ]);
+    });
+
+    // spec-590 t-16: the document a change is on rides along when the event names one,
+    // so a page following a set of documents filters by it; absent stays absent.
+    it('carries the docId when the event names one, and adds no key when it does not', async () => {
+      tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-13');
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream(null, onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"document","action":"status_changed","docId":"d-1","memexId":"m-1"}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"tag","action":"updated"}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"document","action":"updated","docId":42}\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith([
+        { entity: 'document', action: 'status_changed', docId: 'd-1' },
+        { entity: 'tag', action: 'updated' },
+        { entity: 'document', action: 'updated' },
       ]);
     });
 

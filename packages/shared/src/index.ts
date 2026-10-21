@@ -285,6 +285,10 @@ export {
   MILESTONES_DISABLED_MESSAGE,
   MOVE_NEEDS_REASON_CODE,
   SCOPE_REASON_EXISTS_CODE,
+  MILESTONE_AC_STATEMENT_MAX,
+  MILESTONE_SUGGESTED_SECTIONS,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SECTION_TITLE_MAX,
 } from './milestones.js';
 export type { MilestoneReferenceKind } from './milestones.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.

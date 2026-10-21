@@ -18,6 +18,7 @@ import {
   type MilestoneSettingsCheck,
   isMilestoneSettingsClash,
   addMilestoneAc,
+  addMilestoneSection,
   addSpecToMilestone,
   applyMilestoneSettings,
   archiveMilestone,
@@ -259,5 +260,29 @@ describe('Memex settings calls (t-10)', () => {
     expect(invalid).toBeInstanceOf(ApiError);
     expect((invalid as ApiError).status).toBe(400);
     expect((invalid as Error).message).toBe('Group cannot contain ::');
+  });
+});
+
+describe('need sections (t-16)', () => {
+  it('posts a chip or own section to the milestone sections route, and surfaces the refusal', async () => {
+    tagAc(AC(15));
+    let f = mockFetch(201, { id: 'sec-1', sectionType: 'problem', title: 'Problem space', content: 'x', seq: 1 });
+    const created = await addMilestoneSection('ms-4', { sectionType: 'problem', title: 'Problem space', content: 'x' });
+    expect(created).toMatchObject({ sectionType: 'problem' });
+    expect(lastCall(f)).toMatchObject({
+      method: 'POST',
+      body: { sectionType: 'problem', title: 'Problem space', content: 'x' },
+    });
+    expect(lastCall(f).url).toMatch(/\/milestones\/ms-4\/sections$/);
+
+    f = mockFetch(400, { error: 'ms-4 already has a "Problem space" section' });
+    await expect(addMilestoneSection('ms-4', { sectionType: 'problem', title: 'Problem space', content: 'y' })).rejects.toThrow(
+      'ms-4 already has a "Problem space" section',
+    );
+    f = mockFetch(404, { error: DISABLED, code: MILESTONES_DISABLED_CODE });
+    await expect(addMilestoneSection('ms-4', { sectionType: 'custom', title: 'T', content: 'z' })).rejects.toBeInstanceOf(
+      MilestonesDisabledError,
+    );
+    expect(f).toHaveBeenCalled();
   });
 });
