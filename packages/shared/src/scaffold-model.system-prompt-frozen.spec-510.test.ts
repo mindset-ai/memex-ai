@@ -56,7 +56,11 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-13's decision fold (spec-510 c-35): create_decision /
   // resolve_decision are named as decision(verb: …). With the old names substituted back
   // it is byte-identical to 51c305b8… (8874 chars).
-  draft: { sha256: '922108f2251c9b54fcc740c3ec87a8df4c1acc00abafe051b625653000344ecb', length: 8928 },
+  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the search_memex block's last sentence
+  // no longer says paused content is excluded (spec-589's pause keeps a Spec searchable).
+  // With "Archived and paused content is excluded by default." substituted back it is
+  // byte-identical to 922108f2… (8928 chars).
+  draft: { sha256: '9bf2f8c799b89b3026958588c5866b0e586945a231ee1b22e36f9a0d9504a6a4', length: 8944 },
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to b1cdfca1… (10583 chars).
@@ -69,7 +73,9 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-13's decision fold (spec-510 c-35): create_decision /
   // resolve_decision are named as decision(verb: …). With the old names substituted back
   // it is byte-identical to 88d8ae44… (10633 chars).
-  specify: { sha256: '5c2f3120e371854573d303e7173cc6eec4db99e8ae1f55f106a5120ce4501405', length: 10687 },
+  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the same one sentence as draft. With
+  // the old sentence substituted back it is byte-identical to 5c2f3120… (10687 chars).
+  specify: { sha256: '5577ea277630909bd77fac31d218039d54c5f8ed693dea8f9cccb641c78dd549', length: 10703 },
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
