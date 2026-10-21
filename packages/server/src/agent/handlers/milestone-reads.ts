@@ -114,8 +114,19 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
   }
 }
 
+/**
+ * A reason as it sits on one history line. A reason may hold line breaks (it is stored
+ * as typed); rendered raw, they would split the entry and the next line would read as a
+ * line of its own, so each run of them, with the spaces around it, becomes one space.
+ */
+function oneLine(text: string): string {
+  return text.replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
+}
+
 function eventLine(slugs: Slugs, e: MilestoneHistoryEvent): string {
-  const reason = e.reason ? ` · reason: "${e.reason}"` : "";
+  // t-25 (dec-16): a reason added after the scope change names who added it, by name only.
+  const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)})` : "";
+  const reason = e.reason ? ` · reason: "${oneLine(e.reason)}"${addedLater}` : "";
   return `- ${minute(e.createdAt)} ${eventDetail(slugs, e)} · by ${e.actorName ?? "someone"} (${e.channel})${reason}`;
 }
 

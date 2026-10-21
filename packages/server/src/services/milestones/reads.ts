@@ -241,6 +241,13 @@ export interface MilestoneHistoryEvent {
   actorName: string | null;
   channel: string;
   createdAt: Date;
+  /**
+   * dec-16 (t-25): who gave a reason-less scope change its reason later, and when. Null
+   * when the reason came with the change, or there is none. The actor fields above stay
+   * the scope change's own.
+   */
+  reasonAddedByName: string | null;
+  reasonAddedAt: Date | null;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone"> {
@@ -598,7 +605,8 @@ async function readAssignees(tx: Db, memexId: string, milestoneId: string): Prom
     .orderBy(asc(milestoneAssignees.addedAt), asc(users.id));
 }
 
-const historyColumns = {
+/** The history row as every read returns it; t-25's add-a-reason write returns the same shape. */
+export const historyColumns = {
   id: milestoneEvents.id,
   kind: milestoneEvents.kind,
   milestoneHandle: milestoneEvents.milestoneHandle,
@@ -611,6 +619,8 @@ const historyColumns = {
   actorName: milestoneEvents.actorName,
   channel: milestoneEvents.channel,
   createdAt: milestoneEvents.createdAt,
+  reasonAddedByName: milestoneEvents.reasonAddedByName,
+  reasonAddedAt: milestoneEvents.reasonAddedAt,
 };
 
 const historyWhere = (memexId: string, milestoneId: string) =>

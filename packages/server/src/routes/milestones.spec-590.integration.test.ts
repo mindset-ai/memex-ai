@@ -273,6 +273,8 @@ describe("with Milestones off", () => {
       ["POST", `/milestones/${hidden.handle}/rank`, { top: true }],
       ["POST", `/milestones/${hidden.handle}/archive`, {}],
       ["POST", `/milestones/${hidden.handle}/specs`, { spec: "spec-1" }],
+      // t-25: add a reason later. The switch answers before the event id is looked at.
+      ["POST", `/milestones/${hidden.handle}/history/00000000-0000-4000-8000-000000000000/reason`, { reason: "Why" }],
     ];
     for (const [method, path, body] of routes) {
       const res = await call(owner, method, at(off, path), body);

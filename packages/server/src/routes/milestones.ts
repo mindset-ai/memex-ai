@@ -17,6 +17,7 @@
 //   POST   /:handle/archive         archive (with an optional reason)
 //   GET    /:handle/specs/search    the page's Spec search (?q=&limit=), this Memex only
 //   POST   /:handle/specs           add a Spec; "Move here" when it is in another milestone (reason required)
+//   POST   /:handle/history/:eventId/reason   give a reason-less scope change its reason (t-25)
 //
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
@@ -48,6 +49,7 @@ import { parseJsonBodyOrNull, requireString } from "./validation.js";
 import { MILESTONE_ORDER_MAX } from "@memex/shared";
 import {
   addMilestoneAc,
+  addScopeChangeReason,
   addSpecToMilestone,
   archiveMilestone,
   assertMilestonesEnabled,
@@ -244,6 +246,24 @@ milestonesRouter.post("/:handle/specs", async (c) => {
   const addedBy = (c.get("currentUserId") as string | null) ?? null;
   const result = await addSpecToMilestone(restCtx(c), memexId, milestone, spec, body.reason, addedBy);
   return c.json(result);
+});
+
+// t-25 / dec-15 / dec-16: a spec_joined or spec_left recorded without a reason (a plain
+// tag write) is given one later from the page's Scope changes list. The event is named by
+// the id the history read returns; the service refuses another milestone's or Memex's
+// event as not found (std-7), another kind (400) and a reason already there (409), and
+// stamps who added it and when from restCtx. No MCP verb: reasons are added on the page.
+milestonesRouter.post("/:handle/history/:eventId/reason", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = await objectBody(c, ["reason"], "Adding a reason to a scope change");
+  const added = await addScopeChangeReason(
+    restCtx(c),
+    memexId,
+    c.req.param("handle"),
+    c.req.param("eventId"),
+    body.reason,
+  );
+  return c.json(added);
 });
 
 export { milestonesRouter };

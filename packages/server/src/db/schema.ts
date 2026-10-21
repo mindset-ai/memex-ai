@@ -4672,6 +4672,13 @@ export const milestoneEvents = pgTable(
     actorName: text("actor_name"),
     channel: text("channel").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // dec-16 (t-25, migration 0167): who added the reason later, and when, for a
+    // spec_joined / spec_left row recorded without one. The actor columns above stay the
+    // scope change's own; these are the reason's. Name and time are set together; the
+    // user id is cleared alone when that user is deleted, as actor_user_id is.
+    reasonAddedByUserId: uuid("reason_added_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    reasonAddedByName: text("reason_added_by_name"),
+    reasonAddedAt: timestamp("reason_added_at", { withTimezone: true }),
   },
   (table) => [
     // The migration declares this `ON DELETE SET NULL (milestone_id)` (Postgres 15+):
@@ -4701,6 +4708,14 @@ export const milestoneEvents = pgTable(
       sql`${table.reason} IS NULL OR length(btrim(${table.reason})) > 0`,
     ),
     check("milestone_events_channel_valid", activityChannelCheck(table.channel)),
+    check(
+      "milestone_events_reason_added_together",
+      sql`(${table.reasonAddedAt} IS NULL) = (${table.reasonAddedByName} IS NULL) AND (${table.reasonAddedAt} IS NOT NULL OR ${table.reasonAddedByUserId} IS NULL)`,
+    ),
+    check(
+      "milestone_events_reason_added_on_scope_change",
+      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left') AND ${table.reason} IS NOT NULL)`,
+    ),
   ],
 );
 
