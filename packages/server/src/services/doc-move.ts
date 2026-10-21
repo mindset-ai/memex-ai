@@ -1,5 +1,7 @@
-import { sql } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { and, eq, sql } from "drizzle-orm";
+import { db, runWithMemexId } from "../db/connection.js";
+import { documents } from "../db/schema.js";
+import { isUuid } from "./shared/identifiers.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 
@@ -33,6 +35,28 @@ interface MoveDocRow {
   removed_task_deps: number;
 }
 
+// spec-590 (ac-36): a milestone never moves between Memexes. move_doc would re-mint it
+// as `doc-N` in the target, and its bound tag, its Specs and its history are all this
+// Memex's (the composite (document_id, memex_id) FK refuses it at the database too).
+// Refused before the write, by name [per std-53]. A doc absent from the source Memex
+// falls through to move_doc, which answers it with the usual std-7 not-found.
+async function assertNotMilestone(fromMemexId: string, docId: string): Promise<void> {
+  if (!isUuid(docId) || !isUuid(fromMemexId)) return;
+  const [doc] = await runWithMemexId(fromMemexId, () =>
+    db
+      .select({ docType: documents.docType, handle: documents.handle })
+      .from(documents)
+      .where(and(eq(documents.id, docId), eq(documents.memexId, fromMemexId)))
+      .limit(1),
+  );
+  if (doc?.docType === "milestone") {
+    throw new ValidationError(
+      `${doc.handle} is a milestone, and a milestone cannot be moved to another Memex: its tag, its Specs and its ` +
+        "history belong to this one. Create a milestone in the other Memex instead.",
+    );
+  }
+}
+
 // Moves a Spec from one Memex to another, whole (spec-293 dec-2/dec-3): the doc
 // and every doc-scoped artifact (sections, all comments, decisions, tasks, ACs,
 // test events, issues, members, assignees, tags, conversations, clause refs)
@@ -61,6 +85,7 @@ export async function moveDoc(
     // A move is an authorization-bearing operation; we must know WHO is moving.
     throw new ValidationError("A resolved user is required to move a Spec");
   }
+  await assertNotMilestone(fromMemexId, docId);
 
   // Cross-tenant emit: notify BOTH the source and target memex so list views in
   // either tenant refetch (dec-2 of the reactivity contract). mutate() runs fn

@@ -171,9 +171,11 @@ const TOOL_MANIFEST_ENTRIES = [
     // (view, ref kind) pairs a call may make are the server's GET_VIEWS table.
     // get_doc, list_docs and search_memex stay named (s-1's hybrid).
     name: 'get',
+    // spec-590 (S14): `history` pages a milestone's history — a view on the existing
+    // read, not a tool [per std-54].
     summary:
-      "Read by canonical ref. view: content (default: the doc, or the child the ref names), tests (AC test digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles.",
-    args: 'get(ref, view?)',
+      "Read by canonical ref. view: content (default: the doc or the child the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting or a phase change), roles, history (milestones).",
+    args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
     verbArg: 'view',
@@ -184,6 +186,7 @@ const TOOL_MANIFEST_ENTRIES = [
       export: { homePhase: null, readOnly: true, destructive: false },
       prompt: { homePhase: null, readOnly: true, destructive: false },
       roles: { homePhase: null, readOnly: true, destructive: false },
+      history: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
@@ -192,8 +195,10 @@ const TOOL_MANIFEST_ENTRIES = [
     // aliases). The operation is chosen by `of` (verbArg). list_docs, list_memexes
     // and search_memex stay named orient tools (s-1's hybrid, dec-12).
     name: 'list',
+    // spec-590 (S14): `milestones` lists a Memex's milestones in rank order —
+    // Memex-scoped like skills, a new `of` rather than a tool [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, or skills (all_memexes:true searches every Memex; ask if a name is in more than one Memex).",
+      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true searches every Memex; ask if names collide), or milestones (rank order).",
     args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?)',
     group: 'read',
     resource: 'list',
@@ -204,6 +209,7 @@ const TOOL_MANIFEST_ENTRIES = [
       issues: { homePhase: null, readOnly: true, destructive: false },
       comments: { homePhase: null, readOnly: true, destructive: false },
       skills: { homePhase: null, readOnly: true, destructive: false },
+      milestones: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
@@ -257,7 +263,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag_delete',
     summary:
-      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, never blocked, one tag per call (no bulk form).',
+      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, one tag per call. Refused for a tag bound to a milestone.',
     args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
@@ -371,6 +377,31 @@ const TOOL_MANIFEST_ENTRIES = [
       supersede: { homePhase: null, readOnly: false, destructive: false },
       override: { homePhase: null, readOnly: false, destructive: false },
       place: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+  {
+    // spec-590 (S14): a milestone's writes, on ONE new tool. TOOL_CEILING rose 36 → 37
+    // for it: rank and order have no natural home on an existing tool, and a write
+    // cannot share a read tool (std-54 cl-2, cl-5). Every verb is additive — archive
+    // stamps archived_at and keeps the row — so none is destructive. homePhase null: a
+    // milestone has no phase. Starting, signing off, accepting an AC and marking done
+    // are people-only and have no verb. Reads ride list(of: 'milestones') and get.
+    name: 'milestone',
+    summary:
+      "A milestone's writes by verb. create (memex, title, owner, tag). update: title, owner, assignees, target, references. ac: add or edit a milestone AC. order: its Specs' full list. rank: top/before/after. archive.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, specs?, top?, before?, after?, reason?, stage?)',
+    // 'build', not 'planning': every 'planning' tool rides onto the in-app creation
+    // agent's surface (agent/tools.ts creationServerToolNames), and this Spec adds no
+    // in-app agent surface for milestones (dec-7, ac-20). Coding agents see it either way.
+    group: 'build',
+    resource: 'milestone',
+    verbs: {
+      create: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      ac: { homePhase: null, readOnly: false, destructive: false },
+      order: { homePhase: null, readOnly: false, destructive: false },
+      rank: { homePhase: null, readOnly: false, destructive: false },
+      archive: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

@@ -574,8 +574,10 @@ export const lifecycleTools: ToolSpec[] = [
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       query: z.string().describe("Free-text query, or a `spec-N` / `std-N` / `doc-N` handle for direct lookup."),
+      // spec-590: `milestone` scopes to milestones (their need is ordinary sections).
+      // In a Memex with Milestones off the search service never returns one.
       kind: z
-        .enum(["spec", "standard", "document", "decision"])
+        .enum(["spec", "standard", "document", "decision", "milestone"])
         .optional()
         .describe("Restrict to one entity kind. Omit to search every kind."),
       includeArchived: z

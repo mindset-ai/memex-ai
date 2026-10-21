@@ -110,6 +110,7 @@ import {
   integrationsTools,
   skillsTools,
   readsTools,
+  milestonesTools,
 } from "./handlers/index.js";
 // spec-360: the scaffold-assistant authoring tool (propose_scaffold_change).
 // Lives in its own handler module like the other domains, but is AGENT-ONLY
@@ -590,6 +591,11 @@ export const toolSpecs: ToolSpec[] = [
   // the Skills service (services/skills). std-16: mirrored in the @memex/shared
   // manifest, held in lockstep by the b-67 parity test.
   ...skillsTools,
+
+  // ── Milestones (spec-590) ─────────────────────────────────
+  // the `milestone` write tool — a thin adapter over services/milestones. Its reads
+  // are list(of: "milestones") and get (readsTools above).
+  ...milestonesTools,
 
   // ── Scaffold assistant (spec-360) ─────────────────────────
   // propose_scaffold_change — AGENT-ONLY (see AGENT_ONLY_SERVER_TOOLS): in the

@@ -221,6 +221,24 @@ const SKIPS = new Map<string, string>([
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
   ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
   ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],
+  // spec-590 t-12: every milestone verb and read needs a Memex with Milestones switched
+  // on, org members as owner and assignees, a bound tag and Specs carrying it (two
+  // milestones for rank). mcp/milestones-tools.spec-590.integration builds exactly that
+  // and runs each of these operations through createMcpServer, asserting on every
+  // success that the response carries `ref:` and no UUID (its expectOk). Probing them
+  // here would only duplicate that fixture, as for the skill tools above.
+  ...(
+    [
+      ["milestone:create", "leads with the new ms-N ref:"],
+      ["milestone:update", "leads with the milestone ref:"],
+      ["milestone:ac", "leads with the milestone AC ref:"],
+      ["milestone:order", "leads with the milestone ref:, then the Spec refs in order"],
+      ["milestone:rank", "leads with the milestone ref:"],
+      ["milestone:archive", "leads with the milestone ref:"],
+      ["list:milestones", "milestone listing, a ref: per row"],
+      ["get:history", "a milestone's history page, under its ref:"],
+    ] as const
+  ).map(([op, what]): [string, string] => [op, `${what}; ref:/no-UUID asserted per call in mcp/milestones-tools.spec-590.integration`]),
 ]);
 
 interface ProbeCase {

@@ -17,3 +17,4 @@ export { facetsTools } from "./facets.js";
 export { integrationsTools } from "./integrations.js";
 export { skillsTools } from "./skills.js";
 export { readsTools } from "./reads.js";
+export { milestonesTools } from "./milestones.js";

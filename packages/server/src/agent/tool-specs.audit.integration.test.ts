@@ -830,6 +830,23 @@ const REF_PROBE_SKIP = new Map<string, string>([
   ["get_skill", "returns the SKILL.md body payload + file TOC, not an entity confirmation"],
   ["skill", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
   ["skill_file", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
+  // spec-590 t-12: the milestone verbs and reads need Milestones switched on, org
+  // members as owner and assignees, a bound tag and Specs carrying it. Each operation
+  // runs through createMcpServer in mcp/milestones-tools.spec-590.integration, whose
+  // expectOk asserts `ref:` and no UUID on every success; the same skip stands in
+  // ref-emission.regression.
+  ...(
+    [
+      "milestone:create",
+      "milestone:update",
+      "milestone:ac",
+      "milestone:order",
+      "milestone:rank",
+      "milestone:archive",
+      "list:milestones",
+      "get:history",
+    ] as const
+  ).map((op): [string, string] => [op, "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-tools.spec-590.integration"]),
 ]);
 
 describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` and no raw UUID", () => {
