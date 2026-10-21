@@ -6,7 +6,7 @@
 //     startMilestone, rankMilestone, archiveMilestone. Each refuses with
 //     MILESTONES_DISABLED_MESSAGE while the switch is off, runs under the named
 //     Memex's tenant context itself (std-36), and records its history in the same
-//     transaction (dec-9). `milestone order` (order.ts) is t-9's.
+//     transaction (dec-9). `milestone order` is t-9's, in its own file.
 //   The switch (t-12, t-13): milestonesEnabled, assertMilestonesEnabled and the fixed
 //     refusal text.
 //   The tag service's three calls (t-8): boundMilestoneFor, recordScopeChange,
