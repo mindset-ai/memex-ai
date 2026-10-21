@@ -49,8 +49,8 @@ const specRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType
 const minute = (at: Date) => `${new Date(at).toISOString().slice(0, 16)}Z`;
 
 /** Keep whole lines under the response budget; say how many were dropped. */
-function bounded(head: string, lines: string[], more: (n: number) => string): string {
-  const { kept, omitted } = boundRenderedList(lines, { reservedChars: head.length + MARKER_RESERVE });
+function bounded(head: string, lines: string[], more: (n: number) => string, alsoReserved = 0): string {
+  const { kept, omitted } = boundRenderedList(lines, { reservedChars: head.length + MARKER_RESERVE + alsoReserved });
   return [head, ...kept, ...(omitted > 0 ? [more(omitted)] : [])].join("\n");
 }
 
@@ -136,11 +136,19 @@ function acLines(slugs: Slugs, m: MilestoneDetail): string[] {
   });
 }
 
+/** How much of one need section get on ms-N carries before pointing at the section's
+ *  own ref (t-12 review L1): one long section must not crowd out the rest. */
+const SECTION_PREVIEW_CHARS = 4_000;
+
 function sectionLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const doc = { docType: "milestone", handle: m.handle };
   return m.sections.map((s) => {
     const ref = buildChildRef(slugs, doc, { type: "sections", seq: s.seq });
-    return `- ref: ${ref} ${s.title ?? s.sectionType}\n${s.content}`;
+    const body =
+      s.content.length > SECTION_PREVIEW_CHARS
+        ? `${s.content.slice(0, SECTION_PREVIEW_CHARS)}\n… ${s.content.length - SECTION_PREVIEW_CHARS} more characters → get({ ref: "${ref}" })`
+        : s.content;
+    return `- ref: ${ref} ${s.title ?? s.sectionType}\n${body}`;
   });
 }
 
@@ -167,25 +175,33 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
-function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
+/** The latest history and the pointer to the rest: always carried, whatever else the
+ *  milestone holds (ac-25; t-12 review L1). */
+function historyLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const ref = msRefOf(slugs, m.handle);
-  const specs = m.specs.map(
-    (s) => `- ref: ${specRefOf(slugs, s.handle)} [${s.phase}] "${s.title}"${s.note ? ` (${s.note})` : ""}`,
-  );
   const { events, total, remaining } = m.history;
   return [
-    ...factLines(m),
-    `Need (${m.sections.length} sections):`,
-    ...sectionLines(slugs, m),
-    `References (${m.references.length}):`,
-    ...referenceLines(m),
-    `Milestone ACs (${m.acs.length}):`,
-    ...acLines(slugs, m),
-    `Specs in order of work (${m.specs.length}):`,
-    ...specs,
     `History (latest ${events.length} of ${total}, newest first):`,
     ...events.map((e) => eventLine(slugs, e)),
     ...(remaining > 0 ? [`${remaining} more → get({ ref: "${ref}", view: "history" })`] : []),
+  ];
+}
+
+/** The parts that may be cut under the response budget, most useful first: the Specs
+ *  and ACs, then the references, then the need's sections (each already capped). */
+function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  const specs = m.specs.map(
+    (s) => `- ref: ${specRefOf(slugs, s.handle)} [${s.phase}] "${s.title}"${s.note ? ` (${s.note})` : ""}`,
+  );
+  return [
+    `Specs in order of work (${m.specs.length}):`,
+    ...specs,
+    `Milestone ACs (${m.acs.length}):`,
+    ...acLines(slugs, m),
+    `References (${m.references.length}):`,
+    ...referenceLines(m),
+    `Need (${m.sections.length} sections):`,
+    ...sectionLines(slugs, m),
   ];
 }
 
@@ -203,10 +219,19 @@ async function readMilestone(ctx: Parameters<ReadView["handler"]>[1], ref: strin
 export const milestoneContentView: ReadView = {
   async handler(input, ctx) {
     const { resolved, detail } = await readMilestone(ctx, input.ref as string);
-    const head = headLines(resolved.slugs, detail).join("\n");
-    return bounded(head, bodyLines(resolved.slugs, detail), (n) =>
-      `… ${n} more lines not shown — this milestone holds more than one response can carry. Read a section with get({ ref }) on its ref.`,
+    // The head, the facts and the history are guaranteed; the body gets the budget
+    // they leave (t-12 review L1: a huge need section once pushed the history and
+    // its pointer out of the response).
+    const head = [...headLines(resolved.slugs, detail), ...factLines(detail)].join("\n");
+    const history = historyLines(resolved.slugs, detail).join("\n");
+    const body = bounded(
+      head,
+      bodyLines(resolved.slugs, detail),
+      (n) =>
+        `… ${n} more lines not shown — this milestone holds more than one response can carry. Read a section with get({ ref }) on its ref.`,
+      history.length + 1,
     );
+    return `${body}\n${history}`;
   },
 };
 

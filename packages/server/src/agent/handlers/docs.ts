@@ -4,6 +4,7 @@
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
 import { afterCommit } from "../../services/after-commit.js";
+import { assertMilestonesEnabled } from "../../services/milestones/switch.js";
 import {
   z,
 } from "zod";
@@ -348,6 +349,16 @@ export const docsTools: ToolSpec[] = [
       const docTypeArg = (input.docType as string | undefined) ?? "spec";
       const tagFilter = input.tags as string[] | undefined;
       const memexId = await ctx.resolveMemex(memex);
+      // spec-590 t-12 review (H1; ac-10, ac-38): milestones are listed in priority
+      // order by list({ of: "milestones" }), never here — listDocs would hand back
+      // their titles whatever the Milestones switch says. Switched off, this is the
+      // same fixed refusal every milestone read gives, so it reveals nothing.
+      if (["milestone", "milestones"].includes(docTypeArg.trim().toLowerCase())) {
+        await assertMilestonesEnabled(memexId);
+        throw new ValidationError(
+          'list_docs does not list milestones. List them with list({ of: "milestones" }), in priority order.',
+        );
+      }
 
       // Parse each `scope::value` string into the structured ParsedTag the
       // listDocs facet filter expects (parseTagInput validates + splits on the

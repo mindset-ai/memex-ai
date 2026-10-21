@@ -55,6 +55,7 @@ export {
 } from "./lifecycle.js";
 export { reorderMilestoneSpecs, type MilestoneOrdered } from "./order.js";
 export { MILESTONE_REFERENCE_KINDS, REFERENCE_LIMITS, type MilestoneReferenceKind } from "./input.js";
+export { memberIdsByEmail } from "./people.js";
 export {
   MILESTONE_HISTORY_LATEST,
   MILESTONE_HISTORY_PAGE_SIZE_MAX,

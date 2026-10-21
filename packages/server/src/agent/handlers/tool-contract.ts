@@ -668,8 +668,12 @@ export async function resolveRefArg(
     resolved = await ctx.resolveRef(ref);
   } catch (err) {
     // An archived milestone's doc ref renders the archive stub (spec-521), which
-    // names the milestone — so with the switch off it too must read as absent.
-    if (err instanceof ArchivedDocError) await assertArchivedMilestoneVisible(ctx, ref);
+    // names the milestone — so with the switch off it too must read as absent. So
+    // must a MISSING child of a hidden milestone (t-12 review M1): the resolver's
+    // "section_not_found: s-99 on doc ms-1" would confirm ms-1 exists.
+    if (err instanceof ArchivedDocError || err instanceof NotFoundError) {
+      await assertMilestoneRefVisible(ctx, ref);
+    }
     throw err;
   }
   if (resolved.doc.docType === "milestone") await guardMilestoneRef(ctx, ref, resolved);
@@ -704,11 +708,16 @@ function absentMilestoneRef(ref: string): NotFoundError {
   return new NotFoundError(`Ref "${ref}" not found (doc_not_found: ${where})`);
 }
 
-async function assertArchivedMilestoneVisible(ctx: ToolCtx, ref: string): Promise<void> {
+/** A milestone ref the resolver refused (archived, or a missing child): with the
+ *  switch off, answer exactly as an absent milestone does. Any other ref, or a Memex
+ *  with the switch on, keeps the resolver's own error. */
+async function assertMilestoneRefVisible(ctx: ToolCtx, ref: string): Promise<void> {
   const parsed = parseRef(ref);
   if (!parsed.ok || parsed.ref.docType !== "milestones") return;
-  const memexId = await ctx.resolveMemex(`${parsed.ref.namespace}/${parsed.ref.memex}`);
-  if (!(await milestonesEnabled(memexId))) throw absentMilestoneRef(ref);
+  // A Memex the caller cannot reach keeps the resolver's original not-found (std-7):
+  // this check only ever narrows an answer inside a readable Memex.
+  const memexId = await ctx.resolveMemex(`${parsed.ref.namespace}/${parsed.ref.memex}`).catch(() => null);
+  if (memexId && !(await milestonesEnabled(memexId))) throw absentMilestoneRef(ref);
 }
 
 const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(verb: "ac").';

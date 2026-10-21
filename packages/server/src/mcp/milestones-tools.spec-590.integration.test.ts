@@ -420,6 +420,14 @@ describe("Milestones switched off (ac-10, ac-38)", () => {
     await sameAsAbsent(offAcRef);
   });
 
+  it("get on a MISSING child of a hidden milestone (a section, an AC) is the identical not-found too", async () => {
+    tagAc(AC(38));
+    // A missing child must not answer "section_not_found … on doc ms-N", which would
+    // confirm the hidden milestone exists.
+    await sameAsAbsent(`${offMsRef}/sections/s-99`);
+    await sameAsAbsent(`${offMsRef}/acs/ac-99`);
+  });
+
   it("an archived milestone in a switched-off Memex reads as absent too, not as its archive stub", async () => {
     tagAc(AC(38));
     const offActor = { actorUserId: off.actor.id, channel: "rest_ui" as const };

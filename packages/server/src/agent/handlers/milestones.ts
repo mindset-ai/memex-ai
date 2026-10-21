@@ -26,7 +26,6 @@ import { boundRenderedList } from "../../mcp/response-budget.js";
 import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
 import { MAX_PLACED } from "../../services/board-placement-plan.js";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
-import { getUserByEmail } from "../../services/users.js";
 import {
   MILESTONE_REFERENCE_KINDS,
   addMilestoneAc,
@@ -34,6 +33,7 @@ import {
   assertMilestonesEnabled,
   createMilestone,
   editMilestoneAc,
+  memberIdsByEmail,
   rankMilestone,
   reorderMilestoneSpecs,
   updateMilestone,
@@ -91,26 +91,64 @@ async function openMilestones(ctx: ToolCtx, memex: string | undefined): Promise<
   return memexId;
 }
 
-/** A person named by email. An unknown email reads like a non-member, so the reply
- *  says nothing about accounts outside the Memex's org. */
-async function userIdForEmail(raw: unknown, argName: string): Promise<string> {
+/** The most assignees one call may name (std-39: the list is resolved in one query,
+ *  but its size is still bounded at the boundary). The Spec sets no number; 50
+ *  matches the reference cap and is far above any real team. */
+const MAX_ASSIGNEES = 50;
+
+function emailArg(raw: unknown, argName: string): string {
   if (typeof raw !== "string" || !raw.includes("@")) {
     throw new ValidationError(`${argName} names a person by email.`);
   }
-  const user = await getUserByEmail(raw.trim());
-  if (!user) {
-    throw new ValidationError(
-      `${argName}: "${raw.trim()}" is not a member of this Memex's org. A milestone's owner and assignees must be members.`,
-    );
-  }
-  return user.id;
+  return raw;
 }
 
-async function userIdsForEmails(raw: unknown, argName: string): Promise<string[]> {
+function emailsArg(raw: unknown, argName: string): string[] {
   if (!Array.isArray(raw)) throw new ValidationError(`${argName} is a list of emails.`);
-  const ids: string[] = [];
-  for (const email of raw) ids.push(await userIdForEmail(email, argName));
-  return ids;
+  if (raw.length > MAX_ASSIGNEES) throw new ValidationError(`${argName} names at most ${MAX_ASSIGNEES} people.`);
+  return raw.map((e) => emailArg(e, argName));
+}
+
+/** The owner (if given) and assignees (if given) as user ids, resolved in ONE lookup
+ *  by the milestone service, which refuses an unknown email and an account outside
+ *  the org with the same words (std-7: the tool is not an account oracle). */
+async function peopleByEmail(
+  memexId: string,
+  input: Record<string, unknown>,
+): Promise<{ ownerUserId?: string; assigneeUserIds?: string[] }> {
+  const owner = input.owner === undefined ? [] : [emailArg(input.owner, "owner")];
+  const assignees = input.assignees === undefined ? undefined : emailsArg(input.assignees, "assignees");
+  const ids = await memberIdsByEmail(memexId, [...owner, ...(assignees ?? [])]);
+  return {
+    ...(owner.length > 0 ? { ownerUserId: ids[0] } : {}),
+    ...(assignees ? { assigneeUserIds: ids.slice(owner.length) } : {}),
+  };
+}
+
+// ── Arguments per verb ──────────────────────────────────────────────────────
+
+/** The arguments each verb takes. Anything else is refused by name, never silently
+ *  dropped (t-12 review M3; the `list` LIST_ARGS precedent): a caller who sends
+ *  `references` to create, or `tag` to update, learns which verb takes it. */
+const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
+  create: ["memex", "title", "owner", "assignees", "target", "tag"],
+  // `stage` rides through so the service can refuse it with the sentence that says why.
+  update: ["ref", "title", "owner", "assignees", "target", "references", "stage"],
+  ac: ["ref", "statement"],
+  order: ["ref", "specs"],
+  rank: ["ref", "top", "before", "after"],
+  archive: ["ref", "reason"],
+};
+const ANY_VERB_ARGS = new Set(["verb", "verbose"]);
+
+function assertArgsForVerb(verb: Verb, input: Record<string, unknown>): void {
+  const allowed = new Set(VERB_ARGS[verb]);
+  for (const [arg, value] of Object.entries(input)) {
+    if (value === undefined || ANY_VERB_ARGS.has(arg) || allowed.has(arg)) continue;
+    const takers = VERBS.filter((v) => VERB_ARGS[v].includes(arg));
+    const where = takers.length > 0 ? `; it belongs to verb: ${takers.join(" | ")}` : "";
+    throw new ValidationError(`\`milestone(verb: "${verb}")\` does not take \`${arg}\`${where}.`);
+  }
 }
 
 const msRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/milestones/${handle}`;
@@ -135,13 +173,13 @@ async function tagChoice(memexId: string, raw: unknown): Promise<MilestoneTagCho
 
 const createVerb: VerbHandler = async (input, ctx) => {
   const memexId = await openMilestones(ctx, input.memex as string | undefined);
-  const ownerUserId = await userIdForEmail(input.owner, "owner");
-  const assigneeUserIds = input.assignees === undefined ? [] : await userIdsForEmails(input.assignees, "assignees");
+  if (input.owner === undefined) throw new ValidationError("owner names a person by email.");
+  const people = await peopleByEmail(memexId, input);
   const tag = await tagChoice(memexId, input.tag);
   const created = await createMilestone(reqCtx(ctx), memexId, {
     title: input.title as string,
-    ownerUserId,
-    assigneeUserIds,
+    ownerUserId: people.ownerUserId as string,
+    assigneeUserIds: people.assigneeUserIds ?? [],
     ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
     tag,
   });
@@ -156,11 +194,11 @@ const createVerb: VerbHandler = async (input, ctx) => {
 
 /** The fields `update` passes through, emails turned into user ids. `stage` rides
  *  through on purpose: the service refuses it with the one sentence that says why. */
-async function updatePatch(input: Record<string, unknown>): Promise<MilestoneUpdate> {
+async function updatePatch(memexId: string, input: Record<string, unknown>): Promise<MilestoneUpdate> {
+  const people = await peopleByEmail(memexId, input);
   return {
     ...(input.title !== undefined ? { title: input.title as string } : {}),
-    ...(input.owner !== undefined ? { ownerUserId: await userIdForEmail(input.owner, "owner") } : {}),
-    ...(input.assignees !== undefined ? { assigneeUserIds: await userIdsForEmails(input.assignees, "assignees") } : {}),
+    ...people,
     ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
     ...(input.references !== undefined ? { references: input.references as MilestoneReference[] } : {}),
   };
@@ -172,7 +210,7 @@ const updateVerb: VerbHandler = async (input, ctx) => {
   const patch =
     input.stage !== undefined
       ? ({ stage: input.stage } as unknown as MilestoneUpdate)
-      : await updatePatch(input);
+      : await updatePatch(memexId, input);
   const updated = await updateMilestone(reqCtx(ctx), memexId, ref.docHandle, patch);
   const what = updated.changed.length > 0 ? `updated: ${updated.changed.join(", ")}` : "unchanged: every value given was already set";
   return `ref: ${msRef(ref, updated.handle)} ${what}.`;
@@ -279,6 +317,7 @@ export const milestonesTools: ToolSpec[] = [
       owner: z.string().optional().describe("create (required), update: the owner's email. They must be a member of the Memex's org."),
       assignees: z
         .array(z.string())
+        .max(MAX_ASSIGNEES)
         .optional()
         .describe("create, update: the assignees' emails. On update the list replaces the current one; [] clears it."),
       target: z
@@ -323,6 +362,7 @@ export const milestonesTools: ToolSpec[] = [
       if (!run) {
         throw new ValidationError(`Unknown verb ${JSON.stringify(input.verb)} for \`milestone\`. Verbs: ${VERBS.join(", ")}.`);
       }
+      assertArgsForVerb(verb, input);
       return run(input, ctx);
     },
   },

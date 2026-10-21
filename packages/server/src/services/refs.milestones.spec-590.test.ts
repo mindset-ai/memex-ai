@@ -113,9 +113,15 @@ describe("search kinds and decision cites know milestones (ac-36)", () => {
 
   it("kind 'milestone' scopes to milestone rows, and an unscoped search includes them", () => {
     tagAc(AC_36);
-    expect(inScopeDocTypes("milestone")).toEqual(["milestone"]);
-    expect(inScopeDocTypes(undefined)).toContain("milestone");
-    expect(inScopeDocTypes("document")).not.toContain("milestone");
+    // spec-590 t-12 review (L3, std-50): the switch is a required input, never a
+    // default that fails open.
+    const on = { milestonesEnabled: true };
+    const off = { milestonesEnabled: false };
+    expect(inScopeDocTypes("milestone", on)).toEqual(["milestone"]);
+    expect(inScopeDocTypes(undefined, on)).toContain("milestone");
+    expect(inScopeDocTypes("document", on)).not.toContain("milestone");
+    expect(inScopeDocTypes("milestone", off)).toBeNull();
+    expect(inScopeDocTypes(undefined, off)).not.toContain("milestone");
   });
 
   it("a qualified ms-N:D-M cite parses, and stays distinct from the mis- Spec cite", () => {

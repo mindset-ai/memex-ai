@@ -76,7 +76,9 @@ const ALL_SECTION_DOC_TYPES = [
 
 export function inScopeDocTypes(
   kind: MemexSearchKind | undefined,
-  opts: { milestonesEnabled?: boolean } = { milestonesEnabled: true },
+  // Required, never defaulted (t-12 review L3, std-50): a forgotten switch must not
+  // fail open and surface a switched-off Memex's milestones.
+  opts: { readonly milestonesEnabled: boolean },
 ): string[] | null {
   // spec-590 (ac-38): a Memex with Milestones off has no milestones to find — not
   // by kind, not in an unscoped search. One rule here, so the MCP search_memex and

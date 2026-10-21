@@ -89,7 +89,9 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
     tagAc(AC_MILESTONE_TOOL);
     expect(names).toContain('milestone');
     expect(TOOL_CEILING).toBe(37);
-    expect(names).toHaveLength(TOOL_CEILING);
+    // One-sided, as std-54 is: the surface fits under 37; a later fold that shrinks
+    // it must not red this test.
+    expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
     expect(ceilingViolation(names.filter((n) => n !== 'milestone'), TOOL_CEILING - 1)).toBeUndefined();
   });
 
