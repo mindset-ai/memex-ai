@@ -115,7 +115,9 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
 }
 
 function eventLine(slugs: Slugs, e: MilestoneHistoryEvent): string {
-  const reason = e.reason ? ` · reason: "${e.reason}"` : "";
+  // t-25 (dec-16): a reason added after the scope change names who added it, by name only.
+  const addedLater = e.reasonAddedByName ? ` (added later by ${e.reasonAddedByName})` : "";
+  const reason = e.reason ? ` · reason: "${e.reason}"${addedLater}` : "";
   return `- ${minute(e.createdAt)} ${eventDetail(slugs, e)} · by ${e.actorName ?? "someone"} (${e.channel})${reason}`;
 }
 

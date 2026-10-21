@@ -188,6 +188,13 @@ export interface MilestoneHistoryEvent {
   actorName: string | null;
   channel: string;
   createdAt: string;
+  /**
+   * t-25 (dec-16): who gave a reason-less scope change its reason later, and when. Null
+   * when the reason came with the change, or there is none. The actor fields above stay
+   * the scope change's own.
+   */
+  reasonAddedByName: string | null;
+  reasonAddedAt: string | null;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone'> {
@@ -433,6 +440,22 @@ export function addSpecToMilestone(handle: string, specHandle: string): Promise<
 /** "Move here": a Spec in another milestone joins this one, with the reason the server requires. */
 export function moveSpecToMilestone(handle: string, specHandle: string, reason: string): Promise<MilestoneSpecJoined> {
   return send<MilestoneSpecJoined>(`${one(handle)}/specs`, 'POST', { spec: specHandle, reason });
+}
+
+/** What adding a reason later returns: the milestone and the event as the history reads it. */
+export interface ScopeChangeReasonAdded {
+  milestone: { id: string; handle: string };
+  event: MilestoneHistoryEvent;
+}
+
+/**
+ * t-25: give a spec_joined / spec_left that was recorded without a reason its reason,
+ * from the Scope changes list. `eventId` is the history event's `id`. Refused with a 409
+ * ApiError when it already has one, a 400 for another kind or a blank reason, and a plain
+ * NotFoundError for an event that is not this milestone's.
+ */
+export function addScopeChangeReason(handle: string, eventId: string, reason: string): Promise<ScopeChangeReasonAdded> {
+  return send<ScopeChangeReasonAdded>(`${one(handle)}/history/${encodeURIComponent(eventId)}/reason`, 'POST', { reason });
 }
 
 // ── Memex settings: the Milestones switch and tag group (t-10) ──────────────

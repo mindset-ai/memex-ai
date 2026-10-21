@@ -21,6 +21,8 @@
 //     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
 //     The generic archive / restore refusal (archive-guard.ts) is imported by
 //     services/documents.ts directly, like tag-binding.ts, not through this barrel.
+//   Reasons added later (t-25, scope-reason.ts): addScopeChangeReason gives a reason-less
+//     spec_joined / spec_left event its reason, attributed (dec-16); no new history row.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -92,3 +94,4 @@ export {
   type MilestoneSpecSearchResult,
   type SpecJoinResult,
 } from "./membership.js";
+export { addScopeChangeReason, type ScopeChangeReasonAdded } from "./scope-reason.js";
