@@ -25,6 +25,7 @@ import { KanbanColumn } from '../components/spec-board/KanbanColumn';
 import { DoneGateOverrideDialog } from '../components/spec-board/DoneGateOverrideDialog';
 import { type SpecKanbanStatus, type ActiveStatus } from '../components/spec-board/types';
 import { useSpecBoard } from '../hooks/useSpecBoard';
+import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
 
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
@@ -244,11 +245,17 @@ export function SpecList() {
   const {
     draggingId,
     dragOverColumn,
-    setDragOverColumn,
+    hoverSlot,
     handleDragStart,
     handleDragEnd,
     handleDragOver,
+    handleDragLeave,
     handleDrop,
+    // spec-455: the card menu's non-drag reorder, its live announcement, and
+    // the notice a failed placement raises.
+    moveCard,
+    announcement,
+    notice,
     // spec-566 ac-29: a drop the done-gate refused. Non-null means the card has
     // been rolled back AND the user is owed the override — rolling back alone
     // is the spec-391 behaviour dec-10 chose this seam on condition of avoiding.
@@ -274,13 +281,9 @@ export function SpecList() {
       include: ['acHealth', 'assignees', 'tags'],
       ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
     })
-      .then((data) => {
-        const sorted = [...data].sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-        setDocs(sorted);
-      })
+      // spec-455: no sort here. Each column orders itself at render
+      // (orderColumn): board order, or completion date for Done.
+      .then((data) => setDocs(data))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [tagFilter]);
@@ -416,16 +419,19 @@ export function SpecList() {
     // Specs should never carry `approved` (execution-plan terminal state, t-20 W-B);
     // the legacy `review`/`implementation` are migrated to `specify`/`build` by the doc-10
     // backfill. Defensive remap covers any racing rows that slipped past the migration.
-    if (d.status === 'approved') continue;
-    const remapped: SpecKanbanStatus =
-      d.status === 'review'
-        ? 'specify'
-        : d.status === 'implementation'
-        ? 'build'
-        : (d.status as SpecKanbanStatus);
-    if (!(remapped in docsByColumn)) continue;
+    // spec-455: columnOf is the one mapping, shared with the drop handler so a
+    // legacy-status card dropped in its own column is not read as a phase move.
+    const remapped = columnOf(d.status);
+    if (!remapped) continue;
     docsByColumn[remapped].push(d);
   }
+  // spec-455: one board order for every phase column (key, then id), and Done by
+  // completion date, most recent first (dec-2). Ordering after filtering is what
+  // makes a filtered board the same order with cards removed (ac-3).
+  for (const status of Object.keys(docsByColumn) as SpecKanbanStatus[]) {
+    docsByColumn[status] = orderColumn(status, docsByColumn[status]);
+  }
+  const slotIn = (column: SpecKanbanStatus) => (hoverSlot?.column === column ? hoverSlot.index : null);
 
   return (
     <div className="h-full flex flex-col px-6 py-6">
@@ -436,6 +442,20 @@ export function SpecList() {
           onOverridden={completeAfterOverride}
           onCancel={clearGateBlocked}
         />
+      )}
+      {/* spec-455: menu moves are announced politely; the region is always
+          mounted so a screen reader hears the change, not just a new node. */}
+      <div role="status" aria-live="polite" className="sr-only" data-testid="board-announcer">
+        {announcement}
+      </div>
+      {notice && (
+        <div
+          role="alert"
+          data-testid="board-notice"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-edge bg-panel px-4 py-2 text-sm text-primary shadow-2xl"
+        >
+          {notice}
+        </div>
       )}
       {showPersonalBanner && <CreateOrgBanner />}
       <PageHeader
@@ -560,8 +580,11 @@ export function SpecList() {
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragOver={handleDragOver}
-            onDragLeave={() => setDragOverColumn((c) => (c === col.id ? null : c))}
+            onDragLeave={() => handleDragLeave(col.id)}
             onDrop={handleDrop}
+            onMove={moveCard}
+            orderable
+            hoverSlot={slotIn(col.id)}
             className="flex-1 min-w-56"
             onAddSpec={col.id === 'draft' ? () => setModalOpen(true) : undefined}
           />
@@ -585,7 +608,7 @@ export function SpecList() {
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
               onDragOver={handleDragOver}
-              onDragLeave={() => setDragOverColumn((c) => (c === 'done' ? null : c))}
+              onDragLeave={() => handleDragLeave('done')}
               onDrop={handleDrop}
               className="flex-1"
               headerExtra={
@@ -605,7 +628,7 @@ export function SpecList() {
             type="button"
             onClick={() => setDoneExpanded(true)}
             onDragOver={(e) => handleDragOver(e, 'done')}
-            onDragLeave={() => setDragOverColumn((c) => (c === 'done' ? null : c))}
+            onDragLeave={() => handleDragLeave('done')}
             onDrop={(e) => handleDrop(e, 'done')}
             className={`w-12 flex-none flex flex-col items-center justify-start gap-3 py-3 rounded-lg border transition-colors ${
               dragOverColumn === 'done'

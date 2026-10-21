@@ -32,7 +32,7 @@ export function SeeGreenStep({
     const tick = async () => {
       try {
         const s = await fetchJourneyStateApi();
-        if (alive && s.milestones?.acVerified) {
+        if (alive && s.journeyMilestones?.acVerified) {
           setGreen(true);
           if (!doneRef.current) {
             doneRef.current = true;

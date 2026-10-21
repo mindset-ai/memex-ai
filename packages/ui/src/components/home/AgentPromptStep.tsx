@@ -1,6 +1,6 @@
 // spec-305 (dec-8) — a reusable "paste a prompt, your agent does it, watch it land"
 // card for the SDD-arc steps where the agent does the work: resolve a decision, add
-// an acceptance criterion. Polls the step's milestone and advances the moment it's met.
+// an acceptance criterion. Polls the step's journeyMilestone and advances the moment it's met.
 // (create-spec and see-green are bespoke; this covers the two in-between steps.)
 import { useEffect, useRef, useState } from 'react';
 import { CodeBlock } from '../CodeBlock';
@@ -15,7 +15,7 @@ interface StepConfig {
   sub: string;
   body: string;
   prompt: string;
-  milestone: keyof JourneyMilestones;
+  journeyMilestone: keyof JourneyMilestones;
   doneLabel: string;
   waitingLabel: string;
 }
@@ -36,7 +36,7 @@ export const AGENT_PROMPT_STEPS: Record<string, StepConfig> = {
 Look at {spec}, look at the repo, and update the spec by raising the key decisions that need to be made.
 
 Then tell me which decisions (dec-N) you raised.`,
-    milestone: 'hasResolvedDecision',
+    journeyMilestone: 'hasResolvedDecision',
     doneLabel: 'Decisions raised on your spec.',
     waitingLabel: 'Waiting for your agent to raise decisions — this advances the moment it does.',
   },
@@ -51,7 +51,7 @@ Then tell me which decisions (dec-N) you raised.`,
 Look at {spec}, look at the repo, and update the spec by raising acceptance criteria for each decision.
 
 Then tell me the acceptance criteria (ac-N) you added.`,
-    milestone: 'hasAc',
+    journeyMilestone: 'hasAc',
     doneLabel: 'Acceptance criteria raised.',
     waitingLabel: 'Waiting for your agent to raise acceptance criteria — this advances the moment it does.',
   },
@@ -89,8 +89,8 @@ export function AgentPromptStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        const met = !!s.milestones?.[cfg.milestone];
-        // First read after this step opens. If the milestone is already met the user is
+        const met = !!s.journeyMilestones?.[cfg.journeyMilestone];
+        // First read after this step opens. If the journeyMilestone is already met the user is
         // REVISITING a completed step — show it as done but do NOT advance them off it
         // (spec-336 dec-6: viewing never bumps you forward). Only a transition observed
         // while the step is open advances the canvas.

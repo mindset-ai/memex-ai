@@ -180,14 +180,14 @@ export function ConnectAgentStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        if (s.milestones?.mcpToolCalled) {
+        if (s.journeyMilestones?.mcpToolCalled) {
           if (!doneRef.current) {
             doneRef.current = true;
             onComplete?.();
           }
           return;
         }
-        if (s.milestones?.mcpConnected && !latched) {
+        if (s.journeyMilestones?.mcpConnected && !latched) {
           latched = true;
           setConnected(true);
           onConnected?.();

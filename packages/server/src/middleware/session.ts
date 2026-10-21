@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory";
+import type { Context } from "hono";
 import { eq, and, sql } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import { memexes, namespaces, orgs, orgMemberships } from "../db/schema.js";
@@ -7,6 +8,7 @@ import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { verifySessionToken, InvalidTokenError } from "../services/auth-jwt.js";
 import { verifyMcpToken, bumpLastUsed } from "../services/mcp-tokens.js";
 import type { User, Memex, Namespace } from "../db/schema.js";
+import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 
 export type SessionEnv = {
   Variables: {
@@ -35,6 +37,11 @@ export type SessionEnv = {
     // rows), "write" for real org members. Only "write" may request include=all
     // on SSE streams. Absent from the strict path until a membership is resolved.
     currentAccessLevel: "read" | "write" | null;
+    // spec-596 dec-3 — stamped by `allowReadOnlyWrites` on the few mutating
+    // routes that are reads in substance (in-app agent, presence heartbeat,
+    // QA-reports read receipt). Absent everywhere else, so the strict write gate
+    // refuses a read-only caller by default.
+    readOnlyWritesAllowed?: boolean;
     // Set by memexResolver when the request URL carries a /<namespace>/<memex>/
     // prefix. Routes that need a memex without one in the URL must either be
     // entity-keyed (UUID lookup) or accept the std-5 ambiguity error.
@@ -330,9 +337,35 @@ function makeSessionMiddleware(opts: { allowMcpToken?: boolean } = {}) {
 
   const short = await establishUserSession(c, resolution.user);
   if (short) return short;
+  const refused = refuseReadOnlyWrite(c);
+  if (refused) return refused;
   return runWithMemexId(c.get("currentMemexId"), next);
   });
 }
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// spec-596 dec-1/dec-2 — the REST write gate. A caller whose resolved access
+// level is 'read' (a non-member on a public Memex) may read but never write, so
+// every mutating verb is refused here, before any handler runs. 403 rather than
+// std-7's 404: this caller can already read the Memex, so its existence is not
+// hidden from them. A null level (no path Memex) is not 'read' and passes.
+function refuseReadOnlyWrite(c: Context<SessionEnv>): Response | null {
+  if (!MUTATING_METHODS.has(c.req.method)) return null;
+  if (c.get("currentAccessLevel") !== "read") return null;
+  if (c.get("readOnlyWritesAllowed")) return null;
+  return c.json({ error: READ_ONLY_PUBLIC_MESSAGE }, 403);
+}
+
+/**
+ * spec-596 dec-3 — opt a read-semantics mutating route out of the write gate.
+ * Register it BEFORE the strict session middleware on exactly the routes a
+ * read-only caller legitimately POSTs to; everything else stays gated.
+ */
+export const allowReadOnlyWrites = createMiddleware<SessionEnv>(async (c, next) => {
+  c.set("readOnlyWritesAllowed", true);
+  await next();
+});
 
 // Strict session: a valid web-session JWT (or, in dev, the token-less fallback).
 // This is the default for every gated route.
@@ -371,8 +404,8 @@ export const sessionWithMcpTokenMiddleware = makeSessionMiddleware({
  *     private→404 decision; this layer only owns the userId=null resolution.
  *
  * This middleware must only be mounted on read routes. Write routes keep
- * sessionMiddleware (which 401s anonymous and 404s non-members), so an
- * anonymous request can never reach a mutation.
+ * sessionMiddleware (which 401s anonymous, 404s non-members and 403s read-only
+ * callers — spec-596), so neither can reach a mutation.
  */
 export const publicSessionMiddleware = createMiddleware<SessionEnv>(async (c, next) => {
   const resolution = await resolveBearerUser(c);
