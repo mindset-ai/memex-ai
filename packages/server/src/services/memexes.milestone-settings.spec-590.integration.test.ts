@@ -206,6 +206,38 @@ describe("checkMilestoneSettings — the dry run (dec-12, dec-13)", () => {
     expect(clash!.message).toContain('"release::gamma"');
   });
 
+  it("counts a double on an archived Spec too, labelled archived, as renameTag's guard does (t-10 review MEDIUM-1)", async () => {
+    tagAc(AC(31));
+    tagAc(AC(11));
+    const s = await scenario("msarchdbl");
+    // An archived Spec carrying bound milestone::beta and release::gamma: moving the
+    // group to "release" would leave it with two release tags, so two milestones once
+    // it is unarchived. renameTag's scope-exclusivity guard counts every document.
+    const archived = await seedSpec(s.fx.memexId);
+    const gamma = await seedTag(s.fx.memexId, "gamma", "release");
+    await linkTag(s.fx.memexId, s.tagIds.beta, [archived.id]);
+    await linkTag(s.fx.memexId, gamma, [archived.id]);
+    await runWithMemexId(s.fx.memexId, async () =>
+      db.update(documents).set({ archivedAt: new Date() }).where(eq(documents.id, archived.id)),
+    );
+
+    const check = await checkMilestoneSettings(s.fx.memexId, { milestoneTagGroup: "release" });
+    expect(check.ok).toBe(false);
+    expect(check.clashCount).toBe(1);
+    const clash = check.clashes[0];
+    expect(clash.kind).toBe("two_tags");
+    expect(clash.specs).toEqual([
+      expect.objectContaining({ id: archived.id, handle: archived.handle, docType: "spec", archived: true }),
+    ]);
+    expect(clash.message).toContain(`${archived.handle} (archived)`);
+
+    const before = await untouchedSnapshot(s.fx.memexId);
+    const err = await applyMilestoneSettings(s.fx.memexId, { milestoneTagGroup: "release" }, s.ctx).catch((e) => e);
+    expect(err).toBeInstanceOf(MilestoneSettingsClashError);
+    expect(await tagRow(s.fx.memexId, s.tagIds.beta)).toMatchObject({ scope: "milestone" });
+    expect(await untouchedSnapshot(s.fx.memexId)).toBe(before);
+  });
+
   it("lists both clash kinds together, with the total count", async () => {
     tagAc(AC(31));
     const s = await scenario("msboth");
@@ -245,7 +277,9 @@ describe("checkMilestoneSettings — the dry run (dec-12, dec-13)", () => {
   it("validates the group on the server: non-blank, within the tag scope rules, no separator", async () => {
     tagAc(AC(1));
     const s = await scenario("msvalid");
-    for (const bad of ["", "   ", "x".repeat(129), "bad\u0007group", "a::b"]) {
+    // A leading or trailing ':' would fuse with the separator: "release:" + "::x" reads
+    // back as scope "release", value ":x" (t-10 review LOW-4).
+    for (const bad of ["", "   ", "x".repeat(129), "bad\u0007group", "a::b", "release:", ":release", " release: "]) {
       await expect(checkMilestoneSettings(s.fx.memexId, { milestoneTagGroup: bad })).rejects.toBeInstanceOf(
         ValidationError,
       );
@@ -370,6 +404,47 @@ describe("applyMilestoneSettings — a group change (dec-12)", () => {
     await holder;
     await apply;
     expect((await tagRow(s.fx.memexId, s.tagIds.alpha)).scope).toBe("release");
+  });
+
+  it("a tag taking a bound tag's new name after the check is reported as a clash, never a raw 23505 (t-10 review MEDIUM-2)", async () => {
+    tagAc(AC(31));
+    const s = await scenario("msrace");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let inserted!: () => void;
+    const inserting = new Promise<void>((r) => (inserted = r));
+    // Stand-in for a createTag landing mid-apply: it takes no tag-scope lock, so its
+    // uncommitted release::alpha is invisible to the check under the lock, and the
+    // group change's UPDATE then waits on it at the CI unique index.
+    const holder = runWithMemexId(s.fx.memexId, () =>
+      db.transaction(async (tx) => {
+        await tx.insert(tags).values({ memexId: s.fx.memexId, scope: "release", value: "alpha" });
+        inserted();
+        await gate;
+      }),
+    );
+    await inserting;
+
+    let settled = false;
+    const apply = applyMilestoneSettings(s.fx.memexId, { milestoneTagGroup: "release" }, s.ctx)
+      .catch((e: unknown) => e)
+      .finally(() => {
+        settled = true;
+      });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(settled).toBe(false); // blocked on the uncommitted row, past the check
+
+    release();
+    await holder;
+    const err = await apply;
+    expect(err).toBeInstanceOf(MilestoneSettingsClashError);
+    const check = (err as MilestoneSettingsClashError).check;
+    expect(check.ok).toBe(false);
+    expect(check.clashes.map((c) => c.kind)).toEqual(["name_taken"]);
+    expect(check.clashes[0].tags.map((t) => t.label)).toEqual(["milestone::alpha", "release::alpha"]);
+    expect(await tagRow(s.fx.memexId, s.tagIds.alpha)).toMatchObject({ scope: "milestone" });
+    expect(await tagRow(s.fx.memexId, s.tagIds.beta)).toMatchObject({ scope: "milestone" });
+    expect((await memexRow(s.fx.memexId)).milestoneTagGroup).toBe("milestone");
   });
 
   it("attributes every bus key to the caller (std-32): memex, tag catalogue, milestones and their Specs", async () => {

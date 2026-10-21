@@ -378,11 +378,16 @@ export async function createMemex(
 // THE CHECK, one function behind both the dry run and the apply. Two kinds of clash:
 //   - name_taken: a tag outside the bound set already holds a bound tag's value in the
 //     target group (case-insensitive, as renameTag's duplicate guard, tags.ts);
-//   - two_tags: a live Spec that would carry two tags from the target group — the bound
+//   - two_tags: a document that would carry two tags from the target group — the bound
 //     tags (moving there) plus every tag already in it — which is renameTag's
 //     scope-exclusivity guard taken over the whole bound set at once, so two bound tags
-//     on one Spec are caught as well. renameTag's guards are private to tags.ts, so the
-//     rules are restated here as set-based reads, not called once per tag.
+//     on one Spec are caught as well. Like that guard it counts EVERY document carrying
+//     the tags, archived or of any type: an archived double left in place becomes two
+//     milestones the day it is unarchived (ac-11). Such rows are listed, labelled
+//     archived / by type, so a person can find and fix them. renameTag's guards are
+//     private to tags.ts, so the rules are restated here as set-based reads, not called
+//     once per tag. (The rename counts and name_taken's carrier list stay live-Spec
+//     only: they are display, not the guard.)
 // Switch-on runs the same reads with the target = the current group: a bound tag can
 // then only collide with itself, so name_taken is empty and two_tags is the doubles.
 //
@@ -420,11 +425,16 @@ export interface MilestoneSettingTag {
   readonly milestone: string | null;
 }
 
-/** A Spec a clash names. */
+/**
+ * A document a clash names: usually a live Spec. A two_tags clash can also name an
+ * archived Spec or another document type, labelled here so a person can find it.
+ */
 export interface MilestoneSettingSpec {
   readonly id: string;
   readonly handle: string;
   readonly title: string;
+  readonly docType: string;
+  readonly archived: boolean;
 }
 
 /**
@@ -479,13 +489,18 @@ const idList = (ids: readonly string[]) => sql.join([...new Set(ids)].map((id) =
  * The group, validated on the server: a string, non-blank after trimming, a valid tag
  * scope by tags.ts's own rules (length, no control characters), and without the `::`
  * separator — a group containing it could never be typed as `group::value`, because the
- * string form splits at the first `::`. Returns the trimmed group.
+ * string form splits at the first `::`. Nor may it start or end with `:`, which would
+ * fuse with the separator: `release:` + `::x` reads back as scope `release`, value
+ * `:x`. Returns the trimmed group.
  */
 function validateMilestoneTagGroup(raw: unknown): string {
   if (typeof raw !== "string") throw new ValidationError("milestone_tag_group must be a string");
   const trimmed = raw.trim();
   if (!trimmed) throw new ValidationError("The milestone tag group cannot be blank");
   if (trimmed.includes("::")) throw new ValidationError('The milestone tag group cannot contain "::"');
+  if (trimmed.startsWith(":") || trimmed.endsWith(":")) {
+    throw new ValidationError('The milestone tag group cannot start or end with ":"');
+  }
   return validateTagInput(trimmed, "x").scope as string;
 }
 
@@ -534,14 +549,17 @@ interface DoubleRow {
   id: string;
   handle: string;
   title: string;
+  doc_type: string;
+  archived: boolean;
   tags: Array<{ id: string; scope: string | null; value: string; milestone: string | null }>;
   total: number;
 }
 
 /**
- * Live Specs that would carry two or more tags from `group` once the bound tags sit in
- * it: the set is every bound tag plus every tag already in the group (CI). One query,
- * grouped per Spec.
+ * Documents that would carry two or more tags from `group` once the bound tags sit in
+ * it: the set is every bound tag plus every tag already in the group (CI). Every
+ * document counts, archived or of any type, as in renameTag's scope-exclusivity guard
+ * (see the header); live Specs are listed first. One query, grouped per document.
  */
 function doublesQuery(memexId: string, group: string): SQL {
   return sql`
@@ -553,24 +571,36 @@ function doublesQuery(memexId: string, group: string): SQL {
       WHERE t.memex_id = ${memexId}
         AND (m.document_id IS NOT NULL OR lower(t.scope) = lower(${group}))
     )
-    SELECT sp.id, sp.handle, sp.title,
+    SELECT sp.id, sp.handle, sp.title, sp.doc_type, (sp.archived_at IS NOT NULL) AS archived,
            json_agg(json_build_object('id', g.id, 'scope', g.scope, 'value', g.value, 'milestone', g.milestone)
                     ORDER BY lower(g.value)) AS tags,
            count(*) OVER ()::int AS total
     FROM document_tags dt
     JOIN in_group g ON g.id = dt.tag_id
     JOIN documents sp ON sp.id = dt.document_id AND sp.memex_id = dt.memex_id
-    WHERE dt.memex_id = ${memexId} AND sp.doc_type = 'spec' AND sp.archived_at IS NULL
-    GROUP BY sp.id, sp.handle, sp.title
+    WHERE dt.memex_id = ${memexId}
+    GROUP BY sp.id, sp.handle, sp.title, sp.doc_type, sp.archived_at
     HAVING count(*) >= 2
-    ORDER BY length(sp.handle), sp.handle
+    ORDER BY (sp.doc_type <> 'spec' OR sp.archived_at IS NOT NULL), length(sp.handle), sp.handle
     LIMIT ${CLASH_LIST_LIMIT}`;
 }
 
-interface SpecOfTagRow extends MilestoneSettingSpec {
+interface SpecOfTagRow {
   tag_id: string;
+  id: string;
+  handle: string;
+  title: string;
   total: number;
 }
+
+/** A live Spec as a clash names it (the carrier lists hold live Specs only). */
+const liveSpec = (r: { id: string; handle: string; title: string }): MilestoneSettingSpec => ({
+  id: r.id,
+  handle: r.handle,
+  title: r.title,
+  docType: "spec",
+  archived: false,
+});
 
 /** The live Specs carrying each of `tagIds` (capped per tag) and each tag's total. One query. */
 async function specsCarrying(
@@ -595,7 +625,7 @@ async function specsCarrying(
       ORDER BY length(handle), handle`,
   );
   return found.reduce((out, r) => {
-    const specs = [...(out.get(r.tag_id)?.specs ?? []), { id: r.id, handle: r.handle, title: r.title }];
+    const specs = [...(out.get(r.tag_id)?.specs ?? []), liveSpec(r)];
     return new Map(out).set(r.tag_id, { specs, total: r.total });
   }, new Map<string, { specs: MilestoneSettingSpec[]; total: number }>());
 }
@@ -624,6 +654,12 @@ async function nameClashes(reader: Reader, memexId: string, group: string) {
   return { clashes, total: found[0]?.total ?? 0 };
 }
 
+/** How a two_tags clash names its document: the handle, labelled when it is not a live Spec. */
+function docLabel(r: DoubleRow): string {
+  const notes = [...(r.archived ? ["archived"] : []), ...(r.doc_type !== "spec" ? [r.doc_type] : [])];
+  return notes.length ? `${r.handle} (${notes.join(", ")})` : r.handle;
+}
+
 async function doubles(reader: Reader, memexId: string, group: string, moving: boolean) {
   const found = await rows<DoubleRow>(reader, doublesQuery(memexId, group));
   const clashes = found.map((r): MilestoneSettingClash => {
@@ -632,10 +668,10 @@ async function doubles(reader: Reader, memexId: string, group: string, moving: b
     return {
       kind: "two_tags",
       message:
-        `${r.handle} ${moving ? "would carry" : "carries"} ${r.tags.length} tags from "${group}": ` +
+        `${docLabel(r)} ${moving ? "would carry" : "carries"} ${r.tags.length} tags from "${group}": ` +
         `${after.join(", ")}. A Spec can be in only one milestone; remove all but one first.`,
       tags: r.tags.map((t) => ({ id: t.id, label: tagLabel(t.scope, t.value), milestone: t.milestone })),
-      specs: [{ id: r.id, handle: r.handle, title: r.title }],
+      specs: [{ id: r.id, handle: r.handle, title: r.title, docType: r.doc_type, archived: r.archived }],
       specCount: 1,
     };
   });
@@ -709,7 +745,13 @@ export async function checkMilestoneSettings(
   );
 }
 
-/** The bus keys for a change, sized by a read before the write (mutate() emits a fixed list). */
+/**
+ * The bus keys for a change, sized by a read before the write (mutate() emits a fixed
+ * list). Planned BEFORE the tag-scope lock is taken — the pattern renameTag already
+ * uses (its affected-Spec list, tags.ts) — so a Spec tagged with a bound tag between
+ * this read and the commit gets no document/updated frame: its card shows the old
+ * label until its next refetch. A stale label, not a data issue; the rows are right.
+ */
 async function settingsKeys(memexId: string, change: MilestoneSettingsChange): Promise<ChangeKey[]> {
   const memexKey: ChangeKey = { memexId, entity: "memex", action: "updated", payload: { ...change } };
   if (!("milestoneTagGroup" in change)) return [memexKey];
@@ -760,6 +802,7 @@ export async function applyMilestoneSettings(
   const clean = validateChange(change);
   const switchingOff = "milestonesEnabled" in clean && !clean.milestonesEnabled;
   return runWithMemexId(memexId, async () => {
+    // Keys planned before the lock (see settingsKeys): stale-label-until-refresh at worst.
     const keys = await settingsKeys(memexId, clean);
     try {
       return await mutate(ctx, keys, () =>
