@@ -27,10 +27,13 @@
 //
 // ATOMICITY AND LOCKING. The read of the order and every write commit in one
 // transaction. Before writing, the rows about to change — placed and re-keyed together —
-// are locked with SELECT … ORDER BY id FOR UPDATE, so two placements touching the same
-// Specs always lock them in the same order and cannot deadlock, whatever order their
-// callers named them in. There is deliberately no board-wide lock or queue: the order is
-// read before those row locks, so last write wins. A concurrent placement can leave a tie
+// are locked with SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the
+// same Specs always lock them in the same order and cannot deadlock, whatever order their
+// callers named them in. 0165's re-seed and board_key_compact lock the same way. NO KEY
+// UPDATE is the lock the UPDATE takes anyway (no key column changes); FOR UPDATE would
+// also block the KEY SHARE locks foreign-key checks take on a referenced Spec row.
+// There is deliberately no board-wide lock or queue: the order is read before those
+// row locks, so last write wins. A concurrent placement can leave a tie
 // (the next placement into that gap separates it), and a placement computed from a stale
 // read can land a Spec next to where a neighbour USED to be — e.g. T1 moves C while T2
 // places D after C's old position. That is the accepted cost of never blocking a drag.
@@ -204,7 +207,7 @@ export async function placeSpecs(
              WHERE id IN (${sql.join(writes.map((w) => sql`${w.id}::uuid`), sql`, `)})
                AND memex_id = ${memexId}::uuid
              ORDER BY id
-               FOR UPDATE
+               FOR NO KEY UPDATE
           `);
           const values = sql.join(
             writes.map((w) => sql`(${w.id}::uuid, ${w.boardKey}::text, ${w.placed}::boolean)`),
