@@ -66,7 +66,7 @@ describe('spec-583 t-13 — "revised by" on the criterion row (ac-29)', () => {
       row(1, { specHandle: 'spec-7', decisionHandle: 'dec-2' }, ['own-dec', 'x-dec']),
       row(2, null, ['own-dec']),
     ]);
-    render(<AcPanel docId="doc-uuid" />);
+    render(<AcPanel canWrite docId="doc-uuid" />);
 
     const lines = await screen.findAllByTestId('ac-revised-by');
     expect(lines).toHaveLength(1);

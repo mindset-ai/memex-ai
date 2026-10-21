@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMemexAccess } from '../hooks/useMemexAccess';
 import {
   fetchMemexTagsWithCounts,
   createCatalogueTag,
@@ -83,6 +84,9 @@ type DialogState =
   | null;
 
 export function ManageTags() {
+  // spec-596 t-5: a read-only viewer browses the catalogue; New / Rename / Delete
+  // are writes the server refuses them, so they are not offered.
+  const { canWrite } = useMemexAccess();
   const [tags, setTags] = useState<TagWithCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +241,7 @@ export function ManageTags() {
             </span>
           </button>
           {/* "New tag" — mints a catalogue tag (dec-7). */}
+          {canWrite && (
           <Button
             type="button"
             variant="primary"
@@ -246,6 +251,7 @@ export function ManageTags() {
           >
             + New tag
           </Button>
+          )}
         </div>
       </div>
 
@@ -332,6 +338,7 @@ export function ManageTags() {
                     maxCount={maxCount}
                     onRename={() => setDialog({ mode: 'rename', tag: t })}
                     onDelete={() => setDialog({ mode: 'delete', tag: t })}
+                    canWrite={canWrite}
                   />
                 ))}
               </ul>
@@ -387,11 +394,13 @@ function TagRow({
   maxCount,
   onRename,
   onDelete,
+  canWrite,
 }: {
   tag: TagWithCount;
   maxCount: number;
   onRename: () => void;
   onDelete: () => void;
+  canWrite: boolean;
 }) {
   const pct = maxCount > 0 ? Math.round((tag.assignedCount / maxCount) * 100) : 0;
   return (
@@ -418,6 +427,7 @@ function TagRow({
         </span>
       </div>
 
+      {canWrite && (
       <div className="flex flex-none items-center gap-1">
         <Button
           type="button"
@@ -440,6 +450,7 @@ function TagRow({
           Delete
         </Button>
       </div>
+      )}
     </li>
   );
 }

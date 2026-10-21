@@ -86,7 +86,7 @@ describe('DecisionPanel', () => {
       }),
     ];
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={decisions}
         onUpdate={vi.fn()}
@@ -137,7 +137,7 @@ describe('DecisionPanel', () => {
       makeDecision({ status: 'resolved', seq: 4 }),
     ];
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={decisions}
         onUpdate={vi.fn()}
@@ -150,7 +150,7 @@ describe('DecisionPanel', () => {
   // through the candidate flow. REST/MCP power-user paths still create decisions
   // for scripting, but the panel doesn't expose a button.
   it('does NOT render a manual "Add decision" button (per t-21 Issue 5)', () => {
-    render(<DecisionPanel docId="doc-1" decisions={[]} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={[]} onUpdate={vi.fn()} />);
     expect(
       screen.queryByRole('button', { name: /Add decision/i }),
     ).not.toBeInTheDocument();
@@ -160,7 +160,7 @@ describe('DecisionPanel', () => {
   });
 
   it('shows agent-driven empty-state copy when the list is empty', () => {
-    render(<DecisionPanel docId="doc-1" decisions={[]} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={[]} onUpdate={vi.fn()} />);
     // spec-247 dec-7: one unified invitation, not a per-tab empty lane.
     expect(screen.getByTestId('decision-empty')).toBeInTheDocument();
     expect(screen.getByText(/No decisions yet/i)).toBeInTheDocument();
@@ -181,7 +181,7 @@ describe('DecisionPanel', () => {
       }),
       makeDecision({ id: 'res-1', seq: 3, status: 'resolved', title: 'Done?', resolution: 'Yes' }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     // No tabs — every decision is visible at once, grouped by state.
     expect(screen.queryByRole('button', { name: /^Candidates/ })).not.toBeInTheDocument();
@@ -208,7 +208,7 @@ describe('DecisionPanel', () => {
     const decisions = [
       makeDecision({ id: 'cand-1', seq: 1, status: 'candidate', options: [] }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
 
     await user.click(screen.getByTestId('candidate-flag'));
     await user.type(screen.getByTestId('candidate-flag-body'), 'Need product input on this one');
@@ -240,7 +240,7 @@ describe('DecisionPanel', () => {
         chosenOptionIndex: 0,
       }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     // The resolved card renders directly — no tab to switch.
     expect(screen.getByText(/Chose:/)).toBeInTheDocument();
@@ -255,7 +255,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
     const decisions = [
       makeDecision({ id: 'open-1', seq: 5, status: 'open', title: 'API?', options: TWO_OPTIONS }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     expect(screen.queryByTestId('decision-resolve')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^resolve$/i })).not.toBeInTheDocument();
@@ -275,7 +275,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
     const decisions = [
       makeDecision({ id: 'open-1', seq: 5, status: 'open', title: 'API?', options: TWO_OPTIONS }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
 
     await user.click(screen.getByTestId('open-option-1'));
 
@@ -306,7 +306,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
         chosenOptionIndex: 0,
       }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={onUpdate} />);
 
     await user.click(screen.getByText('Context'));
     await user.click(screen.getByTestId('resolved-option-1'));
@@ -322,7 +322,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
     const decisions = [
       makeDecision({ id: 'd1', seq: 7, status: 'open', title: 'What stack?', options: null }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     expect(screen.queryByTestId('decision-resolve')).not.toBeInTheDocument();
     expect(screen.getByTestId('optionless-hint')).toHaveTextContent(/coding agent/i);
@@ -336,7 +336,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
     const decisions = [
       makeDecision({ id: 'open-1', seq: 5, status: 'open', title: 'API?', options: TWO_OPTIONS }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     // No textarea / comment composer inside the open card by default.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -356,7 +356,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
       makeDecision({ id: 'open-1', seq: 5, status: 'open', title: 'API?', options: TWO_OPTIONS }),
     ];
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={decisions}
         onUpdate={vi.fn()}
@@ -382,7 +382,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
         options: TWO_OPTIONS,
       }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     // Options render as information — nothing selectable, nothing droppable.
     expect(screen.getByText('REST')).toBeInTheDocument();
@@ -409,7 +409,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
       }),
     ];
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={decisions}
         onUpdate={vi.fn()}
@@ -440,7 +440,7 @@ describe('DecisionPanel — one obvious place to answer (spec-247)', () => {
         chosenOptionIndex: 0,
       }),
     ];
-    render(<DecisionPanel docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
+    render(<DecisionPanel canWrite canEdit docId="doc-1" decisions={decisions} onUpdate={vi.fn()} />);
 
     await user.click(screen.getByText('Context'));
 
@@ -464,7 +464,7 @@ describe('DecisionPanel — draft-phase gating (spec-164)', () => {
     tagAc(AC164(17));
     tagAc('mindset-prod/memex-building-itself/specs/spec-164/acs/ac-5');
     render(
-      <DecisionPanel docId="doc-1" decisions={[]} onUpdate={vi.fn()} specPhase="draft" />,
+      <DecisionPanel canWrite canEdit docId="doc-1" decisions={[]} onUpdate={vi.fn()} specPhase="draft" />,
     );
     expect(screen.getByTestId('decision-draft-directive')).toHaveTextContent(
       'Move this spec to Specify to start capturing Decisions and ACs.',
@@ -475,7 +475,7 @@ describe('DecisionPanel — draft-phase gating (spec-164)', () => {
   it('draft + an existing decision → normal render, content never hidden', () => {
     tagAc(AC164(18));
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={[makeDecision({ id: 'd-1', seq: 1, title: 'Which DB?', status: 'open' })]}
         onUpdate={vi.fn()}
@@ -489,7 +489,7 @@ describe('DecisionPanel — draft-phase gating (spec-164)', () => {
   it('specify + zero decisions → behaviour unchanged (unified list scaffolding, no directive)', () => {
     tagAc(AC164(18));
     render(
-      <DecisionPanel docId="doc-1" decisions={[]} onUpdate={vi.fn()} specPhase="specify" />,
+      <DecisionPanel canWrite canEdit docId="doc-1" decisions={[]} onUpdate={vi.fn()} specPhase="specify" />,
     );
     expect(screen.queryByTestId('decision-draft-directive')).not.toBeInTheDocument();
     // spec-247 dec-7: specify renders the standard panel — its unified empty-state

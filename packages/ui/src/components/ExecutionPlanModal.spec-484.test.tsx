@@ -52,7 +52,7 @@ describe('spec-484: ExecutionPlanModal readiness renders markdown', () => {
   it('ac-8 / ac-13: readiness content routes through the markdown renderer (li + strong + code)', async () => {
     tagAc(AC(8));
     tagAc(AC(13));
-    render(<ExecutionPlanModal task={task} planDocId="plan-1" onClose={() => {}} />);
+    render(<ExecutionPlanModal canWrite task={task} planDocId="plan-1" onClose={() => {}} />);
     const banner = await screen.findByTestId('plan-readiness');
     await waitFor(() => expect(banner.querySelector('li')).not.toBeNull());
     expect(banner.querySelector('strong')?.textContent).toBe('all');

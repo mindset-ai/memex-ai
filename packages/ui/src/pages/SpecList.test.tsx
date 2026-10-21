@@ -599,6 +599,8 @@ describe('SpecList — land on created Spec (spec-482)', () => {
     // ac-3 (scope): landing directly on the created Spec — openOnCreate is the
     // mechanism; the e2e journey (t-10) is the end-to-end proof.
     tagAc('mindset-prod/memex-building-itself/specs/spec-482/acs/ac-3');
+    // The onboarding entry is a WRITER's path (spec-596 t-5 gates it on canWrite).
+    mockCanWrite.value = true;
     newSpecModalProps.value = null;
     fetchDocsMock.mockResolvedValue([]);
 
@@ -611,6 +613,22 @@ describe('SpecList — land on created Spec (spec-482)', () => {
     await waitFor(() => {
       expect(newSpecModalProps.value?.openOnCreate).toBe(true);
     });
+  });
+
+  it('spec-596: ?new=1 does not open the create modal for a read-only viewer (ac-6)', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    mockCanWrite.value = false;
+    newSpecModalProps.value = null;
+    fetchDocsMock.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/ns/mx/specs?new=1']}>
+        <SpecList />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(fetchDocsMock).toHaveBeenCalled());
+    expect(newSpecModalProps.value?.open ?? false).toBe(false);
   });
 
   it('the board "+ New Spec" entry does NOT auto-land (spec-230 flow preserved)', async () => {

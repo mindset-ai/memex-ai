@@ -62,7 +62,7 @@ describe('TransitionSentence renders display names, sends enum values (ac-12)', 
   it('draft on its home tab asks "Do you wish to move this spec to Specify?"', () => {
     tagAc(AC(12));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         doc={{ id: 'doc-1' }}
         currentPhase={'draft' as SpecStatus}
         viewedTab={'specify' as SpecStatus}
@@ -76,7 +76,7 @@ describe('TransitionSentence renders display names, sends enum values (ac-12)', 
   it('pressing Yes sends the `specify` enum value to updateDocStatus', async () => {
     tagAc(AC(12));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         doc={{ id: 'doc-1' }}
         currentPhase={'draft' as SpecStatus}
         viewedTab={'specify' as SpecStatus}
@@ -89,7 +89,7 @@ describe('TransitionSentence renders display names, sends enum values (ac-12)', 
   it('blocker lines name the display target ("…before this spec can move to Build.")', () => {
     tagAc(AC(12));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         doc={{ id: 'doc-1' }}
         currentPhase={'specify' as SpecStatus}
         viewedTab={'specify' as SpecStatus}

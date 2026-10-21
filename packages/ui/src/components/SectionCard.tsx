@@ -54,7 +54,7 @@ interface SectionCardProps {
    * non-member reading a public Memex) the comment composer + resolve controls
    * are hidden, but the comment list stays readable. Defaults to true.
    */
-  canWrite?: boolean;
+  canWrite: boolean;
   /**
    * spec-118 t-6: a reviewer's edit capability. SectionCard renders no inline
    * forward-driving edit controls today (section editing happens through chat,
@@ -97,7 +97,7 @@ export const SectionCard = memo(function SectionCard({
   comments = [],
   onCommentsChange,
   onSelect,
-  canWrite = true,
+  canWrite,
   commentsCollapsed = false,
   deepLinkCommentSeq,
   variant = 'card',

@@ -158,14 +158,15 @@ describe("resolveWorkspace", () => {
     expect(memexId).toBe(a.id);
   });
 
-  it("403s when user is not a member of the requested workspace", async () => {
+  // spec-596 t-4: the std-7 refusal reads like a missing Memex, not "not a member".
+  it("refuses a non-member with the same not-found text as a missing Memex", async () => {
     const u = await makeUser("rw-nope");
     const a = await makeAccount("rw-nope");
     // user is not added as member
 
     await expect(
       resolveWorkspace(u.id, `${a.slug}/main`),
-    ).rejects.toThrow(/not a member/);
+    ).rejects.toThrow(/not found/);
   });
 
   it("404s when namespace doesn't exist", async () => {
@@ -348,7 +349,7 @@ describe("resolveMemexFromEntity", () => {
       .values({ memexId: a.id, handle: "doc-1", title: "x" })
       .returning();
 
-    await expect(resolveMemexFromEntity(stranger.id, "doc", doc.id)).rejects.toThrow(/not a member/);
+    await expect(resolveMemexFromEntity(stranger.id, "doc", doc.id)).rejects.toThrow(`doc "${doc.id}" not found.`);
   });
 
   it("resolves section → doc → account", async () => {
@@ -474,6 +475,6 @@ describe("assertMembership", () => {
   it("throws for non-members", async () => {
     const u = await makeUser("am-no");
     const a = await makeAccount("am-no");
-    await expect(assertMembership(u.id, a.id)).rejects.toThrow(/not a member/);
+    await expect(assertMembership(u.id, a.id)).rejects.toThrow(/^Memex not found\./);
   });
 });

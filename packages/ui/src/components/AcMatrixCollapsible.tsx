@@ -34,7 +34,7 @@ interface AcMatrixCollapsibleProps {
   testCount?: number;
   /** Hides the X button on rows when false (per ac-5 / ac-9). The AC list
    *  itself is membership-gated so production callers can leave this true. */
-  canDelete?: boolean;
+  canDelete: boolean;
   /** Override the default row action (the t-5 X button). Useful for tests
    *  and for surfaces that want to add their own per-row controls. */
   renderRowAction?: (row: AcTestMatrixRow, refetch: () => Promise<void>) => React.ReactNode;
@@ -43,7 +43,7 @@ interface AcMatrixCollapsibleProps {
 export function AcMatrixCollapsible({
   acId,
   testCount,
-  canDelete = true,
+  canDelete,
   renderRowAction,
 }: AcMatrixCollapsibleProps): React.ReactElement {
   const [open, setOpen] = useState(false);

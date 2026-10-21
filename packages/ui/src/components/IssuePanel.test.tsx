@@ -71,7 +71,7 @@ describe('IssuePanel', () => {
         makeIssue({ id: 'iss-2', seq: 2, title: 'Second bug', type: 'todo' }),
       ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
 
     // Addressable by issue-N: the per-Spec handle renders on the card.
     const firstCard = await screen.findByTestId('issue-card');
@@ -100,7 +100,7 @@ describe('IssuePanel', () => {
     mockFetchIssues.mockResolvedValue([]);
     mockCreateIssueApi.mockResolvedValue(makeIssue({ id: 'iss-new', seq: 1 }));
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
 
     await screen.findByTestId('issue-add');
     await user.click(screen.getByTestId('issue-add'));
@@ -136,7 +136,7 @@ describe('IssuePanel', () => {
       makeIssue({ id: 'iss-7', seq: 7, title: 'Token leak in logs' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
 
     await screen.findByTestId('issue-card');
     await user.click(screen.getByTestId('issue-focus'));
@@ -164,7 +164,7 @@ describe('IssuePanel', () => {
       issue: makeIssue({ id: 'iss-9', seq: 9, status: 'converted' }),
     });
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
 
     await screen.findByTestId('issue-card');
     await user.click(screen.getByTestId('issue-convert'));
@@ -192,7 +192,7 @@ describe('IssuePanel', () => {
     ]);
 
     const { rerender } = render(
-      <IssuePanel docId="doc-1" highlightIssueHandle="issue-4" />,
+      <IssuePanel canWrite canEdit docId="doc-1" highlightIssueHandle="issue-4" />,
     );
 
     const card = await screen.findByTestId('issue-card');
@@ -208,7 +208,7 @@ describe('IssuePanel', () => {
 
     // A bare `i-N` no longer matches the post-cutover regex — no scroll, no ring.
     scrollIntoView.mockClear();
-    rerender(<IssuePanel docId="doc-1" highlightIssueHandle="i-4" />);
+    rerender(<IssuePanel canWrite canEdit docId="doc-1" highlightIssueHandle="i-4" />);
     await waitFor(() => {
       expect(screen.getByTestId('issue-card')).toBeInTheDocument();
     });
@@ -218,7 +218,7 @@ describe('IssuePanel', () => {
   it('suppresses mutation controls when canWrite is false', async () => {
     mockFetchIssues.mockResolvedValue([makeIssue({ id: 'iss-3', seq: 3 })]);
 
-    render(<IssuePanel docId="doc-1" canWrite={false} />);
+    render(<IssuePanel canEdit docId="doc-1" canWrite={false} />);
 
     await screen.findByTestId('issue-card');
     expect(screen.queryByTestId('issue-add')).not.toBeInTheDocument();
@@ -240,7 +240,7 @@ describe('IssuePanel — inline expansion (spec-164)', () => {
       makeIssue({ id: 'iss-2', seq: 2, title: 'Second', body: 'short body' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const cards = await screen.findAllByTestId('issue-card');
     expect(cards).toHaveLength(2);
     expect(screen.queryByTestId('issue-expanded')).not.toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('IssuePanel — inline expansion (spec-164)', () => {
     const user = userEvent.setup();
     mockFetchIssues.mockResolvedValue([makeIssue({ id: 'iss-1', seq: 1 })]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     await user.click(await screen.findByTestId('issue-card'));
 
     expect(mockAddContextChip).not.toHaveBeenCalled();
@@ -284,7 +284,7 @@ describe('IssuePanel — inline expansion (spec-164)', () => {
       makeIssue({ id: 'iss-5', seq: 5, title: 'Deep target', body: 'full detail' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" highlightIssueHandle="issue-5" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" highlightIssueHandle="issue-5" />);
     const card = await screen.findByTestId('issue-card');
     // spec-558 dec-1: `aria-expanded` moved onto the title strip, which is the
     // control now — the card is a container and announces nothing.
@@ -349,7 +349,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
       makeIssue({ id: 'i-4', seq: 4, status: 'wont_fix' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const header = await screen.findByTestId('issue-resolution-header');
 
     // 2 of 4 non-open → 50%, with the same Metric visual identity as the AC
@@ -371,7 +371,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
     tagAc(`${SPEC188}/acs/ac-2`);
     mockFetchIssues.mockResolvedValue([]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     await screen.findByTestId('issue-panel');
     expect(screen.queryByTestId('issue-resolution-header')).not.toBeInTheDocument();
   });
@@ -385,7 +385,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
       makeIssue({ id: 'i-4', seq: 4, status: 'converted' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const panel = await screen.findByTestId('issue-panel');
     expect(within(panel).getByText('1 open, 3 resolved')).toBeInTheDocument();
     expect(panel.textContent).not.toMatch(/closed/i);
@@ -404,7 +404,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
     });
 
     const user = userEvent.setup();
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     await user.click(await screen.findByTestId('issue-resolve'));
 
     expect(mockUpdateIssueStatusApi).toHaveBeenCalledWith('iss-9', 'resolved');
@@ -426,7 +426,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
     mockUpdateIssueStatusApi.mockResolvedValue({ ...issue, status: 'wont_fix' });
 
     const user = userEvent.setup();
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     await user.click(await screen.findByTestId('issue-menu'));
     await user.click(screen.getByTestId('issue-wontfix'));
 
@@ -441,7 +441,7 @@ describe('IssuePanel — resolution progress + resolve controls (spec-188)', () 
       makeIssue({ id: 'i-3', seq: 3, type: 'todo', status: 'resolved' }),
     ]);
 
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     await screen.findByTestId('issue-panel');
 
     const cards = screen.getAllByTestId('issue-card');

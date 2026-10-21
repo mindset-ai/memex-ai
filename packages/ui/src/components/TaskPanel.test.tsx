@@ -62,7 +62,7 @@ describe('TaskPanel', () => {
       makeTask({ id: 'c', seq: 3, status: 'complete' }),
       makeTask({ id: 'd', seq: 4, status: 'not_started', blocked: true, blockedByDecisions: [{ id: 'x', seq: 1 } as any] }),
     ];
-    render(<TaskPanel docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
 
     const cards = screen.getAllByTestId('task-card');
     expect(cards).toHaveLength(4);
@@ -84,7 +84,7 @@ describe('TaskPanel', () => {
       makeTask({ seq: 4, status: 'complete' }),
       makeTask({ seq: 5, status: 'not_started', blocked: true }),
     ];
-    render(<TaskPanel docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
     expect(
       screen.getByText('2 ready, 1 blocked, 1 in progress, 1 complete')
     ).toBeInTheDocument();
@@ -98,31 +98,31 @@ describe('TaskPanel', () => {
   it('renders no status-mutation control for a not_started task (ac-18)', () => {
     tagAc(AC(18));
     const task = makeTask({ id: 'task-1', seq: 7, status: 'not_started' });
-    render(<TaskPanel docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
     expect(screen.queryByTestId('task-start')).not.toBeInTheDocument();
   });
 
   it('renders no status-mutation control for an in_progress task (ac-18)', () => {
     tagAc(AC(18));
     const task = makeTask({ id: 'task-2', seq: 8, status: 'in_progress' });
-    render(<TaskPanel docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
     expect(screen.queryByTestId('task-complete')).not.toBeInTheDocument();
   });
 
   it('renders no status-mutation control for a complete task (ac-18)', () => {
     tagAc(AC(18));
     const task = makeTask({ id: 'task-3', seq: 9, status: 'complete' });
-    render(<TaskPanel docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
     expect(screen.queryByTestId('task-reset')).not.toBeInTheDocument();
   });
 
   it('renders no "Add task" affordance — empty or populated (ac-18)', () => {
     tagAc(AC(18));
-    const { rerender } = render(<TaskPanel docId="doc-1" tasks={[]} onUpdate={vi.fn()} />);
+    const { rerender } = render(<TaskPanel canWrite docId="doc-1" tasks={[]} onUpdate={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /Add task/i })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Task title/i)).not.toBeInTheDocument();
 
-    rerender(<TaskPanel docId="doc-1" tasks={[makeTask({ id: 't', seq: 1 })]} onUpdate={vi.fn()} />);
+    rerender(<TaskPanel canWrite docId="doc-1" tasks={[makeTask({ id: 't', seq: 1 })]} onUpdate={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /Add task/i })).not.toBeInTheDocument();
   });
 
@@ -151,7 +151,7 @@ describe('TaskPanel', () => {
         { description: 'Typecheck clean', done: true },
       ] as any,
     });
-    render(<TaskPanel docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
     expect(screen.getByText('Unit tests pass')).toBeInTheDocument();
     expect(screen.getByText('Typecheck clean')).toBeInTheDocument();
     expect(screen.getByText('[x]')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('TaskPanel', () => {
     const AC164 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-164/acs/ac-${n}`;
 
     it('renders the panel header as "Agent Tasks"', () => {
-      render(<TaskPanel docId="doc-1" tasks={[makeTask({ id: 't', seq: 1 })]} onUpdate={vi.fn()} />);
+      render(<TaskPanel canWrite docId="doc-1" tasks={[makeTask({ id: 't', seq: 1 })]} onUpdate={vi.fn()} />);
       expect(screen.getByRole('heading', { name: 'Agent Tasks' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Tasks' })).not.toBeInTheDocument();
     });
@@ -206,7 +206,7 @@ describe('TaskPanel', () => {
           { description: 'AC two', done: true },
         ] as any,
       });
-      render(<TaskPanel docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
+      render(<TaskPanel canWrite docId="doc-1" tasks={[task]} onUpdate={vi.fn()} />);
       const card = screen.getByTestId('task-card');
       expect(card.getAttribute('data-task-status')).toBe('in_progress');
       expect(screen.getByText('in progress')).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe('TaskPanel', () => {
       tagAc(AC_REMOVED);
       tagAc('mindset-prod/memex-building-itself/specs/spec-164/acs/ac-8');
       const tasks = [makeTask({ id: 't', seq: 1 })];
-      render(<TaskPanel docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
+      render(<TaskPanel canWrite docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
       expect(screen.getByTestId('task-card')).toBeInTheDocument();
       expect(screen.queryByTestId('task-view-toggle')).not.toBeInTheDocument();
       expect(screen.queryByTestId('task-view-graph')).not.toBeInTheDocument();
@@ -240,7 +240,7 @@ describe('TaskPanel', () => {
         /* jsdom without localStorage */
       }
       const tasks = [makeTask({ id: 't', seq: 1 })];
-      render(<TaskPanel docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
+      render(<TaskPanel canWrite docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
       expect(screen.getByTestId('task-card')).toBeInTheDocument();
     });
   });
@@ -259,7 +259,7 @@ describe('TaskPanel — completion metric (spec-188)', () => {
       makeTask({ id: 'c', seq: 3, status: 'in_progress' }),
       makeTask({ id: 'd', seq: 4, status: 'not_started' }),
     ];
-    render(<TaskPanel docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={tasks} onUpdate={vi.fn()} />);
 
     const header = screen.getByTestId('task-completion-header');
     expect(header).toBeInTheDocument();
@@ -276,7 +276,7 @@ describe('TaskPanel — completion metric (spec-188)', () => {
 
   it('is hidden when the Spec has zero tasks', () => {
     tagAc(AC14);
-    render(<TaskPanel docId="doc-1" tasks={[]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[]} onUpdate={vi.fn()} />);
     expect(screen.queryByTestId('task-completion-header')).not.toBeInTheDocument();
   });
 });

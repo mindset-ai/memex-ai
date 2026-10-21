@@ -69,7 +69,7 @@ beforeEach(() => {
 
 /** Render, open the card via its strip, and hand back the three elements. */
 async function openCard() {
-  render(<IssuePanel docId="doc-1" />);
+  render(<IssuePanel canWrite canEdit docId="doc-1" />);
   const card = await screen.findByTestId('issue-card');
   const strip = within(card).getByTestId('issue-strip');
   fireEvent.click(strip);
@@ -110,7 +110,7 @@ describe('spec-558: the Issue card is two zones', () => {
 
   it('ac-2: one click on the strip opens, the same click closes', async () => {
     tagAc(AC(2));
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const card = await screen.findByTestId('issue-card');
     const strip = within(card).getByTestId('issue-strip');
 
