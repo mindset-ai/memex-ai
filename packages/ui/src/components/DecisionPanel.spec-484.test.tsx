@@ -55,7 +55,7 @@ describe('spec-484: DecisionPanel trade_offs render markdown', () => {
     tagAc(AC(7));
     tagAc(AC(13));
     const { container, getByTestId } = render(
-      <DecisionPanel docId="doc-1" decisions={[makeDecision()]} onUpdate={vi.fn()} />,
+      <DecisionPanel canWrite canEdit docId="doc-1" decisions={[makeDecision()]} onUpdate={vi.fn()} />,
     );
     const opts = getByTestId('candidate-options');
     // Rendered markdown, not literal syntax.
