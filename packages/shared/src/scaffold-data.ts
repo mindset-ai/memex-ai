@@ -2672,7 +2672,7 @@ Its tag: {tag}
 Plan the Specs for this milestone.
 
 1. Read the milestone: its need (the sections and the references), its milestone acceptance criteria, and the Specs already on it.
-2. Search this Memex for existing Specs that cover part of the need but are not on the milestone yet. List each with one line on what it covers. Adding one to the milestone means giving it the tag {tag}.
+2. Search this Memex for existing Specs that cover part of the need but are not on the milestone yet. List each with one line on what it covers. Adding one to the milestone means giving it the tag {tag}. If a Spec that fits is already in another milestone, name it and that milestone: giving it this tag moves it out of that milestone, so do not tag it yourself. Leave that move to a person on the milestone page, where the reason for the move is recorded.
 3. Work out what is still missing. Read the code to see what exists today, using the project's own layout and conventions; assume nothing about them.
 4. Draft a Spec for each missing piece, tagged {tag} so it joins the milestone. Keep each one to a single outcome that someone can build and verify.
 

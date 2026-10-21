@@ -1,11 +1,18 @@
 // spec-590 t-16 — Milestone acceptance (Design & UX § Plan): the milestone's own ACs,
 // business acceptance signed off by the owner. Added with "+ Add milestone AC" and
 // edited in place, through the milestone's own AC routes (addMilestoneAc /
-// editMilestoneAc) — never a Spec's `acs`. Statements are plain text. A blank statement
-// is stopped here; anything else the server refuses is shown as it says it.
+// editMilestoneAc) — never a Spec's `acs`. Statements are plain text. A blank statement,
+// or one over the server's cap (MILESTONE_AC_STATEMENT_MAX, read from @memex/shared,
+// std-50), is stopped here; anything else the server refuses is shown as it says it.
+// Every refusal is announced (role alert) and tied to the field.
 
 import { useState, type FormEvent } from 'react';
-import { addMilestoneAc, editMilestoneAc, type MilestoneAcView } from '../../../../../api/milestones';
+import {
+  MILESTONE_AC_STATEMENT_MAX,
+  addMilestoneAc,
+  editMilestoneAc,
+  type MilestoneAcView,
+} from '../../../../../api/milestones';
 import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
 
@@ -17,6 +24,7 @@ export interface MilestoneAcsProps {
 }
 
 const BLANK = 'Write the AC first.';
+const TOO_LONG = `An AC must be at most ${MILESTONE_AC_STATEMENT_MAX.toLocaleString('en-GB')} characters.`;
 const INPUT =
   'w-full rounded-md border border-edge bg-surface px-2.5 py-1.5 text-sm text-primary focus:outline-2 focus:outline-accent min-h-16';
 
@@ -108,12 +116,14 @@ function StatementForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const id = `milestone-ac-${label.replace(/\W+/g, '-').toLowerCase()}`;
+  const errorId = `${id}-error`;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    if (statement.trim().length === 0) {
-      setError(BLANK);
+    const trimmed = statement.trim();
+    if (trimmed.length === 0 || trimmed.length > MILESTONE_AC_STATEMENT_MAX) {
+      setError(trimmed.length === 0 ? BLANK : TOO_LONG);
       return;
     }
     setSaving(true);
@@ -131,9 +141,17 @@ function StatementForm({
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
-      <textarea id={id} className={INPUT} value={statement} onChange={(e) => setStatement(e.target.value)} autoFocus />
+      <textarea
+        id={id}
+        className={INPUT}
+        value={statement}
+        onChange={(e) => setStatement(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        autoFocus
+      />
       {error && (
-        <p role={error === BLANK ? undefined : 'alert'} className="text-xs text-status-danger-text">
+        <p id={errorId} role="alert" className="text-xs text-status-danger-text">
           {error}
         </p>
       )}

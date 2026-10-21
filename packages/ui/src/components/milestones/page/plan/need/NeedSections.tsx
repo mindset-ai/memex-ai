@@ -3,7 +3,8 @@
 //
 // Each section is the Spec page's own <SectionCard>, so a milestone's need reads exactly
 // like a Spec's narrative. Comments on a milestone's sections are not part of this Spec,
-// so the card's comment composer is off (canWrite false on the card).
+// so the card's comment composer is off (canWrite false on the card), and so is its
+// "Focus chat" control: the milestone page has no assistant (dec-7).
 //
 // The chips offer the suggested sections not used yet, then "+ Your own section".
 // Choosing one opens a small form (title, content) and hands the new section to
@@ -11,18 +12,14 @@
 // (`onAddSection`) and the visitor can write; nothing ever nags about a missing section.
 
 import { useState, type FormEvent } from 'react';
-import type { MilestoneSection } from '../../../../../api/milestones';
+import type { MilestoneSection, NewMilestoneSection } from '../../../../../api/milestones';
 import type { DocSection } from '../../../../../api/types';
 import { SectionCard } from '../../../../SectionCard';
 import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
 import { OWN_SECTION_TYPE, unusedSuggestions, type SuggestedSection } from './suggestedSections';
 
-export interface NewNeedSection {
-  sectionType: string;
-  title: string;
-  content: string;
-}
+export type NewNeedSection = NewMilestoneSection;
 
 export interface NeedSectionsProps {
   sections: readonly MilestoneSection[];
@@ -42,7 +39,14 @@ export function NeedSections({ sections, canWrite, onAddSection }: NeedSectionsP
   return (
     <div className="space-y-3" data-testid="milestone-need-sections">
       {sections.map((s, i) => (
-        <SectionCard key={s.id} section={asDocSection(s)} sectionNumber={i + 1} canWrite={false} canEdit={false} />
+        <SectionCard
+          key={s.id}
+          section={asDocSection(s)}
+          sectionNumber={i + 1}
+          canWrite={false}
+          canEdit={false}
+          chatFocus={false}
+        />
       ))}
       {showChips && choice === null && <SectionChips sections={sections} onChoose={setChoice} />}
       {showChips && choice !== null && (

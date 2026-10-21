@@ -14,8 +14,13 @@ export interface MilestoneProgressViewProps {
   milestone: MilestoneDetail;
   /** The visitor may write to this Memex (std-4); false → no write affordances. */
   canWrite: boolean;
-  /** Reload the milestone after a write. */
+  /** Reload the milestone after a write (coalesced with the stream's echo of it). */
   onChanged: () => void;
+  /**
+   * Pause the page's live refetches (e.g. while a drag in Order of work is in flight) —
+   * returns the release; a release catches up once on anything missed.
+   */
+  hold: () => () => void;
 }
 
 export function MilestoneProgressView({ milestone }: MilestoneProgressViewProps) {

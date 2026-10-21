@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
-import type { MilestoneAcView } from '../../../../../api/milestones';
+import { MILESTONE_AC_STATEMENT_MAX, type MilestoneAcView } from '../../../../../api/milestones';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
@@ -87,14 +87,32 @@ describe('Milestone acceptance', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it('refuses a blank statement before a round trip', async () => {
+  it('refuses a blank statement before a round trip, announced and tied to the field', async () => {
     tagAc(AC(2));
     const user = userEvent.setup();
     renderAcs();
     await user.click(screen.getByRole('button', { name: '+ Add milestone AC' }));
     await user.type(screen.getByLabelText('New milestone AC'), '   ');
     await user.click(screen.getByRole('button', { name: 'Add AC' }));
-    expect(screen.getByText('Write the AC first.')).toBeInTheDocument();
+    const message = screen.getByRole('alert');
+    expect(message).toHaveTextContent('Write the AC first.');
+    const box = screen.getByLabelText('New milestone AC');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box.getAttribute('aria-describedby')).toBe(message.id);
+    expect(api.addMilestoneAc).not.toHaveBeenCalled();
+  });
+
+  it('refuses a statement over the shared cap before a round trip', async () => {
+    tagAc(AC(2));
+    const user = userEvent.setup();
+    renderAcs();
+    await user.click(screen.getByRole('button', { name: '+ Add milestone AC' }));
+    const box = screen.getByLabelText('New milestone AC');
+    // Paste rather than type: 2,001 keystrokes is slow and says nothing more.
+    await user.click(box);
+    await user.paste('x'.repeat(MILESTONE_AC_STATEMENT_MAX + 1));
+    await user.click(screen.getByRole('button', { name: 'Add AC' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('An AC must be at most 2,000 characters.');
     expect(api.addMilestoneAc).not.toHaveBeenCalled();
   });
 

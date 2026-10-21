@@ -9,8 +9,10 @@
 // milestone.
 
 import {
+  MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SECTION_TITLE_MAX,
   MILESTONE_TARGET_YEAR_MAX,
   MILESTONE_TARGET_YEAR_MIN,
   MILESTONE_TITLE_MAX,
@@ -28,7 +30,7 @@ import { ValidationError } from "../../types/errors.js";
 export { MILESTONE_REFERENCE_KINDS, type MilestoneReferenceKind };
 export const REFERENCE_LIMITS = MILESTONE_REFERENCE_LIMITS;
 const TITLE_MAX = MILESTONE_TITLE_MAX;
-const STATEMENT_MAX = 2000;
+const STATEMENT_MAX = MILESTONE_AC_STATEMENT_MAX;
 const TARGET_YEAR_MIN = MILESTONE_TARGET_YEAR_MIN;
 const TARGET_YEAR_MAX = MILESTONE_TARGET_YEAR_MAX;
 
@@ -53,6 +55,21 @@ export function validateTitle(raw: unknown): string {
 
 export function validateStatement(raw: unknown): string {
   return plainText(raw, "A milestone AC's statement", STATEMENT_MAX, { multiline: true });
+}
+
+/** A need section's title: one line of plain text (t-16's section route). */
+export function validateSectionTitle(raw: unknown): string {
+  return plainText(raw, "A section title", MILESTONE_SECTION_TITLE_MAX, { multiline: false });
+}
+
+/**
+ * A need section's content: markdown, stored as written, like any section's. It must
+ * say something — a section is never created empty.
+ */
+export function validateSectionContent(raw: unknown): string {
+  if (typeof raw !== "string") throw new ValidationError("A section's content must be text");
+  if (raw.trim().length === 0) throw new ValidationError("A section's content cannot be empty");
+  return raw;
 }
 
 /**

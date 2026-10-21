@@ -6,10 +6,13 @@
 // (std-23): the prompt prose is the `plan-milestone-specs` prompt_button node in
 // @memex/shared, never text in this file, and the page passes only its context — the
 // milestone's full ref, its tag and the Memex — so the copied prompt is portable (std-22).
-// The copy dialog, the violet agent accent and Org extensibility come with the button.
+// The copy dialog and the violet agent accent come with the button; the Org's own
+// appends for this button (std-23's Org extension) come from useOrgScaffoldBlocks, as on
+// the Spec page, so an Org's guidance reaches the copied prompt.
 // A copy is tracked as milestone.prompt_copied, with no props (the registry's wording).
 
 import { PromptButton } from '../../../../PromptButton';
+import { useOrgScaffoldBlocks } from '../../../../../hooks/useOrgScaffoldBlocks';
 import { useTelemetry } from '../../../../../hooks/useTelemetry';
 
 /** The Scaffold node this box copies (packages/shared/src/scaffold-data.ts). */
@@ -26,6 +29,7 @@ export interface AgentHandoffBoxProps {
 
 export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxProps) {
   const { track } = useTelemetry(true);
+  const orgBlocks = useOrgScaffoldBlocks();
   return (
     <section
       aria-label="Specs for a coding agent"
@@ -36,6 +40,7 @@ export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxPro
       <PromptButton
         buttonId={MILESTONE_PROMPT_BUTTON_ID}
         context={{ milestoneRef, tag, memex }}
+        orgBlocks={orgBlocks}
         linkText="Copy prompt for a coding agent"
         sentence="to find the Specs that fit this milestone and draft the missing ones."
         sentenceLabel="Copy prompt for a coding agent to find the Specs that fit this milestone and draft the missing ones"

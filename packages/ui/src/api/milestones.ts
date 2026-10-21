@@ -16,7 +16,10 @@
 // <a href> opened in a new tab with rel="noopener noreferrer" — never as markdown (c-30).
 
 import {
+  MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SUGGESTED_SECTIONS,
   MILESTONE_ORDER_MAX,
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
@@ -36,7 +39,10 @@ import type { MemexVisibilityDto } from './memex';
 // The caps the server enforces and the codes it refuses with come from @memex/shared,
 // the same values the server checks (std-50); re-exported so a page imports one client.
 export {
+  MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SUGGESTED_SECTIONS,
   MILESTONE_ORDER_MAX,
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
@@ -442,6 +448,22 @@ export function addSpecToMilestone(handle: string, specHandle: string): Promise<
 /** "Move here": a Spec in another milestone joins this one, with the reason the server requires. */
 export function moveSpecToMilestone(handle: string, specHandle: string, reason: string): Promise<MilestoneSpecJoined> {
   return send<MilestoneSpecJoined>(`${one(handle)}/specs`, 'POST', { spec: specHandle, reason });
+}
+
+/** A new need section: a suggested type key (or `custom`), its title and its content. */
+export interface NewMilestoneSection {
+  sectionType: string;
+  title: string;
+  content: string;
+}
+
+/**
+ * t-16 (ac-15): add a section to the milestone's need — a chip's suggested section, or
+ * "+ Your own section" (`custom`; the server numbers repeats). The server refuses a type
+ * outside the suggested keys, a suggestion already in use, and empty content.
+ */
+export function addMilestoneSection(handle: string, section: NewMilestoneSection): Promise<MilestoneSection> {
+  return send<MilestoneSection>(`${one(handle)}/sections`, 'POST', section);
 }
 
 /** What adding a reason later returns: the milestone and the event as the history reads it. */
