@@ -268,6 +268,20 @@ describe("scope history and the bus on every tag write (ac-23, ac-8)", () => {
     expect(scopeBus(events)).toEqual([]);
   });
 
+  it("a bound tag on a document that is not a Spec is no join: no row, no milestone event", async () => {
+    tagAc(AC(23));
+    const ms = await milestone();
+    const [doc] = await db
+      .insert(documents)
+      .values({ memexId: fx.memexId, handle: `doc-t8-${++valueSeq}`, title: "Not a Spec", docType: "doc" })
+      .returning({ id: documents.id });
+
+    const events = await busEvents(fx.memexId, () => setTagOnDoc(ctx, fx.memexId, doc.id, ms.tag));
+
+    expect(await scopeEvents(doc.id)).toEqual([]);
+    expect(scopeBus(events)).toEqual([]);
+  });
+
   it("scope changes are still written while Milestones is switched off (ac-30)", async () => {
     tagAc(AC(30));
     tagAc(AC(23));

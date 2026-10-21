@@ -366,13 +366,27 @@ interface LinkWrite<T> {
 const NOTHING_RECORDED: ScopeChangeRecorded = { joined: null, left: [] };
 
 /** The Spec's tag links (tag id + scope) as they stand before a write: what the bus
- *  keys are planned from. One indexed read of a handful of rows. */
+ *  keys are planned from. Only a Spec is ever a milestone member (recordScopeChange
+ *  records nothing for another document type), so any other document — or one that is
+ *  not in this Memex — plans no links and therefore no milestone key. One indexed read
+ *  of a handful of rows. */
 async function linksOf(memexId: string, docId: string): Promise<Array<{ tagId: string; scope: string | null }>> {
   return db
     .select({ tagId: documentTags.tagId, scope: tags.scope })
     .from(documentTags)
     .innerJoin(tags, eq(tags.id, documentTags.tagId))
-    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId)));
+    .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId), eq(documents.docType, "spec")));
+}
+
+/** Whether `docId` is a Spec of this Memex: a join is only planned for one. */
+async function isSpecOf(memexId: string, docId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.memexId, memexId), eq(documents.docType, "spec")))
+    .limit(1);
+  return row !== undefined;
 }
 
 /**
@@ -479,8 +493,9 @@ export async function setTagOnDoc(
     const displacing = scope === null
       ? []
       : links.filter((l) => l.tagId !== tag.id && l.scope?.toLowerCase() === scope).map((l) => l.tagId);
-    const bound = await boundMilestoneFor(memexId, alreadyLinked ? displacing : [tag.id, ...displacing]);
-    const joining = alreadyLinked ? null : (bound.get(tag.id) ?? null);
+    const joinable = !alreadyLinked && (links.length > 0 || (await isSpecOf(memexId, docId)));
+    const bound = await boundMilestoneFor(memexId, joinable ? [tag.id, ...displacing] : displacing);
+    const joining = joinable ? (bound.get(tag.id) ?? null) : null;
 
     const written = await mutate(
       actorCtx,
