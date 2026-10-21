@@ -239,14 +239,16 @@ test(T1, async ({ page, resources }) => {
     label: "j103-assignee",
     name: ASSIGNEE_NAME,
   });
-  const intake = await seedSpec({ memexId, title: SPEC.intake, purpose: PURPOSE.intake });
+  // The export is seeded BEFORE the intake form: a new Spec lands at the top of its
+  // column (spec-455 t-9, dec-5), so the later one sits above the earlier.
   const exportSpec = await seedSpec({ memexId, title: SPEC.export, purpose: PURPOSE.export });
+  const intake = await seedSpec({ memexId, title: SPEC.intake, purpose: PURPOSE.intake });
   const alerts = await seedSpec({ memexId, title: SPEC.alerts, purpose: PURPOSE.alerts });
   await seedSpec({ memexId, title: SPEC.wren, purpose: PURPOSE.wren });
   await setDocStatus({ memexId, docId: alerts.docId, status: "build" });
 
-  // The premise of step 4, checked rather than assumed: a new Spec is appended to the
-  // board order (spec-455 ac-7), so the intake form sits above the export.
+  // The premise of step 4, checked rather than assumed: the intake form sits above the
+  // export, so placing it after the export when it joins is a real move.
   const boardBefore = await boardTitles(memexId);
   expect(boardBefore.indexOf(SPEC.intake), "intake form above export before any join").toBeLessThan(
     boardBefore.indexOf(SPEC.export),
