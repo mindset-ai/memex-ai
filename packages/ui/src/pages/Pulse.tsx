@@ -45,6 +45,7 @@ import { useTestSignalPulse } from '../hooks/useTestSignalPulse';
 import { TestSignalsMonitor } from '../components/pulse/TestSignalsMonitor';
 import { mergeTestSignals, type LiveTestSignal } from '../components/pulse/testSignals';
 import { isMeaningfulWork, workingNow } from '../components/pulse/pulseDerive';
+import { isNonTimelineEntity } from '@memex/shared';
 import type { ActivityRow, PulseConnectionStatus } from '../components/pulse/types';
 
 // spec-122 ac-2 — detect a REGRESSION on a moving line: a previously-verified AC
@@ -256,6 +257,10 @@ export function Pulse() {
       }
       return;
     }
+    // Every other non-timeline entity (a board placement — spec-455) rides the
+    // bus for the live board but is never a Pulse line: drop it here, the same
+    // list the server's activity sink uses to write no activity_log row.
+    if (isNonTimelineEntity(row.entity)) return;
     setLiveRows((prev) => {
       const next = [row, ...prev];
       return next.length > LIVE_BUFFER_CAP ? next.slice(0, LIVE_BUFFER_CAP) : next;

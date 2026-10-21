@@ -31,7 +31,7 @@ vi.mock('../hooks/useUserChangeStream', () => ({ useUserChangeStream: () => unde
 // default (SHOW_GRADUATED_HOME === false).
 
 import { HomeCanvas } from './HomeCanvas';
-import { ONBOARDING_MILESTONE_STEP_IDS } from '../journeys/onboarding/steps';
+import { ONBOARDING_JOURNEY_MILESTONE_STEP_IDS } from '../journeys/onboarding/steps';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/acs/ac-${n}`;
 
@@ -39,7 +39,7 @@ type Step = { id: string; attained: boolean };
 
 function stateFor(currentStepId: string, steps: Step[]) {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: false,
       mcpConnected: false,
       hasSpec: true,
@@ -129,7 +129,7 @@ describe('spec-372 t-2: Home layout (ac-5)', () => {
 });
 
 describe('spec-372 t-10 / spec-421: funnel-spine step_shown (ac-21)', () => {
-  it('ac-21: the active step emits home_canvas.step_shown; spec-421 adds create-first-spec as a milestone step', async () => {
+  it('ac-21: the active step emits home_canvas.step_shown; spec-421 adds create-first-spec as a journeyMilestone step', async () => {
     tagAc(AC(21));
     // spec-421: resolve-decision is hidden; visible steps are identity, create-spec, create-first-spec.
     // The canvas clamps the server step to the last visible, which is create-first-spec.
@@ -137,7 +137,7 @@ describe('spec-372 t-10 / spec-421: funnel-spine step_shown (ac-21)', () => {
     renderCanvas();
     await waitFor(() => expect(postJourneyEventApi).toHaveBeenCalledWith('create-first-spec', 'shown'));
     // spec-421: create-first-spec added between create-spec and resolve-decision.
-    expect([...ONBOARDING_MILESTONE_STEP_IDS]).toEqual([
+    expect([...ONBOARDING_JOURNEY_MILESTONE_STEP_IDS]).toEqual([
       'identity',
       'create-spec',
       'create-first-spec',

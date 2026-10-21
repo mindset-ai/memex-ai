@@ -926,6 +926,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
+      // spec-455 t-5: spec(verb: place). The Spec goes in as a canonical spec-N ref and
+      // the confirmation leads with `ref:` and names no key or UUID.
+      ["spec:place", { input: () => ({ verb: "place", ref: refForDoc(slugs, docHandle), top: true }) }],
     ]);
   }
 

@@ -104,7 +104,7 @@ vi.mock('./pages/Onboarding', () => ({
 }));
 
 const fetchJourneyStateSpy = vi.fn().mockResolvedValue({
-  milestones: {
+  journeyMilestones: {
     identityConfirmed: false,
     mcpConnected: false,
     mcpToolCalled: false,

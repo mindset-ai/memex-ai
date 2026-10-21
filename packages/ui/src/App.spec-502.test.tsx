@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SessionPayload } from './api/client';
-import type { JourneyStateResponse } from './api/journey';
+import type { JourneyState } from './api/journey';
 import { resetCachedJourneyState } from './journeys/journeyStateCache';
 
 // spec-502 ac-1: value-first onboarding. A spec-less new signup lands on the
@@ -53,9 +53,9 @@ function makeSession(opts: { hiddenFeatures: string[]; withFeatured: boolean }):
   } as unknown as SessionPayload;
 }
 
-function journeyState(hasSpec: boolean, mcpConnected = false): JourneyStateResponse {
+function journeyState(hasSpec: boolean, mcpConnected = false): JourneyState {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected,
       mcpToolCalled: false,
@@ -73,7 +73,7 @@ function journeyState(hasSpec: boolean, mcpConnected = false): JourneyStateRespo
   };
 }
 
-let journeyFetch: () => Promise<JourneyStateResponse> = () => new Promise(() => {});
+let journeyFetch: () => Promise<JourneyState> = () => new Promise(() => {});
 const fetchJourneyStateApi = vi.fn(() => journeyFetch());
 
 vi.mock('./api/journey', async () => {

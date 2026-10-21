@@ -7,10 +7,10 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-460/acs
 // Mutable journey state the mocked cache/fetch return, flipped per test.
 const { journey, track, fetchSpy } = vi.hoisted(() => ({
   journey: {
-    value: null as null | { milestones: Record<string, boolean> },
+    value: null as null | { journeyMilestones: Record<string, boolean> },
     // When set, the mount fetch returns this promise instead of resolving
     // immediately — lets a test hold the card in its pre-resolve (no-flash) state.
-    pending: null as null | Promise<{ milestones: Record<string, boolean> }>,
+    pending: null as null | Promise<{ journeyMilestones: Record<string, boolean> }>,
   },
   track: vi.fn(),
   fetchSpy: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('../journeys/journeyStateCache', () => ({
 vi.mock('../api/journey', () => ({
   fetchJourneyStateApi: (...args: unknown[]) => {
     fetchSpy(...args);
-    return journey.pending ?? Promise.resolve(journey.value ?? { milestones: { mcpConnected: false } });
+    return journey.pending ?? Promise.resolve(journey.value ?? { journeyMilestones: { mcpConnected: false } });
   },
 }));
 
@@ -35,8 +35,8 @@ import { GettingStartedCard } from './GettingStartedCard';
 
 const USER = 'user-1';
 
-function seedCache(milestones: Record<string, boolean>) {
-  journey.value = { milestones };
+function seedCache(journeyMilestones: Record<string, boolean>) {
+  journey.value = { journeyMilestones };
 }
 
 beforeEach(() => {
@@ -150,7 +150,7 @@ describe('spec-460: GettingStartedCard', () => {
     // Cold: no cache, and the mount fetch is held pending. The card must not paint
     // until the signal resolves (never flash a card that might then vanish).
     journey.value = null;
-    let resolveFetch: (v: { milestones: Record<string, boolean> }) => void = () => {};
+    let resolveFetch: (v: { journeyMilestones: Record<string, boolean> }) => void = () => {};
     journey.pending = new Promise((r) => {
       resolveFetch = r;
     });
@@ -159,7 +159,7 @@ describe('spec-460: GettingStartedCard', () => {
     expect(screen.queryByTestId('getting-started-card')).not.toBeInTheDocument();
 
     await act(async () => {
-      resolveFetch({ milestones: { mcpConnected: false } });
+      resolveFetch({ journeyMilestones: { mcpConnected: false } });
       await journey.pending;
     });
     expect(screen.getByTestId('getting-started-card')).toBeInTheDocument();

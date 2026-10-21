@@ -7,18 +7,36 @@ import { defineConfig, devices } from "@playwright/test";
 // Environment variables (optional):
 //   E2E_BASE_URL     — admin URL (default http://localhost:5173)
 //   E2E_API_URL      — API URL (default http://localhost:8090)
-//   E2E_DATABASE_URL — Postgres DSN for seeding (default postgres://postgres:postgres@localhost:5432/memex)
+//   E2E_DATABASE_URL — the database the e2e server runs against (default: the local `memex`
+//                      database on PGHOST/PGPORT, read from the repo-root .env by the Makefile)
+//   E2E_UI_PORT / E2E_SERVER_PORT — UI and API ports; `make e2e` / `make e2e-cold` derive
+//                      them per workspace (scripts/ci/workspace-alloc.mjs)
 //   E2E_SKIP_WEBSERVER=1 — skip auto-starting server+admin (useful when they're already running)
 
-// UI dev-server port. Defaults to 5173; override with E2E_UI_PORT (and the matching
-// VITE_PORT on the webServer command) when 5173 is held by another worktree's dev server.
+// UI dev-server port. `make e2e` / `make e2e-cold` pass the workspace's derived port as
+// E2E_UI_PORT, and the webServer below hands it to Vite as VITE_PORT; 5173 is only the
+// fallback for a bare `playwright test`.
 const ADMIN_PORT = Number(process.env.E2E_UI_PORT ?? 5173);
 // Use 8090 by default so E2E can coexist with a dev server already on 8080. Vite reads
 // VITE_API_PROXY to forward /api/* to this port.
 const SERVER_PORT = Number(process.env.E2E_SERVER_PORT ?? 8090);
+// The local Postgres server is DECLARED, not guessed (spec-524): PGHOST / PGPORT, which
+// the Makefile exports from the repo-root .env. With no PGPORT the url carries no port and
+// the driver applies its own default, exactly as scripts/ci/workspace-alloc.mjs does — so
+// an undeclared machine, CI included, resolves to the same server as before.
 const DATABASE_URL =
   process.env.E2E_DATABASE_URL ??
-  "postgresql://postgres:postgres@localhost:5432/memex";
+  `postgresql://postgres:postgres@${process.env.PGHOST || "localhost"}${
+    process.env.PGPORT ? `:${process.env.PGPORT}` : ""
+  }/memex`;
+
+// How long each webServer may take to answer. Playwright starts them one after the
+// other, so a slow server boot eats the whole budget before the UI is even started.
+// 60s was measured too tight on a loaded Windows workstation: the API (`tsx watch`)
+// took 8-36s to answer /api/health from cold, and a full e2e-cold run failed outright
+// with "Timed out waiting 60000ms from config.webServer" four times in one day.
+// A healthy boot is unaffected; only a boot that would otherwise fail waits longer.
+const WEB_SERVER_BOOT_MS = 180_000;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -125,20 +143,42 @@ export default defineConfig({
           // slug — which breaks CI retries, since seed-org is not idempotent —
           // or a test endpoint that mutates server env, which is worse than the
           // coverage it buys.
-          command: `COST_PANEL_MEMEXES="*" GOOGLE_CLIENT_ID="" DEV_USER_EMAIL="dev@memex.ai" MEMEX_ANTHROPIC_FAKE=1 JOURNEY_PREVIEW_DOMAINS="memex.ai" APP_BASE_URL="http://localhost:${SERVER_PORT}" SLACK_TOKEN_ENCRYPTION="${process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext"}" DATABASE_URL="${DATABASE_URL}" MEMEX_WORKSPACE_ID="${process.env.MEMEX_WORKSPACE_ID ?? ""}" PORT=${SERVER_PORT} pnpm --filter @memex/server dev`,
+          //
+          // The variables ride `env`, not a `VAR=x cmd` prefix: Playwright runs the
+          // command through the platform shell, and cmd.exe on Windows has no such
+          // syntax (it tried to run `COST_PANEL_MEMEXES` as a program). Playwright
+          // layers `env` over process.env, so the effect on POSIX is unchanged.
+          command: "pnpm --filter @memex/server dev",
+          env: {
+            COST_PANEL_MEMEXES: "*",
+            GOOGLE_CLIENT_ID: "",
+            DEV_USER_EMAIL: "dev@memex.ai",
+            MEMEX_ANTHROPIC_FAKE: "1",
+            JOURNEY_PREVIEW_DOMAINS: "memex.ai",
+            APP_BASE_URL: `http://localhost:${SERVER_PORT}`,
+            SLACK_TOKEN_ENCRYPTION: process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext",
+            DATABASE_URL,
+            MEMEX_WORKSPACE_ID: process.env.MEMEX_WORKSPACE_ID ?? "",
+            PORT: String(SERVER_PORT),
+          },
           url: `http://localhost:${SERVER_PORT}/api/health`,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: WEB_SERVER_BOOT_MS,
           stdout: "ignore",
           stderr: "pipe",
         },
         {
           // Same rationale for VITE_GOOGLE_CLIENT_ID on the admin side — the AuthContext
           // auto-bootstraps a dev session only when this env var is empty.
-          command: `VITE_GOOGLE_CLIENT_ID="" VITE_PORT=${ADMIN_PORT} VITE_API_PROXY="http://localhost:${SERVER_PORT}" pnpm --filter @memex/ui dev`,
+          command: "pnpm --filter @memex/ui dev",
+          env: {
+            VITE_GOOGLE_CLIENT_ID: "",
+            VITE_PORT: String(ADMIN_PORT),
+            VITE_API_PROXY: `http://localhost:${SERVER_PORT}`,
+          },
           url: `http://localhost:${ADMIN_PORT}`,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: WEB_SERVER_BOOT_MS,
           stdout: "ignore",
           stderr: "pipe",
         },

@@ -99,7 +99,7 @@ interface NewSpecModalProps {
    * spec-470: navigate straight to the Spec the instant it's created — no "Open Spec"
    * click. This delivers the hero's Lovable-style "describe it → land on your Spec"
    * flow (ac-2), AND it is load-bearing: the hero renders on /home only while
-   * `hasSpec` is false, so creating the Spec flips that milestone and HomeCanvas
+   * `hasSpec` is false, so creating the Spec flips `journeyMilestones.hasSpec` and HomeCanvas
    * unmounts the hero (which owns this modal) the moment the create commits. Leaving
    * /home on create wins that race — the manual "Open Spec" button would never be
    * clickable. The board/Issues callers omit this and keep the manual button.

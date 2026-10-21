@@ -35,6 +35,14 @@ const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
   },
 });
 
+// spec-455 — TEXT with a column-level `COLLATE "C"` (byte order), which Drizzle's text()
+// cannot declare. documents.board_key uses it: its order must be byte order everywhere.
+const textCollateC = customType<{ data: string; driverData: string }>({
+  dataType() {
+    return 'text COLLATE "C"';
+  },
+});
+
 // Postgres INET — IPv4 / IPv6 addresses with range-query support (CIDR ops).
 // Used by mcp_sessions.ip_address. Driver returns the string form; we accept
 // the same string going in (caller is responsible for handing us a valid IP,
@@ -213,6 +221,31 @@ export const documents = pgTable("documents", {
   // MAX(document_versions.version_number)) so callers can read "what version am I
   // on" with no join, and so a doc with zero snapshots still reports a real number.
   version: integer("version").notNull().default(1),
+  // spec-455 dec-2 (migration 0163) — the BOARD KEY: one manual order for every Spec on
+  // a Memex's board. A fractional base-62 string from `@memex/shared`'s board-key module
+  // (keyBetween / keysBetween / boardSeedKey); the board order is board_key by BYTES,
+  // ties broken by id (compareBoardOrder). The column is `COLLATE "C"`, so every ORDER BY,
+  // max() and index on it compares bytes without a per-query COLLATE — never sort it
+  // with a linguistic collation, which puts `a` before `Z`.
+  //
+  // Nullable because `documents` holds every doc type and only Specs sit on the board;
+  // the documents_spec_has_board_key CHECK below makes "every Spec has a key" a database
+  // fact. A key-less Spec INSERT, from any path, gets the bottom key of its Memex from
+  // the documents_assign_board_key BEFORE INSERT trigger (0163; not expressible in
+  // Drizzle). move_doc gives a moved Spec the target Memex's bottom key. A status change
+  // never touches the key, so a Spec keeps its place across phases. No unique index:
+  // concurrent placements may tie, and a uniqueness conflict would refuse a drag.
+  boardKey: textCollateC("board_key"),
+  // spec-455 dec-3 — WHO last placed this Spec on the board, WHEN, and through WHICH
+  // channel (std-32). Placements write no activity_log row (they are kept out of the
+  // feed), so the row carries the attribution, in placement-only columns so a placement
+  // can never overwrite any other attribution. Only the latest placement is kept.
+  // placed_by_name is the denormalised snapshot stamped at write; like
+  // grounded_by_user_id the user id carries no FK. All NULL until a first placement.
+  placedByUserId: uuid("placed_by_user_id"),
+  placedByName: text("placed_by_name"),
+  placedAt: timestamp("placed_at", { withTimezone: true }),
+  placedChannel: text("placed_channel"),
 }, (table) => [
   unique("documents_memex_id_handle_unique").on(table.memexId, table.handle),
   index("documents_memex_id_idx").on(table.memexId),
@@ -239,6 +272,23 @@ export const documents = pgTable("documents", {
   // swaps 'specify' for 'plan' here. The legacy values (draft/review/implementation/
   // done/approved) stay because execution-plan rows still carry them.
   check("documents_status_valid", sql`${table.status} IN ('draft', 'review', 'implementation', 'done', 'approved', 'specify', 'build', 'verify')`),
+  // spec-455 dec-2 (0163/0164): every Spec has a board key; other doc types need none.
+  check("documents_spec_has_board_key", sql`${table.docType} <> 'spec' OR ${table.boardKey} IS NOT NULL`),
+  // spec-455: every key is one the generator accepts — a malformed key (a byte above
+  // 'z' sorts above every real key) would become its Memex's max and make every later
+  // Spec insert or move into that Memex raise in board_key_after.
+  check(
+    "documents_board_key_valid",
+    sql`${table.boardKey} IS NULL OR (length(${table.boardKey}) <= 256 AND (${table.boardKey} COLLATE "C") ~ '^[0-9A-Za-z]*[1-9A-Za-z]$')`,
+  ),
+  // spec-455 dec-3: placed_channel is one of the std-32 surfaces (NULL = never placed).
+  check("documents_placed_channel_valid", activityChannelCheck(table.placedChannel)),
+  // spec-455 dec-2: serves the bottom-key max() in the insert trigger and move_doc, and
+  // placement's top / neighbour lookups. PARTIAL on Specs so writes to every other doc
+  // type maintain no entry. Built plain, not CONCURRENTLY — reasoning in 0163's header.
+  index("documents_spec_board_key_idx")
+    .on(table.memexId, table.boardKey)
+    .where(sql`${table.docType} = 'spec'`),
 ]);
 
 // spec-300 (dec-18/dec-19): auxiliary files bundled with a Skill document — the
@@ -3534,9 +3584,9 @@ export const experiments = pgTable(
     // Lifecycle: draft → running → concluded. Concluding is a HUMAN call in
     // Backstage (spec-109: agent proposes, human validates), never an auto trip.
     status: text("status").notNull().default("draft"),
-    // The success predicate as structured data (e.g. which milestone decides the
-    // verdict). Decorative shape lives here; the load-bearing window is its own
-    // first-class column below (std-32).
+    // The success predicate as structured data (e.g. which journeyMilestone decides the
+    // verdict; its persisted key stays `milestone`). Decorative shape lives here; the
+    // load-bearing window is its own first-class column below (std-32).
     outcomeRule: jsonb("outcome_rule").$type<Record<string, unknown>>(),
     // The success window N in DAYS — per-experiment, default 7 (dec-2). First-class
     // column (not buried in outcome_rule jsonb) because the 3-hourly verdict sweep

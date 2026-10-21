@@ -29,7 +29,8 @@ type Env = MemexResolverEnv & SessionEnv;
 const qaReports = new Hono<Env>();
 
 // spec-377 — the standard per-verb session policy (see session-policy.ts).
-mountStandardSessionPolicy(qaReports);
+// spec-596 dec-3: POST /view is a read receipt any reader may record.
+mountStandardSessionPolicy(qaReports, { readOnlyWrites: ["/view"] });
 
 // Same shape-validators as routes/activity.ts — present-but-invalid params 400
 // rather than silently defaulting.

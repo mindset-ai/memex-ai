@@ -4,11 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { setCachedJourneyState, resetCachedJourneyState } from '../journeys/journeyStateCache';
 
-// A journey-state fixture with the given milestone overrides. Unactivated = 0 specs
-// AND no MCP; flipping either milestone marks the user "activated" (past onboarding).
+// A journey-state fixture with the given journeyMilestone overrides. Unactivated = 0 specs
+// AND no MCP; flipping either journeyMilestone marks the user "activated" (past onboarding).
 function journeyState(overrides: { hasSpec?: boolean; mcpConnected?: boolean } = {}) {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: false,
       mcpToolCalled: false,
