@@ -5,28 +5,38 @@
 // public read runs under the named Memex's tenant context itself (std-36), so it is
 // correct under the restricted runtime role whatever context the caller holds.
 //
-// THE WORDS LIVE HERE (ac-19). Status text, the fact strings, the original-plan line
-// and the Plan warning are computed once, on the server, and every surface — the
-// Milestones page, the milestone page, MCP and REST — renders them unchanged. The
-// formatters are exported for that reason, and are pure (an injected `now`, UTC only),
-// so the same milestone at the same moment reads identically in every time zone.
+// WHAT THIS MODULE EXPORTS, AND WHY (std-51). The three reads and their result types,
+// for the MCP (t-12), REST (t-13) and UI (t-15/t-16) surfaces; the history bounds those
+// surfaces describe; and the done-before-start SQL predicate, which t-6's Start uses to
+// build the original plan by the same rule these reads count by. The words — status
+// text, fact strings, the original-plan line, the Plan warning, Start's blocker lines —
+// live in text.ts (pure, UTC), which this module calls and every surface renders from.
 //
 // WHEN A SPEC WAS DONE. `documents.status_changed_at` is stamped by updateDocStatus,
 // the only writer of a Spec's status, on every phase move; for a Spec whose status is
 // `done` it is therefore the moment it (last) entered Done — analytics' cycle time
 // reads it the same way. A Spec Done before the milestone's started_at (or Done at all
 // while the milestone is in Plan) is "Done before this milestone started, not counted"
-// (dec-2): shown, but left out of the Specs-done fact on both sides of n/N.
+// (dec-2): shown, but left out of the Specs-done fact on both sides of n/N. The rule is
+// ONE SQL predicate (specDoneBeforeStartSql), compared in the database at timestamptz
+// precision, so the list and the page can never disagree within a millisecond (ac-19).
 //
-// COST (std-39, spec-538). The list is ONE statement whatever the number of
-// milestones: Spec counts are grouped through document_tags (memex_id, tag_id) and
-// assignees through one aggregate, never a query per milestone (cl-5). A milestone read
-// is a fixed handful of statements, and its history is the latest 10 plus a count;
-// the rest pages through listMilestoneHistory at a bounded page size.
+// SCOPE IS A SET DIFFERENCE, NOT A REPLAY OF HISTORY. "+a / −d against the original
+// plan" compares the counted member Specs NOW with the Specs the original plan recorded.
+// So a Spec that was Done before Start and is later reopened counts as +1, and a planned
+// Spec later archived counts as −1 — neither writes a spec_joined / spec_left event.
+// Scope therefore need not equal the count of scope-change events in the history.
+//
+// COST (std-39, spec-538). The list is ONE statement whatever the number of milestones
+// (LATERAL aggregates through document_tags (memex_id, tag_id); never a query per
+// milestone, cl-5). A milestone read is a fixed six statements, run one after another
+// in one transaction on ONE pooled connection, so a page read never takes the pool; its
+// history is the latest 10 plus a count, and the rest pages through
+// listMilestoneHistory at a bounded page size and a capped page number.
 
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { compareBoardOrder, type SpecPhase } from "@memex/shared";
-import { db, runWithMemexId } from "../../db/connection.js";
+import { db, runWithMemexId, type Db } from "../../db/connection.js";
 import {
   docSections,
   documentTags,
@@ -43,16 +53,63 @@ import {
   type MilestoneStage,
 } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
+import {
+  DONE_BEFORE_START_TEXT,
+  daysToTarget,
+  formatDaysToTarget,
+  formatOriginalPlan,
+  formatPlanWarning,
+  formatScope,
+  formatSpecsBreakdown,
+  formatTargetLabel,
+  milestoneStartBlockers,
+  milestoneStatusText,
+} from "./text.js";
 
-// ── constants and shapes ────────────────────────────────────────────────────
+// ── constants ───────────────────────────────────────────────────────────────
 
-/** dec-2: how a member Spec that was Done before the milestone started reads. */
-export const DONE_BEFORE_START_TEXT = "Done before this milestone started, not counted";
 /** dec-9 point 5: a milestone read carries this many of the newest history events. */
 export const MILESTONE_HISTORY_LATEST = 10;
-/** The default and the largest page of listMilestoneHistory. */
-export const MILESTONE_HISTORY_PAGE_SIZE_DEFAULT = 25;
+/** The largest page of listMilestoneHistory; a larger pageSize is capped to it. */
 export const MILESTONE_HISTORY_PAGE_SIZE_MAX = 50;
+const HISTORY_PAGE_SIZE_DEFAULT = 25;
+// The largest page number honoured: (page − 1) × pageSize stays far inside a safe
+// integer (and a bigint OFFSET); a larger page is capped to it and reads as empty.
+const HISTORY_PAGE_MAX = 1_000_000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ── the done-before-start rule (dec-2), in SQL ──────────────────────────────
+
+/**
+ * dec-2's rule as one SQL predicate: a member Spec is "Done before this milestone
+ * started" when it is Done and entered Done (status_changed_at) before `startedAt`, or
+ * when `startedAt` is NULL (the milestone has not started). Both reads use it, and
+ * t-6's Start must build the original plan with it, so all three agree to the
+ * microsecond.
+ *
+ * `spec` is the Spec's status and status_changed_at — the `documents` table itself, or
+ * aliased columns (`sql.raw('s.status')`). `startedAt` must be a timestamptz SQL
+ * expression: a column (`milestones.startedAt`), `sql\`now()\``, or
+ * `sql\`${date}::timestamptz\``; a bare JS value would compare at millisecond precision
+ * and leave `IS NULL` untyped.
+ */
+export function specDoneBeforeStartSql(
+  spec: { status: SQLWrapper; statusChangedAt: SQLWrapper },
+  startedAt: SQLWrapper,
+): SQL<boolean> {
+  return sql<boolean>`(${spec.status} = 'done' AND (${startedAt} IS NULL OR ${spec.statusChangedAt} < ${startedAt}))`;
+}
+
+/** The complement: a member Spec that counts toward the milestone (and its original plan). */
+export function specCountedSql(
+  spec: { status: SQLWrapper; statusChangedAt: SQLWrapper },
+  startedAt: SQLWrapper,
+): SQL<boolean> {
+  return sql<boolean>`(NOT ${specDoneBeforeStartSql(spec, startedAt)})`;
+}
+
+// ── result shapes ───────────────────────────────────────────────────────────
 
 export interface MilestonePerson {
   userId: string;
@@ -216,128 +273,6 @@ export interface MilestoneReadOptions {
   now?: Date;
 }
 
-// ── pure formatters (the words every surface renders, ac-19) ────────────────
-
-const DAY_MS = 86_400_000;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-// Midnight UTC of a `YYYY-MM-DD` calendar date, as epoch ms.
-function calendarDateMs(date: string): number {
-  const [y, m, d] = date.split("-").map(Number);
-  return Date.UTC(y!, m! - 1, d!);
-}
-
-function utcTodayMs(now: Date): number {
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-}
-
-/** Whole UTC calendar days from `now`'s UTC date to the target date; negative once past (dec-6). */
-export function daysToTarget(targetDate: string, now: Date): number {
-  return Math.round((calendarDateMs(targetDate) - utcTodayMs(now)) / DAY_MS);
-}
-
-export function formatDaysToTarget(days: number): string {
-  if (days === 0) return "Due today";
-  if (days > 0) return `${plural(days, "day", "days")} to target`;
-  return `Overdue by ${plural(-days, "day", "days")}`;
-}
-
-function formatCalendarDate(date: string, withYear: boolean): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return `${d} ${MONTHS[m! - 1]}${withYear ? ` ${y}` : ""}`;
-}
-
-/** "Due 30 Oct" (the year only when it is not `now`'s UTC year) or "No date". */
-export function formatTargetLabel(targetDate: string | null, now: Date): string {
-  if (!targetDate) return "No date";
-  const sameYear = Number(targetDate.slice(0, 4)) === now.getUTCFullYear();
-  return `Due ${formatCalendarDate(targetDate, !sameYear)}`;
-}
-
-interface StatusInput {
-  stage: MilestoneStage;
-  /** Member Specs that count toward the milestone (Done-before-start excluded). */
-  countedSpecs: number;
-  targetDate: string | null;
-}
-
-/** Start needs a counted Spec and a target: one line per missing condition, Spec first. */
-export function milestoneStartBlockers(input: Omit<StatusInput, "stage">): string[] {
-  return [
-    ...(input.countedSpecs > 0 ? [] : ["Add at least one Spec"]),
-    ...(input.targetDate ? [] : ["Set a target date"]),
-  ];
-}
-
-/**
- * The one-line status. In progress: days to target. In Plan: the first thing Start
- * still needs, in the Start box's order (Spec first), or "Ready to start". A Plan
- * milestone missing both reads "No Specs yet": the list has room for one line, and the
- * missing Spec is the first line the Start box shows.
- */
-export function milestoneStatusText(input: StatusInput, now: Date): string {
-  if (input.stage !== "plan") {
-    // A started milestone always has a target (milestones_target_date_once_started).
-    return input.targetDate ? formatDaysToTarget(daysToTarget(input.targetDate, now)) : "No target date";
-  }
-  if (input.countedSpecs === 0) return "No Specs yet";
-  if (!input.targetDate) return "Needs a target date";
-  return "Ready to start";
-}
-
-export function formatSpecsBreakdown(parts: {
-  inVerify: number;
-  inBuild: number;
-  notStarted: number;
-  doneEarlier: number;
-}): string {
-  return [
-    parts.inVerify > 0 ? `${parts.inVerify} in Verify` : null,
-    parts.inBuild > 0 ? `${parts.inBuild} in Build` : null,
-    parts.notStarted > 0 ? `${parts.notStarted} not started` : null,
-    parts.doneEarlier > 0 ? `${parts.doneEarlier} done earlier, not counted` : null,
-  ]
-    .filter((p): p is string => p !== null)
-    .join(" · ");
-}
-
-export function formatScope(joined: number, left: number): string {
-  if (joined === 0 && left === 0) return "Same as the original plan";
-  return `+${joined} / −${left} against the original plan`;
-}
-
-function formatInstantDate(at: Date): string {
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
-}
-
-/** dec-1: the original plan is never shown bare. Dates are UTC. */
-export function formatOriginalPlan(plan: {
-  recordedAt: Date;
-  specCount: number;
-  acCount: number;
-  targetDate: string;
-}): string {
-  return [
-    `Original plan · recorded ${formatInstantDate(plan.recordedAt)}, when the milestone started`,
-    plural(plan.specCount, "Spec", "Specs"),
-    plural(plan.acCount, "AC", "ACs"),
-    `target ${formatCalendarDate(plan.targetDate, true)}`,
-  ].join(" · ");
-}
-
-/** dec-2: the Plan warning names the count and points at Start milestone. */
-export function formatPlanWarning(count: number): string {
-  const subject = count === 1 ? "1 Spec is" : `${count} Specs are`;
-  return `${subject} already in Build or Verify while this milestone is in Plan. Start milestone to record the plan.`;
-}
-
-/** dec-2: Done before started_at, or Done at all while the milestone has not started. */
-function isDoneBeforeStart(phase: string, doneAt: Date, startedAt: Date | null): boolean {
-  return phase === "done" && (startedAt === null || doneAt.getTime() < startedAt.getTime());
-}
-
 function countSpecsDone(counts: MilestonePhaseCounts, doneEarlier: number): MilestoneSpecsDone {
   return { done: counts.done - doneEarlier, total: counts.total - doneEarlier, doneEarlier };
 }
@@ -379,17 +314,26 @@ export async function listMilestones(
   opts: MilestoneReadOptions = {},
 ): Promise<MilestoneListItem[]> {
   const now = opts.now ?? new Date();
-  const rows = await runWithMemexId(memexId, async () => (await db.execute(listStatement(memexId))) as unknown as ListRow[]);
+  const rows = await runWithMemexId(
+    memexId,
+    async () => (await db.execute(listStatement(memexId))) as unknown as ListRow[],
+  );
   return rows.map((r, i) => toListItem(r, i + 1, now));
 }
+
+// The list's aliases, for the shared done-before-start predicate.
+const LIST_SPEC = { status: sql.raw("s.status"), statusChangedAt: sql.raw("s.status_changed_at") };
+const LIST_STARTED_AT = sql.raw("m.started_at");
 
 // One statement. Each milestone's Spec counts and assignees come from a LATERAL
 // aggregate keyed on that milestone's own tag and id, so the links are reached through
 // document_tags (memex_id, tag_id) and the assignees through milestone_assignees' PK
 // (milestone_id, …) — never a scan of either table across the Memex or across tenants.
 // A lateral aggregate is a parameterised index probe inside the same statement, not a
-// query per milestone (std-39 cl-5): the round-trip count is one at any size.
-// rank_key is COLLATE "C"; the ORDER BY says so explicitly.
+// query per milestone (std-39 cl-5): the round-trip count is one at any size. Every
+// join repeats the memex_id equality, so no row of another Memex can be joined in even
+// if an id were ever shared (defence in depth behind RLS). rank_key is COLLATE "C";
+// the ORDER BY says so explicitly.
 function listStatement(memexId: string) {
   return sql`
     SELECT d.id, d.handle, d.title, m.rank_key, m.stage, m.target_date::text AS target_date,
@@ -403,7 +347,7 @@ function listStatement(memexId: string) {
            specs.done_earlier
       FROM milestones m
       JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
-      JOIN tags t ON t.id = m.tag_id
+      JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
       LEFT JOIN users o ON o.id = m.owner_user_id
       CROSS JOIN LATERAL (
         SELECT count(*)::int AS total,
@@ -412,9 +356,7 @@ function listStatement(memexId: string) {
                count(*) FILTER (WHERE s.status = 'build')::int AS build,
                count(*) FILTER (WHERE s.status = 'verify')::int AS verify,
                count(*) FILTER (WHERE s.status = 'done')::int AS done,
-               count(*) FILTER (
-                 WHERE s.status = 'done' AND (m.started_at IS NULL OR s.status_changed_at < m.started_at)
-               )::int AS done_earlier
+               count(*) FILTER (WHERE ${specDoneBeforeStartSql(LIST_SPEC, LIST_STARTED_AT)})::int AS done_earlier
           FROM document_tags dt
           JOIN documents s ON s.id = dt.document_id AND s.memex_id = dt.memex_id
          WHERE dt.memex_id = m.memex_id AND dt.tag_id = m.tag_id
@@ -470,61 +412,80 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
  * One milestone (the page, `get ms-N`): the need's sections and references, the
  * milestone ACs, the member Specs in board order, the original plan, the progress
  * facts, the Plan warning, what Start still needs, and the latest 10 history events
- * with the count of the rest. Null when the id is not a milestone of this Memex.
- * Archived milestones are returned (with archivedAt); the caller decides how to show
- * them. The Milestones switch is the caller's check (t-12 / t-13), not this module's.
+ * with the count of the rest. Null when the id is not a milestone of this Memex,
+ * including an id that is not a UUID at all. Archived milestones are returned (with
+ * archivedAt); the caller decides how to show them. The Milestones switch is the
+ * caller's check (t-12 / t-13), not this module's.
+ *
+ * The six reads run one after another in ONE transaction, so a page read holds one
+ * pooled connection (never the pool) and sees one consistent snapshot.
  */
 export async function getMilestone(
   memexId: string,
   milestoneId: string,
   opts: MilestoneReadOptions = {},
 ): Promise<MilestoneDetail | null> {
+  if (!UUID.test(milestoneId)) return null;
   const now = opts.now ?? new Date();
-  return runWithMemexId(memexId, async () => {
-    const head = await readHead(memexId, milestoneId);
-    if (!head) return null;
-    const [sections, acs, specRows, assignees, history] = await Promise.all([
-      readSections(memexId, milestoneId),
-      readAcs(memexId, milestoneId),
-      readMemberSpecs(memexId, head.tag.id),
-      readAssignees(memexId, milestoneId),
-      readLatestHistory(memexId, milestoneId),
-    ]);
-    const specs = inBoardOrder(specRows.map((s) => toSpecView(s, head.startedAt)));
-    const facts = computeFacts(head, specs, acs, now);
-    const counted = facts.specsDone.total;
-    return {
-      id: head.id,
-      handle: head.handle,
-      title: head.title,
-      rankKey: head.rankKey,
-      stage: head.stage,
-      targetDate: head.targetDate,
-      targetLabel: facts.target.label,
-      startedAt: head.startedAt,
-      archivedAt: head.archivedAt,
-      owner: head.owner,
-      assignees,
-      tag: head.tag,
-      statusText: milestoneStatusText({ stage: head.stage, countedSpecs: counted, targetDate: head.targetDate }, now),
-      sections,
-      references: head.references,
-      acs,
-      specs,
-      originalPlan: toOriginalPlanView(head),
-      facts,
-      planWarning: planWarning(head.stage, specs),
-      startBlockers:
-        head.stage === "plan" ? milestoneStartBlockers({ countedSpecs: counted, targetDate: head.targetDate }) : [],
-      history,
-    };
-  });
+  return runWithMemexId(memexId, () =>
+    db.transaction(async (tx) => {
+      const head = await readHead(tx, memexId, milestoneId);
+      if (!head) return null;
+      const sections = await readSections(tx, memexId, milestoneId);
+      const acs = await readAcs(tx, memexId, milestoneId);
+      const specRows = await readMemberSpecs(tx, memexId, milestoneId);
+      const assignees = await readAssignees(tx, memexId, milestoneId);
+      const history = await readLatestHistory(tx, memexId, milestoneId);
+      return toDetail(head, { sections, acs, specRows, assignees, history }, now);
+    }),
+  );
+}
+
+function toDetail(
+  head: Head,
+  parts: {
+    sections: MilestoneSection[];
+    acs: MilestoneAcView[];
+    specRows: MemberSpecRow[];
+    assignees: MilestonePerson[];
+    history: MilestoneDetail["history"];
+  },
+  now: Date,
+): MilestoneDetail {
+  const specs = inBoardOrder(parts.specRows.map(toSpecView));
+  const facts = computeFacts(head, specs, parts.acs, now);
+  const counted = facts.specsDone.total;
+  return {
+    id: head.id,
+    handle: head.handle,
+    title: head.title,
+    rankKey: head.rankKey,
+    stage: head.stage,
+    targetDate: head.targetDate,
+    targetLabel: facts.target.label,
+    startedAt: head.startedAt,
+    archivedAt: head.archivedAt,
+    owner: head.owner,
+    assignees: parts.assignees,
+    tag: head.tag,
+    statusText: milestoneStatusText({ stage: head.stage, countedSpecs: counted, targetDate: head.targetDate }, now),
+    sections: parts.sections,
+    references: head.references,
+    acs: parts.acs,
+    specs,
+    originalPlan: toOriginalPlanView(head),
+    facts,
+    planWarning: planWarning(head.stage, specs),
+    startBlockers:
+      head.stage === "plan" ? milestoneStartBlockers({ countedSpecs: counted, targetDate: head.targetDate }) : [],
+    history: parts.history,
+  };
 }
 
 // The milestone row with its document, bound tag and owner. Drizzle returns the nested
 // owner as null when the left join finds no user.
-async function readHead(memexId: string, milestoneId: string) {
-  const [row] = await db
+async function readHead(tx: Db, memexId: string, milestoneId: string) {
+  const [row] = await tx
     .select({
       id: documents.id,
       handle: documents.handle,
@@ -541,7 +502,7 @@ async function readHead(memexId: string, milestoneId: string) {
     })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .innerJoin(tags, eq(tags.id, milestones.tagId))
+    .innerJoin(tags, and(eq(tags.id, milestones.tagId), eq(tags.memexId, milestones.memexId)))
     .leftJoin(users, eq(users.id, milestones.ownerUserId))
     .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, milestoneId)))
     .limit(1);
@@ -550,8 +511,8 @@ async function readHead(memexId: string, milestoneId: string) {
 
 type Head = NonNullable<Awaited<ReturnType<typeof readHead>>>;
 
-async function readSections(memexId: string, milestoneId: string): Promise<MilestoneSection[]> {
-  return db
+async function readSections(tx: Db, memexId: string, milestoneId: string): Promise<MilestoneSection[]> {
+  return tx
     .select({
       id: docSections.id,
       seq: docSections.seq,
@@ -568,8 +529,8 @@ async function readSections(memexId: string, milestoneId: string): Promise<Miles
     .orderBy(asc(docSections.position), asc(docSections.seq));
 }
 
-async function readAcs(memexId: string, milestoneId: string): Promise<MilestoneAcView[]> {
-  const rows = await db
+async function readAcs(tx: Db, memexId: string, milestoneId: string): Promise<MilestoneAcView[]> {
+  const rows = await tx
     .select({
       id: milestoneAcs.id,
       seq: milestoneAcs.seq,
@@ -591,35 +552,40 @@ interface MemberSpecRow {
   title: string;
   status: string;
   boardKey: string | null;
-  statusChangedAt: Date;
+  doneBeforeStart: boolean;
 }
 
 // The milestone's Specs: the documents carrying its bound tag (archived Specs and other
-// doc types excluded), through document_tags (memex_id, tag_id).
-async function readMemberSpecs(memexId: string, tagId: string): Promise<MemberSpecRow[]> {
-  return db
+// doc types excluded), through document_tags (memex_id, tag_id), with done-before-start
+// decided by the shared predicate against the milestone's own started_at.
+async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Promise<MemberSpecRow[]> {
+  return tx
     .select({
       id: documents.id,
       handle: documents.handle,
       title: documents.title,
       status: documents.status,
       boardKey: documents.boardKey,
-      statusChangedAt: documents.statusChangedAt,
+      doneBeforeStart: specDoneBeforeStartSql(documents, milestones.startedAt),
     })
-    .from(documentTags)
-    .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, memexId)))
+    .from(milestones)
+    .innerJoin(
+      documentTags,
+      and(eq(documentTags.memexId, milestones.memexId), eq(documentTags.tagId, milestones.tagId)),
+    )
+    .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, milestones.memexId)))
     .where(
       and(
-        eq(documentTags.memexId, memexId),
-        eq(documentTags.tagId, tagId),
+        eq(milestones.memexId, memexId),
+        eq(milestones.documentId, milestoneId),
         eq(documents.docType, "spec"),
-        sql`${documents.archivedAt} IS NULL`,
+        isNull(documents.archivedAt),
       ),
     );
 }
 
-async function readAssignees(memexId: string, milestoneId: string): Promise<MilestonePerson[]> {
-  return db
+async function readAssignees(tx: Db, memexId: string, milestoneId: string): Promise<MilestonePerson[]> {
+  return tx
     .select({
       userId: users.id,
       name: users.name,
@@ -652,8 +618,8 @@ const historyWhere = (memexId: string, milestoneId: string) =>
 
 // The latest 10, with the full count from the same statement (the window runs before
 // LIMIT), through milestone_events (milestone_id, created_at).
-async function readLatestHistory(memexId: string, milestoneId: string): Promise<MilestoneDetail["history"]> {
-  const rows = await db
+async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): Promise<MilestoneDetail["history"]> {
+  const rows = await tx
     .select({ ...historyColumns, total: sql<number>`count(*) OVER ()::int` })
     .from(milestoneEvents)
     .where(historyWhere(memexId, milestoneId))
@@ -664,8 +630,7 @@ async function readLatestHistory(memexId: string, milestoneId: string): Promise<
   return { events, total, remaining: Math.max(0, total - events.length) };
 }
 
-function toSpecView(row: MemberSpecRow, startedAt: Date | null): MilestoneSpecView {
-  const doneBeforeStart = isDoneBeforeStart(row.status, row.statusChangedAt, startedAt);
+function toSpecView(row: MemberSpecRow): MilestoneSpecView {
   return {
     id: row.id,
     handle: row.handle,
@@ -673,8 +638,8 @@ function toSpecView(row: MemberSpecRow, startedAt: Date | null): MilestoneSpecVi
     phase: row.status as SpecPhase,
     // documents_spec_has_board_key makes every Spec's key non-null.
     boardKey: row.boardKey ?? "",
-    doneBeforeStart,
-    note: doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
+    doneBeforeStart: row.doneBeforeStart,
+    note: row.doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
   };
 }
 
@@ -684,14 +649,15 @@ function computeFacts(
   acs: MilestoneAcView[],
   now: Date,
 ): MilestoneProgressFacts {
+  const days = head.targetDate ? daysToTarget(head.targetDate, now) : null;
   return {
     specsDone: specsDoneFact(specs),
     acsAccepted: acsAcceptedFact(acs),
     scope: scopeFact(head.originalPlan, specs),
     target: {
       targetDate: head.targetDate,
-      daysToTarget: head.targetDate ? daysToTarget(head.targetDate, now) : null,
-      daysText: head.targetDate ? formatDaysToTarget(daysToTarget(head.targetDate, now)) : null,
+      daysToTarget: days,
+      daysText: days === null ? null : formatDaysToTarget(days),
       label: formatTargetLabel(head.targetDate, now),
     },
   };
@@ -721,7 +687,8 @@ function acsAcceptedFact(acs: MilestoneAcView[]): MilestoneProgressFacts["acsAcc
   return { accepted, total: acs.length, text: `${accepted}/${acs.length}` };
 }
 
-// Scope: the counted member Specs now, against the Specs the original plan recorded.
+// Scope: the counted member Specs now, against the Specs the original plan recorded —
+// a set difference (see the header), not a count of scope-change events.
 function scopeFact(plan: MilestoneOriginalPlan | null, specs: MilestoneSpecView[]): MilestoneProgressFacts["scope"] {
   if (!plan) return null;
   const now = new Set(specs.filter((s) => !s.doneBeforeStart).map((s) => s.id));
@@ -756,42 +723,46 @@ function inBoardOrder(specs: MilestoneSpecView[]): MilestoneSpecView[] {
 // ── history pages ───────────────────────────────────────────────────────────
 
 function assertPositiveInteger(name: string, value: number): void {
-  if (!Number.isInteger(value) || value < 1) {
+  if (!Number.isSafeInteger(value) || value < 1) {
     throw new ValidationError(`${name} must be a positive whole number`);
   }
 }
 
 /**
  * A milestone's history, newest first, one page at a time (get view 'history'). Pages
- * are 1-based; the page size defaults to 25 and is capped at 50. A page past the end is
- * empty. A milestone of another Memex has no history here.
+ * are 1-based; the page size defaults to 25 and is capped at 50, and the page number is
+ * capped at 1,000,000 so the OFFSET stays bounded. A page past the end is empty. An id
+ * that is not a UUID, or a milestone of another Memex, has no history here (an empty
+ * page, not an error). The two statements run one after another on one connection.
  */
 export async function listMilestoneHistory(
   memexId: string,
   milestoneId: string,
   paging: { page?: number; pageSize?: number } = {},
 ): Promise<MilestoneHistoryPage> {
-  const page = paging.page ?? 1;
-  const requested = paging.pageSize ?? MILESTONE_HISTORY_PAGE_SIZE_DEFAULT;
-  assertPositiveInteger("page", page);
-  assertPositiveInteger("pageSize", requested);
-  const pageSize = Math.min(requested, MILESTONE_HISTORY_PAGE_SIZE_MAX);
-  return runWithMemexId(memexId, async () => {
-    const [events, [counted]] = await Promise.all([
-      db
+  const requestedPage = paging.page ?? 1;
+  const requestedSize = paging.pageSize ?? HISTORY_PAGE_SIZE_DEFAULT;
+  assertPositiveInteger("page", requestedPage);
+  assertPositiveInteger("pageSize", requestedSize);
+  const page = Math.min(requestedPage, HISTORY_PAGE_MAX);
+  const pageSize = Math.min(requestedSize, MILESTONE_HISTORY_PAGE_SIZE_MAX);
+  if (!UUID.test(milestoneId)) return { events: [], page, pageSize, total: 0, pageCount: 0, hasMore: false };
+  return runWithMemexId(memexId, () =>
+    db.transaction(async (tx) => {
+      const events = await tx
         .select(historyColumns)
         .from(milestoneEvents)
         .where(historyWhere(memexId, milestoneId))
         .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
         .limit(pageSize)
-        .offset((page - 1) * pageSize),
-      db
+        .offset((page - 1) * pageSize);
+      const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(milestoneEvents)
-        .where(historyWhere(memexId, milestoneId)),
-    ]);
-    const total = counted?.total ?? 0;
-    const pageCount = Math.ceil(total / pageSize);
-    return { events, page, pageSize, total, pageCount, hasMore: page < pageCount };
-  });
+        .where(historyWhere(memexId, milestoneId));
+      const total = counted?.total ?? 0;
+      const pageCount = Math.ceil(total / pageSize);
+      return { events, page, pageSize, total, pageCount, hasMore: page < pageCount };
+    }),
+  );
 }

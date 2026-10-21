@@ -1,7 +1,7 @@
-// spec-590 t-7 — the milestone status and fact strings, pure.
+// spec-590 t-7 — the milestone status and fact strings (text.ts), pure.
 //
 // These are the words every surface renders unchanged (ac-19): the Milestones page,
-// the milestone page, the MCP read and REST all take them from reads.ts. So they are
+// the milestone page, the MCP read and REST all take them from text.ts. So they are
 // pinned here once, against a pinned clock, and in more than one process time zone:
 // dec-6 fixes a target to a calendar date in GMT, so the answer at a given instant
 // must not move with the reader's (or the server's) clock.
@@ -19,7 +19,7 @@ import {
   formatTargetLabel,
   milestoneStartBlockers,
   milestoneStatusText,
-} from "./reads.js";
+} from "./text.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-590";
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;

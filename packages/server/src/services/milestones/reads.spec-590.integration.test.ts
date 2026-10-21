@@ -7,9 +7,10 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inArray, sql } from "drizzle-orm";
+import type postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { compareBoardOrder } from "@memex/shared";
-import { db, runWithMemexId } from "../../db/connection.js";
+import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
 import {
   docSections,
   documentTags,
@@ -25,13 +26,14 @@ import {
 import { ValidationError } from "../../types/errors.js";
 import { makeTestMemex } from "../test-helpers.js";
 import {
-  DONE_BEFORE_START_TEXT,
   MILESTONE_HISTORY_LATEST,
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   getMilestone,
   listMilestoneHistory,
   listMilestones,
+  specCountedSql,
 } from "./reads.js";
+import { DONE_BEFORE_START_TEXT } from "./text.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-590";
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -149,6 +151,49 @@ async function insertEvents(
       createdAt: new Date(start.getTime() + i * 60_000),
     })),
   );
+}
+
+// Counts what reaches Postgres, at the driver. Every statement leaves postgres-js either
+// as sqlClient.unsafe (no tenant context) or inside sqlClient.begin — the RLS seam's
+// per-query micro-transaction, or a db.transaction — where it runs as txSql.unsafe. So
+// `checkouts` is pool connections taken and `statements` is statements run. The seam's
+// own `SELECT set_config(...)` is tenant plumbing, not the read's work, and is not counted.
+async function countStatements<T>(fn: () => Promise<T>) {
+  let statements = 0;
+  let checkouts = 0;
+  // The seam's tenant plumbing, and postgres-js opening its own transaction (sql.begin
+  // issues `begin` through the top-level unsafe), are not the read's statements.
+  const plumbing = /^\s*(SELECT set_config\(|begin\b)/i;
+  type Unsafe = (...args: unknown[]) => unknown;
+  type Tx = postgres.TransactionSql;
+  const originalBegin = sqlClient.begin.bind(sqlClient) as unknown as (cb: (tx: Tx) => unknown) => Promise<unknown>;
+  const originalUnsafe = sqlClient.unsafe.bind(sqlClient) as Unsafe;
+  const begin = vi.spyOn(sqlClient, "begin").mockImplementation(((cb: (tx: Tx) => unknown) => {
+    checkouts++;
+    return originalBegin(async (tx) => {
+      const txUnsafe = tx.unsafe.bind(tx) as Unsafe;
+      tx.unsafe = ((...args: unknown[]) => {
+        if (!plumbing.test(String(args[0]))) statements++;
+        return txUnsafe(...args);
+      }) as never;
+      return cb(tx);
+    });
+  }) as never);
+  const unsafe = vi.spyOn(sqlClient, "unsafe").mockImplementation(((...args: unknown[]) => {
+    if (!plumbing.test(String(args[0]))) {
+      checkouts++;
+      statements++;
+    }
+    return originalUnsafe(...args);
+  }) as never);
+  try {
+    const result = await fn();
+    return { result, statements, checkouts };
+  } finally {
+    // std-37 cl-5: restore what the test replaced.
+    begin.mockRestore();
+    unsafe.mockRestore();
+  }
 }
 
 beforeAll(async () => {
@@ -297,23 +342,13 @@ describe("listMilestones — the ranked list (S13)", () => {
     await seedWithSpecs(one, 1);
     await seedWithSpecs(twenty, 20);
 
-    const countQueries = async (memexId: string) => {
-      const spies = [
-        vi.spyOn(db, "execute"),
-        vi.spyOn(db, "select"),
-        vi.spyOn(db, "selectDistinct"),
-        vi.spyOn(db, "transaction"),
-      ];
-      try {
-        const rows = await listMilestones(memexId, { now: NOW });
-        return { rows: rows.length, queries: spies.reduce((n, s) => n + s.mock.calls.length, 0) };
-      } finally {
-        // std-37 cl-5: restore what the test replaced.
-        spies.forEach((s) => s.mockRestore());
-      }
-    };
-    expect(await countQueries(one)).toEqual({ rows: 1, queries: 1 });
-    expect(await countQueries(twenty)).toEqual({ rows: 20, queries: 1 });
+    const counted = await countStatements(() => listMilestones(one, { now: NOW }));
+    expect({ rows: counted.result.length, statements: counted.statements }).toEqual({ rows: 1, statements: 1 });
+    const counted20 = await countStatements(() => listMilestones(twenty, { now: NOW }));
+    expect({ rows: counted20.result.length, statements: counted20.statements }).toEqual({
+      rows: 20,
+      statements: 1,
+    });
   });
 
   it("reaches the Spec links through document_tags (memex_id, tag_id) at a realistic shape", async () => {
@@ -364,7 +399,11 @@ describe("listMilestones — the ranked list (S13)", () => {
       sql`EXPLAIN (FORMAT TEXT) ${statement as ReturnType<typeof sql>}`,
     )) as unknown as Array<Record<string, string>>;
     const plan = rows.map((r) => Object.values(r)[0]).join("\n");
-    expect(plan).toMatch(/Index (Only )?Scan using document_tags_memex_tag_idx on document_tags/);
+    // Both index shapes the planner may pick (the spec-578 precedent): "Index [Only] Scan
+    // using X" and "Bitmap Index Scan on X". What must never appear is a scan of every link.
+    expect(plan).toMatch(
+      /Index (Only )?Scan using document_tags_memex_tag_idx on document_tags|Bitmap Index Scan on document_tags_memex_tag_idx/,
+    );
     expect(plan).not.toMatch(/Seq Scan on document_tags/);
   });
 });
@@ -590,10 +629,71 @@ describe("getMilestone — one milestone with progress facts (S12)", () => {
     expect(small.history.events).toHaveLength(4);
   });
 
-  it("is null for an unknown id and for another Memex's milestone (std-7)", async () => {
+  it("is null for an unknown id, an id that is not a UUID, and another Memex's milestone (std-7)", async () => {
     tagAc(AC(6));
     expect(await getMilestone(memexA, "00000000-0000-4000-8000-0000000000aa", { now: NOW })).toBeNull();
     expect(await getMilestone(memexB, started.id, { now: NOW })).toBeNull();
+    // Not a 22P02 from the uuid cast: a malformed id is simply not a milestone.
+    for (const bad of ["ms-1", "", "not-a-uuid", `${started.id}x`]) {
+      expect(await getMilestone(memexA, bad, { now: NOW })).toBeNull();
+    }
+  });
+
+  it("reads the whole page on ONE pooled connection, in a fixed number of statements", async () => {
+    tagAc(AC(6));
+    // A page read must not take the pool: its reads run one after another on one
+    // connection, and how many there are does not depend on the milestone's size.
+    const big = await countStatements(() => getMilestone(memexA, started.id, { now: NOW }));
+    const small = await countStatements(() => getMilestone(memexA, planned.id, { now: NOW }));
+    expect(big.result).not.toBeNull();
+    expect(big.checkouts).toBe(1);
+    expect(small.checkouts).toBe(1);
+    expect(big.statements).toBe(small.statements);
+    expect(big.statements).toBeLessThanOrEqual(6);
+  });
+
+  it("decides done-before-start at database precision, identically on the list and the page", async () => {
+    tagAc(AC(14));
+    tagAc(AC(19));
+    // Done 200 µs before Start, inside the same millisecond: a JS Date comparison sees the
+    // two as equal and would count the Spec; the database sees it as earlier. One SQL
+    // predicate decides it for both reads, so they cannot disagree.
+    const ms = await insertMilestone(memexA, {
+      rankKey: "w",
+      stage: "in_progress",
+      targetDate: "2026-11-30",
+      startedAt: new Date("2026-10-10T09:00:00.000Z"),
+      originalPlan: { targetDate: "2026-11-30", specs: [], acs: [] },
+    });
+    await db
+      .update(milestones)
+      .set({ startedAt: sql`'2026-10-10 09:00:00.000400+00'::timestamptz` })
+      .where(sql`${milestones.documentId} = ${ms.id}`);
+    const spec = await insertSpec(memexA, { status: "done", boardKey: "WW1" });
+    await db
+      .update(documents)
+      .set({ statusChangedAt: sql`'2026-10-10 09:00:00.000200+00'::timestamptz` })
+      .where(sql`${documents.id} = ${spec.id}`);
+    await tagSpecs(memexA, ms.tagId, [spec.id]);
+
+    const row = (await listMilestones(memexA, { now: NOW })).find((r) => r.id === ms.id)!;
+    const one = (await getMilestone(memexA, ms.id, { now: NOW }))!;
+    expect(row.specsDone).toEqual({ done: 0, total: 0, doneEarlier: 1 });
+    expect(one.specs[0]!.doneBeforeStart).toBe(true);
+    expect(one.facts.specsDone).toMatchObject({ done: 0, total: 0, doneEarlier: 1 });
+
+    // The exported predicate t-6's Start builds the original plan with: the same Spec is
+    // not counted at a Start 200 µs after it was Done, and is counted (Done during the
+    // milestone) at a Start 100 µs before.
+    const countedAt = async (startedAt: string) => {
+      const [r] = await db
+        .select({ counted: specCountedSql(documents, sql`${startedAt}::timestamptz`) })
+        .from(documents)
+        .where(sql`${documents.id} = ${spec.id}`);
+      return r!.counted;
+    };
+    expect(await countedAt("2026-10-10 09:00:00.000400+00")).toBe(false);
+    expect(await countedAt("2026-10-10 09:00:00.000100+00")).toBe(true);
   });
 
   it("names what Start still needs, Spec first", async () => {
@@ -652,9 +752,29 @@ describe("listMilestoneHistory — newest first, paged, bounded (dec-9 point 5)"
     const big = await listMilestoneHistory(memexA, ms.id, { page: 1, pageSize: 10_000 });
     expect(big.pageSize).toBe(MILESTONE_HISTORY_PAGE_SIZE_MAX);
     expect(big.events).toHaveLength(23);
-    for (const bad of [0, -1, 1.5, Number.NaN]) {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 60]) {
       await expect(listMilestoneHistory(memexA, ms.id, { page: bad })).rejects.toBeInstanceOf(ValidationError);
       await expect(listMilestoneHistory(memexA, ms.id, { pageSize: bad })).rejects.toBeInstanceOf(ValidationError);
+    }
+  });
+
+  it("caps the page so its OFFSET can never overflow, and reads a far page as empty", async () => {
+    tagAc(AC(25));
+    const far = await listMilestoneHistory(memexA, ms.id, {
+      page: Number.MAX_SAFE_INTEGER,
+      pageSize: MILESTONE_HISTORY_PAGE_SIZE_MAX,
+    });
+    expect(far.events).toEqual([]);
+    expect(far.total).toBe(23);
+    expect(far.hasMore).toBe(false);
+    expect(Number.isSafeInteger((far.page - 1) * far.pageSize)).toBe(true);
+    expect(far.page).toBeLessThan(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("returns an empty page, not an error, for a milestone id that is not a UUID", async () => {
+    tagAc(AC(25));
+    for (const bad of ["ms-1", "", "not-a-uuid"]) {
+      expect(await listMilestoneHistory(memexA, bad)).toMatchObject({ events: [], total: 0, hasMore: false });
     }
   });
 
