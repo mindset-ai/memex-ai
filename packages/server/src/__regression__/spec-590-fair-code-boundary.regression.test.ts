@@ -59,7 +59,10 @@ const ANCHORS = [
   "packages/ui/src/api/milestones.ts",
 ];
 
-// Production files spec-590 changed whose paths do not name milestones.
+// Production files spec-590 changed whose paths do not name milestones. A later Spec
+// that renames, moves or deletes one of these updates the entry here and cites itself on
+// that line (a trailing `// moved by spec-NNN` comment on the new path); the
+// existence check below is what tells it to.
 const SHARED_FILES = [
   "packages/server/src/agent/handlers/docs.ts",
   "packages/server/src/agent/handlers/index.ts",
@@ -79,12 +82,14 @@ const SHARED_FILES = [
   "packages/server/src/routes/documents.ts",
   "packages/server/src/routes/memexes.ts",
   "packages/server/src/routes/search.ts",
+  "packages/server/src/routes/test-events.ts",
   "packages/server/src/services/board-placement.ts",
   "packages/server/src/services/bus.ts",
   "packages/server/src/services/comment-mentions.ts",
   "packages/server/src/services/decisions.ts",
   "packages/server/src/services/doc-move.ts",
   "packages/server/src/services/documents.ts",
+  "packages/server/src/services/emission-keys.ts",
   "packages/server/src/services/memex-search.ts",
   "packages/server/src/services/memex-search/refs.ts",
   "packages/server/src/services/memex-search/retrieval.ts",

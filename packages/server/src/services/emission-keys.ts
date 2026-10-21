@@ -199,7 +199,10 @@ export function bumpLastUsed(keyId: string): void {
 // Resolve the memex_id named by an emission's ac_uid. ac_uid is
 // `<namespace>/<memex>/specs/spec-N/acs/ac-M`; the (namespace, memex) slug pair maps to
 // exactly one memex row. Returns null when the pair names no known memex. Used by the
-// /api/test-events auth path to confirm a key only authorises its OWN Memex (ac-10).
+// /api/test-events auth path to confirm a key only authorises its OWN Memex (ac-10), and
+// by the MCP ref resolver (mcp/tools.ts resolveRefForUser), which gates read access on
+// the Memex a ref names before resolving anything in it (spec-590 dec-14). No
+// authorisation here; `namespaces` and `memexes` carry no RLS [per std-36 cl-10].
 export async function resolveMemexId(
   namespaceSlug: string,
   memexSlug: string,

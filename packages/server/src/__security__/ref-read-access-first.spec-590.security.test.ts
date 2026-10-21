@@ -29,8 +29,10 @@ import { db } from "../db/connection.js";
 import { orgMemberships } from "../db/schema.js";
 import { createMcpServer, resolveRefForUser } from "../mcp/tools.js";
 import { memexSlugsById } from "../mcp/refs.js";
-import { createDocDraft } from "../services/documents.js";
+import { archiveDoc, createDocDraft } from "../services/documents.js";
 import { addSection } from "../services/sections.js";
+import { createIssue } from "../services/issues.js";
+import { createClause } from "../services/clauses.js";
 import { createTask } from "../services/tasks.js";
 import { createAc } from "../services/acs.js";
 import { addMilestoneAc, createMilestone } from "../services/milestones/index.js";
@@ -74,10 +76,19 @@ interface RefCase {
 }
 
 const SECRET_TITLE = "Confidential acquisition plan";
+const SECRET_REASON = "Parked until the acquisition closes";
+
+interface GuardedCase extends RefCase {
+  /** What a MEMBER gets for the present ref: these docs never simply resolve. */
+  readonly member: RegExp;
+}
 
 let x: MilestoneFixtureMemex; // the Memex the callers cannot read
 let y: MilestoneFixtureMemex; // the callers' own Memex, in another Org
 let cases: RefCase[];
+let guardedCases: GuardedCase[];
+/** Every case an outsider is refused on. */
+const outsiderCases = (): RefCase[] => [...cases, ...guardedCases];
 
 beforeAll(async () => {
   x = await seedMilestoneMemex("s590rf-x");
@@ -102,6 +113,10 @@ beforeAll(async () => {
     tag: { kind: "new", value: "secret-acquisition" },
   });
   const msAc = await addMilestoneAc(ctx, x.memexId, ms.handle, "A milestone AC.");
+  const issue = await createIssue({ memexId: x.memexId, docId: spec.id, title: "An issue", body: "Issue body.", type: "bug" });
+  const ruleSection = await addSection(x.memexId, std.id, "rule", "Rule body.", "Rule");
+  const clause = await createClause(x.memexId, ruleSection.id, "A clause.");
+  const stdRef = `${base}/standards/${std.handle}`;
 
   const specRef = `${base}/specs/${spec.handle}`;
   const msRef = `${base}/milestones/${ms.handle}`;
@@ -121,6 +136,23 @@ beforeAll(async () => {
     { kind: "task", present: `${specRef}/tasks/t-${task.seq}`, absent: [`${specRef}/tasks/t-9999`, `${ghostSpec}/tasks/t-1`] },
     { kind: "Spec AC", present: `${specRef}/acs/ac-${ac.seq}`, absent: [`${specRef}/acs/ac-9999`, `${ghostSpec}/acs/ac-1`] },
     { kind: "milestone AC", present: `${msRef}/acs/${msAc.handle}`, absent: [`${msRef}/acs/ac-9999`, `${ghostMs}/acs/ac-1`] },
+    { kind: "issue", present: `${specRef}/issues/issue-${issue.seq}`, absent: [`${specRef}/issues/issue-9999`, `${ghostSpec}/issues/issue-1`] },
+    {
+      kind: "clause",
+      present: `${stdRef}/clauses/cl-${clause.seq}`,
+      absent: [`${stdRef}/clauses/cl-9999`, `${base}/standards/std-99999/clauses/cl-1`],
+    },
+  ];
+
+  // Docs a member cannot simply resolve either: an archived Spec (a member is served
+  // the stub — title, archiving actor and reason) and a demo Spec (a member is told it
+  // is not found). An outsider must get neither: only the Memex's one refusal.
+  const archived = await createDocDraft(x.memexId, `${SECRET_TITLE} archived`, "Spec body.", "spec");
+  await archiveDoc(x.memexId, archived.id, ctx, SECRET_REASON);
+  const demo = await createDocDraft(x.memexId, `${SECRET_TITLE} demo`, "Spec body.", "spec", undefined, { isDemo: true });
+  guardedCases = [
+    { kind: "archived Spec", present: `${base}/specs/${archived.handle}`, absent: [ghostSpec], member: /^ArchivedDocError\|/ },
+    { kind: "demo Spec", present: `${base}/specs/${demo.handle}`, absent: [ghostSpec], member: /^NotFoundError\|/ },
   ];
 });
 
@@ -139,16 +171,27 @@ describe("positive controls: the fixture refs mean what they say", () => {
       }
     }
   });
+
+  it("a member gets the archived Spec's stub (title and reason) and the demo Spec's not-found", async () => {
+    tagAc(AC_46);
+    for (const c of guardedCases) {
+      expect(await refusal(x.actor.id, c.present), c.kind).toMatch(c.member);
+    }
+    // The stub really carries what an outsider must never see.
+    const stub = await refusal(x.actor.id, guardedCases[0]!.present);
+    expect(stub).toContain(SECRET_REASON);
+  });
 });
 
 describe("a Memex the caller cannot read: present and absent refs are refused identically (dec-14)", () => {
   it("resolveRefForUser gives the byte-identical refusal for every ref kind", async () => {
     tagAc(AC_46);
     tagAc(AC_37);
-    for (const c of cases) {
+    for (const c of outsiderCases()) {
       const expected = await refusal(x.outsider.id, c.present);
       expect(expected, c.kind).not.toBe("resolved");
       expect(expected, c.kind).not.toContain(SECRET_TITLE);
+      expect(expected, c.kind).not.toContain(SECRET_REASON);
       for (const ref of c.absent) {
         expect(await refusal(x.outsider.id, ref), `${c.kind}: ${ref}`).toBe(expected);
       }
@@ -158,10 +201,11 @@ describe("a Memex the caller cannot read: present and absent refs are refused id
   it("over MCP, `get` returns the byte-identical refusal for every ref kind", async () => {
     tagAc(AC_46);
     tagAc(AC_37);
-    for (const c of cases) {
+    for (const c of outsiderCases()) {
       const expected = await mcpGet(y.member.id, c.present);
       expect(expected, c.kind).toMatch(/^error\|/);
       expect(expected, c.kind).not.toContain(SECRET_TITLE);
+      expect(expected, c.kind).not.toContain(SECRET_REASON);
       for (const ref of c.absent) {
         expect(await mcpGet(y.member.id, ref), `${c.kind}: ${ref}`).toBe(expected);
       }
@@ -171,7 +215,7 @@ describe("a Memex the caller cannot read: present and absent refs are refused id
   it("every ref kind in one Memex gets the one refusal: it depends on the Memex, not on the ref", async () => {
     tagAc(AC_46);
     const all = new Set<string>();
-    for (const c of cases) {
+    for (const c of outsiderCases()) {
       for (const ref of [c.present, ...c.absent]) all.add(await refusal(x.outsider.id, ref));
     }
     expect([...all]).toHaveLength(1);
@@ -182,7 +226,7 @@ describe("a Memex the caller cannot read: present and absent refs are refused id
     tagAc(AC_37);
     // Unscoped (PAT), the dual-Org member reads x — so the refusal below is the scope's.
     expect((await resolveRefForUser(y.actor.id, cases[0].present)).memexId).toBe(x.memexId);
-    for (const c of cases) {
+    for (const c of outsiderCases()) {
       const expected = await refusal(y.actor.id, c.present, y.orgId);
       expect(expected, c.kind).not.toBe("resolved");
       const expectedMcp = await mcpGet(y.actor.id, c.present, y.orgId);

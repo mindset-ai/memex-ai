@@ -29,9 +29,19 @@ vi.mock("../services/resolver.js", () => ({
   resolveRef: vi.fn(),
 }));
 
+// spec-590 dec-14: the read gate now runs FIRST, on the Memex the ref's slugs name, and
+// that lookup goes through `resolveMemexId`. Mocked to name MEMEX_ID so the gate pinned
+// below is the one that actually runs ahead of resolution — not the post-resolution
+// backstop, which only fires when the slug lookup misses (t-21 review).
+vi.mock("../services/emission-keys.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/emission-keys.js")>()),
+  resolveMemexId: vi.fn(),
+}));
+
 import { resolveRefForUser } from "../mcp/tools.js";
 import { assertReadAccessForMemex } from "../mcp/auth.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
+import { resolveMemexId } from "../services/emission-keys.js";
 
 const USER_ID = "user-1";
 const MEMEX_ID = "memex-A";
@@ -60,6 +70,30 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
   beforeEach(() => {
     vi.mocked(assertReadAccessForMemex).mockReset();
     vi.mocked(resolveCanonicalRef).mockReset();
+    vi.mocked(resolveMemexId).mockReset();
+    vi.mocked(resolveMemexId).mockResolvedValue(MEMEX_ID);
+  });
+
+  it("the gate runs once, BEFORE the ref is resolved, on the Memex the ref names (spec-590 dec-14)", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockResolvedValue({ readOnly: false });
+
+    await resolveRefForUser(USER_ID, REF, ORG_A);
+
+    expect(resolveMemexId).toHaveBeenCalledWith("acme", "work");
+    expect(assertReadAccessForMemex).toHaveBeenCalledTimes(1);
+    expect(assertReadAccessForMemex).toHaveBeenCalledWith(USER_ID, MEMEX_ID, MEMEX_LABEL, ORG_A);
+    const gateAt = vi.mocked(assertReadAccessForMemex).mock.invocationCallOrder[0]!;
+    const resolveAt = vi.mocked(resolveCanonicalRef).mock.invocationCallOrder[0]!;
+    expect(gateAt).toBeLessThan(resolveAt);
+  });
+
+  it("a refusal from the first gate means the ref is never resolved", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockRejectedValue(new Error("refused"));
+
+    await expect(resolveRefForUser(USER_ID, REF, ORG_A)).rejects.toThrow("refused");
+    expect(resolveCanonicalRef).not.toHaveBeenCalled();
   });
 
   it("PAT path — orgFilter=undefined → assertReadAccessForMemex called with undefined orgFilter (legacy behaviour)", async () => {

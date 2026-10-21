@@ -105,6 +105,18 @@ describe("spec-590 ac-26: test events refuse milestone refs", () => {
     expect(await acVerification(fx.memexId)).toEqual(before);
   });
 
+  it("the milestones segment is matched whatever its case, since ingestion does not enforce the grammar's case", async () => {
+    tagAc(AC_26);
+    for (const segment of ["Milestones", "MILESTONES"]) {
+      const ref = msAcRef.replace("/milestones/", `/${segment}/`);
+      refs.push(ref);
+      const res = await post("", key, ev(ref, `t::case-${segment}`));
+      expect(res.status, ref).toBe(400);
+      expect(String(res.body.message), ref).toMatch(REMEDY);
+      expect(await storedFor(ref), ref).toEqual(NOTHING);
+    }
+  });
+
   it("POST /batch refuses the milestone events one by one and lands their neighbours", async () => {
     tagAc(AC_26);
     const before = await acVerification(fx.memexId);

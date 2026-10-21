@@ -207,9 +207,11 @@ function specHandleFromAcUid(subjectRef: string): string {
 }
 
 // spec-590 dec-10 (ac-26): `<namespace>/<memex>/milestones/…` — a milestone or one of its
-// ACs. The third segment is the doc type in the ref grammar [per std-10].
+// ACs. The third segment is the doc type in the ref grammar [per std-10]. Compared
+// case-insensitively: ingestion does not enforce the grammar's case, so `Milestones/…`
+// would otherwise slip past as a ref the canonical form names (t-21 review).
 function isMilestoneSubjectRef(subjectRef: string): boolean {
-  return subjectRef.split("/")[2] === "milestones";
+  return subjectRef.split("/")[2]?.toLowerCase() === "milestones";
 }
 
 const MILESTONE_REF_REFUSAL =

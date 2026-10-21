@@ -22,11 +22,11 @@ import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { milestoneAcs } from "../db/schema.js";
+import { documents, milestoneAcs } from "../db/schema.js";
 import { createMcpServer } from "../mcp/tools.js";
 import { memexSlugsById } from "../mcp/refs.js";
 import { createAc } from "../services/acs.js";
-import { createDecision } from "../services/decisions.js";
+import { createDecision, resolveDecision } from "../services/decisions.js";
 import { acVerification, acsOverTime } from "../services/analytics.js";
 import { assessPhaseTransition } from "../services/phase-assessment.js";
 import { listDoneGateBlockers } from "../services/done-gate.js";
@@ -62,13 +62,28 @@ let specRef: string;
 let msRef: string;
 let msHandle: string;
 
+function expectOk(r: ToolResult): string {
+  expect(r.isError, text(r)).toBeFalsy();
+  return text(r);
+}
+
+async function planRevisionCount(): Promise<number> {
+  const [{ n }] = (await db.execute(
+    sql`SELECT count(*)::int AS n FROM doc_comments WHERE memex_id = ${fx.memexId} AND comment_type = 'plan_revision'`,
+  )) as unknown as Array<{ n: number }>;
+  return n;
+}
+
 /** Every AC-tooling surface, as the caller sees it, for this Memex and Spec. */
 async function snapshot() {
   const listed = await call(fx.actor.id, "list", { of: "acs", ref: specRef });
   const done = await assessPhaseTransition(fx.memexId, spec.id, "done");
+  // The series runs to CURRENT_DATE, so a run straddling midnight gains a day; only its
+  // cumulative end values are compared (t-21 review).
+  const series = await acsOverTime(fx.memexId);
   return {
     acVerification: await acVerification(fx.memexId),
-    acsOverTime: await acsOverTime(fx.memexId),
+    acsOverTime: { created: series.at(-1)?.created ?? 0, verified: series.at(-1)?.verified ?? 0 },
     listAcs: { isError: listed.isError ?? false, text: text(listed) },
     readinessAcVerification: done.facts.acVerification,
     revisedElsewhereUnproven: done.facts.revisedElsewhereUnproven,
@@ -132,9 +147,52 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     const after = await snapshot();
     expect(after.acVerification.total).toBe(before.acVerification.total + 1);
     expect(after.acVerification.untested).toBe(before.acVerification.untested + 1);
-    expect(after.acsOverTime.at(-1)!.created).toBe(before.acsOverTime.at(-1)!.created + 1);
+    expect(after.acsOverTime.created).toBe(before.acsOverTime.created + 1);
     expect(after.readinessAcVerification).not.toEqual(before.readinessAcVerification);
     expect(after.listAcs.text).toContain("A second Spec AC");
+  });
+
+  it("positive control: the Drift Inbox, done-gate and revised-elsewhere joins move in this fixture too", async () => {
+    tagAc(AC_26);
+    const before = await snapshot();
+    const decision = await createDecision(fx.memexId, spec.id, "Positive-control decision");
+    await resolveDecision(fx.memexId, decision.id, "Restate the criteria it touches.");
+    const decisionRef = `${specRef}/decisions/dec-${decision.seq}`;
+    // An open supersession proposal on this Spec's own AC: a done-gate blocker and an
+    // inbox row (the inbox lists criterion-targeting plan_revision comments).
+    expectOk(
+      await call(fx.actor.id, "ac_supersession", {
+        verb: "propose",
+        ref: `${specRef}/acs/ac-1`,
+        decision_ref: decisionRef,
+        proposed_statement: "The Spec's own AC, restated",
+        rationale: "positive control",
+      }),
+    );
+    // A proposal filed under this Spec's decision on ANOTHER Spec's AC, accepted and not
+    // yet re-proven: what revised-elsewhere reports for this Spec.
+    const other = await seedSpec(fx.memexId, { status: "build" });
+    // The criterion's Spec decides a proposal filed from elsewhere: its owner accepts.
+    await db.update(documents).set({ createdByUserId: fx.actor.id }).where(eq(documents.id, other.id));
+    const otherAc = await createAc({ memexId: fx.memexId, briefId: other.id, kind: "implementation", statement: "Another Spec's AC" });
+    const otherAcRef = specRef.replace(spec.handle, other.handle) + `/acs/ac-${otherAc.seq}`;
+    const proposed = expectOk(
+      await call(fx.actor.id, "ac_supersession", {
+        verb: "propose",
+        ref: otherAcRef,
+        decision_ref: decisionRef,
+        proposed_statement: "Another Spec's AC, restated",
+        rationale: "positive control",
+      }),
+    );
+    const commentRef = proposed.match(/[a-z0-9/-]+\/comments\/c-\d+/)?.[0];
+    expect(commentRef, proposed).toBeDefined();
+    expectOk(await call(fx.actor.id, "ac_supersession", { verb: "accept", ref: commentRef }));
+
+    const after = await snapshot();
+    expect(after.doneGateBlockers.length).toBe(before.doneGateBlockers.length + 1);
+    expect(after.driftInbox.items.length).toBe(before.driftInbox.items.length + 1);
+    expect(after.revisedElsewhereUnproven.length).toBe(before.revisedElsewhereUnproven.length + 1);
   });
 
   it("the AC-tooling verbs refuse a milestone AC ref cleanly and change nothing", async () => {
@@ -145,6 +203,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     const decision = await createDecision(fx.memexId, spec.id, "A decision to file under");
     const decisionRef = `${specRef}/decisions/dec-${decision.seq}`;
     const rowsBefore = await db.select().from(milestoneAcs).where(eq(milestoneAcs.memexId, fx.memexId));
+    const proposalsBefore = await planRevisionCount();
     const calls: Array<[string, Record<string, unknown>]> = [
       ["ac_delete", { ref: acRef }],
       ["ac_supersession", { verb: "propose", ref: acRef, decision_ref: decisionRef, proposed_statement: "x", rationale: "x" }],
@@ -160,10 +219,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     }
     const rowsAfter = await db.select().from(milestoneAcs).where(eq(milestoneAcs.memexId, fx.memexId));
     expect(rowsAfter).toEqual(rowsBefore);
-    const [{ n }] = (await db.execute(
-      sql`SELECT count(*)::int AS n FROM doc_comments WHERE memex_id = ${fx.memexId} AND comment_type = 'plan_revision'`,
-    )) as unknown as Array<{ n: number }>;
-    expect(n).toBe(0);
+    expect(await planRevisionCount()).toBe(proposalsBefore);
   });
 
   it("no AC-tooling module names milestone_acs, so no join can reach a milestone AC", () => {

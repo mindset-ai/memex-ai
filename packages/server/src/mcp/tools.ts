@@ -31,7 +31,8 @@ import {
   resolveMemexFromEntityForRead,
 } from "./auth.js";
 import { buildTenantUrl } from "../services/shared/tenant-url.js";
-import { memexIdForSlugs, memexSlugsById } from "./refs.js";
+import { memexSlugsById } from "./refs.js";
+import { resolveMemexId } from "../services/emission-keys.js";
 import {
   toolSpecs,
   AGENT_ONLY_SERVER_TOOLS,
@@ -48,7 +49,7 @@ import { pluginUpdateNoticeFor } from "../services/plugin-update-notice.js";
 import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
-import { memexContext } from "../db/connection.js";
+import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
 import { deriveActivity } from "../agent/derive-activity.js";
 import type { ToolSpec } from "../agent/tool-specs.js";
@@ -576,25 +577,12 @@ export function createMcpServer(
             return memexId;
           },
           resolveRef: async (ref) => {
-            // spec-199 t-14: pre-populate rlsStore.memexId from the ref's
-            // namespace/memex slug before resolveRefForUser runs the canonical
-            // resolver, which queries the RLS-gated `documents` table.
-            // resolveWorkspaceForRead touches only non-RLS tables (namespaces,
-            // memexes, org_memberships, user_memex_access). Errors are swallowed
-            // — resolveRefForUser surfaces the authoritative failure.
-            const preParsed = parseRef(ref);
-            if (preParsed.ok) {
-              try {
-                const { memexId: preMemexId } = await resolveWorkspaceForRead(
-                  userId,
-                  `${preParsed.ref.namespace}/${preParsed.ref.memex}`,
-                  orgFilter,
-                );
-                rlsStore.memexId = preMemexId;
-              } catch {
-                // best-effort
-              }
-            }
+            // spec-199 t-14 needed the RLS tenant set before the canonical resolver
+            // queries the RLS-gated `documents` table. That used to be a best-effort
+            // resolveWorkspaceForRead here, ahead of resolveRefForUser; since
+            // spec-590 dec-14 resolveRefForUser looks the Memex up and gates it
+            // first, then resolves under that Memex's runWithMemexId itself — so the
+            // lookup and the read check run once per ref, not twice (t-21 review).
             const result = await resolveRefForUser(userId, ref, orgFilter);
             resolvedMemexId = result.memexId;
             enforceWriteGate(result.readOnly);
@@ -745,11 +733,15 @@ export async function resolveRefForUser(
   // A slug pair that names no Memex falls through to the canonical resolver unchanged:
   // there is no Memex to protect, and the resolver still owns the not-found reason and
   // the redirect layer (a renamed namespace or Memex resolves only through a redirect).
-  const namedMemexId = await memexIdForSlugs(parsed.ref.namespace, parsed.ref.memex);
+  const namedMemexId = await resolveMemexId(parsed.ref.namespace, parsed.ref.memex);
   const namedGate = namedMemexId
     ? await assertReadAccessForMemex(userId, namedMemexId, memexLabel, orgFilter)
     : null;
-  const result = await resolveCanonicalRef(parsed.ref);
+  // The resolver reads the RLS-gated `documents` table, so it runs under the tenant the
+  // gate just admitted [per std-36 cl-4]. With no Memex named, there is no tenant to set,
+  // and the resolver misses on the non-RLS memexes lookup before it reaches `documents`.
+  // (`await resolveCanonicalRef(` is the shape spec-521's ac-11 scan looks for.)
+  const result = await runWithMemexId(namedMemexId, async () => await resolveCanonicalRef(parsed.ref));
   if ("redirected" in result) {
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
