@@ -30,6 +30,9 @@ export const MILESTONES_DISABLED_MESSAGE =
 /** The code "Move here" without a non-blank reason is refused with (a 400, dec-15). */
 export const MOVE_NEEDS_REASON_CODE = 'move_needs_reason';
 
+/** The code adding a reason later is refused with when the scope change already has one (a 409, t-25). */
+export const SCOPE_REASON_EXISTS_CODE = 'scope_reason_exists';
+
 /** The code a Milestones settings change refused while a clash remains carries (a 409). */
 export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
 

@@ -5,8 +5,9 @@
 // module's public entry point.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { SCOPE_REASON_EXISTS_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents, memexes, milestoneEvents, type MilestoneEvent } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
@@ -187,6 +188,8 @@ describe("refusals", () => {
     const err = await refusal(addScopeChangeReason(tagger, fx.memexId, ms.handle, event.id, "Second"));
     expect(err).toBeInstanceOf(ConflictError);
     expect(err.message).toMatch(/already has a reason/);
+    expect((err as ConflictError).code).toBe("scope_reason_exists");
+    expect(SCOPE_REASON_EXISTS_CODE).toBe("scope_reason_exists");
     expect(await eventById(event.id)).toMatchObject({ reason: "First", reasonAddedByName: fx.member.name });
   });
 
@@ -226,6 +229,43 @@ describe("refusals", () => {
     }
     expect((await eventById(siblingEvent.id)).reason).toBeNull();
     expect((await eventById(foreignEvent.id)).reason).toBeNull();
+  });
+
+  it("refuses a junk event id with exactly the unknown-UUID not-found, before taking the milestone lock", async () => {
+    tagAc(AC(48));
+    const { ms } = await reasonlessJoin();
+    const unknown = await refusal(
+      addScopeChangeReason(adder, fx.memexId, ms.handle, "00000000-0000-4000-8000-000000000000", "Why"),
+    );
+    // Hold the milestone's row lock in another transaction: a junk id must not wait on it.
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let locked: () => void = () => {};
+    const lockTaken = new Promise<void>((r) => (locked = r));
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM milestones WHERE document_id = ${ms.id} FOR UPDATE`);
+      locked();
+      await held;
+    });
+    await lockTaken;
+    try {
+      for (const junk of ["not-a-uuid", "", "00000000-0000-4000-8000-00000000000Z", "'; DROP TABLE x; --"]) {
+        const timeout = new Promise<"blocked">((r) => setTimeout(() => r("blocked"), 1500));
+        const outcome = await Promise.race([
+          addScopeChangeReason(adder, fx.memexId, ms.handle, junk, "Why").then(
+            () => null,
+            (e: unknown) => e as Error,
+          ),
+          timeout,
+        ]);
+        expect(outcome, junk).not.toBe("blocked");
+        expect(outcome, junk).toBeInstanceOf(NotFoundError);
+        expect((outcome as Error).message, junk).toBe(unknown.message);
+      }
+    } finally {
+      release();
+      await holder;
+    }
   });
 
   it("refuses, as not found, an unknown or archived milestone", async () => {

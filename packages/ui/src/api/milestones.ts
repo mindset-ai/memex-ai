@@ -23,6 +23,7 @@ import {
   MILESTONE_SETTINGS_CLASH_CODE,
   MILESTONES_DISABLED_CODE,
   MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
   type MilestoneReferenceKind,
   type SpecPhase,
 } from '@memex/shared';
@@ -42,6 +43,7 @@ export {
   MILESTONE_SETTINGS_CLASH_CODE,
   MILESTONES_DISABLED_CODE,
   MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
   type MilestoneReferenceKind,
 };
 
@@ -451,7 +453,7 @@ export interface ScopeChangeReasonAdded {
 /**
  * t-25: give a spec_joined / spec_left that was recorded without a reason its reason,
  * from the Scope changes list. `eventId` is the history event's `id`. Refused with a 409
- * ApiError when it already has one, a 400 for another kind or a blank reason, and a plain
+ * ApiError carrying SCOPE_REASON_EXISTS_CODE when it already has one, a 400 for another kind or a blank reason, and a plain
  * NotFoundError for an event that is not this milestone's.
  */
 export function addScopeChangeReason(handle: string, eventId: string, reason: string): Promise<ScopeChangeReasonAdded> {

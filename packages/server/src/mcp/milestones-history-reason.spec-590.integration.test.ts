@@ -80,4 +80,46 @@ describe("spec-590 t-25: a reason added later, over MCP", () => {
       expect(line).toContain(`reason: "Explained later" (added later by ${fx.member.name})`);
     }
   });
+
+  it("a reason with line breaks stays on its one history line, whether given at the move or added later", async () => {
+    tagAc(AC_48);
+    const tagger = { actorUserId: fx.actor.id, channel: "mcp" as const };
+    const ms = await createMilestone(tagger, fx.memexId, {
+      title: "Multi-line reasons",
+      ownerUserId: fx.actor.id,
+      tag: { kind: "new", value: "reasons-multiline" },
+    });
+    const ref = msRef.replace(/ms-\d+$/, ms.handle);
+    const head = await findMilestone(fx.memexId, ms.handle);
+    const given = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, given.id, head.tag, fx.actor.id, { reason: "line one\nline two" });
+    const later = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, later.id, head.tag, fx.actor.id);
+    const [reasonless] = await db
+      .select()
+      .from(milestoneEvents)
+      .where(eq(milestoneEvents.milestoneId, ms.id))
+      .then((rows) => rows.filter((r) => r.kind === "spec_joined" && r.reason === null));
+    const multiLine = "first\r\n\r\nsecond\rthird";
+    await addScopeChangeReason(
+      { actorUserId: fx.member.id, channel: "rest_ui" },
+      fx.memexId,
+      ms.handle,
+      reasonless.id,
+      multiLine,
+    );
+    // What is stored does not change: the line breaks stay on the row.
+    const [stored] = await db.select().from(milestoneEvents).where(eq(milestoneEvents.id, reasonless.id));
+    expect(stored.reason).toBe(multiLine);
+
+    for (const args of [{ ref }, { ref, view: "history" }]) {
+      const t = text(await call(fx.actor.id, "get", args));
+      const lines = t.split("\n");
+      expect(lines.filter((l) => l.includes("Spec joined")), t).toHaveLength(2);
+      expect(t).toContain(`reason: "line one line two"`);
+      expect(t).toContain(`reason: "first second third" (added later by ${fx.member.name})`);
+      expect(t).not.toContain("\r");
+      expect(lines.some((l) => /^(line two|second|third)/.test(l)), t).toBe(false);
+    }
+  });
 });

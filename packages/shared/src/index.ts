@@ -280,5 +280,6 @@ export {
   MILESTONES_DISABLED_CODE,
   MILESTONES_DISABLED_MESSAGE,
   MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
 } from './milestones.js';
 export type { MilestoneReferenceKind } from './milestones.js';

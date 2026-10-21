@@ -9,6 +9,7 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import {
   MILESTONES_DISABLED_CODE,
   MilestonesDisabledError,
+  SCOPE_REASON_EXISTS_CODE,
   addScopeChangeReason,
   type MilestoneHistoryEvent,
 } from './milestones';
@@ -62,10 +63,12 @@ describe('addScopeChangeReason', () => {
 
   it('surfaces a reason already there as a 409, a missing event as a plain not-found, and the switch as its sentence', async () => {
     tagAc(AC_48);
-    mockFetch(409, { error: 'This scope change already has a reason: "First".' });
+    expect(SCOPE_REASON_EXISTS_CODE).toBe('scope_reason_exists');
+    mockFetch(409, { error: 'This scope change already has a reason: "First".', code: SCOPE_REASON_EXISTS_CODE });
     const taken = await addScopeChangeReason('ms-3', EVENT_ID, 'Second').catch((e: unknown) => e);
     expect(taken).toBeInstanceOf(ApiError);
     expect((taken as ApiError).status).toBe(409);
+    expect((taken as ApiError).code).toBe(SCOPE_REASON_EXISTS_CODE);
     expect((taken as Error).message).toMatch(/already has a reason/);
 
     mockFetch(404, { error: 'Scope change not found on ms-3' });

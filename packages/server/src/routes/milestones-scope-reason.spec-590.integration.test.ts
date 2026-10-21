@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { asc, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { SCOPE_REASON_EXISTS_CODE } from "@memex/shared";
 
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
@@ -185,7 +186,10 @@ describe("adding a reason later over REST", () => {
     expect(first.status).toBe(200);
     const again = await call(member, "POST", at(home, reasonPath(ms.handle, ms.event.id)), { reason: "Second" });
     expect(again.status).toBe(409);
-    expect((await json(again)).error).toMatch(/already has a reason/);
+    const againBody = await json(again);
+    expect(againBody.error).toMatch(/already has a reason/);
+    expect(againBody.code).toBe("scope_reason_exists");
+    expect(SCOPE_REASON_EXISTS_CODE).toBe(againBody.code);
 
     const created = (await history(home, owner, ms.handle)).find((e) => e.kind === "created")!;
     const wrongKind = await call(owner, "POST", at(home, reasonPath(ms.handle, created.id)), { reason: "Why" });

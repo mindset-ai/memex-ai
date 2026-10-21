@@ -8,7 +8,18 @@
 -- milestone_events, and dropping the FK takes ACCESS EXCLUSIVE on users (its RI triggers
 -- go) until COMMIT, so users is unreadable for the file's milliseconds. users is locked
 -- first, as in the migration, so a user DELETE (users, then milestone_events) cannot
--- cycle with it. lock_timeout bounds every wait. Run it in a quiet window.
+-- cycle with it.
+--
+-- One cycle CANNOT be ordered away. A live milestone write INSERTs into milestone_events
+-- (ROW EXCLUSIVE) and only then takes ROW SHARE on users for its FK checks. The revert's
+-- ACCESS EXCLUSIVE on users blocks that ROW SHARE, while the revert in turn waits on the
+-- write's lock on milestone_events. The two orders are opposite whichever table the
+-- revert takes first, because ACCESS EXCLUSIVE conflicts with every mode. Postgres's
+-- deadlock detection resolves it after deadlock_timeout (1s, under the 5s lock_timeout)
+-- by aborting one side: if the revert, nothing is half-done (one transaction) and it is
+-- simply run again; if the write, that request fails and its caller retries. lock_timeout
+-- bounds every other wait. That is why this file runs only in a quiet window, never
+-- against live milestone traffic.
 --
 -- Then un-record the file so the runner would apply it again:
 --   psql "$DATABASE_URL" -c "DELETE FROM manual_migrations WHERE filename = '0167_spec590_milestone_event_reason_added';"

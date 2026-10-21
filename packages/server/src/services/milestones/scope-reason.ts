@@ -24,7 +24,8 @@
 // A blank, overlong or control-character reason → 400 (cleanMoveReason's rules).
 // A caller with no actor to attribute → refused before anything runs (std-32).
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { SCOPE_REASON_EXISTS_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { milestoneEvents } from "../../db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
@@ -74,7 +75,7 @@ async function refusalFor(tx: Tx, memexId: string, milestoneId: string, handle: 
       `Only a Spec joining or leaving ${handle} takes a reason added later; this entry is '${row.kind}'.`,
     );
   }
-  return new ConflictError(`This scope change already has a reason: "${row.reason ?? ""}".`);
+  return new ConflictError(`This scope change already has a reason: "${row.reason ?? ""}".`, SCOPE_REASON_EXISTS_CODE);
 }
 
 /**
@@ -92,6 +93,9 @@ export async function addScopeChangeReason(
   const reason = requiredReason(rawReason);
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
+    // A junk id names no event anywhere: the same not-found as an unknown UUID, refused
+    // after the switch but before any transaction is opened or lock taken (std-7).
+    if (!isUuid(eventId)) throw eventNotFound(milestoneHandle);
     const actor = await resolveWriteActor(ctx);
     if (actor.actorUserId === null || actor.actorName === null) {
       throw new Error("Adding a reason needs an attributable actor on the RequestCtx (std-32); none was resolved.");
@@ -115,10 +119,11 @@ export async function addScopeChangeReason(
       () =>
         db.transaction(async (tx): Promise<ScopeChangeReasonAdded> => {
           const m = await lockMilestone(tx, memexId, milestoneHandle);
-          if (!isUuid(eventId)) throw eventNotFound(m.handle);
           const [event] = await tx
             .update(milestoneEvents)
-            .set({ reason, ...stamp, reasonAddedAt: new Date() })
+            // The DB clock, as created_at and Start's started_at use, so reason_added_at
+            // never reads earlier than the row's own created_at through app-clock skew.
+            .set({ reason, ...stamp, reasonAddedAt: sql`now()` })
             .where(
               and(
                 eq(milestoneEvents.id, eventId),
