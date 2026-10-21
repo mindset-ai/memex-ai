@@ -31,8 +31,7 @@ import {
   resolveMemexFromEntityForRead,
 } from "./auth.js";
 import { buildTenantUrl } from "../services/shared/tenant-url.js";
-import { memexSlugsById } from "./refs.js";
-import { resolveMemexId } from "../services/emission-keys.js";
+import { memexSlugsById, resolveMemexId } from "./refs.js";
 import {
   toolSpecs,
   AGENT_ONLY_SERVER_TOOLS,
@@ -581,8 +580,11 @@ export function createMcpServer(
             // queries the RLS-gated `documents` table. That used to be a best-effort
             // resolveWorkspaceForRead here, ahead of resolveRefForUser; since
             // spec-590 dec-14 resolveRefForUser looks the Memex up and gates it
-            // first, then resolves under that Memex's runWithMemexId itself — so the
-            // lookup and the read check run once per ref, not twice (t-21 review).
+            // first, then resolves under that Memex's runWithMemexId itself — so each
+            // resolve does the lookup and the read check once, not twice (t-21 review).
+            // That is per RESOLVE, not per tool call: a checkout- or phase-gated write
+            // reaches this hook from its gates as well as its handler, so one call can
+            // still resolve the same ref up to three times.
             const result = await resolveRefForUser(userId, ref, orgFilter);
             resolvedMemexId = result.memexId;
             enforceWriteGate(result.readOnly);
