@@ -142,12 +142,12 @@ beforeAll(async () => {
 describe("POST /docs/placement — a member places (ac-1, ac-23)", () => {
   it("places after, before and at the top; the response and the DB order agree", async () => {
     tagAc(AC(1));
-    const a = await makeSpec("A");
-    const b = await makeSpec("B");
+    // A new Spec lands at the top of its column (dec-5), so they are created last-first.
     const c = await makeSpec("C");
+    const b = await makeSpec("B");
+    const a = await makeSpec("A");
     const before = await order();
-    // New Specs land at the bottom, in creation order.
-    expect(before.slice(-3)).toEqual([a, b, c]);
+    expect(before.slice(0, 3)).toEqual([a, b, c]);
 
     // c directly after a.
     let res = await place({ handles: [c], after: a });

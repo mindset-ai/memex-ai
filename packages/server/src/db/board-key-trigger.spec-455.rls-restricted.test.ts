@@ -1,14 +1,18 @@
-// spec-455 t-2 (ac-17) — the bottom key under the RESTRICTED `memex_app` role.
+// spec-455 t-2 / t-9 (ac-17, ac-7, ac-25) — the insert key under the RESTRICTED
+// `memex_app` role.
 //
 // Runs ONLY under vitest.rls.config.ts, as the RLS-subject role. In the owner-connection
 // default suite RLS is bypassed (std-36: ENABLE, never FORCE), so these assertions would
 // pass there for the wrong reason.
 //
-// Two claims from 0163's header are proven here, where they can actually fail:
-//   1. The documents_assign_board_key trigger is SECURITY INVOKER, so its max() runs
-//      under the inserting tenant's RLS view. It must see exactly that Memex's Specs:
-//      another Memex holds a LARGER key, and the new Spec must not land after it (a
-//      trigger that saw across the wall would), nor at 'V' (one that saw nothing would).
+// Two claims from 0163's and 0165's headers are proven here, where they can actually fail:
+//   1. The documents_assign_board_key trigger is SECURITY INVOKER, so its lookups — the
+//      first Spec of the new Spec's phase (F), the largest key below F's, and the bottom
+//      key for an empty phase — run under the inserting tenant's RLS view. Another Memex
+//      holds Specs that would change every one of those answers if the trigger saw them
+//      (a smaller Draft key, a key inside the gap above F, a Specify column), so a
+//      trigger that saw across the wall lands somewhere else, and one that saw nothing
+//      lands at 'V'.
 //   2. move_doc computes the destination's bottom key with owner rights, so a move issued
 //      under the SOURCE tenant's context still keys the Spec from the TARGET's rows.
 
@@ -24,13 +28,14 @@ import { upsertUserByEmail } from "../services/users.js";
 
 const AC17 = "mindset-prod/memex-building-itself/specs/spec-455/acs/ac-17";
 const AC7 = "mindset-prod/memex-building-itself/specs/spec-455/acs/ac-7";
+const AC25 = "mindset-prod/memex-building-itself/specs/spec-455/acs/ac-25";
 
 let memexA: string;
 let memexB: string;
 let userId: string;
 let seq = 0;
 
-async function insertSpec(memexId: string, boardKey?: string) {
+async function insertSpec(memexId: string, boardKey?: string, status = "draft") {
   seq += 1;
   return runWithMemexId(memexId, async () => {
     const [row] = await db
@@ -40,6 +45,7 @@ async function insertSpec(memexId: string, boardKey?: string) {
         handle: `spec-${7000 + seq}`,
         title: `rls board-key fixture ${seq}`,
         docType: "spec",
+        status,
         ...(boardKey ? { boardKey } : {}),
       })
       .returning();
@@ -76,18 +82,30 @@ afterAll(async () => {
   await db.delete(memexes).where(inArray(memexes.id, [memexA, memexB])).catch(() => {});
 });
 
-describe("spec-455 ac-17 under memex_app: the bottom key respects the tenant wall", () => {
+describe("spec-455 ac-17 / ac-7 / ac-25 under memex_app: the insert key respects the tenant wall", () => {
   it("the insert trigger sees exactly the inserting Memex's Specs", async () => {
     tagAc(AC17);
     tagAc(AC7);
-    await insertSpec(memexA, "zzzzzzV"); // larger than anything in B
-    await insertSpec(memexB, "0001V");
-    await insertSpec(memexB, "0002V");
+    tagAc(AC25);
+    // B: build M, draft T. A holds what would move every answer if the trigger saw it:
+    // a smaller Draft key (F would be A's), a build key inside B's gap above T (P would
+    // be A's), and a Specify column B lacks (Specify would not be an empty phase).
+    await insertSpec(memexB, "M", "build");
+    await insertSpec(memexB, "T", "draft");
+    await insertSpec(memexA, "N", "draft");
+    await insertSpec(memexA, "P", "build");
+    await insertSpec(memexA, "S", "specify");
 
-    const created = await insertSpec(memexB);
-    expect(created.boardKey).toBe(keyBetween("0002V", null));
-    expect(created.boardKey).not.toBe(keyBetween("zzzzzzV", null));
-    expect(created.boardKey).not.toBe(keyBetween(null, null));
+    const draft = await insertSpec(memexB, undefined, "draft");
+    expect(draft.boardKey).toBe(keyBetween("M", "T"));
+    expect(draft.boardKey).not.toBe(keyBetween("M", "N"));
+    expect(draft.boardKey).not.toBe(keyBetween("P", "T"));
+    expect(draft.boardKey).not.toBe(keyBetween(null, null));
+
+    // Specify is empty in B: the bottom of B's board, not the top of A's Specify column.
+    const specify = await insertSpec(memexB, undefined, "specify");
+    expect(specify.boardKey).toBe(keyBetween("T", null));
+    expect(specify.boardKey).not.toBe(keyBetween("P", "S"));
   });
 
   it("move_doc keys a Spec from the TARGET's rows even under the source tenant's context", async () => {

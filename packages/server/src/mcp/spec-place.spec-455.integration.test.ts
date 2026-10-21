@@ -119,9 +119,11 @@ beforeAll(async () => {
 describe("spec(verb: place) — places, end to end (ac-10)", () => {
   it("after: puts the Spec directly after the anchor and says so", async () => {
     tagAc(AC(10));
-    const a = await newSpec("A");
-    const b = await newSpec("B");
+    // A new Spec lands at the top of its column (dec-5): created last-first, the board
+    // reads A, B, C.
     const c = await newSpec("C");
+    const b = await newSpec("B");
+    const a = await newSpec("A");
     const res = await callTool(userId, { verb: "place", ref: ref(c), after: ref(a) });
     expect(res.isError, text(res)).toBeFalsy();
     const now = await order();
