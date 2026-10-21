@@ -87,6 +87,19 @@ export async function nextSkillHandle(memexId: string, dbx: any = db): Promise<s
   return `skill-${(result.maxNum ?? 0) + 1}`;
 }
 
+// spec-590: milestones adopt a typed `ms-N` handle, their own numeric sequence
+// within the Memex like spec-N / std-N / skill-N (ms-1 and doc-1 coexist under the
+// shared unique constraint). The pattern is anchored, unlike its siblings', so no
+// other handle that merely contains "ms-" can feed the max.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function nextMilestoneHandle(memexId: string, dbx: any = db): Promise<string> {
+  const [result] = await dbx
+    .select({ maxNum: sql<number>`coalesce(max(cast(substring(handle from '^ms-([0-9]+)$') as integer)), 0)` })
+    .from(documents)
+    .where(eq(documents.memexId, memexId));
+  return `ms-${(result.maxNum ?? 0) + 1}`;
+}
+
 export interface DecisionInput {
   title: string;
   context?: string;
@@ -139,6 +152,7 @@ export async function createDocDraft(
   // Per b-105 and std-1 (canonical URL paths):
   //   - specs         → `spec-N`    via nextSpecHandle
   //   - standards     → `std-N`     via nextStandardHandle
+  //   - milestones    → `ms-N`      via nextMilestoneHandle (spec-590)
   //   - everything else (free-form `document`, `execution_plan`, `adr`,
   //     `runbook`) → `doc-N` via nextDocHandle
   // The three sequences share the (memex_id, handle) unique constraint but
@@ -208,7 +222,9 @@ export async function createDocDraft(
                 ? await nextStandardHandle(memexId)
                 : docType === "skill"
                   ? await nextSkillHandle(memexId)
-                  : await nextDocHandle(memexId);
+                  : docType === "milestone"
+                    ? await nextMilestoneHandle(memexId)
+                    : await nextDocHandle(memexId);
           const [row] = await db
             .insert(documents)
             // spec-449 dec-1: Standards have no status lifecycle — a Standard is

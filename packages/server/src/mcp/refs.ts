@@ -74,6 +74,9 @@ const DB_DOC_TYPE_TO_URL: Record<string, DocType> = {
   document: "docs",
   standard: "standards",
   execution_plan: "execution-plans",
+  // spec-590 (ac-36): explicit, because the fallback below would otherwise emit a
+  // milestone as `docs/ms-N` — a ref the grammar refuses (`docs` takes `doc-N`).
+  milestone: "milestones",
 };
 
 export function docTypeForUrl(dbDocType: string): DocType {

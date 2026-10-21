@@ -15,7 +15,8 @@ export type SearchStrategy = "handle" | "fts" | "vector";
 // additional kinds later). Issues (spec-112 t-4) join the decision arm as a
 // second non-section kind — same RRF FTS+vector machinery, no new search
 // infra (s-4): they ride their own table's title/body + embedding column.
-export type MemexSearchKind = "spec" | "standard" | "document" | "decision" | "issue";
+// spec-590: milestones join as a section kind (their need is ordinary doc sections).
+export type MemexSearchKind = "spec" | "standard" | "document" | "decision" | "issue" | "milestone";
 
 export interface MatchingSection {
   id: string;

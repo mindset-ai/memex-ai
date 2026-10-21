@@ -565,7 +565,7 @@ const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
     '- **Never** ask the user "which Memex are you working in?" — they already opened one.\n' +
     '- **Never** call `list_memexes` from this chat — it isn\'t useful here. The memex is fixed for the duration of the conversation.\n' +
     '- **Never** pass the `memex` argument on tool calls. It is ignored and unnecessary; the server uses the bound memex.\n' +
-    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
+    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards, `ms-N` for milestones (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
     '- If a tool returns an error mentioning memex resolution, treat it as a transient bug, not a signal to ask the user — retry with the same handle.\n\n' +
     '## Context Awareness\n' +
     'Messages may include a [Focus: ...] prefix indicating what the user is currently looking at in the document. Use this to scope your response:\n' +

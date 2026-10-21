@@ -111,6 +111,8 @@ function formatDate(date: Date | null): string {
 export function docUrl(appBaseUrl: string, docType: string, handle: string): string {
   if (docType === "standard") return `${appBaseUrl}/standards/${handle}`;
   if (docType === "spec") return `${appBaseUrl}/specs/${handle}`;
+  // spec-590: milestones have their own route (`milestones/ms-N`), never /docs.
+  if (docType === "milestone") return `${appBaseUrl}/milestones/${handle}`;
   return `${appBaseUrl}/docs/${handle}`;
 }
 
