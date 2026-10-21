@@ -1423,6 +1423,31 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     rationale:
       'The "what a Spec is" anchor — both agents need it on the floor of every Spec-touching tool call (b-68 dec-9). Renders as the leading global block in `toNudge`.',
   },
+  // spec-589 dec-5 — the TEACHING half of a pause. The STATE half (who, when,
+  // why) is the header line `renderPausedHeaderLine` composes, which leads every
+  // response on a paused Spec; this block is static, so it carries no per-Spec
+  // data and the seat cadences it like any other block (`block:spec-paused`).
+  // `order: 0` and placed straight after about-spec, so on a paused Spec it is
+  // read before any phase prose tells the agent to get on with the work.
+  // Portable [per std-22]: it names only Memex MCP calls, exactly as dec-1
+  // words the two choices.
+  {
+    kind: 'guidance_block',
+    id: 'spec-paused',
+    source: 'base',
+    target: { paused: true },
+    text:
+      "This Spec is paused: someone set it aside on purpose, and the line at the top of this response says who, when and why. " +
+      'Before any call that does work on it (creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done), ' +
+      "stop and ask the person you are working with to choose: end the pause with spec({verb:'unpause', ref, reason}), " +
+      "or carry on with it in place with spec({verb:'proceed', ref, reason}). Then retry. " +
+      'Reading and thinking need no ask: sections, decisions, acceptance criteria and comments stay open.',
+    maxChars: 600,
+    enabled: true,
+    order: 0,
+    rationale:
+      'spec-589 dec-1/dec-5: what a pause stops, what stays open, and the two choices to offer. Advisory, never a hard block: the agent asks, the person decides.',
+  },
   {
     kind: 'guidance_block',
     id: 'doc-manipulation',
@@ -2851,6 +2876,119 @@ export const BUILD_AC_NAG_PROSE = {
   failingInstruction: '→ fix the code or the test, then re-run',
   /** Copy-pasteable emission call against a canonical AC ref. */
   tagAcCall: (canonicalRef: string): string => `tagAc('${canonicalRef}')`,
+} as const;
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-589 — the pause, as an agent reads it (dec-1, dec-5).
+//
+// Three pieces of text, each with one job, all here because agent-facing prose
+// has one home [per std-15] and the guidance seat may not author any:
+//   - the HEADER LINE: the state (who, when, why) leading every response on a
+//     paused Spec. Rendered by `renderPausedHeaderLine`, capped at 200 chars.
+//   - the STOP TEXT: what the workable gate returns when it holds a call back.
+//     Keyed by reason, because the gate returns a LIST of reasons a Spec cannot
+//     be worked on right now; a later reason (blocked-by) adds its own key here
+//     and needs no new seam.
+//   - the NEXT ACTION: the status line's step for a paused Spec.
+// The teaching (what stops, what stays open) is the `spec-paused` GuidanceBlock
+// above, which carries no per-Spec data.
+//
+// Portable [per std-22]: Memex MCP calls only. The pause reason is user text and
+// is rendered as plain text, on one line.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** What the latest `paused` journal row says about a pause. `by` is the
+ *  denormalised actor name, null when the act was unattributed. */
+export interface PausedFacts {
+  by: string | null;
+  at: Date;
+  reason: string;
+}
+
+/** dec-5: the header line never exceeds this. */
+export const PAUSED_HEADER_MAX_CHARS = 200;
+
+/** The room a reason keeps when an absurdly long name has to give way first. */
+const PAUSED_HEADER_MIN_REASON_CHARS = 40;
+
+/** dec-5: the footer status line's Next step on a paused Spec. */
+export const PAUSED_NEXT_ACTION = 'paused — ask the user to unpause or proceed';
+
+/** The same date shape the supersession lead uses (`21 Oct 2026`, UTC), so two
+ *  header lines on one response read alike. */
+function formatPauseDate(at: Date): string {
+  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** User text on one line: a header LINE that a reason's newline breaks in two
+ *  stops being the first line of the response. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** A blank name is no name: say so rather than render "by  on". */
+function nameOf(by: string | null): string | null {
+  const name = by === null ? '' : oneLine(by);
+  return name === '' ? null : name;
+}
+
+/** Shorten to at most `max` UTF-16 units, ending in an ellipsis, without
+ *  splitting a surrogate pair (an emoji in a reason must not become mojibake). */
+function truncateTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  if (max <= 0) return '';
+  let out = '';
+  for (const codePoint of text) {
+    if (out.length + codePoint.length + 1 > max) break;
+    out += codePoint;
+  }
+  return `${out}…`;
+}
+
+/** dec-5's template: `⏸ PAUSED by {name} on {date}: {reason}. Ask before working: unpause or proceed.` */
+function pausedHeaderTemplate(by: string | null, date: string, reason: string): string {
+  const who = by === null ? `on ${date} (no name recorded)` : `by ${by} on ${date}`;
+  return `⏸ PAUSED ${who}: ${reason}. Ask before working: unpause or proceed.`;
+}
+
+/**
+ * The one line that leads every response on a paused Spec (dec-5), at most
+ * `PAUSED_HEADER_MAX_CHARS`. The reason is truncated with an ellipsis to fit;
+ * the closing ask never is, because it is the part the agent acts on. A name so
+ * long that the reason would be squeezed below a readable length is shortened
+ * too, so the cap holds for any input.
+ */
+export function renderPausedHeaderLine(pause: PausedFacts): string {
+  const date = formatPauseDate(pause.at);
+  const reason = oneLine(pause.reason);
+  let by = nameOf(pause.by);
+  let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '').length;
+  if (by !== null && room < PAUSED_HEADER_MIN_REASON_CHARS) {
+    by = truncateTo(by, Math.max(1, by.length - (PAUSED_HEADER_MIN_REASON_CHARS - room)));
+    room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '').length;
+  }
+  return pausedHeaderTemplate(by, date, truncateTo(reason, room));
+}
+
+/**
+ * dec-1: the text a stopped call returns, one entry per reason the workable gate
+ * can give. Modelled on the checkout takeover error: who and when, then the ask,
+ * then the exact calls, then the retry, then the reassurance that this is
+ * advisory. Nothing in code can check that the person agreed before an agent
+ * calls either verb, so the text asks for that explicitly.
+ */
+export const WORKABLE_STOP_PROSE = {
+  paused: (pause: PausedFacts & { ref: string }): string => {
+    const by = nameOf(pause.by);
+    const who = by === null ? 'Someone (no name recorded)' : by;
+    return (
+      `${who} paused this Spec on ${formatPauseDate(pause.at)}: ${oneLine(pause.reason)}. ` +
+      `Nothing was written. Ask the user whether to unpause it or to carry on with the pause in place. ` +
+      `With their choice and their reason, call spec({ verb: "unpause", ref: "${pause.ref}", reason }) ` +
+      `or spec({ verb: "proceed", ref: "${pause.ref}", reason }), then retry this call. ` +
+      `(A pause is advisory, never a hard block: after proceed, your calls on this Spec go through until it is paused again.)`
+    );
+  },
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────

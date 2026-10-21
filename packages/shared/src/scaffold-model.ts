@@ -183,6 +183,22 @@ export interface GuidanceBlock extends BaseNodeShape {
   source: GuidanceSource;
   target: GuidanceTarget;
   text: string;
+  /**
+   * The most characters `text` may carry (spec-589 dec-5).
+   *
+   * The envelope-wide limits in the response budget bound a whole response, not
+   * one block, so a single block could grow until it crowded out everything
+   * else on the footer without any check noticing. A block that rides a
+   * response on every call of a state (`spec-paused` is shown on every paused
+   * Spec) states its own cap here.
+   *
+   * Optional and data, not behaviour: nothing in the projection truncates to
+   * it. The guard `scaffold-data.paused.spec-589.test.ts` fails the build on
+   * any base block whose `text` is longer than its `maxChars`, so the cap is
+   * enforced at authoring time, where the fix is to shorten the prose. Org
+   * additions never carry it — the storage has no column for it.
+   */
+  maxChars?: number;
   emphasis?: GuidanceEmphasis;
   enabled: boolean;
   order: number;
@@ -270,6 +286,21 @@ export interface GuidanceTarget {
    * and nobody has asked for it.
    */
   channel?: GuidanceChannel;
+  /**
+   * Fire only when the Spec is (or is not) paused (spec-589 dec-5).
+   *
+   * A state dimension, matched exactly like `grounding`: absent matches every
+   * Spec, so every block shipped before spec-589 reaches paused and unpaused
+   * Specs alike; set, it matches only a caller that KNOWS the state. A caller
+   * that does not know passes nothing, and then no paused-targeted block fires
+   * — teaching an agent to stop for a pause that may not exist is the failure
+   * spec-542 removed for grounding.
+   *
+   * BASE-only, like `grounding` and `channel` and held by the same two guards:
+   * the four stored target columns, and the spec-580 parser, whose exhaustive
+   * key map classifies this key as reserved to base guidance.
+   */
+  paused?: boolean;
 }
 
 /** The two agent surfaces a guidance block can be aimed at. Mirrors
@@ -363,6 +394,10 @@ export interface ToNudgeInput {
    *  caller that does not know must assert nothing rather than pick a default
    *  and silently emit the wrong surface's prose. */
   channel?: GuidanceChannel;
+  /** Whether the resolved Spec is paused at call time (spec-589 dec-5). Pass
+   *  true or false only when the caller knows; undefined matches only
+   *  pause-agnostic blocks, the same shape as `grounding` above. */
+  paused?: boolean;
   /** Org additions already filtered to `source: 'org'` + the principal's Org. */
   orgBlocks?: readonly GuidanceBlock[];
 }
@@ -585,9 +620,9 @@ export function toNudge(input: ToNudgeInput): string {
  *  boundary [per std-15] — a session argument here would drag that scope in and
  *  break the React path, which has no session at all. */
 export function toNudgeBlocks(input: ToNudgeInput): readonly GuidanceBlock[] {
-  const { dataset, tool, operation, phase, grounding, channel, orgBlocks } = input;
+  const { dataset, tool, operation, phase, grounding, channel, paused, orgBlocks } = input;
   const matches = (block: GuidanceBlock): boolean =>
-    matchesNudgeTarget(block.target, { tool, operation, phase, grounding, channel });
+    matchesNudgeTarget(block.target, { tool, operation, phase, grounding, channel, paused });
 
   const base = filterAndSort(dataset.baseGuidance, (b) => b.source === 'base' && matches(b));
   const org = filterAndSort(orgBlocks ?? [], (b) => b.source === 'org' && b.enabled && matches(b));
@@ -747,7 +782,14 @@ export function toolTargetMatches(name: string, context: { tool?: string; operat
  */
 function matchesNudgeTarget(
   target: GuidanceTarget,
-  context: { tool?: string; operation?: string; phase?: Phase; grounding?: GroundingState; channel?: GuidanceChannel },
+  context: {
+    tool?: string;
+    operation?: string;
+    phase?: Phase;
+    grounding?: GroundingState;
+    channel?: GuidanceChannel;
+    paused?: boolean;
+  },
 ): boolean {
   if (target.transition !== undefined) return false;
   if (target.button !== undefined) return false;
@@ -767,6 +809,11 @@ function matchesNudgeTarget(
   // context. Absent channel still matches every surface, which is what keeps
   // every pre-spec-510 block reaching both.
   if (target.channel !== undefined && target.channel !== context.channel) return false;
+  // spec-589 dec-5: the same shape a third time, and the same trap. An unknown
+  // pause state (context.paused undefined) does not match a paused-targeted
+  // block, so a read that cannot say whether the Spec is paused teaches nothing
+  // about pausing.
+  if (target.paused !== undefined && target.paused !== context.paused) return false;
   return true;
 }
 

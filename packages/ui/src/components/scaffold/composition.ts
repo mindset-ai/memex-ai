@@ -81,7 +81,7 @@ function baseSegment(block: GuidanceBlock): ComposedSegment {
  *  so by the same rule the server uses, not by a rule that happens to agree. */
 function matchesNudge(
   target: GuidanceBlock['target'],
-  ctx: { tool?: string; operation?: string; phase?: Phase; grounding?: GroundingState },
+  ctx: { tool?: string; operation?: string; phase?: Phase; grounding?: GroundingState; paused?: boolean },
 ): boolean {
   if (target.transition !== undefined) return false;
   if (target.button !== undefined) return false;
@@ -90,6 +90,10 @@ function matchesNudge(
   // name reads here exactly as it does at runtime.
   if (target.tool !== undefined && !toolTargetMatches(target.tool, ctx)) return false;
   if (target.grounding !== undefined && target.grounding !== ctx.grounding) return false;
+  // spec-589: `paused` is the same kind of state dimension as grounding, and
+  // this surface knows no pause state either, so the `spec-paused` block drops
+  // out here exactly as it does in `toNudge` with no state passed.
+  if (target.paused !== undefined && target.paused !== ctx.paused) return false;
   return true;
 }
 
