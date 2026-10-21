@@ -277,9 +277,15 @@ export {
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
   MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONE_TARGET_YEAR_MAX,
+  MILESTONE_TARGET_YEAR_MIN,
+  MILESTONE_ASSIGNEES_MAX,
+  MILESTONE_TITLE_MAX,
   MILESTONES_DISABLED_CODE,
   MILESTONES_DISABLED_MESSAGE,
   MOVE_NEEDS_REASON_CODE,
   SCOPE_REASON_EXISTS_CODE,
 } from './milestones.js';
 export type { MilestoneReferenceKind } from './milestones.js';
+// spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
+export { TAG_PART_MAX_LENGTH } from './tag-limits.js';

@@ -26,9 +26,9 @@ import { tenantPath } from '../utils/tenantUrl';
 export function Milestones() {
   const { canWrite } = useMemexAccess();
   const navigate = useNavigate();
-  const { state, reload, replaceItems } = useMilestoneList();
+  const { state, reload, replaceItems, hold } = useMilestoneList();
   const items = useMemo(() => (state.status === 'ready' ? state.items : []), [state]);
-  const ranking = useMilestoneRanking({ items, replaceItems, reload });
+  const ranking = useMilestoneRanking({ items, replaceItems, reload, hold });
   const [creating, setCreating] = useState(false);
   const boundTagIds = useMemo(() => new Set(items.map((m) => m.tag.id)), [items]);
 

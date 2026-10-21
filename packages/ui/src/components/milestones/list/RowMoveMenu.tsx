@@ -31,6 +31,19 @@ const ITEMS: ReadonlyArray<{ verb: RowMoveVerb; text: string }> = [
   { verb: 'down', text: 'Move down' },
 ];
 
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+
+/** Focus the tabbable element `step` places from `from` in document order (`from` itself when none). */
+function focusFrom(from: HTMLElement | null, step: 1 | -1): void {
+  if (!from) return;
+  const all = Array.from(document.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+    (el) => el.tabIndex >= 0 && !el.closest('[role="menu"]'),
+  );
+  const next = all[all.indexOf(from) + step];
+  (next ?? from).focus();
+}
+
 export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove }: RowMoveMenuProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -72,10 +85,11 @@ export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove }: RowMoveMe
     else if (e.key === 'End') focusItem(items.length - 1);
     else if (e.key === 'Escape') close();
     else if (e.key === 'Tab') {
-      // Let the browser's Tab move on from the button, as if the menu was never open.
-      buttonRef.current?.focus();
+      // Tab / Shift+Tab leave the menu as if it had never opened: focus moves on from
+      // the button, forward or back. Done by hand, so the result never depends on where
+      // the browser thinks the (now removed) menu item sat.
       setOpen(false);
-      return;
+      focusFrom(buttonRef.current, e.shiftKey ? -1 : 1);
     } else return;
     e.preventDefault();
     e.stopPropagation();

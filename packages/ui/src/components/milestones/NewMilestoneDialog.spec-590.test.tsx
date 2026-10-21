@@ -6,7 +6,7 @@
 // still refuses (a tag bound meanwhile, an archived milestone's tag) is shown as sent.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
 
@@ -24,7 +24,8 @@ const members = vi.hoisted(() => [
   { userId: 'u-bo', email: 'bo@example.test', name: 'Bo Lindqvist', role: 'member', joinedAt: '2026-01-02' },
   { userId: 'u-cy', email: 'cy@example.test', name: 'Cy Marlowe', role: 'administrator', joinedAt: '2026-01-03' },
 ]);
-vi.mock('../../api/org', () => ({ listTeamMembersApi: vi.fn().mockResolvedValue(members) }));
+const listTeamMembersApi = vi.hoisted(() => vi.fn());
+vi.mock('../../api/org', () => ({ listTeamMembersApi }));
 
 const catalogue = vi.hoisted(() => [
   { id: 'tag-free', memexId: 'mx', scope: 'milestone', value: 'harbour', createdAt: '' },
@@ -33,7 +34,8 @@ const catalogue = vi.hoisted(() => [
   { id: 'tag-other', memexId: 'mx', scope: 'priority', value: 'high', createdAt: '' },
   { id: 'tag-flat', memexId: 'mx', scope: null, value: 'bug', createdAt: '' },
 ]);
-vi.mock('../../api/docs', () => ({ fetchMemexTags: vi.fn().mockResolvedValue(catalogue) }));
+const fetchMemexTags = vi.hoisted(() => vi.fn());
+vi.mock('../../api/docs', () => ({ fetchMemexTags }));
 
 vi.mock('../AuthContext', () => ({
   useAuth: () => ({ token: 't', user: { id: 'u-bo', name: 'Bo Lindqvist', email: 'bo@example.test' } }),
@@ -74,6 +76,8 @@ const submit = (dialog: HTMLElement) => within(dialog).getByRole('button', { nam
 beforeEach(() => {
   vi.clearAllMocks();
   switchValue.tagGroup = 'milestone';
+  listTeamMembersApi.mockResolvedValue(members);
+  fetchMemexTags.mockResolvedValue(catalogue);
 });
 
 describe('spec-590 t-15: New milestone dialog — the fields', () => {
@@ -228,5 +232,72 @@ describe('spec-590 t-15: New milestone dialog — creating', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal);
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'New milestone' })).toBeInTheDocument();
+  });
+});
+
+describe('spec-590 t-15 review: the tag group, the roster and the catalogue can be missing', () => {
+  it("when the tag group cannot be read, says so, disables Existing, and says the duplicate check is the server's", async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    switchValue.tagGroup = null;
+    createMilestone.mockResolvedValueOnce(CREATED);
+    const { dialog } = renderDialog();
+    expect(within(dialog).getByText('The milestone tag group could not be read.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: /Existing tag/ })).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('Name'), 'Lantern rollout');
+    await user.type(within(dialog).getByLabelText('New tag in the milestone tag group'), 'harbour');
+    expect(
+      within(dialog).getByText('Whether this tag already exists is checked when you create the milestone.'),
+    ).toBeInTheDocument();
+    await user.click(submit(dialog));
+    expect(createMilestone).toHaveBeenCalledWith({
+      title: 'Lantern rollout',
+      ownerUserId: 'u-bo',
+      tag: { kind: 'new', value: 'harbour' },
+    });
+  });
+
+  it('shows a roster that failed to load as an error, not as loading', async () => {
+    tagAc(AC_2);
+    listTeamMembersApi.mockRejectedValueOnce(new Error('Members are unavailable'));
+    const { dialog } = renderDialog();
+    expect(await within(dialog).findByText('Could not load people: Members are unavailable')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Loading people…')).not.toBeInTheDocument();
+  });
+
+  it('shows a catalogue that failed to load as an error, not as "no free tags"', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    fetchMemexTags.mockRejectedValueOnce(new Error('Tags are unavailable'));
+    const { dialog } = renderDialog();
+    await user.click(within(dialog).getByRole('radio', { name: /Existing tag/ }));
+    expect(await within(dialog).findByText('Could not load tags: Tags are unavailable')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/is free to bind/)).not.toBeInTheDocument();
+  });
+
+  it('a new tag that a milestone already holds says it belongs to another milestone', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    const { dialog } = renderDialog();
+    await user.type(within(dialog).getByLabelText('Name'), 'Northwind launch');
+    await within(dialog).findByRole('option', { name: 'Ada Quill' });
+    await user.type(within(dialog).getByLabelText('New tag in milestone'), 'Northwind');
+    await user.click(submit(dialog));
+    expect(within(dialog).getByText('milestone::northwind already belongs to another milestone.')).toBeInTheDocument();
+    expect(createMilestone).not.toHaveBeenCalled();
+  });
+
+  it('a double submit creates once', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    createMilestone.mockReturnValueOnce(new Promise(() => {}));
+    const { dialog } = renderDialog();
+    await user.type(within(dialog).getByLabelText('Name'), 'Lantern rollout');
+    await user.type(within(dialog).getByLabelText('New tag in milestone'), 'lantern');
+    const form = dialog.querySelector('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await user.dblClick(submit(dialog));
+    expect(createMilestone).toHaveBeenCalledTimes(1);
   });
 });

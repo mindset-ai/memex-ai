@@ -17,9 +17,13 @@ import { SpecsBar } from './SpecsBar';
 
 const STAGE_LABEL: Record<MilestoneStage, string> = { plan: 'Plan', in_progress: 'In progress' };
 
-/** The columns, shared by the header row and every row so they line up. */
-export const ROW_GRID =
-  'grid grid-cols-[1rem_1.5rem_minmax(0,1fr)_5.5rem_9rem_5.5rem_9rem_1.75rem] items-center gap-3';
+// The columns from md up, shared by the header and every row so they line up. Below md a
+// row is two lines: handle · rank · name · ⋯, then stage, Specs, target and status
+// wrapping under the name (the details wrapper is `md:contents`, so from md its cells
+// are the grid's own). No horizontal scroll box, which would clip the in-place ⋯ menu.
+const WIDE_COLUMNS = 'md:grid-cols-[1rem_1.5rem_minmax(0,1fr)_5.5rem_9rem_5.5rem_9rem_1.75rem]';
+const ROW_GRID = `grid grid-cols-[1rem_1.5rem_minmax(0,1fr)_1.75rem] ${WIDE_COLUMNS} items-center gap-x-3 gap-y-1`;
+export const HEADER_GRID = `hidden md:grid ${WIDE_COLUMNS} items-center gap-x-3`;
 
 export interface MilestoneRowDrag {
   dragging: boolean;
@@ -66,7 +70,8 @@ export function MilestoneRow({
       )}
       <span className="flex justify-center text-muted cursor-grab">
         {drag && (
-          <span role="img" aria-label={`Drag ${item.title} to re-rank`} data-testid="milestone-drag-handle">
+          // Pointer-only, so hidden from assistive technology: the ⋯ menu is the keyboard path.
+          <span aria-hidden="true" title="Drag to re-rank" data-testid="milestone-drag-handle">
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <circle cx="9" cy="6" r="1.5" />
               <circle cx="15" cy="6" r="1.5" />
@@ -92,17 +97,19 @@ export function MilestoneRow({
         <span className="flex-none text-xs text-muted">{item.handle}</span>
         <MilestonePeople owner={item.owner} assignees={item.assignees} />
       </span>
-      <span className="text-xs text-secondary" data-testid="milestone-row-stage">
-        {STAGE_LABEL[item.stage] ?? item.stage}
+      <span className="col-start-3 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:contents">
+        <span className="text-xs text-secondary" data-testid="milestone-row-stage">
+          {STAGE_LABEL[item.stage] ?? item.stage}
+        </span>
+        <SpecsBar counts={item.specCounts} done={item.specsDone} />
+        <span className="text-xs text-secondary whitespace-nowrap" data-testid="milestone-row-target">
+          {item.targetLabel}
+        </span>
+        <span className="text-xs text-secondary md:truncate" data-testid="milestone-row-status">
+          {item.statusText}
+        </span>
       </span>
-      <SpecsBar counts={item.specCounts} done={item.specsDone} />
-      <span className="text-xs text-secondary whitespace-nowrap" data-testid="milestone-row-target">
-        {item.targetLabel}
-      </span>
-      <span className="text-xs text-secondary truncate" data-testid="milestone-row-status">
-        {item.statusText}
-      </span>
-      <span className="flex justify-end">{menu}</span>
+      <span className="col-start-4 row-start-1 md:col-start-auto md:row-start-auto flex justify-end">{menu}</span>
     </li>
   );
 }

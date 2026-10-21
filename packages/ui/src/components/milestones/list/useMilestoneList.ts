@@ -3,9 +3,15 @@
 // std-39 cl-5/cl-6).
 //
 // It refetches the whole list (one query) when the Memex's stream announces a milestone
-// change, or a document change (a member Spec moving phase changes a row's Specs bar and
-// its status), or when what changed is unknown (a reconnect). Anything else — comments,
-// ACs, tags — leaves the list alone.
+// change (created, updated, ranked, started, archived, spec_joined, spec_left), or when
+// what changed is unknown (a reconnect). A document change (a member Spec moving phase
+// changes a row's Specs bar and its status) also refetches, but at most about once a
+// second: a busy Memex edits documents all the time, and the list only has to catch up.
+// Anything else — comments, ACs, tags — leaves the list alone.
+//
+// While a re-rank is in flight the page holds live refetches (`hold`): a list read
+// mid-write could put the old order back over the optimistic one. Nothing is lost — the
+// re-rank reads the list when it settles, and a release catches up on anything missed.
 //
 // Lives under components/milestones/, never hooks/ (the spec-582 vocabulary guard).
 
@@ -26,19 +32,33 @@ export interface MilestoneList {
   reload: () => void;
   /** Show `items` until the next reply (an optimistic re-rank, or its rollback). */
   replaceItems: (items: MilestoneListItem[]) => void;
+  /** Hold live refetches until the returned release is called. */
+  hold: () => () => void;
 }
 
-const LIVE_ENTITIES = new Set(['milestone', 'document']);
+/** The most often document changes refetch the list. */
+const DOCUMENT_REFETCH_MS = 1000;
 
-function affectsList(changes: DocChange[] | null): boolean {
-  return changes === null || changes.some((c) => LIVE_ENTITIES.has(c.entity));
+type Need = 'now' | 'throttled' | 'none';
+
+function needFor(changes: DocChange[] | null): Need {
+  if (changes === null || changes.some((c) => c.entity === 'milestone')) return 'now';
+  return changes.some((c) => c.entity === 'document') ? 'throttled' : 'none';
 }
 
 export function useMilestoneList(): MilestoneList {
   const [state, setState] = useState<MilestoneListState>({ status: 'loading' });
   const latest = useRef(0);
+  const lastLoadAt = useRef(0);
+  const throttle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holds = useRef(0);
+  const missed = useRef(false);
 
   const reload = useCallback(() => {
+    if (throttle.current) clearTimeout(throttle.current);
+    throttle.current = null;
+    missed.current = false;
+    lastLoadAt.current = Date.now();
     const n = ++latest.current;
     fetchMilestones()
       .then((items) => {
@@ -53,10 +73,22 @@ export function useMilestoneList(): MilestoneList {
 
   useEffect(() => {
     reload();
+    return () => {
+      if (throttle.current) clearTimeout(throttle.current);
+    };
   }, [reload]);
 
   useDocChangeStream(null, (changes) => {
-    if (affectsList(changes)) reload();
+    const need = needFor(changes);
+    if (need === 'none') return;
+    if (holds.current > 0) {
+      missed.current = true;
+    } else if (need === 'now') {
+      reload();
+    } else if (!throttle.current) {
+      const wait = Math.max(0, lastLoadAt.current + DOCUMENT_REFETCH_MS - Date.now());
+      throttle.current = setTimeout(reload, wait);
+    }
   });
 
   const replaceItems = useCallback((items: MilestoneListItem[]) => {
@@ -65,5 +97,16 @@ export function useMilestoneList(): MilestoneList {
     setState({ status: 'ready', items });
   }, []);
 
-  return { state, reload, replaceItems };
+  const hold = useCallback(() => {
+    holds.current += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      holds.current -= 1;
+      if (holds.current === 0 && missed.current) reload();
+    };
+  }, [reload]);
+
+  return { state, reload, replaceItems, hold };
 }

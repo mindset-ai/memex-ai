@@ -103,6 +103,31 @@ describe('spec-590 t-15: RowMoveMenu, keyboard only', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  it('Shift+Tab out of an open menu closes it and moves back from the button', async () => {
+    tagAc(AC_45);
+    const user = userEvent.setup();
+    const { onMove } = renderMenu();
+    await user.tab();
+    await user.tab();
+    await user.keyboard('{Enter}{ArrowDown}');
+    await user.tab({ shift: true });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-order Northwind launch' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'before' })).toHaveFocus();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('Tab out of an open menu moves on to what follows the button', async () => {
+    tagAc(AC_45);
+    const user = userEvent.setup();
+    renderMenu();
+    await user.tab();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
+  });
+
   it('renders nothing when the row can move neither way', () => {
     tagAc(AC_45);
     renderMenu({ canMoveUp: false, canMoveDown: false });

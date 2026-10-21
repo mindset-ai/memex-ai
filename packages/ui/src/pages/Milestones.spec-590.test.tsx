@@ -184,7 +184,8 @@ describe('spec-590 t-15: the Milestones list', () => {
     expect(within(row).getByRole('img', { name: /1 draft.*2 build.*1 verify.*2 done/ })).toBeInTheDocument();
     expect(within(row).getByTestId('milestone-row-target')).toHaveTextContent('Due 30 Oct');
     expect(within(row).getByTestId('milestone-row-status')).toHaveTextContent('9 days to target');
-    expect(within(row).getByLabelText('Drag Northwind launch to re-rank')).toBeInTheDocument();
+    // The handle is pointer-only: hidden from assistive technology, whose path is the ⋯ menu.
+    expect(within(row).getByTestId('milestone-drag-handle')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('a Plan milestone reads Plan, and No date when it has no target', async () => {
@@ -244,16 +245,16 @@ describe('spec-590 t-15: the Milestones list', () => {
 
 // ── re-rank: the ⋯ menu, keyboard only (ac-45) ──────────────────────────────
 
-describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
-  async function focusMenuOf(user: ReturnType<typeof userEvent.setup>, title: string) {
-    // Tab through the page until the row's ⋯ button has focus: no pointer anywhere.
-    const name = `Re-order ${title}`;
-    for (let i = 0; i < 40; i += 1) {
-      await user.tab();
-      if ((document.activeElement as HTMLElement | null)?.getAttribute('aria-label') === name) return;
-    }
-    throw new Error(`never reached ${name} by Tab`);
+async function focusMenuOf(user: ReturnType<typeof userEvent.setup>, title: string) {
+  // Tab through the page until the row's ⋯ button has focus: no pointer anywhere.
+  const name = `Re-order ${title}`;
+  for (let i = 0; i < 40; i += 1) {
+    await user.tab();
+    if ((document.activeElement as HTMLElement | null)?.getAttribute('aria-label') === name) return;
   }
+  throw new Error(`never reached ${name} by Tab`);
+}
+describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
 
   it('Move up calls rank before the row above, then shows the note and announces the move', async () => {
     tagAc(AC(45));
@@ -454,5 +455,185 @@ describe('spec-590 t-15: + New milestone', () => {
       ownerUserId: 'u-ada',
       tag: { kind: 'new', value: 'lantern' },
     });
+  });
+});
+
+// ── review follow-ups ───────────────────────────────────────────────────────
+
+const ranked = (handle: string, from: number, to: number) => ({ id: `id-${handle}`, handle, rankKey: 'k', from, to });
+const deferred = () => {
+  let resolve!: (v: unknown) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+/** A real browser drops focus to <body> when React re-inserts the moved row; jsdom does not, so drop it here. */
+const dropFocus = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
+const menuButton = (title: string) => screen.getByRole('button', { name: `Re-order ${title}` });
+
+describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
+  it("after Move down, focus is back on the moved row's ⋯ button when the list re-renders", async () => {
+    tagAc(AC(45));
+    const user = userEvent.setup();
+    const rank = deferred();
+    api.fetchMilestones.mockResolvedValueOnce(three());
+    api.rankMilestone.mockReturnValueOnce(rank.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{End}{Enter}'); // Move down
+    expect(api.rankMilestone).toHaveBeenCalledWith('ms-2', { after: 'ms-3' });
+    expect(menuButton('Harbour billing')).toHaveFocus();
+
+    dropFocus();
+    expect(document.body).toHaveFocus();
+    api.fetchMilestones.mockResolvedValueOnce([
+      item(1, { title: 'Northwind launch', position: 1 }),
+      item(3, { title: 'Quarry search', position: 2 }),
+      item(2, { title: 'Harbour billing', position: 3 }),
+    ]);
+    await act(async () => rank.resolve(ranked('ms-2', 2, 3)));
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(menuButton('Harbour billing')).toHaveFocus());
+  });
+
+  it("after a refused Move up rolls back, focus is back on the row's ⋯ button", async () => {
+    tagAc(AC(45));
+    const user = userEvent.setup();
+    const rank = deferred();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockReturnValueOnce(rank.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{ArrowDown}{Enter}'); // Move up
+    expect(rowTitles()[0]).toBe('Harbour billing');
+    dropFocus();
+    await act(async () => rank.reject(new ApiError(400, 'Refused for the test')));
+    expect(rowTitles()).toEqual(['Northwind launch', 'Harbour billing', 'Quarry search']);
+    await waitFor(() => expect(menuButton('Harbour billing')).toHaveFocus());
+  });
+
+  it('never takes focus back once the person has moved on', async () => {
+    tagAc(AC(45));
+    const user = userEvent.setup();
+    const rank = deferred();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockReturnValueOnce(rank.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{ArrowDown}{Enter}');
+    await focusMenuOf(user, 'Quarry search');
+    await act(async () => rank.resolve(ranked('ms-2', 2, 1)));
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    expect(menuButton('Quarry search')).toHaveFocus();
+  });
+});
+
+describe('spec-590 t-15 review: what a move reports', () => {
+  it('a rank that changed nothing shows no note and announces nothing', async () => {
+    tagAc(AC(7));
+    const user = userEvent.setup();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockResolvedValueOnce(ranked('ms-2', 2, 2));
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{ArrowDown}{Enter}');
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('milestones-rerank-note')).not.toBeInTheDocument();
+    expect(screen.getByTestId('milestones-announcer')).toBeEmptyDOMElement();
+  });
+
+  it('two quick moves: only the later one reports, and the list is read once they settle', async () => {
+    tagAc(AC(7));
+    tagAc(AC(45));
+    const user = userEvent.setup();
+    const first = deferred();
+    const second = deferred();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Quarry search');
+    await user.keyboard('{Enter}{Enter}'); // to top: Quarry, Northwind, Harbour
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{Enter}'); // to top: Harbour, Quarry, Northwind
+    expect(api.rankMilestone).toHaveBeenNthCalledWith(1, 'ms-3', { top: true });
+    expect(api.rankMilestone).toHaveBeenNthCalledWith(2, 'ms-2', { top: true });
+    expect(rowTitles()).toEqual(['Harbour billing', 'Quarry search', 'Northwind launch']);
+
+    await act(async () => first.resolve(ranked('ms-3', 3, 1)));
+    expect(screen.queryByTestId('milestones-rerank-note')).not.toBeInTheDocument();
+    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+
+    await act(async () => second.resolve(ranked('ms-2', 3, 1)));
+    expect(await screen.findByTestId('milestones-rerank-note')).toHaveTextContent('Only ms-2 moved.');
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+  });
+
+  it('an overtaken move that is refused still shows its refusal, without undoing the later move', async () => {
+    tagAc(AC(7));
+    const user = userEvent.setup();
+    const first = deferred();
+    const second = deferred();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Quarry search');
+    await user.keyboard('{Enter}{Enter}');
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{Enter}');
+    await act(async () => first.reject(new ApiError(400, 'ms-3 could not move')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ms-3 could not move');
+    expect(rowTitles()).toEqual(['Harbour billing', 'Quarry search', 'Northwind launch']);
+  });
+
+  it('a live event during an in-flight move does not refetch over it; the move reads the list when it settles', async () => {
+    tagAc(AC(28));
+    const user = userEvent.setup();
+    const rank = deferred();
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockReturnValueOnce(rank.promise);
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await focusMenuOf(user, 'Quarry search');
+    await user.keyboard('{Enter}{Enter}');
+    await act(async () => stream.onEvent?.([{ entity: 'milestone', action: 'ranked' }]));
+    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+    expect(rowTitles()[0]).toBe('Quarry search');
+
+    await act(async () => rank.resolve(ranked('ms-3', 3, 1)));
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('spec-590 t-15 review: document events refetch at most about once a second', () => {
+  it('a burst of document changes makes one refetch, not one per change', async () => {
+    tagAc(AC(28));
+    api.fetchMilestones.mockResolvedValue(three());
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+
+    await act(async () => {
+      stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
+      stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
+      stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
+    });
+    expect(api.fetchMilestones).toHaveBeenCalledTimes(1); // within a second of the first load
+    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(api.fetchMilestones).toHaveBeenCalledTimes(2);
   });
 });

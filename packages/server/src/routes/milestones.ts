@@ -46,7 +46,7 @@ import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { parseJsonBodyOrNull, requireString } from "./validation.js";
-import { MILESTONE_ORDER_MAX } from "@memex/shared";
+import { MILESTONE_ASSIGNEES_MAX, MILESTONE_ORDER_MAX } from "@memex/shared";
 import {
   addMilestoneAc,
   addScopeChangeReason,
@@ -72,8 +72,8 @@ import {
 type Env = MemexResolverEnv & SessionEnv;
 const milestonesRouter = new Hono<Env>();
 
-/** The most assignees one create / update may name. */
-const ASSIGNEES_MAX = 100;
+/** The most assignees one create / update may name (shared with the UI, std-50). */
+const ASSIGNEES_MAX = MILESTONE_ASSIGNEES_MAX;
 const MILESTONE_AC_HANDLE = /^ac-[1-9][0-9]*$/;
 
 milestonesRouter.on("GET", "/*", publicSessionMiddleware);

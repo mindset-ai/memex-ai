@@ -7,11 +7,20 @@
 // row already sits writes nothing. Pointer-only and hidden from assistive technology —
 // the ⋯ menu is the keyboard path, and it makes the same write.
 //
+// FOCUS (ac-45): a menu move re-inserts the moved <li>, and a real browser then drops
+// focus to <body>. So the list remembers which row's menu made the move and, each time
+// the rows re-render (the optimistic order, a rollback, the server's order), puts focus
+// back on that row's ⋯ button — but only while focus is lost or already there. It stops
+// following as soon as the person focuses or presses anything else.
+//
+// No overflow container: the ⋯ menu opens in place (for tab order), and a scroll box
+// would clip it on the last rows. Narrow screens get a two-line row instead.
+//
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
 
-import { useState, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { MilestoneListItem, MilestoneRankTarget } from '../../../api/milestones';
-import { MilestoneRow, ROW_GRID, type MilestoneRowDrag } from './MilestoneRow';
+import { HEADER_GRID, MilestoneRow, type MilestoneRowDrag } from './MilestoneRow';
 import { RowMoveMenu } from './RowMoveMenu';
 import { dragRankTarget, menuRankTarget } from './rankMoves';
 
@@ -31,6 +40,34 @@ function gapOf(e: DragEvent<HTMLElement>, i: number): number {
 export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const followHandle = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const handle = followHandle.current;
+    if (!handle) return;
+    const button = Array.from(listRef.current?.querySelectorAll<HTMLElement>('li[data-handle]') ?? [])
+      .find((li) => li.dataset.handle === handle)
+      ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const active = document.activeElement;
+    if (button && (!active || active === document.body || active === button)) button.focus();
+  }, [items]);
+
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const row = e.target instanceof Element ? e.target.closest<HTMLElement>('li[data-handle]') : null;
+      if (row?.dataset.handle !== followHandle.current) followHandle.current = null;
+    };
+    const onPointer = () => {
+      followHandle.current = null;
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('mousedown', onPointer);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('mousedown', onPointer);
+    };
+  }, []);
 
   const endDrag = () => {
     setDraggingId(null);
@@ -74,16 +111,18 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
       canMoveDown={i < items.length - 1}
       onMove={(verb) => {
         const target = menuRankTarget(items, i, verb);
-        if (target) onMove(item, target);
+        if (!target) return;
+        followHandle.current = item.handle;
+        onMove(item, target);
       }}
     />
   );
 
   return (
-    <div className="rounded-lg border border-edge-subtle overflow-x-auto">
+    <div className="rounded-lg border border-edge-subtle">
       <div
         aria-hidden="true"
-        className={`${ROW_GRID} min-w-[48rem] px-3 py-2 border-b border-edge-subtle text-[11px] font-medium uppercase tracking-wider text-muted`}
+        className={`${HEADER_GRID} px-3 py-2 border-b border-edge-subtle text-[11px] font-medium uppercase tracking-wider text-muted`}
       >
         <span />
         <span className="text-right">#</span>
@@ -95,9 +134,9 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
         <span />
       </div>
       <ol
+        ref={listRef}
         aria-label="Milestones in priority order"
         data-testid="milestones-list"
-        className="min-w-[48rem]"
         onDragLeave={(e) => {
           // dragleave also fires crossing between rows; only leaving the list clears the line.
           const to = e.relatedTarget;
