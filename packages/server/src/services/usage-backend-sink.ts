@@ -13,9 +13,30 @@
 // Single-writer (localOnly, the spec-156 relay rule): the durable mirror runs
 // exactly once at the origin instance, never on relayed foreign events.
 
-import { BACKEND_EVENT_NAMES, sanitizeUsageProps } from "@memex/shared";
-import { bus, type ChangeEvent, type Unsubscribe } from "./bus.js";
+import { BACKEND_EVENT_NAMES, sanitizeUsageProps, type USAGE_EVENT_REGISTRY } from "@memex/shared";
+import { bus, type ChangeAction, type ChangeEntity, type ChangeEvent, type Unsubscribe } from "./bus.js";
 import { recordUsageEvent } from "./usage-events.js";
+
+// Build-time guard (std-35 cl-26, spec-590 t-11): a whitelist name that is not a bus
+// `${entity}.${action}` captures nothing, silently. It lives in a production module so
+// the build itself fails (tsconfig.build.json skips test files, vitest does not type-check).
+// It pairs every ChangeEntity with every ChangeAction, so it catches a name no bus type can
+// produce, not a pair no emit produces: for milestone.* that per-entity pairing is closed by
+// the runtime emit test (services/milestones/adoption-events.spec-590.integration.test.ts).
+type BusEventName = `${ChangeEntity}.${ChangeAction}`;
+type BusDeliveredBackendName = Exclude<
+  Extract<(typeof USAGE_EVENT_REGISTRY)[number], { source: "backend" }>,
+  { delivery: "direct" }
+>["name"];
+type AssertTrue<T extends true> = T;
+// `[never]` first, so the guard cannot pass vacuously if the extraction matches nothing.
+type _BackendNamesAreBusNames = AssertTrue<
+  [BusDeliveredBackendName] extends [never]
+    ? false
+    : [BusDeliveredBackendName] extends [BusEventName]
+      ? true
+      : false
+>;
 
 const WHITELIST: ReadonlySet<string> = new Set(BACKEND_EVENT_NAMES);
 
