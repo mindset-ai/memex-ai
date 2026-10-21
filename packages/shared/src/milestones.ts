@@ -19,6 +19,14 @@ export const MILESTONE_MOVE_REASON_MAX = 500;
 /** The code on every milestone surface's refusal while the switch is off (a 404). */
 export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
 
+/**
+ * The one sentence every milestone surface shows while the switch is off: the MCP and
+ * REST refusals, and the web app's switched-off page (ac-38, std-34). One copy, so the
+ * page and the server can never word it differently.
+ */
+export const MILESTONES_DISABLED_MESSAGE =
+  'Milestones is not enabled for this Memex. An org admin can turn it on in Memex settings.';
+
 /** The code "Move here" without a non-blank reason is refused with (a 400, dec-15). */
 export const MOVE_NEEDS_REASON_CODE = 'move_needs_reason';
 

@@ -16,6 +16,7 @@ import { parseTenantFromPathname } from '../utils/tenantUrl';
 import { MemexVisibilitySettings } from '../components/MemexVisibilitySettings';
 import { RenameMemexSection } from '../components/RenameMemexSection';
 import { PageHeader } from '../components/PageHeader';
+import { MilestonesSettings } from '../components/settings/MilestonesSettings';
 
 export function MemexSettings() {
   const { session } = useAuth();
@@ -51,12 +52,16 @@ export function MemexSettings() {
         // Emission keys moved to their own member-visible page (spec-129 dec-8,
         // Option B): /<ns>/<mx>/keys. This admin-only page keeps Memex visibility
         // and (spec-479) the rename controls. Order: identity + visibility first
-        // (the Memex name heading + Private/Public), rename controls last.
+        // (the Memex name heading + Private/Public), then rename controls, then
+        // (spec-590) Milestones.
         <>
           <MemexVisibilitySettings memexId={memexId} />
           {tenant?.namespace && (
             <RenameMemexSection memexId={memexId} namespaceSlug={tenant.namespace} />
           )}
+          {/* spec-590 t-14: the Milestones switch and tag group, at the bottom of the
+              page and, like everything here, for org admins only. */}
+          <MilestonesSettings memexId={memexId} />
         </>
       ) : (
         <div className="text-sm text-muted">No Memex selected.</div>
