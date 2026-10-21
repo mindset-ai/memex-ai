@@ -150,7 +150,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue(makeHistory());
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     // Wait for the data load to complete and the header to mount.
     await waitFor(() =>
@@ -172,7 +172,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const header = await screen.findByTestId('ac-unified-header');
     // pctCovered = round(3/4 * 100) = 75
@@ -199,7 +199,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const list = await screen.findByTestId('ac-unified-list');
     const rows = within(list).getAllByRole('listitem');
@@ -221,7 +221,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    const { container } = render(<AcPanel docId="doc-1" />);
+    const { container } = render(<AcPanel canWrite docId="doc-1" />);
 
     await screen.findByTestId('ac-unified-list');
 
@@ -245,7 +245,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue(makeHistory());
 
-    const { container } = render(<AcPanel docId="doc-1" />);
+    const { container } = render(<AcPanel canWrite docId="doc-1" />);
 
     await screen.findByTestId('ac-unified-header');
 
@@ -266,7 +266,7 @@ describe('AcPanel — unified layout', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     expect(
       await screen.findByText(/no acceptance criteria on this spec yet/i),
@@ -291,7 +291,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const verifiedSegment = await screen.findByTestId('bar-segment-verified');
     const failingSegment = await screen.findByTestId('bar-segment-failing');
@@ -314,7 +314,7 @@ describe('AcPanel — unified layout', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     await screen.findByTestId('bar-segment-verified');
     expect(screen.queryByTestId('bar-segment-failing')).not.toBeInTheDocument();
@@ -367,7 +367,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).getByText('100%')).toBeInTheDocument();
@@ -386,7 +386,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).queryByText(/committed · 0 covered/)).not.toBeInTheDocument();
@@ -405,7 +405,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    const { container } = render(<AcPanel docId="doc-1" />);
+    const { container } = render(<AcPanel canWrite docId="doc-1" />);
 
     const list = await screen.findByTestId('ac-unified-list');
     const row = within(list).getAllByRole('listitem')[0];
@@ -413,6 +413,24 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     expect(container.querySelector('.bg-sky-500')).not.toBeNull();
     const provenance = within(row).getByTestId('ac-accepted-provenance');
     expect(provenance.textContent).toContain('accepted by Barrie Hadfield');
+  });
+
+  // spec-596 t-5 (ac-6): a read-only viewer sees the row, and neither the accept
+  // toggle nor (inside the test history) the test-event delete.
+  it('a read-only viewer gets no accept toggle and no test-event delete', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    vi.mocked(fetchAcsForBrief).mockResolvedValue([
+      makeAc(1, 'scope', 'untested', { tests: 0 }),
+    ]);
+    vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
+
+    render(<AcPanel canWrite={false} docId="doc-1" />);
+
+    const list = await screen.findByTestId('ac-unified-list');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByTestId('ac-accept-button')).toBeNull();
+    expect(screen.queryByTestId('ac-unaccept-button')).toBeNull();
+    expect(within(list).getByTestId('ac-matrix-collapsible')).toBeInTheDocument();
   });
 
   it('"Mark as accepted" sits on the row and calls the accept mutation', async () => {
@@ -424,7 +442,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const button = await screen.findByTestId('ac-accept-button');
     expect(button.textContent).toBe('Mark as accepted');
@@ -442,7 +460,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const button = await screen.findByTestId('ac-unaccept-button');
     expect(button.textContent).toBe('Un-accept');
@@ -463,7 +481,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     expect(await screen.findByTestId('ac-unaccept-button')).toBeInTheDocument();
     const provenance = screen.getByTestId('ac-accepted-provenance');
@@ -480,7 +498,7 @@ describe('AcPanel — manual acceptance (spec-188)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const list = await screen.findByTestId('ac-unified-list');
     const rows = within(list).getAllByRole('listitem');
@@ -527,7 +545,7 @@ describe('AcPanel — card chrome + column alignment (spec-164)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue(makeHistory());
 
-    render(<AcPanel docId="spec-1" />);
+    render(<AcPanel canWrite docId="spec-1" />);
     const panel = await screen.findByTestId('ac-panel');
     // Same card chrome family as decision-panel / task-panel / issue-panel…
     expect(panel.className).toContain('border-edge');
@@ -546,7 +564,7 @@ describe('AcPanel — card chrome + column alignment (spec-164)', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="spec-1" />);
+    render(<AcPanel canWrite docId="spec-1" />);
     const panel = await screen.findByTestId('ac-panel');
     expect(panel.className).not.toContain('py-4');
     expect(panel.className).not.toContain('max-w-3xl');
@@ -562,7 +580,7 @@ describe('AcPanel — draft-phase gating (spec-164)', () => {
     tagAc(AC164(17));
     vi.mocked(fetchAcsForBrief).mockResolvedValue([]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
-    render(<AcPanel docId="spec-1" specPhase="draft" />);
+    render(<AcPanel canWrite docId="spec-1" specPhase="draft" />);
     expect(await screen.findByTestId('ac-draft-directive')).toHaveTextContent(
       'Move this spec to Specify to start capturing Decisions and ACs.',
     );
@@ -573,7 +591,7 @@ describe('AcPanel — draft-phase gating (spec-164)', () => {
     tagAc(AC164(18));
     vi.mocked(fetchAcsForBrief).mockResolvedValue([makeAc(1, 'scope', 'verified')]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
-    render(<AcPanel docId="spec-1" specPhase="draft" />);
+    render(<AcPanel canWrite docId="spec-1" specPhase="draft" />);
     expect(await screen.findByTestId('ac-unified-header')).toBeInTheDocument();
     expect(screen.queryByTestId('ac-draft-directive')).not.toBeInTheDocument();
   });
@@ -582,7 +600,7 @@ describe('AcPanel — draft-phase gating (spec-164)', () => {
     tagAc(AC164(18));
     vi.mocked(fetchAcsForBrief).mockResolvedValue([]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
-    render(<AcPanel docId="spec-1" specPhase="specify" />);
+    render(<AcPanel canWrite docId="spec-1" specPhase="specify" />);
     expect(
       await screen.findByText('No acceptance criteria on this Spec yet'),
     ).toBeInTheDocument();
@@ -612,7 +630,7 @@ describe('AcPanel — coding-agent boundary markers (spec-247)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" promptContext={PROMPT_CONTEXT} />);
+    render(<AcPanel canWrite docId="doc-1" promptContext={PROMPT_CONTEXT} />);
 
     const copy = await screen.findByTestId('ac-untested-copy');
     // No MCP tool names at the human — that mention moved into the prompt.
@@ -631,7 +649,7 @@ describe('AcPanel — coding-agent boundary markers (spec-247)', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([makeAc(1, 'scope', 'untested')]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" promptContext={PROMPT_CONTEXT} />);
+    render(<AcPanel canWrite docId="doc-1" promptContext={PROMPT_CONTEXT} />);
 
     const marker = await screen.findByTestId('ac-wire-tests-marker');
     // The highlighted link text names the ACTION (c-3), not "copy the prompt".
@@ -653,7 +671,7 @@ describe('AcPanel — coding-agent boundary markers (spec-247)', () => {
     ]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue(makeHistory());
 
-    render(<AcPanel docId="doc-1" promptContext={PROMPT_CONTEXT} />);
+    render(<AcPanel canWrite docId="doc-1" promptContext={PROMPT_CONTEXT} />);
 
     const marker = await screen.findByTestId('ac-coverage-marker');
     expect(marker.textContent).toMatch(/1 AC has no test yet/);
@@ -666,7 +684,7 @@ describe('AcPanel — coding-agent boundary markers (spec-247)', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([makeAc(1, 'scope', 'untested')]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     await screen.findByTestId('ac-untested-copy');
     expect(screen.queryByTestId('ac-wire-tests-marker')).not.toBeInTheDocument();
@@ -677,7 +695,7 @@ describe('AcPanel — coding-agent boundary markers (spec-247)', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([makeAc(1, 'scope', 'verified')]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue(makeHistory());
 
-    render(<AcPanel docId="doc-1" promptContext={PROMPT_CONTEXT} />);
+    render(<AcPanel canWrite docId="doc-1" promptContext={PROMPT_CONTEXT} />);
 
     const accept = await screen.findByTestId('ac-accept-button');
     expect(accept.getAttribute('title')).toMatch(/Human action/i);

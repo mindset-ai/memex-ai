@@ -35,6 +35,11 @@ interface ExecutionPlanModalProps {
   planDocId: string;
   onClose: () => void;
   onUpdate?: () => void;
+  /**
+   * spec-596 t-5: whether the viewer may act on the plan. Required, not defaulted
+   * (std-50): a read-only viewer reads the plan and gets Close only.
+   */
+  canWrite: boolean;
 }
 
 // Map plan + readiness comment + plan status to one of the five product-level
@@ -86,6 +91,7 @@ export function ExecutionPlanModal({
   planDocId,
   onClose,
   onUpdate,
+  canWrite,
 }: ExecutionPlanModalProps) {
   const { user } = useAuth();
   const [plan, setPlan] = useState<DocWithGraph | null>(null);
@@ -315,7 +321,7 @@ export function ExecutionPlanModal({
             <Button size="sm" variant="ghost" onClick={onClose}>
               Close
             </Button>
-            {!requestMode && badgeState !== 'approved' && (
+            {canWrite && !requestMode && badgeState !== 'approved' && (
               <Button
                 data-testid="plan-request-changes"
                 size="sm"
@@ -326,7 +332,7 @@ export function ExecutionPlanModal({
                 Request Changes
               </Button>
             )}
-            {badgeState !== 'approved' && (
+            {canWrite && badgeState !== 'approved' && (
               <Button
                 data-testid="plan-approve"
                 size="sm"
