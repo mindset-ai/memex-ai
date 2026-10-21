@@ -531,6 +531,44 @@ describe("the milestone page's Spec search", () => {
     expect(long.status).toBe(400);
   });
 
+  // t-27 / dec-17: the search matches a Spec by its title, as dec-4 promises — journey A
+  // found that typing a live Spec's exact title returned "No Specs found". No embedding
+  // provider runs here, and no fixture's text says the words searched for.
+  it("finds a live Spec by its whole title or part of it, never an archived or another Memex's Spec", async () => {
+    tagAc(AC(16));
+    tagAc(AC(3));
+    tagAc(AC(51));
+    const word = `lanternquay${run.replace(/[^a-z]/g, "")}`;
+    const here = await createMs(home, owner);
+    const live = await makeSpec(home, `Weekly ${word} export`);
+    const archived = await makeSpec(home, `Old ${word} export`);
+    await makeSpec(elsewhere, `Weekly ${word} export`);
+    await archiveDoc(home.memexId, archived.id, { actorUserId: owner.id, channel: "rest_ui" });
+
+    const search = async (q: string) => {
+      const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${encodeURIComponent(q)}`));
+      expect(res.status).toBe(200);
+      return (await json(res)).results as Array<{ handle: string; title: string; action: string }>;
+    };
+    const expected = [{ handle: live.handle, title: `Weekly ${word} export`, phase: "draft", milestone: null, action: "add" }];
+    expect(await search(`Weekly ${word} export`)).toEqual(expected);
+    expect(await search(`${word.toUpperCase()} EXP`)).toEqual(expected);
+
+    // Found by title, it can be added like any other result: it joins the milestone.
+    expect((await call(owner, "POST", at(home, `/milestones/${here.handle}/specs`), { spec: live.handle })).status).toBe(200);
+    expect(await search(word)).toEqual([expect.objectContaining({ handle: live.handle, action: "none" })]);
+
+    // journey A's own case: an ordinary two-word title, typed in full, finds its Spec first.
+    const lantern = await makeSpec(home, "Lantern export");
+    expect((await search("Lantern export"))[0]).toEqual({
+      handle: lantern.handle,
+      title: "Lantern export",
+      phase: "draft",
+      milestone: null,
+      action: "add",
+    });
+  });
+
   it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {
     tagAc(AC(16));
     const word = `quillarc${run.replace(/[^a-z]/g, "")}`;

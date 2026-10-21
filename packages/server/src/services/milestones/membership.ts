@@ -210,9 +210,10 @@ function searchBounds(query: string, limit: number | undefined): { query: string
 
 /**
  * ac-16: the milestone page's Spec search. searchMemex with kind 'spec', scoped to the
- * milestone's own Memex (dec-4) — searchMemex leaves archived Specs out, and every hit
- * is re-checked to be a live Spec, so a handle short-circuit to another doc type never
- * shows. Each result says which milestone, if any, it is in.
+ * milestone's own Memex (dec-4), so it matches a Spec by handle, by part of its title
+ * (searchMemex's title lane, dec-17) and by its text. searchMemex leaves archived Specs
+ * out, and every hit is re-checked to be a live Spec, so a handle short-circuit to another
+ * doc type never shows. Each result says which milestone, if any, it is in.
  */
 export async function searchSpecsForMilestone(
   memexId: string,

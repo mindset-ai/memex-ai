@@ -43,6 +43,8 @@ import { tagAc } from "@memex-ai-ac/vitest";
 // spec-64 — full canonical AC refs (…/acs/ac-N), never the bare handle.
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-64/acs/ac-${n}`;
+// spec-590 dec-17: ⌘K never lists one doc in both Jump to and content.
+const AC_590_51 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-51";
 
 interface ContentHit {
   kind: string;
@@ -137,6 +139,15 @@ beforeAll(async () => {
   );
   createdDocIds.push(jumpSpec.id);
   jumpSpecHandle = jumpSpec.handle;
+
+  // spec-590 dec-17: a Standard whose TEXT (not title) carries JUMP_TITLE_TOKEN, so the
+  // same query still has a content hit once the route drops the jumped Spec from the
+  // content tier (it is listed in jumpTo).
+  const jumpStd = await createStandard(memexId, {
+    title: "Jump body standard",
+    sections: [{ sectionType: "do", content: `Name ${JUMP_TITLE_TOKEN} in the body only.` }],
+  });
+  createdDocIds.push(jumpStd.id);
 
   // spec-64 t-2 (ac-19): a Spec assigned to the dev user, surfaced by `@dev`
   // (dev@memex.ai → email local-part "dev"). assign() is the spec-118 service
@@ -302,7 +313,7 @@ describe("spec-64 t-2 — exact handle surfaces in jumpTo (ac-17)", () => {
 });
 
 describe("spec-64 t-2 — title-substring in jumpTo + FTS hit in content (ac-18)", () => {
-  it("free text returns a Spec title match in jumpTo AND a content hit in one response", async () => {
+  it("free text returns a Spec title match in jumpTo AND other content hits in one response", async () => {
     tagAc(AC(18));
     const res = await req(searchUrl({ q: JUMP_TITLE_TOKEN }));
     expect(res.status).toBe(200);
@@ -315,10 +326,9 @@ describe("spec-64 t-2 — title-substring in jumpTo + FTS hit in content (ac-18)
     expect(jumpHit).toBeDefined();
     expect(jumpHit?.kind).toBe("spec");
 
-    // content carries the same Spec via the FTS body match — same response.
-    const contentHit = body.content.find((h) =>
-      h.title.includes(JUMP_TITLE_TOKEN),
-    );
+    // content carries the Standard that names the token in its text — same response.
+    // The jumped Spec itself is not repeated there (spec-590 dec-17; see below).
+    const contentHit = body.content.find((h) => h.title === "Jump body standard");
     expect(contentHit).toBeDefined();
   });
 
@@ -330,6 +340,79 @@ describe("spec-64 t-2 — title-substring in jumpTo + FTS hit in content (ac-18)
     const jumpTo = body.jumpTo as ContentHit[];
     const jumpHit = jumpTo.find((h) => h.title.includes(JUMP_TITLE_TOKEN));
     expect(jumpHit).toBeDefined();
+  });
+});
+
+// spec-590 dec-17: searchMemex now matches Spec titles, so the content tier would list a
+// Spec the Jump-to lane already offers. The route drops from content every doc that is in
+// jumpTo; a decision or issue under that doc is a different hit and stays.
+describe("spec-590 dec-17 — ⌘K never lists one doc in both Jump to and content (ac-51)", () => {
+  it("a Spec found by its title is in jumpTo and not repeated in content", async () => {
+    tagAc(AC_590_51);
+    const res = await req(searchUrl({ q: JUMP_TITLE_TOKEN }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SearchEnvelope;
+    const jumpPaths = (body.jumpTo as ContentHit[]).map((h) => h.path);
+    expect(jumpPaths.some((p) => p.endsWith(`/specs/${jumpSpecHandle}`))).toBe(true);
+    expect(body.content.some((h) => jumpPaths.includes(h.path))).toBe(false);
+    expect(body.content.length).toBeGreaterThan(0);
+  });
+
+  it("a Spec named by its exact handle is in jumpTo and not repeated in content", async () => {
+    tagAc(AC_590_51);
+    const res = await req(searchUrl({ q: jumpSpecHandle }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SearchEnvelope;
+    const jumpPaths = (body.jumpTo as ContentHit[]).map((h) => h.path);
+    expect(jumpPaths.some((p) => p.endsWith(`/specs/${jumpSpecHandle}`))).toBe(true);
+    expect(body.content.some((h) => jumpPaths.includes(h.path))).toBe(false);
+  });
+
+  it("a decision on a jumped Spec stays in content: only the doc itself is deduped", async () => {
+    tagAc(AC_590_51);
+    const word = `Quillfather${Date.now().toString(36)}`;
+    const s = await createDocDraft(memexId, `${word} plan`, "Body.", "spec", [
+      { title: `Should ${word} ship first?` },
+    ]);
+    createdDocIds.push(s.id);
+    const res = await req(searchUrl({ q: word }));
+    const body = (await res.json()) as SearchEnvelope;
+    expect((body.jumpTo as ContentHit[]).map((h) => h.path)).toEqual([expect.stringMatching(new RegExp(`/specs/${s.handle}$`))]);
+    expect(body.content.map((h) => [h.kind, h.path])).toEqual([
+      ["decision", expect.stringMatching(new RegExp(`/specs/${s.handle}/decisions/dec-1$`))],
+    ]);
+  });
+
+  // t-27 review HIGH-1: the dedupe happens BEFORE the result cap. Deduping after it let
+  // eight title hits fill content's eight places, then removed the five already in
+  // jumpTo, so content kept three and a body-only Standard vanished.
+  it("dedupes before the cap: content keeps every place, and a body-only Standard is still listed", async () => {
+    tagAc(AC_590_51);
+    const word = `Capfloe${Date.now().toString(36)}`;
+    const SPECS = 10;
+    for (let i = 0; i < SPECS; i++) {
+      const s = await createDocDraft(memexId, `${word} item ${String(i).padStart(2, "0")}`, "Body.", "spec");
+      createdDocIds.push(s.id);
+    }
+    const std = await createStandard(memexId, {
+      title: "Cap body standard",
+      sections: [{ sectionType: "do", content: `The body alone names ${word}.` }],
+    });
+    createdDocIds.push(std.id);
+
+    for (const limit of [8, 3]) {
+      const res = await req(searchUrl({ q: word, limit: String(limit) }));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SearchEnvelope;
+      const jumpPaths = (body.jumpTo as ContentHit[]).map((h) => h.path);
+      expect(jumpPaths).toHaveLength(5);
+      expect(body.content.some((h) => jumpPaths.includes(h.path))).toBe(false);
+      const available = SPECS + 1 - jumpPaths.length;
+      expect(body.content, `limit ${limit}`).toHaveLength(Math.min(limit, available));
+      if (limit >= available) {
+        expect(body.content.some((h) => h.title === "Cap body standard")).toBe(true);
+      }
+    }
   });
 });
 
