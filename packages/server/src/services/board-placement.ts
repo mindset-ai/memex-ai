@@ -27,9 +27,16 @@
 //
 // ATOMICITY AND LOCKING. The read of the order and every write commit in one
 // transaction. Before writing, the rows about to change — placed and re-keyed together —
-// are locked with SELECT … ORDER BY id FOR UPDATE, so two placements touching the same
-// Specs always lock them in the same order and cannot deadlock, whatever order their
-// callers named them in. There is deliberately no board-wide lock or queue: the order is
+// are locked with SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the
+// same Specs always lock them in the same order and cannot deadlock, whatever order their
+// callers named them in. The mode is NO KEY UPDATE, not FOR UPDATE (spec-590 t-24, ac-49):
+// the UPDATE writes board_key and placed_* only, no key column, so it needs no more. It
+// still conflicts with itself, so placements and spec-590's `milestone order` (which locks
+// the same way) still queue on shared rows. It does NOT conflict with the KEY SHARE a
+// foreign-key check takes, and FOR UPDATE would: with it, "placement holds A and waits for
+// B; a tag apply holds B and waits for the tag-scope advisory lock; createMilestone holds
+// that lock and waits for KEY SHARE on A (milestone_events.spec_id)" is a deadlock cycle.
+// There is deliberately no board-wide lock or queue: the order is
 // read before those row locks, so last write wins. A concurrent placement can leave a tie
 // (the next placement into that gap separates it), and a placement computed from a stale
 // read can land a Spec next to where a neighbour USED to be — e.g. T1 moves C while T2
@@ -204,7 +211,7 @@ export async function placeSpecs(
              WHERE id IN (${sql.join(writes.map((w) => sql`${w.id}::uuid`), sql`, `)})
                AND memex_id = ${memexId}::uuid
              ORDER BY id
-               FOR UPDATE
+               FOR NO KEY UPDATE
           `);
           const values = sql.join(
             writes.map((w) => sql`(${w.id}::uuid, ${w.boardKey}::text, ${w.placed}::boolean)`),
