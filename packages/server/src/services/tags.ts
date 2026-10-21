@@ -36,15 +36,61 @@
 // holds it shared, so it never reaches a tags row an apply has key-shared), and holds
 // no documents row an apply could want. The tag path still holds exactly one documents
 // row lock.
+//   - a REMOVE (removeTagFromDoc) takes the same two locks as an apply, in the same
+//     order (spec-590 t-8), so an apply and a removal on one Spec queue on its row and
+//     each sees the links the other committed.
+//
+// Milestones (spec-590 t-8; dec-9, dec-12; Architecture § Tag service). A milestone's
+// Specs are the Specs carrying its bound tag, so every link change here can be a Spec
+// joining or leaving a milestone. This file reaches the milestone module through exactly
+// three calls and knows nothing else about it (std-51, ac-44):
+//   - boundMilestoneFor, BEFORE the write and outside its transaction, sizes the
+//     mutate() key list: one milestone/spec_joined or spec_left key per milestone the
+//     write is expected to touch, because mutate() emits a fixed list of keys. The plan
+//     is read from the Spec's links as they stand just before the write; a concurrent
+//     write to the same Spec in between can make the live signal name a milestone the
+//     durable record does not (or miss one). milestone_events is the record; the bus
+//     event only wakes the milestone page to refetch it.
+//   - recordScopeChange, INSIDE the tag transaction after both locks, with only the
+//     links actually inserted or deleted, writes the spec_joined / spec_left rows. Its
+//     history inserts take only KEY SHARE (FK checks): on the Spec row this transaction
+//     already holds, and on the milestone's documents and milestones rows, which the
+//     milestone writes lock no stronger than FOR NO KEY UPDATE (compatible) and
+//     placeSpecs never locks (it locks Spec rows only). So the tag path still takes
+//     exactly one documents row lock of its own: the Spec's.
+//   - assertTagChangeAllowed, before deleteTag / inside renameTag's transaction, refuses
+//     deleting a bound tag or renaming it out of the milestone tag group.
+// None of it consults the Milestones switch: switching off hides milestones, it never
+// unprotects them or stops recording their scope (Spec § Switched off, ac-30).
+//
+// Join placement (ac-35). A Spec that joins a milestone is placed directly after the
+// milestone's last live Spec with spec-455's placeSpecs, AFTER the tag transaction has
+// committed, in placeSpecs' own transaction, behind afterCommit (std-53). It never runs
+// while the tag transaction is open, so the tag path's one Spec row lock and placeSpecs'
+// FOR UPDATE locks over several Spec rows (taken in id order) are never held together
+// by one transaction: no lock-order cycle with placeSpecs, a phase change or another tag
+// write (std-39 cl-2, cl-8). A failed placement leaves the join standing; the caller
+// gets a success carrying a warning that names `spec place` as the repair.
 
-import { and, eq, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { compareBoardOrder } from "@memex/shared";
+import { db, runWithMemexId } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, forwardBrand, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
 import type { ChangeKey } from "./mutate.js";
+import { afterCommit } from "./after-commit.js";
+import { placeSpecs } from "./board-placement.js";
+// Never the milestones barrel: it imports modules that import this file (a cycle).
+import {
+  assertTagChangeAllowed,
+  boundMilestoneFor,
+  recordScopeChange,
+  type BoundMilestone,
+  type ScopeChangeRecorded,
+} from "./milestones/tag-binding.js";
 
 const SCOPE_SEPARATOR = "::";
 
@@ -272,14 +318,100 @@ async function currentScope(tx: Tx, memexId: string, tagId: string): Promise<str
  * second documents row lock, so it cannot form a lock-order cycle with placeSpecs or a
  * phase change (spec-590 Architecture, tag service bullet 6; std-39). The memex
  * predicate makes a Spec from another Memex a not-found, never a cross-tenant link.
+ * Returns what the post-commit placement needs to know about the row, or null when it
+ * is not in this Memex (the caller decides whether that is a not-found or a no-op).
  */
-async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<void> {
+async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<LockedSpec | null> {
   const [row] = await tx
-    .select({ id: documents.id })
+    .select({ id: documents.id, handle: documents.handle, archivedAt: documents.archivedAt })
     .from(documents)
     .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
     .for("no key update");
-  if (!row) throw new NotFoundError(`Document ${docId} not found in this Memex`);
+  return row ? { id: row.id, handle: row.handle, archived: row.archivedAt !== null } : null;
+}
+
+interface LockedSpec {
+  readonly id: string;
+  readonly handle: string;
+  readonly archived: boolean;
+}
+
+/** Optional context a tag write carries into the scope history. */
+export interface TagWriteOpts {
+  /** Why the Spec joined or left, when the surface asked (the milestone page's "Move
+   *  here" does). Stored on the spec_joined / spec_left rows; blank is stored as none.
+   *  Never required here — the surface that asks enforces it (spec-590 t-13 / t-16). */
+  readonly reason?: string | null;
+}
+
+/** A link setTagOnDoc inserted, plus what became of the milestone join's placement. */
+export type TagLinkWritten = DocumentTag & {
+  /** null unless the Spec joined a milestone and could not be placed (std-53 warning). */
+  readonly placementWarning: string | null;
+};
+
+/** A tag the attach orchestrators applied, with the same placement outcome (absent or
+ *  null when there is nothing to say). */
+export type AppliedTag = Tag & { readonly placementWarning?: string | null };
+
+/** What a tag transaction hands back to its post-commit half. Internal: the public
+ *  results are TagLinkWritten / { removed }. No top-level `handle` / `title` field, so
+ *  mutate()'s composed document/updated narrative is unchanged. */
+interface LinkWrite<T> {
+  readonly value: T;
+  readonly spec: LockedSpec | null;
+  readonly recorded: ScopeChangeRecorded;
+}
+
+const NOTHING_RECORDED: ScopeChangeRecorded = { joined: null, left: [] };
+
+/** The Spec's tag links (tag id + scope) as they stand before a write: what the bus
+ *  keys are planned from. One indexed read of a handful of rows. */
+async function linksOf(memexId: string, docId: string): Promise<Array<{ tagId: string; scope: string | null }>> {
+  return db
+    .select({ tagId: documentTags.tagId, scope: tags.scope })
+    .from(documentTags)
+    .innerJoin(tags, eq(tags.id, documentTags.tagId))
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId)));
+}
+
+/**
+ * The milestone keys a tag write emits beside document/updated (std-8, dec-9): one
+ * spec_joined for the milestone the Spec is expected to join, one spec_left per
+ * milestone it is expected to leave, docId = the milestone's document. Planned before
+ * the write (see the header); the narrative uses the Spec's handle as locked.
+ */
+function scopeKeys<T>(
+  memexId: string,
+  docId: string,
+  joining: BoundMilestone | null,
+  leaving: readonly BoundMilestone[],
+): Array<(w: LinkWrite<T>) => ChangeKey> {
+  const key =
+    (ms: BoundMilestone, action: "spec_joined" | "spec_left") =>
+    (w: LinkWrite<T>): ChangeKey => {
+      const spec = w.spec?.handle ?? null;
+      return {
+        memexId,
+        docId: ms.milestoneId,
+        entity: "milestone",
+        action,
+        payload: { milestone: ms.handle, specId: docId, spec },
+        narrative: `${spec ?? "a Spec"} ${action === "spec_joined" ? "joined" : "left"} ${ms.handle}`,
+      };
+    };
+  return [
+    ...(joining ? [key(joining, "spec_joined")] : []),
+    ...leaving.map((ms) => key(ms, "spec_left")),
+  ];
+}
+
+/** Bound milestones of `tagIds`, in the order given. */
+function boundIn(bound: ReadonlyMap<string, BoundMilestone>, tagIds: readonly string[]): BoundMilestone[] {
+  return tagIds.flatMap((id) => {
+    const ms = bound.get(id);
+    return ms ? [ms] : [];
+  });
 }
 
 /**
@@ -323,6 +455,12 @@ function sameScopeLinks(memexId: string, docId: string, scope: string, keepTagId
  * `addedBy` is the user the link is attributed to (doc_assignees.assigned_by parallel);
  * it is stored on the row (ON DELETE SET NULL). The actor (actorUserId / actorName)
  * and the channel ride the RequestCtx onto the bus event → activity_log (std-32).
+ *
+ * spec-590 t-8: a link change to a bound tag is a Spec joining or leaving a milestone.
+ * The history rows commit with the links (recordScopeChange, inside the transaction);
+ * the same mutate() emits milestone/spec_joined and spec_left beside document/updated;
+ * then, after commit, a joining Spec is placed after the milestone's last Spec. Returns
+ * null when the tag was already on the Spec (no new link, so no join to place).
  */
 export async function setTagOnDoc(
   ctx: RequestCtx,
@@ -330,32 +468,69 @@ export async function setTagOnDoc(
   docId: string,
   tag: Tag,
   addedBy?: string | null,
-): Promise<Mutated<DocumentTag | null>> {
+  opts: TagWriteOpts = {},
+): Promise<Mutated<TagLinkWritten | null>> {
   const actorCtx = await withActorName(ctx);
-  return mutate(
-    actorCtx,
-    { memexId, docId, entity: "document", action: "updated" },
-    () =>
-      db.transaction(async (tx) => {
-        await lockSpecRow(tx, memexId, docId);
-        await shareTagScopeLock(tx, memexId);
-        const scope = await currentScope(tx, memexId, tag.id);
-        if (scope !== null) {
-          await tx.delete(documentTags).where(sameScopeLinks(memexId, docId, scope, tag.id));
-        }
-        const [row] = await tx
-          .insert(documentTags)
-          .values({
+  return runWithMemexId(memexId, async () => {
+    // Plan the milestone keys from the links as they stand (see the header).
+    const links = await linksOf(memexId, docId);
+    const alreadyLinked = links.some((l) => l.tagId === tag.id);
+    const scope = tag.scope?.toLowerCase() ?? null;
+    const displacing = scope === null
+      ? []
+      : links.filter((l) => l.tagId !== tag.id && l.scope?.toLowerCase() === scope).map((l) => l.tagId);
+    const bound = await boundMilestoneFor(memexId, alreadyLinked ? displacing : [tag.id, ...displacing]);
+    const joining = alreadyLinked ? null : (bound.get(tag.id) ?? null);
+
+    const written = await mutate(
+      actorCtx,
+      [
+        { memexId, docId, entity: "document", action: "updated" },
+        ...scopeKeys<DocumentTag | null>(memexId, docId, joining, boundIn(bound, displacing)),
+      ],
+      () =>
+        db.transaction(async (tx): Promise<LinkWrite<DocumentTag | null>> => {
+          const spec = await lockSpecRow(tx, memexId, docId);
+          if (!spec) throw new NotFoundError(`Document ${docId} not found in this Memex`);
+          await shareTagScopeLock(tx, memexId);
+          const committedScope = await currentScope(tx, memexId, tag.id);
+          const displaced =
+            committedScope === null
+              ? []
+              : await tx
+                  .delete(documentTags)
+                  .where(sameScopeLinks(memexId, docId, committedScope, tag.id))
+                  .returning({ tagId: documentTags.tagId });
+          const [row] = await tx
+            .insert(documentTags)
+            .values({
+              memexId,
+              docId,
+              tagId: tag.id,
+              addedBy: addedBy ?? null,
+            })
+            .onConflictDoNothing()
+            .returning();
+          // Only the links this write actually made or removed: a re-apply is no join.
+          const recorded = await recordScopeChange(tx, {
             memexId,
-            docId,
-            tagId: tag.id,
-            addedBy: addedBy ?? null,
-          })
-          .onConflictDoNothing()
-          .returning();
-        return row ?? null;
-      }),
-  );
+            specId: docId,
+            joinedTagId: row ? tag.id : null,
+            leftTagIds: displaced.map((d) => d.tagId),
+            ctx: actorCtx,
+            reason: opts.reason,
+          });
+          return { value: row ?? null, spec, recorded };
+        }),
+    );
+
+    // The tag transaction has committed: placement runs in its own (ac-35, std-53).
+    const placementWarning =
+      written.recorded.joined && written.spec
+        ? await placeJoiningSpec(actorCtx, memexId, written.spec, written.recorded.joined)
+        : null;
+    return forwardBrand(written, written.value ? { ...written.value, placementWarning } : null);
+  });
 }
 
 /** Remove a single tag link from a Spec. Returns how many links were removed (0 or 1).
@@ -363,31 +538,124 @@ export async function setTagOnDoc(
  *  request, so without this predicate a caller in memex A could delete a link in
  *  memex B by passing a foreign (docId, tagId) — a cross-tenant write. The memexId
  *  clause makes a foreign link simply not match (no-op), upholding the same-tenant
- *  invariant in the write path for every caller, not just the guarded routes. */
+ *  invariant in the write path for every caller, not just the guarded routes.
+ *
+ *  spec-590 t-8: one transaction, locked like an apply (the Spec's row FOR NO KEY
+ *  UPDATE, then the tag-scope lock shared), so removing a bound tag writes its
+ *  spec_left row with the delete, and the same mutate() emits milestone/spec_left. A
+ *  Spec that is not in this Memex is still a no-op, never an error. */
 export async function removeTagFromDoc(
   ctx: RequestCtx,
   memexId: string,
   docId: string,
   tagId: string,
+  opts: TagWriteOpts = {},
 ): Promise<Mutated<{ removed: number }>> {
   const actorCtx = await withActorName(ctx);
-  return mutate(
-    actorCtx,
-    { memexId, docId, entity: "document", action: "updated" },
-    async () => {
-      const deleted = await db
-        .delete(documentTags)
-        .where(
-          and(
-            eq(documentTags.memexId, memexId),
-            eq(documentTags.docId, docId),
-            eq(documentTags.tagId, tagId),
-          ),
-        )
-        .returning();
-      return { removed: deleted.length };
-    },
+  return runWithMemexId(memexId, async () => {
+    const linked = (await linksOf(memexId, docId)).some((l) => l.tagId === tagId);
+    const bound = await boundMilestoneFor(memexId, linked ? [tagId] : []);
+
+    const written = await mutate(
+      actorCtx,
+      [
+        { memexId, docId, entity: "document", action: "updated" },
+        ...scopeKeys<{ removed: number }>(memexId, docId, null, boundIn(bound, [tagId])),
+      ],
+      () =>
+        db.transaction(async (tx): Promise<LinkWrite<{ removed: number }>> => {
+          const spec = await lockSpecRow(tx, memexId, docId);
+          if (!spec) return { value: { removed: 0 }, spec: null, recorded: NOTHING_RECORDED };
+          await shareTagScopeLock(tx, memexId);
+          const deleted = await tx
+            .delete(documentTags)
+            .where(
+              and(
+                eq(documentTags.memexId, memexId),
+                eq(documentTags.docId, docId),
+                eq(documentTags.tagId, tagId),
+              ),
+            )
+            .returning({ tagId: documentTags.tagId });
+          const recorded = await recordScopeChange(tx, {
+            memexId,
+            specId: docId,
+            leftTagIds: deleted.map((d) => d.tagId),
+            ctx: actorCtx,
+            reason: opts.reason,
+          });
+          return { value: { removed: deleted.length }, spec, recorded };
+        }),
+    );
+    return forwardBrand(written, written.value);
+  });
+}
+
+// ─── Join placement (spec-590 ac-35) ──────────────────────────────────────────
+
+/**
+ * The milestone's last live Spec in board order, other than `specId`: the Specs that
+ * carry its tag, not archived, sorted by compareBoardOrder (the board's own order).
+ * Null when there is none. One indexed read (document_tags by memex + tag), bounded by
+ * the milestone's size.
+ */
+async function lastMilestoneSpec(memexId: string, tagId: string, specId: string): Promise<string | null> {
+  const rows = await db
+    .select({ id: documents.id, handle: documents.handle, boardKey: documents.boardKey })
+    .from(documentTags)
+    .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
+    .where(
+      and(
+        eq(documentTags.memexId, memexId),
+        eq(documentTags.tagId, tagId),
+        eq(documents.docType, "spec"),
+        isNull(documents.archivedAt),
+        isNotNull(documents.boardKey),
+        ne(documents.id, specId),
+      ),
+    );
+  const ordered = rows
+    .map((r) => ({ id: r.id, handle: r.handle, boardKey: r.boardKey as string }))
+    .sort(compareBoardOrder);
+  return ordered.length > 0 ? ordered[ordered.length - 1].handle : null;
+}
+
+/** The std-53 warning for a join whose placement failed: the outcome first, then the
+ *  negative retry instruction, then the repair — `spec place`, or a drag on the board
+ *  for a person (std-34: never an MCP-only step). */
+function placementWarning(spec: string, milestone: string, after: string | null): string {
+  const target = after ?? `${milestone}'s last Spec`;
+  return (
+    `Tagged: ${spec} joined milestone ${milestone}, but it could not be placed after ${target} on the board, ` +
+    "so it keeps its old place there. ⚠️ The tag and the join are saved — do not apply the tag again. " +
+    `To fix the order, place it with \`spec place\` (${spec} after ${target}), or drag it below ${target} on the board.`
   );
+}
+
+/**
+ * After the tag transaction commits: place a Spec that joined a milestone directly
+ * after the milestone's last Spec. With no other Spec it keeps its place, as does an
+ * archived Spec (it has no live place to move). Never throws: both steps run behind
+ * afterCommit, which logs the error object, and a failure returns the warning — the join
+ * stands either way (std-53 cl-1..5, cl-8). Returns null when nothing needs saying.
+ */
+async function placeJoiningSpec(
+  ctx: RequestCtx,
+  memexId: string,
+  spec: LockedSpec,
+  milestone: BoundMilestone,
+): Promise<string | null> {
+  if (spec.archived) return null;
+  const last = await afterCommit(`milestone join: ${milestone.handle}'s last Spec`, () =>
+    lastMilestoneSpec(memexId, milestone.tagId, spec.id),
+  );
+  if (!last.ok) return placementWarning(spec.handle, milestone.handle, null);
+  if (last.value === null) return null;
+  const anchor = last.value;
+  const placed = await afterCommit(`milestone join: place ${spec.handle} after ${anchor}`, () =>
+    placeSpecs(ctx, memexId, [spec.handle], { after: anchor }),
+  );
+  return placed.ok ? null : placementWarning(spec.handle, milestone.handle, anchor);
 }
 
 /**
@@ -537,32 +805,35 @@ export async function renameTag(
 ): Promise<Mutated<Tag>> {
   const clean = validateTagInput(newScope, newValue);
 
-  // Fan-out targets computed BEFORE the write; the data change is one set-based UPDATE.
-  const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
-
-  return mutate(ctx, curationKeys(memexId, "updated", affectedDocIds), () =>
-    // spec-590 t-5: the guards and the UPDATE run in ONE transaction behind the Memex's
-    // tag-scope lock, held EXCLUSIVE, so no apply can land between the guard's count
-    // and the rename (lock order: the file header).
-    db.transaction(async (tx) => {
-      await excludeTagScopeLock(tx, memexId);
-      await assertRenameAllowed(tx, memexId, tagId, clean);
-      try {
-        const [row] = await tx
-          .update(tags)
-          .set({ scope: clean.scope, value: clean.value })
-          .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-          .returning();
-        return row;
-      } catch (err) {
-        // Lost the check-then-write race: a concurrent writer took (scope, value) between
-        // our duplicate pre-check and this UPDATE. Map the CI-index violation to the SAME
-        // duplicate block so the caller never sees a raw 23505 (ac-38).
-        if (isUniqueViolation(err)) throw duplicateBlock(formatTag(clean));
-        throw err;
-      }
-    }),
-  );
+  // spec-590 t-8: under the Memex's tenant context, so the milestone guard reads the
+  // bindings through renameTag's own transaction under the restricted role too.
+  return runWithMemexId(memexId, async () => {
+    // Fan-out targets computed BEFORE the write; the data change is one set-based UPDATE.
+    const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
+    return mutate(ctx, curationKeys(memexId, "updated", affectedDocIds), () =>
+      // spec-590 t-5: the guards and the UPDATE run in ONE transaction behind the Memex's
+      // tag-scope lock, held EXCLUSIVE, so no apply can land between the guard's count
+      // and the rename (lock order: the file header).
+      db.transaction(async (tx) => {
+        await excludeTagScopeLock(tx, memexId);
+        await assertRenameAllowed(tx, memexId, tagId, clean);
+        try {
+          const [row] = await tx
+            .update(tags)
+            .set({ scope: clean.scope, value: clean.value })
+            .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+            .returning();
+          return row;
+        } catch (err) {
+          // Lost the check-then-write race: a concurrent writer took (scope, value) between
+          // our duplicate pre-check and this UPDATE. Map the CI-index violation to the SAME
+          // duplicate block so the caller never sees a raw 23505 (ac-38).
+          if (isUniqueViolation(err)) throw duplicateBlock(formatTag(clean));
+          throw err;
+        }
+      }),
+    );
+  });
 }
 
 /** renameTag's guards, read inside its transaction: the tag exists here, no OTHER tag
@@ -580,6 +851,12 @@ async function assertRenameAllowed(
     .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
     .limit(1);
   if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+
+  // spec-590 dec-12: a tag bound to a milestone (archived ones included) may be renamed
+  // within the milestone tag group — the milestone follows its stable id — but never out
+  // of it. Read through this transaction, after its exclusive tag-scope lock, whatever
+  // the Milestones switch says.
+  await assertTagChangeAllowed(tag, { kind: "rename", newScope: clean.scope }, tx);
 
   // (a) DUPLICATE — a DIFFERENT tag already holds the target (scope, value) CI.
   const dupScopePred =
@@ -626,8 +903,12 @@ async function assertRenameAllowed(
 }
 
 /**
- * Delete a catalogue tag. NEVER blocks (ac-15): there is no invalid-state guard — an
- * admin deleting a tag always removes it. The single DELETE drops the tags row and the
+ * Delete a catalogue tag. Blocks only a tag bound to a milestone (spec-590 dec-12,
+ * ac-30; archived milestones included, whatever the Milestones switch says), with a
+ * message naming the milestone; ON DELETE RESTRICT on milestones.tag_id backs it, and a
+ * milestone bound between the guard and the DELETE is mapped to the same refusal.
+ * Otherwise there is no invalid-state guard (spec-418 ac-15) — an admin deleting an
+ * unbound tag always removes it. The single DELETE drops the tags row and the
  * FK cascade (document_tags.tag_id ON DELETE CASCADE) removes every link, leaving zero
  * orphans. Fan-out targets are captured BEFORE the delete so the ONE mutate() emits a
  * `tag` deleted event plus one `document` updated per affected Spec (ac-16/ac-39). The
@@ -639,22 +920,44 @@ export async function deleteTag(
   memexId: string,
   tagId: string,
 ): Promise<Mutated<{ removed: number; affectedDocIds: string[] }>> {
-  const [tag] = await db
-    .select({ id: tags.id })
-    .from(tags)
-    .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-    .limit(1);
-  if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
-
-  const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
-
-  return mutate(ctx, curationKeys(memexId, "deleted", affectedDocIds), async () => {
-    const deleted = await db
-      .delete(tags)
+  // spec-590 t-8: under the Memex's tenant context, so the guard's binding read holds
+  // under the restricted role too.
+  return runWithMemexId(memexId, async () => {
+    const [tag] = await db
+      .select()
+      .from(tags)
       .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-      .returning({ id: tags.id });
-    return { removed: deleted.length, affectedDocIds };
+      .limit(1);
+    if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+    await assertTagChangeAllowed(tag, { kind: "delete" });
+
+    const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
+
+    return mutate(ctx, curationKeys(memexId, "deleted", affectedDocIds), async () => {
+      try {
+        const deleted = await db
+          .delete(tags)
+          .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+          .returning({ id: tags.id });
+        return { removed: deleted.length, affectedDocIds };
+      } catch (err) {
+        // A milestone bound the tag after the guard read: the RESTRICT FK refused the
+        // DELETE. Re-run the guard so the caller gets the refusal naming the milestone,
+        // never a raw 23503.
+        if (isMilestoneBindingViolation(err)) await assertTagChangeAllowed(tag, { kind: "delete" });
+        throw err;
+      }
+    });
   });
+}
+
+/** True when a driver error is the milestones.tag_id RESTRICT FK refusing a delete. */
+function isMilestoneBindingViolation(err: unknown): boolean {
+  const e = (err as { code?: string; constraint_name?: string; cause?: unknown } | null) ?? null;
+  const cause = (e?.cause as { code?: string; constraint_name?: string } | undefined) ?? undefined;
+  const code = e?.code ?? cause?.code;
+  const constraint = e?.constraint_name ?? cause?.constraint_name;
+  return code === "23503" && constraint === "milestones_tag_id_tags_id_fk";
 }
 
 /**
@@ -745,7 +1048,7 @@ export async function applyTagString(
   docId: string,
   raw: string,
   addedBy?: string | null,
-): Promise<Mutated<Tag>> {
+): Promise<Mutated<AppliedTag>> {
   await assertDocInMemex(memexId, docId);
   const { scope, value } = parseTagInput(raw);
   const actorCtx = await withActorName(ctx);
@@ -753,8 +1056,9 @@ export async function applyTagString(
   // setTagOnDoc is the observable write (emits `document` updated) and returns the
   // Mutated brand. Forward that brand onto the resolved tag so the compile-time
   // guarantee survives this orchestrator boundary (spec-156 ac-20) — no second emit.
+  // spec-590 t-8: the tag carries the join's placement warning, if any, to the reply.
   const link = await setTagOnDoc(actorCtx, memexId, docId, tag, addedBy);
-  return forwardBrand(link, tag);
+  return forwardBrand(link, { ...tag, placementWarning: link?.placementWarning ?? null });
 }
 
 /**
@@ -772,16 +1076,17 @@ export async function applyTagStrings(
   docId: string,
   raws: string[],
   addedBy?: string | null,
-): Promise<Tag[]> {
+  opts: TagWriteOpts = {},
+): Promise<AppliedTag[]> {
   await assertDocInMemex(memexId, docId);
   // Resolve the actor's name once for the batch, not once per tag.
   const actorCtx = await withActorName(ctx);
-  const applied: Tag[] = [];
+  const applied: AppliedTag[] = [];
   for (const raw of raws) {
     const { scope, value } = parseTagInput(raw);
     const tag = await getOrCreateTag(actorCtx, memexId, scope, value);
-    await setTagOnDoc(actorCtx, memexId, docId, tag, addedBy);
-    applied.push(tag);
+    const link = await setTagOnDoc(actorCtx, memexId, docId, tag, addedBy, opts);
+    applied.push({ ...tag, placementWarning: link?.placementWarning ?? null });
   }
   return applied;
 }

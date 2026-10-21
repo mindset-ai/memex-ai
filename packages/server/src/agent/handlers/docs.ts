@@ -199,10 +199,14 @@ export async function updateDocVerb(
   const tagCtx = reqCtx(ctx);
   const appliedTags: string[] = [];
   const removedTags: string[] = [];
+  // spec-590 t-8 (ac-35, std-53): a tag that made the Spec join a milestone whose
+  // post-commit placement failed comes back with a warning; the tag stands.
+  const placementWarnings: string[] = [];
   if (tagsToAdd) {
     for (const raw of tagsToAdd) {
       const tag = await applyTagString(tagCtx, memexId, before.id, raw, ctx.userId);
       appliedTags.push(formatTag(tag));
+      if (tag.placementWarning) placementWarnings.push(tag.placementWarning);
     }
   }
   if (tagsToRemove) {
@@ -224,6 +228,8 @@ export async function updateDocVerb(
   if (appliedTags.length > 0) tagParts.push(`tagged ${appliedTags.join(", ")}`);
   if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
   const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
+  // After the outcome line, never instead of it (std-53 cl-3); absent when clean (cl-7).
+  const warningTail = placementWarnings.map((w) => `\n\n${w}`).join("");
 
   if (ctx.verbose) {
     const state = await fullDocState(memexId, before.id);
@@ -232,7 +238,7 @@ export async function updateDocVerb(
     // above; composeGuidanceEnvelope authors it. `tagSuffix` is a FACT
     // (result-reporting), so it rides the body, not the footer.
     const body = await formatState(url, state, ctx);
-    return tagSuffix ? `${body}\n${tagSuffix.trim()}` : body;
+    return (tagSuffix ? `${body}\n${tagSuffix.trim()}` : body) + warningTail;
   }
   const fresh = await getDoc(memexId, before.id);
   // Per dec-1: on a status change include the deterministic phase header so
@@ -246,7 +252,7 @@ export async function updateDocVerb(
   if (statusSettled && title === undefined && !hasTagWork) {
     return `ref: ${freshRef} is already "${fresh.status}" — nothing changed.${phaseSuffix}`;
   }
-  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
+  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}${warningTail}`;
 }
 
 /** Board order for Spec summaries; a summary without a key (never a Spec, by the
