@@ -26,11 +26,18 @@
 // Memex's: the message names only the handle the caller supplied.
 //
 // ATOMICITY AND LOCKING. The read of the order and every write commit in one
-// transaction. Before writing, the rows about to change — placed and re-keyed together —
-// are locked with SELECT … ORDER BY id FOR UPDATE, so two placements touching the same
-// Specs always lock them in the same order and cannot deadlock, whatever order their
-// callers named them in. There is deliberately no board-wide lock or queue: the order is
-// read before those row locks, so last write wins. A concurrent placement can leave a tie
+// transaction. Before the read, the transaction holds the Memex's advisory lock SHARED
+// (`board_key_lock_id`, 0165): placements and Spec inserts share it and never block each
+// other, while an insert's compaction (which rewrites every key of the Memex) takes it
+// EXCLUSIVE, so a placement waits at most for one compacting transaction and never plans
+// from keys a compaction is about to replace. Before writing, the rows about to change — placed and re-keyed together —
+// are locked with SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the
+// same Specs always lock them in the same order and cannot deadlock, whatever order their
+// callers named them in. 0165's re-seed and board_key_compact lock the same way. NO KEY
+// UPDATE is the lock the UPDATE takes anyway (no key column changes); FOR UPDATE would
+// also block the KEY SHARE locks foreign-key checks take on a referenced Spec row.
+// There is deliberately no board-wide lock or queue: the order is read before those
+// row locks, so last write wins. A concurrent placement can leave a tie
 // (the next placement into that gap separates it), and a placement computed from a stale
 // read can land a Spec next to where a neighbour USED to be — e.g. T1 moves C while T2
 // places D after C's old position. That is the accepted cost of never blocking a drag.
@@ -166,6 +173,10 @@ export async function placeSpecs(
       },
       () =>
         db.transaction(async (tx): Promise<PlacementResult> => {
+          // Hold the Memex SHARED before reading the board (0165's board_key_lock_id):
+          // a compaction rewrites every key under it EXCLUSIVE, so keys planned from
+          // this read can never be written over a compaction committed in between.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(board_key_lock_id(${memexId}::uuid))`);
           const rows = await tx
             .select({
               id: documents.id,
@@ -204,7 +215,7 @@ export async function placeSpecs(
              WHERE id IN (${sql.join(writes.map((w) => sql`${w.id}::uuid`), sql`, `)})
                AND memex_id = ${memexId}::uuid
              ORDER BY id
-               FOR UPDATE
+               FOR NO KEY UPDATE
           `);
           const values = sql.join(
             writes.map((w) => sql`(${w.id}::uuid, ${w.boardKey}::text, ${w.placed}::boolean)`),

@@ -227,6 +227,21 @@ function before(k: Digits): number[] {
   return out;
 }
 
+/**
+ * One unit below `digits` at their own width, stepping twice when the first step
+ * leaves a trailing 0 (which would strip to a prefix of the input). Null below the
+ * smallest key of that width. A non-null result ends in a non-zero digit.
+ */
+function stepDown(digits: Digits): number[] | null {
+  const once = decrement(digits);
+  return once !== null && once[once.length - 1] === 0 ? decrement(once) : once;
+}
+
+/** `k` read at exactly `width` digits: truncated, or padded with 0 (which keeps its value). */
+function atWidth(k: Digits, width: number): number[] {
+  return k.length >= width ? k.slice(0, width) : [...k, ...new Array<number>(width - k.length).fill(0)];
+}
+
 /** Turn the public (a, b) pair into a validated gap. */
 function gapOf(a: string | null, b: string | null): Gap {
   if (a === null && b === null) return { kind: "mid", lo: [], hi: [TOP] };
@@ -282,6 +297,41 @@ function keysIn(gap: Gap, n: number): Digits[] {
  */
 export function keyBetween(a: string | null, b: string | null): string {
   return toKey(keyIn(gapOf(a, b)));
+}
+
+/**
+ * A key strictly between `lo` and `hi` that LEANS TOWARD `hi`: the largest key of
+ * width w below `hi`, for the narrowest w ≥ 5 at which that key is still above `lo`
+ * (`lo = null`: any key). It is `hi` read at width w (truncated, or padded with 0)
+ * stepped down one unit — twice when that leaves a trailing 0 — so it is never a
+ * prefix of `hi` and never ends in 0. This is the rule for a new Spec at the top of
+ * its column: repeated tops of one column (each new key the next `hi`, `lo` fixed)
+ * stay at one width for about 61 steps before the width grows by one, where
+ * bisecting the gap would add a character every 5–6 steps. It does NOT bound growth
+ * when `lo` moves up too — a new Spec advanced out of the column becomes the next
+ * `lo`, leaving no room, and each such cycle adds a character — so the database
+ * trigger that uses it compacts a Memex's keys once a key passes 64 characters
+ * (0165, board_key_compact). Bounded: w never passes max(|lo|, |hi|) + 1, where such
+ * a key always exists. The search starts past the digits `lo` (read with 0 padding;
+ * null is all 0) shares with `hi`: at any width inside that shared run the step lands
+ * below `lo`, so skipping it changes no answer. The walk is at most
+ * max(|lo|, |hi|) + 1 − 5 widths, each a constant number of passes over at most 257
+ * digits; for the keys a board holds it is usually one or two. Throws RangeError for a malformed
+ * or over-long key, `lo >= hi` (no key lies below `hi` and above `lo`), or a result
+ * over 256 characters.
+ */
+export function keyBelow(lo: string | null, hi: string): string {
+  const floor = lo === null ? [] : toDigits(lo);
+  const top = toDigits(hi);
+  if (lo !== null && lo >= hi) {
+    throw new RangeError(`Board keys out of order: ${JSON.stringify(lo)} >= ${JSON.stringify(hi)}`);
+  }
+  let shared = 0;
+  while ((floor[shared] ?? 0) === top[shared]) shared++;
+  for (let width = Math.max(OPEN_WIDTH, shared + 1); ; width++) {
+    const out = stepDown(atWidth(top, width));
+    if (out !== null && (lo === null || toKey(out) > lo)) return toKey(capped(out));
+  }
 }
 
 /**
