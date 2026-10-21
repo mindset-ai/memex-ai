@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, within, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 
@@ -72,7 +72,7 @@ vi.mock('../../hooks/useTelemetry', () => ({
 }));
 
 import { MemexSettings } from '../../pages/MemexSettings';
-import { MilestonesSwitchProvider } from '../milestones/MilestonesSwitch';
+import { MilestonesSwitchProvider, useMilestonesSwitch } from '../milestones/MilestonesSwitch';
 import { MilestoneSettingsClashError, type MilestoneSettingsCheck } from '../../api/milestones';
 
 const READY: MilestoneSettingsCheck = {
@@ -345,5 +345,143 @@ describe('spec-590 t-14: Change… runs the same check (ac-1, ac-33)', () => {
     fireEvent.change(input, { target: { value: 'releases' } });
     expect(within(dialog).getByRole('button', { name: 'Apply' })).toBeDisabled();
     expect(within(dialog).queryByText('Renames 2 tags (used on 5 Specs)')).not.toBeInTheDocument();
+  });
+});
+
+describe('spec-590 t-14: an apply that finishes after the admin leaves still reaches the shell', () => {
+  function SwitchProbe() {
+    const { status, enabled } = useMilestonesSwitch();
+    return <div data-testid="switch-probe" data-status={status} data-enabled={String(enabled)} />;
+  }
+
+  function harness(showSettings: boolean) {
+    return (
+      <MemoryRouter initialEntries={['/acme/team/settings']}>
+        <MilestonesSwitchProvider namespace="acme" memex="team">
+          {showSettings && <MemexSettings />}
+          <SwitchProbe />
+        </MilestonesSwitchProvider>
+      </MemoryRouter>
+    );
+  }
+
+  it('Turn on resolving after the dialog and section unmounted still updates the provider', async () => {
+    tagAc(AC(1));
+    api.check.mockResolvedValue(READY);
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Turn on' }));
+    await waitFor(() => expect(api.apply).toHaveBeenCalled());
+
+    // The admin navigates away mid-apply: settings page and dialog unmount.
+    rerender(harness(false));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('false');
+
+    await act(async () => {
+      finishApply({ memex: memex(true, 'milestone'), check: READY });
+    });
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('true');
+    expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
+  });
+
+  it('Switch off resolving after the section unmounted still updates the provider', async () => {
+    tagAc(AC(1));
+    state.enabled = true;
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.apply).toHaveBeenCalled());
+
+    rerender(harness(false));
+    await act(async () => {
+      finishApply({ memex: memex(false, 'milestone'), check: { ...READY, kind: 'switch_off' } });
+    });
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('false');
+    expect(screen.getByTestId('switch-probe').dataset.status).toBe('ready');
+    expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: false });
+  });
+});
+
+describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
+  it('while the switch is still being read, no Off line is claimed', async () => {
+    tagAc(AC(1));
+    renderSettings();
+    const s = screen.getByTestId('milestones-settings');
+    // Synchronously after render the read is still in flight.
+    expect(within(s).queryByText('Off · nobody in this Memex sees Milestones')).not.toBeInTheDocument();
+    expect(within(s).getByText('Loading…')).toBeInTheDocument();
+    expect(await within(s).findByText('Off · nobody in this Memex sees Milestones')).toBeInTheDocument();
+  });
+
+  it('Check again re-runs the switch-on check after a clash, and Turn on enables once clean', async () => {
+    tagAc(AC(33));
+    api.check.mockResolvedValueOnce(TWO_TAGS).mockResolvedValueOnce(READY);
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    await within(dialog).findByText('Update these first');
+    expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument();
+    expect(api.check).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeEnabled();
+    expect(within(dialog).queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument();
+  });
+
+  it('Check again is offered after a 409 clash on apply', async () => {
+    tagAc(AC(33));
+    api.check.mockResolvedValueOnce(READY).mockResolvedValueOnce(READY);
+    api.apply.mockRejectedValueOnce(new MilestoneSettingsClashError('Update these first', TWO_TAGS));
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Turn on' }));
+    await within(dialog).findByTestId('milestones-clash-list');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeEnabled();
+  });
+
+  it('a failed check is announced as an alert, with Check again', async () => {
+    tagAc(AC(33));
+    api.check.mockRejectedValueOnce(new Error('The check could not run.')).mockResolvedValueOnce(READY);
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('The check could not run.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument();
+  });
+
+  it('one always-mounted polite live region carries Checking… and then the result', async () => {
+    tagAc(AC(33));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+
+    const live = within(dialog).getByTestId('milestones-check-status');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toContain('Checking…');
+    await act(async () => finishCheck(READY));
+    // The same node, now holding the result.
+    expect(within(dialog).getByTestId('milestones-check-status')).toBe(live);
+    expect(live.textContent).toContain('Ready');
+    expect(dialog.querySelectorAll('[aria-live]')).toHaveLength(1);
   });
 });

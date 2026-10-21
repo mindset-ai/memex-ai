@@ -53,7 +53,12 @@ vi.mock('../api/milestonesSwitch', () => ({
 }));
 
 import { AppShell } from './AppShell';
-import { MilestonesSwitchProvider } from './milestones/MilestonesSwitch';
+import { MilestonesSwitchProvider, useMilestonesSwitch } from './milestones/MilestonesSwitch';
+
+/** Renders the provider's status, so a test can wait for the read to land. */
+function SwitchStatus() {
+  return <div data-testid="switch-status" data-status={useMilestonesSwitch().status} />;
+}
 
 function renderShell() {
   return render(
@@ -62,6 +67,7 @@ function renderShell() {
         <MilestonesSwitchProvider namespace="acme" memex="team">
           <AppShell>
             <div data-testid="page-content">page</div>
+            <SwitchStatus />
           </AppShell>
         </MilestonesSwitchProvider>
       </MemoryRouter>
@@ -104,9 +110,10 @@ describe('spec-590 t-14: the Milestones nav item follows the switch', () => {
     switchRead.enabled = false;
     renderShell();
 
-    await waitFor(() => expect(switchRead.calls).toHaveLength(1));
-    // Let the read settle, then confirm nothing appeared.
-    await Promise.resolve();
+    // Wait until the provider has the server's answer (ready, off), then confirm the
+    // item is absent: absent while still loading would prove nothing.
+    await waitFor(() => expect(screen.getByTestId('switch-status').dataset.status).toBe('ready'));
+    expect(switchRead.calls).toHaveLength(1);
     const nav = screen.getByTestId('primary-nav');
     expect(within(nav).queryByRole('link', { name: 'Milestones' })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Specs' })).toBeInTheDocument();

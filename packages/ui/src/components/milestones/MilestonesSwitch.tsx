@@ -12,13 +12,23 @@
 //
 // Lives under components/milestones/, never hooks/ (the spec-582 vocabulary guard).
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { fetchMilestonesSwitch } from '../../api/milestonesSwitch';
 
 export type MilestonesSwitchStatus = 'loading' | 'ready' | 'unavailable';
 
 /** The two settings an admin can change, as the settings routes return them. */
-export interface MilestonesSwitchSettings {
+export interface MilestonesSwitchUpdate {
   milestonesEnabled: boolean;
   milestoneTagGroup: string;
 }
@@ -29,8 +39,12 @@ export interface MilestonesSwitchValue {
   enabled: boolean;
   /** The milestone tag group, or null until read. */
   tagGroup: string | null;
-  /** Reflect settings an admin just applied, so every reader follows without a refetch. */
-  update: (settings: MilestonesSwitchSettings) => void;
+  /**
+   * Reflect settings an admin just applied, so every reader follows without a refetch.
+   * Bound to the tenant it was handed out for: an apply that lands after a Memex switch
+   * is ignored, never written over the new Memex's state.
+   */
+  update: (settings: MilestonesSwitchUpdate) => void;
 }
 
 const UNAVAILABLE: MilestonesSwitchValue = {
@@ -79,9 +93,23 @@ export function MilestonesSwitchProvider({
     };
   }, [namespace, memex, tenant]);
 
+  // The tenant the provider serves NOW. An `update` handed out for an earlier tenant (an
+  // apply that finished after the admin switched Memex) checks it and drops its write.
+  const tenantRef = useRef(tenant);
+  useLayoutEffect(() => {
+    tenantRef.current = tenant;
+  }, [tenant]);
+
   const update = useCallback(
-    (settings: MilestonesSwitchSettings) => {
-      setState({ tenant, status: 'ready', enabled: settings.milestonesEnabled, tagGroup: settings.milestoneTagGroup });
+    (settings: MilestonesSwitchUpdate) => {
+      if (!tenant) return;
+      const next: SwitchState = {
+        tenant,
+        status: 'ready',
+        enabled: settings.milestonesEnabled,
+        tagGroup: settings.milestoneTagGroup,
+      };
+      setState((prev) => (tenantRef.current === tenant ? next : prev));
     },
     [tenant],
   );

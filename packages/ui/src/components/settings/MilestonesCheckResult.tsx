@@ -65,7 +65,7 @@ export function MilestonesCheckResult({ check }: { check: MilestoneSettingsCheck
   const docHref = useDocHref();
   const moreClashes = check.clashCount - check.clashes.length;
   return (
-    <div className="space-y-3" aria-live="polite" data-testid="milestones-check-result">
+    <div className="space-y-3" data-testid="milestones-check-result">
       <p
         className={`text-sm font-medium ${check.ok ? 'text-status-success-text' : 'text-status-warning-text'}`}
         data-testid="milestones-check-summary"

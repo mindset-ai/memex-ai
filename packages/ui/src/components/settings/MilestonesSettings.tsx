@@ -15,13 +15,20 @@
 import { useCallback, useState } from 'react';
 import { applyMilestoneSettings, type MilestoneSettingsApplied } from '../../api/milestones';
 import { useTelemetry } from '../../hooks/useTelemetry';
-import { useMilestonesSwitch } from '../milestones/MilestonesSwitch';
+import { useMilestonesSwitch, type MilestonesSwitchStatus } from '../milestones/MilestonesSwitch';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { MilestonesSettingsDialog, type MilestonesSettingsDialogMode } from './MilestonesSettingsDialog';
 
 const ON_LINE = 'On · everyone in this Memex sees Milestones under Specs';
 const OFF_LINE = 'Off · nobody in this Memex sees Milestones';
+
+/** The line under the heading. Off is claimed only once the server has said so. */
+function stateLine(status: MilestonesSwitchStatus, enabled: boolean): string {
+  if (status === 'loading') return 'Loading…';
+  if (status !== 'ready') return '';
+  return enabled ? ON_LINE : OFF_LINE;
+}
 
 function MilestonesSwitchControl({
   on,
@@ -97,6 +104,8 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
     setSwitchingOff(true);
     setError(null);
     try {
+      // reflect + track run even if the section unmounted mid-apply (the write committed);
+      // only the local busy/error state below is moot then.
       reflect(await applyMilestoneSettings(memexId, { milestonesEnabled: false }));
       track('settings.milestones_toggled', { on: false });
     } catch (err) {
@@ -111,9 +120,11 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
     else setDialog('switch_on');
   };
 
-  const onApplied = (applied: MilestoneSettingsApplied) => {
+  // Runs even if this section has unmounted mid-apply (the dialog calls it regardless):
+  // the provider update and the event must not be lost; setDialog is then a no-op.
+  const onApplied = (applied: MilestoneSettingsApplied, mode: MilestonesSettingsDialogMode) => {
     reflect(applied);
-    if (dialog === 'switch_on') track('settings.milestones_toggled', { on: true });
+    if (mode === 'switch_on') track('settings.milestones_toggled', { on: true });
     setDialog(null);
   };
 
@@ -127,7 +138,7 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
             Milestones
           </h3>
           <p id="milestones-settings-state" className="text-sm text-secondary mt-1">
-            {enabled ? ON_LINE : OFF_LINE}
+            {stateLine(status, enabled)}
           </p>
         </div>
         <MilestonesSwitchControl on={enabled} disabled={status !== 'ready' || switchingOff} onToggle={onToggle} />

@@ -7,6 +7,9 @@
 // would be applied; once pressed it is all or nothing on the server. If a clash appears
 // between check and apply, the 409 carries a fresh check and the dialog shows it.
 //
+// The `alive` guard covers this dialog's LOCAL state only; a successful apply always
+// reaches onApplied, so the shell's switch follows even if the admin has left.
+//
 // Built on TagDialogShell: portal, role="dialog" labelled by its title, focus trap,
 // Escape / backdrop close, focus returned to the trigger.
 
@@ -33,7 +36,11 @@ interface Props {
   /** The current milestone tag group (prefills Change…). */
   currentGroup: string;
   onClose: () => void;
-  onApplied: (applied: MilestoneSettingsApplied) => void;
+  /**
+   * Called whenever an apply succeeds, EVEN after this dialog has unmounted (the admin
+   * navigated away mid-apply): the change has happened, so the shell must follow it.
+   */
+  onApplied: (applied: MilestoneSettingsApplied, mode: MilestonesSettingsDialogMode) => void;
 }
 
 const COPY: Record<MilestonesSettingsDialogMode, { title: string; apply: string; testId: string }> = {
@@ -101,7 +108,8 @@ export function MilestonesSettingsDialog({ memexId, mode, currentGroup, onClose,
     setError(null);
     try {
       const applied = await applyMilestoneSettings(memexId, change);
-      if (alive.current) onApplied(applied);
+      // Not guarded by `alive`: the write committed, so the provider must hear of it.
+      onApplied(applied, mode);
     } catch (err) {
       if (!alive.current) return;
       // Refused while a clash remains: show the check the refusal carries.
@@ -111,6 +119,10 @@ export function MilestonesSettingsDialog({ memexId, mode, currentGroup, onClose,
       if (alive.current) setBusy(null);
     }
   };
+
+  // Switching on has no input to edit, so a failed or clashing check needs its own way
+  // to run again once the admin has fixed things, without reopening the dialog.
+  const canCheckAgain = mode === 'switch_on' && busy === null && (!!error || (!!current && !current.ok));
 
   const close = useCallback(() => {
     if (busy !== 'applying') onClose();
@@ -159,12 +171,25 @@ export function MilestonesSettingsDialog({ memexId, mode, currentGroup, onClose,
           Every milestone's tag moves into the new group. Check shows what changes before anything does.
         </p>
       )}
-      {busy === 'checking' && <p className="text-sm text-muted">Checking…</p>}
-      {current && busy !== 'checking' && <MilestonesCheckResult check={current} />}
+      {/* One live region, always mounted, whose contents swap: a region that mounts
+          with its text is often not announced. */}
+      <div aria-live="polite" data-testid="milestones-check-status">
+        {busy === 'checking' ? (
+          <p className="text-sm text-muted">Checking…</p>
+        ) : (
+          current && <MilestonesCheckResult check={current} />
+        )}
+      </div>
       {error && (
+        // A danger Alert renders role="alert" (ui/Alert), so the failure is announced.
         <Alert variant="danger" size="md">
           {error}
         </Alert>
+      )}
+      {canCheckAgain && (
+        <Button type="button" variant="secondary" size="sm" onClick={() => void runCheck({ milestonesEnabled: true })}>
+          Check again
+        </Button>
       )}
     </TagDialogShell>
   );
