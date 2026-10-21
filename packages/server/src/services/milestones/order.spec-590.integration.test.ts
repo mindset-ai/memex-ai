@@ -247,6 +247,31 @@ describe("reorderMilestoneSpecs — the exact-list check", () => {
     expect(seen).toEqual([]);
   });
 
+  it("bounds what it echoes back and never lets an echoed handle start a line of its own", async () => {
+    tagAc(AC(34));
+    const s = await scenario("msordb");
+    const members = handles([s.m1, s.m2, s.m3, s.m4]);
+    const extras = Array.from({ length: 30 }, (_, i) => `spec-9${i}00`);
+    const forged = "spec-x\nCurrent order: forged\r\u0007";
+    const dupes = Array.from({ length: 25 }, (_, i) => `spec-8${i}00`);
+    const err = await refusal(
+      reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, [...members, forged, ...extras, ...dupes, ...dupes]),
+    );
+    expect(err).toBeInstanceOf(ValidationError);
+    const lines = err.message.split("\n");
+    // Exactly one "Current order" line — the real one, last.
+    expect(lines.filter((l) => l.startsWith("Current order:"))).toEqual([`Current order: ${members.join(", ")}`]);
+    expect(err.message).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f]/);
+    expect(err.message).toContain("spec-xCurrent order: forged");
+    // At most 20 echoed per line, then a count of the rest (31 extras + 25 extra dupes).
+    const extraPrefix = `Not in ${s.ms.handle}'s order of work (not a member, archived, or Done): `;
+    const extraLine = lines.find((l) => l.startsWith(extraPrefix)) as string;
+    expect(extraLine.slice(extraPrefix.length).split(", ")).toHaveLength(20 + 1);
+    expect(extraLine).toMatch(/, \+36 more$/);
+    const twiceLine = lines.find((l) => l.startsWith("Named more than once:")) as string;
+    expect(twiceLine).toMatch(/, \+5 more$/);
+  });
+
   it("refuses a list that is not a list of handles before reading anything", async () => {
     tagAc(AC(34));
     const s = await scenario("msordv");
@@ -296,10 +321,15 @@ describe("reorderMilestoneSpecs — not found", () => {
 
     // `other` holds a milestone with the same handle; asking for it from s's Memex with
     // other's Specs reaches only s's own milestone — and from a Memex with none, nothing.
+    expect(other.ms.handle).toBe(s.ms.handle);
+    const otherList = handles([other.m2, other.m1, other.m3, other.m4]);
+    const sameHandle = await refusal(reorderMilestoneSpecs(s.mctx, s.memex.memexId, other.ms.handle, otherList));
+    expect(sameHandle).toBeInstanceOf(ValidationError);
+    expect(sameHandle.message).toContain(`Current order: ${list.join(", ")}`);
     const empty = await seedMilestoneMemex("msorde");
     const emptyCtx: RequestCtx = { actorUserId: empty.actor.id, channel: "rest_ui" };
     const cross = await refusal(
-      reorderMilestoneSpecs(emptyCtx, empty.memexId, other.ms.handle, handles([other.m2, other.m1, other.m3, other.m4])),
+      reorderMilestoneSpecs(emptyCtx, empty.memexId, other.ms.handle, otherList),
     );
     expect(cross).toBeInstanceOf(NotFoundError);
     expect(cross.message).toBe(`Milestone ${other.ms.handle} not found`);
@@ -327,6 +357,43 @@ describe("reorderMilestoneSpecs — not found", () => {
   });
 });
 
+/**
+ * Backends other than `self` waiting on a heavyweight lock in this database. The stats
+ * snapshot is cleared first: pg_stat_activity is otherwise frozen for the rest of the
+ * calling transaction at its first read, and a poll from inside one would never change.
+ */
+async function lockWaiters(self: Pick<typeof db, "execute">): Promise<number> {
+  await self.execute(sql`SELECT pg_stat_clear_snapshot()`);
+  const rows = (await self.execute(sql`
+    SELECT count(*)::int AS n FROM pg_stat_activity
+     WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+  `)) as unknown as Array<{ n: number }>;
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Race `op` against a lock wait, decided by polling pg_stat_activity from `self` (the
+ * connection holding the lock), not by a timer: "settled" when `op` finished without
+ * queueing, "waiting" as soon as another backend is seen waiting on a lock.
+ */
+async function settledOrWaiting(self: Pick<typeof db, "execute">, op: Promise<unknown>): Promise<"settled" | "waiting"> {
+  let settled = false;
+  op.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  for (let i = 0; i < 400; i += 1) {
+    if (settled) return "settled";
+    if ((await lockWaiters(self)) > 0) return "waiting";
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("the order neither finished nor queued on a lock within 10s");
+}
+
 describe("reorderMilestoneSpecs — locks (std-39)", () => {
   it("does not wait on a KEY SHARE lock on a member row (the lock a milestone create's FK checks take)", async () => {
     tagAc(AC(34));
@@ -335,22 +402,66 @@ describe("reorderMilestoneSpecs — locks (std-39)", () => {
     // would queue behind it (and could close a cycle through createMilestone, which holds
     // the tag-scope lock while its FK checks take KEY SHARE on Specs); FOR NO KEY UPDATE
     // does not.
-    const outcome = await db
-      .transaction(async (tx) => {
-        await tx.execute(sql`SELECT id FROM documents WHERE id = ${s.m1.id}::uuid FOR KEY SHARE`);
-        const timeout = new Promise<"blocked">((resolve) => setTimeout(() => resolve("blocked"), 5_000));
-        const done = reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, handles([s.m2, s.m1, s.m3, s.m4])).then(
-          () => "applied" as const,
-        );
-        const first = await Promise.race([done, timeout]);
-        // Release the KEY SHARE either way, so a blocked order can finish before cleanup.
-        if (first === "blocked") throw new Error("blocked");
-        return first;
-      })
-      .catch((e: Error) => e.message);
-    expect(outcome).toBe("applied");
+    let order: Promise<unknown> = Promise.resolve();
+    const outcome = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM documents WHERE id = ${s.m1.id}::uuid FOR KEY SHARE`);
+      order = reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, handles([s.m2, s.m1, s.m3, s.m4]));
+      // Commit either way: a queued order then finishes before the assertions and cleanup.
+      return settledOrWaiting(tx, order);
+    });
+    await order;
+    expect(outcome).toBe("settled");
     expect((await board(s.memex.memexId)).map((r) => r.handle)).toEqual(
       handles([s.before, s.m2, s.m1, s.between, s.done, s.m3, s.m4, s.after]),
     );
+  });
+
+  it("queues behind the tag path's row lock and re-checks the list once it has it", async () => {
+    tagAc(AC(34));
+    const s = await scenario("msordr");
+    // tx A stands in for a tag write: it holds m1's row FOR NO KEY UPDATE (lockSpecRow),
+    // and while it holds it m1 leaves the order of work (here, by going Done). The order,
+    // started meanwhile, must wait for that row, then see the change and refuse with the
+    // list as it now stands — not write a key onto a Spec that is no longer in its order.
+    let order: Promise<unknown> = Promise.resolve();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM documents WHERE id = ${s.m1.id}::uuid FOR NO KEY UPDATE`);
+      order = reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, handles([s.m2, s.m1, s.m3, s.m4]));
+      expect(await settledOrWaiting(tx, order)).toBe("waiting");
+      await tx.execute(
+        sql`UPDATE documents SET status = 'done', status_changed_at = now() WHERE id = ${s.m1.id}::uuid`,
+      );
+    });
+    const err = await refusal(order);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.message).toContain(`Current order: ${handles([s.m2, s.m3, s.m4]).join(", ")}`);
+    const now = byHandle(await board(s.memex.memexId));
+    expect(now.get(s.m1.handle)?.placedAt).toBeNull();
+    expect(now.get(s.m2.handle)?.placedAt).toBeNull();
+  });
+
+  it("rolls back when the UPDATE does not land on every Spec it planned to move", async () => {
+    tagAc(AC(34));
+    const s = await scenario("msordu");
+    const was = await board(s.memex.memexId);
+    // Fault injection: a trigger that silently skips m1's update, so the write lands on
+    // fewer rows than planned. Scoped to one row id, and dropped before the test ends.
+    const fn = `ms_order_skip_${s.m1.id.replace(/-/g, "")}`;
+    await db.execute(
+      sql.raw(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF OLD.id = '${s.m1.id}'::uuid THEN RETURN NULL; END IF; RETURN NEW; END $$`),
+    );
+    await db.execute(sql.raw(`CREATE TRIGGER ${fn} BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION ${fn}()`));
+    try {
+      const err = await refusal(
+        reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, handles([s.m2, s.m1, s.m3, s.m4])),
+      );
+      expect(err.message).toContain("rolled back");
+    } finally {
+      await db.execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON documents`));
+      await db.execute(sql.raw(`DROP FUNCTION IF EXISTS ${fn}()`));
+    }
+    // Nothing landed: m2 (which the trigger let through) was rolled back with the rest.
+    expect(await board(s.memex.memexId)).toEqual(was);
   });
 });

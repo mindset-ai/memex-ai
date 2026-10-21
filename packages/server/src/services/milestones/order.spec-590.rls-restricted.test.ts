@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { compareBoardOrder } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
@@ -37,6 +38,20 @@ async function keysOf(memexId: string): Promise<string> {
       .from(documents)
       .where(sql`${documents.memexId} = ${memexId} AND ${documents.docType} = 'spec'`);
     return JSON.stringify([...rows].sort((x, y) => (x.handle < y.handle ? -1 : 1)));
+  });
+}
+
+/** A Memex's Spec handles in the board order stored for them, read under its own context. */
+async function storedOrder(memexId: string): Promise<string[]> {
+  return runWithMemexId(memexId, async () => {
+    const rows = await db
+      .select({ id: documents.id, handle: documents.handle, boardKey: documents.boardKey })
+      .from(documents)
+      .where(sql`${documents.memexId} = ${memexId} AND ${documents.docType} = 'spec'`);
+    return rows
+      .map((r) => ({ ...r, boardKey: r.boardKey as string }))
+      .sort(compareBoardOrder)
+      .map((r) => r.handle);
   });
 }
 
@@ -75,10 +90,12 @@ describe("milestone order under memex_app", () => {
 
     const first = await reorderMilestoneSpecs(ctxA, a.memexId, msA.ms.handle, [s3, s1, s2]);
     expect(first.order).toEqual([s3, s1, s2]);
+    expect(await storedOrder(a.memexId)).toEqual([s3, s1, s2]);
     const second = await runWithMemexId(b.memexId, () =>
       reorderMilestoneSpecs(ctxA, a.memexId, msA.ms.handle, [s2, s3, s1]),
     );
     expect(second.order).toEqual([s2, s3, s1]);
+    expect(await storedOrder(a.memexId)).toEqual([s2, s3, s1]);
     expect(await keysOf(b.memexId)).toBe(bBefore);
   });
 

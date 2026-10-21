@@ -55,6 +55,12 @@
 //     UPDATE, "order holds A and waits for B; the apply holds B and waits for the
 //     advisory lock; the create holds it and waits for KEY SHARE on A" is a cycle.
 //   - a phase change or any other single-row writer holds one row — no cycle.
+// The re-check is exact only for changes that take a member's row lock: going Done or
+// being archived update the row itself, and a tag REMOVE must lock the Spec row too —
+// t-8 makes removeTagFromDoc take lockSpecRow, and the two ship together. A Spec JOINING
+// takes only its own row, which this write has not locked; a join committed before the
+// re-read shows up in it and refuses the list, and one committed after leaves the new
+// member at its own key, after the milestone's others (t-8's join placement).
 // The UPDATE changes board_key and placed_* only (no column of a unique index), so it
 // needs no stronger lock than the one already held.
 //
@@ -139,7 +145,33 @@ async function readOrder(reader: Reader, memexId: string, handle: string): Promi
   return { milestone: { id: milestone.id, handle: milestone.handle }, members };
 }
 
-/** The refusal for a list that is not exactly the members, naming what is wrong. */
+/** Most handles one refusal line echoes back from the caller's list, before "+N more". */
+const ECHO_LIMIT = 20;
+/** Longest echoed handle; a longer string is cut and marked. */
+const ECHO_HANDLE_MAX = 80;
+
+/**
+ * A caller-supplied handle made safe to echo: control characters (newlines included)
+ * removed, so no input can forge a line of the refusal, and cut to a sane length.
+ */
+function echoed(handle: string): string {
+  const clean = handle.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+  return clean.length > ECHO_HANDLE_MAX ? `${clean.slice(0, ECHO_HANDLE_MAX)}…` : clean;
+}
+
+/** At most ECHO_LIMIT echoed handles, then a count of the rest. */
+function echoList(caller: readonly string[]): string {
+  const shown = caller.slice(0, ECHO_LIMIT).map(echoed);
+  const rest = caller.length - shown.length;
+  return [...shown, ...(rest > 0 ? [`+${rest} more`] : [])].join(", ");
+}
+
+/**
+ * The refusal for a list that is not exactly the members, naming what is wrong. The
+ * missing and current lists are the milestone's own handles; anything taken from the
+ * caller's list is bounded and sanitised (echoList). The list's own length is bounded
+ * by the surfaces (t-12, t-13).
+ */
 function listRefusal(state: OrderState, specHandles: readonly string[]): ValidationError | null {
   const memberHandles = new Set(state.members.map((m) => m.handle));
   const seen = new Set<string>();
@@ -153,8 +185,8 @@ function listRefusal(state: OrderState, specHandles: readonly string[]): Validat
   const lines = [
     `The order for ${ms} must name each of its ${state.members.length} Specs that are not Done, exactly once.`,
     ...(missing.length ? [`Missing: ${missing.join(", ")}`] : []),
-    ...(extra.length ? [`Not in ${ms}'s order of work (not a member, archived, or Done): ${extra.join(", ")}`] : []),
-    ...(twice.size ? [`Named more than once: ${[...twice].join(", ")}`] : []),
+    ...(extra.length ? [`Not in ${ms}'s order of work (not a member, archived, or Done): ${echoList(extra)}`] : []),
+    ...(twice.size ? [`Named more than once: ${echoList([...twice])}`] : []),
     `Current order: ${state.members.length ? state.members.map((m) => m.handle).join(", ") : "(none)"}`,
   ];
   return new ValidationError(lines.join("\n"));
@@ -236,7 +268,7 @@ export async function reorderMilestoneSpecs(
             plan.moves.map((m) => sql`(${m.id}::uuid, ${m.boardKey}::text)`),
             sql`, `,
           );
-          await tx.execute(sql`
+          const written = (await tx.execute(sql`
             UPDATE documents AS d
                SET board_key         = v.board_key,
                    placed_by_user_id = ${actor.actorUserId}::uuid,
@@ -247,7 +279,15 @@ export async function reorderMilestoneSpecs(
              WHERE d.id = v.id
                AND d.memex_id = ${memexId}::uuid
                AND d.doc_type = 'spec'
-          `);
+            RETURNING d.id
+          `)) as unknown as Array<{ id: string }>;
+          // The rows are locked and were just re-read, so this cannot fall short; if it
+          // ever does, roll the whole order back rather than leave it half applied.
+          if (written.length !== plan.moves.length) {
+            throw new Error(
+              `milestone order for ${state.milestone.handle} wrote ${written.length} of ${plan.moves.length} Specs; rolled back`,
+            );
+          }
         }
         return { ...state.milestone, order: plan.order, moved: plan.moves.map((m) => m.handle) };
       }),
