@@ -32,7 +32,7 @@ import { SeeGreenStep } from './SeeGreenStep';
 const AC2 = 'mindset-prod/memex-building-itself/specs/spec-324/acs/ac-2';
 
 beforeEach(() => {
-  fetchJourneyStateApi.mockReset().mockResolvedValue({ milestones: {} });
+  fetchJourneyStateApi.mockReset().mockResolvedValue({ journeyMilestones: {} });
   postJourneyEventApi.mockReset();
   updateProfileApi.mockReset().mockResolvedValue({ needsOnboarding: false });
   // jsdom has no clipboard; the copy steps fire onCopy in writeText().then().

@@ -54,7 +54,7 @@ type Step = { id: string; attained: boolean };
 
 function stateFor(currentStepId: string, steps: Step[], over: Record<string, unknown> = {}) {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: false,
       mcpConnected: false,
       mcpToolCalled: false,

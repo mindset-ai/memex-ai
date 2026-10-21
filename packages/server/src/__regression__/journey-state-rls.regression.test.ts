@@ -1,7 +1,7 @@
 // spec-303 journey-state — RLS regression gate for migration 0098.
 //
 // THE BUG THIS PINS
-//   getUserMilestones() counts the acting user's OWN rows across documents/acs/
+//   getUserJourneyMilestones() counts the acting user's OWN rows across documents/acs/
 //   decisions. Those are USER-scoped and CROSS-memex, so /api/me/journey-state
 //   runs with no app.memex_id GUC. Under the runtime role `memex_app` (non-owner,
 //   always subject to RLS — spec-257 dec-1) the memex-only isolation policy
@@ -35,12 +35,12 @@ import {
   users,
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
-import { getUserMilestones } from "../services/journey-state.js";
+import { getUserJourneyMilestones } from "../services/journey-state.js";
 
 const DB_URL =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/memex";
 
-describe("regression: journey-state milestones under RLS as memex_app (0098)", () => {
+describe("regression: journey-state journeyMilestones under RLS as memex_app (0098)", () => {
   let memexId: string;
   let namespaceId: string;
   let orgId: string | null;
@@ -130,7 +130,7 @@ describe("regression: journey-state milestones under RLS as memex_app (0098)", (
   });
 
   // The production path, simulated: memex_app role, no app.memex_id, and with /
-  // without app.user_id. Returns the three milestone counts the journey reads.
+  // without app.user_id. Returns the three journeyMilestone counts the journey reads.
   async function countsAsMemexApp(withUserGuc: boolean) {
     const superSql = postgres(DB_URL, { max: 1 });
     try {
@@ -233,12 +233,12 @@ describe("regression: journey-state milestones under RLS as memex_app (0098)", (
     }
   });
 
-  it("getUserMilestones derives the right milestones for the acting user", async () => {
+  it("getUserJourneyMilestones derives the right journeyMilestones for the acting user", async () => {
     // Higher-level guard on the wiring + queries. Runs through runWithUserId
     // (which sets app.user_id); the default test role bypasses RLS, so this
     // asserts query correctness, while the memex_app blocks above assert the
     // policy. Together they cover both halves.
-    const m = await getUserMilestones(userId);
+    const m = await getUserJourneyMilestones(userId);
     expect(m.hasSpec).toBe(true);
     expect(m.hasAc).toBe(true);
     expect(m.hasResolvedDecision).toBe(true);

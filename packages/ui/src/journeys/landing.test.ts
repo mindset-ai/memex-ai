@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { shouldLandOnHome } from './landing';
-import type { JourneyStateResponse } from '../api/journey';
+import type { JourneyState } from '../api/journey';
 
 // spec-421 dec-5 / issue-1 — the first-load landing predicate. Pure, read-only:
 // the user has "finished getting started" once they've created their first spec
-// (the hasSpec milestone). hasSpec ⇒ go to Specs (false); no spec yet / unknown ⇒ Home (true).
+// (the hasSpec journeyMilestone). hasSpec ⇒ go to Specs (false); no spec yet / unknown ⇒ Home (true).
 const ACS = 'mindset-prod/memex-building-itself/specs/spec-421/acs';
 
-function stateWithSpec(hasSpec: boolean): JourneyStateResponse {
+function stateWithSpec(hasSpec: boolean): JourneyState {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: true,
       mcpToolCalled: false,
@@ -48,7 +48,7 @@ describe('shouldLandOnHome — first-load landing predicate (spec-421 dec-5)', (
     expect(shouldLandOnHome(null)).toBe(true);
   });
 
-  it('does NOT require the full SDD loop — a first spec is enough, even with later milestones unmet', () => {
+  it('does NOT require the full SDD loop — a first spec is enough, even with later journeyMilestones unmet', () => {
     tagAc(`${ACS}/ac-15`);
     // hasResolvedDecision / hasAc / planGrounded all false, but the user has a spec:
     // they are engaged and go to Specs. (isJourneyGraduated would keep them on Home.)

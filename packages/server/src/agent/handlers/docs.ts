@@ -78,7 +78,9 @@ import {
   toButtonPrompt,
   GET_PROMPT_PROSE,
   type Phase,
+  compareBoardOrder,
 } from "@memex/shared";
+import type { DocSummary } from "../../types/index.js";
 import {
   formatState,
   fullDocState,
@@ -246,6 +248,15 @@ export async function updateDocVerb(
   return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
 }
 
+/** Board order for Spec summaries; a summary without a key (never a Spec, by the
+ *  database CHECK) sorts last rather than throwing. */
+function byBoardOrder(a: DocSummary, b: DocSummary): number {
+  if (a.boardKey == null || b.boardKey == null) {
+    return a.boardKey == null ? (b.boardKey == null ? 0 : 1) : -1;
+  }
+  return compareBoardOrder({ boardKey: a.boardKey, id: a.id }, { boardKey: b.boardKey, id: b.id });
+}
+
 export const docsTools: ToolSpec[] = [
   {
     name: "get_information",
@@ -299,7 +310,8 @@ export const docsTools: ToolSpec[] = [
       "List Specs in a Memex with decision/task counts and lineage. " +
       "By DEFAULT this returns Specs in EVERY phase — draft, specify, build, verify and done — and excludes only ARCHIVED ones. Superseded Specs are included, each row carrying its successor. " +
       "The response header states how many Specs exist, how many are shown, and how many were withheld as archived, so an answer drawn from a filtered set is never mistaken for an answer drawn from all of them. " +
-      "Pass `statusIn` to NARROW to particular phases (e.g. the active working set). Pass `docType` to filter by document type (defaults to 'spec'). Pass `tags` to narrow to Specs carrying the given tags — facet semantics: AND across different scopes, OR within one scope.",
+      "Pass `statusIn` to NARROW to particular phases (e.g. the active working set). Pass `docType` to filter by document type (defaults to 'spec'). Pass `tags` to narrow to Specs carrying the given tags — facet semantics: AND across different scopes, OR within one scope. " +
+      "Specs come back in the Memex's board order, top of the board first — the one shared priority order `spec(verb: 'place')` changes (a filtered list keeps that order). Other document types are listed newest first.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       docType: z
@@ -356,7 +368,13 @@ export const docsTools: ToolSpec[] = [
       });
 
       const archivedCount = everything.filter((d) => d.archivedAt).length;
-      const live = everything.filter((d) => !d.archivedAt);
+      // spec-455 t-5 (ac-10): Specs are listed in BOARD order (board_key, then id —
+      // the order the board shows), so an agent can read the order before placing
+      // relative to it. Sorted here, for this list only: listDocs keeps its
+      // newest-first order for the REST consumers that rely on it. Keys are never
+      // rendered — the position in the list IS the order.
+      const unarchived = everything.filter((d) => !d.archivedAt);
+      const live = docTypeArg === "spec" ? [...unarchived].sort(byBoardOrder) : unarchived;
       const docs =
         statusNarrow && statusNarrow.length > 0
           ? live.filter((d) => statusNarrow.includes(d.status))

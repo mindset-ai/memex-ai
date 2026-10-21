@@ -10,7 +10,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-305/acs
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { acVerified: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { acVerified: false } });
 });
 
 describe('SeeGreenStep', () => {
@@ -22,7 +22,7 @@ describe('SeeGreenStep', () => {
   });
   it('celebrates + advances when the AC goes green (acVerified)', async () => {
     tagAc(AC(5));
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { acVerified: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { acVerified: true } });
     const onComplete = vi.fn();
     render(<SeeGreenStep onComplete={onComplete} />);
     expect(await screen.findByTestId('see-green-done')).toBeInTheDocument();

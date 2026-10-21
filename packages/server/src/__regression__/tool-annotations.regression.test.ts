@@ -177,6 +177,8 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "set_sensitive:set-sensitive",
   "spec:update",
   "spec:supersede",
+  // spec-455 t-5: placeSpecs UPDATEs board_key + placed_* on Spec rows; it never deletes.
+  "spec:place",
   "task:create",
   "task:update",
   "write_qa_report:write-qa-report",

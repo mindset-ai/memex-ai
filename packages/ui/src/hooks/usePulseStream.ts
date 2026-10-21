@@ -14,8 +14,9 @@ import type {
  * Opens the per-Memex doc-events SSE stream with `?include=all` so EVERY action
  * (mutations AND the b-60 read actions viewed/searched/assessed/called) is
  * delivered, and surfaces each incoming `ChangeEvent` as a normalised
- * `ActivityRow` via the `onRow` callback. Also exposes the latest row and a
- * connection `status` for the "● Live" status line.
+ * `ActivityRow` via the `onRow` callback. Also exposes a connection `status`
+ * for the "● Live" status line. Rows reach the consumer ONLY through `onRow`,
+ * where Pulse applies the non-timeline filter (spec-455 t-4).
  *
  * Reuses the exact EventSource-over-fetch + exponential-backoff reconnect
  * pattern from `useDocChangeStream`, including the std-8 / doc-16 dec-4
@@ -106,8 +107,6 @@ export interface UsePulseStreamOptions {
 }
 
 export interface UsePulseStreamResult {
-  /** The most recent live row, or null before the first event. */
-  latest: ActivityRow | null;
   /** Live-connection health for the "● Live" status line. */
   status: PulseConnectionStatus;
 }
@@ -122,7 +121,6 @@ export function usePulseStream(
   const onReconnectRef = useRef(options.onReconnect);
   onReconnectRef.current = options.onReconnect;
 
-  const [latest, setLatest] = useState<ActivityRow | null>(null);
   const [status, setStatus] = useState<PulseConnectionStatus>('connecting');
 
   // Heartbeat tracking lives in refs so the watchdog interval can read the
@@ -220,9 +218,7 @@ export function usePulseStream(
             if (eventType === 'doc_change' && dataLine && mounted) {
               try {
                 const parsed = JSON.parse(dataLine) as ChangeEventWire;
-                const row = changeEventToRow(parsed);
-                setLatest(row);
-                onRowRef.current?.(row);
+                onRowRef.current?.(changeEventToRow(parsed));
               } catch {
                 // Malformed frame — skip it; the stream stays healthy.
               }
@@ -254,5 +250,5 @@ export function usePulseStream(
     };
   }, [token, markBeat]);
 
-  return { latest, status };
+  return { status };
 }

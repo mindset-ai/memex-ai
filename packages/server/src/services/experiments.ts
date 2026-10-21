@@ -236,11 +236,11 @@ export type ExperimentOutcome = "pending" | "succeeded" | "failed";
 
 /**
  * Has the user authored their OWN first REAL spec since `since`? This reuses the
- * EXACT predicate journey-state's `hasSpec` milestone uses (journey-state.ts
+ * EXACT predicate journey-state's `hasSpec` journeyMilestone uses (journey-state.ts
  * ~L108-117): a `documents` row with createdByUserId = the user, docType='spec',
  * isDemo=false — the canonical "real spec" signal. The ONLY addition is the
  * `created_at > since` bound the verdict requires ("at any point AFTER assignment"),
- * which `getUserMilestones()` cannot express — so this is the SAME definition of a
+ * which `getUserJourneyMilestones()` cannot express — so this is the SAME definition of a
  * real spec, narrowed in time, not a divergent one.
  *
  * `documents` is RLS-governed, so this runs under journey-state's runWithUserId

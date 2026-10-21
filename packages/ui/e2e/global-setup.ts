@@ -10,10 +10,13 @@
 // the onboarding journey deliberately clears the name to walk that screen (the
 // per-test fixture re-asserts the name so it can't leak forward).
 
+import { chromium } from "@playwright/test";
 import {
   ensureUser,
+  getPersonalMemexByEmail,
   setUserName,
   setIdentityConfirmed,
+  tenantPath,
   DEV_EMAIL,
   DEV_NAME,
 } from "./helpers/index.js";
@@ -58,6 +61,31 @@ async function assertServerBelongsToThisWorkspace(): Promise<void> {
   );
 }
 
+// Render the Specs board once before any journey. Vite compiles the app on first
+// request, and on a loaded machine that first render has taken over 15s, so
+// whichever journey ran first spent its board wait on the compiler instead of
+// on the board (spec-455 t-7 review). Warming here lets every journey keep a
+// short, honest wait. A warm-up that fails does not stop the suite: the
+// journeys still assert the board themselves. But it says so, so a slow first
+// test is not a mystery.
+async function warmTheBoard(): Promise<void> {
+  const memex = await getPersonalMemexByEmail(DEV_EMAIL);
+  if (!memex) {
+    console.warn(`[global-setup] board warm-up skipped: no personal memex for ${DEV_EMAIL}`);
+    return;
+  }
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/specs"));
+    await page.getByRole("heading", { name: "Specs" }).waitFor({ state: "visible", timeout: 120_000 });
+  } catch (err) {
+    console.warn("[global-setup] board warm-up did not finish; the first journey may be slow:", err);
+  } finally {
+    await browser.close();
+  }
+}
+
 export default async function globalSetup(): Promise<void> {
   await assertServerBelongsToThisWorkspace();
   // ensureUser provisions dev@memex.ai + its personal namespace/memex through the
@@ -67,6 +95,9 @@ export default async function globalSetup(): Promise<void> {
   // spec-305: needsOnboarding now keys off identity_confirmed_at (not !name), so stamp
   // the dev user identity-confirmed too — otherwise every journey is redirected to /onboarding.
   await setIdentityConfirmed(DEV_EMAIL, true);
+  // After the dev user is named and confirmed, so the warm-up renders the board
+  // rather than Onboarding.
+  await warmTheBoard();
   // spec-507 + spec-508: the welcome-video and voice-greeting pre-stamps that used to
   // close this function are gone along with the first-run gates they defended against.
 }

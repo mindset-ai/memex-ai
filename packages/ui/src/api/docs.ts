@@ -426,6 +426,35 @@ export async function updateDocStatus(
   }
 }
 
+/**
+ * spec-455 t-5 — where a placement drops Specs in the Memex's one board order:
+ * directly after or before one Spec (by handle), or at the top. Never a position
+ * or a key — placement is always relative, and the last write wins.
+ */
+export type PlacementTarget = { after: string } | { before: string } | { top: true };
+
+export interface PlacementResult {
+  /** The placed Specs, in the order given, with the board keys they now hold. */
+  placed: Array<{ handle: string; boardKey: string }>;
+}
+
+/**
+ * spec-455 t-5 — place Specs on the board: `handles` land, in the order given, at
+ * `target`. A board drag is the one-handle case. Refused with a 404 for a handle
+ * that is not an active Spec of this Memex (or a caller without write access), and
+ * a 400 for a malformed request; never refused because of where it places.
+ */
+export async function placeSpecs(
+  handles: readonly string[],
+  target: PlacementTarget,
+): Promise<PlacementResult> {
+  return fetchJsonRaw<PlacementResult>(fetchWithRetry, `${tBase()}/docs/placement`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ handles, ...target }),
+  });
+}
+
 export async function updateDocTitle(docId: string, title: string): Promise<void> {
   const res = await fetchWithRetry(`${tBase()}/docs/${docId}/title`, {
     method: 'POST',
