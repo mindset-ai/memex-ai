@@ -215,7 +215,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'search_memex',
     summary:
-      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex.',
+      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex; also finds a Spec by part of its title.',
     args: 'search_memex(memex?, query, kind?, includeArchived?, includeCurrentDoc?, limit?)',
     group: 'read',
     resource: 'memex',

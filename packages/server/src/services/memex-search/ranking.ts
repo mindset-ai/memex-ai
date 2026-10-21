@@ -16,6 +16,7 @@ import type {
   MemexSlugs,
   SearchStrategy,
   SectionRow,
+  SpecTitleRow,
 } from "./types.js";
 
 // Reciprocal-rank-fusion constant. 60 is the canonical default from the
@@ -23,6 +24,25 @@ import type {
 // higher k flattens the curve. Keep at 60 unless we have measurements that
 // disagree.
 const RRF_K = 60;
+
+// spec-590 dec-17: what a Spec title match is worth, in two strengths (t-27 review,
+// MEDIUM-1).
+//
+// WORD-START (the text starts a word of the title, or is the whole title): the weight
+// of a TOP-ranked RRF arm, whatever its place in the title lane — not 1/(K + rank + 1)
+// like the text arms. A title is a curated name, and someone who types the start of a
+// word in it means that Spec; ranking the 5th such hit at 1/(K+5) would let the top
+// text-only hit outrank it. So a word-start title hit ranks at least as high as any
+// content hit that matched on ONE arm: ties go to the title hit, because these rows are
+// added before the text arms and the sort is stable. Only a content hit that also scores
+// on a second arm (FTS + vector, prod) can outrank it.
+//
+// MID-WORD ("art" in "start"): a weaker signal, rank-decayed 1/(K + i + 1) by its place
+// in the title lane like any other arm, and added AFTER the text arms so a tie goes to
+// the content hit. It never outranks a single-arm content hit at the same rank.
+//
+// A Spec matched by title AND text sums both, so it ranks above either alone.
+const TITLE_MATCH_SCORE = 1 / (RRF_K + 1);
 
 interface AccumulatorEntry {
   id: string;
@@ -79,6 +99,7 @@ export function mergeWithRrf(
   decisionVector: DecisionRow[],
   issueFts: IssueRow[],
   issueVector: IssueRow[],
+  specTitles: SpecTitleRow[],
   slugs: MemexSlugs,
   limit: number,
 ): MemexSearchHit[] {
@@ -144,6 +165,40 @@ export function mergeWithRrf(
           lastUpdatedAt: toIso(r.updated_at),
         });
       }
+    }
+  }
+
+  // spec-590 dec-17: Spec title hits share the `doc:` key with the section arms, so a
+  // Spec matched by title and text is ONE hit. A title row has no matched section; the
+  // WHO/WHEN it carries (latest section, else creator) is the fallback byline, and
+  // authorAtMillis stays -Infinity so any matched section still claims the byline
+  // exactly as it did before this lane existed.
+  // `wordStart` picks which rows this pass takes; `i` is the row's place in the whole
+  // title lane, which is what a mid-word hit's rank decay counts from.
+  function addSpecTitleRows(rows: SpecTitleRow[], wordStart: boolean): void {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.word_start !== wordStart) continue;
+      const key = `doc:${r.doc_id}`;
+      const entry: AccumulatorEntry = acc.get(key) ?? {
+        id: r.doc_id,
+        parentDocId: r.doc_id,
+        kind: kindForDocType(r.doc_type),
+        path: buildDocPath(slugs, r.doc_type, r.doc_handle),
+        title: r.doc_title,
+        status: r.doc_status,
+        score: 0,
+        strategies: new Set<SearchStrategy>(),
+        sectionsByVia: new Map(),
+        authorName: r.author_name?.trim() || null,
+        lastUpdatedAt: toIso(r.updated_at),
+        authorAtMillis: -Infinity,
+        recencyAt: toIso(r.updated_at),
+        recencyVerb: "updated",
+      };
+      acc.set(key, entry);
+      entry.score += wordStart ? TITLE_MATCH_SCORE : 1 / (RRF_K + i + 1);
+      entry.strategies.add("title");
     }
   }
 
@@ -225,12 +280,16 @@ export function mergeWithRrf(
     }
   }
 
+  // Word-start title hits first, so on an equal score they keep the earlier place (stable
+  // sort); mid-word title hits last, so on an equal score the content hit does.
+  addSpecTitleRows(specTitles, true);
   addSectionRows(sectionFts, "fts");
   addSectionRows(sectionVector, "vector");
   addDecisionRows(decisionFts, "fts");
   addDecisionRows(decisionVector, "vector");
   addIssueRows(issueFts, "fts");
   addIssueRows(issueVector, "vector");
+  addSpecTitleRows(specTitles, false);
 
   const results: MemexSearchHit[] = Array.from(acc.values()).map((e) => ({
     id: e.id,

@@ -24,8 +24,8 @@ import {
 //   2. New milestone with an owner, an assignee and a new tag, no target: its page
 //      opens in Plan.
 //   3. "Problem space" from its chip, a reference link and a milestone AC.
-//   4. Search and Add two existing Specs: each carries the tag, and the second, which
-//      sat ABOVE the first on the board, now sits directly after it.
+//   4. Search by title and Add two existing Specs: each carries the tag, and the
+//      second, which sat ABOVE the first on the board, now sits directly after it.
 //   5. Add a Spec already in Build: the "in Build or Verify while this milestone is in
 //      Plan" warning shows, as the server wrote it.
 //   6. Copy prompt for a coding agent: the dialog and the clipboard hold the
@@ -46,11 +46,13 @@ import {
 // and every name is made up (std-31). Navigation is path-based [per std-2].
 
 const AC42 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-42";
+// dec-17 (t-27): the page's Spec search finds each Spec by its title, whole or in part.
+const AC51 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-51";
 
 const T1 =
   "an org admin switches Milestones on, plans a milestone through its page, starts it, and a drag in Order of work matches the filtered board";
 
-const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC42] };
+const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC42, AC51] };
 
 // Hand-rolled as journeys 100 and 101 do: installAcEmission's structural test type does
 // not accept the fixture-extended `test` under --strict, and this file type-checks strict.
@@ -90,18 +92,19 @@ const SPEC = {
 } as const;
 const UNIVERSE: readonly string[] = Object.values(SPEC);
 
-/**
- * Each Spec's purpose, and the words a person types to find it. The page's search is
- * the Memex content search (dec-4: the same search a coding agent runs), which matches
- * section text and exact handles, not titles, so each query is words from its purpose.
- */
+/** Each Spec's purpose. None of them says the words a person types to find the Spec. */
 const PURPOSE = {
   intake: "Capture each returned lantern at the depot counter with its condition.",
   export: "Produce a weekly spreadsheet of lantern stock per depot for the regional office.",
   alerts: "Warn a depot lead when lantern stock falls below the reorder threshold.",
   wren: "Keep free-form notes about field visits.",
 } as const;
-const QUERY = { intake: "returned condition", export: "weekly spreadsheet", alerts: "reorder threshold" } as const;
+/**
+ * What a person types to find each Spec: its title, whole or in part (dec-4, dec-17: the
+ * page's search is the same Memex search a coding agent runs, and it matches titles).
+ * The export is searched by its exact title, the case journey A first found failing.
+ */
+const QUERY = { intake: "intake form", export: SPEC.export, alerts: "ALERTS" } as const;
 
 // ── The milestone as the server reads it ────────────────────────────────────
 

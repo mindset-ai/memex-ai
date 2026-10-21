@@ -6,8 +6,9 @@
 //
 // Response envelope (spec-64 t-1 ac-6): `{ jumpTo, assigned, content }`.
 //   - content  — MemexSearchHit[] from searchMemex, projected to the public
-//                shape (UUIDs stripped per ac-7).
-//   - jumpTo   — spec-64 t-2 (ac-17/ac-18): exact handle resolution
+//                shape (UUIDs stripped per ac-7), less any doc already in
+//                jumpTo (spec-590 dec-17: one doc is never listed twice).
+//   - jumpTo  — spec-64 t-2 (ac-17/ac-18): exact handle resolution
 //                (spec-N/std-N/doc-N) + case-insensitive Spec title-substring,
 //                via services/memex-search.ts:resolveJumpTo. Same public,
 //                UUID-stripped shape as content.
@@ -135,12 +136,23 @@ search.get("/", async (c) => {
   // independent of the caller; assigned is keyed off the `@<name>` token, never
   // off the caller's identity (so `c.get("currentUserId")` — which may be null
   // for an anonymous public-memex read — is deliberately not consulted; the
-  // public-read contract holds, returning empty rather than 401). Run content +
-  // jumpTo in parallel since neither depends on the other.
-  const [hits, jumpToHits] = await Promise.all([
-    searchMemex(memexId, query, { kind, limit }),
-    resolveJumpTo(memexId, query),
-  ]);
+  // public-read contract holds, returning empty rather than 401).
+  //
+  // spec-590 dec-17 (ac-51): searchMemex matches Spec titles and exact handles, as the
+  // Jump-to lane does, so one doc would otherwise be listed in both tiers. jumpTo runs
+  // FIRST and its doc ids go to searchMemex as `excludeDocIds`, which leaves them out
+  // before the result cap (t-27 review HIGH-1: filtering the capped content afterwards
+  // let title hits fill every place and then emptied most of them). A decision or issue
+  // under a jumped Spec is its own hit and stays. Chosen over over-fetching and slicing:
+  // that needs a guessed margin and still fails when the overlap exceeds it, whereas this
+  // is exact. The cost is that the two no longer run in parallel; jumpTo is a few
+  // indexed lookups plus one title query capped at 5.
+  const jumpToHits = await resolveJumpTo(memexId, query);
+  const hits = await searchMemex(memexId, query, {
+    kind,
+    limit,
+    excludeDocIds: jumpToHits.map((h) => h.id),
+  });
 
   // spec-64 t-2 (ac-19): the `assigned` lane is populated ONLY for an `@<name>`
   // query. Resolve the name to active org member(s) the same way the Specs board
