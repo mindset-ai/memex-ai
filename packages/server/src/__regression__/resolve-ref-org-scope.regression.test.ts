@@ -21,8 +21,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // resolveRefForUser → the Org-scope check silently becomes a no-op for ref-based
 // tool calls. The result is a cross-Org leak invisible to existing tests.
 
-vi.mock("../mcp/auth.js", () => ({
+vi.mock("../mcp/auth.js", async (importOriginal) => ({
+  // The real error class, so resolveRefForUser can tell a std-7 refusal from a crash.
+  McpAuthError: (await importOriginal<typeof import("../mcp/auth.js")>()).McpAuthError,
   assertReadAccessForMemex: vi.fn(),
+  // spec-596 t-4: the Memex-level pre-gate that runs before the canonical resolver.
+  resolveWorkspaceForRead: vi.fn(),
 }));
 
 vi.mock("../services/resolver.js", () => ({
@@ -30,7 +34,7 @@ vi.mock("../services/resolver.js", () => ({
 }));
 
 import { resolveRefForUser } from "../mcp/tools.js";
-import { assertReadAccessForMemex } from "../mcp/auth.js";
+import { assertReadAccessForMemex, McpAuthError, resolveWorkspaceForRead } from "../mcp/auth.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 
 const USER_ID = "user-1";
@@ -60,6 +64,30 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
   beforeEach(() => {
     vi.mocked(assertReadAccessForMemex).mockReset();
     vi.mocked(resolveCanonicalRef).mockReset();
+    vi.mocked(resolveWorkspaceForRead).mockReset();
+    vi.mocked(resolveWorkspaceForRead).mockResolvedValue({ memexId: MEMEX_ID, readOnly: false });
+  });
+
+  it("spec-596 t-4: the pre-gate also threads orgFilter, and runs BEFORE the canonical resolver", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockResolvedValue({ readOnly: false });
+
+    await resolveRefForUser(USER_ID, REF, ORG_A);
+
+    expect(resolveWorkspaceForRead).toHaveBeenCalledWith(USER_ID, MEMEX_LABEL, ORG_A);
+    expect(vi.mocked(resolveWorkspaceForRead).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(resolveCanonicalRef).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("spec-596 t-4: on a pre-gate refusal the caller gets THAT refusal, never the resolver's reason", async () => {
+    const refusal = new McpAuthError('Memex "acme/work" not found. Call list_memexes() to see the Memexes you can access.');
+    vi.mocked(resolveWorkspaceForRead).mockRejectedValue(refusal);
+    // The resolver still runs (only it can find a rename redirect), and here finds nothing.
+    vi.mocked(resolveCanonicalRef).mockResolvedValue({ notFound: true, reason: "doc_not_found: spec-1" } as never);
+
+    await expect(resolveRefForUser(USER_ID, REF, ORG_B)).rejects.toBe(refusal);
+    expect(assertReadAccessForMemex).not.toHaveBeenCalled();
   });
 
   it("PAT path — orgFilter=undefined → assertReadAccessForMemex called with undefined orgFilter (legacy behaviour)", async () => {
@@ -97,12 +125,12 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
     happyPathResolver();
     vi.mocked(assertReadAccessForMemex).mockRejectedValue(
       new Error(
-        'You are not a member of Memex "memex-A". Use list_memexes() to see your Memexes.',
+        'Memex "acme/memex-A" not found. Call list_memexes() to see the Memexes you can access.',
       ),
     );
 
     await expect(resolveRefForUser(USER_ID, REF, ORG_A)).rejects.toThrow(
-      /not a member of Memex/,
+      /not found/,
     );
 
     // The 4th positional argument is the OAuth Org scope — must be the same value

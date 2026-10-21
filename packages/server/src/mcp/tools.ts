@@ -715,6 +715,18 @@ export function createMcpServer(
 // spec-111 t-4: returns ResolvedRef extended with `readOnly`. The dispatch
 // wrapper reads it to gate write tools; the value is stripped back to a plain
 // ResolvedRef before it reaches the spec handler (which never sees readOnly).
+// spec-596 t-4: run a workspace gate and hand back its std-7 refusal instead of
+// throwing it, so the caller can decide when to surface it. Any other error throws.
+async function refusalOf(gate: () => Promise<unknown>): Promise<McpAuthError | null> {
+  try {
+    await gate();
+    return null;
+  } catch (err) {
+    if (err instanceof McpAuthError) return err;
+    throw err;
+  }
+}
+
 export async function resolveRefForUser(
   userId: string,
   ref: string,
@@ -724,12 +736,39 @@ export async function resolveRefForUser(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
+  // spec-596 t-4 (std-7): gate the Memex BEFORE trusting the canonical resolver.
+  // The resolver takes no caller identity and its not-found `reason` names which
+  // part was missing, so letting it answer first told a stranger a private Memex
+  // from a missing one — and enumerated its spec-N. A Memex the caller cannot
+  // read refuses exactly like one that does not exist.
+  //
+  // A refused gate is held, not thrown at once: an old path after a namespace /
+  // Memex rename no longer resolves, and only the resolver's redirect lookup can
+  // say where it went. That answer is gated in turn — the redirect is told only
+  // to a caller who can read its TARGET, so it never names a private Memex's new
+  // home to a stranger.
+  const refused = await refusalOf(() =>
+    resolveWorkspaceForRead(userId, `${parsed.ref.namespace}/${parsed.ref.memex}`, orgFilter),
+  );
   const result = await resolveCanonicalRef(parsed.ref);
   if ("redirected" in result) {
+    const target = parseRef(result.newRef);
+    const targetRefused = target.ok
+      ? await refusalOf(() =>
+          resolveWorkspaceForRead(userId, `${target.ref.namespace}/${target.ref.memex}`, orgFilter),
+        )
+      : refused;
+    if (targetRefused) {
+      // Unreadable source: its own refusal. Readable source moved into a Memex
+      // the caller can't read: answer like a missing ref — the target's refusal
+      // would name the private destination.
+      throw refused ?? new NotFoundError(`Ref "${ref}" not found (${result.missReason})`);
+    }
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
   }
+  if (refused) throw refused;
   if ("notFound" in result) {
     throw new NotFoundError(`Ref "${ref}" not found (${result.reason})`);
   }

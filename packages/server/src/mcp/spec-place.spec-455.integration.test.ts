@@ -380,18 +380,16 @@ describe("spec(verb: place) — one Memex, one not-found (ac-23)", () => {
     const res = await callTool(userId, { verb: "place", ref: ref(foreign, "main", foreignNs), top: true });
     expect(res.isError).toBe(true);
     expect(text(res)).toBe(
-      `You are not a member of Memex "${foreignNs}". Use list_memexes() to see your Memexes.`,
+      `Memex "${foreignNs}/main" not found. Call list_memexes() to see the Memexes you can access.`,
     );
     expect((await rowOf(foreign, foreignMemexId)).placedChannel).toBeNull();
 
-    // KNOWN GAP, not this verb's: the shared MCP Memex resolver (mcp/auth.ts
-    // resolveWorkspace) words a missing namespace differently from a Memex the
-    // caller is not a member of, for EVERY Memex-scoped tool. `place` inherits it
-    // rather than special-casing it; pinned here so a fix there shows up as a diff.
+    // spec-596 t-4 closed the gap this test used to pin: a missing namespace and a
+    // Memex the caller is not a member of now read identically (std-7).
     const ghostNs = `${foreignNs}x`;
     const ghost = await callTool(userId, { verb: "place", ref: ref(foreign, "main", ghostNs), top: true });
     expect(ghost.isError).toBe(true);
-    expect(text(ghost)).toBe(`Namespace "${ghostNs}" not found. Call list_memexes() to see available identifiers.`);
+    expect(text(ghost).replace(ghostNs, "<ns>")).toBe(text(res).replace(foreignNs, "<ns>"));
   });
 
   it("a signed-in visitor of a PUBLIC Memex is refused: placement is a write", async () => {
