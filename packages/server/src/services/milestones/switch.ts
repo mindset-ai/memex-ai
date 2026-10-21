@@ -10,14 +10,14 @@
 // bound-tag guards and scope history (tag-binding.ts) deliberately do NOT consult this.
 
 import { eq } from "drizzle-orm";
-import { MILESTONES_DISABLED_CODE } from "@memex/shared";
+import { MILESTONES_DISABLED_CODE, MILESTONES_DISABLED_MESSAGE } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import { memexes } from "../../db/schema.js";
 import { NotFoundError } from "../../types/errors.js";
 
-/** The one refusal every milestone surface returns while the switch is off. */
-export const MILESTONES_DISABLED_MESSAGE =
-  "Milestones is not enabled for this Memex. An org admin can turn it on in Memex settings.";
+/** The one refusal every milestone surface returns while the switch is off. It lives in
+ *  @memex/shared so the web app's switched-off page shows the same sentence (t-14). */
+export { MILESTONES_DISABLED_MESSAGE };
 
 /** Machine-readable code on the refusal, so a surface can map it without matching text (@memex/shared). */
 export { MILESTONES_DISABLED_CODE };
