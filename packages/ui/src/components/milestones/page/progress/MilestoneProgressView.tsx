@@ -1,14 +1,21 @@
-// spec-590 — THE SEAM FOR t-17. The milestone page's In progress view (Design & UX §
-// In progress: fact tiles, the original plan line, Order of work, Scope changes).
+// spec-590 t-17 — the milestone page's In progress view (Design & UX § In progress; S10,
+// S11, S12, S15): the fact tiles, the original plan line, Order of work and Scope
+// changes. The shell (MilestoneShell.tsx) renders it for any stage other than Plan. The
+// days-to-target / Overdue pill beside the title is the shell header's
+// (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
 //
-// t-16 ships this minimal placeholder; t-17 replaces this file WHOLE, keeping the named
-// export `MilestoneProgressView` and its props, so the shell (MilestoneShell.tsx) never
-// needs editing. The shell renders it whenever the milestone's stage is not Plan.
-//
-// Until then it shows the original plan's line (never bare, dec-1) and the server's
-// facts as text.
+// Every fact and the original plan line are the server's text (t-7), shown as sent.
+// The view reads nothing on its own except the history's further pages; it re-reads the
+// milestone through `onChanged` after a write, and when Specs are reordered elsewhere
+// (usePlacementRefresh). `hold` pauses the shell's live refetches while an Order of work
+// move is in flight; it is optional until the shell passes it (t-16 follow-up).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
+import { FactTiles } from './facts/FactTiles';
+import { OriginalPlanLine } from './facts/OriginalPlanLine';
+import { OrderOfWork } from './order/OrderOfWork';
+import { ScopeChanges } from './scope/ScopeChanges';
+import { usePlacementRefresh } from './usePlacementRefresh';
 
 export interface MilestoneProgressViewProps {
   milestone: MilestoneDetail;
@@ -16,23 +23,22 @@ export interface MilestoneProgressViewProps {
   canWrite: boolean;
   /** Reload the milestone after a write. */
   onChanged: () => void;
+  /** Hold the page's live refetches; returns the release. */
+  hold?: () => () => void;
 }
 
-export function MilestoneProgressView({ milestone }: MilestoneProgressViewProps) {
-  const { facts, originalPlan } = milestone;
+export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
+  const placement = usePlacementRefresh(onChanged, hold);
   return (
-    <div data-testid="milestone-progress-view" className="space-y-3">
-      {originalPlan && (
-        <p data-testid="milestone-original-plan" className="text-sm text-secondary">
-          {originalPlan.text}
-        </p>
-      )}
-      <ul className="space-y-1 text-sm text-primary">
-        <li>{`Specs done ${facts.specsDone.text}`}</li>
-        <li>{`ACs accepted ${facts.acsAccepted.text}`}</li>
-        {facts.scope && <li>{`Scope: ${facts.scope.text}`}</li>}
-        <li>{`Target: ${facts.target.label}${facts.target.daysText ? ` · ${facts.target.daysText}` : ''}`}</li>
-      </ul>
+    <div data-testid="milestone-progress-view" className="space-y-6">
+      <div className="space-y-2">
+        <FactTiles facts={milestone.facts} />
+        <OriginalPlanLine plan={milestone.originalPlan} />
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
+        <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      </div>
     </div>
   );
 }
