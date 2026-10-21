@@ -39,7 +39,9 @@
 // The mode is NO KEY UPDATE, not FOR UPDATE (spec-590 t-24, ac-49; spec-455 t-9 reached
 // the same mode): the UPDATE writes board_key and placed_* only, no key column, so it
 // needs no more. It still conflicts with itself, so placements and spec-590's
-// `milestone order` (which locks the same way) still queue on shared rows. It does NOT
+// `milestone order` (which locks the same way) still queue on shared rows. (`milestone
+// order` takes no advisory lock: it mints no key and reads the keys it writes only after
+// locking those rows, so a compaction cannot interleave with it — see its header.) It does NOT
 // conflict with the KEY SHARE a foreign-key check takes, and FOR UPDATE would: with it,
 // "placement holds A and waits for B; a tag apply holds B and waits for the tag-scope
 // advisory lock; createMilestone holds that lock and waits for KEY SHARE on A

@@ -68,9 +68,11 @@
 // AFTER the tag transaction has committed, in placeSpecs' own transaction, behind
 // afterCommit (std-53); joining an archived milestone places nothing. It never runs
 // while the tag transaction is open, so the tag path's one Spec row lock and placeSpecs'
-// FOR UPDATE locks over several Spec rows (taken in id order) are never held together
-// by one transaction: no lock-order cycle with placeSpecs, a phase change or another tag
-// write (std-39 cl-2, cl-8). A failed placement leaves the join standing; the caller
+// locks — spec-455's per-Memex advisory lock (shared), then FOR NO KEY UPDATE over several
+// Spec rows in id order — are never held together by one transaction: no lock-order
+// cycle with placeSpecs, a phase change or another tag write (std-39 cl-2, cl-8). The
+// join lands after the milestone's last Spec wherever the joiner started, including a
+// new Spec that spec-455 t-9's insert trigger put at the top of its column. A failed placement leaves the join standing; the caller
 // gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";

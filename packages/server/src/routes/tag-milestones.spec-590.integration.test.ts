@@ -329,6 +329,26 @@ describe("join placement on the routes (ac-35)", () => {
     expect(order.indexOf(first.handle)).toBeLessThan(order.indexOf(last.handle));
   });
 
+  it("a Spec created after the milestone's Specs starts at the top of its column (spec-455 t-9), and joining still lands it after the last", async () => {
+    tagAc(AC(35));
+    const ms = await milestone();
+    const first = await makeSpec("Newest-first member one");
+    const last = await makeSpec("Newest-first member two");
+    for (const s of [first, last]) {
+      await tool("spec").handler({ verb: "update", ref: s.ref, tags: [ms.label] }, mcpCtx());
+    }
+    // Created with no key: 0165's trigger puts it at the top of the Draft column, above
+    // both members — the opposite end from where a new Spec landed before spec-455 t-9.
+    const newcomer = await makeSpec("Newest-first newcomer");
+    const before = await boardHandles([first.id, last.id, newcomer.id]);
+    expect(before.indexOf(newcomer.handle)).toBeLessThan(before.indexOf(first.handle));
+
+    await tool("spec").handler({ verb: "update", ref: newcomer.ref, tags: [ms.label] }, mcpCtx());
+
+    const after = await boardHandles([first.id, last.id, newcomer.id]);
+    expect(after).toEqual([first.handle, last.handle, newcomer.handle]);
+  });
+
   it("a failed placement: the MCP reply says updated, then the warning naming `spec place`; the tag stands", async () => {
     tagAc(AC(35));
     const ms = await milestone();
