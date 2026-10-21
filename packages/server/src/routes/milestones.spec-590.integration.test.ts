@@ -4,7 +4,8 @@
 // What this file proves (the service's own rules are covered under services/milestones):
 //   - who may read and write: a member reads and writes; a non-member gets the same 404
 //     an unknown Memex gets; a ref into a Memex the caller cannot read is the same 404 as
-//     one that does not exist (ac-37, REST part);
+//     one that does not exist (ac-37, REST part); a public-Memex visitor, who CAN read,
+//     gets spec-596's read-only 403 on every write;
 //   - the switch: with Milestones off, every route is a 404 whose body is the one fixed,
 //     actionable sentence, and nothing else (ac-38, REST part);
 //   - the service's refusals reach the client as 400s with their own words: references
@@ -41,12 +42,18 @@ import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { archiveDoc, createDocDraft, restoreDoc } from "../services/documents.js";
 import { MILESTONES_DISABLED_MESSAGE } from "../services/milestones/index.js";
+import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 import { ValidationError } from "../types/errors.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 // The strict session's refusal of a write that carries no session at all.
 const ANON_WRITE_STATUS = 401;
 const ANON_WRITE_BODY = { error: "Missing Authorization header" };
+// spec-596 dec-1/dec-2: a caller who CAN read the Memex (a public-Memex visitor) is
+// refused a write by the strict session's write gate, before any handler, with 403 and
+// the MCP read-only sentence. std-7's 404 stays for a caller who cannot read (ac-37).
+const READ_ONLY_WRITE_STATUS = 403;
+const READ_ONLY_WRITE_BODY = { error: READ_ONLY_PUBLIC_MESSAGE };
 const OWNER_NAME = "Milestone Routes Owner";
 const run = crypto.randomUUID().slice(0, 8);
 
@@ -216,10 +223,12 @@ describe("who may read and write milestones", () => {
     expect(await json(res)).toEqual(ANON_WRITE_BODY);
   });
 
-  it("a signed-in visitor of a public Memex reads milestones, but every write is the same 404 and writes nothing", async () => {
-    tagAc(AC(37));
-    // A recorded visit (spec-111): the strict session now admits the visitor with READ
-    // access, so the route's own write gate (std-4) is the only thing refusing the writes.
+  it("a signed-in visitor of a public Memex reads milestones, but every write is the read-only 403 and writes nothing", async () => {
+    // Not tagged ac-37: this caller CAN read the Memex, so its existence is not hidden
+    // from them (spec-596 dec-1). ac-37 is the cannot-read case, pinned above.
+    // A recorded visit (spec-111): the strict session admits the visitor with READ
+    // access, and its write gate (spec-596 t-1) refuses every write before the route's
+    // own std-4 check (canWriteMemex, kept as belt-and-braces) is reached.
     await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
     const ms = await createMs(pub, owner);
     const read = await call(outsider, "GET", at(pub, "/milestones"));
@@ -236,8 +245,8 @@ describe("who may read and write milestones", () => {
     ];
     for (const [method, path, body] of writes) {
       const res = await call(outsider, method, at(pub, path), body);
-      expect(res.status, `${method} ${path}`).toBe(404);
-      expect(await json(res), `${method} ${path}`).toEqual({ error: "Not found" });
+      expect(res.status, `${method} ${path}`).toBe(READ_ONLY_WRITE_STATUS);
+      expect(await json(res), `${method} ${path}`).toEqual(READ_ONLY_WRITE_BODY);
     }
     expect(await countMilestones()).toBe(before);
     const [row] = await db
@@ -752,20 +761,22 @@ describe("adding a need section", () => {
     expect(await sectionRows(ms.id)).toEqual([]);
   });
 
-  it("a non-writer gets the plain not-found and nothing is written", async () => {
+  it("a non-member gets the plain not-found, a public-Memex visitor the read-only 403, and nothing is written", async () => {
     tagAc(AC(15));
     tagAc(AC(37));
     const ms = await createMs(home, owner);
     const body = { sectionType: "problem", title: "Problem space", content: "x" };
+    // Cannot read the Memex: std-7's plain not-found (ac-37).
     const outside = await call(outsider, "POST", at(home, `/milestones/${ms.handle}/sections`), body);
     expect(outside.status).toBe(404);
     expect(await json(outside)).toEqual({ error: "Not found" });
 
+    // Can read it (a recorded visit to a public Memex): spec-596's write gate, 403.
     await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
     const open = await createMs(pub, owner);
     const visitor = await call(outsider, "POST", at(pub, `/milestones/${open.handle}/sections`), body);
-    expect(visitor.status).toBe(404);
-    expect(await json(visitor)).toEqual({ error: "Not found" });
+    expect(visitor.status).toBe(READ_ONLY_WRITE_STATUS);
+    expect(await json(visitor)).toEqual(READ_ONLY_WRITE_BODY);
     expect(await sectionRows(ms.id)).toEqual([]);
     expect(await sectionRows(open.id)).toEqual([]);
   });

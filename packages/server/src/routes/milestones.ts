@@ -23,9 +23,13 @@
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
 // resolveReadableMemexId (public Memex → anyone reads; private → member or 404), like
-// routes/documents.ts's GETs. Writes take the STRICT session plus canWriteMemex (std-4
-// org membership), because the strict session also resolves a signed-in visitor of a
-// public Memex — the refusal is the same 404 a non-member gets. Then the Milestones
+// routes/documents.ts's GETs. Writes take the STRICT session, whose write gate (spec-596
+// dec-1/dec-2) refuses a caller with read-only access — a signed-in visitor of a public
+// Memex, who can already read it — with 403 and the read-only sentence before this router
+// runs; a caller who cannot read the Memex gets the session's 404 (std-7). canWriteMemex
+// (std-4 org membership) then runs again here as belt-and-braces: today the session's
+// `write` level and std-4 agree, so it refuses nobody the gate admitted, but if they ever
+// diverge the write is still refused, as the plain 404. Then the Milestones
 // switch: off → 404 with MILESTONES_DISABLED_MESSAGE as the body's `error` (ac-38),
 // before any body is read, so a switched-off Memex reveals no milestone data and no
 // validation detail. Then the body's shape; then the service, whose ValidationError
@@ -88,7 +92,11 @@ async function readableMilestonesMemex(c: Context<Env>): Promise<string> {
   return memexId;
 }
 
-/** A Memex the caller may write (std-4), with Milestones switched on. */
+/**
+ * A Memex the caller may write (std-4), with Milestones switched on. The session's write
+ * gate (spec-596) has already refused read-only callers with 403; canWriteMemex is the
+ * belt-and-braces second check described in the header.
+ */
 async function writableMilestonesMemex(c: Context<Env>): Promise<string> {
   const memexId = requireMemexId(c);
   const user = c.get("user") as User | undefined;
