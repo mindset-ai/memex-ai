@@ -10,6 +10,7 @@
 // bound-tag guards and scope history (tag-binding.ts) deliberately do NOT consult this.
 
 import { eq } from "drizzle-orm";
+import { MILESTONES_DISABLED_CODE } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import { memexes } from "../../db/schema.js";
 import { NotFoundError } from "../../types/errors.js";
@@ -18,8 +19,8 @@ import { NotFoundError } from "../../types/errors.js";
 export const MILESTONES_DISABLED_MESSAGE =
   "Milestones is not enabled for this Memex. An org admin can turn it on in Memex settings.";
 
-/** Machine-readable code on the refusal, so a surface can map it without matching text. */
-export const MILESTONES_DISABLED_CODE = "milestones_disabled";
+/** Machine-readable code on the refusal, so a surface can map it without matching text (@memex/shared). */
+export { MILESTONES_DISABLED_CODE };
 
 /** Whether Milestones is switched on for the Memex. An unknown Memex reads as off. */
 export async function milestonesEnabled(memexId: string): Promise<boolean> {

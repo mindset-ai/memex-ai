@@ -15,31 +15,39 @@
 // REFERENCES come back as plain fields. Render label and note as text and the url as an
 // <a href> opened in a new tab with rel="noopener noreferrer" — never as markdown (c-30).
 
-import type { SpecPhase } from '@memex/shared';
+import {
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONES_DISABLED_CODE,
+  MOVE_NEEDS_REASON_CODE,
+  type MilestoneReferenceKind,
+  type SpecPhase,
+} from '@memex/shared';
 import { ApiError, NotFoundError } from './errors';
 import { fetchJson } from './fetchJson';
 import { fetchWithRetry } from './http';
 import { tBase } from './internal';
 import type { MemexVisibilityDto } from './memex';
 
+// The caps the server enforces and the codes it refuses with come from @memex/shared,
+// the same values the server checks (std-50); re-exported so a page imports one client.
+export {
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONES_DISABLED_CODE,
+  MOVE_NEEDS_REASON_CODE,
+  type MilestoneReferenceKind,
+};
+
 // ── shapes (mirroring services/milestones/reads.ts; dates arrive as ISO strings) ──
 
 export type MilestoneStage = 'plan' | 'in_progress';
-
-/** dec-5's four kinds. Kept in step with MILESTONE_REFERENCE_KINDS on the server. */
-export const MILESTONE_REFERENCE_KINDS = ['claude_artifact', 'markdown_file', 'document', 'link'] as const;
-export type MilestoneReferenceKind = (typeof MILESTONE_REFERENCE_KINDS)[number];
-
-/** The caps the server enforces (REFERENCE_LIMITS), for the editor to state them. */
-export const MILESTONE_REFERENCE_LIMITS = { label: 200, note: 1000, url: 2048, count: 50 } as const;
-
-/** The most Specs one order call may name (the route's cap). */
-export const MILESTONE_ORDER_MAX = 500;
-
-/** The code a switched-off Memex's 404 carries. */
-export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
-/** The code "Move here" without a reason is refused with (400). */
-export const MOVE_NEEDS_REASON_CODE = 'move_needs_reason';
 
 export interface MilestoneReference {
   kind: MilestoneReferenceKind;
@@ -300,8 +308,12 @@ export interface MilestoneSpecSearchResult {
   handle: string;
   title: string;
   phase: SpecPhase;
-  /** The milestone the Spec is in now ("in <milestone>"), or null. */
-  milestone: { handle: string; title: string } | null;
+  /**
+   * The milestone the Spec is in now ("in <milestone>"), or null. An archived milestone
+   * still holds its Specs (dec-12), so a move from it still needs a reason; `archived`
+   * lets the page say so.
+   */
+  milestone: { handle: string; title: string; archived: boolean } | null;
   /** add · move ("Move here", needs a reason) · none (already in this milestone). */
   action: 'add' | 'move' | 'none';
 }
@@ -437,8 +449,6 @@ export function moveSpecToMilestone(handle: string, specHandle: string, reason: 
 // A 409 `conflict` (a tag changed mid-apply: "Try again") stays a plain ApiError.
 
 export const MILESTONE_SETTINGS_CHECK_PATH = 'milestone-settings/check';
-/** The code a clash-refused settings change carries (409). */
-export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
 
 /** One settings change: switch Milestones on or off, or move the tag group. */
 export type MilestoneSettingsChange = { milestonesEnabled: boolean } | { milestoneTagGroup: string };

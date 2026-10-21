@@ -17,6 +17,7 @@ import {
 } from "./spec-reopen.js";
 import { resolveActorColumns } from "./actor.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "./archived-docs.js";
+import { refuseGenericMilestoneArchive } from "./milestones/archive-guard.js";
 import { isUuid } from "./shared/identifiers.js";
 import { withSeqRetry } from "./shared/sequence.js";
 import { docAttribution } from "./shared/doc-attribution.js";
@@ -1173,6 +1174,8 @@ export async function archiveDoc(
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  // spec-590 (c-29): a milestone archives through the milestone service, which records history.
+  await refuseGenericMilestoneArchive(memexId, doc, "archive");
 
   // ac-12: capped at write so the agent-facing stub cannot become a back door for
   // the content the archive exists to withhold. Trim first — a reason of pure
@@ -1242,6 +1245,8 @@ export async function restoreDoc(
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  // spec-590 (c-29): a milestone has no restore.
+  await refuseGenericMilestoneArchive(memexId, doc, "restore");
   // Idempotent, mirroring archiveDoc's already-archived branch: restoring a live
   // doc is a no-op success, not an error.
   if (!doc.archivedAt) {

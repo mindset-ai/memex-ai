@@ -16,7 +16,6 @@ import { placeSpecs, type PlacementTarget } from "../services/board-placement.js
 import { canWriteMemex } from "../mcp/auth.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
-import { refuseGenericMilestoneArchive } from "./milestone-membership.js";
 import { moveDoc } from "../services/doc-move.js";
 import { splitSection, updateSection } from "../services/sections.js";
 import { listDecisions } from "../services/decisions.js";
@@ -548,8 +547,6 @@ docs.post("/:id/done-gate-override", async (c) => {
 docs.post("/:id/archive", async (c) => {
   const memexId = requireMemexId(c);
   const id = c.req.param("id");
-  // spec-590 (c-29): a milestone archives through its own route, which records history.
-  await refuseGenericMilestoneArchive(memexId, id, "archive");
   const body = await parseJsonBodyOrNull<{ reason?: unknown }>(c);
   const reason = typeof body?.reason === "string" ? body.reason : undefined;
   const updated = await archiveDoc(memexId, id, restCtx(c), reason);
@@ -567,8 +564,6 @@ docs.post("/:id/archive", async (c) => {
 docs.post("/:id/restore", async (c) => {
   const memexId = requireMemexId(c);
   const id = c.req.param("id");
-  // spec-590 (c-29): there is no milestone restore in this Spec.
-  await refuseGenericMilestoneArchive(memexId, id, "restore");
   const updated = await restoreDoc(memexId, id, restCtx(c));
   return c.json(updated);
 });

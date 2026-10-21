@@ -3,6 +3,10 @@
 // typed errors a page can act on: the switched-off 404 as MilestonesDisabledError (so the
 // page shows the sentence, not a bare not-found), "Move here" without a reason as an
 // ApiError carrying its code.
+//
+// AC tags here claim only what the CLIENT makes true: ac-38 (the disabled 404 becomes the
+// sentence a page can show) and ac-3 (Move here always sends the reason). The routes' own
+// behaviour is proven against the server in routes/milestones.spec-590.integration.test.ts.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
@@ -57,7 +61,6 @@ afterEach(() => {
 
 describe('milestone reads', () => {
   it('lists, reads one, pages history and searches Specs on the milestone routes', async () => {
-    tagAc(AC(16));
     let f = mockFetch(200, { milestones: [{ handle: 'ms-1' }] });
     expect(await fetchMilestones()).toEqual([{ handle: 'ms-1' }]);
     expect(lastCall(f)).toMatchObject({ method: 'GET' });
@@ -73,17 +76,15 @@ describe('milestone reads', () => {
     await fetchMilestoneHistory('ms-2');
     expect(lastCall(f).url).toMatch(/\/milestones\/ms-2\/history$/);
 
-    f = mockFetch(200, { results: [{ handle: 'spec-4', action: 'move', milestone: { handle: 'ms-1', title: 'A' } }] });
+    f = mockFetch(200, { results: [{ handle: 'spec-4', action: 'move', milestone: { handle: 'ms-1', title: 'A', archived: true } }] });
     const results = await searchSpecsForMilestone('ms-2', 'billing export', 10);
-    expect(results[0]).toMatchObject({ handle: 'spec-4', action: 'move' });
+    expect(results[0]).toMatchObject({ handle: 'spec-4', action: 'move', milestone: { archived: true } });
     expect(lastCall(f).url).toMatch(/\/milestones\/ms-2\/specs\/search\?q=billing\+export&limit=10$/);
   });
 });
 
 describe('milestone writes', () => {
   it('sends each write to its route with the body the route takes', async () => {
-    tagAc(AC(17));
-    tagAc(AC(18));
     const f = mockFetch(200, {});
     const cases: Array<[() => Promise<unknown>, string, RegExp, unknown]> = [
       [
@@ -141,8 +142,6 @@ describe('errors', () => {
   });
 
   it('keeps a plain not-found plain (std-7), and a 400 carries its message and code', async () => {
-    tagAc(AC(37));
-    tagAc(AC(3));
     mockFetch(404, { error: 'Milestone ms-9 not found' });
     const missing = await fetchMilestone('ms-9').catch((e: unknown) => e);
     expect(missing).toBeInstanceOf(NotFoundError);
@@ -212,9 +211,7 @@ describe('Memex settings calls (t-10)', () => {
     milestoneTagGroup: 'milestone',
   };
 
-  it('the dry run posts the snake_case field to the check route and returns the check (ac-31, ac-33)', async () => {
-    tagAc(AC(31));
-    tagAc(AC(33));
+  it('the dry run posts the snake_case field to the check route and returns the check', async () => {
     let f = mockFetch(200, { check: READY });
     expect(await checkMilestoneSettings('m-1', { milestonesEnabled: true })).toEqual(READY);
     expect(lastCall(f)).toMatchObject({ method: 'POST', body: { milestones_enabled: true } });
@@ -227,8 +224,7 @@ describe('Memex settings calls (t-10)', () => {
     expect(lastCall(f).body).toEqual({ milestone_tag_group: 'release' });
   });
 
-  it('apply PATCHes the Memex with the snake_case field and returns the Memex and the check (ac-1)', async () => {
-    tagAc(AC(1));
+  it('apply PATCHes the Memex with the snake_case field and returns the Memex and the check', async () => {
     const applied = { memex: { ...MEMEX, milestoneTagGroup: 'release' }, check: { ...READY, kind: 'group_change' } };
     let f = mockFetch(200, applied);
     expect(await applyMilestoneSettings('m-1', { milestoneTagGroup: 'release' })).toEqual(applied);
@@ -240,8 +236,7 @@ describe('Memex settings calls (t-10)', () => {
     expect(lastCall(f).body).toEqual({ milestones_enabled: false });
   });
 
-  it('a 409 clash refusal surfaces the check on MilestoneSettingsClashError (ac-31)', async () => {
-    tagAc(AC(31));
+  it('a 409 clash refusal surfaces the check on MilestoneSettingsClashError', async () => {
     mockFetch(409, { error: 'Update these first', code: MILESTONE_SETTINGS_CLASH_CODE, check: CLASH });
     const err = await applyMilestoneSettings('m-1', { milestoneTagGroup: 'release' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(MilestoneSettingsClashError);

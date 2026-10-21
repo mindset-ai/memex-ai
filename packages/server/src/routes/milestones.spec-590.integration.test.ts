@@ -33,14 +33,18 @@ vi.hoisted(() => {
 
 import { db } from "../db/connection.js";
 import { app } from "../app.js";
-import { documents, memexes, milestoneEvents, milestones, namespaces, orgMemberships, users } from "../db/schema.js";
+import { documents, memexes, milestoneEvents, milestones, namespaces, orgMemberships, userMemexAccess, users } from "../db/schema.js";
 import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
-import { archiveDoc, createDocDraft } from "../services/documents.js";
+import { archiveDoc, createDocDraft, restoreDoc } from "../services/documents.js";
 import { MILESTONES_DISABLED_MESSAGE } from "../services/milestones/index.js";
+import { ValidationError } from "../types/errors.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
+// The strict session's refusal of a write that carries no session at all.
+const ANON_WRITE_STATUS = 401;
+const ANON_WRITE_BODY = { error: "Missing Authorization header" };
 const OWNER_NAME = "Milestone Routes Owner";
 const run = crypto.randomUUID().slice(0, 8);
 
@@ -60,6 +64,7 @@ let outsider: Person;
 let home: Tenant; // org A, Milestones on — owner and member belong
 let off: Tenant; // org A, Milestones off
 let elsewhere: Tenant; // org B, Milestones on — only the outsider belongs
+let pub: Tenant; // org A, Milestones on, PUBLIC — anyone signed in reads, only org A writes
 let tagSeq = 0;
 const createdUsers: string[] = [];
 const createdNamespaces: string[] = [];
@@ -74,10 +79,16 @@ async function person(label: string, name: string): Promise<Person> {
   return { id: user.id, bearer: signSessionToken(user.id) };
 }
 
-async function memexIn(namespaceId: string, nsSlug: string, slug: string, enabled: boolean): Promise<Tenant> {
+async function memexIn(
+  namespaceId: string,
+  nsSlug: string,
+  slug: string,
+  enabled: boolean,
+  visibility: "public" | "private" = "private",
+): Promise<Tenant> {
   const [memex] = await db
     .insert(memexes)
-    .values({ namespaceId, slug, name: slug, milestonesEnabled: enabled })
+    .values({ namespaceId, slug, name: slug, milestonesEnabled: enabled, visibility })
     .returning();
   return { ns: nsSlug, slug, memexId: memex.id };
 }
@@ -93,6 +104,7 @@ beforeAll(async () => {
   home = await memexIn(orgA.namespace.id, orgA.namespace.slug, "main", true);
   off = await memexIn(orgA.namespace.id, orgA.namespace.slug, "dark", false);
   elsewhere = await memexIn(orgB.namespace.id, orgB.namespace.slug, "main", true);
+  pub = await memexIn(orgA.namespace.id, orgA.namespace.slug, "open", true, "public");
 });
 
 afterAll(async () => {
@@ -198,7 +210,42 @@ describe("who may read and write milestones", () => {
 
   it("anonymous callers cannot write", async () => {
     const res = await call(null, "POST", at(home, "/milestones"), { title: "x" });
-    expect([401, 404]).toContain(res.status);
+    expect(res.status).toBe(ANON_WRITE_STATUS);
+    expect(await json(res)).toEqual(ANON_WRITE_BODY);
+  });
+
+  it("a signed-in visitor of a public Memex reads milestones, but every write is the same 404 and writes nothing", async () => {
+    tagAc(AC(37));
+    // A recorded visit (spec-111): the strict session now admits the visitor with READ
+    // access, so the route's own write gate (std-4) is the only thing refusing the writes.
+    await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
+    const ms = await createMs(pub, owner);
+    const read = await call(outsider, "GET", at(pub, "/milestones"));
+    expect(read.status).toBe(200);
+    expect(((await json(read)).milestones as Array<{ handle: string }>).map((m) => m.handle)).toContain(ms.handle);
+
+    const countMilestones = async () =>
+      (await db.select({ id: milestones.documentId }).from(milestones).where(eq(milestones.memexId, pub.memexId))).length;
+    const before = await countMilestones();
+    const writes: Array<[string, string, unknown?]> = [
+      ["POST", "/milestones", { title: "A visitor milestone", ownerUserId: outsider.id, tag: { kind: "new", value: `visitor-${run}` } }],
+      ["PATCH", `/milestones/${ms.handle}`, { title: "Renamed by a visitor" }],
+      ["POST", `/milestones/${ms.handle}/start`],
+    ];
+    for (const [method, path, body] of writes) {
+      const res = await call(outsider, method, at(pub, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res), `${method} ${path}`).toEqual({ error: "Not found" });
+    }
+    expect(await countMilestones()).toBe(before);
+    const [row] = await db
+      .select({ title: documents.title, startedAt: milestones.startedAt })
+      .from(milestones)
+      .innerJoin(documents, eq(documents.id, milestones.documentId))
+      .where(eq(milestones.documentId, ms.id));
+    expect(row.title).not.toBe("Renamed by a visitor");
+    expect(row.startedAt).toBeNull();
+    expect((await events(ms.id)).every((e) => e.actorUserId === owner.id)).toBe(true);
   });
 });
 
@@ -240,6 +287,21 @@ describe("with Milestones off", () => {
     expect(row.archivedAt).toBeNull();
     expect(row.title).not.toBe("Renamed");
   });
+
+  it("a non-member of a switched-off private Memex gets the plain not-found, never the switch's sentence", async () => {
+    tagAc(AC(37));
+    // Access is decided before the switch: the sentence would tell an outsider the Memex exists.
+    for (const [method, path, body] of [
+      ["GET", "/milestones", undefined],
+      ["GET", "/milestones/ms-1", undefined],
+      ["POST", "/milestones", { title: "x" }],
+      ["POST", "/milestones/ms-1/start", undefined],
+    ] as const) {
+      const res = await call(outsider, method, at(off, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res), `${method} ${path}`).toEqual({ error: "Not found" });
+    }
+  });
 });
 
 // ── validation passes through with the service's words (ac-17, ac-18) ──────
@@ -271,7 +333,6 @@ describe("references are validated on the server (ac-17)", () => {
   });
 
   it("refuses a field the route does not take, naming it", async () => {
-    tagAc(AC(17));
     const ms = await createMs(home, owner);
     const res = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { stage: "in_progress" });
     expect(res.status).toBe(400);
@@ -456,10 +517,32 @@ describe("the milestone page's Spec search", () => {
     expect(results.some((r) => r.title.includes("Foreign") || r.title.includes("Archived") || r.title.startsWith("Doc "))).toBe(false);
     expect(foreign.id).toBeTruthy();
 
+    expect(byTitle.get(`There ${word}`)?.milestone).toEqual({ handle: there.handle, title: expect.any(String), archived: false });
+
     const capped = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${word}&limit=0`));
     expect(capped.status).toBe(400);
     const long = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${"a".repeat(201)}`));
     expect(long.status).toBe(400);
+  });
+
+  it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {
+    tagAc(AC(16));
+    const word = `quillarc${run.replace(/[^a-z]/g, "")}`;
+    const here = await createMs(home, owner);
+    const gone = await createMs(home, owner);
+    const spec = await makeSpec(home, `Parked ${word}`, `A ${word} Spec.`);
+    await call(owner, "POST", at(home, `/milestones/${gone.handle}/specs`), { spec: spec.handle });
+    expect((await call(owner, "POST", at(home, `/milestones/${gone.handle}/archive`), { reason: "Folded in" })).status).toBe(200);
+
+    const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${word}`));
+    const results = (await json(res)).results as Array<{ handle: string; action: string; milestone: unknown }>;
+    expect(results).toEqual([
+      expect.objectContaining({
+        handle: spec.handle,
+        action: "move",
+        milestone: { handle: gone.handle, title: expect.any(String), archived: true },
+      }),
+    ]);
   });
 });
 
@@ -482,7 +565,7 @@ describe("archiving a milestone", () => {
 
     const restore = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
     expect(restore.status).toBe(400);
-    expect((await json(restore)).error).toBe(`${ms.handle} is a milestone, and an archived milestone cannot be restored.`);
+    expect((await json(restore)).error).toBe(`${ms.handle} is a milestone, and a milestone has no restore.`);
 
     // Archived: gone from the list, still readable by handle with archivedAt set.
     const list = (await json(await call(owner, "GET", at(home, "/milestones")))).milestones as Array<{ handle: string }>;
@@ -491,6 +574,41 @@ describe("archiving a milestone", () => {
     expect(read.archivedAt).not.toBeNull();
     const write = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "Back again" });
     expect(write.status).toBe(404);
+  });
+
+  it("restoring a live milestone through the generic route gets the same one message", async () => {
+    const ms = await createMs(home, owner);
+    const res = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: `${ms.handle} is a milestone, and a milestone has no restore.`, code: "milestone_archive_route" });
+  });
+
+  it("with Milestones off, the generic archive and restore of a milestone are the switch's not-found", async () => {
+    await db.update(memexes).set({ milestonesEnabled: true }).where(eq(memexes.id, off.memexId));
+    const ms = await createMs(off, owner);
+    await db.update(memexes).set({ milestonesEnabled: false }).where(eq(memexes.id, off.memexId));
+    for (const verb of ["archive", "restore"]) {
+      const res = await call(owner, "POST", at(off, `/docs/${ms.id}/${verb}`), verb === "archive" ? { reason: "x" } : undefined);
+      expect(res.status, verb).toBe(404);
+      expect(await json(res), verb).toEqual({ error: MILESTONES_DISABLED_MESSAGE, code: "milestones_disabled" });
+    }
+    const [row] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, ms.id));
+    expect(row.archivedAt).toBeNull();
+  });
+
+  it("the refusal lives in the document service, so every caller of archiveDoc / restoreDoc gets it", async () => {
+    const ms = await createMs(home, owner);
+    const ctx = { actorUserId: owner.id, channel: "rest_ui" as const };
+    for (const attempt of [() => archiveDoc(home.memexId, ms.id, ctx, "x"), () => restoreDoc(home.memexId, ms.id, ctx)]) {
+      const err = await attempt().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as ValidationError).code).toBe("milestone_archive_route");
+    }
+    const [row] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, ms.id));
+    expect(row.archivedAt).toBeNull();
   });
 
   it("a Spec still archives and restores through the generic routes", async () => {

@@ -5,6 +5,7 @@
 // in orgs.ts and namespace concerns live in services/namespaces.ts.
 
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { MILESTONE_SETTINGS_CLASH_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { memexes, milestones, namespaces, tags } from "../db/schema.js";
 import type { Memex } from "../db/schema.js";
@@ -477,7 +478,7 @@ const CLASH_SPEC_LIMIT = 20;
 /** Refusal while a clash remains. Carries the check so a surface can list the clashes. */
 export class MilestoneSettingsClashError extends ConflictError {
   constructor(readonly check: MilestoneSettingsCheck) {
-    super(CLASH_SUMMARY, "milestone_settings_clash");
+    super(CLASH_SUMMARY, MILESTONE_SETTINGS_CLASH_CODE);
   }
 }
 

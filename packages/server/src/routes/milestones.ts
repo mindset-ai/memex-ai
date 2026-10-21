@@ -1,5 +1,6 @@
 // spec-590 t-13 — the browser's path to the milestone service: thin REST routes over
-// services/milestones (writes, reads) plus the milestone page's membership routes.
+// services/milestones (writes, reads, and the page's membership: Add / Move here and the
+// Spec search). The routes parse and gate; every rule lives in the milestone module (ac-44).
 // Tenant-mounted only, at /api/:namespace/:memex/milestones (never a flat /api root:
 // that would reserve the slug, Architecture § "Where a doc type is registered").
 //
@@ -44,41 +45,34 @@ import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { parseJsonBodyOrNull, requireString } from "./validation.js";
+import { MILESTONE_ORDER_MAX } from "@memex/shared";
 import {
   addMilestoneAc,
+  addSpecToMilestone,
   archiveMilestone,
   assertMilestonesEnabled,
   createMilestone,
   editMilestoneAc,
+  findMilestone,
   getMilestone,
   listMilestoneHistory,
   listMilestones,
   rankMilestone,
   reorderMilestoneSpecs,
+  searchSpecsForMilestone,
   startMilestone,
   updateMilestone,
   type CreateMilestoneInput,
   type MilestoneUpdate,
   type RankTarget,
 } from "../services/milestones/index.js";
-import {
-  SPEC_SEARCH_LIMIT_DEFAULT,
-  SPEC_SEARCH_LIMIT_MAX,
-  addSpecToMilestone,
-  findMilestone,
-  searchSpecsForMilestone,
-} from "./milestone-membership.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 const milestonesRouter = new Hono<Env>();
 
-/** The most Specs one `order` call may name; a milestone's not-Done list is far shorter. */
-export const MILESTONE_ORDER_MAX = 500;
 /** The most assignees one create / update may name. */
 const ASSIGNEES_MAX = 100;
 const MILESTONE_AC_HANDLE = /^ac-[1-9][0-9]*$/;
-/** A Spec search is a few words; anything longer is not a search. */
-const SPEC_SEARCH_QUERY_MAX = 200;
 
 milestonesRouter.on("GET", "/*", publicSessionMiddleware);
 milestonesRouter.on(["POST", "PUT", "PATCH", "DELETE"], "/*", sessionMiddleware);
@@ -158,12 +152,8 @@ milestonesRouter.get("/:handle/history", async (c) => {
 milestonesRouter.get("/:handle/specs/search", async (c) => {
   const memexId = await readableMilestonesMemex(c);
   const head = await findMilestone(memexId, c.req.param("handle"));
-  const limit = Math.min(positiveIntQuery(c.req.query("limit"), "limit") ?? SPEC_SEARCH_LIMIT_DEFAULT, SPEC_SEARCH_LIMIT_MAX);
-  const query = c.req.query("q") ?? "";
-  if (query.length > SPEC_SEARCH_QUERY_MAX) {
-    throw new ValidationError(`A search is at most ${SPEC_SEARCH_QUERY_MAX} characters`);
-  }
-  const results = await searchSpecsForMilestone(memexId, head, query, limit);
+  const limit = positiveIntQuery(c.req.query("limit"), "limit");
+  const results = await searchSpecsForMilestone(memexId, head, c.req.query("q") ?? "", limit);
   return c.json({ results });
 });
 

@@ -269,3 +269,15 @@ export { boardSeedKey, compareBoardOrder, keyBetween, keysBetween } from './boar
 // spec-455 t-4: the entities that ride the bus but never reach the activity
 // timeline ("bus yes, feed no") — read by the server's activity sink and Pulse.
 export { NON_TIMELINE_ENTITIES, isNonTimelineEntity } from './timeline-entities.js';
+// spec-590: the milestone caps and refusal codes the server enforces and the UI maps.
+export {
+  MILESTONE_ARCHIVE_ROUTE_CODE,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONES_DISABLED_CODE,
+  MOVE_NEEDS_REASON_CODE,
+} from './milestones.js';
+export type { MilestoneReferenceKind } from './milestones.js';
