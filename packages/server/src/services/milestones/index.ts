@@ -14,7 +14,12 @@
 //     should import them from "./milestones/tag-binding.js" directly, not from here:
 //     this barrel pulls in the write modules, and create.ts reaches services that a
 //     tags.ts → index.ts import would turn into a cycle.
-//   Reads (t-7) are in reads.ts and are wired in when t-7 merges.
+//   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
+//     shapes; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
+//     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
+//     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema, t-13's
+//     REST client, t-16's reference editor).
 
 export {
   MILESTONES_DISABLED_CODE,
@@ -49,3 +54,26 @@ export {
   type RankTarget,
 } from "./lifecycle.js";
 export { MILESTONE_REFERENCE_KINDS, REFERENCE_LIMITS, type MilestoneReferenceKind } from "./input.js";
+export {
+  MILESTONE_HISTORY_LATEST,
+  MILESTONE_HISTORY_PAGE_SIZE_MAX,
+  getMilestone,
+  listMilestoneHistory,
+  listMilestones,
+  type MilestoneAcView,
+  type MilestoneDetail,
+  type MilestoneHistoryEvent,
+  type MilestoneHistoryPage,
+  type MilestoneListItem,
+  type MilestoneOriginalPlanView,
+  type MilestonePerson,
+  type MilestonePhaseCounts,
+  type MilestoneProgressFacts,
+  type MilestoneReadOptions,
+  type MilestoneSection,
+  type MilestoneSpecView,
+  type MilestoneSpecsDone,
+  type MilestoneSpecsDoneFact,
+  type MilestoneTagRef,
+} from "./reads.js";
+export { DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";

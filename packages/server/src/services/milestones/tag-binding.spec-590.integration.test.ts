@@ -318,3 +318,35 @@ describe("create vs a concurrent tag apply (the per-Memex tag-scope lock)", () =
     expect((await scopeEvents(spec.id)).map((e) => e.kind)).toEqual(["spec_joined"]);
   });
 });
+
+describe("review follow-ups", () => {
+  it("assertTagChangeAllowed reads through the caller's transaction when given one", async () => {
+    tagAc(AC(44));
+    const id = await seedTag(fx.memexId, `in-tx-${++valueSeq}`);
+    const [tag] = await db.select().from(tags).where(eq(tags.id, id));
+    class Rollback extends Error {}
+    await db
+      .transaction(async (tx) => {
+        // A binding that exists only inside this uncommitted transaction.
+        const [doc] = await tx
+          .insert(documents)
+          .values({ memexId: fx.memexId, handle: `ms-${9000 + ++valueSeq}`, title: "in tx", docType: "milestone" })
+          .returning({ id: documents.id });
+        await tx.insert(milestones).values({ documentId: doc.id, memexId: fx.memexId, tagId: id, rankKey: "V" });
+        await expect(assertTagChangeAllowed(tag, { kind: "delete" }, tx)).rejects.toBeInstanceOf(ValidationError);
+        throw new Rollback();
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof Rollback)) throw e;
+      });
+    await expect(assertTagChangeAllowed(tag, { kind: "delete" })).resolves.toBeUndefined();
+  });
+
+  it("tag-binding.ts writes in exactly one place: recordScopeChange's history insert", () => {
+    tagAc(AC(44));
+    const src = readFileSync(resolve(__dirname, "tag-binding.ts"), "utf8");
+    const writes = src.match(/\.(insert|update|delete)\(/g) ?? [];
+    expect(writes).toEqual([".insert("]);
+    expect(src).toContain("await tx.insert(milestoneEvents).values(rows);");
+  });
+});

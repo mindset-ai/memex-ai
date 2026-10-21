@@ -741,3 +741,140 @@ describe("milestone_acs tenancy", () => {
     expect(row.memexId).toBe(fx.memexId);
   });
 });
+
+// ── review follow-ups ───────────────────────────────────────────────────────
+
+describe("review follow-ups", () => {
+  it("a new tag emits tag/created alongside milestone/created; an existing tag does not", async () => {
+    tagAc(AC(29));
+    captured = [];
+    const fresh = await newMilestone();
+    expect(captured.map((e) => `${e.entity}/${e.action}`).sort()).toEqual(["milestone/created", "tag/created"]);
+    expect(captured.find((e) => e.entity === "milestone")?.docId).toBe(fresh.id);
+
+    const tagId = await seedTag(fx.memexId, freshValue("quiet"));
+    captured = [];
+    await newMilestone({ tag: { kind: "existing", tagId } });
+    expect(captured.map((e) => `${e.entity}/${e.action}`)).toEqual(["milestone/created"]);
+  });
+
+  it("the created bus payload carries a count of joined Specs, the result the handles", async () => {
+    tagAc(AC(29));
+    const tagId = await seedTag(fx.memexId, freshValue("count"));
+    const specs = [await seedSpec(fx.memexId), await seedSpec(fx.memexId)];
+    await linkTag(fx.memexId, tagId, specs.map((s) => s.id));
+    captured = [];
+    const ms = await newMilestone({ tag: { kind: "existing", tagId } });
+    expect(ms.joinedSpecHandles).toHaveLength(2);
+    const payload = captured.find((e) => e.entity === "milestone")?.payload ?? {};
+    expect(payload.joinedSpecCount).toBe(2);
+    expect(payload).not.toHaveProperty("joinedSpecHandles");
+  });
+
+  it("refuses a URL carrying control characters or whitespace, and stores the normalised href", async () => {
+    tagAc(AC(17));
+    const ms = await newMilestone();
+    const base = { kind: "link", label: "Link" };
+    for (const url of [
+      "https://example.test/a\u0000b",
+      "https://example.test/a\tb",
+      "https://x.com/a) [c](javascript:alert(1)",
+      "https://example.test/a b",
+    ]) {
+      const err = await refusal(updateMilestone(ctx, fx.memexId, ms.handle, { references: [{ ...base, url }] }));
+      expect(err, JSON.stringify(url)).toBeInstanceOf(ValidationError);
+    }
+    await updateMilestone(ctx, fx.memexId, ms.handle, {
+      references: [{ ...base, url: "HTTPS://EXAMPLE.test/p?q=1" }],
+    });
+    expect((await rowOf(ms.id)).references).toEqual([{ ...base, url: "https://example.test/p?q=1" }]);
+  });
+
+  it("bounds the target year to 1970–9999", async () => {
+    tagAc(AC(18));
+    const ms = await newMilestone();
+    for (const bad of ["0000-01-01", "1969-12-31"]) {
+      expect(await refusal(updateMilestone(ctx, fx.memexId, ms.handle, { targetDate: bad }))).toBeInstanceOf(
+        ValidationError,
+      );
+    }
+    await updateMilestone(ctx, fx.memexId, ms.handle, { targetDate: "9999-12-31" });
+    expect((await rowOf(ms.id)).targetDate).toBe("9999-12-31");
+  });
+
+  it("replacing assignees keeps the ones who stay, with their added_at and order", async () => {
+    tagAc(AC(24));
+    const ms = await newMilestone({ assigneeUserIds: [fx.actor.id, fx.member.id] });
+    const before = await db
+      .select()
+      .from(milestoneAssignees)
+      .where(and(eq(milestoneAssignees.milestoneId, ms.id), eq(milestoneAssignees.userId, fx.member.id)));
+    await updateMilestone(ctx, fx.memexId, ms.handle, { assigneeUserIds: [fx.member.id] });
+    const after = await db.select().from(milestoneAssignees).where(eq(milestoneAssignees.milestoneId, ms.id));
+    expect(after.map((a) => a.userId)).toEqual([fx.member.id]);
+    expect(after[0].addedAt).toEqual(before[0].addedAt);
+    const ev = (await eventsOf(ms.id)).find((e) => e.kind === "assignees_changed");
+    expect(ev?.toValue).toEqual([{ userId: fx.member.id, name: fx.member.name }]);
+  });
+
+  it("a rank that does not move the milestone writes nothing and records no rank_changed", async () => {
+    tagAc(AC(28));
+    const ms = await newMilestone();
+    await rankMilestone(ctx, fx.memexId, ms.handle, { top: true });
+    const key = (await rowOf(ms.id)).rankKey;
+    const eventsBefore = (await eventsOf(ms.id)).length;
+    captured = [];
+    const res = await rankMilestone(ctx, fx.memexId, ms.handle, { top: true });
+    expect(res).toMatchObject({ from: 1, to: 1, rankKey: key });
+    expect((await rowOf(ms.id)).rankKey).toBe(key);
+    expect((await eventsOf(ms.id)).length).toBe(eventsBefore);
+    expect(captured.filter((e) => e.entity === "milestone")).toEqual([]);
+  });
+
+  it("Start waits for an in-flight tag apply, and its plan includes the Spec it linked", async () => {
+    tagAc(AC(24));
+    tagAc(AC(6));
+    const ms = await newMilestone({ targetDate: "2026-12-01" });
+    const tagId = (await rowOf(ms.id)).tagId;
+    const first = await seedSpec(fx.memexId);
+    await linkTag(fx.memexId, tagId, [first.id]);
+    const racing = await seedSpec(fx.memexId);
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let locked: () => void = () => {};
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const apply = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`memex-tag-scope:${fx.memexId}`}, 0))`,
+      );
+      await tx.execute(
+        sql`INSERT INTO document_tags (memex_id, document_id, tag_id) VALUES (${fx.memexId}, ${racing.id}, ${tagId})`,
+      );
+      locked();
+      await held;
+    });
+    await isLocked;
+    let done = false;
+    const start = startMilestone(ctx, fx.memexId, ms.handle).then((r) => {
+      done = true;
+      return r;
+    });
+    // Start must be queued on the advisory lock, not merely slow: wait until Postgres
+    // shows an ungranted advisory lock request, and fail if none ever appears.
+    let waiting = 0;
+    for (let i = 0; i < 50 && waiting === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const [row] = (await db.execute(
+        sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      )) as unknown as Array<{ n: number }>;
+      waiting = row.n;
+    }
+    expect(waiting).toBeGreaterThan(0);
+    expect(done).toBe(false);
+    release();
+    await apply;
+    const res = await start;
+    expect(res.originalPlan.specs.map((s) => s.id).sort()).toEqual([first.id, racing.id].sort());
+  });
+});

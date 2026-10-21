@@ -16,7 +16,7 @@
 // LOCKS: the milestones row FOR NO KEY UPDATE (lockMilestone), then, for a title change
 // only, an UPDATE of the milestone's own documents row — one documents row, never a Spec.
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
 import {
   documents,
@@ -175,11 +175,21 @@ export async function updateMilestone(
           if (assignees) {
             const before = await currentAssignees(tx, m.id);
             if (!sameIds(before, assignees)) {
-              await tx.delete(milestoneAssignees).where(eq(milestoneAssignees.milestoneId, m.id));
-              if (assignees.length > 0) {
+              // Only the difference is written: those who stay keep their row, and so
+              // their added_at and their place in the order.
+              const keep = new Set(assignees.map((a) => a.userId));
+              const had = new Set(before.map((a) => a.userId));
+              const removed = before.filter((a) => !keep.has(a.userId)).map((a) => a.userId);
+              const added = assignees.filter((a) => !had.has(a.userId));
+              if (removed.length > 0) {
+                await tx
+                  .delete(milestoneAssignees)
+                  .where(and(eq(milestoneAssignees.milestoneId, m.id), inArray(milestoneAssignees.userId, removed)));
+              }
+              if (added.length > 0) {
                 await tx
                   .insert(milestoneAssignees)
-                  .values(assignees.map((a) => ({ milestoneId: m.id, memexId, userId: a.userId })));
+                  .values(added.map((a) => ({ milestoneId: m.id, memexId, userId: a.userId })));
               }
               events.push(eventRow(memexId, ref, actor, "assignees_changed", { from: before, to: assignees }));
               changed.push("assignees");

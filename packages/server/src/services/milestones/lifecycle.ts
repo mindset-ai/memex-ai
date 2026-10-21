@@ -8,11 +8,13 @@
 // that has not started, no other write in this module sets started_at or
 // original_plan, and there is no way back to Plan. milestones_original_plan_iff_started
 // and milestones_target_date_once_started back it. Start is for people only: no MCP
-// verb reaches it (t-12); the service itself does not know the surface.
+// verb reaches it (t-12); the service itself does not know the surface. It takes the
+// Memex's tag-scope lock EXCLUSIVE before its milestone row lock (the order
+// createMilestone uses), so no tag apply can change the membership mid-Start.
 //
 // RANK writes exactly one milestones row: a new rank_key from keyBetween over the
 // neighbours at the drop point (archived milestones included, so keys never collide).
-// It never touches a Spec. The Memex's milestone-rank advisory lock is taken first, so
+// It never touches a Spec, and a move to where the milestone already sits writes nothing. The Memex's milestone-rank advisory lock is taken first, so
 // two re-ranks (or a re-rank and a create) never read the same neighbours.
 //
 // ARCHIVE stamps the milestone's documents row (archived_at, reason, who), as archiveDoc
@@ -36,12 +38,12 @@ import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { specCountedSql } from "./reads.js";
 import { milestoneStartBlockers } from "./text.js";
+import { lockTagScopeExclusive } from "./tag-binding.js";
 import {
   eventRow,
   lockMilestone,
   lockMilestoneRank,
   milestoneNotFound,
-  rankPositions,
   resolveWriteActor,
   type LockedMilestone,
   type Tx,
@@ -105,6 +107,11 @@ export async function startMilestone(
       (r: MilestoneStarted) => ({ memexId, docId: r.id, entity: "milestone", action: "started", payload: { handle: r.handle } }),
       () =>
         db.transaction(async (tx): Promise<MilestoneStarted> => {
+          // The tag-scope lock first, EXCLUSIVE, as createMilestone takes it: an apply of
+          // the milestone's tag in flight commits before the count, and none can land
+          // between the count and this commit, so the original plan is the membership
+          // as it stood at Start.
+          await lockTagScopeExclusive(tx, memexId);
           const m = await lockMilestone(tx, memexId, handle);
           if (m.startedAt !== null || m.stage !== "plan") {
             throw new ValidationError(`${m.handle} has already started; its original plan is recorded.`);
@@ -177,22 +184,62 @@ export interface MilestoneRanked {
   readonly to: number;
 }
 
+interface RankRow {
+  readonly id: string;
+  readonly rankKey: string;
+  readonly handle: string;
+  readonly archived: boolean;
+}
+
 /** Every milestone of the Memex in rank order (archived included: they hold keys too). */
-async function rankOrder(tx: Tx, memexId: string) {
-  return (await tx.execute(sql`
+async function rankOrder(reader: Pick<Tx, "execute">, memexId: string): Promise<RankRow[]> {
+  return (await reader.execute(sql`
     SELECT m.document_id AS id, m.rank_key AS "rankKey", d.handle, d.archived_at IS NOT NULL AS archived
       FROM milestones m
       JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
      WHERE m.memex_id = ${memexId}::uuid
-     ORDER BY m.rank_key COLLATE "C", m.document_id`)) as unknown as Array<{
-    id: string;
-    rankKey: string;
-    handle: string;
-    archived: boolean;
-  }>;
+     ORDER BY m.rank_key COLLATE "C", m.document_id`)) as unknown as RankRow[];
 }
 
-/** Move a milestone to the top, or before / after another. Writes one milestones row. */
+type RankPlan =
+  | { readonly moves: true; readonly rankKey: string; readonly from: number; readonly to: number }
+  | { readonly moves: false; readonly rankKey: string; readonly from: number };
+
+/**
+ * Where the move lands. Positions count live milestones only (what the page shows); the
+ * key is computed against every milestone, archived ones included, so it never collides.
+ * A move that leaves the milestone at the same live position does not move it.
+ */
+function planRank(order: readonly RankRow[], self: RankRow, anchor: Anchor): RankPlan {
+  const live = order.filter((r) => !r.archived);
+  const from = live.findIndex((r) => r.id === self.id) + 1;
+  const liveRest = live.filter((r) => r.id !== self.id);
+  const rest = order.filter((r) => r.id !== self.id);
+  let liveAt = 0;
+  let at = 0;
+  if (anchor.side !== "top") {
+    const liveIdx = liveRest.findIndex((r) => r.handle === anchor.handle);
+    if (liveIdx < 0) throw milestoneNotFound(anchor.handle);
+    const idx = rest.findIndex((r) => r.id === liveRest[liveIdx].id);
+    liveAt = anchor.side === "after" ? liveIdx + 1 : liveIdx;
+    at = anchor.side === "after" ? idx + 1 : idx;
+  }
+  const to = liveAt + 1;
+  if (to === from) return { moves: false, rankKey: self.rankKey, from };
+  return { moves: true, rankKey: keyBetween(rest[at - 1]?.rankKey ?? null, rest[at]?.rankKey ?? null), from, to };
+}
+
+function liveRow(order: readonly RankRow[], handle: string): RankRow {
+  const row = order.find((r) => r.handle === handle && !r.archived);
+  if (!row) throw milestoneNotFound(handle);
+  return row;
+}
+
+/**
+ * Move a milestone to the top, or before / after another. Writes one milestones row and
+ * one rank_changed event — or nothing at all when the milestone is already there (the
+ * reply is then silent on the bus, as archiveDoc's idempotent path is).
+ */
 export async function rankMilestone(
   ctx: RequestCtx,
   memexId: string,
@@ -202,41 +249,42 @@ export async function rankMilestone(
   const anchor = anchorOf(where, handle);
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
+    const key = (r: MilestoneRanked) => ({
+      memexId,
+      docId: r.id,
+      entity: "milestone" as const,
+      action: "ranked" as const,
+      payload: { handle: r.handle, from: r.from, to: r.to },
+    });
+
+    // The common no-op (a drop where it already sits) is answered from a plain read,
+    // with no lock, no write and no bus event.
+    const seen = await rankOrder(db, memexId);
+    const self = liveRow(seen, handle);
+    const preview = planRank(seen, self, anchor);
+    if (!preview.moves) {
+      const unchanged = { id: self.id, handle, rankKey: preview.rankKey, from: preview.from, to: preview.from };
+      return mutate(ctx, key, async () => unchanged, { silent: true });
+    }
+
     const actor = await resolveWriteActor(ctx);
-    return mutate(
-      ctx,
-      (r: MilestoneRanked) => ({
-        memexId,
-        docId: r.id,
-        entity: "milestone",
-        action: "ranked",
-        payload: { handle: r.handle, from: r.from, to: r.to },
+    return mutate(ctx, key, () =>
+      db.transaction(async (tx): Promise<MilestoneRanked> => {
+        await lockMilestoneRank(tx, memexId);
+        const m = await lockMilestone(tx, memexId, handle);
+        const order = await rankOrder(tx, memexId);
+        const plan = planRank(order, liveRow(order, m.handle), anchor);
+        // Moved into place by a concurrent re-rank since the read above: nothing to write.
+        if (!plan.moves) return { id: m.id, handle: m.handle, rankKey: plan.rankKey, from: plan.from, to: plan.from };
+        await tx
+          .update(milestones)
+          .set({ rankKey: plan.rankKey })
+          .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
+        await tx.insert(milestoneEvents).values(
+          eventRow(memexId, m, actor, "rank_changed", { from: { position: plan.from }, to: { position: plan.to } }),
+        );
+        return { id: m.id, handle: m.handle, rankKey: plan.rankKey, from: plan.from, to: plan.to };
       }),
-      () =>
-        db.transaction(async (tx): Promise<MilestoneRanked> => {
-          await lockMilestoneRank(tx, memexId);
-          const m = await lockMilestone(tx, memexId, handle);
-          const before = await rankPositions(tx, memexId);
-          const rest = (await rankOrder(tx, memexId)).filter((r) => r.id !== m.id);
-          let at = 0;
-          if (anchor.side !== "top") {
-            const i = rest.findIndex((r) => r.handle === anchor.handle && !r.archived);
-            if (i < 0) throw milestoneNotFound(anchor.handle);
-            at = anchor.side === "after" ? i + 1 : i;
-          }
-          const rankKey = keyBetween(rest[at - 1]?.rankKey ?? null, rest[at]?.rankKey ?? null);
-          await tx
-            .update(milestones)
-            .set({ rankKey })
-            .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
-          const after = await rankPositions(tx, memexId);
-          const from = before.get(m.id) as number;
-          const to = after.get(m.id) as number;
-          await tx
-            .insert(milestoneEvents)
-            .values(eventRow(memexId, m, actor, "rank_changed", { from: { position: from }, to: { position: to } }));
-          return { id: m.id, handle: m.handle, rankKey, from, to };
-        }),
     );
   });
 }

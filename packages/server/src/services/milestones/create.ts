@@ -24,10 +24,11 @@
 // Holding the tag-scope lock blocks tag applies in this Memex for the length of one
 // short transaction (a handful of indexed statements).
 //
-// BUS (std-8). One `milestone/created` key, docId = the new milestone. The spec_joined
-// rows written at creation ride its payload (`joinedSpecHandles`) rather than keys of
-// their own: mutate() emits a fixed key list, the count is only known inside the
-// transaction, and nothing can be subscribed to a milestone that did not exist yet.
+// BUS (std-8). A `milestone/created` key, docId = the new milestone, plus `tag/created`
+// when the tag is new. The spec_joined rows written at creation are counted in its
+// payload (`joinedSpecCount`) rather than given keys of their own: mutate() emits a
+// fixed key list, the count is only known inside the transaction, and nothing can be
+// subscribed to a milestone that did not exist yet.
 
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { keyBetween } from "@memex/shared";
@@ -49,7 +50,8 @@ import { pgError } from "../shared/pg-error.js";
 import { isUuid } from "../shared/identifiers.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { assertMembers, normaliseOwner, normaliseUserIds } from "./people.js";
-import { validateTagValue, validateTargetDate, validateTitle } from "./input.js";
+import { validateTargetDate, validateTitle } from "./input.js";
+import { validateTagInput } from "../tags.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import { eventRow, lockMilestoneRank, resolveWriteActor, type Tx } from "./write-context.js";
 
@@ -87,7 +89,8 @@ interface BoundTag {
 function validateTagChoice(raw: unknown): MilestoneTagChoice {
   const choice = raw as Partial<Record<string, unknown>> | null;
   if (choice?.kind === "new" && typeof choice.value === "string") {
-    return { kind: "new", value: validateTagValue(choice.value) };
+    // tags.ts's own rules for a tag value (spec-418 ac-37); the scope is the group.
+    return { kind: "new", value: validateTagInput("milestone", choice.value).value };
   }
   if (choice?.kind === "existing" && typeof choice.tagId === "string" && isUuid(choice.tagId)) {
     return { kind: "existing", tagId: choice.tagId };
@@ -212,13 +215,20 @@ export async function createMilestone(
 
     return mutate(
       ctx,
-      (created: CreatedMilestone) => ({
-        memexId,
-        docId: created.id,
-        entity: "milestone",
-        action: "created",
-        payload: { handle: created.handle, tagId: created.tag.id, joinedSpecHandles: [...created.joinedSpecHandles] },
-      }),
+      [
+        (created: CreatedMilestone) => ({
+          memexId,
+          docId: created.id,
+          entity: "milestone",
+          action: "created",
+          // A count, not the handles: the payload reaches activity_log and analytics,
+          // so it stays bounded (std-35). The handles are in the function's result.
+          payload: { handle: created.handle, tagId: created.tag.id, joinedSpecCount: created.joinedSpecHandles.length },
+        }),
+        // A new tag is a catalogue write like any other (std-8): the tag catalogue and
+        // TagPicker streams wake on it, as they do for tags.ts's createTag.
+        ...(choice.kind === "new" ? [{ memexId, entity: "tag" as const, action: "created" as const }] : []),
+      ],
       () =>
         withSeqRetry(
           () =>

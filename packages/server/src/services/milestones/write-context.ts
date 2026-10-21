@@ -126,17 +126,6 @@ export function eventRow(
   };
 }
 
-/** The not-archived position (1-based) of each milestone in its Memex's rank order. */
-export async function rankPositions(tx: Tx, memexId: string): Promise<Map<string, number>> {
-  const rows = (await tx.execute(sql`
-    SELECT m.document_id AS id
-      FROM milestones m
-      JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
-     WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL
-     ORDER BY m.rank_key COLLATE "C", m.document_id`)) as unknown as Array<{ id: string }>;
-  return new Map(rows.map((r, i) => [r.id, i + 1]));
-}
-
 /**
  * The Memex's milestone-rank advisory lock (transaction-scoped). Every write that
  * computes a rank_key from its neighbours — create (bottom) and rank — takes it first,

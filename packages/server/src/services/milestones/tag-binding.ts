@@ -26,7 +26,7 @@
 //     below). Returns what it wrote. Runs whatever the Milestones switch says: switching
 //     off hides milestones, it never stops recording their scope.
 //
-//   assertTagChangeAllowed(tag, change)
+//   assertTagChangeAllowed(tag, change, reader?)
 //     Before deleteTag / renameTag write (renameTag: inside its transaction, after its
 //     exclusive tag-scope lock). Refuses deleting a bound tag (archived milestones
 //     included), and renaming a bound tag out of the Memex's milestone tag group,
@@ -88,7 +88,8 @@ export type TagChange =
   | { readonly kind: "delete" }
   | { readonly kind: "rename"; readonly newScope: string | null };
 
-type BindingReader = Pick<Tx, "select">;
+/** Anything that can run a SELECT: `db`, or the caller's transaction. */
+export type BindingReader = Pick<Tx, "select">;
 
 async function readBindings(
   reader: BindingReader,
@@ -172,31 +173,45 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
 /**
  * Refuse deleting a bound tag, or renaming one out of the Memex's milestone tag group
  * (dec-12). Throws ValidationError naming the milestone; returns when the change is
- * allowed. Never consults the Milestones switch.
+ * allowed. Never consults the Milestones switch. `reader` is the caller's transaction
+ * when it has one (renameTag, under its exclusive tag-scope lock), so the check reads
+ * what that transaction will commit against; without it, a plain read under the tag's
+ * Memex context.
  */
 export async function assertTagChangeAllowed(
   tag: Pick<Tag, "id" | "memexId" | "scope" | "value">,
   change: TagChange,
+  reader?: BindingReader,
 ): Promise<void> {
-  const binding = (await boundMilestoneFor(tag.memexId, [tag.id])).get(tag.id);
-  if (!binding) return;
+  const check = (r: BindingReader) => tagChangeRefusal(r, tag, change);
+  const refusal = reader ? await check(reader) : await runWithMemexId(tag.memexId, () => check(db));
+  if (refusal) throw refusal;
+}
+
+async function tagChangeRefusal(
+  reader: BindingReader,
+  tag: Pick<Tag, "id" | "memexId" | "scope" | "value">,
+  change: TagChange,
+): Promise<ValidationError | null> {
+  const binding = (await readBindings(reader, tag.memexId, [tag.id])).get(tag.id);
+  if (!binding) return null;
   // Formatted here, not with tags.ts's formatTag: tags.ts imports this module (t-8), so
   // importing it back would make the two a cycle.
   const label = `"${tag.scope === null ? tag.value : `${tag.scope}::${tag.value}`}"`;
   if (change.kind === "delete") {
-    throw new ValidationError(
+    return new ValidationError(
       `The tag ${label} cannot be deleted: milestone ${binding.handle} is bound to it, and its Specs are ` +
         "the Specs that carry it.",
     );
   }
-  const [memex] = await db
+  const [memex] = await reader
     .select({ group: memexes.milestoneTagGroup })
     .from(memexes)
     .where(eq(memexes.id, tag.memexId))
     .limit(1);
   const group = memex?.group ?? "milestone";
-  if (change.newScope !== null && change.newScope.trim().toLowerCase() === group.toLowerCase()) return;
-  throw new ValidationError(
+  if (change.newScope !== null && change.newScope.trim().toLowerCase() === group.toLowerCase()) return null;
+  return new ValidationError(
     `The tag ${label} cannot be renamed out of the milestone tag group "${group}": milestone ` +
       `${binding.handle} is bound to it. Rename it within "${group}" instead.`,
   );

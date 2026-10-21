@@ -11,15 +11,20 @@
 import type { MilestoneReference } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 
-/** dec-5's four kinds: a Claude artifact, a Markdown file, a document, any other link. */
+/**
+ * dec-5's four kinds: a Claude artifact, a Markdown file, a document, any other link.
+ * Exported for the surfaces that offer or check them: the MCP `milestone update` schema
+ * (t-12), the REST validation and client (t-13) and the reference editor (t-16).
+ */
 export const MILESTONE_REFERENCE_KINDS = ["claude_artifact", "markdown_file", "document", "link"] as const;
 export type MilestoneReferenceKind = (typeof MILESTONE_REFERENCE_KINDS)[number];
 
+/** The caps the server enforces, for the same callers (t-12, t-13, t-16) to state them. */
 export const REFERENCE_LIMITS = { label: 200, note: 1000, url: 2048, count: 50 } as const;
 const TITLE_MAX = 500;
-// services/tags.ts's MAX_TAG_PART_LENGTH (spec-418 ac-37): a tag value is a short label.
-const TAG_VALUE_MAX = 128;
 const STATEMENT_MAX = 2000;
+const TARGET_YEAR_MIN = 1970;
+const TARGET_YEAR_MAX = 9999;
 
 const REFERENCE_KEYS = new Set(["kind", "label", "url", "note"]);
 // C0 controls other than tab / newline / carriage return, and DEL: always corruption.
@@ -40,18 +45,6 @@ export function validateTitle(raw: unknown): string {
   return plainText(raw, "Title", TITLE_MAX, { multiline: false });
 }
 
-/**
- * A new tag value for a milestone, by tags.ts's own rules (trimmed, 1–128 characters,
- * no control characters) plus no `::`, which would read as a second scope. Checked
- * here rather than through tags.ts's validateTagInput: tags.ts calls into this module
- * (tag-binding.ts), so importing it back would make the two a cycle.
- */
-export function validateTagValue(raw: unknown): string {
-  const value = plainText(raw, "The tag value", TAG_VALUE_MAX, { multiline: false });
-  if (value.includes("::")) throw new ValidationError("The tag value cannot contain ::");
-  return value;
-}
-
 export function validateStatement(raw: unknown): string {
   return plainText(raw, "A milestone AC's statement", STATEMENT_MAX, { multiline: true });
 }
@@ -65,6 +58,11 @@ export function validateTargetDate(raw: unknown): string | null {
   if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     throw new ValidationError("A target date must be a calendar date, YYYY-MM-DD");
   }
+  // Bounded so every accepted date is one Postgres stores (year 0000 would raise 22008).
+  const year = Number(raw.slice(0, 4));
+  if (year < TARGET_YEAR_MIN || year > TARGET_YEAR_MAX) {
+    throw new ValidationError(`A target date's year must be between ${TARGET_YEAR_MIN} and ${TARGET_YEAR_MAX}`);
+  }
   const day = new Date(`${raw}T00:00:00Z`);
   if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== raw) {
     throw new ValidationError(`${raw} is not a calendar date`);
@@ -72,22 +70,34 @@ export function validateTargetDate(raw: unknown): string | null {
   return raw;
 }
 
+/**
+ * An http(s) link, stored as the parser's normalised `href` — never the raw text — so
+ * what is stored is exactly what a browser would open. The raw text may hold no
+ * control character (NUL included) and no whitespace: a URL never needs either, and
+ * both are how a link smuggles a second meaning past a renderer.
+ */
 function validateUrl(raw: unknown, at: string): string {
   if (typeof raw !== "string" || raw.trim().length === 0) throw new ValidationError(`${at}: a link is required`);
   const text = raw.trim();
   if (text.length > REFERENCE_LIMITS.url) {
     throw new ValidationError(`${at}: the link must be at most ${REFERENCE_LIMITS.url} characters`);
   }
+  if (/[\u0000-\u001F\u007F\s]/.test(text)) {
+    throw new ValidationError(`${at}: a link cannot contain spaces or control characters`);
+  }
   let url: URL;
   try {
     url = new URL(text);
   } catch {
-    throw new ValidationError(`${at}: "${text.slice(0, 80)}" is not a link`);
+    throw new ValidationError(`${at}: that is not a link`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new ValidationError(`${at}: only http and https links are accepted`);
   }
-  return text;
+  if (url.href.length > REFERENCE_LIMITS.url) {
+    throw new ValidationError(`${at}: the link must be at most ${REFERENCE_LIMITS.url} characters`);
+  }
+  return url.href;
 }
 
 function validateReference(raw: unknown, index: number): MilestoneReference {
