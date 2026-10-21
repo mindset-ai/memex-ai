@@ -262,40 +262,64 @@ export async function lookupByHandle(
 // searchMemex's title lane both call it (std-51), so the two can never disagree on which
 // Specs a title finds. A case-insensitive contains (ILIKE) over `documents.title`,
 // Specs only, with the content tier's visibility: archived and demo docs left out
-// unless `includeArchived` (drafts in — no status filter). The LIKE wildcards in the
-// user's text are escaped so `%` / `_` match literally.
+// unless `includeArchived` (drafts in — no status filter). The LIKE wildcards and the
+// escape character in the user's text are escaped, so `%`, `_` and `\` match literally.
+//
+// `word_start` (t-27 review, MEDIUM-1) says whether the text starts a word of the title
+// (or the whole title): ranking gives only those the full title weight, and they come
+// first in the lane, so a mid-word match ("art" in "start") never crowds one out.
 //
 // std-39: one query, bounded by `limit`. The match runs over this Memex's Specs, the
-// same scan the Jump-to lane has always made; the WHO/WHEN lookup (one index probe on
-// doc_sections per row) runs only over the capped rows, after the LIMIT in the CTE.
+// same scan the Jump-to lane has always made. With `withByline` (the default) a WHO/WHEN
+// lookup — one index probe on doc_sections per row — runs over the capped rows only,
+// after the LIMIT in the CTE. The Jump-to lane renders no byline, so it passes
+// `withByline: false` and skips that lookup and the users join.
 export async function runSpecTitleMatch(
   memexId: string,
   query: string,
-  opts: { readonly includeArchived: boolean; readonly limit: number; readonly excludeDocId?: string },
+  opts: {
+    readonly includeArchived: boolean;
+    readonly limit: number;
+    readonly excludeDocIds?: readonly string[];
+    readonly withByline?: boolean;
+  },
 ): Promise<SpecTitleRow[]> {
-  const pattern = `%${query.replace(/([\\%_])/g, "\\$1")}%`;
-  const archivedClause = opts.includeArchived ? sql`` : sql`AND d.archived_at IS NULL`;
-  const excludeClause = opts.excludeDocId ? sql`AND d.id <> ${opts.excludeDocId}::uuid` : sql``;
+  const escaped = query.replace(/([\\%_])/g, "\\$1");
+  const contains = `%${escaped}%`;
+  const startsWord = `% ${escaped}%`;
+  const hits = sql`
+    SELECT d.id, d.handle, d.title, d.status, d.doc_type,
+           d.created_by_user_id, d.status_changed_at, d.created_at,
+           (' ' || d.title) ILIKE ${startsWord} ESCAPE '\\' AS word_start
+    FROM documents d
+    WHERE d.memex_id = ${memexId}
+      AND d.doc_type = 'spec'
+      ${opts.includeArchived ? sql`` : sql`AND d.archived_at IS NULL`}
+      AND d.is_demo IS NOT TRUE
+      ${notInDocs(opts.excludeDocIds ?? [])}
+      AND d.title ILIKE ${contains} ESCAPE '\\'
+    ORDER BY word_start DESC, length(d.title) ASC, d.title ASC
+    LIMIT ${opts.limit}
+  `;
+  if (opts.withByline === false) {
+    return (await db.execute(sql`
+      SELECT
+        h.id AS doc_id, h.handle AS doc_handle, h.title AS doc_title, h.status AS doc_status,
+        h.doc_type AS doc_type, h.word_start AS word_start,
+        NULL::text AS author_name, NULL::timestamptz AS updated_at
+      FROM (${hits}) h
+      ORDER BY h.word_start DESC, length(h.title) ASC, h.title ASC
+    `)) as unknown as SpecTitleRow[];
+  }
   return (await db.execute(sql`
-    WITH hits AS (
-      SELECT d.id, d.handle, d.title, d.status, d.doc_type,
-             d.created_by_user_id, d.status_changed_at, d.created_at
-      FROM documents d
-      WHERE d.memex_id = ${memexId}
-        AND d.doc_type = 'spec'
-        ${archivedClause}
-        AND d.is_demo IS NOT TRUE
-        ${excludeClause}
-        AND d.title ILIKE ${pattern} ESCAPE '\\'
-      ORDER BY length(d.title) ASC, d.title ASC
-      LIMIT ${opts.limit}
-    )
+    WITH hits AS (${hits})
     SELECT
-      h.id        AS doc_id,
-      h.handle    AS doc_handle,
-      h.title     AS doc_title,
-      h.status    AS doc_status,
-      h.doc_type  AS doc_type,
+      h.id         AS doc_id,
+      h.handle     AS doc_handle,
+      h.title      AS doc_title,
+      h.status     AS doc_status,
+      h.doc_type   AS doc_type,
+      h.word_start AS word_start,
       COALESCE(NULLIF(TRIM(ls.actor_name), ''), NULLIF(TRIM(du.name), ''), du.email) AS author_name,
       COALESCE(ls.updated_at, h.status_changed_at, h.created_at) AS updated_at
     FROM hits h
@@ -308,8 +332,19 @@ export async function runSpecTitleMatch(
       ORDER BY s.updated_at DESC
       LIMIT 1
     ) ls ON true
-    ORDER BY length(h.title) ASC, h.title ASC
+    ORDER BY h.word_start DESC, length(h.title) ASC, h.title ASC
   `)) as unknown as SpecTitleRow[];
+}
+
+// `AND d.id NOT IN (…)` for the doc-level arms (section FTS / vector, Spec title), or
+// nothing. Decision and issue arms never take it: a decision under an excluded doc is
+// its own hit (t-27 review, HIGH-1).
+function notInDocs(ids: readonly string[]) {
+  if (ids.length === 0) return sql``;
+  return sql`AND d.id NOT IN (${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
 }
 
 // ── Section FTS ────────────────────────────────────────
@@ -319,14 +354,12 @@ export async function runSectionFts(
   query: string,
   docTypes: string[],
   includeArchived: boolean,
-  excludeDocId?: string,
+  excludeDocIds: readonly string[] = [],
 ): Promise<SectionRow[]> {
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
-  const excludeClause = excludeDocId
-    ? sql`AND d.id <> ${excludeDocId}::uuid`
-    : sql``;
+  const excludeClause = notInDocs(excludeDocIds);
   const rows = (await db.execute(sql`
     SELECT
       s.id            AS section_id,
@@ -366,7 +399,7 @@ export async function runSectionVector(
   includeArchived: boolean,
   provider: EmbeddingProvider,
   maxDistance: number,
-  excludeDocId?: string,
+  excludeDocIds: readonly string[] = [],
 ): Promise<SectionRow[]> {
   let queryVec: number[];
   try {
@@ -380,9 +413,7 @@ export async function runSectionVector(
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
-  const excludeClause = excludeDocId
-    ? sql`AND d.id <> ${excludeDocId}::uuid`
-    : sql``;
+  const excludeClause = notInDocs(excludeDocIds);
 
   const rows = (await db.execute(sql`
     SELECT

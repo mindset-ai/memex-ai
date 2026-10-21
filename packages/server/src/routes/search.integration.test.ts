@@ -382,6 +382,38 @@ describe("spec-590 dec-17 — ⌘K never lists one doc in both Jump to and conte
       ["decision", expect.stringMatching(new RegExp(`/specs/${s.handle}/decisions/dec-1$`))],
     ]);
   });
+
+  // t-27 review HIGH-1: the dedupe happens BEFORE the result cap. Deduping after it let
+  // eight title hits fill content's eight places, then removed the five already in
+  // jumpTo, so content kept three and a body-only Standard vanished.
+  it("dedupes before the cap: content keeps every place, and a body-only Standard is still listed", async () => {
+    tagAc(AC_590_51);
+    const word = `Capfloe${Date.now().toString(36)}`;
+    const SPECS = 10;
+    for (let i = 0; i < SPECS; i++) {
+      const s = await createDocDraft(memexId, `${word} item ${String(i).padStart(2, "0")}`, "Body.", "spec");
+      createdDocIds.push(s.id);
+    }
+    const std = await createStandard(memexId, {
+      title: "Cap body standard",
+      sections: [{ sectionType: "do", content: `The body alone names ${word}.` }],
+    });
+    createdDocIds.push(std.id);
+
+    for (const limit of [8, 3]) {
+      const res = await req(searchUrl({ q: word, limit: String(limit) }));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SearchEnvelope;
+      const jumpPaths = (body.jumpTo as ContentHit[]).map((h) => h.path);
+      expect(jumpPaths).toHaveLength(5);
+      expect(body.content.some((h) => jumpPaths.includes(h.path))).toBe(false);
+      const available = SPECS + 1 - jumpPaths.length;
+      expect(body.content, `limit ${limit}`).toHaveLength(Math.min(limit, available));
+      if (limit >= available) {
+        expect(body.content.some((h) => h.title === "Cap body standard")).toBe(true);
+      }
+    }
+  });
 });
 
 describe("spec-64 t-2 — @name returns that member's assigned Specs (ac-19)", () => {

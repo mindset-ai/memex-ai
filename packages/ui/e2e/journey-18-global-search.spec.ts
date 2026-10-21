@@ -37,14 +37,16 @@ import {
 // the query resolves to exactly our seeded Spec.
 const SPEC_TITLE = "Zephyr Quokka Search Beacon";
 // spec-590 dec-17: ⌘K never lists one doc in both Jump to and content, so the Spec
-// found by its title is a Jump-to row only. The content-tier byline (spec-285) is shown
-// on a second Spec that a body-only word finds, which no Spec title carries.
+// found by its title is a Jump-to row only. A companion Spec gives the content tier a
+// row: a body-only word finds it alone for the byline (spec-285), and its text also
+// names SPEC_TITLE, so the title query lists two rows for the roving selection (ac-10).
 const BYLINE_TITLE = "Search byline companion";
 const BYLINE_WORD = "quokkabylinemarker";
 
 test.describe("Journey 18 — global ⌘K search palette", () => {
   let docId: string;
   let bylineDocId: string;
+  let bylineHandle: string;
   let nsSlug: string;
   let mxSlug: string;
   let specHandle: string;
@@ -72,10 +74,10 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
       purpose: "Zephyr Quokka Search Beacon — purpose body for the global search journey.",
       createdByUserId: devUserId,
     }));
-    ({ docId: bylineDocId } = await seedSpecInMemex({
+    ({ docId: bylineDocId, handle: bylineHandle } = await seedSpecInMemex({
       memexId: memex.memexId,
       title: BYLINE_TITLE,
-      purpose: `Its text alone carries ${BYLINE_WORD}, so it is a content-tier hit.`,
+      purpose: `Its text alone carries ${BYLINE_WORD}, and it mentions the ${SPEC_TITLE} by name.`,
       createdByUserId: devUserId,
     }));
   });
@@ -169,12 +171,22 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
     await expect(specRow).toHaveAttribute("data-path", `${nsSlug}/${mxSlug}/specs/${specHandle}`);
 
     // ── ac-10: ArrowDown moves the roving selection, Enter navigates ─────────
-    // cmdk auto-selects the first option; ArrowDown proves the roving selection
-    // keeps exactly one option aria-selected. Every row that surfaces for this
-    // unique title points at the SAME seeded Spec, so Enter navigates to that path
-    // regardless of which row the selection settled on.
+    // Two rows: the seeded Spec under Jump to, and the companion (whose text names
+    // the title) under content. cmdk auto-selects the first; ArrowDown must move
+    // the one selected option to the companion, ArrowUp back, and Enter navigates
+    // to the Spec the selection is on.
+    const selected = dialog.locator('[role="option"][aria-selected="true"]');
+    const companionPath = `${nsSlug}/${mxSlug}/specs/${bylineHandle}`;
+    await expect(
+      dialog.locator(`[data-testid="search-result"][data-path="${companionPath}"]`),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toHaveAttribute("data-path", `${nsSlug}/${mxSlug}/specs/${specHandle}`);
     await page.keyboard.press("ArrowDown");
-    await expect(dialog.locator('[role="option"][aria-selected="true"]')).toHaveCount(1);
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toHaveAttribute("data-path", companionPath);
+    await page.keyboard.press("ArrowUp");
+    await expect(selected).toHaveAttribute("data-path", `${nsSlug}/${mxSlug}/specs/${specHandle}`);
     await page.keyboard.press("Enter");
 
     // The palette navigates to '/' + hit.path and closes. Assert both the URL

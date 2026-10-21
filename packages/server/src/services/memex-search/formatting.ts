@@ -138,6 +138,11 @@ export function formatSearchResults(
       const snippet = hit.issueSnippet ?? "";
       lines.push(`- (${via}): ${truncate(snippet, SNIPPET_MAX_CHARS)}`);
     } else {
+      // spec-590 dec-17: a Spec found by its title alone has no matched section to show,
+      // so say how it was found rather than leave a bare heading. One short line per hit.
+      if (hit.matchingSections.length === 0 && hit.strategies.includes("title")) {
+        lines.push("- (title match)");
+      }
       for (const sec of hit.matchingSections) {
         const titleSeg = sec.title ? `"${sec.title}"` : `(${sec.sectionType})`;
         const snippet = truncate((sec.content ?? "").trim(), SNIPPET_MAX_CHARS);

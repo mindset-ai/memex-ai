@@ -557,6 +557,16 @@ describe("the milestone page's Spec search", () => {
     // Found by title, it can be added like any other result: it joins the milestone.
     expect((await call(owner, "POST", at(home, `/milestones/${here.handle}/specs`), { spec: live.handle })).status).toBe(200);
     expect(await search(word)).toEqual([expect.objectContaining({ handle: live.handle, action: "none" })]);
+
+    // journey A's own case: an ordinary two-word title, typed in full, finds its Spec first.
+    const lantern = await makeSpec(home, "Lantern export");
+    expect((await search("Lantern export"))[0]).toEqual({
+      handle: lantern.handle,
+      title: "Lantern export",
+      phase: "draft",
+      milestone: null,
+      action: "add",
+    });
   });
 
   it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {

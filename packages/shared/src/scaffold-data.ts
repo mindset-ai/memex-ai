@@ -1164,7 +1164,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   list:
     "spec-511 t-15 (dec-12): one list, `of` choosing the rows. tasks is the task subset of get_doc (`readyOnly: true` is the unblocked-and-not-started filter the agent reaches for when picking up build work); acs lists a Spec's ACs, filtered by kind/status, each showing the verification state derived from `test_events`; issues is the per-Spec backlog, filtered by type/status; comments inspects comments by target, by document or by type (`mode: review` shapes them for working through open feedback); skills lists a Memex's active Skills as metadata only, the discovery call before get_skill (`all_memexes: true` finds one across every Memex; ask when a name lives in more than one). A section, decision or task ref on tasks/acs/issues lists its parent document. Each `of` is the list it replaced, unchanged.",
   search_memex:
-    'Semantic + full-text search across Specs, Standards, docs, Decisions. Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
+    'Semantic + full-text search across Specs, Standards, docs, Decisions, and Spec titles (part of a title finds the Spec). Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
   tag:

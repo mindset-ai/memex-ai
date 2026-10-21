@@ -15,7 +15,9 @@
 //   - titles apply to Specs only: kind 'spec' or no kind includes them, any other kind
 //     does not, and a Standard or document is never found by its title;
 //   - one doc is one hit: a Spec matched by title AND text appears once;
-//   - ranking: a title match ranks at least as high as any single-arm content match;
+//   - ranking: a word-start title match ranks at least as high as any single-arm content
+//     match; a mid-word match is rank-decayed and never outranks one; a query under three
+//     characters runs no title lane at all (t-27 review, MEDIUM-1);
 //   - the result cap holds;
 //   - MCP `search_memex` returns the Spec by part of its title, with std-10 refs, no
 //     UUIDs, and inside the spec-538 response budget at the largest limit it accepts.
@@ -118,6 +120,26 @@ describe("searchMemex matches a Spec by part of its title (ac-51)", () => {
     expect(await paths("faster_rollout")).toEqual([pathOf(literal.handle)]);
   });
 
+  it("treats a backslash in the query as a literal character, not a LIKE escape", async () => {
+    tagAc(AC_51);
+    const w = word("slashwick");
+    // One real backslash between a and b. Unescaped, LIKE would read `\b` as a literal
+    // b and match "ab" instead.
+    const literal = await spec(`${w} a\\b`);
+    await spec(`${w} ab`);
+    const paths = (await searchMemex(memexId, `${w} a\\b`, { provider: null })).map((h) => h.path);
+    expect(paths).toEqual([pathOf(literal.handle)]);
+  });
+
+  it("a query under three characters runs no title lane, so 'a' or 'e' never floods the results", async () => {
+    tagAc(AC_51);
+    await spec(`A ${word("floodwick")} plan with every vowel: a e i o u`);
+    for (const query of ["a", "e", "ab"]) {
+      const hits = await searchMemex(memexId, query, { provider: null });
+      expect(hits.filter((h) => h.strategies.includes("title")), `"${query}"`).toEqual([]);
+    }
+  });
+
   it("archived and demo Specs are left out, and another Memex's Specs are never found", async () => {
     tagAc(AC_51);
     const w = word("hollowmere");
@@ -172,7 +194,7 @@ describe("searchMemex matches a Spec by part of its title (ac-51)", () => {
     expect(hits[0].matchingSections.length).toBeGreaterThan(0);
   });
 
-  it("ranks a title match at least as high as a content match, and title-plus-text highest", async () => {
+  it("ranks a word-start title match at least as high as a content match, and title-plus-text highest", async () => {
     tagAc(AC_51);
     const w = word("marrowgate");
     const contentOnly = await spec("Depot stock report", `Mentions ${w} once in its text.`);
@@ -188,6 +210,26 @@ describe("searchMemex matches a Spec by part of its title (ac-51)", () => {
       pathOf(titleOnlyLonger.handle),
       pathOf(contentOnly.handle),
     ]);
+  });
+
+  it("a mid-word title match is rank-decayed: it does not outrank a single-arm content match", async () => {
+    tagAc(AC_51);
+    const w = word("artwick");
+    const content = await spec("Unrelated depot report", `The strongest text hit says ${w}.`);
+    // `w` sits inside a word here ("art" in "start"), not at a word start.
+    const midWord = await spec(`St${w}er kit`);
+    const order = (await searchMemex(memexId, w, { provider: null })).map((h) => h.path);
+    expect(order).toEqual([pathOf(content.handle), pathOf(midWord.handle)]);
+  });
+
+  it("a Spec's whole title ranks it first, above a content hit that says the same words", async () => {
+    tagAc(AC_51);
+    const w = word("harbourwick");
+    const title = `Harbour ${w} ledger`;
+    const content = await spec("Quay notes", `Harbour ${w} ledger, said three times: harbour ${w} ledger.`);
+    const exact = await spec(title);
+    const order = (await searchMemex(memexId, title, { provider: null })).map((h) => h.path);
+    expect(order).toEqual([pathOf(exact.handle), pathOf(content.handle)]);
   });
 
   it("keeps the result cap: the title lane never pushes the hit count past the limit", async () => {
@@ -236,6 +278,17 @@ describe("MCP search_memex finds a Spec by part of its title (ac-51)", () => {
     const out = await searchTool({ query: `${w} DASHBOARD` });
     expect(out).toContain(`### ${pathOf(s.handle)} — "Regional ${w} dashboard" (spec, draft`);
     expect(out).not.toMatch(UUID);
+  });
+
+  it("says a hit was a title match when no section matched, and not when one did", async () => {
+    tagAc(AC_51);
+    const w = word("tidewick");
+    const titleOnly = await spec(`${w} title only`);
+    const both = await spec(`${w} both ways`, `Its text says ${w} too.`);
+    const lines = (await searchTool({ query: w })).split("\n");
+    const after = (handle: string) => lines[lines.findIndex((l) => l.startsWith(`### ${pathOf(handle)} `)) + 1];
+    expect(after(titleOnly.handle)).toBe("- (title match)");
+    expect(after(both.handle)).toMatch(/^- Section /);
   });
 
   it("stays inside the response budget at the largest limit, every Spec matching by title and text", async () => {

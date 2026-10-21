@@ -25,15 +25,23 @@ import type {
 // disagree.
 const RRF_K = 60;
 
-// spec-590 dec-17: what a Spec title match is worth. Every title hit gets the weight of
-// a TOP-ranked RRF arm, whatever its place in the title lane — not 1/(K + rank + 1) like
-// the text arms. A title is a curated name, and someone who types part of it means that
-// Spec; ranking the 5th title hit at 1/(K+5) would let the top text-only hit outrank it.
-// So a title-only Spec ranks at least as high as any content hit that matched on ONE arm
-// (ties go to the title hit: its arm is added first and the sort is stable, and the
-// title lane's own order — shortest title first — carries through the same way). Only a
-// content hit that also scores on a second arm (FTS + vector, prod) can outrank it, and a
-// Spec matched by title AND text sums both, so it ranks above either alone.
+// spec-590 dec-17: what a Spec title match is worth, in two strengths (t-27 review,
+// MEDIUM-1).
+//
+// WORD-START (the text starts a word of the title, or is the whole title): the weight
+// of a TOP-ranked RRF arm, whatever its place in the title lane — not 1/(K + rank + 1)
+// like the text arms. A title is a curated name, and someone who types the start of a
+// word in it means that Spec; ranking the 5th such hit at 1/(K+5) would let the top
+// text-only hit outrank it. So a word-start title hit ranks at least as high as any
+// content hit that matched on ONE arm: ties go to the title hit, because these rows are
+// added before the text arms and the sort is stable. Only a content hit that also scores
+// on a second arm (FTS + vector, prod) can outrank it.
+//
+// MID-WORD ("art" in "start"): a weaker signal, rank-decayed 1/(K + i + 1) by its place
+// in the title lane like any other arm, and added AFTER the text arms so a tie goes to
+// the content hit. It never outranks a single-arm content hit at the same rank.
+//
+// A Spec matched by title AND text sums both, so it ranks above either alone.
 const TITLE_MATCH_SCORE = 1 / (RRF_K + 1);
 
 interface AccumulatorEntry {
@@ -165,8 +173,12 @@ export function mergeWithRrf(
   // WHO/WHEN it carries (latest section, else creator) is the fallback byline, and
   // authorAtMillis stays -Infinity so any matched section still claims the byline
   // exactly as it did before this lane existed.
-  function addSpecTitleRows(rows: SpecTitleRow[]): void {
-    for (const r of rows) {
+  // `wordStart` picks which rows this pass takes; `i` is the row's place in the whole
+  // title lane, which is what a mid-word hit's rank decay counts from.
+  function addSpecTitleRows(rows: SpecTitleRow[], wordStart: boolean): void {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.word_start !== wordStart) continue;
       const key = `doc:${r.doc_id}`;
       const entry: AccumulatorEntry = acc.get(key) ?? {
         id: r.doc_id,
@@ -185,7 +197,7 @@ export function mergeWithRrf(
         recencyVerb: "updated",
       };
       acc.set(key, entry);
-      entry.score += TITLE_MATCH_SCORE;
+      entry.score += wordStart ? TITLE_MATCH_SCORE : 1 / (RRF_K + i + 1);
       entry.strategies.add("title");
     }
   }
@@ -268,14 +280,16 @@ export function mergeWithRrf(
     }
   }
 
-  // Title first: on an equal score the title hit keeps the earlier place (stable sort).
-  addSpecTitleRows(specTitles);
+  // Word-start title hits first, so on an equal score they keep the earlier place (stable
+  // sort); mid-word title hits last, so on an equal score the content hit does.
+  addSpecTitleRows(specTitles, true);
   addSectionRows(sectionFts, "fts");
   addSectionRows(sectionVector, "vector");
   addDecisionRows(decisionFts, "fts");
   addDecisionRows(decisionVector, "vector");
   addIssueRows(issueFts, "fts");
   addIssueRows(issueVector, "vector");
+  addSpecTitleRows(specTitles, false);
 
   const results: MemexSearchHit[] = Array.from(acc.values()).map((e) => ({
     id: e.id,

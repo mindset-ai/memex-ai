@@ -91,6 +91,7 @@ const SHARED_FILES = [
   "packages/server/src/services/documents.ts",
   "packages/server/src/services/emission-keys.ts",
   "packages/server/src/services/memex-search.ts",
+  "packages/server/src/services/memex-search/formatting.ts",
   "packages/server/src/services/memex-search/ranking.ts",
   "packages/server/src/services/memex-search/refs.ts",
   "packages/server/src/services/memex-search/retrieval.ts",
