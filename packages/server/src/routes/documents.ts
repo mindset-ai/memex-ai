@@ -346,9 +346,10 @@ docs.patch("/tags/:tagId", async (c) => {
 });
 
 // DELETE /api/docs/tags/:tagId — delete a catalogue tag; the FK cascade removes it
-// from every Spec that carried it, leaving those Specs otherwise untouched. Never
-// blocks; 404 when the tag isn't in this Memex. Returns the blast radius
-// ({ removed, affectedDocIds }) for the t-6 confirmation copy.
+// from every Spec that carried it, leaving those Specs otherwise untouched. 400 (a
+// plain reason naming the milestone, NO change) when the tag is bound to a milestone,
+// archived ones included (spec-590 dec-12); 404 when the tag isn't in this Memex.
+// Returns the blast radius ({ removed, affectedDocIds }) for the t-6 confirmation copy.
 docs.delete("/tags/:tagId", async (c) => {
   const memexId = requireMemexId(c);
   const tagId = c.req.param("tagId");
@@ -654,7 +655,14 @@ docs.post("/:id/tags", async (c) => {
     addedBy,
   );
   const docTags = await listDocTags(memexId, id);
-  return c.json({ applied, tags: docTags });
+  // spec-590 t-8 (ac-35, std-53): the tags stand; a milestone join whose placement
+  // failed adds `warnings` (absent when there is nothing to say).
+  const warnings = applied.flatMap((a) => (a.placementWarning ? [a.placementWarning] : []));
+  return c.json({
+    applied: applied.map(({ placementWarning: _warning, ...tag }) => tag),
+    tags: docTags,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  });
 });
 
 // POST /api/docs/:id/tags/remove — drop a single tag link from the Spec. Body: { tagId }.
