@@ -347,7 +347,7 @@ describe("references", () => {
       ok,
       { kind: "claude_artifact", label: "Research", url: "http://example.test/r" },
       { kind: "markdown_file", label: "Notes", url: "https://example.test/n.md" },
-      { kind: "document", label: "Brief", url: "https://example.test/b" },
+      { kind: "document", label: "Design notes", url: "https://example.test/b" },
     ];
     await updateMilestone(ctx, fx.memexId, ms.handle, { references: refs });
     expect((await rowOf(ms.id)).references).toEqual(refs);

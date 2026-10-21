@@ -187,7 +187,7 @@ describe("milestone update (ac-9, ac-39)", () => {
       ref: msRef,
       title: "Quarterly launch, revised",
       target: "2030-02-01",
-      references: [{ kind: "link", label: "Brief [click](javascript:x)", url: "https://example.com/brief", note: "**not bold**" }],
+      references: [{ kind: "link", label: "Design notes [click](javascript:x)", url: "https://example.com/design-notes", note: "**not bold**" }],
     });
     const t = expectOk(r);
     expect(t).toContain(`ref: ${msRef} updated: title, target, references`);
@@ -339,7 +339,7 @@ describe("list(of: milestones) and get on ms-N (ac-9, ac-25)", () => {
     expect(t).toContain("Status: Ready to start · Due 1 Feb 2030");
     // c-30: never a markdown link — label, url and note are separate plain fields.
     expect(t).toContain(
-      "- kind: link · label: Brief [click](javascript:x) · url: https://example.com/brief · note: **not bold**",
+      "- kind: link · label: Design notes [click](javascript:x) · url: https://example.com/design-notes · note: **not bold**",
     );
     expect(t).not.toMatch(/\]\(https:\/\/example\.com/);
     for (const s of specs) expect(t).toContain(`ref: ${specRefOf(onSlugs, s.handle)}`);
