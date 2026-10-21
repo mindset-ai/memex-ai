@@ -1,0 +1,96 @@
+// spec-590 dec-10 — milestone ACs: business acceptance, stored in `milestone_acs`,
+// never in `acs`, so no AC tool, chart or gate ever counts one as untested. Each is
+// `ac-N`, numbered per milestone, at `<ns>/<mx>/milestones/ms-N/acs/ac-N` (the
+// resolver's acs branch for a milestone parent). This module adds and edits them;
+// accepting one is spec-591's, on the acceptance columns this leaves untouched.
+//
+// The seq is allocated under the milestone's row lock (lockMilestone), so two adds to
+// one milestone queue and never mint the same ac-N; milestone_acs_milestone_id_seq_unique
+// backs it. The std-32 columns carry the last writer: the adder, then each editor.
+
+import { and, eq, sql } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { milestoneAcs, type MilestoneAc } from "../../db/schema.js";
+import { NotFoundError } from "../../types/errors.js";
+import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
+import { assertMilestonesEnabled } from "./switch.js";
+import { validateStatement } from "./input.js";
+import { lockMilestone, resolveWriteActor } from "./write-context.js";
+
+/** A milestone AC row plus its `ac-N` handle. */
+export type MilestoneAcWritten = MilestoneAc & { readonly handle: string };
+
+const withHandle = (row: MilestoneAc): MilestoneAcWritten => ({ ...row, handle: `ac-${row.seq}` });
+
+/** Add an AC to a live milestone in this Memex. */
+export async function addMilestoneAc(
+  ctx: RequestCtx,
+  memexId: string,
+  milestoneHandle: string,
+  statement: string,
+): Promise<Mutated<MilestoneAcWritten>> {
+  const text = validateStatement(statement);
+  return runWithMemexId(memexId, async () => {
+    await assertMilestonesEnabled(memexId);
+    const actor = await resolveWriteActor(ctx);
+    return mutate(
+      ctx,
+      (ac: MilestoneAcWritten) => ({
+        memexId,
+        docId: ac.milestoneId,
+        entity: "milestone_ac",
+        action: "created",
+        payload: { milestone: milestoneHandle, ac: ac.handle },
+      }),
+      () =>
+        db.transaction(async (tx) => {
+          const m = await lockMilestone(tx, memexId, milestoneHandle);
+          const [{ next }] = await tx
+            .select({ next: sql<number>`coalesce(max(${milestoneAcs.seq}), 0)::int + 1` })
+            .from(milestoneAcs)
+            .where(eq(milestoneAcs.milestoneId, m.id));
+          const [row] = await tx
+            .insert(milestoneAcs)
+            .values({ memexId, milestoneId: m.id, seq: next, statement: text, ...actor })
+            .returning();
+          return withHandle(row);
+        }),
+    );
+  });
+}
+
+/** Edit the statement of a milestone's `ac-<seq>`. */
+export async function editMilestoneAc(
+  ctx: RequestCtx,
+  memexId: string,
+  milestoneHandle: string,
+  seq: number,
+  statement: string,
+): Promise<Mutated<MilestoneAcWritten>> {
+  const text = validateStatement(statement);
+  return runWithMemexId(memexId, async () => {
+    await assertMilestonesEnabled(memexId);
+    const actor = await resolveWriteActor(ctx);
+    return mutate(
+      ctx,
+      (ac: MilestoneAcWritten) => ({
+        memexId,
+        docId: ac.milestoneId,
+        entity: "milestone_ac",
+        action: "updated",
+        payload: { milestone: milestoneHandle, ac: ac.handle },
+      }),
+      () =>
+        db.transaction(async (tx) => {
+          const m = await lockMilestone(tx, memexId, milestoneHandle);
+          const [row] = await tx
+            .update(milestoneAcs)
+            .set({ statement: text, updatedAt: new Date(), ...actor })
+            .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.seq, seq)))
+            .returning();
+          if (!row) throw new NotFoundError(`Milestone AC ac-${seq} not found on ${m.handle}`);
+          return withHandle(row);
+        }),
+    );
+  });
+}

@@ -1,0 +1,79 @@
+// spec-590 — the milestone module's public entry point (std-51: a small interface over
+// the behaviour behind it). Everything milestone-shaped lives under this directory;
+// other modules import from here.
+//
+//   Writes (t-6): createMilestone, updateMilestone, addMilestoneAc, editMilestoneAc,
+//     startMilestone, rankMilestone, archiveMilestone. Each refuses with
+//     MILESTONES_DISABLED_MESSAGE while the switch is off, runs under the named
+//     Memex's tenant context itself (std-36), and records its history in the same
+//     transaction (dec-9). `milestone order` is t-9's, in its own file.
+//   The switch (t-12, t-13): milestonesEnabled, assertMilestonesEnabled and the fixed
+//     refusal text.
+//   The tag service's three calls (t-8): boundMilestoneFor, recordScopeChange,
+//     assertTagChangeAllowed — see tag-binding.ts for the contract. services/tags.ts
+//     should import them from "./milestones/tag-binding.js" directly, not from here:
+//     this barrel pulls in the write modules, and create.ts reaches services that a
+//     tags.ts → index.ts import would turn into a cycle.
+//   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
+//     shapes; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
+//     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
+//     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema, t-13's
+//     REST client, t-16's reference editor).
+
+export {
+  MILESTONES_DISABLED_CODE,
+  MILESTONES_DISABLED_MESSAGE,
+  assertMilestonesEnabled,
+  milestonesEnabled,
+} from "./switch.js";
+export {
+  assertTagChangeAllowed,
+  boundMilestoneFor,
+  recordScopeChange,
+  type BoundMilestone,
+  type ScopeChange,
+  type ScopeChangeRecorded,
+  type TagChange,
+} from "./tag-binding.js";
+export {
+  createMilestone,
+  type CreateMilestoneInput,
+  type CreatedMilestone,
+  type MilestoneTagChoice,
+} from "./create.js";
+export { updateMilestone, type MilestoneField, type MilestoneUpdate, type MilestoneUpdated } from "./update.js";
+export { addMilestoneAc, editMilestoneAc, type MilestoneAcWritten } from "./acs.js";
+export {
+  archiveMilestone,
+  rankMilestone,
+  startMilestone,
+  type MilestoneArchived,
+  type MilestoneRanked,
+  type MilestoneStarted,
+  type RankTarget,
+} from "./lifecycle.js";
+export { MILESTONE_REFERENCE_KINDS, REFERENCE_LIMITS, type MilestoneReferenceKind } from "./input.js";
+export {
+  MILESTONE_HISTORY_LATEST,
+  MILESTONE_HISTORY_PAGE_SIZE_MAX,
+  getMilestone,
+  listMilestoneHistory,
+  listMilestones,
+  type MilestoneAcView,
+  type MilestoneDetail,
+  type MilestoneHistoryEvent,
+  type MilestoneHistoryPage,
+  type MilestoneListItem,
+  type MilestoneOriginalPlanView,
+  type MilestonePerson,
+  type MilestonePhaseCounts,
+  type MilestoneProgressFacts,
+  type MilestoneReadOptions,
+  type MilestoneSection,
+  type MilestoneSpecView,
+  type MilestoneSpecsDone,
+  type MilestoneSpecsDoneFact,
+  type MilestoneTagRef,
+} from "./reads.js";
+export { DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
