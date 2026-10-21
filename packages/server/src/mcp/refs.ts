@@ -12,7 +12,7 @@
 // Keep this thin: parsing / formatting / boundary asserts only. Database work
 // lives in `services/resolver.ts`.
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { memexes, namespaces, type Doc } from "../db/schema.js";
 import { formatRef, type DocType, type ChildType, type ParsedRef } from "../services/refs.js";
@@ -112,6 +112,23 @@ export async function memexSlugsById(
   const ns = await db.query.namespaces.findFirst({ where: eq(namespaces.id, memex.namespaceId) });
   if (!ns) return null;
   return { namespace: ns.slug, memex: memex.slug };
+}
+
+/**
+ * The inverse of `memexSlugsById`: the id of the Memex a ref's `<namespace>/<memex>`
+ * names, or null when no Memex has that slug pair. No authorisation — the caller
+ * gates on the id (spec-590 dec-14: `resolveRefForUser` checks read access on it
+ * before resolving anything inside the Memex). `namespaces` and `memexes` carry no
+ * RLS, so this runs before any tenant context exists [per std-36 cl-10]. One query.
+ */
+export async function memexIdForSlugs(namespace: string, memex: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: memexes.id })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(and(eq(namespaces.slug, namespace), eq(memexes.slug, memex)))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 /**
