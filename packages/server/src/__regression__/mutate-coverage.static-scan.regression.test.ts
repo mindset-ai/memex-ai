@@ -192,6 +192,10 @@ const ALLOWLIST: Record<string, string> = {
     "Test-only seeding helpers (makeTestMemex et al). Production-shaped source but never imported by runtime code — only by *.test.ts. Seeds raw fixture rows directly; emitting on the bus during seeding would pollute assertions.",
   "services/__test__/seed-org.ts":
     "Test-only org/namespace seeding fixture. Same rationale as services/test-helpers.ts — imported only by tests, seeds raw rows, must not emit.",
+  "services/milestones/__test__/fixtures.ts":
+    "spec-590 test-only milestone fixtures (a Memex with Milestones on, members, Specs, tags). Same rationale as services/test-helpers.ts — imported only by *.test.ts, seeds raw rows, must not emit.",
+  "services/milestones/tag-binding.ts":
+    "spec-590 B1 — `recordScopeChange(tx, …)` is the tx-helper the tag service calls ONLY from inside its own mutate() callbacks (setTagOnDoc / removeTagFromDoc in services/tags.ts, t-8), taking the caller's `tx` so a Spec's spec_joined / spec_left history row commits with the link change it records (dec-9). The caller's mutate() emits the milestone/spec_joined|spec_left keys; a mutate() here would double-emit and let the history commit while the link rolled back. The module holds no other write — same category as services/lifecycle-journal.ts.",
   // ── Bus sink ────────────────────────────────────────────────────────────
   "services/activity-log.ts":
     "bus sink — wrapping would recurse on emit. persistEvent() is the single subscriber that writes activity_log rows in response to a bus event; routing its insert through mutate() would emit another event, which the sink would persist, which would emit again. Must stay outside mutate() by construction.",

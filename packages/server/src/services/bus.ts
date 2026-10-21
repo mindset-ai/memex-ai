@@ -116,7 +116,16 @@ export type ChangeEntity =
   // `payload.handles` names the placed Specs. The board's Memex-wide stream
   // refetches on it. Bus yes, feed no: never persisted to activity_log and never
   // a Pulse line (NON_TIMELINE_ENTITIES in @memex/shared).
-  | "spec_placement";
+  | "spec_placement"
+  // spec-590: a milestone (a `documents` row of doc_type 'milestone' plus its 1:1
+  // `milestones` row) — create, update, Start, rank, archive, and the scope changes
+  // (a Spec gaining or losing the bound tag). Scoped via docId = the milestone's
+  // document id, so the milestone page's per-doc stream wakes on every one of them.
+  // milestone_events is the durable record; these are the live signal (std-8, dec-9).
+  | "milestone"
+  // spec-590 dec-10: a milestone AC (a `milestone_acs` row, never an `acs` row), added
+  // or edited. Scoped via docId = its milestone's document id.
+  | "milestone_ac";
 
 export type ChangeAction =
   // Mutation actions — the original bus contract.
@@ -137,7 +146,16 @@ export type ChangeAction =
   // spec-297 dec-2 — emitted alongside the generic "updated" when a decision is
   // RESOLVED, so the activation funnel has an unambiguous step ('decision.resolved'
   // is whitelisted into usage_events; 'decision.updated' is not).
-  | "resolved";
+  | "resolved"
+  // spec-590 — milestone lifecycle and scope actions (entity "milestone"). `started`,
+  // `ranked` and `archived` name the deliberate act, so `milestone.started` and friends
+  // are unambiguous adoption events (std-35); `spec_joined` / `spec_left` are the scope
+  // changes the tag service emits alongside `document/updated`.
+  | "started"
+  | "ranked"
+  | "archived"
+  | "spec_joined"
+  | "spec_left";
 
 export interface ChangeEvent {
   memexId: string;
