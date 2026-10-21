@@ -31,7 +31,7 @@ import {
   resolveMemexFromEntityForRead,
 } from "./auth.js";
 import { buildTenantUrl } from "../services/shared/tenant-url.js";
-import { memexSlugsById } from "./refs.js";
+import { memexSlugsById, resolveMemexId } from "./refs.js";
 import {
   toolSpecs,
   AGENT_ONLY_SERVER_TOOLS,
@@ -48,7 +48,7 @@ import { pluginUpdateNoticeFor } from "../services/plugin-update-notice.js";
 import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
-import { memexContext } from "../db/connection.js";
+import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
 import { deriveActivity } from "../agent/derive-activity.js";
 import type { ToolSpec } from "../agent/tool-specs.js";
@@ -576,25 +576,15 @@ export function createMcpServer(
             return memexId;
           },
           resolveRef: async (ref) => {
-            // spec-199 t-14: pre-populate rlsStore.memexId from the ref's
-            // namespace/memex slug before resolveRefForUser runs the canonical
-            // resolver, which queries the RLS-gated `documents` table.
-            // resolveWorkspaceForRead touches only non-RLS tables (namespaces,
-            // memexes, org_memberships, user_memex_access). Errors are swallowed
-            // — resolveRefForUser surfaces the authoritative failure.
-            const preParsed = parseRef(ref);
-            if (preParsed.ok) {
-              try {
-                const { memexId: preMemexId } = await resolveWorkspaceForRead(
-                  userId,
-                  `${preParsed.ref.namespace}/${preParsed.ref.memex}`,
-                  orgFilter,
-                );
-                rlsStore.memexId = preMemexId;
-              } catch {
-                // best-effort
-              }
-            }
+            // spec-199 t-14 needed the RLS tenant set before the canonical resolver
+            // queries the RLS-gated `documents` table. That used to be a best-effort
+            // resolveWorkspaceForRead here, ahead of resolveRefForUser; since
+            // spec-590 dec-14 resolveRefForUser looks the Memex up and gates it
+            // first, then resolves under that Memex's runWithMemexId itself — so each
+            // resolve does the lookup and the read check once, not twice (t-21 review).
+            // That is per RESOLVE, not per tool call: a checkout- or phase-gated write
+            // reaches this hook from its gates as well as its handler, so one call can
+            // still resolve the same ref up to three times.
             const result = await resolveRefForUser(userId, ref, orgFilter);
             resolvedMemexId = result.memexId;
             enforceWriteGate(result.readOnly);
@@ -703,11 +693,14 @@ export function createMcpServer(
 // Steps:
 //   1. Parse the ref string (so we can recover the namespace/memex slugs
 //      without an extra DB hop after the resolver returns).
-//   2. Run the canonical resolver. `redirected` propagates as an error
+//   2. Apply the spec-111 read gate to the Memex the ref NAMES, before anything
+//      inside it is looked up (spec-590 dec-14, std-7): an unreadable Memex is
+//      refused identically whether the ref exists or not.
+//   3. Run the canonical resolver. `redirected` propagates as an error
 //      message — the resolver caller is expected to retry with newRef.
-//   3. Apply the spec-111 read gate on the resolved entity's owning memex and
-//      surface the `readOnly` write flag.
-//   4. Compose ResolvedRef for the spec.
+//   4. Confirm the read gate on the resolved entity's owning memex (a no-op
+//      reuse of step 2 in practice) and surface the `readOnly` write flag.
+//   5. Compose ResolvedRef for the spec.
 // Exported for the resolve-ref-org-scope regression test — verifies that the
 // orgFilter passes through to the membership check so OAuth tokens scoped to
 // Org A can't reach Org B's entities by canonical ref.
@@ -724,7 +717,33 @@ export async function resolveRefForUser(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
-  const result = await resolveCanonicalRef(parsed.ref);
+  // std-10 cl-23/cl-47/cl-52 (drift std-10/comments/c-4) — `memexLabel` is the label
+  // auth.ts interpolates into its refusals, and it falls back to the raw memex UUID
+  // when absent. Passing `undefined` (as this path once did) made every non-member /
+  // out-of-org-scope refusal here emit an internal primary key. The caller supplied
+  // these slugs in the ref, so echoing them back reveals nothing, whereas the UUID is
+  // something the caller did NOT hold. The `<namespace>/<memex>` form is also cl-34's
+  // `memex` argument shape, so the message is round-trippable per cl-48.
+  const memexLabel = `${parsed.ref.namespace}/${parsed.ref.memex}`;
+  // spec-590 dec-14 (ac-46, ac-37) [per std-7] — READ ACCESS FIRST. The Memex the ref
+  // names is checked BEFORE anything inside it is looked up, so a caller who cannot
+  // read that Memex gets the read gate's one refusal whether the Spec, doc, Standard,
+  // milestone or child exists or not. The old order (resolve, then check) answered an
+  // absent ref with `Ref … not found (doc_not_found …)` and a present one with the
+  // membership refusal: an existence oracle over every ref kind.
+  //
+  // A slug pair that names no Memex falls through to the canonical resolver unchanged:
+  // there is no Memex to protect, and the resolver still owns the not-found reason and
+  // the redirect layer (a renamed namespace or Memex resolves only through a redirect).
+  const namedMemexId = await resolveMemexId(parsed.ref.namespace, parsed.ref.memex);
+  const namedGate = namedMemexId
+    ? await assertReadAccessForMemex(userId, namedMemexId, memexLabel, orgFilter)
+    : null;
+  // The resolver reads the RLS-gated `documents` table, so it runs under the tenant the
+  // gate just admitted [per std-36 cl-4]. With no Memex named, there is no tenant to set,
+  // and the resolver misses on the non-RLS memexes lookup before it reaches `documents`.
+  // (`await resolveCanonicalRef(` is the shape spec-521's ac-11 scan looks for.)
+  const result = await runWithMemexId(namedMemexId, async () => await resolveCanonicalRef(parsed.ref));
   if ("redirected" in result) {
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
@@ -758,21 +777,16 @@ export async function resolveRefForUser(
   // memex outside the OAuth scope falls through to the membership check and
   // surfaces the std-7 "not found" error). `readOnly` is true for a non-member
   // on a public memex.
-  const { readOnly } = await assertReadAccessForMemex(
-    userId,
-    memexId,
-    // std-10 cl-23/cl-47/cl-52 (drift std-10/comments/c-4) — `slugForError` is the
-    // label auth.ts interpolates into its refusals, and it falls back to the raw
-    // memex UUID when absent. Passing `undefined` here (as this call did) made every
-    // non-member / out-of-org-scope refusal on the ref-resolution path emit an
-    // internal primary key: `You are not a member of Memex "<uuid>"`. That inverts
-    // the refusal's purpose — the caller supplied these slugs in the ref, so echoing
-    // one back reveals nothing, whereas the UUID is something the caller did NOT
-    // hold. The `<namespace>/<memex>` form is also cl-34's `memex` argument shape,
-    // so the message is round-trippable per cl-48 instead of being a dead end.
-    `${parsed.ref.namespace}/${parsed.ref.memex}`,
-    orgFilter,
-  );
+  //
+  // The gate already ran above for the Memex the ref names, which is the Memex the
+  // resolver found the entity in (it walks the same slugs). It runs again only when
+  // that lookup missed or the two disagree (a Memex created between the two reads),
+  // so the entity's own Memex is always the one authorised — never weaker than the
+  // single post-resolution check this path used to make.
+  const { readOnly } =
+    namedGate && namedMemexId === memexId
+      ? namedGate
+      : await assertReadAccessForMemex(userId, memexId, memexLabel, orgFilter);
 
   // spec-521 dec-2 (ac-1, ac-2, ac-3) — the DOC ref of an archived document on the
   // coding-agent surface. Identical treatment to the in-app agent

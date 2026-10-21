@@ -29,9 +29,20 @@ vi.mock("../services/resolver.js", () => ({
   resolveRef: vi.fn(),
 }));
 
+// spec-590 dec-14: the read gate now runs FIRST, on the Memex the ref's slugs name, and
+// that lookup goes through `resolveMemexId`. Mocked to name MEMEX_ID so the gate pinned
+// below is the one that actually runs ahead of resolution — not the post-resolution
+// backstop, which only fires when the slug lookup misses or disagrees (t-21 review). The
+// backstop has its own two cases at the end of this file.
+vi.mock("../mcp/refs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../mcp/refs.js")>()),
+  resolveMemexId: vi.fn(),
+}));
+
 import { resolveRefForUser } from "../mcp/tools.js";
 import { assertReadAccessForMemex } from "../mcp/auth.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
+import { resolveMemexId } from "../mcp/refs.js";
 
 const USER_ID = "user-1";
 const MEMEX_ID = "memex-A";
@@ -60,6 +71,30 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
   beforeEach(() => {
     vi.mocked(assertReadAccessForMemex).mockReset();
     vi.mocked(resolveCanonicalRef).mockReset();
+    vi.mocked(resolveMemexId).mockReset();
+    vi.mocked(resolveMemexId).mockResolvedValue(MEMEX_ID);
+  });
+
+  it("the gate runs once, BEFORE the ref is resolved, on the Memex the ref names (spec-590 dec-14)", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockResolvedValue({ readOnly: false });
+
+    await resolveRefForUser(USER_ID, REF, ORG_A);
+
+    expect(resolveMemexId).toHaveBeenCalledWith("acme", "work");
+    expect(assertReadAccessForMemex).toHaveBeenCalledTimes(1);
+    expect(assertReadAccessForMemex).toHaveBeenCalledWith(USER_ID, MEMEX_ID, MEMEX_LABEL, ORG_A);
+    const gateAt = vi.mocked(assertReadAccessForMemex).mock.invocationCallOrder[0]!;
+    const resolveAt = vi.mocked(resolveCanonicalRef).mock.invocationCallOrder[0]!;
+    expect(gateAt).toBeLessThan(resolveAt);
+  });
+
+  it("a refusal from the first gate means the ref is never resolved", async () => {
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockRejectedValue(new Error("refused"));
+
+    await expect(resolveRefForUser(USER_ID, REF, ORG_A)).rejects.toThrow("refused");
+    expect(resolveCanonicalRef).not.toHaveBeenCalled();
   });
 
   it("PAT path — orgFilter=undefined → assertReadAccessForMemex called with undefined orgFilter (legacy behaviour)", async () => {
@@ -124,5 +159,44 @@ describe("regression: resolveRefForUser threads orgFilter (b-31 dec-8 × b-36)",
     expect(calls[0][3]).toBe(undefined);
     expect(calls[1][3]).toBe(null);
     expect(calls[2][3]).toBe(ORG_B);
+  });
+});
+
+// spec-590 dec-14 — the backstop gate. After resolution, the entity's own Memex is
+// gated again whenever the first gate did not cover it: the slug lookup named no Memex,
+// or named a different one (a Memex created between the two reads). Mocking the lookup
+// to MEMEX_ID above hides this branch, so these cases drive it directly (t-21 review).
+describe("regression: resolveRefForUser's backstop gate covers the entity's own Memex", () => {
+  beforeEach(() => {
+    vi.mocked(assertReadAccessForMemex).mockReset();
+    vi.mocked(resolveCanonicalRef).mockReset();
+    vi.mocked(resolveMemexId).mockReset();
+  });
+
+  it("no Memex named by the slugs: the gate runs once, after resolution, on the entity's Memex with the caller's orgFilter", async () => {
+    vi.mocked(resolveMemexId).mockResolvedValue(null);
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex).mockResolvedValue({ readOnly: true });
+
+    const out = await resolveRefForUser(USER_ID, REF, ORG_A);
+
+    expect(assertReadAccessForMemex).toHaveBeenCalledTimes(1);
+    expect(assertReadAccessForMemex).toHaveBeenCalledWith(USER_ID, MEMEX_ID, MEMEX_LABEL, ORG_A);
+    expect(out.readOnly).toBe(true);
+  });
+
+  it("the slugs name a different Memex: the gate runs again on the entity's Memex, and its refusal bubbles up", async () => {
+    vi.mocked(resolveMemexId).mockResolvedValue("memex-B");
+    happyPathResolver();
+    vi.mocked(assertReadAccessForMemex)
+      .mockResolvedValueOnce({ readOnly: false })
+      .mockRejectedValueOnce(new Error("backstop refused"));
+
+    await expect(resolveRefForUser(USER_ID, REF, ORG_A)).rejects.toThrow("backstop refused");
+
+    const calls = vi.mocked(assertReadAccessForMemex).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([USER_ID, "memex-B", MEMEX_LABEL, ORG_A]);
+    expect(calls[1]).toEqual([USER_ID, MEMEX_ID, MEMEX_LABEL, ORG_A]);
   });
 });
