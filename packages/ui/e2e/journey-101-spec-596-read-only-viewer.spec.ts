@@ -75,6 +75,17 @@ async function dismissExploreWelcome(page: import("@playwright/test").Page) {
   }
 }
 
+// The batched plan-readiness POST (a read in substance, opted out of the write gate
+// by #871). Armed BEFORE the navigation that triggers it — it may fire as soon as the
+// task list loads — then awaited and required to be a 200, so a reader-refused
+// readiness can't slip past the final no-403 check by racing it.
+function readinessResponse(page: import("@playwright/test").Page) {
+  return page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/execution-plans/readiness"),
+    { timeout: 20_000 },
+  );
+}
+
 async function expectNoWriteAffordance(page: import("@playwright/test").Page, where: string) {
   for (const id of WRITE_TEST_IDS) {
     await expect(page.getByTestId(id), `${where}: ${id} must not render for a reader`).toHaveCount(0);
@@ -133,6 +144,7 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   await expect(page.getByRole("heading", { name: "New Spec", level: 2 })).toHaveCount(0);
 
   // Spec page: tag picker, Decisions & ACs, Agent Tasks & Issues.
+  const docReadiness = readinessResponse(page);
   await page.goto(at(`/specs/${spec.handle}`), { waitUntil: "commit" });
   await expect(page.getByRole("heading", { level: 1, name: /Read-only viewer journey/ })).toBeVisible({ timeout: 15_000 });
   await dismissExploreWelcome(page);
@@ -149,6 +161,7 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   await expectNoWriteAffordance(page, "decisions & ACs");
 
   await page.getByRole("button", { name: /^Agent Task/ }).click();
+  expect((await docReadiness).status(), "spec page plan-readiness POST").toBe(200);
   const planTrigger = page.getByTestId("plan-trigger").first();
   await expect(planTrigger).toBeVisible({ timeout: 15_000 });
   await planTrigger.click();
@@ -185,12 +198,14 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   // and the Build lens task → PlanBadge → plan modal, which also fires the
   // ItemContent plan-readiness POST.
   await page.evaluate(() => localStorage.setItem("memex.newDesign", "on"));
+  const mapReadiness = readinessResponse(page);
   await page.goto(at(`/specs/${spec.handle}`), { waitUntil: "commit" });
   const taskNode = page.getByTestId("map-node").filter({ hasText: "A planned task" });
   await expect(taskNode).toBeVisible({ timeout: 15_000 });
   await dismissExploreWelcome(page);
   await expectNoWriteAffordance(page, "spec map");
   await taskNode.click();
+  expect((await mapReadiness).status(), "spec map plan-readiness POST").toBe(200);
   const mapPlanTrigger = page.getByTestId("plan-trigger").first();
   await expect(mapPlanTrigger).toBeVisible({ timeout: 15_000 });
   await mapPlanTrigger.click();
