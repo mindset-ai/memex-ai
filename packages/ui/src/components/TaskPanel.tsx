@@ -35,10 +35,11 @@ interface TaskPanelProps {
    * read-only agent artifacts). The panel renders no task-mutation control and
    * no per-task comment or Prompt affordance. Task content (status, ACs,
    * blockers, the execution plan) stays readable; human feedback on a task
-   * flows through the page-level Comments view / chat instead. `canWrite` is
-   * retained for call-site compatibility. Defaults to true.
+   * flows through the page-level Comments view / chat instead. `canWrite` gates
+   * the execution plan's Approve / Request Changes (spec-596 t-5) — required, not
+   * defaulted (std-50).
    */
-  canWrite?: boolean;
+  canWrite: boolean;
 }
 
 const statusLabel: Record<string, string> = {
@@ -47,7 +48,7 @@ const statusLabel: Record<string, string> = {
   complete: 'complete',
 };
 
-export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite: _canWrite = true }: TaskPanelProps) {
+export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite }: TaskPanelProps) {
   const chat = useChat();
 
   // Per-task plan readiness, keyed by task id. Populated lazily from
@@ -228,6 +229,7 @@ export function TaskPanel({ docId: _docId, doc: _doc, tasks, onUpdate, canWrite:
         <ExecutionPlanModal
           task={openPlanForTask}
           planDocId={openPlanForTask.executionPlanDocId}
+          canWrite={canWrite}
           onClose={() => setOpenPlanForTask(null)}
           onUpdate={() => {
             // Refetch readiness so the trigger badge reflects the new state

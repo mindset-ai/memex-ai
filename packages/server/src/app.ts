@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { errorHandler } from "./middleware/error-handler.js";
-import { sessionMiddleware, publicSessionMiddleware } from "./middleware/session.js";
+import { sessionMiddleware, publicSessionMiddleware, allowReadOnlyWrites } from "./middleware/session.js";
 import { memexesRouter } from "./routes/memexes.js";
 import { docs } from "./routes/documents.js";
 import { comments } from "./routes/comments.js";
@@ -349,7 +349,9 @@ app.route("/api/:namespace/:memex/telemetry", telemetryRouter);
 //   PERSONAL: /api/:namespace/:memex/scaffold/*     — namespace-owner gated
 mountFlatApi(app, "orgs", scaffoldRouter);
 app.route("/api/:namespace/:memex/scaffold", personalScaffoldRouter);
-app.use("/api/:namespace/:memex/llm/*", sessionMiddleware);
+// spec-596 dec-3: the in-app agent runs its own read-only mode (canWriteMemex),
+// so its POSTs are opted out of the session write gate.
+app.use("/api/:namespace/:memex/llm/*", allowReadOnlyWrites, sessionMiddleware);
 app.route("/api/:namespace/:memex/llm", llmRouter);
 // Tenancy-scoped membership / admin surfaces — drift fix to t-12. These were
 // previously mounted flat at /api/team, /api/invites, and /api/orgs/current/*
@@ -393,7 +395,7 @@ mountFlatApi(app, "test-events", testEventsRouter);
 // spec-371 — record-only checkout phone-home (Bearer hook-key auth, body-resolved tenant).
 mountFlatApi(app, "spec-checkout", specCheckoutRouter);
 // /api/llm/* migrated to sessionMiddleware (t-13). Legacy middleware/auth.ts (deleted) is gone.
-app.use("/api/llm/*", sessionMiddleware);
+app.use("/api/llm/*", allowReadOnlyWrites, sessionMiddleware);
 mountFlatApi(app, "llm", llmRouter);
 
 // Caller-scoped + public surfaces — stay flat (no path prefix). These have no

@@ -59,7 +59,7 @@ describe('spec-282 ac-5/ac-11 — the current phase tab carries no advance offer
     it(`${phase} ready, current tab → nothing renders (no offer, no button)`, () => {
       tagAc(AC(5));
       tagAc(AC(11));
-      render(<TransitionSentence {...baseProps({ currentPhase: phase, viewedTab: phase })} />);
+      render(<TransitionSentence canTransition {...baseProps({ currentPhase: phase, viewedTab: phase })} />);
       expect(screen.queryByTestId('transition-sentence')).toBeNull();
       expect(screen.queryByRole('button')).toBeNull();
     });
@@ -68,7 +68,7 @@ describe('spec-282 ac-5/ac-11 — the current phase tab carries no advance offer
   it('specify ready, current tab → comments-aware advisory, but NO question and NO button (spec-259 ac-5)', () => {
     tagAc(AC(5));
     tagAc(AC(11));
-    render(<TransitionSentence {...baseProps({ currentPhase: 'specify', viewedTab: 'specify' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ currentPhase: 'specify', viewedTab: 'specify' })} />);
     expect(text()).toBe(
       'You can advance to Build when all open decisions are resolved and all comments are addressed.',
     );
@@ -96,7 +96,7 @@ describe('spec-282 ac-5/ac-11 — the current phase tab carries no advance offer
   it('build blocked, current tab (editor) → tasks statement only, no "anyway?" button', () => {
     tagAc(AC(5));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'build', openTaskCount: 2 })}
       />,
     );
@@ -110,7 +110,7 @@ describe('spec-282 ac-11 — draft keeps the publish offer', () => {
   it('draft (editor) → "Do you wish to move this spec to Specify?" + [Yes]', () => {
     tagAc(AC(11));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'draft',
           viewedTab: 'specify',
@@ -145,7 +145,7 @@ describe('spec-282 ac-6/ac-11 — the advance affordance lives on the browse-for
   it('browsing the forward phase tab (clean) → "Are you sure…?" + [Yes] [No]', () => {
     tagAc(AC(6));
     tagAc(AC(11));
-    render(<TransitionSentence {...baseProps({ currentPhase: 'build', viewedTab: 'verify' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ currentPhase: 'build', viewedTab: 'verify' })} />);
     expect(text()).toContain('Are you sure you want to move this spec to Verify?');
     expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'No' })).toBeTruthy();
@@ -155,7 +155,7 @@ describe('spec-282 ac-6/ac-11 — the advance affordance lives on the browse-for
     tagAc(AC(6));
     const user = userEvent.setup();
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'verify', openTaskCount: 2 })}
       />,
     );
@@ -169,7 +169,7 @@ describe('spec-282 ac-6/ac-11 — the advance affordance lives on the browse-for
     const user = userEvent.setup();
     const onCancelBrowse = vi.fn();
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'verify', onCancelBrowse })}
       />,
     );

@@ -57,7 +57,7 @@ describe('Rubicon line — current tab is status-only (spec-282/dec-4); draft ke
     tagAc(AC(3));
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'draft',
           viewedTab: 'specify',
@@ -74,7 +74,7 @@ describe('Rubicon line — current tab is status-only (spec-282/dec-4); draft ke
   it('specify (clean, current tab) → comments-aware advisory, no button (spec-259 ac-5)', () => {
     // spec-259 ac-5 (additive): a CLEAN specify current tab carries the
     // comments-aware advisory (no standing offer/button — still status-only).
-    render(<TransitionSentence {...baseProps()} />);
+    render(<TransitionSentence canTransition {...baseProps()} />);
     expect(screen.getByTestId('transition-sentence').textContent).toContain(
       'You can advance to Build when all open decisions are resolved and all comments are addressed.',
     );
@@ -82,12 +82,12 @@ describe('Rubicon line — current tab is status-only (spec-282/dec-4); draft ke
   });
 
   it('build (clean, current tab) → renders nothing', () => {
-    render(<TransitionSentence {...baseProps({ currentPhase: 'build', viewedTab: 'build' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ currentPhase: 'build', viewedTab: 'build' })} />);
     expect(screen.queryByTestId('transition-sentence')).toBeNull();
   });
 
   it('verify (clean, current tab) → renders nothing', () => {
-    render(<TransitionSentence {...baseProps({ currentPhase: 'verify', viewedTab: 'verify' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ currentPhase: 'verify', viewedTab: 'verify' })} />);
     expect(screen.queryByTestId('transition-sentence')).toBeNull();
   });
 });
@@ -100,7 +100,7 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
   it('specify with no decisions and no ACs → combined summary, no question, no button', () => {
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ totalDecisionCount: 0, hasAcceptanceCriteria: false })}
       />,
     );
@@ -113,7 +113,7 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
 
   it('specify with open decisions and ACs present → decisions-only summary, no button', () => {
     tagAc(AC(13));
-    render(<TransitionSentence {...baseProps({ openDecisionCount: 4 })} />);
+    render(<TransitionSentence canTransition {...baseProps({ openDecisionCount: 4 })} />);
     expect(text()).toContain('4 Decisions must be resolved before this spec can move to Build.');
     expect(text()).not.toContain('anyway?');
     expect(screen.queryByRole('button')).toBeNull();
@@ -121,14 +121,14 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
 
   it('singular grammar: 1 open decision → "1 Decision must be resolved"', () => {
     tagAc(AC(13));
-    render(<TransitionSentence {...baseProps({ openDecisionCount: 1 })} />);
+    render(<TransitionSentence canTransition {...baseProps({ openDecisionCount: 1 })} />);
     expect(text()).toContain('1 Decision must be resolved before this spec can move to Build.');
   });
 
   it('build with open tasks → "{N} Tasks must be completed…", no button', () => {
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'build', openTaskCount: 2 })}
       />,
     );
@@ -139,7 +139,7 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
   it('verify with unverified ACs → "{N} Acceptance Criteria (ACs) must be verified…", no button', () => {
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'verify', viewedTab: 'verify', unverifiedAcCount: 3 })}
       />,
     );
@@ -150,7 +150,7 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
   it('build with ZERO tasks is blocked — status statement, no button', () => {
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'build',
           viewedTab: 'build',
@@ -166,7 +166,7 @@ describe('Rubicon line — current tab, blocked → status-only rubric statement
   it('verify with NO active ACs is blocked — nothing to verify against', () => {
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'verify',
           viewedTab: 'verify',
@@ -186,7 +186,7 @@ describe('Rubicon line — shape 3: browsing another tab → Are-you-sure + Yes/
     tagAc(AC(3));
     tagAc(AC(13));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ viewedTab: 'build', openDecisionCount: 4, hasAcceptanceCriteria: false })}
       />,
     );
@@ -201,7 +201,7 @@ describe('Rubicon line — shape 3: browsing another tab → Are-you-sure + Yes/
 
   it('forward browse while clean → "Are you sure…?" + Yes/No, no blocker text', () => {
     tagAc(AC(13));
-    render(<TransitionSentence {...baseProps({ viewedTab: 'build' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ viewedTab: 'build' })} />);
     expect(text()).toContain('Are you sure you want to move this spec to Build?');
     expect(text()).not.toContain('must be');
     expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy();
@@ -212,7 +212,7 @@ describe('Rubicon line — shape 3: browsing another tab → Are-you-sure + Yes/
     tagAc(AC(4));
     tagAc(AC(16));
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'verify', viewedTab: 'build', unverifiedAcCount: 7 })}
       />,
     );
@@ -226,7 +226,7 @@ describe('Rubicon line — shape 3: browsing another tab → Are-you-sure + Yes/
     tagAc(AC(16));
     const user = userEvent.setup();
     const onCancelBrowse = vi.fn();
-    render(<TransitionSentence {...baseProps({ viewedTab: 'build', onCancelBrowse })} />);
+    render(<TransitionSentence canTransition {...baseProps({ viewedTab: 'build', onCancelBrowse })} />);
     await user.click(screen.getByRole('button', { name: 'No' }));
     expect(onCancelBrowse).toHaveBeenCalled();
     expect(updateDocStatus).not.toHaveBeenCalled();
@@ -301,7 +301,7 @@ describe('Rubicon line — posture (i-1) and the Yes mutation', () => {
     // spec-282/dec-4: the advance [Yes] now lives on the browse-forward confirm,
     // not the current tab. Browse Verify from Build (clean) → "Are you sure…?".
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'verify', onTransitioned })}
       />,
     );
@@ -352,7 +352,7 @@ describe('Rubicon line — editor force-forward relocates to the browse-forward 
     const user = userEvent.setup();
     const onTransitioned = vi.fn();
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'verify',
           viewedTab: 'done',
@@ -371,7 +371,7 @@ describe('Rubicon line — editor force-forward relocates to the browse-forward 
     tagAc(S258(9));
     const user = userEvent.setup();
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ currentPhase: 'build', viewedTab: 'verify', openTaskCount: 2 })}
       />,
     );
@@ -383,7 +383,7 @@ describe('Rubicon line — editor force-forward relocates to the browse-forward 
   it('specify→build: editor browses Build while blocked → updateDocStatus(doc, "build")', async () => {
     tagAc(S258(9));
     const user = userEvent.setup();
-    render(<TransitionSentence {...baseProps({ viewedTab: 'build', openDecisionCount: 4 })} />);
+    render(<TransitionSentence canTransition {...baseProps({ viewedTab: 'build', openDecisionCount: 4 })} />);
     expect(text()).toContain('Move this spec anyway?');
     await user.click(screen.getByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(updateDocStatus).toHaveBeenCalledWith('doc-1', 'build'));

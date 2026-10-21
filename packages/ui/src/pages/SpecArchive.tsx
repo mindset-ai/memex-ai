@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMemexAccess } from '../hooks/useMemexAccess';
 import { fetchArchivedDocs, restoreDoc } from '../api/client';
 import { type DocSummary } from '../api/types';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
@@ -28,6 +29,8 @@ import { Button } from '../components/ui';
 import { tenantPath } from '../utils/tenantUrl';
 
 export function SpecArchive() {
+  // spec-596 t-5: Restore is a write; a read-only viewer browses the archive only.
+  const { canWrite } = useMemexAccess();
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +141,7 @@ export function SpecArchive() {
                     {doc.archiveReason || <span className="text-muted italic">Not recorded</span>}
                   </td>
                   <td className="py-3">
+                    {canWrite && (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -147,6 +151,7 @@ export function SpecArchive() {
                     >
                       {restoringId === doc.id ? 'Restoring…' : 'Restore'}
                     </Button>
+                    )}
                   </td>
                 </tr>
               ))}

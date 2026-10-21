@@ -82,7 +82,7 @@ describe('spec-196 — Rubicon narrative-staleness blocker at specify→build', 
     // rubric renders nothing on the current tab. The "fresh unblocks advance"
     // property now reads on the browse-forward confirm: no blocker text, the
     // plain "Are you sure…?" + [Yes].
-    render(<TransitionSentence {...baseProps({ narrativeStale: false, viewedTab: 'build' })} />);
+    render(<TransitionSentence canTransition {...baseProps({ narrativeStale: false, viewedTab: 'build' })} />);
     expect(text()).toContain('Are you sure you want to move this spec to Build?');
     expect(text()).not.toContain('spec narrative');
     expect(screen.getByRole('button', { name: 'Yes' })).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('spec-196 — Rubicon narrative-staleness blocker at specify→build', 
   it('open decisions lead alone — staleness waits until they are resolved (ac-8)', () => {
     tagAc(AC(8));
     render(
-      <TransitionSentence {...baseProps({ openDecisionCount: 2, narrativeStale: true })} />,
+      <TransitionSentence canTransition {...baseProps({ openDecisionCount: 2, narrativeStale: true })} />,
     );
     expect(text()).toContain('2 Decisions must be resolved');
     expect(text()).not.toContain('spec narrative');
@@ -115,7 +115,7 @@ describe('spec-196 — Rubicon narrative-staleness blocker at specify→build', 
     const user = userEvent.setup();
     const onTransitioned = vi.fn();
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({ viewedTab: 'build', narrativeStale: true, onTransitioned })}
       />,
     );
@@ -141,7 +141,7 @@ describe('spec-196 — Rubicon narrative-staleness blocker at specify→build', 
     // Browse Verify from a clean Build (spec-282/dec-4 removed the current-tab
     // offer): no narrative blocker on the build→verify axis.
     render(
-      <TransitionSentence
+      <TransitionSentence canTransition
         {...baseProps({
           currentPhase: 'build',
           viewedTab: 'verify',

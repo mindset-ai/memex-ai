@@ -31,7 +31,7 @@ import {
   resolveMemexFromEntityForRead,
 } from "./auth.js";
 import { buildTenantUrl } from "../services/shared/tenant-url.js";
-import { memexSlugsById, resolveMemexId } from "./refs.js";
+import { memexSlugsById } from "./refs.js";
 import {
   toolSpecs,
   AGENT_ONLY_SERVER_TOOLS,
@@ -694,8 +694,9 @@ export function createMcpServer(
 //   1. Parse the ref string (so we can recover the namespace/memex slugs
 //      without an extra DB hop after the resolver returns).
 //   2. Apply the spec-111 read gate to the Memex the ref NAMES, before anything
-//      inside it is looked up (spec-590 dec-14, std-7): an unreadable Memex is
-//      refused identically whether the ref exists or not.
+//      inside it is looked up (spec-590 dec-14, spec-596 t-4, std-7): an
+//      unreadable Memex and a missing one get one refusal, whether the ref
+//      inside exists or not. Held until the redirect check (step 3).
 //   3. Run the canonical resolver. `redirected` propagates as an error
 //      message — the resolver caller is expected to retry with newRef.
 //   4. Confirm the read gate on the resolved entity's owning memex (a no-op
@@ -708,6 +709,24 @@ export function createMcpServer(
 // spec-111 t-4: returns ResolvedRef extended with `readOnly`. The dispatch
 // wrapper reads it to gate write tools; the value is stripped back to a plain
 // ResolvedRef before it reaches the spec handler (which never sees readOnly).
+// spec-596 t-4: run a workspace gate and hand back its std-7 refusal instead of
+// throwing it, so the caller can decide when to surface it. Any other error throws.
+async function refusalOf(gate: () => Promise<unknown>): Promise<McpAuthError | null> {
+  const outcome = await readGateOf(gate);
+  return outcome instanceof McpAuthError ? outcome : null;
+}
+
+// The same, keeping what an admitted gate returned (the named Memex and its write flag),
+// so resolveRefForUser looks the Memex up and read-checks it exactly once.
+async function readGateOf<T>(gate: () => Promise<T>): Promise<T | McpAuthError> {
+  try {
+    return await gate();
+  } catch (err) {
+    if (err instanceof McpAuthError) return err;
+    throw err;
+  }
+}
+
 export async function resolveRefForUser(
   userId: string,
   ref: string,
@@ -718,37 +737,53 @@ export async function resolveRefForUser(
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
   // std-10 cl-23/cl-47/cl-52 (drift std-10/comments/c-4) — `memexLabel` is the label
-  // auth.ts interpolates into its refusals, and it falls back to the raw memex UUID
-  // when absent. Passing `undefined` (as this path once did) made every non-member /
-  // out-of-org-scope refusal here emit an internal primary key. The caller supplied
-  // these slugs in the ref, so echoing them back reveals nothing, whereas the UUID is
-  // something the caller did NOT hold. The `<namespace>/<memex>` form is also cl-34's
-  // `memex` argument shape, so the message is round-trippable per cl-48.
+  // auth.ts interpolates into its refusals. The caller supplied these slugs in the ref,
+  // so echoing them back reveals nothing, whereas an internal UUID is something the
+  // caller did NOT hold. The `<namespace>/<memex>` form is also cl-34's `memex`
+  // argument shape, so the message is round-trippable per cl-48.
   const memexLabel = `${parsed.ref.namespace}/${parsed.ref.memex}`;
-  // spec-590 dec-14 (ac-46, ac-37) [per std-7] — READ ACCESS FIRST. The Memex the ref
-  // names is checked BEFORE anything inside it is looked up, so a caller who cannot
-  // read that Memex gets the read gate's one refusal whether the Spec, doc, Standard,
-  // milestone or child exists or not. The old order (resolve, then check) answered an
-  // absent ref with `Ref … not found (doc_not_found …)` and a present one with the
-  // membership refusal: an existence oracle over every ref kind.
+  // READ ACCESS FIRST — ONE gate (spec-590 dec-14, ac-46, ac-37; spec-596 t-4) [per
+  // std-7]. The Memex the ref NAMES is looked up and read-gated BEFORE anything inside
+  // it is resolved. The resolver takes no caller identity and its not-found `reason`
+  // names which part was missing, so letting it answer first was an existence oracle
+  // over every ref kind (Spec, doc, Standard, milestone, every child) and over private
+  // Memexes themselves. A Memex the caller cannot read and one that does not exist both
+  // get resolveWorkspaceForRead's one `memexNotFound` refusal, whether the ref inside
+  // exists or not.
   //
-  // A slug pair that names no Memex falls through to the canonical resolver unchanged:
-  // there is no Memex to protect, and the resolver still owns the not-found reason and
-  // the redirect layer (a renamed namespace or Memex resolves only through a redirect).
-  const namedMemexId = await resolveMemexId(parsed.ref.namespace, parsed.ref.memex);
-  const namedGate = namedMemexId
-    ? await assertReadAccessForMemex(userId, namedMemexId, memexLabel, orgFilter)
-    : null;
+  // A refused gate is held, not thrown at once: an old path after a namespace / Memex
+  // rename names no Memex, and only the resolver's redirect lookup can say where it
+  // went. That answer is gated in turn below — the redirect is told only to a caller
+  // who can read its TARGET, so it never names a private Memex's new home to a
+  // stranger (std-7 drift c-4).
+  const gate = await readGateOf(() => resolveWorkspaceForRead(userId, memexLabel, orgFilter));
+  const refused = gate instanceof McpAuthError ? gate : null;
+  const namedGate = gate instanceof McpAuthError ? null : gate;
   // The resolver reads the RLS-gated `documents` table, so it runs under the tenant the
-  // gate just admitted [per std-36 cl-4]. With no Memex named, there is no tenant to set,
-  // and the resolver misses on the non-RLS memexes lookup before it reaches `documents`.
-  // (`await resolveCanonicalRef(` is the shape spec-521's ac-11 scan looks for.)
-  const result = await runWithMemexId(namedMemexId, async () => await resolveCanonicalRef(parsed.ref));
+  // gate just admitted [per std-36 cl-4]. On a refused gate there is no tenant to set:
+  // RLS then fails closed (no rows, never an error), the only answer that can leave
+  // this function is the held refusal or a gated redirect, and the owner connection
+  // reaches the same answer. (`await resolveCanonicalRef(` is the shape spec-521's
+  // ac-11 scan looks for.)
+  const result = await runWithMemexId(namedGate?.memexId, async () => await resolveCanonicalRef(parsed.ref));
   if ("redirected" in result) {
+    const target = parseRef(result.newRef);
+    const targetRefused = target.ok
+      ? await refusalOf(() =>
+          resolveWorkspaceForRead(userId, `${target.ref.namespace}/${target.ref.memex}`, orgFilter),
+        )
+      : refused;
+    if (targetRefused) {
+      // Unreadable source: its own refusal. Readable source moved into a Memex
+      // the caller can't read: answer like a missing ref — the target's refusal
+      // would name the private destination.
+      throw refused ?? new NotFoundError(`Ref "${ref}" not found (${result.missReason})`);
+    }
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
   }
+  if (refused) throw refused;
   if ("notFound" in result) {
     throw new NotFoundError(`Ref "${ref}" not found (${result.reason})`);
   }
@@ -778,13 +813,13 @@ export async function resolveRefForUser(
   // surfaces the std-7 "not found" error). `readOnly` is true for a non-member
   // on a public memex.
   //
-  // The gate already ran above for the Memex the ref names, which is the Memex the
-  // resolver found the entity in (it walks the same slugs). It runs again only when
-  // that lookup missed or the two disagree (a Memex created between the two reads),
-  // so the entity's own Memex is always the one authorised — never weaker than the
-  // single post-resolution check this path used to make.
+  // BACKSTOP. The gate already admitted the Memex the ref names, which is the Memex the
+  // resolver found the entity in (it walks the same slugs). It runs again only if the
+  // two disagree (a Memex renamed or re-created between the two reads), so the entity's
+  // own Memex is always the one authorised — never weaker than the single
+  // post-resolution check this path used to make.
   const { readOnly } =
-    namedGate && namedMemexId === memexId
+    namedGate && namedGate.memexId === memexId
       ? namedGate
       : await assertReadAccessForMemex(userId, memexId, memexLabel, orgFilter);
 

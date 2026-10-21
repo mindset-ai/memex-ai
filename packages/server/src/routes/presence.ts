@@ -27,9 +27,11 @@ type Env = MemexResolverEnv & SessionEnv;
 const presenceRouter = new Hono<Env>();
 
 // GET (read who's here) is public-read like the rest of the spec surface; the
-// POST heartbeat is a write and stays strict (only an authenticated member can
-// declare presence). spec-377 — the standard policy (see session-policy.ts).
-mountStandardSessionPolicy(presenceRouter);
+// POST heartbeat stays strict (an authenticated caller). spec-377 — the standard
+// policy (see session-policy.ts). spec-596 dec-3: the heartbeat is a read in
+// substance — a read-only viewer sends it while browsing — so it is opted out
+// of the write gate.
+mountStandardSessionPolicy(presenceRouter, { readOnlyWrites: ["/"] });
 
 // Accept either a full canonical ref ("<ns>/<mx>/specs/spec-N") or a bare
 // "spec-N" handle. getDoc resolves either form scoped to the memex.

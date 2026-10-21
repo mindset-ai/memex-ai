@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { boardSeedKey, compareBoardOrder, keyBetween, keysBetween } from './board-key.js';
+import { boardSeedKey, compareBoardOrder, keyBelow, keyBetween, keysBetween } from './board-key.js';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-455/acs/ac-${n}`;
 
@@ -438,5 +438,103 @@ describe('spec-455 t-1 — the order is total, ties broken on id (ac-14)', () =>
     expectStrictlyAscending(['0001k', ...keys]);
     for (const key of keys) expect(key.startsWith('0001k')).toBe(true);
     expect(keysBetween('0001k', '0001k', 4)).toEqual(keys);
+  });
+});
+
+describe('spec-455 t-9 — keyBelow: a key just below the top of a column (ac-25, ac-7)', () => {
+  it('is the largest key of the narrowest width (at least 5) that still sits above lo', () => {
+    tagAc(AC(25));
+    expect(keyBelow('V001V', 'V002V')).toBe('V002U');
+    expect(keyBelow(null, 'V002V')).toBe('V002U');
+    expect(keyBelow('M', 'T')).toBe('Szzzz');
+    // One unit below would end in 0: it steps twice, never a prefix of hi.
+    expect(keyBelow('V001V', 'V0021')).toBe('V001z');
+    // The narrowest width is used up: one more digit, as close to hi as that allows.
+    expect(keyBelow('V001V', 'V001W')).toBe('V001Vz');
+    expect(keyBelow('V001V', 'V001V1')).toBe('V001V0z');
+    // A long hi comes back to the narrowest width that fits.
+    expect(keyBelow('V00bV', `V00bVk${'3Q'.repeat(90)}`)).toBe('V00bVj');
+    // Nothing below at a width: the width grows until something fits.
+    expect(keyBelow(null, '00001')).toBe('00000z');
+  });
+
+  it('always lands strictly between lo and hi, never a prefix of hi, in the key grammar', () => {
+    tagAc(AC(25));
+    const rand = prng(97);
+    const alphabets = ['0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', '01z', '0zV1'];
+    const randomKey = () => {
+      const alpha = alphabets[Math.floor(rand() * alphabets.length)];
+      const len = 1 + Math.floor(rand() * (rand() < 0.1 ? 250 : 12));
+      let k = '';
+      while (k.length < len) k += alpha[Math.floor(rand() * alpha.length)];
+      return k.endsWith('0') ? `${k.slice(0, -1)}1` : k;
+    };
+    const results: string[] = [];
+    const breaks: string[] = [];
+    for (let n = 0; n < 3000; n++) {
+      const [x, y] = [randomKey(), randomKey()];
+      if (x === y) continue;
+      const [lo, hi] = x < y ? [x, y] : [y, x];
+      const pairLo = rand() < 0.2 ? null : lo;
+      let k: string;
+      try {
+        k = keyBelow(pairLo, hi);
+      } catch (err) {
+        expect(err).toBeInstanceOf(RangeError); // only the 256 cap, from long neighbours
+        continue;
+      }
+      results.push(k);
+      if (!(k < hi) || (pairLo !== null && !(pairLo < k)) || hi.startsWith(k)) breaks.push(`${pairLo} < ${k} < ${hi}`);
+    }
+    expect(breaks).toEqual([]);
+    expect(results.length).toBeGreaterThan(2500);
+    expectKeyGrammar(results);
+  });
+
+  it('1,500 new Specs at the top of one column stay strictly ordered, at most 30 characters', () => {
+    tagAc(AC(7));
+    tagAc(AC(25));
+    // P is the last Spec before the column, F the column's top; each new key is the next F.
+    const p = boardSeedKey(11);
+    let f = boardSeedKey(12);
+    const keys: string[] = [];
+    for (let n = 0; n < 1500; n++) keys.push((f = keyBelow(p, f)));
+    expectStrictlyAscending([p, ...[...keys].reverse(), boardSeedKey(12)]);
+    expectKeyGrammar(keys);
+    // One width lasts ~61 creations, so 1,500 grow the key by 24 characters at most.
+    const longest = Math.max(...keys.map((k) => k.length));
+    expect(longest).toBeLessThanOrEqual(6 + Math.ceil((1500 - 61) / 61));
+    expect(keys.slice(0, 60).every((k) => k.length === 5)).toBe(true);
+  });
+
+  it('reaches the 256 cap only after about 15,000 tops of one column', () => {
+    tagAc(AC(25));
+    const p = boardSeedKey(11);
+    let f = boardSeedKey(12);
+    let n = 0;
+    try {
+      for (; n < 20000; n++) f = keyBelow(p, f);
+    } catch (err) {
+      expect(err).toBeInstanceOf(RangeError);
+    }
+    expect(n).toBeGreaterThan(15000);
+    expect(n).toBeLessThan(20000);
+  });
+
+  it('refuses what cannot be answered: lo >= hi, malformed keys, a result over 256', () => {
+    tagAc(AC(25));
+    for (const [lo, hi] of [
+      ['V002V', 'V001V'],
+      ['V001V', 'V001V'],
+      ['A0', 'V'],
+      ['V', ''],
+      [null, 'é'],
+      ['V', 'z'.repeat(257)],
+      [`A${'z'.repeat(255)}`, 'B'],
+      [null, `${'0'.repeat(255)}1`],
+    ] as const) {
+      expect(() => keyBelow(lo, hi), JSON.stringify([lo, hi])).toThrow(RangeError);
+    }
+    expect(() => keyBelow(null, null as unknown as string)).toThrow(RangeError);
   });
 });

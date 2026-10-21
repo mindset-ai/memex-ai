@@ -18,7 +18,10 @@
 --   3. The seed backfill (dec-2): every Spec of every Memex, archived included, gets
 --      `boardSeedKey(n)` from a per-Memex row_number() n, in the bands done, verify,
 --      build, specify, draft (any other status after draft), oldest created_at first
---      within a band, then id. The key expression is the one board-key.ts documents:
+--      within a band, then id. That reversed every column (before spec-455 the board
+--      listed newest first), so 0165 RE-SEEDS every Spec newest created_at first within
+--      a band (dec-2 revised). 0165 runs after this file on every database; this SQL is
+--      left exactly as int ran it. The key expression is the one board-key.ts documents:
 --      seeds start mid-space ('V001V' for n = 1), leaving as much room for prepends
 --      above the first Spec as for appends below the last. A guard refuses n ≥ 31·62³
 --      before the UPDATE runs, because the SQL wraps silently where boardSeedKey throws.

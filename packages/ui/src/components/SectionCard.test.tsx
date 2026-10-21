@@ -66,7 +66,7 @@ describe('SectionCard', () => {
   // ── basic rendering ──
 
   it('renders the section title + number', () => {
-    render(<SectionCard section={makeSection()} sectionNumber={3} />);
+    render(<SectionCard canWrite section={makeSection()} sectionNumber={3} />);
     const card = screen.getByTestId('section-card');
     expect(within(card).getByText('Approach')).toBeInTheDocument();
     expect(within(card).getByText('3')).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe('SectionCard', () => {
 
   it('falls back to capitalized sectionType when title is empty', () => {
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ title: '', sectionType: 'acceptance_criteria' })}
         sectionNumber={1}
       />
@@ -83,14 +83,14 @@ describe('SectionCard', () => {
   });
 
   it('renders markdown content (headings + bold)', () => {
-    render(<SectionCard section={makeSection()} sectionNumber={1} />);
+    render(<SectionCard canWrite section={makeSection()} sectionNumber={1} />);
     expect(screen.getByRole('heading', { level: 1, name: /Heading/i })).toBeInTheDocument();
     expect(screen.getByText('body')).toBeInTheDocument();
   });
 
   it('adds a context chip when the card body is clicked', async () => {
     const user = userEvent.setup();
-    render(<SectionCard section={makeSection()} sectionNumber={2} />);
+    render(<SectionCard canWrite section={makeSection()} sectionNumber={2} />);
     await user.click(screen.getByText('Approach'));
     expect(mockAddContextChip).toHaveBeenCalledWith({
       type: 'section',
@@ -100,7 +100,7 @@ describe('SectionCard', () => {
   });
 
   it('exposes the section id via data-section-id for scroll-to-element helpers', () => {
-    render(<SectionCard section={makeSection({ id: 'sec-xyz' })} sectionNumber={1} />);
+    render(<SectionCard canWrite section={makeSection({ id: 'sec-xyz' })} sectionNumber={1} />);
     expect(screen.getByTestId('section-card')).toHaveAttribute('data-section-id', 'sec-xyz');
   });
 
@@ -109,7 +109,7 @@ describe('SectionCard', () => {
   it('renders an edge indicator per OPEN anchored comment, not resolved ones', () => {
     tagAc(AC_INDICATORS);
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1, 2])} Outro.` })}
         sectionNumber={1}
         commentCount={1}
@@ -129,7 +129,7 @@ describe('SectionCard', () => {
   });
 
   it('shows no indicators and no gutter when the section has no comments', () => {
-    render(<SectionCard section={makeSection()} sectionNumber={1} commentCount={0} comments={[]} />);
+    render(<SectionCard canWrite section={makeSection()} sectionNumber={1} commentCount={0} comments={[]} />);
     expect(document.querySelectorAll('[data-indicator-seq]')).toHaveLength(0);
     expect(screen.queryByTestId('comment-popover')).not.toBeInTheDocument();
     expect(screen.queryByTestId('section-comment-count')).not.toBeInTheDocument();
@@ -141,7 +141,7 @@ describe('SectionCard', () => {
     tagAc(AC_INDICATORS);
     const user = userEvent.setup();
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1])} Outro.` })}
         sectionNumber={1}
         commentCount={1}
@@ -175,7 +175,7 @@ describe('SectionCard', () => {
     tagAc(AC_INDICATORS);
     const user = userEvent.setup();
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1, 2])} Outro.` })}
         sectionNumber={1}
         commentCount={2}
@@ -206,7 +206,7 @@ describe('SectionCard', () => {
     const user = userEvent.setup();
     const long = 'x'.repeat(400);
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1])} Outro.` })}
         sectionNumber={1}
         commentCount={1}
@@ -226,11 +226,11 @@ describe('SectionCard', () => {
     const section = makeSection({ content: `Intro. ${endMarkers([1])} Outro.` });
     const comments = [comment({ id: 'c1', seq: 1, content: 'note' })];
     const { rerender } = render(
-      <SectionCard section={section} sectionNumber={1} commentCount={1} comments={comments} />
+      <SectionCard canWrite section={section} sectionNumber={1} commentCount={1} comments={comments} />
     );
     expect(document.getElementById('indicator-c-1')).toBeInTheDocument();
     rerender(
-      <SectionCard section={section} sectionNumber={1} commentCount={1} comments={comments} commentsCollapsed />
+      <SectionCard canWrite section={section} sectionNumber={1} commentCount={1} comments={comments} commentsCollapsed />
     );
     expect(document.getElementById('indicator-c-1')).not.toBeInTheDocument();
   });
@@ -242,7 +242,7 @@ describe('SectionCard', () => {
     const user = userEvent.setup();
     const onCommentsChange = vi.fn();
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1])} Outro.` })}
         sectionNumber={1}
         commentCount={1}
@@ -261,7 +261,7 @@ describe('SectionCard', () => {
     const user = userEvent.setup();
     const onCommentsChange = vi.fn();
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1, 2])} Outro.` })}
         sectionNumber={1}
         commentCount={2}
@@ -297,13 +297,13 @@ describe('SectionCard', () => {
     const user = userEvent.setup();
     render(
       <>
-        <SectionCard
+        <SectionCard canWrite
           section={makeSection({ id: 'secA', content: `A. ${endMarkers([1])} end.` })}
           sectionNumber={1}
           commentCount={1}
           comments={[comment({ id: 'a1', seq: 1, content: 'alpha comment' })]}
         />
-        <SectionCard
+        <SectionCard canWrite
           section={makeSection({ id: 'secB', content: `B. ${endMarkers([1])} end.` })}
           sectionNumber={2}
           commentCount={1}
@@ -333,7 +333,7 @@ describe('SectionCard', () => {
 describe('SectionCard — comment-gutter interaction (spec-319)', () => {
   it('keeps the hover-peek open when the cursor moves from the indicator onto the popover (ac-5)', () => {
     render(
-      <SectionCard
+      <SectionCard canWrite
         section={makeSection({ content: `Intro. ${endMarkers([1])} Outro.` })}
         sectionNumber={1}
         commentCount={1}
@@ -357,7 +357,7 @@ describe('SectionCard — comment-gutter interaction (spec-319)', () => {
     vi.useFakeTimers();
     try {
       render(
-        <SectionCard
+        <SectionCard canWrite
           section={makeSection({ content: `Intro. ${endMarkers([1])} Outro.` })}
           sectionNumber={1}
           commentCount={1}
@@ -378,7 +378,7 @@ describe('SectionCard — comment-gutter interaction (spec-319)', () => {
 
   it('renders the per-section comment-count badge as a non-interactive status indicator (ac-6, ac-7)', () => {
     render(
-      <SectionCard section={makeSection()} sectionNumber={1} commentCount={3} comments={[]} />,
+      <SectionCard canWrite section={makeSection()} sectionNumber={1} commentCount={3} comments={[]} />,
     );
     const badge = screen.getByTestId('section-comment-count');
     // Not a button, and no pointer-cursor affordance — it's a status number.

@@ -219,6 +219,6 @@ describe("/mcp endpoint", () => {
     expect(res.status).toBe(200);
     const body = parseSse(await res.text());
     expect(body.result?.isError).toBe(true);
-    expect(body.result?.content?.[0].text).toMatch(/not a member/);
+    expect(body.result?.content?.[0].text).toMatch(/not found/);
   });
 });
