@@ -10,15 +10,19 @@
 //
 // HOLD. While an Order of work move is in flight, refetches here are held and the shell's
 // hold is taken too (`hold`), so a read taken mid-write never lands over the optimistic
-// order; a release catches up on anything missed. A move reads the milestone again
-// itself when it settles (`reload`), which also counts as catching up, so its own
-// placement event is not read twice.
+// order. A hold cancels a refetch already scheduled and counts it as missed; a release
+// catches up on anything missed. A move reads the milestone again itself when it settles
+// (`reload`), which also counts as catching up — and for a moment after it (about 1.5s)
+// placement events are ignored, because the move's own placement event arrives over the
+// stream just after it settles, and that read already covered it (t-17 review L2, L8).
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useDocChangeStream, type DocChange } from '../../../../hooks/useDocChangeStream';
 
 /** The most often a placement elsewhere refetches the milestone. */
 const PLACEMENT_REFETCH_MS = 1000;
+/** How long after a move settles its own placement echo is ignored. */
+const OWN_ECHO_MS = 1500;
 
 function placementChanged(changes: DocChange[] | null): boolean {
   return changes === null || changes.some((c) => c.entity === 'spec_placement');
@@ -27,7 +31,7 @@ function placementChanged(changes: DocChange[] | null): boolean {
 export interface PlacementRefresh {
   /** Hold refetches while a move is in flight (it takes the shell's hold too); returns the release. */
   hold: () => () => void;
-  /** Read the milestone again now; anything missed while held is covered by it. */
+  /** A move settled: read the milestone again now (covering anything missed while held), and ignore its own placement echo. */
   reload: () => void;
 }
 
@@ -36,6 +40,7 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holds = useRef(0);
   const missed = useRef(false);
+  const ignoreUntil = useRef(0);
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
 
@@ -56,6 +61,7 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
 
   useDocChangeStream(null, (changes) => {
     if (!placementChanged(changes)) return;
+    if (changes !== null && Date.now() < ignoreUntil.current) return;
     if (holds.current > 0) {
       missed.current = true;
     } else if (!timer.current) {
@@ -66,6 +72,11 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
   const hold = useCallback(() => {
     const releaseShell = shellHold?.();
     holds.current += 1;
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+      missed.current = true;
+    }
     let released = false;
     return () => {
       if (released) return;
@@ -76,5 +87,10 @@ export function usePlacementRefresh(onChanged: () => void, shellHold?: () => () 
     };
   }, [shellHold, refetch]);
 
-  return { hold, reload: refetch };
+  const reload = useCallback(() => {
+    refetch();
+    ignoreUntil.current = Date.now() + OWN_ECHO_MS;
+  }, [refetch]);
+
+  return { hold, reload };
 }

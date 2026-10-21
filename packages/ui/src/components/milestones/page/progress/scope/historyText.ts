@@ -45,8 +45,13 @@ const CHANGED: Partial<Record<MilestoneHistoryEvent['kind'], string>> = {
 /** What happened: "spec-12 joined the milestone", "Target changed from 30 Oct 2026 to 14 Nov 2026", … */
 export function eventText(e: MilestoneHistoryEvent): string {
   switch (e.kind) {
-    case 'created':
-      return 'Milestone created';
+    case 'created': {
+      // As the MCP history line words it (milestone-reads.ts eventDetail): the title and tag.
+      const to = (e.toValue ?? {}) as { title?: unknown; tag?: unknown };
+      return typeof to.title === 'string'
+        ? `Milestone created "${to.title}", tag ${describe(to.tag)}`
+        : 'Milestone created';
+    }
     case 'started':
       return 'Milestone started; the original plan was recorded';
     case 'archived':

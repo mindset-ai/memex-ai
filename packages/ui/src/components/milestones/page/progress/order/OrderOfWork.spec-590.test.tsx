@@ -173,9 +173,29 @@ describe('spec-590 t-17: reorder by drag (ac-5)', () => {
     expect(rowHandles()).toEqual(['spec-13', 'spec-11', 'spec-12']);
 
     await act(async () => write.resolve(ordered(['spec-13', 'spec-11', 'spec-12'])));
-    // The read after the write is the truth.
-    rerender(inProgress([SPECS[3]!, SPECS[0]!, SPECS[1]!, SPECS[2]!]));
-    expect(rowHandles()).toEqual(['spec-13', 'spec-11', 'spec-12']);
+    // The read after the write is the truth, even where it differs from what was asked
+    // (another write landed too, or tied keys, t-9).
+    rerender(inProgress([SPECS[2]!, SPECS[3]!, SPECS[1]!, SPECS[0]!]));
+    expect(rowHandles()).toEqual(['spec-12', 'spec-13', 'spec-11']);
+  });
+
+  it('sends a second move only after the first settles, built on the first', async () => {
+    tagAc(AC(5));
+    tagAc(AC(45));
+    const first = deferred<MilestoneOrdered>();
+    api.orderMilestoneSpecs.mockReturnValueOnce(first.promise).mockResolvedValueOnce(ordered([]));
+    renderOrder();
+
+    dragOnto(2, 0, 'upper'); // spec-13 to the top
+    dragOnto(2, 1, 'upper'); // then spec-12 above spec-11
+    expect(rowHandles()).toEqual(['spec-13', 'spec-12', 'spec-11']);
+    expect(api.orderMilestoneSpecs).toHaveBeenCalledTimes(1);
+    expect(api.orderMilestoneSpecs).toHaveBeenLastCalledWith('ms-4', ['spec-13', 'spec-11', 'spec-12']);
+
+    await act(async () => first.resolve(ordered([])));
+    await waitFor(() => expect(api.orderMilestoneSpecs).toHaveBeenCalledTimes(2));
+    expect(api.orderMilestoneSpecs).toHaveBeenLastCalledWith('ms-4', ['spec-13', 'spec-12', 'spec-11']);
+    expect(track).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -231,8 +251,25 @@ describe('spec-590 t-17: reorder with the keyboard (ac-45)', () => {
     rerender(inProgress([SPECS[2]!, SPECS[1]!, SPECS[0]!, SPECS[3]!]));
     await waitFor(() => expect(menuButton('Quarry search')).toHaveFocus());
     expect(screen.getByTestId('milestone-order-announcer')).toHaveTextContent(
-      'spec-11 moved to position 2 of 3 in the order of work.',
+      'spec-11 moved below spec-12 in the order of work.',
     );
+  });
+
+  it('announces where a move landed by its neighbour, never by a position number', async () => {
+    tagAc(AC(45));
+    const user = userEvent.setup();
+    api.orderMilestoneSpecs.mockResolvedValue(ordered([]));
+    renderOrder();
+    const announcer = () => screen.getByTestId('milestone-order-announcer');
+
+    await focusMenuOf(user, 'Northwind sync');
+    await user.keyboard('{Enter}{Enter}'); // Move to top
+    await waitFor(() => expect(announcer()).toHaveTextContent('spec-13 moved to the top of the order of work.'));
+
+    await focusMenuOf(user, 'Harbour billing');
+    await user.keyboard('{Enter}{ArrowDown}{Enter}'); // Move up: above spec-11
+    await waitFor(() => expect(announcer()).toHaveTextContent('spec-12 moved above spec-11 in the order of work.'));
+    expect(announcer().textContent).not.toMatch(/\d+ of \d+|position/);
   });
 });
 

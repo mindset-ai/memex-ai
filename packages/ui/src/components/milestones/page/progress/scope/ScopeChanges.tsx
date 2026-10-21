@@ -5,9 +5,11 @@
 //
 // t-25's UI half (ac-48): a join or leave recorded without a reason can be given one
 // later, through addScopeChangeReason. On success the entry shows the reason and who
-// added it at once, the move is announced, focus lands on the entry (its Add reason
+// added it at once, the change is announced, focus lands on the entry (its Add reason
 // button is gone), and the milestone is read again. When someone else added a reason
-// first (SCOPE_REASON_EXISTS_CODE) the dialog closes, the list is read again and says so.
+// first (SCOPE_REASON_EXISTS_CODE) the dialog closes, the list is read again, and the
+// page says so — visibly and through the live region — adding "The list now shows
+// theirs." only when the re-read brought that change back with its reason.
 
 import { useEffect, useState } from 'react';
 import {
@@ -27,7 +29,8 @@ export interface ScopeChangesProps {
   onChanged: () => void;
 }
 
-const ALREADY_GIVEN = 'Someone already added a reason to that change. The list now shows theirs.';
+const ALREADY_GIVEN = 'Someone already added a reason to that change.';
+const NOW_SHOWN = 'The list now shows theirs.';
 
 interface Adding {
   event: MilestoneHistoryEvent;
@@ -60,9 +63,12 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
     } catch (err) {
       if (!(err instanceof ApiError && err.code === SCOPE_REASON_EXISTS_CODE)) throw err;
       setAdding(null);
-      setNotice(ALREADY_GIVEN);
       onChanged();
-      await history.refresh();
+      // Say the list shows their reason only when the re-read actually brought it back.
+      const reread = await history.refresh(event.id);
+      const said = reread?.reason ? `${ALREADY_GIVEN} ${NOW_SHOWN}` : ALREADY_GIVEN;
+      setNotice(said);
+      setAnnouncement(said);
     }
   };
 

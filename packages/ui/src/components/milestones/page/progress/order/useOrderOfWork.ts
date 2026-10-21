@@ -6,15 +6,24 @@
 // a member Spec's change) carries the old board order and must not put it back. Once the
 // write has settled, the next milestone read is the truth and replaces it.
 //
+// ONE WRITE AT A TIME (t-17 review L1). Moves are queued: each is sent only after the one
+// before it has settled, so a slow (or retried) earlier write can never land after a
+// later one and undo it. Each move's list is built on the order shown, so a queued move
+// already includes the moves before it.
+//
 // REFUSAL. A refusal of the latest move puts the server's order back and shows the
 // server's message as sent; for a list that is not exactly the members (ac-34) that
 // message names what is wrong and carries the current order. The milestone is then read
 // again, so the page re-syncs with whatever changed. A refusal of a move a later one has
 // overtaken leaves the later order alone.
 //
-// HOLD. While a move is in flight, live refetches are held (`hold`, the shell's and the
-// view's own), so no read taken mid-write lands over the optimistic order; each move
-// releases its hold when it settles, and a release catches up on anything missed.
+// HOLD. While a move is queued or in flight, live refetches are held (`hold`, the
+// shell's and the view's own), so no read taken mid-write lands over the optimistic
+// order; each move releases its hold when it settles.
+//
+// ANNOUNCED BY NEIGHBOUR. The live region says where the Spec landed — "to the top",
+// "above spec-M" (moved up), "below spec-M" (moved down) — never a position number:
+// Spec cards carry no order numbers, in any view (Design & UX § Copy and vocabulary).
 //
 // milestone.order_drag is tracked for both paths, with no props, as its registry entry
 // says (t-11, usage-events-registry.ts): never a position, key or handle (std-35).
@@ -57,6 +66,17 @@ function arrange(rows: readonly MilestoneSpecView[], handles: readonly string[])
   return [...named, ...rest];
 }
 
+/** Where `handle` landed, by its neighbour: the top, above the next Spec, or below the previous one. */
+function landedText(handle: string, before: readonly string[], after: readonly string[]): string {
+  const to = after.indexOf(handle);
+  if (to === 0) return `${handle} moved to the top of the order of work.`;
+  const movedUp = to < before.indexOf(handle);
+  const next = after[to + 1];
+  return movedUp && next
+    ? `${handle} moved above ${next} in the order of work.`
+    : `${handle} moved below ${after[to - 1]} in the order of work.`;
+}
+
 export function useOrderOfWork(
   milestone: MilestoneDetail,
   onChanged: () => void,
@@ -67,6 +87,9 @@ export function useOrderOfWork(
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const latest = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  /** Moves queued or in flight. */
+  const pending = useRef(0);
 
   // A read that lands after the write settled replaces the optimistic order.
   useEffect(() => {
@@ -76,20 +99,13 @@ export function useOrderOfWork(
   const serverRows = notDone(milestone);
   const rows = held ? arrange(serverRows, held.handles) : serverRows;
 
-  const move = async (handle: string, handles: string[]) => {
-    const n = ++latest.current;
+  const send = async (n: number, handle: string, before: string[], handles: string[], release: () => void) => {
     const isLatest = () => n === latest.current;
-    const release = hold();
-    track('milestone.order_drag');
-    setError(null);
-    setHeld({ handles, settled: false });
     try {
       await orderMilestoneSpecs(milestone.handle, handles);
       if (isLatest()) {
         setHeld({ handles, settled: true });
-        setAnnouncement(
-          `${handle} moved to position ${handles.indexOf(handle) + 1} of ${handles.length} in the order of work.`,
-        );
+        setAnnouncement(landedText(handle, before, handles));
       }
     } catch (err) {
       if (isLatest()) {
@@ -100,6 +116,23 @@ export function useOrderOfWork(
       if (isLatest()) onChanged();
       release();
     }
+  };
+
+  const move = (handle: string, handles: string[]) => {
+    const n = ++latest.current;
+    const before = rows.map((r) => r.handle);
+    const release = hold();
+    track('milestone.order_drag');
+    setError(null);
+    setHeld({ handles, settled: false });
+    const run = () =>
+      send(n, handle, before, handles, release).finally(() => {
+        pending.current -= 1;
+      });
+    // Idle: send now. Otherwise wait for the writes already queued to settle.
+    queue.current = pending.current === 0 ? run() : queue.current.then(run);
+    pending.current += 1;
+    return queue.current;
   };
 
   return { rows, move, error, announcement };

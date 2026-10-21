@@ -2,12 +2,13 @@
 //
 // The reason follows the same rules as a "Move here" reason, from @memex/shared (std-50):
 // trimmed, non-blank, at most MILESTONE_MOVE_REASON_MAX characters. A blank or overlong
-// reason is stopped here; anything else the server refuses (control characters, a
+// reason is stopped here — focus goes back to the field and the error is announced
+// (role="alert"); anything else the server refuses (control characters, a
 // change that is not a join or a leave) is shown as it said it. The caller handles the
 // one refusal that is not a mistake — someone added a reason first. On the focus-trapped
 // TagDialogShell.
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { MILESTONE_MOVE_REASON_MAX } from '../../../../../api/milestones';
 import { TagDialogShell } from '../../../../TagDialogShell';
 import { Button } from '../../../../ui/Button';
@@ -34,6 +35,7 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,7 +44,10 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
     const problem = reasonProblem(trimmed);
     setServerError(null);
     setFieldError(problem);
-    if (problem) return;
+    if (problem) {
+      fieldRef.current?.focus();
+      return;
+    }
     setSaving(true);
     try {
       await onAdd(trimmed);
@@ -74,6 +79,7 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
           Reason
         </label>
         <textarea
+          ref={fieldRef}
           id="milestone-add-reason"
           data-autofocus
           className="w-full min-h-16 rounded-md border border-edge bg-surface px-2.5 py-1.5 text-sm text-primary focus:outline-2 focus:outline-accent"
@@ -85,6 +91,7 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
         {fieldError && (
           <p
             id="milestone-add-reason-error"
+            role="alert"
             data-testid="milestone-add-reason-field-error"
             className="text-xs text-status-danger-text"
           >

@@ -23,6 +23,12 @@ export const MILESTONE_TARGET_YEAR_MAX = 9999;
 /** The most Specs one `order` call may name; a milestone's not-Done list is far shorter. */
 export const MILESTONE_ORDER_MAX = 500;
 
+/**
+ * The largest page of a milestone's history read (REST `?pageSize=`, the MCP `history`
+ * view); a larger pageSize is capped to it. The milestone page sizes its re-reads by it.
+ */
+export const MILESTONE_HISTORY_PAGE_SIZE_MAX = 50;
+
 /** The longest reason a scope change ("Move here") may carry. */
 export const MILESTONE_MOVE_REASON_MAX = 500;
 

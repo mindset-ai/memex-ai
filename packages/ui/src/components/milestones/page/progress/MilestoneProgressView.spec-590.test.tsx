@@ -217,4 +217,51 @@ describe('spec-590 t-17: an Order of work move holds live refetches', () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(onChanged).toHaveBeenCalledTimes(1); // the settle's read covers what was held
   });
+
+  function orderWrite() {
+    let settle!: () => void;
+    api.orderMilestoneSpecs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = () => resolve({ id: 'id-4', handle: 'ms-4', order: ['spec-13', 'spec-11'], moved: ['spec-13'] });
+      }),
+    );
+    return { settle: () => settle() };
+  }
+
+  it("a move cancels a placement refetch already scheduled; the move's own read covers it", async () => {
+    tagAc(AC(5));
+    vi.useFakeTimers();
+    const write = orderWrite();
+    const { onChanged } = renderView();
+
+    emit([{ entity: 'spec_placement', action: 'updated' }]); // a refetch is now scheduled
+    dragLastToTop(); // the hold cancels it
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await act(async () => write.settle());
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(onChanged).toHaveBeenCalledTimes(1); // nothing read twice
+  });
+
+  it("ignores its own move's placement echo for a moment after it settles, then listens again", async () => {
+    tagAc(AC(5));
+    vi.useFakeTimers();
+    const write = orderWrite();
+    const { onChanged } = renderView();
+
+    dragLastToTop();
+    await act(async () => write.settle());
+    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(300));
+    emit([{ entity: 'spec_placement', action: 'updated' }]); // the move's own SSE echo
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    emit([{ entity: 'spec_placement', action: 'updated' }]); // a placement elsewhere, later
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
 });

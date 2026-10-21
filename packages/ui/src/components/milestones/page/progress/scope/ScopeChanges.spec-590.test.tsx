@@ -28,6 +28,8 @@ vi.mock('../../../../../api/milestones', async (importOriginal) => {
 
 import { ScopeChanges } from './ScopeChanges';
 
+// Each new fixture event is one second OLDER than the one before, so a list built in the
+// order the events are made reads newest first, as the server orders it.
 let seq = 0;
 function event(overrides: Partial<MilestoneHistoryEvent> = {}): MilestoneHistoryEvent {
   seq += 1;
@@ -43,7 +45,7 @@ function event(overrides: Partial<MilestoneHistoryEvent> = {}): MilestoneHistory
     actorUserId: 'u-ada',
     actorName: 'Ada Quill',
     channel: 'mcp',
-    createdAt: '2026-10-21T12:00:00.000Z',
+    createdAt: new Date(Date.UTC(2026, 9, 21, 12, 0, 0) - seq * 1000).toISOString(),
     reasonAddedByName: null,
     reasonAddedAt: null,
     ...overrides,
@@ -82,7 +84,13 @@ describe('spec-590 t-17: the history as it reads (ac-8)', () => {
     tagAc(AC(8));
     renderScope(
       withHistory([
-        event({ kind: 'spec_left', specHandle: 'spec-13', reason: 'Moved to the autumn release', actorName: 'Bo Tamsin' }),
+        event({
+          kind: 'spec_left',
+          specHandle: 'spec-13',
+          reason: 'Moved to the autumn release',
+          actorName: 'Bo Tamsin',
+          createdAt: '2026-10-21T12:00:00.000Z',
+        }),
         event({ kind: 'spec_joined', specHandle: 'spec-12' }),
       ]),
     );
@@ -112,7 +120,7 @@ describe('spec-590 t-17: the history as it reads (ac-8)', () => {
         event({ kind: 'rank_changed', fromValue: { position: 3 }, toValue: { position: 1 } }),
         event({ kind: 'stage_changed', fromValue: { stage: 'plan' }, toValue: { stage: 'in_progress' } }),
         event({ kind: 'started', fromValue: { stage: 'plan' }, toValue: { stage: 'in_progress' } }),
-        event({ kind: 'created', toValue: { title: 'Spring launch', tag: 'milestone::spring-launch' } }),
+        event({ kind: 'created', toValue: { title: 'Spring launch', tag: 'milestone::spring-launch', owner: null } }),
         event({ kind: 'spec_left', specHandle: null }),
       ]),
     );
@@ -124,7 +132,7 @@ describe('spec-590 t-17: the history as it reads (ac-8)', () => {
       'Rank changed from #3 to #1',
       'Stage changed from Plan to In progress',
       'Milestone started; the original plan was recorded',
-      'Milestone created',
+      'Milestone created "Spring launch", tag milestone::spring-launch',
       'A deleted Spec left the milestone',
     ]);
   });
@@ -176,6 +184,27 @@ describe('spec-590 t-17: Show more (ac-8)', () => {
     await waitFor(() => expect(entries()).toHaveLength(11));
   });
 
+  it('keeps every entry already shown when newer history arrives after Show more', async () => {
+    tagAc(AC(8));
+    const user = userEvent.setup();
+    const latest = Array.from({ length: 10 }, (_, i) => event({ specHandle: `spec-${100 + i}` }));
+    const older = Array.from({ length: 10 }, (_, i) => event({ kind: 'spec_left', specHandle: `spec-${200 + i}` }));
+    api.fetchMilestoneHistory.mockResolvedValueOnce(page(older, 2, true));
+    const { rerender } = renderScope(withHistory(latest, 11));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(entries()).toHaveLength(20));
+
+    // A newer change lands: the milestone read's latest 10 now stop at e-9, and the tenth
+    // (spec-109) sits on a page that was read before it moved there.
+    const newer = event({ kind: 'spec_left', specHandle: 'spec-300', createdAt: '2026-10-21T13:00:00.000Z' });
+    rerender(withHistory([newer, ...latest.slice(0, 9)], 12));
+    const shown = () => entries().map((e) => within(e).getByTestId('milestone-scope-change-what').textContent);
+    expect(shown()).toHaveLength(21);
+    expect(shown()[0]).toBe('spec-300 left the milestone');
+    expect(shown()).toContain('spec-109 joined the milestone');
+    expect(shown()[10]).toBe('spec-109 joined the milestone'); // still in its place, newest first
+  });
+
   it('shows a refused page as the server said it, and keeps Show more', async () => {
     tagAc(AC(8));
     const user = userEvent.setup();
@@ -192,7 +221,9 @@ describe('spec-590 t-17: Show more (ac-8)', () => {
     tagAc(AC(8));
     const first = event({ specHandle: 'spec-12' });
     const { rerender } = renderScope(withHistory([first]));
-    rerender(withHistory([event({ kind: 'spec_left', specHandle: 'spec-14' }), first]));
+    rerender(
+      withHistory([event({ kind: 'spec_left', specHandle: 'spec-14', createdAt: '2026-10-21T13:00:00.000Z' }), first]),
+    );
     expect(within(entries()[0]!).getByTestId('milestone-scope-change-what')).toHaveTextContent(
       'spec-14 left the milestone',
     );
@@ -291,8 +322,11 @@ describe('spec-590 t-25: Add reason (ac-48)', () => {
 
     await user.type(field, '   ');
     await user.click(within(dialog).getByRole('button', { name: 'Add reason' }));
-    expect(within(dialog).getByTestId('milestone-add-reason-field-error')).toHaveTextContent('Give a reason.');
+    const fieldError = within(dialog).getByTestId('milestone-add-reason-field-error');
+    expect(fieldError).toHaveTextContent('Give a reason.');
+    expect(fieldError).toHaveAttribute('role', 'alert');
     expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveFocus();
 
     await user.clear(field);
     await act(async () => {
@@ -305,22 +339,44 @@ describe('spec-590 t-25: Add reason (ac-48)', () => {
     expect(api.addScopeChangeReason).not.toHaveBeenCalled();
   });
 
-  it('when someone already added one, it closes, refreshes the list and says so', async () => {
+  it('when someone already added one, it closes, re-reads the list, and says so where it is listed', async () => {
     tagAc(AC(48));
     const user = userEvent.setup();
+    const joined = event();
     api.addScopeChangeReason.mockRejectedValueOnce(
       new ApiError(409, 'That scope change already has a reason.', SCOPE_REASON_EXISTS_CODE),
     );
-    const { onChanged } = renderScope(withHistory([event()]));
+    api.fetchMilestoneHistory.mockResolvedValueOnce(
+      page([{ ...joined, reason: 'Theirs', reasonAddedByName: 'Bo Tamsin', reasonAddedAt: joined.createdAt }], 1, false),
+    );
+    const { onChanged } = renderScope(withHistory([joined]));
     await user.click(screen.getByRole('button', { name: /^Add reason/ }));
     await user.type(screen.getByLabelText('Reason'), 'Late reason');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add reason' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByTestId('milestone-scope-changes-notice')).toHaveTextContent(
-      'Someone already added a reason to that change. The list now shows theirs.',
-    );
+    expect(api.fetchMilestoneHistory).toHaveBeenCalledWith('ms-4', { page: 1, pageSize: 10 });
+    const notice = 'Someone already added a reason to that change. The list now shows theirs.';
+    await waitFor(() => expect(screen.getByTestId('milestone-scope-changes-notice')).toHaveTextContent(notice));
+    expect(screen.getByTestId('milestone-scope-announcer')).toHaveTextContent(notice);
+    expect(screen.getByTestId('milestone-scope-change-reason')).toHaveTextContent('Reason: Theirs');
+    expect(screen.queryByRole('button', { name: /^Add reason/ })).toBeNull();
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('says only that a reason was already added when the change is no longer in the re-read list', async () => {
+    tagAc(AC(48));
+    const user = userEvent.setup();
+    api.addScopeChangeReason.mockRejectedValueOnce(new ApiError(409, 'Already has one.', SCOPE_REASON_EXISTS_CODE));
+    api.fetchMilestoneHistory.mockResolvedValueOnce(page([event({ kind: 'created' })], 1, false));
+    renderScope(withHistory([event()]));
+    await user.click(screen.getByRole('button', { name: /^Add reason/ }));
+    await user.type(screen.getByLabelText('Reason'), 'Late reason');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add reason' }));
+
+    const notice = 'Someone already added a reason to that change.';
+    await waitFor(() => expect(screen.getByTestId('milestone-scope-announcer')).toHaveTextContent(notice));
+    expect(screen.getByTestId('milestone-scope-changes-notice').textContent).toBe(notice);
   });
 
   it('refreshes the pages already shown, in one read, when someone already added one', async () => {
