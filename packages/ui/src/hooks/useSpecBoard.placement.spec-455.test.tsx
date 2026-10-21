@@ -65,18 +65,31 @@ function dropEvent(docId: string) {
   } as unknown as React.DragEvent<HTMLElement>;
 }
 
-function setup({ canWrite = true }: { canWrite?: boolean } = {}) {
+/**
+ * `server` is what a refetch returns: the board as the server holds it, which after a
+ * failed placement may differ from anything the client captured (another tab's drag, or
+ * a compaction that re-keyed the whole Memex).
+ */
+function setup({ canWrite = true, server = board() }: { canWrite?: boolean; server?: DocSummary[] } = {}) {
   let docs = board();
   const setDocs = vi.fn((next: unknown) => {
     docs =
       typeof next === 'function' ? (next as (p: DocSummary[]) => DocSummary[])(docs) : (next as DocSummary[]);
   });
+  const reload = vi.fn(() => {
+    docs = server.map((d) => ({ ...d }));
+  });
   const hook = renderHook(() =>
-    useSpecBoard({ docs, setDocs: setDocs as never, canWrite, setDoneExpanded: vi.fn() }),
+    useSpecBoard({ docs, setDocs: setDocs as never, canWrite, setDoneExpanded: vi.fn(), reload }),
   );
   const get = (id: string) => docs.find((d) => d.id === id)!;
   const column = (status: SpecKanbanStatus) => board().filter((d) => d.status === status);
-  return { hook, get, column };
+  return { hook, get, column, reload };
+}
+
+/** The server's board after keys were rewritten elsewhere: same order, new keys. */
+function recompacted(): DocSummary[] {
+  return board().map((d, i) => ({ ...d, boardKey: `W00${i}V` }));
 }
 
 beforeEach(() => {
@@ -129,17 +142,19 @@ describe('ac-1 — a drop within a column places the card', () => {
     expect(get('1').boardKey).toBe('V002W');
   });
 
-  it('rolls the card back, and logs, when the placement fails', async () => {
+  it('refetches the board, and logs, when the placement fails — never restoring a captured key', async () => {
     tagAc(`${AC}/ac-1`);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
-    const { hook, get, column } = setup();
+    const { hook, get, column, reload } = setup({ server: recompacted() });
 
     await act(async () => {
       await hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 0, cards: column('build') });
     });
 
-    expect(get('3').boardKey).toBe('V002V');
+    expect(reload).toHaveBeenCalledTimes(1);
+    // The server's key, not the 'V002V' captured before the drag.
+    expect(get('3').boardKey).toBe('W002V');
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });
@@ -232,17 +247,20 @@ describe('ac-5 — a drop onto a slot in another column moves phase, then places
     err.mockRestore();
   });
 
-  it('a placement failure after a good phase move keeps the phase and restores the key', async () => {
+  it("a placement failure after a good phase move refetches: the phase stands, the key is the server's", async () => {
     tagAc(`${AC}/ac-5`);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(updateDocStatus).mockResolvedValue(undefined);
     vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
-    const { hook, get, column } = setup();
+    // The server took the phase move; the placement failed, so the key is unchanged there.
+    const server = board().map((d) => (d.id === '1' ? { ...d, status: 'verify' as const } : d));
+    const { hook, get, column, reload } = setup({ server });
 
     await act(async () => {
       await hook.result.current.handleDrop(dropEvent('1'), 'verify', { index: 0, cards: column('verify') });
     });
 
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(get('1').status).toBe('verify');
     expect(get('1').boardKey).toBe('V000V');
     expect(err).toHaveBeenCalled();
@@ -302,7 +320,7 @@ describe('M1 — a stale reply never overwrites a later move', () => {
     const first = deferred<Placed>();
     const second = deferred<Placed>();
     vi.mocked(placeSpecs).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    const { hook, get, column } = setup();
+    const { hook, get, column, reload } = setup();
 
     let p1: Promise<void> = Promise.resolve();
     let p2: Promise<void> = Promise.resolve();
@@ -321,9 +339,10 @@ describe('M1 — a stale reply never overwrites a later move', () => {
       first.reject(new ApiError(503, 'retried, then gave up'));
       await p1;
     });
-    // The stale failure neither rolls the key back nor tells the user anything.
+    // The stale failure neither refetches over the later move nor tells the user anything.
     expect(get('3').boardKey).toBe('V000i');
     expect(hook.result.current.notice).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
     err.mockRestore();
   });
 
@@ -507,15 +526,16 @@ describe('M2 — the card menu reorders without a drag (WCAG 2.2 SC 2.5.7)', () 
     expect(hook.result.current.announcement).toBe('spec-3 moved to top');
   });
 
-  it('a failed menu move rolls back, says so, and announces nothing', async () => {
+  it('a failed menu move refetches, says so, and announces nothing', async () => {
     tagAc(`${AC}/ac-1`);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
-    const { hook, get } = setup();
+    const { hook, get, reload } = setup({ server: recompacted() });
     await act(async () => {
       await hook.result.current.moveCard(get('1'), { after: 'spec-2' }, 'down');
     });
-    expect(get('1').boardKey).toBe('V000V');
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(get('1').boardKey).toBe('W000V');
     expect(hook.result.current.notice).toMatch(/spec-1/);
     expect(hook.result.current.announcement).toBe('');
     err.mockRestore();

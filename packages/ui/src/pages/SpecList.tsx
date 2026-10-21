@@ -234,6 +234,30 @@ export function SpecList() {
     }
   }, [searchParams, setSearchParams]);
 
+  const loadDocs = useCallback(() => {
+    // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
+    // `useDocChangeStream` effect below already refetches `loadDocs` on every
+    // doc event, so health refreshes ride that channel for free. Note: health
+    // changes triggered by `test_events` inserts alone do NOT push a refresh
+    // through this channel — the manager sees the new state on the next doc
+    // event or page reload. Acceptable for v1; a dedicated nudge is out of
+    // scope.
+    // spec-136 t-4/t-7: always request `include: ['tags']` so cards can render
+    // chips (develop attaches tags only under `include=tags` — differs from the
+    // pre-develop unconditional attach). The tag facet is additive to the
+    // docType filter; the server ANDs across scopes / ORs within a scope. Omit
+    // the `tags` opt when no filter is selected so an empty facet never 400s.
+    fetchDocs('spec', {
+      include: ['acHealth', 'assignees', 'tags'],
+      ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+    })
+      // spec-455: no sort here. Each column orders itself at render
+      // (orderColumn): board order, or completion date for Done.
+      .then((data) => setDocs(data))
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [tagFilter]);
+
   // Default-collapsed Done column (dec-5). Drop targets stay live in the rail.
   // Resets on every mount — leaving Done open across navigations made the board
   // feel cluttered, so we trade persistence for a clean default each visit.
@@ -262,31 +286,7 @@ export function SpecList() {
     gateBlocked,
     clearGateBlocked,
     completeAfterOverride,
-  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded });
-
-  const loadDocs = useCallback(() => {
-    // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
-    // `useDocChangeStream` effect below already refetches `loadDocs` on every
-    // doc event, so health refreshes ride that channel for free. Note: health
-    // changes triggered by `test_events` inserts alone do NOT push a refresh
-    // through this channel — the manager sees the new state on the next doc
-    // event or page reload. Acceptable for v1; a dedicated nudge is out of
-    // scope.
-    // spec-136 t-4/t-7: always request `include: ['tags']` so cards can render
-    // chips (develop attaches tags only under `include=tags` — differs from the
-    // pre-develop unconditional attach). The tag facet is additive to the
-    // docType filter; the server ANDs across scopes / ORs within a scope. Omit
-    // the `tags` opt when no filter is selected so an empty facet never 400s.
-    fetchDocs('spec', {
-      include: ['acHealth', 'assignees', 'tags'],
-      ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
-    })
-      // spec-455: no sort here. Each column orders itself at render
-      // (orderColumn): board order, or completion date for Done.
-      .then((data) => setDocs(data))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [tagFilter]);
+  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded, reload: loadDocs });
 
   useEffect(() => { loadDocs(); }, [loadDocs]);
 

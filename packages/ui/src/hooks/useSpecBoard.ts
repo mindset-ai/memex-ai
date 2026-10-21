@@ -16,6 +16,10 @@ interface UseSpecBoardArgs {
   // A card landing in Done sticks the Done column open so the user sees what
   // they just dropped.
   setDoneExpanded: Dispatch<SetStateAction<boolean>>;
+  // Refetch the board from the server. After a failed placement the client's
+  // captured key may no longer be the server's (another drag, or a compaction
+  // that re-keyed the whole Memex), so the board reloads instead of guessing.
+  reload: () => void;
 }
 
 /**
@@ -115,6 +119,7 @@ export function useSpecBoard({
   setDocs,
   canWrite,
   setDoneExpanded,
+  reload,
 }: UseSpecBoardArgs): SpecBoardDnd {
   const { track } = useTelemetry(true);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -181,9 +186,11 @@ export function useSpecBoard({
 
   /**
    * Place one card at `target` (its provisional key is already applied). On
-   * success the server's key replaces the provisional one; on failure only the
-   * key goes back, so a phase move that already succeeded stands. Either reply
-   * is dropped if a later move of the same card has started since.
+   * success the server's key replaces the provisional one. On failure the board
+   * is refetched rather than the captured key restored: that key may be stale (a
+   * concurrent drag, or a compaction that re-keyed the Memex), and the refetch
+   * keeps a phase move that already succeeded. Either reply is dropped if a later
+   * move of the same card has started since.
    */
   const place = async (doc: DocSummary, target: PlacementTarget, isLatest: () => boolean): Promise<boolean> => {
     try {
@@ -194,7 +201,7 @@ export function useSpecBoard({
     } catch (err) {
       console.error('Failed to place spec', err);
       if (isLatest()) {
-        patchCard(doc.id, { boardKey: doc.boardKey });
+        reload();
         setNotice(`Couldn't move ${doc.handle}. It's back where it was.`);
       }
       return false;
