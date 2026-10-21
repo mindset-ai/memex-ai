@@ -74,8 +74,8 @@ describe("spec-590 milestone adoption events (std-35)", () => {
     expect(new Set(milestoneNames)).toEqual(new Set([...BACKEND, ...FRONTEND]));
   });
 
-  it("documents each prop as an id, an enum or a count, never content", () => {
-    tagAc(AC40);
+  // Pins description wording only (a regex over prose), so it carries no AC tag.
+  it("pins the description wording that names each event's props", () => {
     const desc = (name: RegisteredEventName) => getUsageEventDef(name)?.description ?? "";
     expect(desc("settings.milestones_toggled")).toMatch(/props\.on \(bool\)/);
     expect(desc("milestone.spec_added")).toMatch(/props\.via is search \| move_here/);

@@ -7,16 +7,17 @@
 // back-end sink subscribed. Each registered `milestone.*` name must be produced by a real
 // emit, and must land as a usage_events row whose props are ids and counts only.
 //
-// The compile-time half: every bus-delivered back-end registry name must be a
-// `${ChangeEntity}.${ChangeAction}` string, or server tsc fails on this file.
+// The build-time half (every bus-delivered registry name is a ChangeEntity.ChangeAction)
+// lives in usage-backend-sink.ts, so the production build fails on a misspelt name. It
+// cannot tell which actions an entity really emits; this file closes that for milestone.*.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, like } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { BACKEND_EVENT_NAMES, USAGE_EVENT_REGISTRY } from "@memex/shared";
+import { BACKEND_EVENT_NAMES } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import { usageEvents } from "../../db/schema.js";
-import { bus, type ChangeAction, type ChangeEntity, type ChangeEvent } from "../bus.js";
+import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { _stopUsageBackendSink, backendEventName, startUsageBackendSink } from "../usage-backend-sink.js";
 import { archiveMilestone, createMilestone, rankMilestone, startMilestone, updateMilestone } from "./index.js";
@@ -30,15 +31,6 @@ import {
 } from "./__test__/fixtures.js";
 
 const AC40 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-40";
-
-// ── Compile-time: registry back-end names are bus entity.action strings ─────────────
-type BusEventName = `${ChangeEntity}.${ChangeAction}`;
-type RegistryEntry = (typeof USAGE_EVENT_REGISTRY)[number];
-type BusDeliveredBackendName = Exclude<Extract<RegistryEntry, { source: "backend" }>, { delivery: "direct" }>["name"];
-// Fails `tsc` if a back-end registry name is not `${ChangeEntity}.${ChangeAction}`. The
-// `[never]` guard stops the check passing vacuously if the extraction ever matches nothing.
-type AllBusNames<N> = [N] extends [never] ? false : [N] extends [BusEventName] ? true : false;
-const everyBackendNameIsABusName: AllBusNames<BusDeliveredBackendName> = true;
 
 // The milestone back-end names, read from the registry (never restated here).
 const REGISTERED_MILESTONE_OUTCOMES = BACKEND_EVENT_NAMES.filter((n) => n.startsWith("milestone."));
@@ -104,11 +96,6 @@ const isIdOrCount = (v: unknown) =>
   (typeof v === "number" && Number.isInteger(v)) || (typeof v === "string" && (UUID_RE.test(v) || /^ms-\d+$/.test(v)));
 
 describe("spec-590 milestone adoption events: back-end names equal the bus emits (std-35)", () => {
-  it("every bus-delivered back-end registry name is a ChangeEntity.ChangeAction (compile-time)", () => {
-    tagAc(AC40);
-    expect(everyBackendNameIsABusName).toBe(true);
-  });
-
   it("registers exactly the four milestone outcomes the Spec names", () => {
     tagAc(AC40);
     expect([...REGISTERED_MILESTONE_OUTCOMES].sort()).toEqual(
