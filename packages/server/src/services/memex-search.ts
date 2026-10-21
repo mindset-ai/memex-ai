@@ -110,18 +110,19 @@ const HANDLE_REGEX = /^(spec|std|doc|ms)-\d+$/i;
 // The alternation is ordered longest-first (`spec|std|doc|s`) so `std178` resolves
 // the Standard, and only a lone leading `s` (`s178`/`s-178`) takes the single-letter
 // Spec short form (std-1's `s-N` vocabulary). A bare integer (no token) fans out to
-// all three memex-global kinds (dec-1); a token scopes to one. `@name` assignee
+// every memex-global kind (dec-1; four since spec-590 added ms); a token scopes to one. `@name` assignee
 // queries never match — they carry no digit in this position. Capture groups:
 // [1] = optional type token, [2] = the integer.
 //
-// spec-590: `ms` (milestones) joins the token set, ahead of the lone `s` so `ms12`
-// scopes to the milestone and never reads as an `s` Spec short form.
+// spec-590: `ms` (milestones) joins the token set, so `ms12` / `ms-12` / `ms 12` scope
+// to the milestone. The leading `^` anchor is what keeps `ms12` from reading as an `s`
+// Spec short form, so the token order inside the group does not matter for it.
 const NUMBER_JUMP_REGEX = /^(?:(spec|std|doc|ms|s)[\s-]?)?(\d+)$/i;
 
 // Number-jump rows rank below an exact full-handle hit (score 1) and above the
 // title-substring rows (0.5); the descending per-kind scores also keep the
-// spec→std→doc order (dec-1) stable regardless of how the parallel lookups resolve.
-// spec-590: a milestone ranks last of the four, still above the title rows.
+// spec→std→doc→ms order (dec-1; ms from spec-590) stable regardless of how the
+// parallel lookups resolve. A milestone ranks last of the four, still above the title rows.
 type JumpKind = "spec" | "std" | "doc" | "ms";
 const NUMBER_JUMP_SCORE: Record<JumpKind, number> = {
   spec: 0.9,
@@ -314,11 +315,11 @@ export async function resolveJumpTo(
 
   // 1b. Number / short-handle jump (spec-191). A bare integer — or a kind-scoped
   //     short/long form — resolves to the doc(s) carrying that number across the
-  //     three memex-global kinds (spec-N / std-N / doc-N). It reuses the SAME
+  //     memex-global kinds (spec-N / std-N / doc-N, and ms-N since spec-590). It reuses the SAME
   //     lookupByHandle the exact-handle arm uses, so the number jump and the
   //     full-handle jump always agree on what a handle points at — no new SQL
   //     pattern, just indexed equality lookups. A bare number fans out to all
-  //     three kinds, specs first (dec-1); a prefix scopes to one (s/spec → Spec,
+  //     of them, specs first (dec-1); a prefix scopes to one (s/spec → Spec,
   //     std → Standard, doc → Document — dec-2). The semantic core (searchMemex)
   //     is deliberately NOT taught numbers (dec-3): this arm is UI-only. A full
   //     handle like `spec-178` is already resolved by the exact-handle arm above
@@ -342,8 +343,8 @@ export async function resolveJumpTo(
             : token === "ms"
               ? ["ms"]
               : ["spec"]; // "s" | "spec"
-    // Resolve the (≤3) candidate handles in parallel, then push in kind order so
-    // the spec→std→doc ranking is deterministic regardless of resolution timing.
+    // Resolve the (up to 4) candidate handles in parallel, then push in kind order so
+    // the spec→std→doc→ms ranking is deterministic regardless of resolution timing.
     const resolved = await Promise.all(
       kinds.map((kind) => lookupByHandle(memexId, slugs, `${kind}-${n}`, false)),
     );

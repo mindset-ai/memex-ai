@@ -19,6 +19,7 @@ import { inScopeDocTypes } from "./memex-search/retrieval.js";
 import { parseDecisionHandle } from "./decisions.js";
 import { docUrl } from "../formatting/formatters.js";
 import { DOC_TYPES } from "../types/roles.js";
+import { scanForEntityHandles, canarySamplesNotFlagged } from "../db/portability-scan.js";
 
 const AC_36 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-36";
 const SLUGS = { namespace: "acme", memex: "main" };
@@ -121,5 +122,24 @@ describe("search kinds and decision cites know milestones (ac-36)", () => {
     tagAc(AC_36);
     expect(parseDecisionHandle("ms-4:D-2")).toEqual({ docHandle: "ms-4", decSeq: 2, parentKind: "any" });
     expect(parseDecisionHandle("mis-4:D-2")).toEqual({ docHandle: "spec-4", decSeq: 2, parentKind: "spec" });
+  });
+});
+
+describe("portable prose: a bare ms-N is flagged, a qualified milestone ref is not (ac-36, std-22)", () => {
+  it("flags a bare ms-N handle", () => {
+    tagAc(AC_36);
+    const found = scanForEntityHandles([{ where: "probe", text: "Track this under ms-4 until it ships." }]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("ms-4");
+  });
+
+  it("does not flag ms-N inside a fully qualified milestones ref", () => {
+    tagAc(AC_36);
+    expect(scanForEntityHandles([{ where: "probe", text: "See acme/main/milestones/ms-4 for the plan." }])).toEqual([]);
+  });
+
+  it("the deny-list canaries, including the ms-N one, are all flagged", () => {
+    tagAc(AC_36);
+    expect(canarySamplesNotFlagged()).toEqual([]);
   });
 });

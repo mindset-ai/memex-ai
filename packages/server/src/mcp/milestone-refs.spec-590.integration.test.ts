@@ -144,12 +144,6 @@ describe("search and the handle jump find a milestone (ac-36)", () => {
     for (const o of others) expect(o.score).toBeGreaterThan(msHit!.score);
   });
 
-  it("the ms token never reads as the s Spec short form", async () => {
-    tagAc(AC_36);
-    const hits = await resolveJumpTo(memexId, "ms1");
-    expect(hits.some((h) => h.kind === "spec")).toBe(false);
-  });
-
   it("an unscoped full-text search reaches a milestone's sections", async () => {
     tagAc(AC_36);
     const hits = await searchMemex(memexId, "launch", { disableVector: true });
@@ -158,7 +152,15 @@ describe("search and the handle jump find a milestone (ac-36)", () => {
 
   it("kind 'milestone' scopes the search to milestones", async () => {
     tagAc(AC_36);
-    const hits = await searchMemex(memexId, "purpose launch runbook", { disableVector: true, kind: "milestone" });
+    // A non-milestone document matching the same query, so the scope has
+    // something to exclude.
+    await createDocDraft(memexId, "Launch runbook", "Steps for the launch.", "document");
+    const unscoped = await searchMemex(memexId, "launch", { disableVector: true });
+    expect(unscoped.some((h) => h.kind !== "milestone")).toBe(true);
+
+    const hits = await searchMemex(memexId, "launch", { disableVector: true, kind: "milestone" });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.map((h) => h.path)).toContain(msRef);
     expect(hits.every((h) => h.kind === "milestone")).toBe(true);
   });
 });

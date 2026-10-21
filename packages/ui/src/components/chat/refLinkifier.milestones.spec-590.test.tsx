@@ -11,6 +11,7 @@ import rehypeRaw from 'rehype-raw';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { rehypeRefLinkifier, REF_PATTERN } from './refLinkifier';
 import { linkifyNarrative } from '../pulse/ActivityRow';
+import { extractDocInfo } from '../../agent/graph';
 
 const AC_36 = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-36';
 
@@ -60,5 +61,25 @@ describe('linkifyNarrative — ms-N handle (ac-36)', () => {
     );
     expect(link).toBeDefined();
     expect(isValidElement<{ to?: string }>(link) && link.props.to).toBe('/milestones/ms-7');
+  });
+});
+
+describe('extractDocInfo — create detection on a milestone ref (ac-36)', () => {
+  it('parses the canonical milestones/ms-N shape', () => {
+    tagAc(AC_36);
+    expect(extractDocInfo('Document created: ref: acme/main/milestones/ms-3 "Q4 launch".')).toEqual({
+      docId: 'acme/main/milestones/ms-3',
+      handle: 'ms-3',
+      title: 'Q4 launch',
+    });
+  });
+
+  it('parses the bare ms-N fallback shape', () => {
+    tagAc(AC_36);
+    expect(extractDocInfo('Document created: ref: ms-3 "Q4 launch"')).toEqual({
+      docId: 'ms-3',
+      handle: 'ms-3',
+      title: 'Q4 launch',
+    });
   });
 });

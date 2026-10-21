@@ -46,9 +46,11 @@ interface ForbiddenRule {
 // addressable — anything shorter is a fragment that still resolves nowhere.
 const QUALIFIED_REF_PREFIX = String.raw`(?<![\w-])[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/(?:specs|docs|standards|execution-plans|milestones)\/`;
 
+// spec-590: `ms-N` (a milestone) is a per-Memex handle like the rest, so a bare one is
+// just as unresolvable for the reader.
 const ENTITY_HANDLE_RULE: ForbiddenRule = {
-  label: "bare entity handle (std-N / spec-N / dec-N / ac-N / doc-N / cl-N / t-N)",
-  pattern: new RegExp(String.raw`(?<!${QUALIFIED_REF_PREFIX})\b(std|spec|dec|ac|doc|cl|t)-\d+\b`, "i"),
+  label: "bare entity handle (std-N / spec-N / dec-N / ac-N / doc-N / cl-N / t-N / ms-N)",
+  pattern: new RegExp(String.raw`(?<!${QUALIFIED_REF_PREFIX})\b(std|spec|dec|ac|doc|cl|t|ms)-\d+\b`, "i"),
 };
 
 // Precision over recall: each pattern catches the std-22 example violations WITHOUT
@@ -154,6 +156,7 @@ const CANARY_SAMPLES: readonly string[] = [
   "see cl-17 for the rule",
   "see t-17 for the rule",
   "see doc-17 for the rule",
+  "see ms-17 for the rule", // spec-590
 ];
 
 /** How much surrounding text a violation line carries, each side of the match. */
