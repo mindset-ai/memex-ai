@@ -35,7 +35,9 @@ import {
 } from "../../services/acs.js";
 import type { RequestCtx } from "../../services/mutate.js";
 import type { AccessibleMemex } from "../../services/skills/skills-service.js";
-import { ValidationError } from "../../types/errors.js";
+import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { parseRef } from "../../services/refs.js";
+import { milestonesEnabled } from "../../services/milestones/index.js";
 import { type SketchAc } from "../../mcp/ac-test-sketch.js";
 import { getOrgIdForMemex } from "../../services/memexes.js";
 import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-additions-cache.js";
@@ -43,6 +45,7 @@ import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
   operationsOf,
   resolveOperation,
+  verbArgOf,
   type GuidanceBlock,
   type ToolName,
   type ToolOperation,
@@ -660,5 +663,91 @@ export async function resolveRefArg(
     throw new ValidationError(`${argName} is required.`);
   }
   assertRefNotUuid(ref, argName);
-  return ctx.resolveRef(ref);
+  let resolved: ResolvedRef;
+  try {
+    resolved = await ctx.resolveRef(ref);
+  } catch (err) {
+    // An archived milestone's doc ref renders the archive stub (spec-521), which
+    // names the milestone — so with the switch off it too must read as absent.
+    if (err instanceof ArchivedDocError) await assertArchivedMilestoneVisible(ctx, ref);
+    throw err;
+  }
+  if (resolved.doc.docType === "milestone") await guardMilestoneRef(ctx, ref, resolved);
+  return resolved;
+}
+
+// ══════════════════════════════════════
+// spec-590: milestone refs at the ref boundary
+// ══════════════════════════════════════
+//
+// Every ref-taking handler resolves through resolveRefArg, so the two rules a
+// milestone ref (`…/milestones/ms-N`, or any child of one) needs live here, once:
+//
+//   1. SWITCHED OFF (ac-38, ac-10). The tool list is the same for every Memex, so
+//      a Memex with Milestones off must answer a milestone ref exactly as it answers
+//      a ref that does not exist: the resolver's own not-found, word for word. Read
+//      access has already been checked by the surface's resolver (std-7), so this
+//      reveals nothing a member could not already see.
+//   2. SPEC-ONLY VERBS (t-4's finding). `milestone` is a doc-like kind so that
+//      `section` and `comment` accept it, which also lets every kind-only check pass
+//      a milestone ref. One table names the operations that apply to Specs only and,
+//      for each, the path that does apply — keyed by the "<tool>:<verb>" the shared
+//      seam resolved (ToolCtx.toolOperation), so no handler carries its own guard.
+
+/** The canonical not-found an absent `ms-N` gets from the ref resolver — the
+ *  `doc_not_found` reason both surfaces interpolate (services/resolver.ts). */
+function absentMilestoneRef(ref: string): NotFoundError {
+  const parsed = parseRef(ref);
+  const where = parsed.ok
+    ? `${parsed.ref.docType}/${parsed.ref.docHandle} in ${parsed.ref.namespace}/${parsed.ref.memex}`
+    : ref;
+  return new NotFoundError(`Ref "${ref}" not found (doc_not_found: ${where})`);
+}
+
+async function assertArchivedMilestoneVisible(ctx: ToolCtx, ref: string): Promise<void> {
+  const parsed = parseRef(ref);
+  if (!parsed.ok || parsed.ref.docType !== "milestones") return;
+  const memexId = await ctx.resolveMemex(`${parsed.ref.namespace}/${parsed.ref.memex}`);
+  if (!(await milestonesEnabled(memexId))) throw absentMilestoneRef(ref);
+}
+
+const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(verb: "ac").';
+const MILESTONE_HAS_NO_PHASE =
+  "A milestone has no phase lifecycle: it moves from Plan to In progress when a person starts it on its page.";
+
+/** The operations that act on Specs only, and what to do with a milestone instead. */
+const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<ServerOperation, string>([
+  ["ac:create", MILESTONE_AC_PATH],
+  ["ac:update", MILESTONE_AC_PATH],
+  ["ac:link", MILESTONE_AC_PATH],
+  ["ac_delete:delete", `${MILESTONE_AC_PATH} A milestone AC is never hard-deleted.`],
+  ["task:create", "A milestone has no tasks: its work is its Specs. Create the task on one of them."],
+  ["decision:create", "A milestone has no decisions: record the decision on one of its Specs."],
+  [
+    "spec:update",
+    'Change its title, owner, assignees, target or references with milestone(verb: "update"); archive it with milestone(verb: "archive").',
+  ],
+  ["spec:supersede", MILESTONE_HAS_NO_PHASE],
+  ["spec:override", MILESTONE_HAS_NO_PHASE],
+  ["assess_spec:assess", MILESTONE_HAS_NO_PHASE],
+  ["ground_spec:ground", "Code-grounding is recorded on Specs; ground the milestone's Specs instead."],
+  ["set_sensitive:set-sensitive", "The sensitive flag is set on Specs; set it on one of the milestone's Specs."],
+  ["list:acs", "Read a milestone's ACs with get({ ref }) on the milestone."],
+  ["list:tasks", "A milestone has no tasks: list the tasks of one of its Specs."],
+  ["list:issues", "A milestone has no Issues: list the Issues of one of its Specs."],
+]);
+
+/** `ac(verb: "create")`, or the bare name of a single-verb tool. */
+function operationLabel(operation: string): string {
+  const [tool, verb] = operation.split(":");
+  return operationsOf(tool).length > 1 ? `${tool}(${verbArgOf(tool)}: "${verb}")` : tool;
+}
+
+async function guardMilestoneRef(ctx: ToolCtx, ref: string, resolved: ResolvedRef): Promise<void> {
+  if (!(await milestonesEnabled(resolved.memexId))) throw absentMilestoneRef(ref);
+  const operation = ctx.toolOperation;
+  const remedy = operation ? SPEC_ONLY_OPERATIONS.get(operation as ServerOperation) : undefined;
+  if (operation && remedy) {
+    throw new ValidationError(`${operationLabel(operation)} does not apply to a milestone (${ref}). ${remedy}`);
+  }
 }

@@ -204,6 +204,9 @@ export interface IssueRow {
 export interface MemexSlugs {
   namespace_slug: string;
   memex_slug: string;
+  /** spec-590: the Memex's Milestones switch, read in the same lookup. While it is
+   *  off, search returns no milestone (ac-38). Absent reads as off. */
+  milestones_enabled?: boolean;
 }
 
 // Row shape for lookupByHandle's documents⨝sections⨝users projection (spec-285).

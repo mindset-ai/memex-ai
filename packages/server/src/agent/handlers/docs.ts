@@ -644,6 +644,14 @@ export const docsTools: ToolSpec[] = [
         promoteFromTaskRef?: string;
         promoteFromIssueRef?: string;
       };
+      // spec-590 (ac-36): a milestone is not a generic document. create_doc would mint
+      // it with no tag binding, no milestones row and no history; refused before
+      // anything is read or written [per std-53], naming the path that does it.
+      if (["milestone", "milestones"].includes(args.docType?.trim().toLowerCase() ?? "")) {
+        throw new ValidationError(
+          'create_doc does not create milestones. Create one with milestone(verb: "create", memex, title, owner, tag).',
+        );
+      }
 
       if (args.promoteFromIssueRef) {
         const resolved = await resolveRefArg(ctx, args.promoteFromIssueRef, "promoteFromIssueRef");

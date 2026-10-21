@@ -74,17 +74,29 @@ const ALL_SECTION_DOC_TYPES = [
   ...DOC_TYPES_BY_KIND.milestone,
 ];
 
-export function inScopeDocTypes(kind: MemexSearchKind | undefined): string[] | null {
-  if (!kind) return ALL_SECTION_DOC_TYPES;
+export function inScopeDocTypes(
+  kind: MemexSearchKind | undefined,
+  opts: { milestonesEnabled?: boolean } = { milestonesEnabled: true },
+): string[] | null {
+  // spec-590 (ac-38): a Memex with Milestones off has no milestones to find — not
+  // by kind, not in an unscoped search. One rule here, so the MCP search_memex and
+  // the REST search route both inherit it.
+  const milestonesOn = opts.milestonesEnabled === true;
+  if (!kind) {
+    return milestonesOn
+      ? ALL_SECTION_DOC_TYPES
+      : ALL_SECTION_DOC_TYPES.filter((t) => !DOC_TYPES_BY_KIND.milestone.includes(t));
+  }
   // decision + issue are non-section kinds — their own arms run instead, so the
   // section query short-circuits to nothing.
   if (kind === "decision" || kind === "issue") return null;
+  if (kind === "milestone" && !milestonesOn) return null;
   return DOC_TYPES_BY_KIND[kind];
 }
 
 export async function loadMemexSlugs(memexId: string): Promise<MemexSlugs | null> {
   const rows = (await db.execute(sql`
-    SELECT n.slug AS namespace_slug, m.slug AS memex_slug
+    SELECT n.slug AS namespace_slug, m.slug AS memex_slug, m.milestones_enabled
     FROM memexes m
     INNER JOIN namespaces n ON n.id = m.namespace_id
     WHERE m.id = ${memexId}

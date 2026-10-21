@@ -1,0 +1,329 @@
+// spec-590 t-12 (S14) — the `milestone` write tool: create, update, ac, order, rank,
+// archive. A THIN adapter over the milestone service (services/milestones/index.js):
+// it resolves the Memex, checks the Milestones switch, turns canonical refs and emails
+// into the handles and user ids the service takes, and renders the result. Every rule
+// — the tag binding, the exact-list order, the write-once original plan, the history
+// rows, the bus events (std-8) — is the service's.
+//
+// One tool for the six writes, raising TOOL_CEILING 36 → 37 (std-54 cl-5): rank and
+// order have no natural home on an existing tool, and a write cannot share a read tool
+// (cl-2). No verb starts a milestone, signs it off, accepts an AC or marks it done:
+// those are people's acts, on the page. `update` refuses a stage change.
+//
+// SWITCHED OFF (ac-38). Every verb resolves the Memex first and refuses with the one
+// fixed sentence (MILESTONES_DISABLED_MESSAGE) before it reads anything else, so the
+// refusal reveals no milestone data. The Memex is resolved through ctx.resolveMemex,
+// which applies the read gate and, for this mutating tool, the write gate (std-4, std-7).
+//
+// REFS (std-10). Milestones, their ACs and the Specs of an order are named by canonical
+// ref, never by UUID; people by email. Every response leads with the canonical ref and
+// carries no UUID. A reference renders as plain separate fields, never markdown link
+// syntax (c-30: the label and note are untrusted plain text).
+
+import { z } from "zod";
+import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
+import { boundRenderedList } from "../../mcp/response-budget.js";
+import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
+import { MAX_PLACED } from "../../services/board-placement-plan.js";
+import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
+import { getUserByEmail } from "../../services/users.js";
+import {
+  MILESTONE_REFERENCE_KINDS,
+  addMilestoneAc,
+  archiveMilestone,
+  assertMilestonesEnabled,
+  createMilestone,
+  editMilestoneAc,
+  rankMilestone,
+  reorderMilestoneSpecs,
+  updateMilestone,
+  type MilestoneTagChoice,
+  type MilestoneUpdate,
+  type RankTarget,
+} from "../../services/milestones/index.js";
+import type { MilestoneReference } from "../../db/schema.js";
+import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+
+const VERBS = ["create", "update", "ac", "order", "rank", "archive"] as const;
+type Verb = (typeof VERBS)[number];
+
+type Slugs = { namespace: string; memex: string };
+
+// ── Refs and people ─────────────────────────────────────────────────────────
+
+/** A milestone ref (`…/milestones/ms-N`, or `…/milestones/ms-N/acs/ac-N` where `acs`
+ *  is allowed), parsed from its shape alone. */
+function parseMilestoneRef(raw: unknown, argName: string, opts: { acs?: boolean } = {}): ParsedRef {
+  if (typeof raw !== "string" || raw.length === 0) throw new ValidationError(`${argName} is required.`);
+  assertRefNotUuid(raw, argName);
+  const parsed = parseRef(raw);
+  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} "${raw}": ${parsed.reason}`);
+  const { ref } = parsed;
+  const childOk = !ref.child || (opts.acs === true && ref.child.type === "acs");
+  if (ref.docType !== "milestones" || !childOk) {
+    const shape = opts.acs ? "`<ns>/<mx>/milestones/ms-N` or `…/milestones/ms-N/acs/ac-N`" : "`<ns>/<mx>/milestones/ms-N`";
+    throw new ValidationError(`${argName} must be a milestone ref, ${shape}; got "${raw}".`);
+  }
+  return ref;
+}
+
+/** The handle of a ref that must name a milestone (or a Spec) in the same Memex. */
+function handleInMemex(raw: unknown, argName: string, slugs: Slugs, docType: "milestones" | "specs"): string {
+  if (typeof raw !== "string" || raw.length === 0) throw new ValidationError(`${argName} must be a canonical ref.`);
+  assertRefNotUuid(raw, argName);
+  const parsed = parseRef(raw);
+  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} "${raw}": ${parsed.reason}`);
+  const { ref } = parsed;
+  if (ref.docType !== docType || ref.child) {
+    throw new ValidationError(`${argName} must be a ${docType === "specs" ? "Spec" : "milestone"} ref; got "${raw}".`);
+  }
+  if (ref.namespace !== slugs.namespace || ref.memex !== slugs.memex) {
+    throw new ValidationError(`${argName} "${raw}" is in another Memex; a milestone works within its own Memex.`);
+  }
+  return ref.docHandle;
+}
+
+/** The Memex a milestone verb acts in: resolved (read + write gate), then the switch. */
+async function openMilestones(ctx: ToolCtx, memex: string | undefined): Promise<string> {
+  const memexId = await ctx.resolveMemex(memex);
+  await assertMilestonesEnabled(memexId);
+  return memexId;
+}
+
+/** A person named by email. An unknown email reads like a non-member, so the reply
+ *  says nothing about accounts outside the Memex's org. */
+async function userIdForEmail(raw: unknown, argName: string): Promise<string> {
+  if (typeof raw !== "string" || !raw.includes("@")) {
+    throw new ValidationError(`${argName} names a person by email.`);
+  }
+  const user = await getUserByEmail(raw.trim());
+  if (!user) {
+    throw new ValidationError(
+      `${argName}: "${raw.trim()}" is not a member of this Memex's org. A milestone's owner and assignees must be members.`,
+    );
+  }
+  return user.id;
+}
+
+async function userIdsForEmails(raw: unknown, argName: string): Promise<string[]> {
+  if (!Array.isArray(raw)) throw new ValidationError(`${argName} is a list of emails.`);
+  const ids: string[] = [];
+  for (const email of raw) ids.push(await userIdForEmail(email, argName));
+  return ids;
+}
+
+const msRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/milestones/${handle}`;
+const specRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/specs/${handle}`;
+
+// ── Verbs ───────────────────────────────────────────────────────────────────
+
+type VerbHandler = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+async function tagChoice(memexId: string, raw: unknown): Promise<MilestoneTagChoice> {
+  const tag = (raw ?? {}) as { kind?: unknown; value?: unknown };
+  if (typeof tag.value !== "string") {
+    throw new ValidationError('tag is { kind: "new", value } or { kind: "existing", value: "<group>::<value>" }.');
+  }
+  if (tag.kind === "new") return { kind: "new", value: tag.value };
+  if (tag.kind !== "existing") throw new ValidationError('tag.kind is "new" or "existing".');
+  const { scope, value } = parseTagInput(tag.value);
+  const existing = await findTagCI(memexId, scope, value);
+  if (!existing) throw new NotFoundError(`Tag "${tag.value}" not found in this Memex`);
+  return { kind: "existing", tagId: existing.id };
+}
+
+const createVerb: VerbHandler = async (input, ctx) => {
+  const memexId = await openMilestones(ctx, input.memex as string | undefined);
+  const ownerUserId = await userIdForEmail(input.owner, "owner");
+  const assigneeUserIds = input.assignees === undefined ? [] : await userIdsForEmails(input.assignees, "assignees");
+  const tag = await tagChoice(memexId, input.tag);
+  const created = await createMilestone(reqCtx(ctx), memexId, {
+    title: input.title as string,
+    ownerUserId,
+    assigneeUserIds,
+    ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
+    tag,
+  });
+  const slugs = await memexSlugsById(memexId);
+  if (!slugs) throw new NotFoundError("Memex not found");
+  const joined = created.joinedSpecHandles.map((h) => specRef(slugs, h));
+  return (
+    `ref: ${msRef(slugs, created.handle)} created "${created.title}" in Plan, bound to the tag ${formatTag(created.tag)}.` +
+    (joined.length > 0 ? `\nAlready carrying the tag, so in the milestone: ${joined.join(", ")}` : "")
+  );
+};
+
+/** The fields `update` passes through, emails turned into user ids. `stage` rides
+ *  through on purpose: the service refuses it with the one sentence that says why. */
+async function updatePatch(input: Record<string, unknown>): Promise<MilestoneUpdate> {
+  return {
+    ...(input.title !== undefined ? { title: input.title as string } : {}),
+    ...(input.owner !== undefined ? { ownerUserId: await userIdForEmail(input.owner, "owner") } : {}),
+    ...(input.assignees !== undefined ? { assigneeUserIds: await userIdsForEmails(input.assignees, "assignees") } : {}),
+    ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
+    ...(input.references !== undefined ? { references: input.references as MilestoneReference[] } : {}),
+  };
+}
+
+const updateVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const patch =
+    input.stage !== undefined
+      ? ({ stage: input.stage } as unknown as MilestoneUpdate)
+      : await updatePatch(input);
+  const updated = await updateMilestone(reqCtx(ctx), memexId, ref.docHandle, patch);
+  const what = updated.changed.length > 0 ? `updated: ${updated.changed.join(", ")}` : "unchanged: every value given was already set";
+  return `ref: ${msRef(ref, updated.handle)} ${what}.`;
+};
+
+const acVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref", { acs: true });
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const statement = input.statement as string;
+  const written = ref.child
+    ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
+    : await addMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, statement);
+  const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
+  return `ref: ${acRef} ${ref.child ? "edited" : "added"} [${written.status}] "${written.statement}"`;
+};
+
+const orderVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  if (!Array.isArray(input.specs)) {
+    throw new ValidationError("specs is the milestone's full list of not-Done Spec refs, in the new order.");
+  }
+  const handles = input.specs.map((s, i) => handleInMemex(s, `specs[${i}]`, ref, "specs"));
+  const ordered = await reorderMilestoneSpecs(reqCtx(ctx), memexId, ref.docHandle, handles);
+  const head =
+    `ref: ${msRef(ref, ordered.handle)} order of work set: ${ordered.order.length} Specs, ` +
+    `${ordered.moved.length} moved (each kept within the board places the milestone already held).`;
+  const { kept, omitted } = boundRenderedList(
+    ordered.order.map((h, i) => `${i + 1}. ${specRef(ref, h)}`),
+    { reservedChars: head.length + 120 },
+  );
+  return [head, ...kept, ...(omitted > 0 ? [`… ${omitted} more not shown.`] : [])].join("\n");
+};
+
+function rankTarget(input: Record<string, unknown>, slugs: Slugs): RankTarget {
+  const given = (["top", "before", "after"] as const).filter((k) => input[k] !== undefined);
+  if (given.length !== 1) throw new ValidationError("rank takes exactly one of top, before or after.");
+  if (given[0] === "top") {
+    if (input.top !== true) throw new ValidationError("top must be true.");
+    return { top: true };
+  }
+  const handle = handleInMemex(input[given[0]], given[0], slugs, "milestones");
+  return given[0] === "before" ? { before: handle } : { after: handle };
+}
+
+const rankVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const where = rankTarget(input, ref);
+  const ranked = await rankMilestone(reqCtx(ctx), memexId, ref.docHandle, where);
+  const moved = ranked.from === ranked.to ? `already at #${ranked.to}; nothing moved` : `ranked #${ranked.from} → #${ranked.to}`;
+  return `ref: ${msRef(ref, ranked.handle)} ${moved}. Its Specs keep their board places.`;
+};
+
+const archiveVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const archived = await archiveMilestone(reqCtx(ctx), memexId, ref.docHandle, input.reason as string | undefined);
+  return `ref: ${msRef(ref, archived.handle)} archived. Its record, history and bound tag are kept.`;
+};
+
+const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
+  create: createVerb,
+  update: updateVerb,
+  ac: acVerb,
+  order: orderVerb,
+  rank: rankVerb,
+  archive: archiveVerb,
+};
+
+// ── The tool ────────────────────────────────────────────────────────────────
+
+const REFERENCE_SCHEMA = z.object({
+  kind: z.enum(MILESTONE_REFERENCE_KINDS),
+  label: z.string(),
+  url: z.string(),
+  note: z.string().optional(),
+});
+
+export const milestonesTools: ToolSpec[] = [
+  {
+    name: "milestone",
+    annotations: { title: "Milestone", readOnlyHint: false, destructiveHint: false },
+    description:
+      "A milestone's writes, by verb. A milestone is bound to one tag in the Memex's milestone tag group; a Spec is in the milestone when it carries that tag, so a Spec joins with the ordinary spec(verb: \"update\") tags call. Read with list({ of: \"milestones\" }) and get on its ref.\n" +
+      "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value for the group or an existing tag of the group that no other milestone holds.\n" +
+      "  - **update** (ref; any of title, owner, assignees, target, references): assignees and references replace the whole list; target null clears it (refused once started). A stage change is refused.\n" +
+      "  - **ac** (ref, statement): a milestone ref adds a milestone AC; a `…/milestones/ms-N/acs/ac-N` ref edits that one.\n" +
+      "  - **order** (ref, specs): the milestone's FULL list of not-Done Spec refs in the new order; refused, with the current list, when it is not exactly those Specs.\n" +
+      "  - **rank** (ref; exactly one of top: true, before, after another milestone ref).\n" +
+      "  - **archive** (ref, reason?): the record is kept; nothing is hard-deleted.\n" +
+      "Starting a milestone, signing it off, accepting its ACs and marking it done are for people, on its page: no verb does them. " +
+      "If Milestones is not switched on for the Memex, every verb is refused and says so.",
+    schema: {
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive."),
+      memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
+      ref: z
+        .string()
+        .optional()
+        .describe(
+          "Canonical milestone ref, `<ns>/<mx>/milestones/ms-N`, NOT a UUID. ac also takes a milestone AC ref, `…/milestones/ms-N/acs/ac-N`, to edit that AC. Every verb but create.",
+        ),
+      title: z.string().optional().describe("create (required), update: the milestone's name, plain text."),
+      owner: z.string().optional().describe("create (required), update: the owner's email. They must be a member of the Memex's org."),
+      assignees: z
+        .array(z.string())
+        .optional()
+        .describe("create, update: the assignees' emails. On update the list replaces the current one; [] clears it."),
+      target: z
+        .string()
+        .nullable()
+        .optional()
+        .describe("create, update: the target date, YYYY-MM-DD (a calendar date in GMT). update: null clears it, refused once started."),
+      tag: z
+        .object({ kind: z.enum(["new", "existing"]), value: z.string() })
+        .optional()
+        .describe(
+          'create (required): { kind: "new", value: "<value>" } creates that tag in the milestone tag group; { kind: "existing", value: "<group>::<value>" } binds an existing tag of the group.',
+        ),
+      references: z
+        .array(REFERENCE_SCHEMA)
+        .optional()
+        .describe(
+          `update: the whole list of references, each {kind, label, url, note?}. kind: ${MILESTONE_REFERENCE_KINDS.join(" | ")}; url http(s) only; label and note are plain text.`,
+        ),
+      statement: z.string().optional().describe("ac (required): the milestone AC's statement."),
+      specs: z
+        .array(z.string())
+        .max(MAX_PLACED)
+        .optional()
+        .describe("order (required): canonical Spec refs, the milestone's full list of not-Done Specs in the new order."),
+      top: z.boolean().optional().describe("rank: true moves the milestone to the top."),
+      before: z.string().optional().describe("rank: the milestone ref to move directly before."),
+      after: z.string().optional().describe("rank: the milestone ref to move directly after."),
+      reason: z.string().optional().describe("archive: why, kept on the record."),
+      stage: z
+        .string()
+        .optional()
+        .describe("Not accepted. update refuses a stage change: a person starts a milestone on its page."),
+      verbose: VERBOSE_FIELD,
+    },
+    // Dispatch on the verb explicitly, so no fall-through branch is a write.
+    async handler(input, ctx) {
+      // std-10: a UUID ref is refused first, whatever the verb (create takes none).
+      if (typeof input.ref === "string") assertRefNotUuid(input.ref);
+      const verb = input.verb as Verb;
+      const run = (VERBS as readonly string[]).includes(verb) ? MILESTONE_VERBS[verb] : undefined;
+      if (!run) {
+        throw new ValidationError(`Unknown verb ${JSON.stringify(input.verb)} for \`milestone\`. Verbs: ${VERBS.join(", ")}.`);
+      }
+      return run(input, ctx);
+    },
+  },
+];

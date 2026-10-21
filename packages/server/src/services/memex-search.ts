@@ -152,9 +152,11 @@ export async function searchMemex(
   //    the self-filter: if you explicitly named the doc, you want it back.
   //    (UUIDs no longer accepted per b-36 D-5/D-8; UUID-shape queries fall
   //    through to FTS/vector.)
+  const milestonesEnabled = slugs.milestones_enabled === true;
   if (HANDLE_REGEX.test(trimmed)) {
     const direct = await lookupByHandle(memexId, slugs, trimmed, includeArchived);
-    if (direct) return attachOpenComments([direct]);
+    // spec-590 (ac-38): with Milestones off, an `ms-N` handle finds nothing.
+    if (direct && (milestonesEnabled || direct.kind !== "milestone")) return attachOpenComments([direct]);
     // Fall through to fuzzy search if nothing matched (the user might have
     // typed a handle that doesn't exist; better to show paraphrase candidates
     // than an empty result).
@@ -165,7 +167,7 @@ export async function searchMemex(
   const disableVector = options.disableVector === true || provider === null;
   const maxVectorDistance = resolveMaxVectorDistance(options.maxVectorDistance);
 
-  const sectionDocTypes = inScopeDocTypes(options.kind);
+  const sectionDocTypes = inScopeDocTypes(options.kind, { milestonesEnabled });
   const includeDecisions =
     options.kind === undefined || options.kind === "decision";
   const includeIssues =
@@ -305,9 +307,11 @@ export async function resolveJumpTo(
 
   // 1. Exact handle (ac-17) — reuse the core's handle resolver. includeArchived
   //    is false to match the content tier's archived-excluded posture.
+  // spec-590 (ac-38): with Milestones off, no milestone is a jump target either.
+  const milestonesEnabled = slugs.milestones_enabled === true;
   if (HANDLE_REGEX.test(trimmed)) {
     const direct = await lookupByHandle(memexId, slugs, trimmed, false);
-    if (direct) {
+    if (direct && (milestonesEnabled || direct.kind !== "milestone")) {
       hits.push(direct);
       seenDocIds.add(direct.id);
     }
@@ -333,7 +337,7 @@ export async function resolveJumpTo(
     // token → ordered candidate kinds. No token → every memex-global kind, specs
     // first (dec-1); milestones (spec-590) last. `s` is the single-letter short
     // form for a Spec (std-1's `s-N` vocabulary).
-    const kinds: ReadonlyArray<JumpKind> =
+    const allKinds: ReadonlyArray<JumpKind> =
       token === undefined
         ? ["spec", "std", "doc", "ms"]
         : token === "std"
@@ -343,6 +347,7 @@ export async function resolveJumpTo(
             : token === "ms"
               ? ["ms"]
               : ["spec"]; // "s" | "spec"
+    const kinds = milestonesEnabled ? allKinds : allKinds.filter((kind) => kind !== "ms");
     // Resolve the (up to 4) candidate handles in parallel, then push in kind order so
     // the spec→std→doc→ms ranking is deterministic regardless of resolution timing.
     const resolved = await Promise.all(

@@ -4,7 +4,8 @@
 // to neither is an operation the fold dropped: this test names it.
 //
 // The inverse check pins the surface too: a genuinely new tool reds it. Such a tool
-// is not a moved capability, so it belongs in a new OLD_SURFACE baseline, not in MOVED.
+// is not a moved capability, so it belongs in ADDED_AFTER_FOLD with the Spec that
+// added it (and raised TOOL_CEILING), never in MOVED.
 //
 // The check is at name/verb grain, not argument grain: each fold's argument parity
 // was established in its own PR (migration-errors, the per-fold integration tests).
@@ -51,7 +52,16 @@ const MOVED: Readonly<Record<string, readonly string[]>> = {
   update_skill: ['skill_file:delete', 'skill_file:replace'],
 };
 
+/** Tools added AFTER the fold, each by a Spec of its own that raised TOOL_CEILING
+ *  with its reason (std-54 cl-5). They carry no old capability, so no old name may
+ *  reach them; they are kept apart here so the fold's own claim stays checked as
+ *  it was: 36 live tools reached by the 75 old names. */
+const ADDED_AFTER_FOLD: Readonly<Record<string, string>> = {
+  milestone: 'spec-590 t-12: the milestone write tool (create, update, ac, order, rank, archive)',
+};
+
 const live = new Set<string>(toolManifest.map((entry) => entry.name));
+const folded = new Set<string>([...live].filter((name) => !(name in ADDED_AFTER_FOLD)));
 
 /** Where an old name's capability lives now, or why it is lost. */
 function reach(name: string): { live: true } | { op: string } | { lost: string } {
@@ -73,11 +83,14 @@ function reach(name: string): { live: true } | { op: string } | { lost: string }
 }
 
 describe('no capability lost on the folded surface (spec-511 dec-13)', () => {
-  it('the old surface is the 75 tools of a4278f61, the live one is 36', () => {
+  it('the old surface is the 75 tools of a4278f61, the folded one is 36', () => {
     tagAc(AC_NO_CAPABILITY_LOST);
     tagAc(AC_CAPABILITY_TEST);
     expect(new Set(OLD_SURFACE).size).toBe(75);
-    expect(live.size).toBe(36);
+    expect(folded.size).toBe(36);
+    // Every later addition is live, so the list cannot hide a dropped tool.
+    expect(Object.keys(ADDED_AFTER_FOLD).filter((name) => !live.has(name))).toEqual([]);
+    expect(live.size).toBe(36 + Object.keys(ADDED_AFTER_FOLD).length);
   });
 
   it('every old tool name is a live tool or dispatches to an operation a live tool declares', () => {
@@ -102,8 +115,12 @@ describe('no capability lost on the folded surface (spec-511 dec-13)', () => {
       if (retired?.kind === 'dispatch') reached.add(retired.tool);
       for (const op of MOVED[name] ?? []) reached.add(op.split(':')[0]);
     }
-    const unreached = [...live].filter((name) => !reached.has(name));
+    const unreached = [...folded].filter((name) => !reached.has(name));
     expect(unreached, `live tools no old name reaches: ${unreached.join(', ')}`).toEqual([]);
+    // A tool added after the fold is new capability: an old name reaching it would
+    // mean it is a moved one, which belongs in MOVED, not here.
+    const misfiled = Object.keys(ADDED_AFTER_FOLD).filter((name) => reached.has(name));
+    expect(misfiled, `added after the fold, yet an old name reaches it: ${misfiled.join(', ')}`).toEqual([]);
   });
 
   it('the check fails on a name that reaches nothing', () => {

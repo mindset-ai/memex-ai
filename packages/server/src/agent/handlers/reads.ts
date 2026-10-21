@@ -10,6 +10,11 @@
 // list_tasks, list_acs, list_issues, list_comments and list_skills (retired
 // aliases). Each `of` delegates to the list it replaced, unchanged. list_memexes
 // stays a named orient tool beside list_docs.
+//
+// spec-590 t-12 (S14): milestones are reads on these two tools, not a tool of their
+// own (std-54): list(of: "milestones"), get on `…/milestones/ms-N` (its content and,
+// with view "history", its paged history) and get on `…/milestones/ms-N/acs/ac-N`.
+// The views live in milestone-reads.ts.
 import { z } from "zod";
 import { ValidationError } from "../../types/errors.js";
 import { assertRefNotUuid } from "../../mcp/refs.js";
@@ -22,13 +27,20 @@ import { issueContentView, issuesListView } from "./issues.js";
 import { rolesView } from "./roles.js";
 import { skillsListView } from "./skills.js";
 import { tasksListView } from "./tasks.js";
+import {
+  milestoneAcContentView,
+  milestoneContentView,
+  milestoneHistoryView,
+  milestonesListView,
+} from "./milestone-reads.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
-const VIEWS = ["content", "tests", "export", "prompt", "roles"] as const;
+const VIEWS = ["content", "tests", "export", "prompt", "roles", "history"] as const;
 type View = (typeof VIEWS)[number];
 
-/** What a ref names, read from its shape alone. */
-type RefKind = DocType | ChildType;
+/** What a ref names, read from its shape alone. A milestone's ACs live apart from
+ *  Spec ACs (spec-590 dec-10), so `…/milestones/ms-N/acs/ac-N` is a kind of its own. */
+type RefKind = DocType | ChildType | "milestone-acs";
 
 const getDoc: ReadView = (() => {
   const spec = docsTools.find((t) => t.name === "get_doc");
@@ -36,14 +48,16 @@ const getDoc: ReadView = (() => {
   return spec;
 })();
 
-// spec-590: milestones read as documents (content + export) until the milestone
-// read surface (t-12) gives them their own content and history views.
+// spec-590: a milestone exports like any document; its content and history are its own.
 const DOC_KINDS: readonly DocType[] = ["specs", "docs", "standards", "execution-plans", "milestones"];
+const GET_DOC_KINDS: readonly DocType[] = ["specs", "docs", "standards", "execution-plans"];
 
 /** The read each (view, ref kind) pair delegates to. A pair absent here is refused. */
 const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   content: {
-    ...Object.fromEntries(DOC_KINDS.map((kind) => [kind, getDoc])),
+    ...Object.fromEntries(GET_DOC_KINDS.map((kind) => [kind, getDoc])),
+    milestones: milestoneContentView,
+    "milestone-acs": milestoneAcContentView,
     sections: getDoc,
     decisions: getDoc,
     tasks: getDoc,
@@ -55,6 +69,7 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
   prompt: { specs: promptView },
   roles: { specs: rolesView },
+  history: { milestones: milestoneHistoryView },
 };
 
 /** How a refusal names each ref kind, article included. */
@@ -64,6 +79,7 @@ const KIND_LABEL: Readonly<Record<RefKind, string>> = {
   standards: "a Standard",
   "execution-plans": "an execution plan",
   milestones: "a milestone",
+  "milestone-acs": "a milestone AC",
   sections: "a section",
   decisions: "a decision",
   tasks: "a task",
@@ -84,12 +100,16 @@ function parsedRefOf(ref: string): ParsedRef {
   return parsed.ref;
 }
 
-function refKindOf(ref: string): RefKind {
-  const parsed = parsedRefOf(ref);
+function kindOf(parsed: ParsedRef): RefKind {
+  if (parsed.docType === "milestones" && parsed.child?.type === "acs") return "milestone-acs";
   return parsed.child?.type ?? parsed.docType;
 }
 
-const LIST_OFS = ["tasks", "acs", "issues", "comments", "skills"] as const;
+function refKindOf(ref: string): RefKind {
+  return kindOf(parsedRefOf(ref));
+}
+
+const LIST_OFS = ["tasks", "acs", "issues", "comments", "skills", "milestones"] as const;
 type ListOf = (typeof LIST_OFS)[number];
 
 const LIST_VIEWS: Readonly<Record<ListOf, ReadView>> = {
@@ -98,6 +118,7 @@ const LIST_VIEWS: Readonly<Record<ListOf, ReadView>> = {
   issues: issuesListView,
   comments: commentsListView,
   skills: skillsListView,
+  milestones: milestonesListView,
 };
 
 /** The arguments each `of` reads. Another `of`'s argument is refused, not dropped. */
@@ -107,7 +128,11 @@ const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
   issues: ["ref", "type", "status"],
   comments: ["ref", "types", "mode"],
   skills: ["memex", "all_memexes"],
+  milestones: ["memex"],
 };
+
+/** The ofs that list a Memex's rows, not a document's: they take `memex`, never a ref. */
+const MEMEX_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["skills", "milestones"]);
 
 /** Each filter's vocabulary, per `of` (`status` has two). The schema declares these
  *  arguments as plain strings and the vocabulary is checked here, because the MCP SDK
@@ -169,12 +194,12 @@ function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
 }
 
 const LIST_SCHEMA = {
-  of: z.enum(LIST_OFS).describe("tasks | acs | issues | comments | skills."),
+  of: z.enum(LIST_OFS).describe("tasks | acs | issues | comments | skills | milestones."),
   ref: z
     .string()
     .optional()
     .describe(
-      "Canonical ref, NOT a UUID. tasks / acs / issues: the Spec (or doc), e.g. `<ns>/<mx>/specs/spec-N`; a section, decision or task ref lists its parent document. comments: a doc, section, decision or task ref. Not used by skills.",
+      "Canonical ref, NOT a UUID. tasks / acs / issues: the Spec (or doc), e.g. `<ns>/<mx>/specs/spec-N`; a section, decision or task ref lists its parent document. comments: a doc, section, decision or task ref. Not used by skills or milestones.",
     ),
   readyOnly: z
     .boolean()
@@ -194,7 +219,7 @@ const LIST_SCHEMA = {
     .string()
     .optional()
     .describe("comments: default | review | task_notes. 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
-  memex: z.string().optional().describe(`skills: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
+  memex: z.string().optional().describe(`skills, milestones: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
   all_memexes: z
     .boolean()
     .optional()
@@ -213,6 +238,7 @@ export const readsTools: ToolSpec[] = [
       "  - **export** (document ref): the document as lossless markdown with every comment thread expanded inline at its anchor, for pasting into an external LLM or editor.\n" +
       "  - **prompt** (Spec ref): the handoff prompt for the Spec's current phase — the exact text the web UI's copy-prompt button produces. Call it after orienting on a Spec or right after a phase transition.\n" +
       "  - **roles** (Spec ref): the Spec's editors and the caller's own resolved role.\n" +
+      "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
       "A view that does not apply to the ref is refused, naming the views that do.",
     schema: {
       ref: z
@@ -223,13 +249,22 @@ export const readsTools: ToolSpec[] = [
       view: z
         .enum(VIEWS)
         .optional()
-        .describe("content (default) | tests | export | prompt | roles."),
+        .describe("content (default) | tests | export | prompt | roles | history."),
+      page: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("history: the page to read, from 1 (newest first). Only the history view takes it."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
       const view = (input.view ?? "content") as View;
       if (!(VIEWS as readonly string[]).includes(view)) {
         throw new ValidationError(`\`get\` has no view "${String(view)}". Views: ${VIEWS.join(", ")}.`);
+      }
+      if (input.page !== undefined && view !== "history") {
+        throw new ValidationError(`\`get(view: "${view}")\` does not take \`page\`; only the history view pages.`);
       }
       const kind = refKindOf(input.ref as string);
       const read = GET_VIEWS[view][kind];
@@ -245,7 +280,7 @@ export const readsTools: ToolSpec[] = [
       // Delegating to get_doc's handler, the response is get_doc's — the envelope
       // gives it get_doc's orient overview, and nothing else (ac-18, ac-26).
       if (read === getDoc) ctx.readAs = "get_doc";
-      return read.handler({ ref: input.ref, verbose: input.verbose }, ctx);
+      return read.handler({ ref: input.ref, verbose: input.verbose, page: input.page }, ctx);
     },
   },
   {
@@ -258,6 +293,7 @@ export const readsTools: ToolSpec[] = [
       "  - **issues** (Spec ref): the Issues, filtered by `type` or `status`, by `issue-N`.\n" +
       "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
       "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
+      "  - **milestones**: the milestones of `memex` in priority order, with stage, Specs done, target and status; read one with get on its ref.\n" +
       "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
     schema: LIST_SCHEMA,
     async handler(input, ctx) {
@@ -269,11 +305,11 @@ export const readsTools: ToolSpec[] = [
       const args = Object.fromEntries(
         [...LIST_ARGS[of], "verbose"].filter((key) => input[key] !== undefined).map((key) => [key, input[key]]),
       );
-      if (of === "skills") return LIST_VIEWS.skills.handler(args, ctx);
+      if (MEMEX_OFS.has(of)) return LIST_VIEWS[of].handler(args, ctx);
 
       const parsed = parsedRefOf(input.ref as string);
-      const kind: RefKind = parsed.child?.type ?? parsed.docType;
-      if (of === "comments" && (kind === "acs" || kind === "issues")) {
+      const kind: RefKind = kindOf(parsed);
+      if (of === "comments" && (kind === "acs" || kind === "milestone-acs" || kind === "issues")) {
         // dec-10 (ac-27): a comment targets a section, decision or task, never an AC
         // or an Issue — refused from the shape, before any lookup.
         const parent = formatRef({ ...parsed, child: undefined });

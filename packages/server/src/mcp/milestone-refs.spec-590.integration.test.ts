@@ -12,7 +12,18 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { memexes, namespaces, orgs, orgMemberships, users, docSections, docComments } from "../db/schema.js";
+import { keyBetween } from "@memex/shared";
+import {
+  memexes,
+  milestones,
+  namespaces,
+  orgs,
+  orgMemberships,
+  tags,
+  users,
+  docSections,
+  docComments,
+} from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
 import { createDocDraft, nextMilestoneHandle } from "../services/documents.js";
 import { resolveRef } from "../services/resolver.js";
@@ -68,7 +79,12 @@ beforeAll(async () => {
   created.namespaces.push(ns.id);
   const [org] = await db.insert(orgs).values({ namespaceId: ns.id, name: `Test ${sub}` }).returning();
   await db.update(namespaces).set({ ownerOrgId: org.id }).where(eq(namespaces.id, ns.id));
-  const [m] = await db.insert(memexes).values({ namespaceId: ns.id, slug: "main", name: "main" }).returning();
+  // spec-590 t-12: milestones are hidden in a Memex with the switch off (ac-38), so
+  // this registration-layer suite runs with it on.
+  const [m] = await db
+    .insert(memexes)
+    .values({ namespaceId: ns.id, slug: "main", name: "main", milestonesEnabled: true })
+    .returning();
   await db.insert(orgMemberships).values({ userId, orgId: org.id, role: "member" });
   nsSlug = ns.slug;
   memexId = m.id;
@@ -78,6 +94,13 @@ beforeAll(async () => {
   await createDocDraft(memexId, "A Spec", "purpose", "spec");
   const ms = await createDocDraft(memexId, "Quarterly launch", "The need for the launch.", "milestone");
   msHandle = ms.handle;
+  // The 1:1 milestones row the milestone service writes beside every milestone
+  // document (t-12's `get` reads it); inserted directly, as this suite needs no
+  // milestone behaviour.
+  const [tag] = await db.insert(tags).values({ memexId, scope: "milestone", value: "quarterly-launch" }).returning();
+  await db
+    .insert(milestones)
+    .values({ documentId: ms.id, memexId, tagId: tag.id, rankKey: keyBetween(null, null) });
   msRef = `${nsSlug}/main/milestones/${msHandle}`;
 });
 
