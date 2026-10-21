@@ -15,6 +15,7 @@ vi.hoisted(() => {
 import { db } from "../db/connection.js";
 import { memexes } from "../db/schema.js";
 import { app } from "../app.js";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { upsertUserByEmail } from "../services/users.js";
 import { mintHookKey } from "../services/hook-keys.js";
@@ -53,6 +54,9 @@ afterAll(async () => {
 
 describe("skills write routes accept the checkout hook key (issue-5)", () => {
   it("a member's hook key can create a skill (201)", async () => {
+    // spec-596 ac-10: the hook-key path replaces the strict session middleware,
+    // so the REST write gate must leave it working.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-596/acs/ac-10");
     const res = await app.request(
       `${memberPath}/skills`,
       withApexHost({
