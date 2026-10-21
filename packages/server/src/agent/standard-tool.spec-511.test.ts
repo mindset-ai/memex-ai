@@ -108,7 +108,13 @@ describe("standard refuses what the folded schema can no longer require", () => 
   // verb the entity another verb wants tells the bodies apart: a swapped dispatch
   // would refuse with the OTHER verb's message.
   function ctxResolvingTo(kind: "section" | "comment") {
-    const resolveRef = vi.fn(async () => ({ entity: { kind, row: { id: "row-1" } }, memexId: "m-1" }));
+    // `doc` is part of every ResolvedRef: resolveRefArg reads its docType (spec-590's
+    // milestone-ref guard), so a stub without it is not a ref the real seam returns.
+    const resolveRef = vi.fn(async () => ({
+      entity: { kind, row: { id: "row-1" } },
+      memexId: "m-1",
+      doc: { docType: "standard" },
+    }));
     return { ctx: { userId: "u-1", channel: "in_app_agent", resolveRef } as never, resolveRef };
   }
 

@@ -102,7 +102,8 @@ describe("getToolDefinitions — drift mode subset", () => {
         required?: string[];
       }
     ).properties?.kind;
-    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision"]);
+    // spec-590 added `milestone` to the one shared enum; drift mode keeps it too.
+    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision", "milestone"]);
     // kind is optional — omitting it searches every kind.
     expect(
       (search!.input_schema as { required?: string[] }).required ?? [],

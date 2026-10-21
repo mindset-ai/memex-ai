@@ -174,7 +174,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-590 (S14): `history` pages a milestone's history — a view on the existing
     // read, not a tool [per std-54].
     summary:
-      "Read by canonical ref. view: content (default: the doc or the child the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting or a phase change), roles, history (milestones).",
+      "Read by canonical ref. view: content (default: what the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
