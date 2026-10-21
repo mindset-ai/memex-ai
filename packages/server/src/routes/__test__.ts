@@ -11,7 +11,7 @@ import {
   proposeAcSupersession,
   acceptAcSupersession,
 } from "../services/ac-supersession.js";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull } from "drizzle-orm";
 import { compareBoardOrder } from "@memex/shared";
 import {
   clearFakeQueue,
@@ -114,6 +114,14 @@ import {
   updateMilestone,
   type MilestoneAcWritten,
 } from "../services/milestones/index.js";
+// The milestone service's own field validators, run by /seed-milestone BEFORE its first
+// write (std-53: validation hoisted above the write, never wrapped).
+import {
+  validateReferences,
+  validateStatement,
+  validateTargetDate,
+  validateTitle,
+} from "../services/milestones/input.js";
 
 const contentBlockSchema = z.union([
   z.object({ type: z.literal("text"), text: z.string() }),
@@ -1855,40 +1863,76 @@ testOnlyRouter.post("/set-milestones-enabled", async (c) => {
 // owner, assignees, target, bound tag), the need section, references, milestone ACs,
 // tag Specs into it, then optionally Start. A new milestone ranks last, so seeding
 // several in sequence also seeds their rank order.
-const seedMilestoneSchema = z.object({
-  memexId: z.string().uuid(),
-  title: z.string().min(1),
-  actorEmail: z.string().email().optional(),
-  // Defaults to the seeding user. Owner and assignees must be members of the org.
-  ownerEmail: z.string().email().optional(),
-  assigneeEmails: z.array(z.string().email()).max(20).default([]),
-  targetDate: z.string().optional(),
-  tag: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("new"), value: z.string().min(1) }),
-    z.object({ kind: z.literal("existing"), tagId: z.string().uuid() }),
-  ]),
-  needSection: z
-    .object({
-      title: z.string().min(1).default("Problem space"),
-      content: z.string().min(1),
-      sectionType: z.string().min(1).default("problem"),
-    })
-    .optional(),
-  references: z
-    .array(
-      z.object({
-        kind: z.enum(MILESTONE_REFERENCE_KINDS),
-        label: z.string(),
-        url: z.string(),
-        note: z.string().optional(),
-      }),
-    )
-    .max(REFERENCE_LIMITS.count)
-    .optional(),
-  acs: z.array(z.string().min(1)).max(20).default([]),
-  specDocIds: z.array(z.string().uuid()).max(50).default([]),
-  start: z.boolean().default(false),
-});
+//
+// Each step is its own committed service write, so a refusal in a later step would
+// leave a half-seeded ms-N whose bound tag then blocks the retry. Every input a later
+// step checks is therefore checked FIRST (std-53: validation hoisted, never wrapped):
+// Start's needs in the schema, the fields through the service's own validators, and
+// the Specs by a read. Nothing is written until all of it passes.
+const seedMilestoneSchema = z
+  .object({
+    memexId: z.string().uuid(),
+    title: z.string().min(1),
+    actorEmail: z.string().email().optional(),
+    // Defaults to the seeding user. Owner and assignees must be members of the org.
+    ownerEmail: z.string().email().optional(),
+    assigneeEmails: z.array(z.string().email()).max(20).default([]),
+    targetDate: z.string().optional(),
+    tag: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("new"), value: z.string().min(1) }),
+      z.object({ kind: z.literal("existing"), tagId: z.string().uuid() }),
+    ]),
+    needSection: z
+      .object({
+        title: z.string().min(1).default("Problem space"),
+        content: z.string().min(1),
+        sectionType: z.string().min(1).default("problem"),
+      })
+      .optional(),
+    references: z
+      .array(
+        z.object({
+          kind: z.enum(MILESTONE_REFERENCE_KINDS),
+          label: z.string(),
+          url: z.string(),
+          note: z.string().optional(),
+        }),
+      )
+      .max(REFERENCE_LIMITS.count)
+      .optional(),
+    acs: z.array(z.string().min(1)).max(20).default([]),
+    specDocIds: z.array(z.string().uuid()).max(50).default([]),
+    start: z.boolean().default(false),
+  })
+  .refine((m) => !m.start || (m.targetDate !== undefined && m.specDocIds.length > 0), {
+    message: "start needs a targetDate and at least one specDocId",
+    path: ["start"],
+  });
+type SeedMilestoneBody = z.infer<typeof seedMilestoneSchema>;
+
+/**
+ * Every refusal a later /seed-milestone step would make, checked before the first
+ * write. The field validators throw the service's ValidationError (400). The Specs must
+ * be live Specs in this Memex, and a Start needs one that is not Done (a Spec Done
+ * before Start is not counted). Returns the refusal message, or null.
+ */
+async function seedMilestoneRefusal(input: SeedMilestoneBody): Promise<string | null> {
+  validateTitle(input.title);
+  if (input.targetDate !== undefined) validateTargetDate(input.targetDate);
+  if (input.references) validateReferences(input.references);
+  input.acs.forEach((statement) => validateStatement(statement));
+  if (input.specDocIds.length === 0) return null;
+  const specs = await db
+    .select({ id: documents.id, docType: documents.docType, archivedAt: documents.archivedAt, status: documents.status })
+    .from(documents)
+    .where(and(eq(documents.memexId, input.memexId), inArray(documents.id, input.specDocIds)));
+  const live = specs.filter((d) => d.docType === "spec" && d.archivedAt === null);
+  const notLive = input.specDocIds.find((id) => !live.some((d) => d.id === id));
+  if (notLive) return `Document ${notLive} is not a live Spec in this Memex`;
+  if (input.start && live.every((d) => d.status === "done")) return "start needs a Spec that is not Done";
+  return null;
+}
+
 testOnlyRouter.post("/seed-milestone", async (c) => {
   const parsed = seedMilestoneSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
@@ -1902,6 +1946,8 @@ testOnlyRouter.post("/seed-milestone", async (c) => {
   if ("missing" in people) return c.json({ error: `User ${people.missing} not found` }, 404);
   const prefix = await memexRefPrefix(input.memexId);
   if (!prefix) return c.json({ error: `Memex ${input.memexId} not found` }, 404);
+  const refusal = await seedMilestoneRefusal(input);
+  if (refusal) return c.json({ error: refusal }, 400);
 
   const [ownerUserId, ...assigneeUserIds] = people.ids;
   const created = await createMilestone(ctx, input.memexId, {
@@ -2015,6 +2061,21 @@ testOnlyRouter.post("/rank-milestones", async (c) => {
   const { memexId, order, actorEmail } = parsed.data;
   const ctx = await seedActorCtx(actorEmail);
   if (!ctx) return c.json(seedingUserMissing(actorEmail), 404);
+  // Each rankMilestone commits on its own, so resolve every handle first: an unknown or
+  // archived one refuses the whole order before any move is written (std-53).
+  const live = await db
+    .select({ handle: documents.handle })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        eq(documents.docType, "milestone"),
+        isNull(documents.archivedAt),
+        inArray(documents.handle, order),
+      ),
+    );
+  const unknown = order.find((handle) => !live.some((d) => d.handle === handle));
+  if (unknown) return c.json({ error: `Milestone ${unknown} not found` }, 404);
   for (const [i, handle] of order.entries()) {
     await rankMilestone(ctx, memexId, handle, i === 0 ? { top: true } : { after: order[i - 1] });
   }
@@ -2046,10 +2107,20 @@ testOnlyRouter.post("/reorder-milestone-specs", async (c) => {
 // Read back one milestone (the service's full read: need, ACs, Specs in board order,
 // original plan, progress facts, latest history) plus its canonical ref. 404 when the
 // handle names no milestone in the Memex. Reads whatever the switch says.
+// Query params are validated like the POST bodies, so a malformed one is a 400, never
+// a Postgres uuid cast error surfacing as a 500.
+const milestoneQuerySchema = z.object({
+  memexId: z.string().uuid(),
+  handle: z.string().regex(MILESTONE_HANDLE),
+});
+const milestonesQuerySchema = z.object({ memexId: z.string().uuid() });
+
 testOnlyRouter.get("/milestone", async (c) => {
-  const memexId = c.req.query("memexId");
-  const handle = c.req.query("handle");
-  if (!memexId || !handle) return c.json({ error: "memexId and handle query params required" }, 400);
+  const parsed = milestoneQuerySchema.safeParse({ memexId: c.req.query("memexId"), handle: c.req.query("handle") });
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, handle } = parsed.data;
   const id = await milestoneIdByHandle(memexId, handle);
   const milestone = id ? await getMilestone(memexId, id) : null;
   const prefix = await memexRefPrefix(memexId);
@@ -2059,7 +2130,9 @@ testOnlyRouter.get("/milestone", async (c) => {
 
 // Read back a Memex's live milestones in rank order (`position` is 1-based).
 testOnlyRouter.get("/milestones", async (c) => {
-  const memexId = c.req.query("memexId");
-  if (!memexId) return c.json({ error: "memexId query param required" }, 400);
-  return c.json({ milestones: await listMilestones(memexId) });
+  const parsed = milestonesQuerySchema.safeParse({ memexId: c.req.query("memexId") });
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  return c.json({ milestones: await listMilestones(parsed.data.memexId) });
 });

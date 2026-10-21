@@ -208,7 +208,7 @@ export async function reorderMilestoneSpecs(opts: {
 
 export interface MilestonePersonView {
   userId: string;
-  name: string;
+  name: string | null;
 }
 
 export interface MilestoneListEntry {
@@ -222,7 +222,7 @@ export interface MilestoneListEntry {
   targetLabel: string;
   owner: MilestonePersonView | null;
   assignees: MilestonePersonView[];
-  tag: { id: string; scope: string; value: string };
+  tag: { id: string; scope: string | null; value: string };
   statusText: string;
 }
 

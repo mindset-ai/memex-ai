@@ -38,7 +38,7 @@ async function specsTagged(
   memexSlug: string,
   tagLabel: string,
 ): Promise<Array<{ handle: string; tags: Array<{ scope: string | null; value: string }> }>> {
-  const url = `${API_URL}/api/${namespaceSlug}/${memexSlug}/docs?docType=spec&include=tags&tags=${encodeURIComponent(tagLabel)}`;
+  const url = `${API_URL}/api/${namespaceSlug}/${memexSlug}/docs?type=spec&include=tags&tags=${encodeURIComponent(tagLabel)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`GET ${url} failed (${res.status}): ${await res.text()}`);
   return (await res.json()) as Array<{ handle: string; tags: Array<{ scope: string | null; value: string }> }>;

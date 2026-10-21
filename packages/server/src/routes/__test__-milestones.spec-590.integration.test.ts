@@ -23,7 +23,7 @@ import { testOnlyRouter } from "./__test__.js";
 import { errorHandler } from "../middleware/error-handler.js";
 import { db } from "../db/connection.js";
 import { bus, type ChangeEvent } from "../services/bus.js";
-import { documentTags, milestoneEvents, users } from "../db/schema.js";
+import { documentTags, milestoneEvents, tags, users } from "../db/schema.js";
 import {
   MILESTONES_DISABLED_MESSAGE,
   getMilestone,
@@ -489,6 +489,101 @@ describe("spec-590 t-18: membership, start, rank and order endpoints", () => {
 
     const absent = await app.request(`/api/__test__/milestone?memexId=${t.memexId}&handle=ms-999`);
     expect(absent.status).toBe(404);
+  });
+});
+
+describe("spec-590 t-18: a refused seed writes nothing (std-53: validation hoisted above the first write)", () => {
+  let t: Tenant;
+  let spec: { docId: string; handle: string };
+
+  beforeAll(async () => {
+    t = await seedTenant("refuse");
+    await postOk("/set-milestones-enabled", { memexId: t.memexId, enabled: true, actorEmail });
+    [spec] = await seedSpecs(t.memexId, ["Harbor tide tables"]);
+  });
+
+  /** Nothing of a milestone exists in the tenant: no milestone, no tag in the group, no history. */
+  async function expectNothingWritten(): Promise<void> {
+    expect(await listMilestones(t.memexId)).toEqual([]);
+    const groupTags = await db
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.memexId, t.memexId), eq(tags.scope, "milestone")));
+    expect(groupTags).toEqual([]);
+    const history = await db
+      .select({ id: milestoneEvents.id })
+      .from(milestoneEvents)
+      .where(eq(milestoneEvents.memexId, t.memexId));
+    expect(history).toEqual([]);
+  }
+
+  const base = () => ({
+    memexId: t.memexId,
+    actorEmail,
+    title: "Harbor",
+    tag: { kind: "new", value: "harbor" },
+  });
+
+  it.each([
+    ["start without a target date", { start: true, specDocIds: ["<spec>"] }],
+    ["start without a Spec", { start: true, targetDate: "2031-05-01" }],
+    ["a target date that is not a calendar date", { targetDate: "2031-02-30" }],
+    ["an AC statement over 2,000 characters", { acs: ["Fine.", "x".repeat(2001)] }],
+    ["a reference that is not an http(s) link", { references: [{ kind: "link", label: "Bad", url: "javascript:alert(1)" }] }],
+    ["a document that is not a live Spec in the Memex", { specDocIds: ["00000000-0000-4000-8000-000000000000"] }],
+  ])("POST /seed-milestone refuses %s with 400, before creating anything", async (_label, extra) => {
+    const body = { ...base(), ...extra } as Record<string, unknown>;
+    if (Array.isArray(body.specDocIds)) {
+      body.specDocIds = (body.specDocIds as string[]).map((id) => (id === "<spec>" ? spec.docId : id));
+    }
+    const res = await post<{ error: string }>("/seed-milestone", body);
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    await expectNothingWritten();
+  });
+
+  it("so the same seed, corrected, then succeeds with the same tag (no half-seeded milestone blocks it)", async () => {
+    const m = await postOk<SeededMilestoneBody>("/seed-milestone", {
+      ...base(),
+      targetDate: "2031-05-01",
+      specDocIds: [spec.docId],
+      start: true,
+    });
+    expect(m).toMatchObject({ started: true, tag: { label: "milestone::harbor" }, specHandles: [spec.handle] });
+  });
+
+  it("POST /rank-milestones resolves every handle first: an unknown one moves nothing", async () => {
+    const second = await postOk<SeededMilestoneBody>("/seed-milestone", {
+      ...base(),
+      title: "Harbor two",
+      tag: { kind: "new", value: "harbor-two" },
+    });
+    const before = (await listMilestones(t.memexId)).map((m) => m.handle);
+    expect(before[before.length - 1]).toBe(second.handle);
+
+    const res = await post<{ error: string }>("/rank-milestones", {
+      memexId: t.memexId,
+      order: [second.handle, "ms-999"],
+      actorEmail,
+    });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toContain("ms-999");
+    expect((await listMilestones(t.memexId)).map((m) => m.handle)).toEqual(before);
+    const ranked = await db
+      .select({ id: milestoneEvents.id })
+      .from(milestoneEvents)
+      .where(and(eq(milestoneEvents.memexId, t.memexId), eq(milestoneEvents.kind, "rank_changed")));
+    expect(ranked).toEqual([]);
+  });
+
+  it("GET /milestone and GET /milestones answer 400, not 500, to a malformed memexId or handle", async () => {
+    const badMemex = await app.request(`/api/__test__/milestone?memexId=not-a-uuid&handle=ms-1`);
+    expect(badMemex.status).toBe(400);
+    const badHandle = await app.request(`/api/__test__/milestone?memexId=${t.memexId}&handle=spec-1`);
+    expect(badHandle.status).toBe(400);
+    const missingHandle = await app.request(`/api/__test__/milestone?memexId=${t.memexId}`);
+    expect(missingHandle.status).toBe(400);
+    const badList = await app.request(`/api/__test__/milestones?memexId=not-a-uuid`);
+    expect(badList.status).toBe(400);
   });
 });
 

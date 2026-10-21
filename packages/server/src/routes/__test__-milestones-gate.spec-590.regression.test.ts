@@ -69,6 +69,9 @@ describe("spec-590 t-18: the milestone seeding endpoints are env-gated", { timeo
     for (const path of WRITES) {
       expect((await postEmpty(app, path)).status, `POST ${path}`).toBe(404);
     }
+    for (const path of READS) {
+      expect((await app.request(`/api/__test__${path}`)).status, `GET ${path}`).toBe(404);
+    }
   });
 
   it("are mounted with MEMEX_ANTHROPIC_FAKE=1, refusing an empty body with 400", async () => {
