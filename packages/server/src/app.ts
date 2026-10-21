@@ -44,6 +44,8 @@ import { oauth, isOAuthEnabled } from "./routes/oauth/index.js";
 import { wellKnown, publicBaseUrl } from "./routes/well-known.js";
 import driftRouter from "./routes/drift.js";
 import { search } from "./routes/search.js";
+// spec-590 t-13 — milestone routes (tenant-mounted only).
+import { milestonesRouter } from "./routes/milestones.js";
 import { internalLifecycleRouter } from "./routes/internal-lifecycle.js";
 import { testEventsRouter } from "./routes/test-events.js";
 import { mountFlatApi } from "./routes/flat-api-mounts.js";
@@ -305,6 +307,10 @@ app.route("/api/:namespace/:memex/drift", driftRouter);
 // inherently scoped to one Memex, so (like activity) there's no flat
 // entity-keyed mount. The route reads the path-resolved memex from context.
 app.route("/api/:namespace/:memex/search", search);
+// spec-590 t-13 — milestones (S5-S14). Path-prefixed only: a milestone belongs to one
+// Memex, and a flat /api/milestones root would reserve the slug. Gates live inside the
+// router (read: permissive session + read gate; write: strict session + std-4 write).
+app.route("/api/:namespace/:memex/milestones", milestonesRouter);
 // spec-158 t-3 — Memex-level Issues page feed (cross-Spec roll-up of open
 // issues). Path-prefixed only, like search/activity: it's inherently scoped to
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
