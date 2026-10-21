@@ -54,7 +54,7 @@ describe('spec-484: TaskPanel clamped previews render inline markdown', () => {
     tagAc(AC(8));
     tagAc(AC(13));
     tagAc(AC(15));
-    render(<TaskPanel docId="doc-1" tasks={[makeTask()]} onUpdate={vi.fn()} />);
+    render(<TaskPanel canWrite docId="doc-1" tasks={[makeTask()]} onUpdate={vi.fn()} />);
 
     const card = screen.getByTestId('task-card');
 

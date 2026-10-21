@@ -55,7 +55,7 @@ interface Props {
 }
 
 export function ItemContent({ target, acs, gateOverrides, reopens, canEdit, onOpenItem, onChanged, handleOf }: Props) {
-  if (target.kind === 'task') return <TaskContent task={target.task} onOpenItem={onOpenItem} onChanged={onChanged} />;
+  if (target.kind === 'task') return <TaskContent task={target.task} canEdit={canEdit} onOpenItem={onOpenItem} onChanged={onChanged} />;
   if (target.kind === 'issue') return <IssueContent issue={target.issue} />;
   if (target.kind === 'ac') return <AcContent row={target.row} onOpenItem={onOpenItem} handleOf={handleOf} />;
   if (target.kind !== 'decision') return null;
@@ -136,7 +136,7 @@ function DecisionContent({
   );
 }
 
-function TaskContent({ task, onOpenItem, onChanged }: { task: Task; onOpenItem: (id: string) => void; onChanged?: () => void }) {
+function TaskContent({ task, canEdit, onOpenItem, onChanged }: { task: Task; canEdit: boolean; onOpenItem: (id: string) => void; onChanged?: () => void }) {
   const blockers = task.blocked
     ? [
         ...(task.blockedByDecisions ?? []).map((d) => ({ id: d.id, handle: `dec-${d.seq}` })),
@@ -148,7 +148,7 @@ function TaskContent({ task, onOpenItem, onChanged }: { task: Task; onOpenItem: 
       <div className="flex flex-wrap items-center gap-1.5">
         {task.sectionRef && <Badge status="archived" label={task.sectionRef} />}
         <FacetPills facetKeys={task.facetKeys} />
-        {task.executionPlanDocId && <PlanBadge task={task} planDocId={task.executionPlanDocId} onChanged={onChanged} />}
+        {task.executionPlanDocId && <PlanBadge task={task} planDocId={task.executionPlanDocId} canEdit={canEdit} onChanged={onChanged} />}
       </div>
       {task.description && (
         <Block label="Description" testid="task-description">
@@ -182,7 +182,7 @@ function TaskContent({ task, onOpenItem, onChanged }: { task: Task; onOpenItem: 
 
 /** The task's execution-plan badge, as TaskPanel shows it, opening the plan. Readiness
  *  is read for this one task when it is opened. */
-function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: string; onChanged?: () => void }) {
+function PlanBadge({ task, planDocId, canEdit, onChanged }: { task: Task; planDocId: string; canEdit: boolean; onChanged?: () => void }) {
   const [entry, setEntry] = useState<PlanReadinessEntry | null>(null);
   const [open, setOpen] = useState(false);
   // Only the answer for the task on screen, and only while it is: a read still in flight
@@ -223,6 +223,7 @@ function PlanBadge({ task, planDocId, onChanged }: { task: Task; planDocId: stri
         <ExecutionPlanModal
           task={task}
           planDocId={planDocId}
+          canWrite={canEdit}
           onClose={() => setOpen(false)}
           onUpdate={() => {
             void read(task.id, () => mounted.current);

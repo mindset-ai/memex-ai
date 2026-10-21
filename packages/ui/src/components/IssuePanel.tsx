@@ -46,14 +46,14 @@ interface IssuePanelProps {
   docId: string;
   /** spec-111-style read gate: when false (non-member reading a public Memex),
    *  every mutation control is suppressed; the list stays readable. */
-  canWrite?: boolean;
+  canWrite: boolean;
   /**
    * spec-182 dec-4: the posture gate for issue DISPOSITIONS. Registering an
    * issue stays on canWrite (raising concerns is the reviewer's job); the two
    * dispositions — Convert to Task and Won't fix — are editor calls and gate
    * here. Defaults to true so legacy call sites keep today's behaviour.
    */
-  canEdit?: boolean;
+  canEdit: boolean;
   /**
    * spec-188 dec-4: whether the Convert-to-Task disposition renders at all.
    * The Verify tab passes false — converting mints an incomplete task, which
@@ -142,8 +142,8 @@ function IssueRowMenu({ onWontFix }: { onWontFix: () => void }) {
 
 export function IssuePanel({
   docId,
-  canWrite = true,
-  canEdit = true,
+  canWrite,
+  canEdit,
   allowConvert = true,
   onUpdate,
   highlightIssueHandle,

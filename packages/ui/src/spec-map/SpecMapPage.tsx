@@ -361,7 +361,7 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
   const items: ReactNode[] = [
     <span key="created">{formatDate(doc.createdAt)}</span>,
     <BylineAssignees key="assign" docId={doc.id} />,
-    <TagPicker key="tags" docId={doc.id} tags={tags} onTagsChange={setTags} />,
+    <TagPicker key="tags" docId={doc.id} tags={tags} onTagsChange={setTags} canWrite={canWrite} />,
   ];
   if (canWrite) {
     items.push(<BylineSensitive key="sensitive" docId={doc.id} sensitive={doc.sensitive ?? false} onChange={reload} />);

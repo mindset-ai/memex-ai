@@ -68,7 +68,7 @@ beforeEach(() => {
 describe('VersionSwitcher', () => {
   it('lists every cut version plus the live primary on open', async () => {
     const user = userEvent.setup();
-    render(<VersionSwitcher docId="doc-1" currentVersion={3} onRestored={() => {}} />);
+    render(<VersionSwitcher canRestore docId="doc-1" currentVersion={3} onRestored={() => {}} />);
 
     await user.click(screen.getByTestId('version-switcher-trigger'));
     await waitFor(() => expect(screen.getAllByTestId('version-row')).toHaveLength(2));
@@ -81,7 +81,7 @@ describe('VersionSwitcher', () => {
     tagAc(AC_26);
     const onCompare = vi.fn();
     const user = userEvent.setup();
-    render(<VersionSwitcher docId="doc-1" currentVersion={3} onRestored={() => {}} onCompare={onCompare} />);
+    render(<VersionSwitcher canRestore docId="doc-1" currentVersion={3} onRestored={() => {}} onCompare={onCompare} />);
 
     await user.click(screen.getByTestId('version-switcher-trigger'));
     await waitFor(() => expect(screen.getAllByTestId('version-row')).toHaveLength(2));
@@ -100,7 +100,7 @@ describe('VersionSwitcher', () => {
     tagAc(AC_26);
     const onCompare = vi.fn();
     const user = userEvent.setup();
-    render(<VersionSwitcher docId="doc-1" currentVersion={3} onRestored={() => {}} onCompare={onCompare} />);
+    render(<VersionSwitcher canRestore docId="doc-1" currentVersion={3} onRestored={() => {}} onCompare={onCompare} />);
 
     await user.click(screen.getByTestId('version-switcher-trigger'));
     await waitFor(() => expect(screen.getAllByTestId('version-row')).toHaveLength(2));
@@ -116,7 +116,7 @@ describe('VersionSwitcher', () => {
     tagAc(AC_4);
     vi.mocked(getVersionAsOf).mockResolvedValue(versionRow(1, 'Draft one'));
     const user = userEvent.setup();
-    render(<VersionSwitcher docId="doc-1" currentVersion={3} onRestored={() => {}} />);
+    render(<VersionSwitcher canRestore docId="doc-1" currentVersion={3} onRestored={() => {}} />);
 
     await user.click(screen.getByTestId('version-switcher-trigger'));
     const row = (await screen.findAllByTestId('version-row'))[0];
@@ -131,7 +131,7 @@ describe('VersionSwitcher', () => {
     vi.mocked(rollbackVersion).mockResolvedValue(versionRow(3, 'Restored'));
     const onRestored = vi.fn();
     const user = userEvent.setup();
-    render(<VersionSwitcher docId="doc-1" currentVersion={3} onRestored={onRestored} />);
+    render(<VersionSwitcher canRestore docId="doc-1" currentVersion={3} onRestored={onRestored} />);
 
     await user.click(screen.getByTestId('version-switcher-trigger'));
     const row = (await screen.findAllByTestId('version-row'))[0];

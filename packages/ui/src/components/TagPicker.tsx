@@ -14,6 +14,11 @@ interface TagPickerProps {
    * keep its own copy (e.g. the doc payload) in sync without a refetch.
    */
   onTagsChange?: (tags: Tag[]) => void;
+  /**
+   * spec-596 t-5: whether the viewer may write this doc. Required, not defaulted
+   * (std-50): a read-only viewer gets the chips and no add / remove control.
+   */
+  canWrite: boolean;
   className?: string;
 }
 
@@ -33,7 +38,7 @@ interface TagPickerProps {
  * picker never constructs tag rows — it sends `scope::value`/flat strings and
  * renders the resolved Tag objects the server returns.
  */
-export function TagPicker({ docId, tags, onTagsChange, className = '' }: TagPickerProps) {
+export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' }: TagPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [catalogue, setCatalogue] = useState<Tag[]>([]);
@@ -188,11 +193,12 @@ export function TagPicker({ docId, tags, onTagsChange, className = '' }: TagPick
           // spec-159: the picker sits on the Spec byline — h-6 keeps the tag
           // chips the same height as the assignee chips + "+ Assign"/"+ Tag".
           className="h-6"
-          onRemove={busy ? undefined : () => void handleRemove(tag)}
+          onRemove={!canWrite || busy ? undefined : () => void handleRemove(tag)}
           removeLabel={`Remove tag ${formatTagInput(tag)}`}
         />
       ))}
 
+      {canWrite && (
       <button
         type="button"
         data-testid="tag-picker-add"
@@ -208,8 +214,9 @@ export function TagPicker({ docId, tags, onTagsChange, className = '' }: TagPick
         <span aria-hidden="true" className="text-[13px] leading-none">+</span>
         <span>Tag</span>
       </button>
+      )}
 
-      {open && (
+      {canWrite && open && (
         <div
           role="listbox"
           data-testid="tag-picker-dropdown"

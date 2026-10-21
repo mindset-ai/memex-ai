@@ -18,6 +18,19 @@ const fetchWithCountsMock = vi.fn();
 const createMock = vi.fn();
 const renameMock = vi.fn();
 const deleteMock = vi.fn();
+// spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
+// default true (a member), lets a test render the read-only viewer.
+const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+vi.mock('../hooks/useMemexAccess', () => ({
+  useMemexAccess: () => ({
+    isAuthenticated: true,
+    membership: null,
+    canWrite: mockCanWrite.value,
+    isReadOnly: !mockCanWrite.value,
+    isVisitedReadOnly: !mockCanWrite.value,
+  }),
+}));
+
 vi.mock('../api/docs', async () => {
   const actual = await vi.importActual<typeof import('../api/docs')>('../api/docs');
   return {
@@ -91,6 +104,7 @@ function deferred<T = unknown>() {
 }
 
 beforeEach(() => {
+  mockCanWrite.value = true;
   vi.clearAllMocks();
   fetchWithCountsMock.mockResolvedValue(CATALOGUE);
 });

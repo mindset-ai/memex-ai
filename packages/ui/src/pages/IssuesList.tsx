@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useMemexAccess } from '../hooks/useMemexAccess';
 import { fetchMemexIssues, updateIssueStatusApi, type MemexIssue } from '../api/client';
 import type { IssueStatus, IssueType } from '../api/types';
 import { PageHeader } from '../components/PageHeader';
@@ -94,6 +95,9 @@ function parseSet<T extends string>(
 
 export function IssuesList() {
   const { namespace, memex } = useParams<{ namespace: string; memex: string }>();
+  // spec-596 t-5: a read-only viewer reads the issues; Convert / Resolve / Won't fix
+  // are writes the server refuses them, so they are not offered.
+  const { canWrite } = useMemexAccess();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -371,6 +375,7 @@ export function IssuesList() {
                 memex={memex}
                 onClose={requestClose}
                 onConvert={setConvertIssue}
+                canWrite={canWrite}
               />
             ))}
           </div>
@@ -512,6 +517,7 @@ function SpecGroup({
   memex,
   onClose,
   onConvert,
+  canWrite,
 }: {
   spec: MemexIssue['spec'];
   issues: MemexIssue[];
@@ -519,6 +525,7 @@ function SpecGroup({
   memex: string | undefined;
   onClose: (issue: MemexIssue, status: IssueStatus) => void;
   onConvert: (issue: MemexIssue) => void;
+  canWrite: boolean;
 }) {
   const specHref =
     namespace && memex ? tenantPathFor(namespace, memex, `/specs/${spec.handle}`) : undefined;
@@ -552,6 +559,7 @@ function SpecGroup({
             memex={memex}
             onClose={onClose}
             onConvert={onConvert}
+            canWrite={canWrite}
           />
         ))}
       </div>
@@ -569,12 +577,14 @@ function IssueRow({
   memex,
   onClose,
   onConvert,
+  canWrite,
 }: {
   issue: MemexIssue;
   namespace: string | undefined;
   memex: string | undefined;
   onClose: (issue: MemexIssue, status: IssueStatus) => void;
   onConvert: (issue: MemexIssue) => void;
+  canWrite: boolean;
 }) {
   const issueHandle = `issue-${issue.seq}`;
   const href =
@@ -599,6 +609,7 @@ function IssueRow({
           stop it before it reaches the link. Convert to Spec opens the prefilled
           NewSpecModal; the ⋯ Close menu offers Resolve / Won't fix (the existing
           resolve path). Both reuse the per-Spec IssuePanel idioms. */}
+      {canWrite && (
       <div
         data-testid="issue-row-actions"
         className="flex-none flex items-center gap-1.5"
@@ -632,6 +643,7 @@ function IssueRow({
           ]}
         />
       </div>
+      )}
     </div>
   );
 

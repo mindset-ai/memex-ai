@@ -224,15 +224,18 @@ export function SpecList() {
   // spec-303: the Home Canvas "Create your first spec" CTA deep-links here with
   // ?new=1 to open the SAME NewSpecModal the board's "+ New Spec" button uses —
   // no second create path. The param is cleared so a refresh doesn't re-open it.
+  // spec-596 t-5: only a writer may create. The param is consumed only when the
+  // modal opens — canWrite is false while the session is still loading, so
+  // clearing it eagerly would cost a writer the onboarding modal.
   useEffect(() => {
-    if (searchParams.get('new') === '1') {
+    if (canWrite && searchParams.get('new') === '1') {
       setModalOpen(true);
       setLandOnCreate(true); // spec-482: onboarding entry lands on the Spec
       const next = new URLSearchParams(searchParams);
       next.delete('new');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, canWrite]);
 
   // The one board fetch. A success also clears an earlier load error, so a board
   // a failed live refetch took down comes back on the next good one.

@@ -40,7 +40,7 @@ interface CommentTrayProps {
    * resolve/reopen actions on each bubble. The comment LIST still renders
    * (read-only). Defaults to true so existing member call sites are unchanged.
    */
-  canWrite?: boolean;
+  canWrite: boolean;
   /**
    * spec-164 dec-6: when true (the task tray), agent-generated chatter —
    * `plan` / `progress` typed comments — is hidden from the default view.
@@ -61,7 +61,7 @@ function isAgentChatter(comment: Comment): boolean {
   return AGENT_CHATTER_TYPES.includes(comment.commentType ?? 'discussion');
 }
 
-export function CommentTray({ targetType, targetId, comments, onCommentsChange, canWrite = true, muteAgentChatter = false }: CommentTrayProps) {
+export function CommentTray({ targetType, targetId, comments, onCommentsChange, canWrite, muteAgentChatter = false }: CommentTrayProps) {
   const { user } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [showResolved, setShowResolved] = useState(false);

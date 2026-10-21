@@ -21,7 +21,7 @@ interface DeleteTestEventsButtonProps {
   /** Exact emission count to pass into the confirmation wording (ac-7). */
   count: number;
   /** Hidden when the viewer is not a member of the AC's Memex. Default true. */
-  canDelete?: boolean;
+  canDelete: boolean;
   /** Fired after a successful DELETE so the parent can refetch the matrix. */
   onDeleted: () => void | Promise<void>;
 }
@@ -30,7 +30,7 @@ export function DeleteTestEventsButton({
   acId,
   testIdentifier,
   count,
-  canDelete = true,
+  canDelete,
   onDeleted,
 }: DeleteTestEventsButtonProps): React.ReactElement | null {
   const [open, setOpen] = useState(false);
