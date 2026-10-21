@@ -8,7 +8,7 @@
 // The view reads nothing on its own except the history's further pages; it re-reads the
 // milestone through `onChanged` after a write, and when Specs are reordered elsewhere
 // (usePlacementRefresh). `hold` pauses the shell's live refetches while an Order of work
-// move is in flight; it is optional until the shell passes it (t-16 follow-up).
+// move is in flight. Member Specs' document changes are the shell's to refetch.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { FactTiles } from './facts/FactTiles';
@@ -21,10 +21,13 @@ export interface MilestoneProgressViewProps {
   milestone: MilestoneDetail;
   /** The visitor may write to this Memex (std-4); false → no write affordances. */
   canWrite: boolean;
-  /** Reload the milestone after a write. */
+  /** Reload the milestone after a write (coalesced with the stream's echo of it). */
   onChanged: () => void;
-  /** Hold the page's live refetches; returns the release. */
-  hold?: () => () => void;
+  /**
+   * Pause the page's live refetches (e.g. while a drag in Order of work is in flight) —
+   * returns the release; a release catches up once on anything missed.
+   */
+  hold: () => () => void;
 }
 
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {

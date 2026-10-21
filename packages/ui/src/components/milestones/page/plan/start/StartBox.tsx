@@ -48,10 +48,11 @@ export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
     setError(null);
     try {
       await startMilestone(milestone.handle);
+      // Started: stay disabled until the page reloads into In progress, so a second
+      // click can never send a second Start.
       onStarted();
     } catch (err) {
       setError(messageOf(err, 'Could not start the milestone.'));
-    } finally {
       setStarting(false);
     }
   };

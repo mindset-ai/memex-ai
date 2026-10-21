@@ -20,11 +20,22 @@ export interface MilestoneShellProps {
   canWrite: boolean;
   /** Reload the milestone after a write. */
   onChanged: () => void;
+  /** Pause live refetches; returns the release (for the In progress view's drags). */
+  hold: () => () => void;
   /** Writes a new need section; the Plan view's chips show only when it is given. */
   onAddSection?: (section: NewNeedSection) => Promise<void>;
+  /** A background refetch failed; the milestone shown is the last one loaded. */
+  refreshError?: string | null;
 }
 
-export function MilestoneShell({ milestone, canWrite, onChanged, onAddSection }: MilestoneShellProps) {
+export function MilestoneShell({
+  milestone,
+  canWrite,
+  onChanged,
+  hold,
+  onAddSection,
+  refreshError = null,
+}: MilestoneShellProps) {
   const openOnBoard = (
     <Link
       to={boardUrlForTag(milestone.tag)}
@@ -38,6 +49,18 @@ export function MilestoneShell({ milestone, canWrite, onChanged, onAddSection }:
   return (
     <div className="max-w-6xl mx-auto px-6 py-6 space-y-6" data-testid="milestone-page">
       <PageHeader title={milestone.title} actions={openOnBoard} />
+      {refreshError && (
+        <div
+          role="status"
+          data-testid="milestone-refresh-error"
+          className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-xs text-secondary"
+        >
+          <span>{`Couldn't refresh this milestone, so it may be out of date. ${refreshError}`}</span>
+          <button type="button" onClick={onChanged} className="flex-none font-medium text-accent hover:underline">
+            Try again
+          </button>
+        </div>
+      )}
       <MilestoneHeader milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
       <MilestoneStageBar stage={milestone.stage} />
       {milestone.stage === 'plan' ? (
@@ -48,7 +71,7 @@ export function MilestoneShell({ milestone, canWrite, onChanged, onAddSection }:
           onAddSection={onAddSection}
         />
       ) : (
-        <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+        <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />
       )}
     </div>
   );

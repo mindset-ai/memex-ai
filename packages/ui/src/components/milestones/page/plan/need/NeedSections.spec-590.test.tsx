@@ -1,9 +1,9 @@
 // spec-590 t-16 — the need's sections and the suggested-section chips (dec-3).
 //
-//   ac-15  the unused suggested sections are offered as chips, in the order Problem
-//          space, Who it's for, Design goals, Use cases, Out of scope, Open questions,
-//          from one constant; choosing one makes an ordinary section with its type key;
-//          "+ Your own section" is always offered; nothing warns about a missing one.
+//   ac-15  the suggested sections are one constant, in the decided order, with the
+//          decided type keys. The chips' behaviour is proven here through an injected
+//          write, so it carries no ac-15 tag: the page-level test in
+//          pages/MilestonePage.spec-590.test.tsx proves it through the real client.
 //   ac-2   the need is written in sections, rendered as on a Spec.
 
 import { describe, it, expect, vi } from 'vitest';
@@ -57,8 +57,7 @@ describe('suggested sections (dec-3)', () => {
     ]);
   });
 
-  it('offers every suggestion as a chip, in order, plus "+ Your own section" (ac-15)', () => {
-    tagAc(AC(15));
+  it('offers every suggestion as a chip, in order, plus "+ Your own section"', () => {
     renderNeed();
     expect(chipNames()).toEqual([
       'Problem space',
@@ -71,8 +70,7 @@ describe('suggested sections (dec-3)', () => {
     ]);
   });
 
-  it('drops a chip once its section exists, and always keeps "+ Your own section" (ac-15)', () => {
-    tagAc(AC(15));
+  it('drops a chip once its section exists, and always keeps "+ Your own section"', () => {
     const all = SUGGESTED_SECTIONS.map((s, i) => section(i + 1, s.sectionType, s.title, 'Written.'));
     expect(unusedSuggestions([all[0]!, all[3]!]).map((s) => s.sectionType)).toEqual([
       'who',
@@ -81,19 +79,20 @@ describe('suggested sections (dec-3)', () => {
       'open-questions',
     ]);
 
+    // The server numbers a key a deleted section still holds; that counts as used too.
+    expect(unusedSuggestions([{ sectionType: 'problem-2' }]).map((s) => s.sectionType)).not.toContain('problem');
+
     renderNeed({ sections: all });
     expect(chipNames()).toEqual(['+ Your own section']);
   });
 
-  it('never nags about a missing section (ac-15)', () => {
-    tagAc(AC(15));
+  it('never nags about a missing section', () => {
     renderNeed();
     expect(screen.queryByText(/missing|required|should add|no problem space/i)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('choosing a chip writes an ordinary section with its type key and title (ac-15)', async () => {
-    tagAc(AC(15));
+  it('choosing a chip writes an ordinary section with its type key and title', async () => {
     const onAddSection = vi.fn().mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderNeed({ onAddSection });
@@ -112,8 +111,7 @@ describe('suggested sections (dec-3)', () => {
     );
   });
 
-  it('"+ Your own section" asks for a title and writes a custom section (ac-15)', async () => {
-    tagAc(AC(15));
+  it('"+ Your own section" asks for a title and writes a custom section', async () => {
     const onAddSection = vi.fn().mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderNeed({ onAddSection });
@@ -130,7 +128,6 @@ describe('suggested sections (dec-3)', () => {
   });
 
   it('shows a refused write as the server returned it', async () => {
-    tagAc(AC(15));
     const onAddSection = vi.fn().mockRejectedValue(new Error('Section content cannot be empty'));
     const user = userEvent.setup();
     renderNeed({ onAddSection });
@@ -157,7 +154,6 @@ describe('the need sections', () => {
   });
 
   it('offers no chips to a read-only visitor, or where no write path is wired', () => {
-    tagAc(AC(15));
     const { unmount } = renderNeed({ canWrite: false });
     expect(screen.queryByTestId('milestone-section-chips')).toBeNull();
     unmount();

@@ -7,13 +7,19 @@
 // here. An archived source milestone is flagged. Typing is debounced; a reply overtaken
 // by a later query is dropped.
 //
-// Add / Move here are tracked as milestone.spec_added with via search | move_here (the
-// intent; the outcome is the tag write's milestone.spec_joined event). A join whose
-// placement after the milestone's last Spec failed still stands; its `warnings` come
-// back to the caller to show as a non-blocking notice (c-35, std-53).
+// Add / Move here are tracked as milestone.spec_added with via search | move_here: Add
+// on the click, a move once it has happened (a refused reason is not a move). A join
+// whose placement after the milestone's last Spec failed still stands; the caller shows
+// that as a non-blocking notice (c-35, std-53).
+//
+// Add can meet a Spec that joined another milestone since the search ran; the server
+// refuses that without a reason (move_needs_reason). The page then refreshes the results
+// and opens Move here for it, rather than showing the API's wording.
 
 import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../../../../api/errors';
 import {
+  MOVE_NEEDS_REASON_CODE,
   addSpecToMilestone,
   moveSpecToMilestone,
   searchSpecsForMilestone,
@@ -72,6 +78,17 @@ export function SpecSearch({ handle, onJoined }: SpecSearchProps) {
   const [moving, setMoving] = useState<MilestoneSpecSearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // A Spec whose Add met "needs a reason": open Move here once the refreshed results show it.
+  const [pendingMove, setPendingMove] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingMove === null || state.status !== 'ready') return;
+    const found = state.results.find((r) => r.handle === pendingMove && r.action === 'move');
+    if (found) {
+      setPendingMove(null);
+      setMoving(found);
+    }
+  }, [pendingMove, state]);
 
   const add = async (result: MilestoneSpecSearchResult) => {
     if (busy) return;
@@ -82,15 +99,20 @@ export function SpecSearch({ handle, onJoined }: SpecSearchProps) {
       onJoined(await addSpecToMilestone(handle, result.handle));
       refresh();
     } catch (err) {
-      setError(messageOf(err, 'Could not add the Spec.'));
+      if (err instanceof ApiError && err.code === MOVE_NEEDS_REASON_CODE) {
+        setPendingMove(result.handle);
+        refresh();
+      } else {
+        setError(messageOf(err, 'Could not add the Spec.'));
+      }
     } finally {
       setBusy(null);
     }
   };
 
   const moveHere = async (result: MilestoneSpecSearchResult, reason: string) => {
-    track('milestone.spec_added', { via: 'move_here' });
     const joined = await moveSpecToMilestone(handle, result.handle, reason);
+    track('milestone.spec_added', { via: 'move_here' });
     setMoving(null);
     onJoined(joined);
     refresh();

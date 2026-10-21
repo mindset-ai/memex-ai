@@ -89,6 +89,8 @@ describe('the Start box', () => {
     await user.click(screen.getByRole('button', { name: 'Start milestone' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
     expect(api.startMilestone).toHaveBeenCalledWith('ms-4');
+    // Started: the button stays disabled until the page reloads into In progress.
+    expect(screen.getByRole('button', { name: 'Start milestone' })).toBeDisabled();
   });
 
   it('shows the state but no Start button to a read-only visitor', () => {

@@ -5,9 +5,14 @@
 //   ac-18  a target can be set with no Specs; once started it can be changed, not cleared;
 //          the server's refusal is shown as returned.
 //   ac-20  no Assistant tab.
-//   ac-12  In progress renders the progress view's slot (t-17), never the Plan view.
+//   ac-12  In progress renders the progress view's slot (t-17), never the Plan view,
+//          and hands it `hold`.
+//   ac-15  the need's chips appear on the page and create an ordinary section through
+//          the real client call (POST …/milestones/ms-N/sections).
 // Plus: switched off → the switched-off page; unknown or archived ms-N → not found;
-// read-only visitors get no write affordances; the milestone's own stream refetches.
+// read-only visitors get no write affordances; live over the milestone's own stream and
+// over the Memex stream for member Specs only, one fetch per burst; a failed background
+// refetch keeps the page with a note; no "Focus chat" on the need (dec-7).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -34,12 +39,31 @@ vi.mock('../api/milestones', async (importOriginal) => {
   return { ...actual, ...api };
 });
 
-const stream = vi.hoisted(() => ({ subs: [] as Array<{ docId: unknown; onEvent: (c: unknown) => void }> }));
+// Each subscriber kept by the doc id it subscribed with: a milestone id for its own
+// stream, null for the Memex-wide one (undefined = not subscribed yet, never kept).
+const stream = vi.hoisted(() => ({ byDoc: new Map<string | null, (changes: unknown) => void>() }));
 vi.mock('../hooks/useDocChangeStream', () => ({
-  useDocChangeStream: (docId: unknown, onEvent: (changes: unknown) => void) => {
-    stream.subs.push({ docId, onEvent });
+  useDocChangeStream: (docId: string | null | undefined, onEvent: (changes: unknown) => void) => {
+    if (docId !== undefined) stream.byDoc.set(docId, onEvent);
   },
 }));
+function emit(docId: string | null, changes: unknown) {
+  const onEvent = stream.byDoc.get(docId);
+  if (!onEvent) throw new Error(`no subscriber on ${String(docId)}`);
+  onEvent(changes);
+}
+
+// The real In progress view renders; its props are recorded to assert the seam.
+const progress = vi.hoisted(() => ({ props: null as unknown }));
+vi.mock('../components/milestones/page/progress/MilestoneProgressView', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/milestones/page/progress/MilestoneProgressView')>();
+  return {
+    MilestoneProgressView: (props: Parameters<typeof actual.MilestoneProgressView>[0]) => {
+      progress.props = props;
+      return actual.MilestoneProgressView(props);
+    },
+  };
+});
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
@@ -88,7 +112,8 @@ function renderPage(handle = 'ms-4') {
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   track.mockReset();
-  stream.subs = [];
+  stream.byDoc.clear();
+  progress.props = null;
   access.canWrite = true;
   api.searchSpecsForMilestone.mockResolvedValue([]);
 });
@@ -174,7 +199,7 @@ describe('header edits', () => {
 
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { ownerUserId: 'u-cy' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.fetchMilestone).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(api.fetchMilestone).toHaveBeenCalledTimes(2));
   });
 
   it('Edit assignees saves the whole list through updateMilestone (ac-2)', async () => {
@@ -287,22 +312,211 @@ describe('what the page shows instead', () => {
   });
 });
 
+describe('the need on the page (ac-15)', () => {
+  it('offers the chips and creates a section through the real client call, then reloads', async () => {
+    tagAc(AC(15));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ id: 'sec-1', seq: 1, position: 1, sectionType: 'problem', title: 'Problem space', description: null, content: 'Teams copy numbers by hand.' }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderPage();
+
+    const chips = await screen.findByTestId('milestone-section-chips');
+    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Problem space',
+      'Who it’s for',
+      'Design goals',
+      'Use cases',
+      'Out of scope',
+      'Open questions',
+      '+ Your own section',
+    ]);
+    // Nothing in the need nags about a section it does not have.
+    expect(within(screen.getByTestId('milestone-need')).queryByText(/missing|required/i)).toBeNull();
+
+    await user.click(within(chips).getByRole('button', { name: 'Problem space' }));
+    const form = screen.getByRole('form', { name: 'New section: Problem space' });
+    await user.type(within(form).getByLabelText('Content'), 'Teams copy numbers by hand.');
+    api.fetchMilestone.mockResolvedValue(
+      milestoneDetail({
+        sections: [
+          { id: 'sec-1', seq: 1, position: 1, sectionType: 'problem', title: 'Problem space', description: null, content: 'Teams copy numbers by hand.' },
+        ],
+      }),
+    );
+    await user.click(within(form).getByRole('button', { name: 'Add section' }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/acme/launchpad/milestones/ms-4/sections');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({
+      sectionType: 'problem',
+      title: 'Problem space',
+      content: 'Teams copy numbers by hand.',
+    });
+    // The reload shows the new section, and its chip is gone.
+    const card = await screen.findByTestId('section-card');
+    expect(card).toHaveTextContent('Teams copy numbers by hand.');
+    expect(within(screen.getByTestId('milestone-section-chips')).queryByRole('button', { name: 'Problem space' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the need sections without the chat-focus control (dec-7, ac-20)', async () => {
+    tagAc(AC(20));
+    api.fetchMilestone.mockResolvedValue(
+      milestoneDetail({
+        sections: [{ id: 'sec-1', seq: 1, position: 1, sectionType: 'problem', title: 'Problem space', description: null, content: 'Body.' }],
+      }),
+    );
+    renderPage();
+    await screen.findByTestId('section-card');
+    expect(screen.queryByTitle('Focus chat on this section')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Focus chat' })).toBeNull();
+  });
+});
+
 describe('live updates', () => {
-  it("refetches on the milestone's own stream, never the whole Memex's", async () => {
+  it("takes the milestone's own events from its own stream", async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
     await screen.findByTestId('milestone-header');
-
-    const own = stream.subs.filter((s) => s.docId === 'id-4');
-    expect(own.length).toBeGreaterThan(0);
-    expect(stream.subs.some((s) => s.docId === null)).toBe(false);
+    expect(stream.byDoc.has('id-4')).toBe(true);
 
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ title: 'Spring launch, revised' }));
     await act(async () => {
-      own[own.length - 1]!.onEvent([{ entity: 'milestone', action: 'updated' }]);
+      emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Spring launch, revised' })).toBeInTheDocument();
   });
+
+  it('on the Memex stream, refetches only for a member Spec, throttled, in Plan (ac-13)', async () => {
+    tagAc(AC(13));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    renderPage();
+    await screen.findByTestId('milestone-header');
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      emit(null, [{ entity: 'document', action: 'status_changed', docId: 'some-other-doc' }]);
+      emit(null, [{ entity: 'comment', action: 'created', docId: 'spec-id-11' }]);
+    });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
+
+    const text = '1 Spec is already in Build or Verify while this milestone is in Plan. Start milestone to record the plan.';
+    api.fetchMilestone.mockResolvedValue(milestoneDetail({ planWarning: { count: 1, text } }));
+    await act(async () => {
+      emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-11' }]);
+      emit(null, [{ entity: 'document', action: 'updated', docId: 'spec-id-12' }]);
+    });
+    expect(await screen.findByTestId('milestone-plan-warning', {}, { timeout: 2500 })).toHaveTextContent(text);
+    // Two member events in one burst: one fetch.
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(2);
+  });
+
+  it('does the same for an In progress milestone (its facts follow member phase moves)', async () => {
+    tagAc(AC(2));
+    const started = { stage: 'in_progress' as const, startedAt: '2026-10-10T09:00:00.000Z', statusText: '9 days to target' };
+    api.fetchMilestone.mockResolvedValue(milestoneDetail(started));
+    renderPage();
+    await screen.findByTestId('milestone-progress-view');
+
+    await act(async () => {
+      emit(null, [{ entity: 'document', action: 'status_changed', docId: 'not-a-member' }]);
+    });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
+
+    api.fetchMilestone.mockResolvedValue(milestoneDetail({ ...started, statusText: '8 days to target' }));
+    await act(async () => {
+      emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-12' }]);
+    });
+    await waitFor(() => expect(screen.getByTestId('milestone-header-status')).toHaveTextContent('8 days to target'), {
+      timeout: 2500,
+    });
+  });
+
+  it("makes one fetch for a write and the stream's echo of it", async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['owner'] });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Change owner' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change owner' });
+    await user.click(await within(dialog).findByRole('radio', { name: 'Cy Ferrow' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalled());
+    await act(async () => {
+      emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
+    });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the page, and what was typed, when a background refetch fails, with a note', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '+ Add milestone AC' }));
+    await user.type(screen.getByLabelText('New milestone AC'), 'Half-written AC');
+
+    api.fetchMilestone.mockRejectedValue(new ApiError(500, 'Server is having a moment'));
+    await act(async () => {
+      emit('id-4', [{ entity: 'section', action: 'created' }]);
+    });
+    const note = await screen.findByTestId('milestone-refresh-error');
+    expect(note).toHaveAttribute('role', 'status');
+    expect(note).toHaveTextContent("Couldn't refresh this milestone");
+    expect(note).toHaveTextContent('Server is having a moment');
+    expect(screen.getByTestId('milestone-header')).toBeInTheDocument();
+    expect(screen.getByLabelText('New milestone AC')).toHaveValue('Half-written AC');
+
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    await user.click(within(note).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByTestId('milestone-refresh-error')).toBeNull());
+  });
+
+  it('a failed FIRST load is the error screen', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockRejectedValue(new ApiError(500, 'Server is having a moment'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server is having a moment');
+    expect(screen.queryByTestId('milestone-header')).toBeNull();
+  });
 });
 
+describe('the In progress seam (t-17)', () => {
+  it('hands the progress view a hold that pauses live refetches until released', async () => {
+    tagAc(AC(12));
+    api.fetchMilestone.mockResolvedValue(
+      milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z', statusText: '9 days to target' }),
+    );
+    renderPage();
+    await screen.findByTestId('milestone-progress-view');
+    const props = progress.props as { hold: () => () => void; onChanged: () => void; canWrite: boolean };
+    expect(typeof props.hold).toBe('function');
+    expect(props.canWrite).toBe(true);
+
+    let release: () => void = () => {};
+    act(() => {
+      release = props.hold();
+    });
+    await act(async () => {
+      emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
+    });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
+    act(() => release());
+    await waitFor(() => expect(api.fetchMilestone).toHaveBeenCalledTimes(2));
+  });
+});

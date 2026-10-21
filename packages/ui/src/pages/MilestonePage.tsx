@@ -9,12 +9,11 @@
 // Write affordances follow write access to the Memex (std-4): a read-only visitor sees
 // the milestone and nothing to change.
 //
-// The need's suggested-section chips need a write path that creates a section on the
-// milestone; none exists over REST yet, so none is passed and the chips stay hidden
-// (reported as a Spec-vs-code gap in t-16). Passing `onAddSection` to MilestoneShell is
-// the one line that turns them on.
+// The need's suggested-section chips write through the milestone's own sections route
+// (addMilestoneSection, ac-15); the reload after it coalesces with the stream's echo.
 
 import { Link, useParams } from 'react-router-dom';
+import { addMilestoneSection } from '../api/milestones';
 import { Button } from '../components/ui/Button';
 import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitchedOff';
 import { MilestoneShell } from '../components/milestones/page/MilestoneShell';
@@ -25,7 +24,7 @@ import { tenantPath } from '../utils/tenantUrl';
 export function MilestonePage() {
   const { handle } = useParams<{ handle: string }>();
   const { canWrite } = useMemexAccess();
-  const { state, reload } = useMilestoneDetail(handle);
+  const { state, reload, hold } = useMilestoneDetail(handle);
 
   if (state.status === 'off') return <MilestonesSwitchedOff />;
   if (state.status === 'notFound') return <MilestoneNotFound />;
@@ -42,7 +41,20 @@ export function MilestonePage() {
       </div>
     );
   }
-  return <MilestoneShell milestone={state.milestone} canWrite={canWrite} onChanged={reload} />;
+  const milestone = state.milestone;
+  return (
+    <MilestoneShell
+      milestone={milestone}
+      canWrite={canWrite}
+      onChanged={reload}
+      hold={hold}
+      refreshError={state.refreshError}
+      onAddSection={async (section) => {
+        await addMilestoneSection(milestone.handle, section);
+        reload();
+      }}
+    />
+  );
 }
 
 function MilestoneNotFound() {

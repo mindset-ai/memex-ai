@@ -18,6 +18,7 @@
 //   GET    /:handle/specs/search    the page's Spec search (?q=&limit=), this Memex only
 //   POST   /:handle/specs           add a Spec; "Move here" when it is in another milestone (reason required)
 //   POST   /:handle/history/:eventId/reason   give a reason-less scope change its reason (t-25)
+//   POST   /:handle/sections        a need section from the page's chips (t-16, ac-15)
 //
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
@@ -49,6 +50,7 @@ import { parseJsonBodyOrNull, requireString } from "./validation.js";
 import { MILESTONE_ASSIGNEES_MAX, MILESTONE_ORDER_MAX } from "@memex/shared";
 import {
   addMilestoneAc,
+  addMilestoneSection,
   addScopeChangeReason,
   addSpecToMilestone,
   archiveMilestone,
@@ -187,6 +189,20 @@ milestonesRouter.post("/:handle/acs", async (c) => {
   const body = await objectBody(c, ["statement"], "A milestone AC");
   const ac = await addMilestoneAc(restCtx(c), memexId, c.req.param("handle"), body.statement as string);
   return c.json(ac, 201);
+});
+
+// t-16 (ac-15): the need's chips and "+ Your own section". An ordinary doc section,
+// written by the same section service the MCP `section add` verb uses; the milestone
+// module checks the type key against the suggested keys plus `custom`.
+milestonesRouter.post("/:handle/sections", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = await objectBody(c, ["sectionType", "title", "content"], "A need section");
+  const section = await addMilestoneSection(restCtx(c), memexId, c.req.param("handle"), {
+    sectionType: body.sectionType,
+    title: body.title,
+    content: body.content,
+  });
+  return c.json(section, 201);
 });
 
 milestonesRouter.patch("/:handle/acs/:ac", async (c) => {

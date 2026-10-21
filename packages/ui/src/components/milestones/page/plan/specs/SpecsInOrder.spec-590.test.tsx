@@ -186,12 +186,15 @@ describe('Move here asks for a reason (dec-15)', () => {
     await waitFor(() =>
       expect(api.moveSpecToMilestone).toHaveBeenLastCalledWith('ms-4', 'spec-31', 'Billing slipped; launch needs it first.'),
     );
-    expect(track).toHaveBeenCalledWith('milestone.spec_added', { via: 'move_here' });
+    // Tracked once, for the move that happened — not for the refused submit.
+    expect(track.mock.calls.filter(([name]) => name === 'milestone.spec_added')).toEqual([
+      ['milestone.spec_added', { via: 'move_here' }],
+    ]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it('shows the placement warnings as a non-blocking notice; the join stands (c-35)', async () => {
+  it('shows a placement warning as human copy, never the MCP verb; the join stands (c-35, std-34)', async () => {
     tagAc(AC(3));
     api.searchSpecsForMilestone.mockResolvedValue([result(21)]);
     api.addSpecToMilestone.mockResolvedValue({
@@ -208,8 +211,33 @@ describe('Move here asks for a reason (dec-15)', () => {
     await user.click(await screen.findByRole('button', { name: 'Add spec-21' }));
     const notice = await screen.findByTestId('milestone-placement-warning');
     expect(notice).toHaveAttribute('role', 'status');
-    expect(notice).toHaveTextContent('could not be placed after its last Spec');
+    expect(notice).toHaveTextContent(
+      "spec-21 was added, but it couldn't be placed after the milestone's last Spec. Drag it into place on the board.",
+    );
+    expect(document.body.textContent).not.toMatch(/spec place/i);
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('Add of a Spec that has since joined another milestone opens Move here instead of showing the refusal', async () => {
+    tagAc(AC(47));
+    tagAc(AC(3));
+    api.searchSpecsForMilestone
+      .mockResolvedValueOnce([result(21)])
+      .mockResolvedValue([
+        result(21, { action: 'move', milestone: { handle: 'ms-2', title: 'Autumn billing', archived: false } }),
+      ]);
+    api.addSpecToMilestone.mockRejectedValue(
+      new ApiError(400, 'spec-21 is in ms-2. Moving it to ms-4 needs a reason.', MOVE_NEEDS_REASON_CODE),
+    );
+    const user = userEvent.setup();
+    renderSpecs();
+
+    await search(user, 'found');
+    await user.click(await screen.findByRole('button', { name: 'Add spec-21' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move spec-21 here' });
+    expect(dialog).toHaveTextContent('ms-2 Autumn billing');
+    expect(screen.queryByText(/needs a reason\./)).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Move spec-21 here' })).toBeInTheDocument();
   });
 });
 

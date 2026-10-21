@@ -54,3 +54,27 @@ export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
 
 /** The code the generic document archive / restore refuse a milestone with (a 400, c-29). */
 export const MILESTONE_ARCHIVE_ROUTE_CODE = 'milestone_archive_route';
+
+/** The longest milestone AC statement (plain text, several lines allowed). */
+export const MILESTONE_AC_STATEMENT_MAX = 2000;
+
+/**
+ * dec-3 — the need's suggested sections, in this order, as ONE constant: the page offers
+ * the unused ones as chips, and the REST section route accepts exactly these type keys
+ * plus MILESTONE_OWN_SECTION_TYPE. A later Spec can make the list configurable per Memex
+ * or Org without a migration.
+ */
+export const MILESTONE_SUGGESTED_SECTIONS = [
+  { sectionType: 'problem', title: 'Problem space' },
+  { sectionType: 'who', title: 'Who it\u2019s for' },
+  { sectionType: 'goals', title: 'Design goals' },
+  { sectionType: 'use-cases', title: 'Use cases' },
+  { sectionType: 'out-of-scope', title: 'Out of scope' },
+  { sectionType: 'open-questions', title: 'Open questions' },
+] as const;
+
+/** The type key "+ Your own section" sends; the server numbers repeats (custom-2, …). */
+export const MILESTONE_OWN_SECTION_TYPE = 'custom';
+
+/** The longest title a need section may carry (one line of plain text). */
+export const MILESTONE_SECTION_TITLE_MAX = 200;

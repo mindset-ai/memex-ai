@@ -142,6 +142,33 @@ describe('client validation mirrors the server (std-50)', () => {
     });
   });
 
+  it('two quick removes each build on the last list written, never on stale props (ac-17)', async () => {
+    tagAc(AC(17));
+    tagAc(AC(2));
+    let resolveFirst: (v: unknown) => void = () => {};
+    api.updateMilestone
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'] });
+    const a = ref('Alpha', 'https://example.test/a');
+    const b = ref('Bravo', 'https://example.test/b');
+    const c = ref('Charlie', 'https://example.test/c');
+    const user = userEvent.setup();
+    // The page's reload has not landed: the props stay [a, b, c] throughout.
+    renderRefs([a, b, c]);
+
+    await user.click(screen.getByRole('button', { name: 'Remove reference Alpha' }));
+    // While the first write is in flight, every reference write is held back.
+    expect(screen.getByRole('button', { name: 'Remove reference Bravo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '+ Add a reference' })).toBeDisabled();
+    resolveFirst({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'] });
+    await waitFor(() => expect(screen.queryByText('Alpha')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Remove reference Bravo' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
+    expect(api.updateMilestone).toHaveBeenNthCalledWith(1, 'ms-4', { references: [b, c] });
+    expect(api.updateMilestone).toHaveBeenNthCalledWith(2, 'ms-4', { references: [c] });
+  });
+
   it('stops offering "+ Add a reference" at 50, saying why (ac-17)', () => {
     tagAc(AC(17));
     renderRefs(Array.from({ length: 50 }, (_, i) => ref(`R${i}`, `https://example.test/${i}`)));

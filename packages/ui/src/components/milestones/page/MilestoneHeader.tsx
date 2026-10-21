@@ -118,7 +118,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       {editing === 'assignees' && (
         <PeopleDialog
           mode="assignees"
-          selected={milestone.assignees.map((p) => p.userId)}
+          selected={milestone.assignees}
           onClose={close}
           onSave={(assigneeUserIds) => save({ assigneeUserIds })}
         />

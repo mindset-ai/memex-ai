@@ -6,11 +6,13 @@
 // URL that is somehow not http(s) is shown as text and never linked: the server refuses
 // them on write, and this is the second line of defence.
 //
-// "+ Add a reference" replaces the whole list through updateMilestone (the REST PATCH
-// takes the full list); Remove does the same without the one removed. At 50 the add is
-// no longer offered, and the line says why.
+// The REST PATCH replaces the whole list, so a write must start from the list as last
+// written, not from props the page has not reloaded yet: the list shown is local, taken
+// from props whenever no write is in flight, and every write builds on it. One write at
+// a time: while one is in flight, Remove and "+ Add a reference" are disabled. At 50 the
+// add is no longer offered, and the line says why.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MILESTONE_REFERENCE_LIMITS,
   updateMilestone,
@@ -29,19 +31,37 @@ export interface MilestoneReferencesProps {
 }
 
 export function MilestoneReferences({ handle, references, canWrite, onChanged }: MilestoneReferencesProps) {
+  const [list, setList] = useState<readonly MilestoneReference[]>(references);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const full = references.length >= MILESTONE_REFERENCE_LIMITS.count;
+  const full = list.length >= MILESTONE_REFERENCE_LIMITS.count;
 
-  const save = async (next: MilestoneReference[]) => {
-    await updateMilestone(handle, { references: next });
-    onChanged();
+  // The server's list wins whenever nothing of ours is in flight.
+  useEffect(() => {
+    if (!savingRef.current) setList(references);
+  }, [references]);
+
+  /** Write `next`, built from the list as last written; throws the server's refusal. */
+  const write = async (next: readonly MilestoneReference[]) => {
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await updateMilestone(handle, { references: [...next] });
+      setList(next);
+      onChanged();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   const remove = async (index: number) => {
+    if (savingRef.current) return;
     setError(null);
     try {
-      await save(references.filter((_, i) => i !== index));
+      await write(list.filter((_, i) => i !== index));
     } catch (err) {
       setError(messageOf(err, 'Could not remove the reference.'));
     }
@@ -52,12 +72,13 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
       <h3 id="milestone-references-heading" className="text-sm font-semibold text-heading">
         References
       </h3>
-      {references.length === 0 && <p className="text-sm text-muted">No references yet.</p>}
+      {list.length === 0 && <p className="text-sm text-muted">No references yet.</p>}
       <ul className="space-y-2">
-        {references.map((r, i) => (
+        {list.map((r, i) => (
           <ReferenceItem
             key={`${i}-${r.url}`}
             reference={r}
+            disabled={saving}
             onRemove={canWrite ? () => void remove(i) : undefined}
           />
         ))}
@@ -68,7 +89,7 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
         </p>
       )}
       {canWrite && !full && (
-        <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)}>
+        <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)} disabled={saving}>
           + Add a reference
         </Button>
       )}
@@ -77,10 +98,11 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
       )}
       {adding && (
         <ReferenceDialog
-          existingCount={references.length}
+          existingCount={list.length}
           onClose={() => setAdding(false)}
           onSave={async (reference) => {
-            await save([...references, reference]);
+            if (savingRef.current) return;
+            await write([...list, reference]);
             setAdding(false);
           }}
         />
@@ -89,7 +111,15 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   );
 }
 
-function ReferenceItem({ reference, onRemove }: { reference: MilestoneReference; onRemove?: () => void }) {
+function ReferenceItem({
+  reference,
+  disabled,
+  onRemove,
+}: {
+  reference: MilestoneReference;
+  disabled: boolean;
+  onRemove?: () => void;
+}) {
   const href = safeHref(reference.url);
   return (
     <li data-testid="milestone-reference" className="rounded-md border border-edge-subtle px-3 py-2 text-sm">
@@ -116,8 +146,9 @@ function ReferenceItem({ reference, onRemove }: { reference: MilestoneReference;
           <button
             type="button"
             onClick={onRemove}
+            disabled={disabled}
             aria-label={`Remove reference ${reference.label}`}
-            className="flex-none text-xs text-muted hover:text-primary"
+            className="flex-none text-xs text-muted hover:text-primary disabled:opacity-50"
           >
             Remove
           </button>

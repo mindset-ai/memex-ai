@@ -2,7 +2,7 @@
 //
 //   ac-41  "Copy prompt for a coding agent" is the existing <PromptButton>, wired to the
 //          Scaffold's prompt_button node by id, with the milestone ref, tag and Memex
-//          as its context — no prompt text in the page.
+//          as its context and the Org's appends — no prompt text in the page.
 //   ac-4   the copied prompt sends a coding agent to find the Specs that fit the
 //          milestone and draft the missing ones.
 // Plus: milestone.prompt_copied is tracked, with no props.
@@ -11,15 +11,43 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { BASE_SCAFFOLD, toButtonPrompt } from '@memex/shared';
+import { BASE_SCAFFOLD, toButtonPrompt, type GuidanceBlock } from '@memex/shared';
+import type { PromptButtonProps } from '../../../../PromptButton';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
+const org = vi.hoisted(() => ({ blocks: [] as unknown[] }));
+vi.mock('../../../../../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => org.blocks }));
+
+// The real PromptButton renders; its props are recorded so the wiring is asserted directly.
+const seen = vi.hoisted(() => ({ props: null as unknown }));
+vi.mock('../../../../PromptButton', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../PromptButton')>();
+  return {
+    PromptButton: (props: PromptButtonProps) => {
+      seen.props = props;
+      return actual.PromptButton(props);
+    },
+  };
+});
+
 import { AgentHandoffBox, MILESTONE_PROMPT_BUTTON_ID } from './AgentHandoffBox';
 import source from './AgentHandoffBox.tsx?raw';
+
+// An Org append for this button (std-23's Org extension), as useOrgScaffoldBlocks returns it.
+const ORG_BLOCK = {
+  kind: 'guidance_block',
+  rationale: 'Team convention.',
+  id: 'org-1',
+  source: 'org',
+  enabled: true,
+  order: 1,
+  text: 'ORG: label new Specs with the team name.',
+  target: { button: MILESTONE_PROMPT_BUTTON_ID },
+} as unknown as GuidanceBlock;
 
 const CONTEXT = {
   milestoneRef: 'acme/launchpad/milestones/ms-4',
@@ -33,6 +61,8 @@ function renderBox() {
 
 beforeEach(() => {
   track.mockReset();
+  seen.props = null;
+  org.blocks = [];
 });
 
 // After userEvent.setup(), which installs its own clipboard stub.
@@ -51,33 +81,46 @@ describe('the coding-agent handoff box', () => {
     expect(within(box).getByRole('button', { name: /Copy prompt for a coding agent/ })).toBeInTheDocument();
   });
 
-  it("is the existing PromptButton on the Scaffold's node, with no prompt prose in the page (ac-41)", () => {
+  it("wires the PromptButton to the Scaffold's node by id, with the milestone's context and the Org's appends (ac-41)", () => {
     tagAc(AC(41));
-    const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === MILESTONE_PROMPT_BUTTON_ID);
-    expect(node, 'the box must wire a Scaffold prompt_button node by id').toBeTruthy();
+    org.blocks = [ORG_BLOCK];
+    renderBox();
+    const props = seen.props as PromptButtonProps;
+    expect(props.buttonId).toBe(MILESTONE_PROMPT_BUTTON_ID);
+    expect(BASE_SCAFFOLD.promptButtons.some((b) => b.id === props.buttonId)).toBe(true);
+    expect(props.context).toEqual(CONTEXT);
+    expect(props.orgBlocks).toEqual([ORG_BLOCK]);
+  });
 
-    expect(source).toMatch(/from '..\/..\/..\/..\/PromptButton'/);
-    expect(source).toContain('<PromptButton');
+  it('inlines none of the prompt prose and writes no clipboard itself (std-23, ac-41)', () => {
+    tagAc(AC(41));
+    const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === MILESTONE_PROMPT_BUTTON_ID)!;
     expect(source).not.toContain('navigator.clipboard');
-    // No line of the node's prompt prose is inlined in the component (std-23).
-    for (const line of node!.text.split('\n').filter((l) => l.trim().length > 30)) {
+    for (const line of node.text.split('\n').filter((l) => l.trim().length > 30)) {
       expect(source).not.toContain(line.trim());
     }
   });
 
-  it('opens the copy dialog with the composed prompt for this milestone and tracks the copy (ac-41, ac-4)', async () => {
+  it('copies the composed prompt for this milestone, Org append included, and tracks the copy (ac-41, ac-4)', async () => {
     tagAc(AC(41));
     tagAc(AC(4));
+    org.blocks = [ORG_BLOCK];
     const user = userEvent.setup();
     const writeText = stubClipboard();
     renderBox();
 
     await user.click(screen.getByRole('button', { name: /Copy prompt for a coding agent/ }));
     const dialog = await screen.findByRole('dialog');
-    const expected = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: MILESTONE_PROMPT_BUTTON_ID, context: CONTEXT })!;
+    const expected = toButtonPrompt({
+      dataset: BASE_SCAFFOLD,
+      buttonId: MILESTONE_PROMPT_BUTTON_ID,
+      context: CONTEXT,
+      orgBlocks: [ORG_BLOCK],
+    })!;
     expect(dialog.querySelector('pre')!.textContent).toBe(expected);
     expect(expected).toContain(CONTEXT.milestoneRef);
     expect(expected).toContain(CONTEXT.tag);
+    expect(expected).toContain('ORG: label new Specs with the team name.');
     expect(expected).toMatch(/draft a Spec for each missing piece/i);
 
     await user.click(within(dialog).getByRole('button', { name: 'Copy prompt' }));

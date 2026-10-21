@@ -71,6 +71,14 @@ describe('spec-590 — the milestone coding-agent Prompt Button (ac-41, ac-4)', 
     expect(text).toMatch(/ask before/i);
   });
 
+  it('names a Spec already in another milestone and leaves moving it to a person, with a reason (ac-4)', () => {
+    tagAc(AC(4));
+    const { text } = node()!;
+    expect(text).toMatch(/already in another milestone/);
+    expect(text).toMatch(/moves it out of that milestone/);
+    expect(text).toMatch(/milestone page, where the reason for the move is recorded/);
+  });
+
   it('names no language, framework, path or tool, and no bare handle (std-22, ac-41)', () => {
     tagAc(AC(41));
     tagAc(AC(4));
