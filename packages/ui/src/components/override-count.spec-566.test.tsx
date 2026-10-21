@@ -234,12 +234,12 @@ describe('ac-22 — the row-fed surfaces take it as a prop', () => {
     // Vacuity guard on the DEFAULT. Without the prop the panel says nothing —
     // which is exactly what broken plumbing would produce, so the positive case
     // below is the only thing that distinguishes wired from unwired.
-    const bare = render(<AcPanel docId="doc-uuid" />);
+    const bare = render(<AcPanel canWrite docId="doc-uuid" />);
     const bareHeader = await bare.findByTestId('ac-unified-header');
     expect(bareHeader).not.toHaveTextContent('override');
     bare.unmount();
 
-    render(<AcPanel docId="doc-uuid" gateOverrides={2} />);
+    render(<AcPanel canWrite docId="doc-uuid" gateOverrides={2} />);
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent(
       '2 gate overrides',

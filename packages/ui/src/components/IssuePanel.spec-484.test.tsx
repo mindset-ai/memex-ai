@@ -59,7 +59,7 @@ beforeEach(() => {
 describe('spec-484: IssuePanel body markdown', () => {
   it('ac-10: the collapsed preview stays PLAIN (no li / no strong, literal syntax)', async () => {
     tagAc(AC(10));
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const card = await screen.findByTestId('issue-card');
     // Collapsed by default — the clamped preview is a plain <p>.
     const preview = card.querySelector('.line-clamp-2');
@@ -73,7 +73,7 @@ describe('spec-484: IssuePanel body markdown', () => {
   it('ac-8 / ac-13: the expanded body routes through the markdown renderer (li + strong)', async () => {
     tagAc(AC(8));
     tagAc(AC(13));
-    render(<IssuePanel docId="doc-1" />);
+    render(<IssuePanel canWrite canEdit docId="doc-1" />);
     const card = await screen.findByTestId('issue-card');
     // spec-558 dec-1: the title strip is the click target now, not the card.
     fireEvent.click(within(card).getByTestId('issue-strip'));

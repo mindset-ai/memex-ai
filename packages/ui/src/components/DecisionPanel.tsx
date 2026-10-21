@@ -45,7 +45,7 @@ interface DecisionPanelProps {
    * the comment composer in each tray. The decision content stays fully
    * readable. Defaults to true so member call sites are unchanged.
    */
-  canWrite?: boolean;
+  canWrite: boolean;
   /**
    * spec-118 t-6: when false (a reviewer — write access to the Memex but a
    * reviewer posture on this Spec), the forward-driving controls are
@@ -54,7 +54,7 @@ interface DecisionPanelProps {
    * stays available so reviewers can still comment and @mention. Defaults to
    * true so existing editor call sites are unchanged.
    */
-  canEdit?: boolean;
+  canEdit: boolean;
   /**
    * spec-164 dec-3: the Spec's current phase. While the Spec is still in
    * `draft` AND no decisions exist, the panel gates the *invitation* — an
@@ -73,7 +73,7 @@ interface DecisionPanelProps {
   orgBlocks?: readonly GuidanceBlock[];
 }
 
-export function DecisionPanel({ docId, decisions, gateOverrides = 0, reopens = 0, commentsByDecision = {}, forceShowComments: _forceShowComments, onCommentsChange, onUpdate, highlightDecisionHandle, onJumpToAc, canWrite = true, canEdit = true, specPhase, promptContext, orgBlocks }: DecisionPanelProps) {
+export function DecisionPanel({ docId, decisions, gateOverrides = 0, reopens = 0, commentsByDecision = {}, forceShowComments: _forceShowComments, onCommentsChange, onUpdate, highlightDecisionHandle, onJumpToAc, canWrite, canEdit, specPhase, promptContext, orgBlocks }: DecisionPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const chat = useChat();

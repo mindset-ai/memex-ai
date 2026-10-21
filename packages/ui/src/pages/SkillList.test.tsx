@@ -17,6 +17,19 @@ const AC61 = 'mindset-prod/memex-building-itself/specs/spec-300/acs/ac-61';
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 const fetchSkillsMock = vi.fn();
+// spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
+// default true (a member), lets a test render the read-only viewer.
+const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+vi.mock('../hooks/useMemexAccess', () => ({
+  useMemexAccess: () => ({
+    isAuthenticated: true,
+    membership: null,
+    canWrite: mockCanWrite.value,
+    isReadOnly: !mockCanWrite.value,
+    isVisitedReadOnly: !mockCanWrite.value,
+  }),
+}));
+
 vi.mock('../api/skills', async () => {
   const actual = await vi.importActual<typeof import('../api/skills')>('../api/skills');
   return { ...actual, fetchSkills: (...a: unknown[]) => fetchSkillsMock(...a) };
@@ -61,6 +74,7 @@ function skill(overrides: Partial<SkillListItem> = {}): SkillListItem {
 }
 
 beforeEach(() => {
+  mockCanWrite.value = true;
   vi.clearAllMocks();
 });
 
@@ -189,5 +203,23 @@ describe('SkillList', () => {
     await waitFor(() =>
       expect(fetchSkillsMock.mock.calls.length).toBeGreaterThan(before),
     );
+  });
+});
+
+describe('SkillList — read-only viewer (spec-596 ac-6)', () => {
+  it('shows the empty state but no create control', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    mockCanWrite.value = false;
+    fetchSkillsMock.mockResolvedValueOnce([]);
+
+    render(
+      <MemoryRouter>
+        <SkillList />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('skills-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('skills-empty-cta')).toBeNull();
+    expect(screen.queryByTestId('new-skill-button')).toBeNull();
   });
 });

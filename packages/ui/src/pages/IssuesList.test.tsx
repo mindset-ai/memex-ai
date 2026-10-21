@@ -27,6 +27,19 @@ const AC_TYPE_PILL = 'mindset-prod/memex-building-itself/specs/spec-158/acs/ac-9
 // the scope/phase/type params and the status the Close menu sends.
 const fetchMemexIssuesMock = vi.hoisted(() => vi.fn());
 const updateIssueStatusMock = vi.hoisted(() => vi.fn());
+// spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
+// default true (a member), lets a test render the read-only viewer.
+const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+vi.mock('../hooks/useMemexAccess', () => ({
+  useMemexAccess: () => ({
+    isAuthenticated: true,
+    membership: null,
+    canWrite: mockCanWrite.value,
+    isReadOnly: !mockCanWrite.value,
+    isVisitedReadOnly: !mockCanWrite.value,
+  }),
+}));
+
 vi.mock('../api/client', () => ({
   fetchMemexIssues: (...args: unknown[]) => fetchMemexIssuesMock(...args),
   updateIssueStatusApi: (...args: unknown[]) => updateIssueStatusMock(...args),
@@ -113,6 +126,7 @@ function renderPage(initialEntries: string[] = ['/acme/main/issues']) {
 }
 
 beforeEach(() => {
+  mockCanWrite.value = true;
   vi.clearAllMocks();
   fetchMemexIssuesMock.mockResolvedValue([]);
   updateIssueStatusMock.mockResolvedValue({});
@@ -574,5 +588,21 @@ describe('IssuesList — phase display names (spec-164)', () => {
     ]);
     renderPage();
     expect(await screen.findByTestId('issues-spec-phase')).toHaveTextContent('Specify');
+  });
+});
+
+describe('IssuesList — read-only viewer (spec-596 ac-6)', () => {
+  it('lists the issues but offers no Convert / Close actions', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    mockCanWrite.value = false;
+    fetchMemexIssuesMock.mockResolvedValueOnce([
+      issue({ id: 'i-1', seq: 1, spec: { docId: 'd-3', handle: 'spec-3', title: 'Auth flow', status: 'build' } }),
+    ]);
+
+    renderPage();
+
+    expect(await screen.findAllByTestId('issue-row')).toHaveLength(1);
+    expect(screen.queryByTestId('issue-row-actions')).toBeNull();
+    expect(screen.queryByTestId('issue-convert-spec')).toBeNull();
   });
 });

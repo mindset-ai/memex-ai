@@ -95,13 +95,13 @@ describe('row-based surfaces', () => {
     tagAc(AC(16));
     tagAc(AC(6));
     vi.mocked(fetchAcsForBrief).mockResolvedValueOnce(withRevised());
-    const { unmount } = render(<AcPanel docId="doc-uuid" />);
+    const { unmount } = render(<AcPanel canWrite docId="doc-uuid" />);
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent('1 revised');
     unmount();
 
     vi.mocked(fetchAcsForBrief).mockResolvedValueOnce(reproven());
-    render(<AcPanel docId="doc-uuid" />);
+    render(<AcPanel canWrite docId="doc-uuid" />);
     const clean = await screen.findByTestId('ac-unified-header');
     expect(clean).not.toHaveTextContent('revised');
   });
