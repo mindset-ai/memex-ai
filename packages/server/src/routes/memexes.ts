@@ -9,6 +9,8 @@
 //      a `memex`/`updated` event on the unified bus per std-8. The change takes
 //      effect on the next read immediately (no cache between the write and
 //      `canReadMemex`'s load).
+//      spec-590 t-10 adds the two Milestones settings to the same PATCH, plus their
+//      dry run, POST /:id/milestone-settings/check, behind the same strict stack.
 //
 //   2. GET /:id — the public-readable Memex view, behind the PERMISSIVE session
 //      layer (`publicSessionMiddleware`), so anonymous callers reach the handler
@@ -19,12 +21,12 @@
 //
 // Mounted ONCE in app.ts at /api/:namespace/:memex/memexes. We attach the
 // session/auth middleware with HONO METHOD ROUTING (`.on('GET', …)` /
-// `.on('PATCH', …)`) rather than a method-agnostic `.use('*')`, so the strict
+// `.on('PATCH', …)` / `.on('POST', …)`) rather than a method-agnostic `.use('*')`, so the strict
 // admin stack NEVER runs for a public GET and the permissive layer never runs
 // for a write. That separation is the whole point — a single `.use('*')` would
 // leak one verb's policy onto the other.
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import {
   type SessionEnv,
@@ -33,15 +35,21 @@ import {
 } from "../middleware/session.js";
 import { adminGate } from "../middleware/permissions.js";
 import { canReadMemex, canWriteMemex } from "../mcp/auth.js";
+import type { Memex } from "../db/schema.js";
 import {
+  MilestoneSettingsClashError,
+  applyMilestoneSettings,
+  checkMilestoneSettings,
   getMemexById,
   isMemexVisibility,
   updateMemexVisibility,
   updateMemexName,
   renameMemexSlug,
+  type MilestoneSettingsChange,
 } from "../services/memexes.js";
 import { recordPublicMemexVisit } from "../services/users.js";
 import { ConflictError, NotFoundError, ValidationError } from "../types/errors.js";
+import { restCtx } from "./_actor-ctx.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 
@@ -76,6 +84,45 @@ memexesRouter.on("PATCH", "/*", async (c, next) => {
   if (!c.get("memex")) return next();
   return adminGate(c, next);
 });
+// spec-590 t-10: POST carries the Milestones settings dry run, which is as admin-only
+// as the PATCH it previews — the same strict session + admin gate, per verb.
+memexesRouter.on("POST", "/*", async (c, next) => {
+  if (!c.get("memex")) return next();
+  return sessionMiddleware(c, next);
+});
+memexesRouter.on("POST", "/*", async (c, next) => {
+  if (!c.get("memex")) return next();
+  return adminGate(c, next);
+});
+
+/** The Memex as every route here returns it. The two Milestones settings (spec-590
+ *  t-10) ride along so the settings page and the sidebar read them from the same GET. */
+function memexBody(memex: Memex) {
+  return {
+    id: memex.id,
+    namespaceId: memex.namespaceId,
+    slug: memex.slug,
+    name: memex.name,
+    visibility: memex.visibility,
+    milestonesEnabled: memex.milestonesEnabled,
+    milestoneTagGroup: memex.milestoneTagGroup,
+  };
+}
+
+// The wire names of the two Milestones settings, mapped onto the service's change.
+const MILESTONE_FIELDS = ["milestones_enabled", "milestone_tag_group"] as const;
+type MilestoneField = (typeof MILESTONE_FIELDS)[number];
+
+function milestoneChange(field: MilestoneField, body: Record<string, unknown>): MilestoneSettingsChange {
+  return field === "milestones_enabled"
+    ? { milestonesEnabled: body.milestones_enabled as boolean }
+    : { milestoneTagGroup: body.milestone_tag_group as string };
+}
+
+/** The clash refusal: 409 with the check, so the dialog lists "Update these first". */
+function clashBody(err: MilestoneSettingsClashError) {
+  return { error: err.message, code: err.code, check: err.check };
+}
 
 // GET / — slug-based readability probe for the path-resolved Memex. Unlike
 // GET /:id (which needs the UUID), this resolves the Memex from the URL tenant
@@ -93,15 +140,7 @@ memexesRouter.get("/", async (c, next) => {
   const allowed = await canReadMemex(userId, memex.id).catch(() => false);
   if (!allowed) return c.json({ error: "Not found" }, 404);
 
-  return c.json({
-    memex: {
-      id: memex.id,
-      namespaceId: memex.namespaceId,
-      slug: memex.slug,
-      name: memex.name,
-      visibility: memex.visibility,
-    },
-  });
+  return c.json({ memex: memexBody(memex) });
 });
 
 // GET /:id — read a single Memex's public-facing shape. Anonymous-friendly:
@@ -142,65 +181,67 @@ memexesRouter.get("/:id", async (c, next) => {
     }
   }
 
-  return c.json({
-    memex: {
-      id: memex.id,
-      namespaceId: memex.namespaceId,
-      slug: memex.slug,
-      name: memex.name,
-      visibility: memex.visibility,
-    },
-  });
+  return c.json({ memex: memexBody(memex) });
 });
 
+/**
+ * The shared front half of the two admin writes: the collision guard's caller has
+ * already checked ctx.memex. The `:id` MUST be the memex resolved from the URL path
+ * (the one adminGate authorized via currentMemexId); a DIFFERENT memex is a 404 — the
+ * admin gate only proves admin rights on the path-resolved memex, never on an arbitrary
+ * id in the body/param (std-7: 404, not 403). Returns the JSON body, or the response.
+ */
+async function adminBody(c: Context<Env>): Promise<Record<string, unknown> | Response> {
+  const currentMemexId = c.get("currentMemexId");
+  if (!currentMemexId || currentMemexId !== c.req.param("id")) {
+    return c.json({ error: "Not found" }, 404);
+  }
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ error: "invalid body", code: "validation_error" }, 400);
+  }
+  return body as Record<string, unknown>;
+}
+
+/** Exactly one of `allowed` present in the body, or null. */
+function onlyField<F extends string>(body: Record<string, unknown>, allowed: readonly F[]): F | null {
+  const present = allowed.filter((k) => body[k] !== undefined);
+  return present.length === 1 ? present[0] : null;
+}
+
+const PATCH_FIELDS = ["visibility", "name", "slug", ...MILESTONE_FIELDS] as const;
+
 // PATCH /:id — mutate exactly one Memex setting per request: { visibility } |
-// { name } | { slug } (spec-479 D-2). visibility flips public/private, name is
-// a cosmetic display rename, slug is the URL rename (writes a memex_rename
-// redirect so old links forward, std-10 §7).
-//
-// The `:id` MUST be the memex resolved from the URL path (the one adminGate
-// authorized via currentMemexId). Editing a DIFFERENT memex through this route
-// is rejected with 404 — the admin gate only proves admin rights on the
-// path-resolved memex, never on an arbitrary id in the body/param.
+// { name } | { slug } (spec-479 D-2) | { milestones_enabled } | { milestone_tag_group }
+// (spec-590 t-10). visibility flips public/private, name is a cosmetic display rename,
+// slug is the URL rename (writes a memex_rename redirect so old links forward, std-10
+// §7). milestones_enabled switches Milestones on or off; milestone_tag_group moves
+// every bound tag into the new group — both run the same check as POST
+// /:id/milestone-settings/check first and answer 409 with that check while a clash
+// remains (dec-12, dec-13). Every write is attributed to the admin (restCtx, std-32).
 memexesRouter.patch("/:id", async (c, next) => {
   // Collision guard — see the GET handler. No tenant memex resolved ⇒ not ours.
   if (!c.get("memex")) return next();
 
   const id = c.req.param("id");
-  const currentMemexId = c.get("currentMemexId");
+  const body = await adminBody(c);
+  if (body instanceof Response) return body;
 
-  // adminGate guarantees currentMemexId is set + role==='administrator'. Guard
-  // that the targeted :id is that same memex (std-7: don't let an admin of memex
-  // A mutate memex B by passing B's id here — 404, not 403).
-  if (!currentMemexId || currentMemexId !== id) {
-    return c.json({ error: "Not found" }, 404);
+  // Exactly one field per request. The settings UI (spec-479 D-2) saves each setting
+  // as an independent action, so the route does one thing per call — none or several
+  // is a 400.
+  const field = onlyField(body, PATCH_FIELDS);
+  if (!field) {
+    return c.json({ error: `provide exactly one of ${PATCH_FIELDS.join(", ")}`, code: "validation_error" }, 400);
   }
-
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return c.json({ error: "invalid body", code: "validation_error" }, 400);
-  }
-
-  // Exactly one field per request. The settings UI (spec-479 D-2) saves
-  // visibility, display name, and URL slug as independent actions, so the route
-  // does one thing per call — none or several is a 400.
-  const fields = (["visibility", "name", "slug"] as const).filter(
-    (k) => body[k] !== undefined,
-  );
-  if (fields.length !== 1) {
-    return c.json(
-      {
-        error: "provide exactly one of visibility, name, slug",
-        code: "validation_error",
-      },
-      400,
-    );
-  }
-  const field = fields[0];
 
   try {
-    const ctx = { channel: "rest_ui" as const };
-    let updated: Awaited<ReturnType<typeof updateMemexVisibility>>;
+    const ctx = restCtx(c);
+    if (field === "milestones_enabled" || field === "milestone_tag_group") {
+      const applied = await applyMilestoneSettings(id, milestoneChange(field, body), ctx);
+      return c.json({ memex: memexBody(applied.memex), check: applied.check });
+    }
+    let updated: Memex;
     if (field === "visibility") {
       if (!isMemexVisibility(body.visibility)) {
         return c.json(
@@ -220,16 +261,10 @@ memexesRouter.patch("/:id", async (c, next) => {
       }
       updated = await renameMemexSlug(id, body.slug, ctx);
     }
-    return c.json({
-      memex: {
-        id: updated.id,
-        namespaceId: updated.namespaceId,
-        slug: updated.slug,
-        name: updated.name,
-        visibility: updated.visibility,
-      },
-    });
+    return c.json({ memex: memexBody(updated) });
   } catch (err) {
+    // A Milestones change refused while a clash remains: the check rides along.
+    if (err instanceof MilestoneSettingsClashError) return c.json(clashBody(err), 409);
     // Slug already taken, or reserved by a prior rename's redirect (D-4).
     if (err instanceof ConflictError) {
       return c.json({ error: err.message, code: "conflict" }, 409);
@@ -240,11 +275,38 @@ memexesRouter.patch("/:id", async (c, next) => {
     }
     if (err instanceof ValidationError) {
       // Bad input reaching the service (empty name, invalid slug format, same
-      // slug). updateMemexVisibility only ever throws ValidationError for a
-      // vanished memex, so keep that branch's prior 404 behaviour.
+      // slug, a blank or malformed tag group). updateMemexVisibility only ever
+      // throws ValidationError for a vanished memex, so keep that branch's prior
+      // 404 behaviour.
       if (field === "visibility") return c.json({ error: "Not found" }, 404);
       return c.json({ error: err.message, code: "validation_error" }, 400);
     }
+    throw err;
+  }
+});
+
+// POST /:id/milestone-settings/check — the dry run behind "Change…" and the Milestones
+// switch (spec-590 t-10; Design & UX § Memex settings). Body: exactly one of
+// { milestones_enabled } | { milestone_tag_group }, as PATCH takes it. Answers 200
+// { check } whether or not it is clear — `check.ok` says which, `check.summary` reads
+// "Renames N tags (used on M Specs)", "Ready", or "Update these first" over
+// `check.clashes`. Writes nothing. Org admin only, like the PATCH it previews.
+memexesRouter.post("/:id/milestone-settings/check", async (c, next) => {
+  if (!c.get("memex")) return next();
+
+  const body = await adminBody(c);
+  if (body instanceof Response) return body;
+  const field = onlyField(body, MILESTONE_FIELDS);
+  if (!field) {
+    return c.json({ error: `provide exactly one of ${MILESTONE_FIELDS.join(", ")}`, code: "validation_error" }, 400);
+  }
+
+  try {
+    const check = await checkMilestoneSettings(c.req.param("id"), milestoneChange(field, body));
+    return c.json({ check });
+  } catch (err) {
+    if (err instanceof NotFoundError) return c.json({ error: "Not found" }, 404);
+    if (err instanceof ValidationError) return c.json({ error: err.message, code: "validation_error" }, 400);
     throw err;
   }
 });

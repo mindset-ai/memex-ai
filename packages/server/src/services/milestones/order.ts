@@ -44,15 +44,16 @@
 // KEY UPDATE in ONE statement ordered by id, BEFORE the membership and keys are re-read
 // and re-checked, so the plan is computed from rows nobody else can move until commit.
 // Why it cannot form a cycle:
-//   - placeSpecs locks its rows FOR UPDATE, also in one statement ordered by id; the two
-//     modes conflict, so they queue, always in the same order — no cycle.
+//   - placeSpecs locks its rows FOR NO KEY UPDATE too (spec-590 t-24), also in one
+//     statement ordered by id; the mode conflicts with itself, so they queue, always in
+//     the same order — no cycle.
 //   - the tag path holds ONE Spec row (FOR NO KEY UPDATE), then waits only for the
 //     tag-scope advisory lock, which this write never takes. The holders of that lock
 //     EXCLUSIVE never wait on this write: a rename touches no documents row, Start locks
 //     only its milestones row (which this write does not lock), and createMilestone's FK
 //     checks take KEY SHARE on Specs, which FOR NO KEY UPDATE does not block. That last
-//     point is why the mode is NO KEY UPDATE, not placeSpecs' FOR UPDATE: with FOR
-//     UPDATE, "order holds A and waits for B; the apply holds B and waits for the
+//     point is why the mode is NO KEY UPDATE, not FOR UPDATE (and why t-24 moved
+//     placeSpecs to it as well): with FOR UPDATE, "order holds A and waits for B; the apply holds B and waits for the
 //     advisory lock; the create holds it and waits for KEY SHARE on A" is a cycle.
 //   - a phase change or any other single-row writer holds one row — no cycle.
 // The re-check is exact only for changes that take a member's row lock: going Done or
