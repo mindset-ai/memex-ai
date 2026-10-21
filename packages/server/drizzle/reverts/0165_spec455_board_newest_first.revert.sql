@@ -1,10 +1,11 @@
 -- spec-455 t-9: revert 0165 — a new Spec lands at the BOTTOM of its Memex again.
 --
 -- What it does: documents_assign_board_key goes back to 0163's body (verbatim, below),
--- then the four functions 0165 added (three key functions and board_key_compact) are
--- dropped. The trigger function comes FIRST because it calls board_key_below and
--- board_key_compact, and plpgsql resolves calls at run time: dropping them under the
--- new body would make every key-less Spec insert fail.
+-- then the five functions 0165 added (three key functions, board_key_lock_id and
+-- board_key_compact) are dropped. The trigger function comes FIRST because it calls
+-- them, and plpgsql resolves calls at run time: dropping them under the new body would
+-- make every key-less Spec insert fail. placeSpecs (board-placement.ts) also calls
+-- board_key_lock_id: revert that code with this file, or every placement fails.
 --
 -- What it leaves alone: every board_key. 0165's newest-first seed, every drag made since
 -- and every compaction are kept, along with their placement attribution. Each key is a valid key under
@@ -44,7 +45,8 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION IF EXISTS board_key_compact(uuid);
+DROP FUNCTION IF EXISTS board_key_compact(uuid, boolean);
+DROP FUNCTION IF EXISTS board_key_lock_id(uuid);
 DROP FUNCTION IF EXISTS board_key_below(text, text);
 DROP FUNCTION IF EXISTS board_key_between(text, text);
 DROP FUNCTION IF EXISTS board_key_before(text);

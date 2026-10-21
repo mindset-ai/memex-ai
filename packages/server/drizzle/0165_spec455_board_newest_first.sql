@@ -37,8 +37,12 @@
 --   thousands of pairs (seeded random, a 0/1/z alphabet for the floor and second-step
 --   paths, ties, prefixes, long keys, the cap) by
 --   board-key-sql-parity.spec-455.integration.test.ts (ac-25).
---   4. `board_key_compact(memex_id)`: ORDER-PRESERVING COMPACTION of one Memex. It locks
---      that Memex's Spec rows in id order (FOR NO KEY UPDATE, placement's order), then
+--   4. `board_key_compact(memex_id, nowait)`: ORDER-PRESERVING COMPACTION of one Memex.
+--      `board_key_lock_id(memex_id)` beside it is the per-Memex advisory lock key,
+--      hashtextextended(memex_id::text, 455) — the ONE definition; placeSpecs calls it
+--      too (see CONCURRENCY). Compaction locks
+--      that Memex's Spec rows in id order (FOR NO KEY UPDATE, placement's order; with
+--      nowait = true, the trigger's mode, a locked row raises 55P03 instead), then
 --      one UPDATE rewrites every Spec key (archived included) to boardSeedKey(n), n the
 --      row's position in `ORDER BY board_key, id` — the board order is exactly what it
 --      was, only the keys are short again (5 characters, 62 units apart). It writes
@@ -99,8 +103,17 @@
 --     • drafts only, 4,000 creations:            1 compaction (at ~3,600)
 --     • create-then-advance, 1,000 cycles:       16 compactions (one per ~63)
 --     • create 3, advance the newest, 1,000:     5 compactions (one per ~200)
---   A compaction rewrites the Memex's Specs once: 16–34 ms for 600 Specs all re-keyed;
---   a compacting insert averaged 17–20 ms on a 600-Spec Memex against a 3–4 ms median.
+--   A compaction rewrites the Memex's Specs once. Measured locally, every Spec re-keyed:
+--   600 Specs 16–60 ms, 5,000 about 230 ms, 20,000 about 1.4 s (the reviewer's
+--   cost.mjs); a compacting insert averaged 17–20 ms on a 600-Spec Memex against a 3–4 ms
+--   median insert. That ceiling is accepted: the largest Memex holds hundreds of Specs,
+--   compaction happens at most about once per 63 creations even in the worst pattern
+--   (once per ~3,600 in the ordinary one), it never waits on anyone (below), and a
+--   whole-Memex rewrite is the one shape that is simple to prove order-preserving.
+--   Windowed compaction — re-keying only the crowded run, as placement's widening
+--   planner does — would cut the cost but is a second planner in plpgsql (placement's
+--   is TypeScript, and does not fall out for the trigger), so it is not built now.
+--
 
 --   TIES. P is the largest key STRICTLY below F's, not the row immediately before F in
 --   (board_key, id) order. The two are the same row unless a Spec of another phase is
@@ -114,25 +127,54 @@
 --   characters lies above P and below F. The trigger catches exactly that SQLSTATE
 --   (invalid_parameter_value — never WHEN OTHERS: any other error is a defect and must
 --   abort the insert) and compacts, after which a 5-character key always exists. The
---   compaction first takes the Memex's Spec row locks with NOWAIT: an insert never waits
---   on, or deadlocks with, a placement holding some of those rows. If a row is locked,
---   compaction is DEFERRED (a NOTICE) to a later insert, and this one keeps its key if
---   it is a valid one (at most 256 characters, just past the headroom). Only when it has
+--   compaction never waits: it TRIES the Memex's advisory lock exclusively, then takes
+--   the Memex's Spec row locks with NOWAIT. If another transaction holds the advisory
+--   lock (an open placement or insert of this Memex) or any of those rows, the refusal
+--   is 55P03 and compaction is DEFERRED (a NOTICE) to a later insert; this one keeps its
+--   key if it is a valid one (at most 256 characters, just past the headroom). A
+--   lock_timeout expiry is also 55P03 and is also treated as a deferral, which is
+--   harmless: nothing was written. Only when it has
 --   none — the cap reached AND compaction deferred — does the trigger RAISE a WARNING
 --   naming the Memex, the status and the lengths of F and P (std-50 / std-53: never
 --   silent) and fall back to the bottom key, board_key_after(max), so the insert still
 --   never fails. That fallback itself can raise only if the Memex's max is 'z' × 256,
 --   exactly as 0163's trigger could.
 --
+--   CONCURRENCY. A compaction replaces every key of a Memex, so a key computed from the
+--   keys BEFORE it must never be written AFTER it. Two races did exactly that (both
+--   reproduced): a placement that read the board and planned its keys while a compacting
+--   insert was open, then wrote them after it committed (the Spec landed far from the
+--   drop); and an insert whose trigger read P and F while another transaction's
+--   compaction was uncommitted, then committed a pre-compaction key (far from the top
+--   of its column, past the headroom). The per-Memex advisory lock board_key_lock_id
+--   closes both:
+--     • the trigger, and placeSpecs inside its transaction, take it SHARED before reading
+--       the board. SHARED holders never block each other: inserts and placements of one
+--       Memex run side by side as before.
+--     • compaction takes it EXCLUSIVE with a try that never waits (a transaction's own
+--       SHARED hold does not block its own try; anyone else's does, and compaction is
+--       deferred). Held until the compacting transaction commits.
+--   So a reader either runs before a compaction starts (and the compaction is deferred
+--   while it holds the lock) or waits for that compaction's transaction to commit — the
+--   one wait in the scheme, normally tens of ms — and then reads the compacted keys:
+--   under READ COMMITTED every statement in the (VOLATILE) trigger function takes a new
+--   snapshot, so the lookups after the lock see the committed compaction (proven with
+--   two connections in board-key-concurrency.spec-455.integration.test.ts). Assumes READ
+--   COMMITTED, the app's isolation level. A transaction that holds row locks from
+--   earlier statements and then waits for the advisory lock can still meet a deadlock
+--   with a compacting transaction; Postgres detects it and aborts one, which is retried.
+--
 --   std-8. Compaction rewrites other Specs' keys inside the inserting statement, not
---   through mutate(). It changes no order — nothing a reader shows moves — and the
---   creation's own bus event already makes the board refetch every Spec (SpecList
---   reloads on any document event), so the new keys reach the UI with the new Spec.
+--   through mutate(). It keeps their relative order, but concurrent readers holding the
+--   old keys see a mix of old and new keys until they refetch; the creation's own bus
+--   event makes the board refetch every Spec (SpecList reloads on any document event),
+--   and a failed placement refetches too (useSpecBoard), so the board converges on the
+--   server's keys.
 
 -- ── STD-39, LOCK PROFILE ──
 --   apply-hand-migrations.mjs runs a file's statements in ONE transaction, and locks
 --   accumulate until COMMIT.
---   • CREATE OR REPLACE FUNCTION ×5: catalogue-only, no table lock.
+--   • CREATE OR REPLACE FUNCTION ×6: catalogue-only, no table lock.
 --   • The guard: one aggregate over the Spec rows under ACCESS SHARE.
 --   • The lock step: SELECT … ORDER BY id FOR NO KEY UPDATE over the Spec rows (ROW
 --     SHARE on documents, which blocks no reads, inserts or updates of other rows) takes
@@ -181,11 +223,13 @@
 --   Plus the key arithmetic (one or two widths for the keys a board holds, each a few
 --   string builtins), and the entry into one plpgsql EXCEPTION block (a subtransaction
 --   that writes nothing, so it is never assigned an XID). RARELY (the measured
---   frequencies above) the insert also compacts its Memex: one NOWAIT lock pass over that
---   Memex's Spec rows and one UPDATE of those whose key changes — bounded by that
---   Memex's Spec count, measured 16–34 ms for 600 Specs; its row locks are held to the
---   inserting transaction's COMMIT, so a drag of one of those Specs waits that long.
---   UPDATEs fire nothing, as before.
+--   frequencies above) the insert also compacts its Memex: one exclusive advisory try, one
+--   NOWAIT lock pass over that Memex's Spec rows and one UPDATE of those whose key
+--   changes — bounded by that Memex's Spec count (see the measured ceiling above). The
+--   advisory and row locks are held to the inserting transaction's COMMIT, so a
+--   placement or insert in that Memex waits that long. Every key-less Spec insert also
+--   takes the SHARED advisory lock: an in-memory lock, free when uncontended. UPDATEs
+--   fire nothing, as before.
 --
 -- ── RLS (std-36) — WHY THE TRIGGER STAYS SECURITY INVOKER ──
 --   0163's argument holds unchanged for the new lookups: as the runtime role memex_app
@@ -440,9 +484,23 @@ END;
 $$;
 --> statement-breakpoint
 
+-- The per-Memex advisory lock key: the ONE definition. The trigger and placeSpecs
+-- (board-placement.ts, which calls this function) hold it SHARED while they read the
+-- board and write keys from it; a compaction holds it EXCLUSIVE. See CONCURRENCY.
+CREATE OR REPLACE FUNCTION board_key_lock_id(p_memex_id uuid)
+RETURNS bigint
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = public, pg_temp
+AS $$
+  SELECT hashtextextended(p_memex_id::text, 455)
+$$;
+--> statement-breakpoint
+
 -- Order-preserving compaction: one Memex's Spec keys rewritten to short seeds, the
 -- board order unchanged. See item 4 of the header.
-CREATE OR REPLACE FUNCTION board_key_compact(p_memex_id uuid)
+CREATE OR REPLACE FUNCTION board_key_compact(p_memex_id uuid, p_nowait boolean DEFAULT false)
 RETURNS integer
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -450,11 +508,20 @@ AS $$
 DECLARE
   v_rekeyed integer;
 BEGIN
-  -- Lock first, in id order (placement's order), then write once.
-  PERFORM 1 FROM documents
-    WHERE memex_id = p_memex_id AND doc_type = 'spec'
-    ORDER BY id
-    FOR NO KEY UPDATE;
+  -- Lock first, in id order (placement's order), then write once. p_nowait (the
+  -- trigger's mode): a locked row raises 55P03 instead of waiting, and the UPDATE
+  -- below then touches only rows this pass already holds.
+  IF p_nowait THEN
+    PERFORM 1 FROM documents
+      WHERE memex_id = p_memex_id AND doc_type = 'spec'
+      ORDER BY id
+      FOR NO KEY UPDATE NOWAIT;
+  ELSE
+    PERFORM 1 FROM documents
+      WHERE memex_id = p_memex_id AND doc_type = 'spec'
+      ORDER BY id
+      FOR NO KEY UPDATE;
+  END IF;
   -- boardSeedKey holds n < 31·62³; past it the expression wraps. Unreachable (no Memex
   -- is near 7,388,168 Specs), so it is a no-op rather than an error inside an insert.
   IF (SELECT count(*) FROM documents WHERE memex_id = p_memex_id AND doc_type = 'spec') >= 7388168 THEN
@@ -561,6 +628,10 @@ DECLARE
   v_rekeyed integer;
 BEGIN
   IF NEW.doc_type = 'spec' AND NEW.board_key IS NULL THEN
+    -- Hold this Memex SHARED before reading it: no compaction can be open while we read
+    -- and write, and if one was, this waits for its COMMIT and every statement below
+    -- (each with its own snapshot, READ COMMITTED) sees the compacted keys.
+    PERFORM pg_advisory_xact_lock_shared(board_key_lock_id(NEW.memex_id));
     -- The board's columnOf: review renders in Specify, implementation in Build.
     v_column := CASE
                   WHEN NEW.status IN ('specify', 'review')       THEN ARRAY['specify', 'review']
@@ -590,19 +661,21 @@ BEGIN
         EXIT WHEN v_key IS NOT NULL AND length(v_key) <= 64;
         EXIT WHEN v_pass = 2;
         -- The gap above F is crowded: compact this Memex's keys, order unchanged, and
-        -- answer again from short seeds. NOWAIT: an insert never waits on (or deadlocks
-        -- with) a placement holding Spec rows; compaction is deferred to a later insert.
+        -- answer again from short seeds. Never waits: the Memex EXCLUSIVE is a try (our
+        -- own SHARED hold does not block it; anyone else's does) and the row locks are
+        -- NOWAIT. Either refusal is 55P03, and compaction is deferred to a later insert.
+        -- Inside this block, so a refused compaction releases what it took.
         BEGIN
-          PERFORM 1 FROM documents
-            WHERE memex_id = NEW.memex_id AND doc_type = 'spec'
-            ORDER BY id
-            FOR NO KEY UPDATE NOWAIT;
-          v_rekeyed := board_key_compact(NEW.memex_id);
+          IF NOT pg_try_advisory_xact_lock(board_key_lock_id(NEW.memex_id)) THEN
+            RAISE EXCEPTION 'another transaction is reading or placing this Memex''s board'
+              USING ERRCODE = 'lock_not_available';
+          END IF;
+          v_rekeyed := board_key_compact(NEW.memex_id, true);
           RAISE NOTICE 'spec-455 board key: compacted % Spec keys in memex % (the top of the % column needed %)',
             v_rekeyed, NEW.memex_id, NEW.status,
             coalesce(length(v_key)::text || ' characters', 'over 256 characters');
         EXCEPTION WHEN lock_not_available THEN
-          RAISE NOTICE 'spec-455 board key: compaction of memex % deferred, a Spec row is locked (%)',
+          RAISE NOTICE 'spec-455 board key: compaction of memex % deferred (%)',
             NEW.memex_id, SQLERRM;
           EXIT;
         END;

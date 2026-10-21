@@ -285,7 +285,8 @@ describe("spec-455 ac-15: board_key, placement columns, CHECK and partial index"
       SELECT proname, prosecdef, proconfig, provolatile
         FROM pg_proc
        WHERE proname IN ('documents_assign_board_key', 'board_key_after', 'board_key_before',
-                         'board_key_between', 'board_key_below', 'board_key_compact', 'move_doc')
+                         'board_key_between', 'board_key_below', 'board_key_compact', 'board_key_lock_id',
+                         'move_doc')
        ORDER BY proname`)) as unknown as Array<{
       proname: string;
       prosecdef: boolean;
@@ -299,11 +300,12 @@ describe("spec-455 ac-15: board_key, placement columns, CHECK and partial index"
       "board_key_below",
       "board_key_between",
       "board_key_compact",
+      "board_key_lock_id",
       "documents_assign_board_key",
       "move_doc",
     ]);
     expect(byName.documents_assign_board_key.prosecdef).toBe(false);
-    for (const pure of ["board_key_after", "board_key_before", "board_key_between", "board_key_below"]) {
+    for (const pure of ["board_key_after", "board_key_before", "board_key_between", "board_key_below", "board_key_lock_id"]) {
       expect(byName[pure].prosecdef, pure).toBe(false);
       expect(byName[pure].provolatile, `${pure} is IMMUTABLE`).toBe("i");
     }
@@ -1010,7 +1012,7 @@ describe("spec-455 ac-7 / ac-25 / ac-17: a new Spec lands at the top of its own 
       .update(documents)
       .set({ placedByName: "Placer", placedChannel: "mcp", placedAt: day(6) })
       .where(eq(documents.id, placed.id));
-    await insertDoc(memexId, { docType: "document" });
+    const nonSpec = await insertDoc(memexId, { docType: "document" });
     await insertDoc(other, { status: "draft", boardKey: `Q${"r".repeat(80)}` });
     await insertDoc(other, { status: "draft", boardKey: "R" });
 
@@ -1031,6 +1033,8 @@ describe("spec-455 ac-7 / ac-25 / ac-17: a new Spec lands at the top of its own 
     expect(n).toBe(before.length);
     expect((await snapshot(memexId)).map(({ board_key: _k, ...rest }) => rest)).toEqual(placedBefore);
     expect(await snapshot(other)).toEqual(otherBefore);
+    // A non-Spec document is not on the board: it still has no key.
+    expect(await keyOf(nonSpec.id)).toBeNull();
     // Already compact: nothing to write.
     const [again] = (await db.execute(sql`SELECT board_key_compact(${memexId}::uuid) AS n`)) as unknown as Array<{
       n: number;
@@ -1256,7 +1260,7 @@ describe("spec-455: the revert script undoes 0165", () => {
       const leftovers = (await tx.execute(sql`
         SELECT proname FROM pg_proc
          WHERE proname IN ('board_key_between', 'board_key_before', 'board_key_below',
-                           'board_key_compact')`)) as unknown as unknown[];
+                           'board_key_compact', 'board_key_lock_id')`)) as unknown as unknown[];
       expect(leftovers).toHaveLength(0);
       expect(await allKeys(tx)).toBe(before);
       // 0163's rule again: a new Draft Spec takes the bottom key, not the top of Draft.

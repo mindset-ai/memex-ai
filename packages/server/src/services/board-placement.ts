@@ -26,7 +26,11 @@
 // Memex's: the message names only the handle the caller supplied.
 //
 // ATOMICITY AND LOCKING. The read of the order and every write commit in one
-// transaction. Before writing, the rows about to change — placed and re-keyed together —
+// transaction. Before the read, the transaction holds the Memex's advisory lock SHARED
+// (`board_key_lock_id`, 0165): placements and Spec inserts share it and never block each
+// other, while an insert's compaction (which rewrites every key of the Memex) takes it
+// EXCLUSIVE, so a placement waits at most for one compacting transaction and never plans
+// from keys a compaction is about to replace. Before writing, the rows about to change — placed and re-keyed together —
 // are locked with SELECT … ORDER BY id FOR NO KEY UPDATE, so two placements touching the
 // same Specs always lock them in the same order and cannot deadlock, whatever order their
 // callers named them in. 0165's re-seed and board_key_compact lock the same way. NO KEY
@@ -169,6 +173,10 @@ export async function placeSpecs(
       },
       () =>
         db.transaction(async (tx): Promise<PlacementResult> => {
+          // Hold the Memex SHARED before reading the board (0165's board_key_lock_id):
+          // a compaction rewrites every key under it EXCLUSIVE, so keys planned from
+          // this read can never be written over a compaction committed in between.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(board_key_lock_id(${memexId}::uuid))`);
           const rows = await tx
             .select({
               id: documents.id,
