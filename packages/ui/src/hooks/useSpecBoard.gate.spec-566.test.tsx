@@ -74,7 +74,7 @@ function setup() {
       setDocs: setDocs as never,
       canWrite: true,
       setDoneExpanded: vi.fn(),
-      reload: vi.fn(),
+      reload: vi.fn(async () => true),
     }),
   );
   return { hook, statusOf: () => docs[0]!.status };

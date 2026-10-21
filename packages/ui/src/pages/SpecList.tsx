@@ -234,6 +234,23 @@ export function SpecList() {
     }
   }, [searchParams, setSearchParams]);
 
+  // The one board fetch. A success also clears an earlier load error, so a board
+  // a failed live refetch took down comes back on the next good one.
+  const fetchBoard = useCallback(
+    () =>
+      fetchDocs('spec', {
+        include: ['acHealth', 'assignees', 'tags'],
+        ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+      })
+        // spec-455: no sort here. Each column orders itself at render
+        // (orderColumn): board order, or completion date for Done.
+        .then((data) => {
+          setDocs(data);
+          setError(null);
+        }),
+    [tagFilter],
+  );
+
   const loadDocs = useCallback(() => {
     // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
     // `useDocChangeStream` effect below already refetches `loadDocs` on every
@@ -247,16 +264,22 @@ export function SpecList() {
     // pre-develop unconditional attach). The tag facet is additive to the
     // docType filter; the server ANDs across scopes / ORs within a scope. Omit
     // the `tags` opt when no filter is selected so an empty facet never 400s.
-    fetchDocs('spec', {
-      include: ['acHealth', 'assignees', 'tags'],
-      ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
-    })
-      // spec-455: no sort here. Each column orders itself at render
-      // (orderColumn): board order, or completion date for Done.
-      .then((data) => setDocs(data))
+    fetchBoard()
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [tagFilter]);
+  }, [fetchBoard]);
+
+  // spec-455: the refetch after a failed placement reports whether it landed and
+  // never sets the page error — a transient failure must not replace the board
+  // with an error screen; the hook restores the card's key instead.
+  const reloadAfterPlacement = useCallback(
+    () =>
+      fetchBoard().then(
+        () => true,
+        () => false,
+      ),
+    [fetchBoard],
+  );
 
   // Default-collapsed Done column (dec-5). Drop targets stay live in the rail.
   // Resets on every mount — leaving Done open across navigations made the board
@@ -286,7 +309,7 @@ export function SpecList() {
     gateBlocked,
     clearGateBlocked,
     completeAfterOverride,
-  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded, reload: loadDocs });
+  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded, reload: reloadAfterPlacement });
 
   useEffect(() => { loadDocs(); }, [loadDocs]);
 

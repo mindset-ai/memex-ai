@@ -19,7 +19,9 @@ interface UseSpecBoardArgs {
   // Refetch the board from the server. After a failed placement the client's
   // captured key may no longer be the server's (another drag, or a compaction
   // that re-keyed the whole Memex), so the board reloads instead of guessing.
-  reload: () => void;
+  // Resolves true when the refetch landed, false when it failed — it must not
+  // surface its own error: a failed drag never takes the board down.
+  reload: () => Promise<boolean>;
 }
 
 /**
@@ -189,8 +191,9 @@ export function useSpecBoard({
    * success the server's key replaces the provisional one. On failure the board
    * is refetched rather than the captured key restored: that key may be stale (a
    * concurrent drag, or a compaction that re-keyed the Memex), and the refetch
-   * keeps a phase move that already succeeded. Either reply is dropped if a later
-   * move of the same card has started since.
+   * keeps a phase move that already succeeded. Only if the refetch fails too does
+   * the captured key come back — the best the client knows. Either reply is
+   * dropped if a later move of the same card has started since.
    */
   const place = async (doc: DocSummary, target: PlacementTarget, isLatest: () => boolean): Promise<boolean> => {
     try {
@@ -201,8 +204,9 @@ export function useSpecBoard({
     } catch (err) {
       console.error('Failed to place spec', err);
       if (isLatest()) {
-        reload();
         setNotice(`Couldn't move ${doc.handle}. It's back where it was.`);
+        const refreshed = await reload();
+        if (!refreshed && isLatest()) patchCard(doc.id, { boardKey: doc.boardKey });
       }
       return false;
     }

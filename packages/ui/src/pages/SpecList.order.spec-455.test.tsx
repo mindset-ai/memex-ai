@@ -413,3 +413,38 @@ describe('ac-9 — a placement made elsewhere re-sorts the open board', () => {
     await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d1', 'Title d2', 'Title d3']));
   });
 });
+
+describe('ac-1 — a failed drag never takes the board down', () => {
+  it('placement fails AND the refetch fails: the board still shows, the card back where it was', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderBoard();
+    placeSpecsMock.mockRejectedValue(new Error('placement failed'));
+    fetchDocsMock.mockRejectedValue(new Error('network down'));
+    dragOnto(d1, cardOf('Title d2'), 'upper');
+    await waitFor(() => expect(placeSpecsMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchDocsMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']));
+    expect(screen.getByTestId('kanban-board')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load specs/)).not.toBeInTheDocument();
+    err.mockRestore();
+  });
+
+  it('a later successful load clears an earlier load error', async () => {
+    tagAc(`${AC}/ac-9`);
+    await renderBoard();
+    // A live refetch fails: the error shows.
+    fetchDocsMock.mockRejectedValue(new Error('network down'));
+    await act(async () => {
+      stream.onChange?.();
+    });
+    await screen.findByText(/Failed to load specs/);
+    // The next one succeeds: the board is back.
+    fetchDocsMock.mockResolvedValue(BOARD);
+    await act(async () => {
+      stream.onChange?.();
+    });
+    await screen.findByTestId('kanban-board');
+    expect(screen.queryByText(/Failed to load specs/)).not.toBeInTheDocument();
+  });
+});

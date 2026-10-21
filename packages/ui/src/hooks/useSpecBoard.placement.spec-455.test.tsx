@@ -70,14 +70,20 @@ function dropEvent(docId: string) {
  * failed placement may differ from anything the client captured (another tab's drag, or
  * a compaction that re-keyed the whole Memex).
  */
-function setup({ canWrite = true, server = board() }: { canWrite?: boolean; server?: DocSummary[] } = {}) {
+function setup({
+  canWrite = true,
+  server = board(),
+  refetchFails = false,
+}: { canWrite?: boolean; server?: DocSummary[]; refetchFails?: boolean } = {}) {
   let docs = board();
   const setDocs = vi.fn((next: unknown) => {
     docs =
       typeof next === 'function' ? (next as (p: DocSummary[]) => DocSummary[])(docs) : (next as DocSummary[]);
   });
-  const reload = vi.fn(() => {
+  const reload = vi.fn(async () => {
+    if (refetchFails) return false;
     docs = server.map((d) => ({ ...d }));
+    return true;
   });
   const hook = renderHook(() =>
     useSpecBoard({ docs, setDocs: setDocs as never, canWrite, setDoneExpanded: vi.fn(), reload }),
@@ -244,6 +250,22 @@ describe('ac-5 — a drop onto a slot in another column moves phase, then places
     expect(get('1').status).toBe('build');
     expect(get('1').boardKey).toBe('V000V');
     expect(hook.result.current.gateBlocked).toBeNull();
+    err.mockRestore();
+  });
+
+  it('placement fails AND the refetch fails: the captured key comes back, the board stays', async () => {
+    tagAc(`${AC}/ac-1`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(placeSpecs).mockRejectedValue(new ApiError(500, 'boom'));
+    const { hook, get, column, reload } = setup({ refetchFails: true });
+
+    await act(async () => {
+      await hook.result.current.handleDrop(dropEvent('3'), 'build', { index: 0, cards: column('build') });
+    });
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(get('3').boardKey).toBe('V002V');
+    expect(hook.result.current.notice).toMatch(/spec-3/);
     err.mockRestore();
   });
 
