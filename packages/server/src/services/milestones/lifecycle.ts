@@ -34,6 +34,8 @@ import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "../archived-docs.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
+import { specCountedSql } from "./reads.js";
+import { milestoneStartBlockers } from "./text.js";
 import {
   eventRow,
   lockMilestone,
@@ -47,33 +49,17 @@ import {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-// THE COUNTED-SPEC RULE, in one place (the reads apply the same rule; t-7). A member
-// Spec counts toward the milestone unless it was Done before the milestone started.
-// A Spec's Done time is documents.status_changed_at, which updateDocStatus stamps on
-// every phase move, so for a Spec whose status is `done` it is when it (last) became
-// Done. At Start, "before the milestone started" means before now: every member Spec
-// that is Done now is left out of the original plan, and does not satisfy Start.
-const START_NEEDS_SPEC = "Add at least one Spec";
-const START_NEEDS_TARGET = "Set a target date";
+// THE COUNTED-SPEC RULE is the reads' own (t-7), used here verbatim so Start, the
+// original plan and every progress read agree to the microsecond: specCountedSql with
+// `now()` — the transaction's start time, which is also what started_at is set to — so
+// a member Spec that is Done now is left out of the original plan and does not satisfy
+// Start. The refusal lines are milestoneStartBlockers', so the Start box and the
+// refusal read the same words.
 
-function isDoneBeforeStart(status: string, doneAt: Date, startedAt: Date): boolean {
-  return status === "done" && doneAt.getTime() < startedAt.getTime();
-}
-
-/** The member Specs that count at `startedAt`: live Specs carrying the tag, not Done before. */
-async function countedSpecs(
-  tx: Tx,
-  memexId: string,
-  tagId: string,
-  startedAt: Date,
-): Promise<Array<{ id: string; handle: string }>> {
-  const rows = await tx
-    .select({
-      id: documents.id,
-      handle: documents.handle,
-      status: documents.status,
-      statusChangedAt: documents.statusChangedAt,
-    })
+/** The member Specs that count at Start: live Specs carrying the tag, not Done before now(). */
+async function countedSpecs(tx: Tx, memexId: string, tagId: string): Promise<Array<{ id: string; handle: string }>> {
+  return tx
+    .select({ id: documents.id, handle: documents.handle })
     .from(documentTags)
     .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
     .where(
@@ -82,20 +68,15 @@ async function countedSpecs(
         eq(documentTags.tagId, tagId),
         eq(documents.docType, "spec"),
         sql`${documents.archivedAt} IS NULL`,
+        specCountedSql(documents, sql`now()`),
       ),
     )
     .orderBy(asc(documents.handle));
-  return rows
-    .filter((r) => !isDoneBeforeStart(r.status, r.statusChangedAt, startedAt))
-    .map((r) => ({ id: r.id, handle: r.handle }));
 }
 
 /** One line per missing condition, Spec first, then target — never an "and/or". */
-function startRefusal(m: LockedMilestone, specCount: number): ValidationError | null {
-  const missing = [
-    ...(specCount === 0 ? [START_NEEDS_SPEC] : []),
-    ...(m.targetDate === null ? [START_NEEDS_TARGET] : []),
-  ];
+function startRefusal(m: LockedMilestone, countedSpecCount: number): ValidationError | null {
+  const missing = milestoneStartBlockers({ countedSpecs: countedSpecCount, targetDate: m.targetDate });
   if (missing.length === 0) return null;
   return new ValidationError(`${m.handle} cannot start yet:\n${missing.map((line) => `- ${line}`).join("\n")}`);
 }
@@ -128,8 +109,7 @@ export async function startMilestone(
           if (m.startedAt !== null || m.stage !== "plan") {
             throw new ValidationError(`${m.handle} has already started; its original plan is recorded.`);
           }
-          const startedAt = new Date();
-          const specs = await countedSpecs(tx, memexId, m.tagId, startedAt);
+          const specs = await countedSpecs(tx, memexId, m.tagId);
           const refusal = startRefusal(m, specs.length);
           if (refusal) throw refusal;
           const acs = await tx
@@ -139,9 +119,10 @@ export async function startMilestone(
             .orderBy(asc(milestoneAcs.seq));
           const originalPlan: MilestoneOriginalPlan = { targetDate: m.targetDate as string, specs, acs };
 
+          // started_at = now(): the same instant the counted-Spec rule just used.
           const written = await tx
             .update(milestones)
-            .set({ stage: "in_progress", startedAt, originalPlan })
+            .set({ stage: "in_progress", startedAt: sql`now()`, originalPlan })
             .where(
               and(
                 eq(milestones.documentId, m.id),
@@ -149,8 +130,9 @@ export async function startMilestone(
                 sql`${milestones.startedAt} IS NULL`,
               ),
             )
-            .returning({ id: milestones.documentId });
+            .returning({ id: milestones.documentId, startedAt: milestones.startedAt });
           if (written.length !== 1) throw new ValidationError(`${m.handle} has already started.`);
+          const startedAt = written[0].startedAt as Date;
           await tx.insert(milestoneEvents).values(
             eventRow(memexId, m, actor, "started", {
               from: { stage: "plan" },
