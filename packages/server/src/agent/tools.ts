@@ -688,6 +688,14 @@ export function isScaffoldModeTool(name: string): boolean {
 // explicitly rather than via the planning/specify predicate below.
 const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 
+// spec-590 (t-12 follow-up, Will's call 2026-10-21): tools whose manifest group
+// would admit them to the creation surface but which sit outside its job. The
+// creation agent writes one Spec. `milestone` is a planning tool (its group says
+// so, for the Init Prompt's heading), yet managing milestones is not authoring a
+// Spec, and spec-590 adds no in-app agent surface for milestones (dec-7, ac-20).
+// Pinned in tools.creation-surface.spec-590.test.ts.
+const CREATION_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
+
 /** spec-230 t-1 (ac-7): the set of server-tool NAMES the in-app creation path
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
@@ -697,10 +705,12 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
  *  ac(verb: "link") out of the 'build' group), plus the read tools above.
  *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
- *  authors a Spec's plan, it does not run the build. */
+ *  authors a Spec's plan, it does not run the build. CREATION_EXCLUDED_TOOLS
+ *  names the tools kept off regardless of group (spec-590: `milestone`). */
 function creationServerToolNames(): Set<string> {
   const names = new Set<string>();
   for (const entry of toolManifest) {
+    if (CREATION_EXCLUDED_TOOLS.has(entry.name)) continue;
     if (
       entry.group === "planning" ||
       // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode

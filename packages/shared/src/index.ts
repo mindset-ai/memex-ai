@@ -269,3 +269,28 @@ export { boardSeedKey, compareBoardOrder, keyBelow, keyBetween, keysBetween } fr
 // spec-455 t-4: the entities that ride the bus but never reach the activity
 // timeline ("bus yes, feed no") — read by the server's activity sink and Pulse.
 export { NON_TIMELINE_ENTITIES, isNonTimelineEntity } from './timeline-entities.js';
+// spec-590: the milestone caps and refusal codes the server enforces and the UI maps.
+export {
+  MILESTONE_ARCHIVE_ROUTE_CODE,
+  MILESTONE_HISTORY_PAGE_SIZE_MAX,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONE_TARGET_YEAR_MAX,
+  MILESTONE_TARGET_YEAR_MIN,
+  MILESTONE_ASSIGNEES_MAX,
+  MILESTONE_TITLE_MAX,
+  MILESTONES_DISABLED_CODE,
+  MILESTONES_DISABLED_MESSAGE,
+  MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
+  MILESTONE_AC_STATEMENT_MAX,
+  MILESTONE_SUGGESTED_SECTIONS,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SECTION_TITLE_MAX,
+} from './milestones.js';
+export type { MilestoneReferenceKind } from './milestones.js';
+// spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
+export { TAG_PART_MAX_LENGTH } from './tag-limits.js';

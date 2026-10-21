@@ -41,8 +41,17 @@ const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac
  *  45 → 40 by t-15's get fold: get_ac, get_issue, get_test_matrix, export_doc,
  *  get_prompt and get_spec_roles became get(ref, view).
  *  40 → 36 by t-15's list fold: list_tasks, list_acs, list_issues, list_comments
- *  and list_skills became list(of); list_memexes stays named (dec-12). */
-const TOOL_CEILING = 36;
+ *  and list_skills became list(of); list_memexes stays named (dec-12).
+ *  Raised 36 → 37 by spec-590 t-12 for the `milestone` write tool (create, update,
+ *  ac, order, rank, archive). Its reads became verbs on existing tools —
+ *  list(of: 'milestones') and get(view: 'history') — but its writes could not:
+ *  rank and order have no natural home on an existing tool, and a write cannot
+ *  share a read tool (std-54 cl-2, cl-5). */
+const TOOL_CEILING = 37;
+
+// spec-590 ac-39: the `milestone` tool lands in the same change that raises the
+// ceiling to 37, with the reason stated above.
+const AC_MILESTONE_TOOL = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-39';
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;
@@ -74,6 +83,16 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
     expect(message).toContain('get_doc');
     expect(message).toContain('raise TOOL_CEILING in this same PR');
     expect(message).toContain('std-54');
+  });
+
+  it('spec-590: the milestone tool is the 37th, and the ceiling was raised to exactly fit it', () => {
+    tagAc(AC_MILESTONE_TOOL);
+    expect(names).toContain('milestone');
+    expect(TOOL_CEILING).toBe(37);
+    // One-sided, as std-54 is: the surface fits under 37; a later fold that shrinks
+    // it must not red this test.
+    expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
+    expect(ceilingViolation(names.filter((n) => n !== 'milestone'), TOOL_CEILING - 1)).toBeUndefined();
   });
 
   it('has no floor: a shrinking surface never fails', () => {

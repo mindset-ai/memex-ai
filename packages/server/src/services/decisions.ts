@@ -262,7 +262,9 @@ export function parseDecisionHandle(
   // distinguishes docType-typed handles. Decision portion accepts both
   // `D-M` (canonical) and `dec-M` (legacy fallback for standards content).
   // /i means uppercase variants (`SPEC-3:D-7`) also parse to the same shape.
-  const qualified = raw.match(/^((?:spec|doc|std)-\d+):(?:D|dec)-(\d+)$/i);
+  // spec-590: `ms-N` (milestones) joins the doc-handle prefixes; it is unrelated
+  // to the `mis-` Spec cite above.
+  const qualified = raw.match(/^((?:spec|doc|std|ms)-\d+):(?:D|dec)-(\d+)$/i);
   if (qualified) {
     return { docHandle: qualified[1], decSeq: Number(qualified[2]), parentKind: "any" };
   }

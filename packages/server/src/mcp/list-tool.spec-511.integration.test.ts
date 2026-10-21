@@ -87,7 +87,11 @@ describe("the list tool's surface (ac-29)", () => {
   it("one read-only `list` tool, its five `of` verbs read by `of`; list_memexes stays named", () => {
     tagAc(AC_FOLD);
     const list = toolManifest.find((e) => e.name === "list")!;
-    expect(Object.keys(list.verbs).sort()).toEqual(["acs", "comments", "issues", "skills", "tasks"]);
+    // The fold's five `of` values, plus those later Specs added to this same tool
+    // instead of minting one (std-54): spec-590 t-12's `milestones`.
+    const addedLater = ["milestones"];
+    expect(Object.keys(list.verbs).filter((v) => !addedLater.includes(v)).sort()).toEqual(["acs", "comments", "issues", "skills", "tasks"]);
+    expect(Object.keys(list.verbs)).toEqual(expect.arrayContaining(addedLater));
     expect(list).toMatchObject({ verbArg: "of", readOnlyHint: true, destructiveHint: false });
     expect(toolManifest.map((e) => e.name)).toContain("list_memexes");
   });

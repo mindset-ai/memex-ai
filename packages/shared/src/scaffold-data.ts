@@ -565,7 +565,7 @@ const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
     '- **Never** ask the user "which Memex are you working in?" — they already opened one.\n' +
     '- **Never** call `list_memexes` from this chat — it isn\'t useful here. The memex is fixed for the duration of the conversation.\n' +
     '- **Never** pass the `memex` argument on tool calls. It is ignored and unnecessary; the server uses the bound memex.\n' +
-    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
+    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards, `ms-N` for milestones (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
     '- If a tool returns an error mentioning memex resolution, treat it as a transient bug, not a signal to ask the user — retry with the same handle.\n\n' +
     '## Context Awareness\n' +
     'Messages may include a [Focus: ...] prefix indicating what the user is currently looking at in the document. Use this to scope your response:\n' +
@@ -1164,13 +1164,13 @@ const TOOL_RATIONALES: Record<string, string> = {
   list:
     "spec-511 t-15 (dec-12): one list, `of` choosing the rows. tasks is the task subset of get_doc (`readyOnly: true` is the unblocked-and-not-started filter the agent reaches for when picking up build work); acs lists a Spec's ACs, filtered by kind/status, each showing the verification state derived from `test_events`; issues is the per-Spec backlog, filtered by type/status; comments inspects comments by target, by document or by type (`mode: review` shapes them for working through open feedback); skills lists a Memex's active Skills as metadata only, the discovery call before get_skill (`all_memexes: true` finds one across every Memex; ask when a name lives in more than one). A section, decision or task ref on tasks/acs/issues lists its parent document. Each `of` is the list it replaced, unchanged.",
   search_memex:
-    'Semantic + full-text search across Specs, Standards, docs, Decisions. Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
+    'Semantic + full-text search across Specs, Standards, docs, Decisions, and Spec titles (part of a title finds the Spec). Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
   tag:
     'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
-    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, never blocked, one tag per call.',
+    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, one tag per call. A tag bound to a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.',
   section:
     'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   clause:
@@ -1185,6 +1185,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'spec-535: mark a Spec as delicate or complex so someone is contacted before it changes, or clear that mark. Advisory only — it refuses nothing on any surface; a flagged Spec stays fully readable and writable, and the flag exists so a reader (or an agent about to edit) sees the warning before it starts, which is the same job the checkout line already does. Whoever sets it becomes the contact, so there is nobody to nominate, and there is no reason field: this Memex is published publicly, and a free-text "why is this dangerous" box is a leak surface. Deliberately outside the checkout gate — gating it would mean an agent noticing danger while a colleague works must seize their checkout to post the warning about them.',
   spec:
     "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
+  milestone:
+    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive keeps the record. Starting a milestone, signing it off, accepting its ACs and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
   task:
     'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   task_delete:
@@ -2651,6 +2653,36 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
       'spec-247 dec-6 / ac-21: candidate curation (approve/reject) is ' +
       'MCP-side — the web candidate cards are view-only and hand off here. ' +
       'The prompt forbids resolution so curation and answering stay separate.',
+  },
+  {
+    // spec-590 (ac-4, ac-41) — the milestone page's coding-agent handoff. Specs that
+    // do not exist yet are written by the people who build them, in their coding agent,
+    // so the Plan view hands this prompt over rather than drafting Specs itself. Prose
+    // lives here, never in the page (std-23); the page passes the milestone's full ref,
+    // its tag and the Memex as context. Portable (std-22): no language, framework, path,
+    // tool name or bare handle — the agent discovers the project's shape itself.
+    kind: 'prompt_button',
+    id: 'plan-milestone-specs',
+    label: "Plan this milestone's Specs",
+    text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
+
+Milestone: {milestoneRef}
+Its tag: {tag}
+
+Plan the Specs for this milestone.
+
+1. Read the milestone: its need (the sections and the references), its milestone acceptance criteria, and the Specs already on it.
+2. Search this Memex for existing Specs that cover part of the need but are not on the milestone yet. List each with one line on what it covers. Adding one to the milestone means giving it the tag {tag}. If a Spec that fits is already in another milestone, name it and that milestone: giving it this tag moves it out of that milestone, so do not tag it yourself. Leave that move to a person on the milestone page, where the reason for the move is recorded.
+3. Work out what is still missing. Read the code to see what exists today, using the project's own layout and conventions; assume nothing about them.
+4. Draft a Spec for each missing piece, tagged {tag} so it joins the milestone. Keep each one to a single outcome that someone can build and verify.
+
+Ask before changing anything. First show me the existing Specs you would add and the Specs you would draft, and wait for my go-ahead before you create, tag or edit anything. Do not start the milestone and do not accept its acceptance criteria: those stay with people.`,
+    surfaces: ['milestone-plan'],
+    rationale:
+      'spec-590 ac-4 / ac-41: the milestone page (Plan) hands Spec discovery and drafting to the coding agent of whoever builds the work. ' +
+      'Prose in the Scaffold per std-23, wired by id from the page with the milestone ref, tag and Memex as context. ' +
+      'It asks before writing because adding a Spec to a milestone is a tag change on that Spec, and Start, sign-off and AC acceptance stay with people. ' +
+      'Portable per std-22: it names no path, language, framework or tool.',
   },
 ];
 

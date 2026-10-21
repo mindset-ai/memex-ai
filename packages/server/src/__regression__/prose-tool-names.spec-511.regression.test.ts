@@ -197,6 +197,8 @@ const EVER_SHIPPED: readonly string[] = [
   "get_file",
   "code_search",
   "search_standards",
+  // Added by spec-590 t-12 (the milestone write tool, TOOL_CEILING 36 → 37).
+  "milestone",
 ];
 
 const liveMcp = new Set(toolManifest.map((e) => e.name));

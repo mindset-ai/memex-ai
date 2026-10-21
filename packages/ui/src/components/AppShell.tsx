@@ -21,6 +21,7 @@ import { HeaderSlotProvider, useHeaderSlotContent } from './HeaderSlot';
 import { SearchTrigger } from './SearchTrigger';
 import { Avatar } from './ui/Avatar';
 import { useWhatsNew } from './whats-new/WhatsNewContext';
+import { useMilestonesSwitch } from './milestones/MilestonesSwitch';
 import {
   getCurrentTenant,
   parseTenantFromPathname,
@@ -150,6 +151,27 @@ const PRINCIPLES_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   //   ),
   // },
 ];
+
+// spec-590 t-14: Milestones sits directly under Specs, and only while the Memex's
+// Milestones switch is on (Design & UX § Memex settings; ac-10/ac-38: with it off,
+// people see no milestone navigation). Its `/milestones/ms-N` pages keep it active.
+const MILESTONES_NAV_LINK: NavLinkDef = {
+  to: '/milestones',
+  label: 'Milestones',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 21V4m0 0h11l-2 4 2 4H5" />
+    </svg>
+  ),
+};
+
+/** The Natives group, with Milestones slotted in directly after Specs when the switch is on. */
+function nativesNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
+  if (!milestonesOn) return PRINCIPLES_NAV_LINKS;
+  return PRINCIPLES_NAV_LINKS.flatMap((link) =>
+    link.to === '/specs' ? [link, MILESTONES_NAV_LINK] : [link],
+  );
+}
 
 // spec-260 t-11: the IN-BOXES group — every surface here carries a count badge
 // (open drift items, my open issues, unread QA reports).
@@ -885,6 +907,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hiddenFeatures = useHiddenFeatures();
   const isLinkHidden = (feature?: string): boolean =>
     !!feature && hiddenFeatures.includes(feature);
+  // spec-590 t-14: the Memex's Milestones switch (MilestonesSwitchProvider, read once per
+  // tenant). Off, loading or unread ⇒ no Milestones item.
+  const milestonesOn = useMilestonesSwitch().enabled;
 
   const isDark = theme === 'dark';
   // Org configuration is a multi-user-only concept (members, domain verification, rename).
@@ -1013,7 +1038,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
             Natives
           </div>
-          {PRINCIPLES_NAV_LINKS.filter((link) => !isLinkHidden(link.feature)).map((link) => (
+          {nativesNavLinks(milestonesOn).filter((link) => !isLinkHidden(link.feature)).map((link) => (
             <NavItem key={link.to} {...link} pathname={location.pathname} />
           ))}
 

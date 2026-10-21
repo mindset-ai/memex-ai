@@ -146,6 +146,11 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "clause", verb: "delete", effect: "soft",
     evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', previousStatus captured, clause_refs dropped, cl-N frozen",
     recovery: "clause({ verb: 'restore' }) → restoreClause (status, position and clause_refs back)" },
+  // spec-590 t-12: archive keeps the milestone (row, sections, ACs, history, the bound
+  // tag), so it is not destructive. No milestone path brings it back: unarchiving a
+  // milestone is not in spec-590, and no MCP verb exists for it.
+  { tool: "milestone", verb: "archive", effect: "soft-unrestorable",
+    evidence: "services/milestones/lifecycle.ts archiveMilestone → stamps documents.archived_at/reason/by and records an `archived` milestone_events row; nothing is deleted, the bound tag stays bound (dec-12)" },
 ];
 
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
@@ -207,6 +212,16 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "comment:add",
   "notify:slack",
   "notify:discord",
+  // spec-590 t-12: the milestone service (services/milestones/) inserts or updates
+  // milestone rows, their ACs, assignees and events; order re-assigns board keys the
+  // milestone's Specs already hold, rank writes one rank_key. The only delete is
+  // update's assignee replace (services/milestones/update.ts), which drops
+  // milestone_assignees links the same verb re-creates, as role:unassign does.
+  "milestone:create",
+  "milestone:update",
+  "milestone:ac",
+  "milestone:order",
+  "milestone:rank",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {
@@ -305,7 +320,8 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
   it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
     // Both are closed: the section fold wired section(verb: restore), the clause fold
-    // clause(verb: restore). Nothing soft-deleted on the tool surface is unrestorable.
+    // clause(verb: restore). The one soft-unrestorable row, milestone:archive, is by
+    // design (spec-590 has no unarchive), not an open finding.
     expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([]);
   });
 });

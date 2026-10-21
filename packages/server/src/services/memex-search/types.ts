@@ -8,14 +8,17 @@
 
 import type { EmbeddingProvider } from "../embedding-provider.js";
 
-export type SearchStrategy = "handle" | "fts" | "vector";
+// spec-590 dec-17: "title" — a Spec found by a case-insensitive part of its title
+// (the same query as ⌘K's Jump-to lane), with no section text required.
+export type SearchStrategy = "handle" | "fts" | "vector" | "title";
 
 // Per b-34 D-2: phase-1 scope. `kind` is optional — omit to search every
 // kind. Tasks, comments, execution-plan sections deferred (easy to add as
 // additional kinds later). Issues (spec-112 t-4) join the decision arm as a
 // second non-section kind — same RRF FTS+vector machinery, no new search
 // infra (s-4): they ride their own table's title/body + embedding column.
-export type MemexSearchKind = "spec" | "standard" | "document" | "decision" | "issue";
+// spec-590: milestones join as a section kind (their need is ordinary doc sections).
+export type MemexSearchKind = "spec" | "standard" | "document" | "decision" | "issue" | "milestone";
 
 export interface MatchingSection {
   id: string;
@@ -132,6 +135,12 @@ export interface SearchMemexOptions {
    *  agent already has it in its Document Context system block). MCP
    *  callers omit this; unset = no filter. */
   excludeDocId?: string;
+  /** spec-590 dec-17 (t-27 review HIGH-1): docs the caller already lists elsewhere —
+   *  ⌘K passes the Jump-to lane's docs. They are left out as DOC-level hits (section
+   *  arms, Spec title lane, handle short-circuit) before the result cap, so they never
+   *  take a place. Unlike `excludeDocId`, a decision or issue under one of them is its
+   *  own hit and stays. */
+  excludeDocIds?: readonly string[];
 }
 
 export interface SectionRow {
@@ -199,10 +208,29 @@ export interface IssueRow {
   distance?: number;
 }
 
+// spec-590 dec-17: one row of the Spec title query (retrieval.ts runSpecTitleMatch),
+// shared by ⌘K's Jump-to lane and searchMemex's title lane. WHO/WHEN mirror the handle
+// lookup's: the latest live section's actor and time, else the doc's creator and its
+// status_changed_at / created_at. Both are null when the caller asked for no byline.
+export interface SpecTitleRow {
+  doc_id: string;
+  doc_handle: string;
+  doc_title: string;
+  doc_status: string;
+  doc_type: string;
+  /** The text starts a word of the title, or is the whole title (t-27 review). */
+  word_start: boolean;
+  author_name: string | null;
+  updated_at: string | Date | null;
+}
+
 // Resolved Memex slug parts — needed to build canonical paths.
 export interface MemexSlugs {
   namespace_slug: string;
   memex_slug: string;
+  /** spec-590: the Memex's Milestones switch, read in the same lookup. While it is
+   *  off, search returns no milestone (ac-38). Absent reads as off. */
+  milestones_enabled?: boolean;
 }
 
 // Row shape for lookupByHandle's documents⨝sections⨝users projection (spec-285).

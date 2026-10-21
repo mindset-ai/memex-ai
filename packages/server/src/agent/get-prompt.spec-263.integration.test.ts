@@ -195,9 +195,10 @@ describe("get_prompt — no-handoff phases explain themselves (ac-7, ac-4)", () 
   it("accepts no phase/buttonId override arguments (ref + shared verbose only)", () => {
     tagAc(AC(7));
     // spec-511 t-15: the prompt read is get(view: prompt); get takes ref + view +
-    // the shared verbose, and no phase/buttonId override.
+    // the shared verbose, and no phase/buttonId override. spec-590 added `page`, which
+    // pages a milestone's history view — it overrides nothing about the prompt.
     const fields = Object.keys(spec("get").schema);
-    expect(fields.sort()).toEqual(["ref", "verbose", "view"]);
+    expect(fields.sort()).toEqual(["page", "ref", "verbose", "view"]);
   });
 });
 

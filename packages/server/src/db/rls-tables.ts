@@ -36,6 +36,12 @@ export const RLS_TENANT_TABLES: ReadonlySet<string> = new Set([
   "documents",
   "facet_routing_log",
   "issues",
+  // spec-590 t-3 — the four milestone tables (dec-9, dec-10, dec-11), gated by
+  // migration 0166. Listing them here also arms spec-440's context guard for them.
+  "milestone_acs",
+  "milestone_assignees",
+  "milestone_events",
+  "milestones",
   "presence",
   "qa_report_views",
   "repos",

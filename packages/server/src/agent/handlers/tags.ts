@@ -124,8 +124,8 @@ export const tagsTools: ToolSpec[] = [
     description:
       "Delete a tag from the catalogue. Identify it by its `scope::value` or flat string. The tag is " +
       "removed from every Spec that carried it, leaving those Specs otherwise untouched; other tags are " +
-      "unaffected. This is irreversible and is never blocked. It deletes exactly one tag — there is no " +
-      "bulk form.",
+      "unaffected. This is irreversible. It deletes exactly one tag — there is no bulk form. A tag bound to " +
+      "a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       tag: z.string().describe(`${TAG_ARG_DESC} This is the tag to delete.`),

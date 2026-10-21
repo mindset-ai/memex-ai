@@ -147,8 +147,8 @@ Every entity-acting tool takes a single \`ref\` argument — a **canonical path*
 <namespace>/<memex>/<doc-type>/<doc-handle>[/<child-type>/<child-handle>]
 \`\`\`
 
-- \`<doc-type>\` is one of \`specs\` / \`docs\` / \`standards\` / \`execution-plans\`.
-- \`<doc-handle>\` is \`spec-N\` for specs, \`doc-N\` for free-form docs and execution-plans, \`std-N\` for standards.
+- \`<doc-type>\` is one of \`specs\` / \`docs\` / \`standards\` / \`execution-plans\` / \`milestones\`.
+- \`<doc-handle>\` is \`spec-N\` for specs, \`doc-N\` for free-form docs and execution-plans, \`std-N\` for standards, \`ms-N\` for milestones.
 - \`<child-type>\` is one of \`sections\` / \`decisions\` / \`tasks\` / \`comments\`.
 - \`<child-handle>\` is \`s-N\` / \`dec-N\` / \`t-N\` / \`c-N\`.
 

@@ -4,6 +4,7 @@
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
 import { afterCommit } from "../../services/after-commit.js";
+import { assertMilestonesEnabled } from "../../services/milestones/switch.js";
 import {
   z,
 } from "zod";
@@ -189,19 +190,24 @@ export async function updateDocVerb(
   // Tag writes route through the tags service (never raw inserts): applyTagString
   // handles create-or-pick + per-scope mutual exclusivity; removeTagString resolves
   // the existing tag and drops the link (no-op if absent). Attribution: the link's
-  // added_by is ctx.userId (mirrors the assign handler), and the channel records
-  // the actor *kind* on the bus event → activity_log (spec-122).
-  // spec-156 ac-19: derive the channel from the invoking surface instead of
-  // hardcoding `mcp` — the in-app agent path sets `in_app_agent`, so Pulse
-  // attributes agent-driven tagging correctly. Defaults to `mcp` for the MCP
-  // surface (and any ctx that doesn't set it).
-  const tagCtx = { channel: ctx.channel ?? "mcp", userId: ctx.userId };
+  // added_by is ctx.userId (mirrors the assign handler), and reqCtx carries the
+  // actor (actorUserId, plus actorName where the surface knows it; the tags service
+  // resolves it otherwise) and the channel onto the bus event → activity_log, so the
+  // row is never unattributed (std-32 cl-8; spec-590 t-5 — this was `{channel,
+  // userId}`, and userId is not a RequestCtx field). spec-156 ac-19: the channel
+  // follows the invoking surface (`in_app_agent` for the in-app agent), defaulting
+  // to `mcp`, as reqCtx does.
+  const tagCtx = reqCtx(ctx);
   const appliedTags: string[] = [];
   const removedTags: string[] = [];
+  // spec-590 t-8 (ac-35, std-53): a tag that made the Spec join a milestone whose
+  // post-commit placement failed comes back with a warning; the tag stands.
+  const placementWarnings: string[] = [];
   if (tagsToAdd) {
     for (const raw of tagsToAdd) {
       const tag = await applyTagString(tagCtx, memexId, before.id, raw, ctx.userId);
       appliedTags.push(formatTag(tag));
+      if (tag.placementWarning) placementWarnings.push(tag.placementWarning);
     }
   }
   if (tagsToRemove) {
@@ -223,6 +229,8 @@ export async function updateDocVerb(
   if (appliedTags.length > 0) tagParts.push(`tagged ${appliedTags.join(", ")}`);
   if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
   const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
+  // After the outcome line, never instead of it (std-53 cl-3); absent when clean (cl-7).
+  const warningTail = placementWarnings.map((w) => `\n\n${w}`).join("");
 
   if (ctx.verbose) {
     const state = await fullDocState(memexId, before.id);
@@ -231,7 +239,7 @@ export async function updateDocVerb(
     // above; composeGuidanceEnvelope authors it. `tagSuffix` is a FACT
     // (result-reporting), so it rides the body, not the footer.
     const body = await formatState(url, state, ctx);
-    return tagSuffix ? `${body}\n${tagSuffix.trim()}` : body;
+    return (tagSuffix ? `${body}\n${tagSuffix.trim()}` : body) + warningTail;
   }
   const fresh = await getDoc(memexId, before.id);
   // Per dec-1: on a status change include the deterministic phase header so
@@ -245,7 +253,7 @@ export async function updateDocVerb(
   if (statusSettled && title === undefined && !hasTagWork) {
     return `ref: ${freshRef} is already "${fresh.status}" — nothing changed.${phaseSuffix}`;
   }
-  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
+  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}${warningTail}`;
 }
 
 /** Board order for Spec summaries; a summary without a key (never a Spec, by the
@@ -341,6 +349,16 @@ export const docsTools: ToolSpec[] = [
       const docTypeArg = (input.docType as string | undefined) ?? "spec";
       const tagFilter = input.tags as string[] | undefined;
       const memexId = await ctx.resolveMemex(memex);
+      // spec-590 t-12 review (H1; ac-10, ac-38): milestones are listed in priority
+      // order by list({ of: "milestones" }), never here — listDocs would hand back
+      // their titles whatever the Milestones switch says. Switched off, this is the
+      // same fixed refusal every milestone read gives, so it reveals nothing.
+      if (["milestone", "milestones"].includes(docTypeArg.trim().toLowerCase())) {
+        await assertMilestonesEnabled(memexId);
+        throw new ValidationError(
+          'list_docs does not list milestones. List them with list({ of: "milestones" }), in priority order.',
+        );
+      }
 
       // Parse each `scope::value` string into the structured ParsedTag the
       // listDocs facet filter expects (parseTagInput validates + splits on the
@@ -637,6 +655,14 @@ export const docsTools: ToolSpec[] = [
         promoteFromTaskRef?: string;
         promoteFromIssueRef?: string;
       };
+      // spec-590 (ac-36): a milestone is not a generic document. create_doc would mint
+      // it with no tag binding, no milestones row and no history; refused before
+      // anything is read or written [per std-53], naming the path that does it.
+      if (["milestone", "milestones"].includes(args.docType?.trim().toLowerCase() ?? "")) {
+        throw new ValidationError(
+          'create_doc does not create milestones. Create one with milestone(verb: "create", memex, title, owner, tag).',
+        );
+      }
 
       if (args.promoteFromIssueRef) {
         const resolved = await resolveRefArg(ctx, args.promoteFromIssueRef, "promoteFromIssueRef");

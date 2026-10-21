@@ -42,6 +42,7 @@ function docTypeToPathSegment(docType: string): string {
   if (docType === "spec") return "specs";
   if (docType === "standard") return "standards";
   if (docType === "execution_plan") return "execution-plans";
+  if (docType === "milestone") return "milestones"; // spec-590
   return "docs";
 }
 

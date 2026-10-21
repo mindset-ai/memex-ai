@@ -1,0 +1,621 @@
+// spec-590 t-13 — the typed client for the milestone REST routes
+// (packages/server/src/routes/milestones.ts, mounted at /api/<ns>/<mx>/milestones), plus
+// the Memex-settings calls for the Milestones switch and tag group (t-10).
+//
+// Lives in api/, never under hooks/: the spec-582 vocabulary guard bans the bare word
+// "milestone" there (it means the onboarding journey's milestones in that directory).
+//
+// ERRORS. Every call throws the api/ error classes. A 404 whose code is
+// `milestones_disabled` becomes a MilestonesDisabledError, so a page can show the
+// switched-off message (std-34) rather than a bare not-found; any other 404 is a
+// NotFoundError (absent, archived for a write, another Memex's, or unreadable — std-7
+// makes them one answer); 400s are ApiErrors carrying the server's actionable message
+// and, where it sends one, its code (e.g. `move_needs_reason`).
+//
+// REFERENCES come back as plain fields. Render label and note as text and the url as an
+// <a href> opened in a new tab with rel="noopener noreferrer" — never as markdown (c-30).
+
+import {
+  MILESTONE_AC_STATEMENT_MAX,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SUGGESTED_SECTIONS,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONES_DISABLED_CODE,
+  MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
+  type MilestoneReferenceKind,
+  type SpecPhase,
+} from '@memex/shared';
+import { ApiError, NotFoundError } from './errors';
+import { fetchJson } from './fetchJson';
+import { fetchWithRetry } from './http';
+import { tBase } from './internal';
+import type { MemexVisibilityDto } from './memex';
+
+// The caps the server enforces and the codes it refuses with come from @memex/shared,
+// the same values the server checks (std-50); re-exported so a page imports one client.
+export {
+  MILESTONE_AC_STATEMENT_MAX,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_OWN_SECTION_TYPE,
+  MILESTONE_SUGGESTED_SECTIONS,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONES_DISABLED_CODE,
+  MOVE_NEEDS_REASON_CODE,
+  SCOPE_REASON_EXISTS_CODE,
+  type MilestoneReferenceKind,
+};
+
+// ── shapes (mirroring services/milestones/reads.ts; dates arrive as ISO strings) ──
+
+export type MilestoneStage = 'plan' | 'in_progress';
+
+export interface MilestoneReference {
+  kind: MilestoneReferenceKind;
+  label: string;
+  url: string;
+  note?: string;
+}
+
+export interface MilestonePerson {
+  userId: string;
+  name: string | null;
+  avatarLabel: string | null;
+  avatarColor: string | null;
+}
+
+export interface MilestoneTagRef {
+  id: string;
+  scope: string | null;
+  value: string;
+}
+
+export interface MilestonePhaseCounts {
+  draft: number;
+  specify: number;
+  build: number;
+  verify: number;
+  done: number;
+  total: number;
+}
+
+export interface MilestoneSpecsDone {
+  done: number;
+  total: number;
+  doneEarlier: number;
+}
+
+export interface MilestoneListItem {
+  id: string;
+  handle: string;
+  title: string;
+  /** 1-based priority position in the ranked list. */
+  position: number;
+  rankKey: string;
+  stage: MilestoneStage;
+  /** `YYYY-MM-DD`, a calendar date in GMT (dec-6). */
+  targetDate: string | null;
+  /** "Due 30 Oct" / "No date". */
+  targetLabel: string;
+  startedAt: string | null;
+  owner: MilestonePerson | null;
+  assignees: MilestonePerson[];
+  tag: MilestoneTagRef;
+  specCounts: MilestonePhaseCounts;
+  specsDone: MilestoneSpecsDone;
+  statusText: string;
+}
+
+export interface MilestoneSection {
+  id: string;
+  seq: number;
+  position: number;
+  sectionType: string;
+  title: string | null;
+  description: string | null;
+  content: string;
+}
+
+export interface MilestoneAcView {
+  id: string;
+  seq: number;
+  /** `ac-N`, per milestone. */
+  handle: string;
+  statement: string;
+  status: string;
+  acceptedBy: string | null;
+  acceptedAt: string | null;
+  note: string | null;
+}
+
+export interface MilestoneSpecView {
+  id: string;
+  handle: string;
+  title: string;
+  phase: SpecPhase;
+  boardKey: string;
+  doneBeforeStart: boolean;
+  /** "Done before this milestone started, not counted", or null. */
+  note: string | null;
+}
+
+export interface MilestoneOriginalPlan {
+  targetDate: string;
+  specs: Array<{ id: string; handle: string }>;
+  acs: Array<{ id: string; statement: string }>;
+  recordedAt: string;
+  specCount: number;
+  acCount: number;
+  /** "Original plan · recorded <date>, when the milestone started · N Specs · N ACs · target <date>". */
+  text: string;
+}
+
+export interface MilestoneProgressFacts {
+  specsDone: MilestoneSpecsDone & {
+    inVerify: number;
+    inBuild: number;
+    notStarted: number;
+    text: string;
+    breakdown: string;
+  };
+  acsAccepted: { accepted: number; total: number; text: string };
+  /** Null until Start. */
+  scope: { specCount: number; joined: number; left: number; text: string } | null;
+  target: { targetDate: string | null; daysToTarget: number | null; daysText: string | null; label: string };
+}
+
+export type MilestoneEventKind =
+  | 'created'
+  | 'started'
+  | 'stage_changed'
+  | 'spec_joined'
+  | 'spec_left'
+  | 'rank_changed'
+  | 'target_changed'
+  | 'owner_changed'
+  | 'assignees_changed'
+  | 'archived';
+
+export interface MilestoneHistoryEvent {
+  id: string;
+  kind: MilestoneEventKind;
+  milestoneHandle: string;
+  specId: string | null;
+  specHandle: string | null;
+  fromValue: unknown;
+  toValue: unknown;
+  reason: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  channel: string;
+  createdAt: string;
+  /**
+   * t-25 (dec-16): who gave a reason-less scope change its reason later, and when. Null
+   * when the reason came with the change, or there is none. The actor fields above stay
+   * the scope change's own.
+   */
+  reasonAddedByName: string | null;
+  reasonAddedAt: string | null;
+}
+
+export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone'> {
+  archivedAt: string | null;
+  sections: MilestoneSection[];
+  references: MilestoneReference[];
+  acs: MilestoneAcView[];
+  /** Board order. */
+  specs: MilestoneSpecView[];
+  originalPlan: MilestoneOriginalPlan | null;
+  facts: MilestoneProgressFacts;
+  /** dec-2: Specs already in Build or Verify while in Plan. */
+  planWarning: { count: number; text: string } | null;
+  /** What Start still needs, one line each, Spec first. */
+  startBlockers: string[];
+  /** The latest 10 events, with the count of the rest. */
+  history: { events: MilestoneHistoryEvent[]; total: number; remaining: number };
+}
+
+export interface MilestoneHistoryPage {
+  events: MilestoneHistoryEvent[];
+  page: number;
+  pageSize: number;
+  total: number;
+  pageCount: number;
+  hasMore: boolean;
+}
+
+/** The tag a new milestone binds: a new value in the group, or an existing tag in it. */
+export type MilestoneTagChoice = { kind: 'new'; value: string } | { kind: 'existing'; tagId: string };
+
+export interface CreateMilestoneInput {
+  title: string;
+  ownerUserId: string;
+  assigneeUserIds?: string[];
+  /** `YYYY-MM-DD`; optional until Start. */
+  targetDate?: string | null;
+  tag: MilestoneTagChoice;
+}
+
+export interface CreatedMilestone {
+  id: string;
+  memexId: string;
+  handle: string;
+  title: string;
+  tag: { id: string; scope: string; value: string };
+  rankKey: string;
+  joinedSpecHandles: string[];
+}
+
+/** Any of these; assignees and references replace the whole list. A null target clears it (refused once started). */
+export interface MilestoneUpdate {
+  title?: string;
+  ownerUserId?: string;
+  assigneeUserIds?: string[];
+  targetDate?: string | null;
+  references?: MilestoneReference[];
+}
+
+export interface MilestoneUpdated {
+  id: string;
+  handle: string;
+  title: string;
+  changed: Array<'title' | 'owner' | 'assignees' | 'target' | 'references'>;
+}
+
+export interface MilestoneAcWritten {
+  id: string;
+  milestoneId: string;
+  seq: number;
+  handle: string;
+  statement: string;
+}
+
+export interface MilestoneStarted {
+  id: string;
+  handle: string;
+  startedAt: string;
+  originalPlan: { targetDate: string; specs: Array<{ id: string; handle: string }>; acs: Array<{ id: string; statement: string }> };
+}
+
+export interface MilestoneOrdered {
+  id: string;
+  handle: string;
+  order: string[];
+  moved: string[];
+}
+
+/** Where a milestone goes: the top, or directly before / after another (by handle). */
+export type MilestoneRankTarget = { top: true } | { before: string } | { after: string };
+
+export interface MilestoneRanked {
+  id: string;
+  handle: string;
+  rankKey: string;
+  from: number;
+  to: number;
+}
+
+export interface MilestoneArchived {
+  id: string;
+  handle: string;
+  archivedAt: string;
+}
+
+export interface MilestoneSpecJoined {
+  spec: { handle: string; title: string };
+  milestone: string;
+  /** False when the Spec was already in this milestone. */
+  joined: boolean;
+  /** The milestone it moved from, for a "Move here". */
+  movedFrom: string | null;
+  /** Non-blocking: the join stands, but placing it after the milestone's last Spec failed. */
+  warnings?: string[];
+}
+
+export interface MilestoneSpecSearchResult {
+  handle: string;
+  title: string;
+  phase: SpecPhase;
+  /**
+   * The milestone the Spec is in now ("in <milestone>"), or null. An archived milestone
+   * still holds its Specs (dec-12), so a move from it still needs a reason; `archived`
+   * lets the page say so.
+   */
+  milestone: { handle: string; title: string; archived: boolean } | null;
+  /** add · move ("Move here", needs a reason) · none (already in this milestone). */
+  action: 'add' | 'move' | 'none';
+}
+
+// ── errors ──────────────────────────────────────────────────────────────────
+
+/** Milestones is switched off for this Memex; `message` is the sentence to show. */
+export class MilestonesDisabledError extends NotFoundError {
+  readonly code = MILESTONES_DISABLED_CODE;
+}
+
+export function isMilestonesDisabled(err: unknown): err is MilestonesDisabledError {
+  return err instanceof MilestonesDisabledError;
+}
+
+function milestoneError(status: number, body: unknown): Error {
+  const b = (body ?? {}) as { error?: string; message?: string; code?: string };
+  const message = b.error ?? b.message ?? `Request failed: ${status}`;
+  if (status === 404) {
+    return b.code === MILESTONES_DISABLED_CODE ? new MilestonesDisabledError(message) : new NotFoundError(message);
+  }
+  return new ApiError(status, message, b.code);
+}
+
+// ── transport ───────────────────────────────────────────────────────────────
+
+const base = () => `${tBase()}/milestones`;
+const one = (handle: string) => `${base()}/${encodeURIComponent(handle)}`;
+
+function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<T> {
+  const init: RequestInit =
+    body === undefined
+      ? { method }
+      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  return fetchJson<T>(fetchWithRetry, url, init, { errorFactory: milestoneError });
+}
+
+// ── reads ───────────────────────────────────────────────────────────────────
+
+/** The Milestones page: every live milestone, in priority order. */
+export async function fetchMilestones(): Promise<MilestoneListItem[]> {
+  const out = await send<{ milestones: MilestoneListItem[] }>(base(), 'GET');
+  return out.milestones;
+}
+
+/** One milestone by handle (`ms-N`), archived ones included (with archivedAt). */
+export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
+  return send<MilestoneDetail>(one(handle), 'GET');
+}
+
+/** A page of a milestone's history, newest first. pageSize is capped at 50 by the server. */
+export function fetchMilestoneHistory(
+  handle: string,
+  paging: { page?: number; pageSize?: number } = {},
+): Promise<MilestoneHistoryPage> {
+  const params = new URLSearchParams();
+  if (paging.page !== undefined) params.set('page', String(paging.page));
+  if (paging.pageSize !== undefined) params.set('pageSize', String(paging.pageSize));
+  const qs = params.toString();
+  return send<MilestoneHistoryPage>(`${one(handle)}/history${qs ? `?${qs}` : ''}`, 'GET');
+}
+
+/** The milestone page's Spec search: this Memex's live Specs, each with what can be done. */
+export async function searchSpecsForMilestone(
+  handle: string,
+  query: string,
+  limit?: number,
+): Promise<MilestoneSpecSearchResult[]> {
+  const params = new URLSearchParams({ q: query });
+  if (limit !== undefined) params.set('limit', String(limit));
+  const out = await send<{ results: MilestoneSpecSearchResult[] }>(`${one(handle)}/specs/search?${params}`, 'GET');
+  return out.results;
+}
+
+// ── writes ──────────────────────────────────────────────────────────────────
+
+export function createMilestone(input: CreateMilestoneInput): Promise<CreatedMilestone> {
+  return send<CreatedMilestone>(base(), 'POST', input);
+}
+
+export function updateMilestone(handle: string, patch: MilestoneUpdate): Promise<MilestoneUpdated> {
+  return send<MilestoneUpdated>(one(handle), 'PATCH', patch);
+}
+
+export function addMilestoneAc(handle: string, statement: string): Promise<MilestoneAcWritten> {
+  return send<MilestoneAcWritten>(`${one(handle)}/acs`, 'POST', { statement });
+}
+
+/** Edit milestone AC `acHandle` (`ac-N`) of milestone `handle`. */
+export function editMilestoneAc(handle: string, acHandle: string, statement: string): Promise<MilestoneAcWritten> {
+  return send<MilestoneAcWritten>(`${one(handle)}/acs/${encodeURIComponent(acHandle)}`, 'PATCH', { statement });
+}
+
+/** Start milestone (people only). Refused with each missing condition named. */
+export function startMilestone(handle: string): Promise<MilestoneStarted> {
+  return send<MilestoneStarted>(`${one(handle)}/start`, 'POST');
+}
+
+/** The milestone's not-Done Specs, by handle, in their new order — exactly that list. */
+export function orderMilestoneSpecs(handle: string, specHandles: readonly string[]): Promise<MilestoneOrdered> {
+  return send<MilestoneOrdered>(`${one(handle)}/order`, 'POST', { specs: specHandles });
+}
+
+export function rankMilestone(handle: string, target: MilestoneRankTarget): Promise<MilestoneRanked> {
+  return send<MilestoneRanked>(`${one(handle)}/rank`, 'POST', target);
+}
+
+export function archiveMilestone(handle: string, reason?: string): Promise<MilestoneArchived> {
+  return send<MilestoneArchived>(`${one(handle)}/archive`, 'POST', reason ? { reason } : {});
+}
+
+/** Add a Spec not in any milestone. A Spec in another milestone needs moveSpecToMilestone. */
+export function addSpecToMilestone(handle: string, specHandle: string): Promise<MilestoneSpecJoined> {
+  return send<MilestoneSpecJoined>(`${one(handle)}/specs`, 'POST', { spec: specHandle });
+}
+
+/** "Move here": a Spec in another milestone joins this one, with the reason the server requires. */
+export function moveSpecToMilestone(handle: string, specHandle: string, reason: string): Promise<MilestoneSpecJoined> {
+  return send<MilestoneSpecJoined>(`${one(handle)}/specs`, 'POST', { spec: specHandle, reason });
+}
+
+/** A new need section: a suggested type key (or `custom`), its title and its content. */
+export interface NewMilestoneSection {
+  sectionType: string;
+  title: string;
+  content: string;
+}
+
+/**
+ * t-16 (ac-15): add a section to the milestone's need — a chip's suggested section, or
+ * "+ Your own section" (`custom`; the server numbers repeats). The server refuses a type
+ * outside the suggested keys, a suggestion already in use, and empty content.
+ */
+export function addMilestoneSection(handle: string, section: NewMilestoneSection): Promise<MilestoneSection> {
+  return send<MilestoneSection>(`${one(handle)}/sections`, 'POST', section);
+}
+
+/** What adding a reason later returns: the milestone and the event as the history reads it. */
+export interface ScopeChangeReasonAdded {
+  milestone: { id: string; handle: string };
+  event: MilestoneHistoryEvent;
+}
+
+/**
+ * t-25: give a spec_joined / spec_left that was recorded without a reason its reason,
+ * from the Scope changes list. `eventId` is the history event's `id`. Refused with a 409
+ * ApiError carrying SCOPE_REASON_EXISTS_CODE when it already has one, a 400 for another kind or a blank reason, and a plain
+ * NotFoundError for an event that is not this milestone's.
+ */
+export function addScopeChangeReason(handle: string, eventId: string, reason: string): Promise<ScopeChangeReasonAdded> {
+  return send<ScopeChangeReasonAdded>(`${one(handle)}/history/${encodeURIComponent(eventId)}/reason`, 'POST', { reason });
+}
+
+// ── Memex settings: the Milestones switch and tag group (t-10) ──────────────
+//
+// t-10's routes (server routes/memexes.ts, org admins only): PATCH /memexes/:id takes
+// exactly one field per request, snake_case on the wire, and answers { memex, check };
+// POST /memexes/:id/milestone-settings/check is the dry run and always answers 200
+// { check } (check.ok says whether the change would go through). The check mirrors the
+// service's MilestoneSettingsCheck (services/memexes.ts) verbatim.
+//
+// A refused apply is a 409 with code `milestone_settings_clash` and the check that
+// refused it; it surfaces as MilestoneSettingsClashError carrying that check, so the
+// dialog lists "Update these first" from the same answer, without a second round trip.
+// A 409 `conflict` (a tag changed mid-apply: "Try again") stays a plain ApiError.
+
+export const MILESTONE_SETTINGS_CHECK_PATH = 'milestone-settings/check';
+
+/** One settings change: switch Milestones on or off, or move the tag group. */
+export type MilestoneSettingsChange = { milestonesEnabled: boolean } | { milestoneTagGroup: string };
+
+export interface MilestoneSettingTag {
+  id: string;
+  /** The tag as written, `group::value`. */
+  label: string;
+  /** The handle of the milestone the tag is bound to, or null. */
+  milestone: string | null;
+}
+
+/** A document a clash names: usually a live Spec, but two_tags also lists archived and non-Spec ones (after the live Specs). */
+export interface MilestoneSettingSpec {
+  id: string;
+  handle: string;
+  title: string;
+  /** The document's type ('spec', 'document', …). */
+  docType: string;
+  archived: boolean;
+}
+
+export interface MilestoneSettingClash {
+  /** name_taken: a bound tag's new name already exists. two_tags: a document would carry two tags from the group. */
+  kind: 'name_taken' | 'two_tags';
+  message: string;
+  /** name_taken: [the bound tag, the existing tag]. two_tags: the group's tags on that document. */
+  tags: MilestoneSettingTag[];
+  /** name_taken: documents carrying the existing tag (capped at 20). two_tags: [the document]. */
+  specs: MilestoneSettingSpec[];
+  specCount: number;
+}
+
+export interface MilestoneSettingsCheck {
+  kind: 'group_change' | 'switch_on' | 'switch_off';
+  ok: boolean;
+  /** "Renames N tags (used on M Specs)" · "Ready" · "Update these first". */
+  summary: string;
+  /** The new group, or the current group when switching. */
+  group: string;
+  /** 0/0 unless a group change. */
+  renames: { tags: number; specs: number };
+  /** Capped at 50; clashCount is the full count. */
+  clashes: MilestoneSettingClash[];
+  clashCount: number;
+}
+
+/** The Memex as routes/memexes.ts returns it, Milestones settings included. */
+export interface MemexWithMilestoneSettings extends MemexVisibilityDto {
+  milestonesEnabled: boolean;
+  milestoneTagGroup: string;
+}
+
+export interface MilestoneSettingsApplied {
+  memex: MemexWithMilestoneSettings;
+  check: MilestoneSettingsCheck;
+}
+
+/** The change was refused while a clash remains; `check` lists what to update first. */
+export class MilestoneSettingsClashError extends ApiError {
+  constructor(
+    message: string,
+    readonly check: MilestoneSettingsCheck,
+  ) {
+    super(409, message, MILESTONE_SETTINGS_CLASH_CODE);
+  }
+}
+
+export function isMilestoneSettingsClash(err: unknown): err is MilestoneSettingsClashError {
+  return err instanceof MilestoneSettingsClashError;
+}
+
+function settingsError(status: number, body: unknown): Error {
+  const b = (body ?? {}) as { error?: string; message?: string; code?: string; check?: MilestoneSettingsCheck };
+  const message = b.error ?? b.message ?? `Request failed: ${status}`;
+  if (status === 409 && b.code === MILESTONE_SETTINGS_CLASH_CODE && b.check) {
+    return new MilestoneSettingsClashError(message, b.check);
+  }
+  if (status === 404) return new NotFoundError(message);
+  return new ApiError(status, message, b.code);
+}
+
+/** The wire body: the one snake_case field the route takes. */
+function settingsBody(change: MilestoneSettingsChange): Record<string, boolean | string> {
+  return 'milestonesEnabled' in change
+    ? { milestones_enabled: change.milestonesEnabled }
+    : { milestone_tag_group: change.milestoneTagGroup };
+}
+
+const memexBase = (memexId: string) => `${tBase()}/memexes/${encodeURIComponent(memexId)}`;
+
+function sendSettings<T>(url: string, method: 'POST' | 'PATCH', change: MilestoneSettingsChange): Promise<T> {
+  return fetchJson<T>(
+    fetchWithRetry,
+    url,
+    { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settingsBody(change)) },
+    { errorFactory: settingsError },
+  );
+}
+
+/** Dry run: what the change would do, or what must be fixed first (check.ok). Writes nothing. */
+export async function checkMilestoneSettings(
+  memexId: string,
+  change: MilestoneSettingsChange,
+): Promise<MilestoneSettingsCheck> {
+  const out = await sendSettings<{ check: MilestoneSettingsCheck }>(
+    `${memexBase(memexId)}/${MILESTONE_SETTINGS_CHECK_PATH}`,
+    'POST',
+    change,
+  );
+  return out.check;
+}
+
+/**
+ * Apply: all or nothing. Throws MilestoneSettingsClashError (with the check) while a
+ * clash remains, and a plain 409 ApiError (code `conflict`) if a tag changed mid-apply.
+ */
+export function applyMilestoneSettings(
+  memexId: string,
+  change: MilestoneSettingsChange,
+): Promise<MilestoneSettingsApplied> {
+  return sendSettings<MilestoneSettingsApplied>(memexBase(memexId), 'PATCH', change);
+}

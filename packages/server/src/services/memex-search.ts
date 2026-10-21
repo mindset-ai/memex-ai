@@ -24,6 +24,12 @@
 //      `to_tsvector('english', title || context || resolution)` since the
 //      `decisions` table doesn't carry a generated tsvector column.
 //
+//   2b. Spec title (spec-590 dec-17). A case-insensitive part of a Spec's
+//      TITLE finds that Spec, through the same query as ⌘K's Jump-to lane
+//      (retrieval.ts runSpecTitleMatch), so the milestone page, MCP
+//      `search_memex` and the in-app agent find a Spec by name with no
+//      embedding provider. Specs only; kind 'spec' or no kind.
+//
 //   3. Vector cosine search via pgvector. For sections,
 //      `doc_sections.embedding` (HNSW index from 0032). For decisions,
 //      `decisions.embedding` (HNSW index from 0052). Catches paraphrased
@@ -76,12 +82,14 @@ import {
   runIssueVector,
   runSectionFts,
   runSectionVector,
+  runSpecTitleMatch,
 } from "./memex-search/retrieval.js";
 import type {
   DecisionRow,
   IssueRow,
   MemexSearchHit,
   SectionRow,
+  SpecTitleRow,
 } from "./memex-search/types.js";
 
 // Re-export the public surface (types + the formatter) so existing importers —
@@ -100,7 +108,8 @@ export { formatSearchResults } from "./memex-search/formatting.js";
 
 import type { SearchMemexOptions } from "./memex-search/types.js";
 
-const HANDLE_REGEX = /^(spec|std|doc)-\d+$/i;
+// spec-590: `ms-N` (milestones) is a memex-global handle like the other three.
+const HANDLE_REGEX = /^(spec|std|doc|ms)-\d+$/i;
 
 // spec-191: the number-jump grammar for the ⌘K Jump-to lane (dec-2). An optional
 // type token + optional single `-`/space separator + a required integer, anchored
@@ -109,19 +118,30 @@ const HANDLE_REGEX = /^(spec|std|doc)-\d+$/i;
 // The alternation is ordered longest-first (`spec|std|doc|s`) so `std178` resolves
 // the Standard, and only a lone leading `s` (`s178`/`s-178`) takes the single-letter
 // Spec short form (std-1's `s-N` vocabulary). A bare integer (no token) fans out to
-// all three memex-global kinds (dec-1); a token scopes to one. `@name` assignee
+// every memex-global kind (dec-1; four since spec-590 added ms); a token scopes to one. `@name` assignee
 // queries never match — they carry no digit in this position. Capture groups:
 // [1] = optional type token, [2] = the integer.
-const NUMBER_JUMP_REGEX = /^(?:(spec|std|doc|s)[\s-]?)?(\d+)$/i;
+//
+// spec-590: `ms` (milestones) joins the token set, so `ms12` / `ms-12` / `ms 12` scope
+// to the milestone. The leading `^` anchor is what keeps `ms12` from reading as an `s`
+// Spec short form, so the token order inside the group does not matter for it.
+const NUMBER_JUMP_REGEX = /^(?:(spec|std|doc|ms|s)[\s-]?)?(\d+)$/i;
 
 // Number-jump rows rank below an exact full-handle hit (score 1) and above the
 // title-substring rows (0.5); the descending per-kind scores also keep the
-// spec→std→doc order (dec-1) stable regardless of how the parallel lookups resolve.
-const NUMBER_JUMP_SCORE: Record<"spec" | "std" | "doc", number> = {
+// spec→std→doc→ms order (dec-1; ms from spec-590) stable regardless of how the
+// parallel lookups resolve. A milestone ranks last of the four, still above the title rows.
+type JumpKind = "spec" | "std" | "doc" | "ms";
+const NUMBER_JUMP_SCORE: Record<JumpKind, number> = {
   spec: 0.9,
   std: 0.8,
   doc: 0.7,
+  ms: 0.6,
 };
+
+// spec-590 dec-17 (t-27 review MEDIUM-1): the shortest query the Spec title lane runs
+// for. One or two characters match nearly every title, so they would flood the result.
+const TITLE_QUERY_MIN = 3;
 
 // ── Public entry point ─────────────────────────────────
 
@@ -136,6 +156,10 @@ export async function searchMemex(
   const limit = options.limit ?? 8;
   const includeArchived = options.includeArchived ?? false;
   const excludeDocId = options.excludeDocId;
+  // t-27 review HIGH-1: docs the caller already lists elsewhere (⌘K's Jump to) are left
+  // out of the doc-level arms BEFORE the cap, so they never take a place in the result.
+  const excludeDocIds = options.excludeDocIds ?? [];
+  const excludedDocs = excludeDocId ? [excludeDocId, ...excludeDocIds] : excludeDocIds;
 
   const slugs = await loadMemexSlugs(memexId);
   if (!slugs) return [];
@@ -144,9 +168,15 @@ export async function searchMemex(
   //    the self-filter: if you explicitly named the doc, you want it back.
   //    (UUIDs no longer accepted per b-36 D-5/D-8; UUID-shape queries fall
   //    through to FTS/vector.)
+  const milestonesEnabled = slugs.milestones_enabled === true;
   if (HANDLE_REGEX.test(trimmed)) {
     const direct = await lookupByHandle(memexId, slugs, trimmed, includeArchived);
-    if (direct) return attachOpenComments([direct]);
+    // spec-590 (ac-38): with Milestones off, an `ms-N` handle finds nothing.
+    if (direct && (milestonesEnabled || direct.kind !== "milestone")) {
+      // The caller already lists the named doc (⌘K's Jump to), so there is nothing to add.
+      if (excludeDocIds.includes(direct.id)) return [];
+      return attachOpenComments([direct]);
+    }
     // Fall through to fuzzy search if nothing matched (the user might have
     // typed a handle that doesn't exist; better to show paraphrase candidates
     // than an empty result).
@@ -157,16 +187,25 @@ export async function searchMemex(
   const disableVector = options.disableVector === true || provider === null;
   const maxVectorDistance = resolveMaxVectorDistance(options.maxVectorDistance);
 
-  const sectionDocTypes = inScopeDocTypes(options.kind);
+  const sectionDocTypes = inScopeDocTypes(options.kind, { milestonesEnabled });
   const includeDecisions =
     options.kind === undefined || options.kind === "decision";
   const includeIssues =
     options.kind === undefined || options.kind === "issue";
+  // spec-590 dec-17: titles apply to Specs only, so the lane runs for kind 'spec' or
+  // no kind, and only for a query of TITLE_QUERY_MIN characters or more (t-27 review
+  // MEDIUM-1: "a" would match nearly every title). One query, capped at the result limit
+  // — the merge never keeps more.
+  const includeSpecTitles =
+    (options.kind === undefined || options.kind === "spec") && trimmed.length >= TITLE_QUERY_MIN;
+  const specTitleTask = includeSpecTitles
+    ? runSpecTitleMatch(memexId, trimmed, { includeArchived, limit, excludeDocIds: excludedDocs })
+    : Promise.resolve<SpecTitleRow[]>([]);
 
   // 2. Run FTS + vector across all arms in parallel.
   const sectionTasks = sectionDocTypes
     ? [
-        runSectionFts(memexId, trimmed, sectionDocTypes, includeArchived, excludeDocId),
+        runSectionFts(memexId, trimmed, sectionDocTypes, includeArchived, excludedDocs),
         disableVector || !provider
           ? Promise.resolve<SectionRow[]>([])
           : runSectionVector(
@@ -176,7 +215,7 @@ export async function searchMemex(
               includeArchived,
               provider,
               maxVectorDistance,
-              excludeDocId,
+              excludedDocs,
             ),
       ]
     : [Promise.resolve<SectionRow[]>([]), Promise.resolve<SectionRow[]>([])];
@@ -220,6 +259,7 @@ export async function searchMemex(
     decisionVector,
     issueFts,
     issueVector,
+    specTitles,
   ] = await Promise.all([
     sectionTasks[0],
     sectionTasks[1],
@@ -227,6 +267,7 @@ export async function searchMemex(
     decisionTasks[1],
     issueTasks[0],
     issueTasks[1],
+    specTitleTask,
   ]);
 
   const merged = mergeWithRrf(
@@ -236,6 +277,7 @@ export async function searchMemex(
     decisionVector as DecisionRow[],
     issueFts as IssueRow[],
     issueVector as IssueRow[],
+    specTitles as SpecTitleRow[],
     slugs,
     limit,
   );
@@ -258,29 +300,21 @@ export async function searchMemex(
 //      the content lane agree on what a handle points at.
 //   2. Spec title-substring (ac-18). A free-text query that appears inside a
 //      Spec's TITLE (docType='spec' only, per "Spec title") surfaces that Spec
-//      so you can jump straight to it even when the title text isn't strong
-//      enough to win the FTS content ranking. ILIKE = case-insensitive contains.
+//      so you can jump straight to it. ILIKE = case-insensitive contains. Since
+//      spec-590 dec-17 the query lives in retrieval.ts (runSpecTitleMatch) and
+//      searchMemex's title lane calls it too; the ⌘K route passes these doc ids
+//      to searchMemex as `excludeDocIds`, so one Spec is never shown twice.
 //
-// Visibility posture matches the content tier EXACTLY (ac per design): archived
-// AND paused excluded, drafts included (NO status filter). Note lookupByHandle
-// only filters archived; we re-check paused in resolveJumpTo's dedicated query
-// path for the title arm, and accept the handle arm's archived-only filter since
-// a paused doc you named by exact handle is still a legitimate jump target (it
-// can't surface in the content tier, but the handle tier is "I know exactly what
-// I want"). The route projects these MemexSearchHit[] through the same public,
-// UUID-stripped shape as content.
+// Visibility posture matches the content tier EXACTLY: archived and demo
+// (`is_demo`) docs excluded, drafts included (NO status filter). Both arms get it
+// from the queries they share with the content tier — lookupByHandle and
+// runSpecTitleMatch. There is no separate "paused" state: archived_at is the only
+// visibility column. The route projects these MemexSearchHit[] through the same
+// public, UUID-stripped shape as content.
 
 // Cap on title-substring jump hits. The jump lane is a short, high-signal list;
 // 5 keeps it scannable without flooding the omnibox.
 const JUMP_TITLE_LIMIT = 5;
-
-interface JumpTitleRow {
-  doc_id: string;
-  doc_handle: string;
-  doc_title: string;
-  doc_status: string;
-  doc_type: string;
-}
 
 export async function resolveJumpTo(
   memexId: string,
@@ -297,9 +331,11 @@ export async function resolveJumpTo(
 
   // 1. Exact handle (ac-17) — reuse the core's handle resolver. includeArchived
   //    is false to match the content tier's archived-excluded posture.
+  // spec-590 (ac-38): with Milestones off, no milestone is a jump target either.
+  const milestonesEnabled = slugs.milestones_enabled === true;
   if (HANDLE_REGEX.test(trimmed)) {
     const direct = await lookupByHandle(memexId, slugs, trimmed, false);
-    if (direct) {
+    if (direct && (milestonesEnabled || direct.kind !== "milestone")) {
       hits.push(direct);
       seenDocIds.add(direct.id);
     }
@@ -307,11 +343,11 @@ export async function resolveJumpTo(
 
   // 1b. Number / short-handle jump (spec-191). A bare integer — or a kind-scoped
   //     short/long form — resolves to the doc(s) carrying that number across the
-  //     three memex-global kinds (spec-N / std-N / doc-N). It reuses the SAME
+  //     memex-global kinds (spec-N / std-N / doc-N, and ms-N since spec-590). It reuses the SAME
   //     lookupByHandle the exact-handle arm uses, so the number jump and the
   //     full-handle jump always agree on what a handle points at — no new SQL
   //     pattern, just indexed equality lookups. A bare number fans out to all
-  //     three kinds, specs first (dec-1); a prefix scopes to one (s/spec → Spec,
+  //     of them, specs first (dec-1); a prefix scopes to one (s/spec → Spec,
   //     std → Standard, doc → Document — dec-2). The semantic core (searchMemex)
   //     is deliberately NOT taught numbers (dec-3): this arm is UI-only. A full
   //     handle like `spec-178` is already resolved by the exact-handle arm above
@@ -322,18 +358,22 @@ export async function resolveJumpTo(
   if (numberMatch) {
     const token = numberMatch[1]?.toLowerCase();
     const n = Number.parseInt(numberMatch[2], 10);
-    // token → ordered candidate kinds. No token → all three, specs first (dec-1).
-    // `s` is the single-letter short form for a Spec (std-1's `s-N` vocabulary).
-    const kinds: ReadonlyArray<"spec" | "std" | "doc"> =
+    // token → ordered candidate kinds. No token → every memex-global kind, specs
+    // first (dec-1); milestones (spec-590) last. `s` is the single-letter short
+    // form for a Spec (std-1's `s-N` vocabulary).
+    const allKinds: ReadonlyArray<JumpKind> =
       token === undefined
-        ? ["spec", "std", "doc"]
+        ? ["spec", "std", "doc", "ms"]
         : token === "std"
           ? ["std"]
           : token === "doc"
             ? ["doc"]
-            : ["spec"]; // "s" | "spec"
-    // Resolve the (≤3) candidate handles in parallel, then push in kind order so
-    // the spec→std→doc ranking is deterministic regardless of resolution timing.
+            : token === "ms"
+              ? ["ms"]
+              : ["spec"]; // "s" | "spec"
+    const kinds = milestonesEnabled ? allKinds : allKinds.filter((kind) => kind !== "ms");
+    // Resolve the (up to 4) candidate handles in parallel, then push in kind order so
+    // the spec→std→doc→ms ranking is deterministic regardless of resolution timing.
     const resolved = await Promise.all(
       kinds.map((kind) => lookupByHandle(memexId, slugs, `${kind}-${n}`, false)),
     );
@@ -346,28 +386,15 @@ export async function resolveJumpTo(
     });
   }
 
-  // 2. Spec title-substring (ac-18) — docType='spec' only ("Spec title"),
-  //    case-insensitive contains. Same archived/paused exclusion as the content
-  //    tier; NO status filter so drafts are eligible. ESCAPE the LIKE wildcards
-  //    in the user's text so `%`/`_` are treated literally.
-  const escaped = trimmed.replace(/([\\%_])/g, "\\$1");
-  const pattern = `%${escaped}%`;
-  const titleRows = (await db.execute(sql`
-    SELECT
-      d.id        AS doc_id,
-      d.handle    AS doc_handle,
-      d.title     AS doc_title,
-      d.status    AS doc_status,
-      d.doc_type  AS doc_type
-    FROM documents d
-    WHERE d.memex_id = ${memexId}
-      AND d.doc_type = 'spec'
-      AND d.archived_at IS NULL
-      AND d.is_demo IS NOT TRUE
-      AND d.title ILIKE ${pattern} ESCAPE '\\'
-    ORDER BY length(d.title) ASC, d.title ASC
-    LIMIT ${JUMP_TITLE_LIMIT}
-  `)) as unknown as JumpTitleRow[];
+  // 2. Spec title-substring (ac-18) — the one Spec title query searchMemex's title
+  //    lane shares (spec-590 dec-17): Specs only, case-insensitive contains, the
+  //    content tier's archived exclusion, NO status filter so drafts are eligible.
+  const titleRows = await runSpecTitleMatch(memexId, trimmed, {
+    includeArchived: false,
+    limit: JUMP_TITLE_LIMIT,
+    // A navigation row renders no byline (spec-285 dec-3), so skip its lookup.
+    withByline: false,
+  });
 
   for (const r of titleRows) {
     // Dedupe against the handle hit: if the exact-handle arm already returned

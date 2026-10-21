@@ -171,7 +171,8 @@ function parseTagFilter(raw: string[] | undefined): ParsedTag[] | undefined {
 // the caller here is a rendered document body, not a hand-written API call, and one
 // odd string in prose must not fail the whole page's resolution. Dropping it also
 // keeps a non-existent handle and an unreadable one indistinguishable [per std-7].
-const HANDLE_FILTER_GRAMMAR = /^(?:spec|doc|std)-[1-9][0-9]*$/;
+// spec-590: `ms-N` (milestone handles, std-10 as amended) is a handle like the others.
+const HANDLE_FILTER_GRAMMAR = /^(?:spec|doc|std|ms)-[1-9][0-9]*$/;
 
 function parseHandleFilter(raw: string[] | undefined): string[] | undefined {
   if (!raw || raw.length === 0) return undefined;
@@ -345,9 +346,10 @@ docs.patch("/tags/:tagId", async (c) => {
 });
 
 // DELETE /api/docs/tags/:tagId — delete a catalogue tag; the FK cascade removes it
-// from every Spec that carried it, leaving those Specs otherwise untouched. Never
-// blocks; 404 when the tag isn't in this Memex. Returns the blast radius
-// ({ removed, affectedDocIds }) for the t-6 confirmation copy.
+// from every Spec that carried it, leaving those Specs otherwise untouched. 400 (a
+// plain reason naming the milestone, NO change) when the tag is bound to a milestone,
+// archived ones included (spec-590 dec-12); 404 when the tag isn't in this Memex.
+// Returns the blast radius ({ removed, affectedDocIds }) for the t-6 confirmation copy.
 docs.delete("/tags/:tagId", async (c) => {
   const memexId = requireMemexId(c);
   const tagId = c.req.param("tagId");
@@ -629,8 +631,10 @@ docs.post("/:id/title", async (c) => {
 // through the tags service (applyTagStrings / removeTagFromDoc) — never raw inserts —
 // so create-or-pick, per-scope mutual exclusivity, and the change-bus emission all
 // happen in one place. Attribution: the link's `added_by` is the session user
-// (c.get('currentUserId'), mirroring routes/doc-assignees.ts); the bus event's
-// rest_ui channel records the actor *kind* (human) for activity_log (spec-122).
+// (c.get('currentUserId'), mirroring routes/doc-assignees.ts); restCtx(c) carries the
+// actor (actorUserId, actorName) and the rest_ui channel onto the bus event →
+// activity_log (std-32 cl-8; spec-590 t-5 — these passed the channel alone, leaving
+// the activity row's actor NULL).
 
 // POST /api/docs/:id/tags — apply one or more tags to the Spec. Body: { tags: string[] }
 // where each entry is a `scope::value` or flat string. Returns the Spec's full tag set
@@ -644,14 +648,21 @@ docs.post("/:id/tags", async (c) => {
   });
   const addedBy = (c.get("currentUserId") as string | null) ?? null;
   const applied = await applyTagStrings(
-    { channel: "rest_ui" },
+    restCtx(c),
     memexId,
     id,
     rawTags,
     addedBy,
   );
   const docTags = await listDocTags(memexId, id);
-  return c.json({ applied, tags: docTags });
+  // spec-590 t-8 (ac-35, std-53): the tags stand; a milestone join whose placement
+  // failed adds `warnings` (absent when there is nothing to say).
+  const warnings = applied.flatMap((a) => (a.placementWarning ? [a.placementWarning] : []));
+  return c.json({
+    applied: applied.map(({ placementWarning: _warning, ...tag }) => tag),
+    tags: docTags,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  });
 });
 
 // POST /api/docs/:id/tags/remove — drop a single tag link from the Spec. Body: { tagId }.
@@ -663,7 +674,7 @@ docs.post("/:id/tags/remove", async (c) => {
   const tagId = requireString(body?.tagId, "tagId", {
     message: "Body must include a 'tagId' string",
   });
-  await removeTagFromDoc({ channel: "rest_ui" }, memexId, id, tagId);
+  await removeTagFromDoc(restCtx(c), memexId, id, tagId);
   const docTags = await listDocTags(memexId, id);
   return c.json({ tags: docTags });
 });

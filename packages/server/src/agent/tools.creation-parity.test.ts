@@ -23,10 +23,16 @@ const AC_CREATION_PARITY =
 // related Specs/Standards). Mirrors the allowlist the implementation derives.
 const CREATION_READ_TOOLS = ["search_memex", "get_doc"];
 
+// spec-590: planning tools kept off the creation surface by name. `milestone`
+// is group 'planning' but milestone management is not authoring a Spec (ac-20,
+// pinned in tools.creation-surface.spec-590.test.ts).
+const CREATION_EXCLUDED_TOOLS = ["milestone"];
+
 /** The manifest-derived creation server-tool set, recomputed independently here
  *  so the equality assertion catches any hand-maintained drift in the impl. */
 function manifestCreationServerNames(): string[] {
   return toolManifest
+    .filter((e) => !CREATION_EXCLUDED_TOOLS.includes(e.name))
     .filter(
       (e) =>
         e.group === "planning" ||

@@ -112,6 +112,12 @@ const MemexKeys = lazy(() => import('./pages/MemexKeys').then((m) => ({ default:
 // normal AppShell sidebar layout (NOT the doc-page chrome) — see the AppShell
 // guard that excludes the literal `tags` segment from the specs/:id doc match.
 const ManageTags = lazy(() => import('./pages/ManageTags').then((m) => ({ default: m.ManageTags })));
+// spec-590 t-14: the Milestones page (t-15) and one milestone's page (t-16). Each is a
+// single page file those tasks replace whole, so neither touches this file again.
+const Milestones = lazy(() => import('./pages/Milestones').then((m) => ({ default: m.Milestones })));
+const MilestonePage = lazy(() =>
+  import('./pages/MilestonePage').then((m) => ({ default: m.MilestonePage })),
+);
 const UpgradePlanSelect = lazy(() =>
   import('./pages/upgrade/UpgradePlanSelect').then((m) => ({ default: m.UpgradePlanSelect })),
 );
@@ -167,6 +173,8 @@ import { tenantBase } from './api/http';
 import { SearchProvider } from './components/SearchContext';
 import { WhatsNewRibbonConnected } from './components/whats-new/WhatsNewRibbonConnected';
 import { WhatsNewProvider } from './components/whats-new/WhatsNewContext';
+import { MilestonesSwitchProvider } from './components/milestones/MilestonesSwitch';
+import { MilestonesRouteGate } from './components/milestones/MilestonesRouteGate';
 
 declare const __BUILD_TIME__: string;
 
@@ -301,11 +309,13 @@ function TenantLayout() {
       <PublicMemexProvider value={probe.memex}>
         <SpecRefStatusProvider>
       <ChatProvider>
-          <AppShell>
-            <Fragment key={`${namespace}/${memex}`}>
-              <Outlet />
-            </Fragment>
-          </AppShell>
+          <MilestonesSwitchProvider namespace={namespace} memex={memex}>
+            <AppShell>
+              <Fragment key={`${namespace}/${memex}`}>
+                <Outlet />
+              </Fragment>
+            </AppShell>
+          </MilestonesSwitchProvider>
         </ChatProvider>
     </SpecRefStatusProvider>
       </PublicMemexProvider>
@@ -373,11 +383,17 @@ function TenantLayout() {
           }
           tenantKey={`${namespace}/${memex}`}
         >
-          <AppShell>
-            <Fragment key={`${namespace}/${memex}`}>
-              <Outlet />
-            </Fragment>
-          </AppShell>
+          {/* spec-590 t-14: the Memex's Milestones switch, read once per tenant — the
+              sidebar item, the milestones route gate and the Memex settings section
+              all read it. A Memex switch re-reads it (the provider never serves the
+              last Memex's state). */}
+          <MilestonesSwitchProvider namespace={namespace} memex={memex}>
+            <AppShell>
+              <Fragment key={`${namespace}/${memex}`}>
+                <Outlet />
+              </Fragment>
+            </AppShell>
+          </MilestonesSwitchProvider>
         </AvatarRosterProvider>
         {/* spec-502 t-5: the context-aware Explore companion overlays the
             featured (building-itself) demo surface for wizard-eligible users.
@@ -633,6 +649,26 @@ export function PostLoginRouter() {
         {/* spec-521 t-4 (ac-5): registered before `specs/:id` (like `specs/tags`) so
             the literal `archive` segment is never resolved as a Spec handle. */}
         <Route path="specs/archive" element={<SpecArchive />} />
+        {/* spec-590 t-14: Milestones. Both routes are always registered and gated by the
+            Memex's switch (MilestonesRouteGate): with it off, a bookmark or a shared
+            ms-N link shows "Milestones is not enabled for this Memex…" with a settings
+            link for org admins (ac-38, std-34), never a bare not-found. */}
+        <Route
+          path="milestones"
+          element={
+            <MilestonesRouteGate>
+              <Milestones />
+            </MilestonesRouteGate>
+          }
+        />
+        <Route
+          path="milestones/:handle"
+          element={
+            <MilestonesRouteGate>
+              <MilestonePage />
+            </MilestonesRouteGate>
+          }
+        />
         {/* spec-158 t-4: the Memex-level Issues page — the cross-Spec roll-up of
             every open issue, grouped under its parent Spec. A plain member
             surface (no feature gate), mounted in the standard AppShell. */}

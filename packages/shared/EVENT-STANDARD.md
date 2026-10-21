@@ -75,6 +75,11 @@ versa.
 - `getting_started.card_dismissed` — The user dismissed the whole Getting Started card (card-level ×) (spec-460). Counts only.
 - `getting_started.app_row_retired` — The desktop-app row retired itself because the user's MCP is connected (spec-434 milestone observed, spec-460). Fires at most once per session. Counts only.
 - `new_design.toggled` — The user turned the new design on or off (spec-578 dec-11). props.state ('on' | 'off') is the NEW state; props.surface names where it was changed ('profile'). Nothing else — adoption and turn-back counts only.
+- `settings.milestones_toggled` — An org admin flipped the Milestones switch in Memex settings (spec-590). props.on (bool) is the NEW state. Nothing else — adoption and turn-off counts only.
+- `milestone.prompt_copied` — The milestone page's 'Copy prompt for a coding agent' Prompt Button (std-23) copied its prompt (spec-590). No props — never the prompt text, the milestone's ref or its tag.
+- `milestone.spec_added` — A Spec was added to a milestone from the milestone page's Spec search (spec-590): Add for a Spec in no milestone, or Move here (with a reason) for a Spec in another milestone. props.via (search | move_here). Records the intent; the outcome is the tag write's milestone.spec_joined bus event. Never the Spec's handle, the search text or the reason.
+- `milestone.order_drag` — A Spec was moved in the milestone page's Order of work (spec-590): dragged, or moved with its menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is the off-timeline spec_placement bus event. No props — never a position, key or handle.
+- `milestones.rerank_drag` — A milestone was re-ranked on the Milestones page (spec-590): dragged, or moved with its row menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is milestone.ranked. No props — never a position, key or handle.
 
 ## Back-end outcomes (whitelisted `mutate()` events, dec-8)
 
@@ -84,6 +89,10 @@ versa.
 - `task.created` — A task was created on a Spec (funnel stage 7). Already on the bus; whitelisted into usage_events (spec-297).
 - `decision.resolved` — A decision was resolved (funnel stage 6). A distinct bus action, separate from the shared `decision.updated`, so the funnel step is unambiguous (spec-297 dec-2).
 - `ac.created` — An acceptance criterion was created on a Spec. Already on the bus from createAc; whitelisted into usage_events as the success signal for the Home onboarding 'add-ac' step (spec-372 dec-6 Layer B).
+- `milestone.created` — A milestone was created (spec-590), binding a new or an existing tag in the milestone tag group. The confirmed outcome of the New milestone dialog / `milestone create`. props.handle (the milestone's ms-N), props.tagId (opaque tag UUID), props.joinedSpecCount (Specs already carrying the tag at creation — a count, never their handles).
+- `milestone.started` — A milestone was started, Plan → In progress, recording its original plan (spec-590). People only — no MCP verb. props.handle (ms-N).
+- `milestone.ranked` — A milestone moved in the Memex's milestone ranking (spec-590): to the top, or before / after another, from the Milestones page or `milestone rank`. A rank that changes nothing emits nothing. props.handle (ms-N); props.from / props.to are its 1-based positions among live milestones before and after (counts, never a key).
+- `milestone.archived` — A milestone was archived (spec-590); milestones are archived, never hard-deleted. props.handle (ms-N).
 
 ## Direct-path user-scoped funnel events (spec-297 dec-1)
 
