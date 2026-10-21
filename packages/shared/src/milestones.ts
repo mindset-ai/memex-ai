@@ -1,0 +1,29 @@
+// spec-590 — the milestone values the server enforces and the UI states or maps (std-50:
+// a value one component depends on and another owns is read, never re-typed). The
+// server's milestone module validates against these and the UI client re-exports them,
+// so a cap or a code cannot drift between the two.
+
+/** dec-5's four reference kinds. */
+export const MILESTONE_REFERENCE_KINDS = ['claude_artifact', 'markdown_file', 'document', 'link'] as const;
+export type MilestoneReferenceKind = (typeof MILESTONE_REFERENCE_KINDS)[number];
+
+/** The caps on a milestone's references: label, note and url lengths, and how many. */
+export const MILESTONE_REFERENCE_LIMITS = { label: 200, note: 1000, url: 2048, count: 50 } as const;
+
+/** The most Specs one `order` call may name; a milestone's not-Done list is far shorter. */
+export const MILESTONE_ORDER_MAX = 500;
+
+/** The longest reason a scope change ("Move here") may carry. */
+export const MILESTONE_MOVE_REASON_MAX = 500;
+
+/** The code on every milestone surface's refusal while the switch is off (a 404). */
+export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
+
+/** The code "Move here" without a non-blank reason is refused with (a 400, dec-15). */
+export const MOVE_NEEDS_REASON_CODE = 'move_needs_reason';
+
+/** The code a Milestones settings change refused while a clash remains carries (a 409). */
+export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
+
+/** The code the generic document archive / restore refuse a milestone with (a 400, c-29). */
+export const MILESTONE_ARCHIVE_ROUTE_CODE = 'milestone_archive_route';

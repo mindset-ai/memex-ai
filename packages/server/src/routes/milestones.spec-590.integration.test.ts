@@ -1,0 +1,669 @@
+// spec-590 t-13 — the milestone REST routes, driven through the full Hono app against a
+// real Postgres: memexResolver → session → the route's gates → the milestone service.
+//
+// What this file proves (the service's own rules are covered under services/milestones):
+//   - who may read and write: a member reads and writes; a non-member gets the same 404
+//     an unknown Memex gets; a ref into a Memex the caller cannot read is the same 404 as
+//     one that does not exist (ac-37, REST part);
+//   - the switch: with Milestones off, every route is a 404 whose body is the one fixed,
+//     actionable sentence, and nothing else (ac-38, REST part);
+//   - the service's refusals reach the client as 400s with their own words: references
+//     (ac-17) and Start's preconditions and the target rules (ac-18);
+//   - attribution: writes record the session user on channel rest_ui (std-32);
+//   - "Move here" needs a reason; a plain REST tag attach moves a Spec without one, and
+//     both record attributed spec_left / spec_joined (ac-3, ac-47, dec-15);
+//   - the page's Spec search: this Memex's live Specs only (ac-16);
+//   - the generic archive / restore routes refuse a milestone (c-29).
+//
+// Fixtures follow std-37: unique users, orgs and Memexes per run; fresh milestones and
+// Specs per case. EMBEDDING_DISABLED keeps search on its FTS arm (no network).
+//
+// TAGGED with tagAc → emits to the PROD memex.
+
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
+
+vi.hoisted(() => {
+  process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
+  process.env.AUTH_JWT_SECRET = process.env.AUTH_JWT_SECRET ?? "x".repeat(48);
+  process.env.EMBEDDING_DISABLED = "1";
+  return undefined;
+});
+
+import { db } from "../db/connection.js";
+import { app } from "../app.js";
+import { documents, memexes, milestoneEvents, milestones, namespaces, orgMemberships, userMemexAccess, users } from "../db/schema.js";
+import { signSessionToken } from "../services/auth-jwt.js";
+import { ensureUserNamespace } from "../services/user-namespaces.js";
+import { createOrgForUser } from "../services/orgs.js";
+import { archiveDoc, createDocDraft, restoreDoc } from "../services/documents.js";
+import { MILESTONES_DISABLED_MESSAGE } from "../services/milestones/index.js";
+import { ValidationError } from "../types/errors.js";
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
+// The strict session's refusal of a write that carries no session at all.
+const ANON_WRITE_STATUS = 401;
+const ANON_WRITE_BODY = { error: "Missing Authorization header" };
+const OWNER_NAME = "Milestone Routes Owner";
+const run = crypto.randomUUID().slice(0, 8);
+
+interface Person {
+  id: string;
+  bearer: string;
+}
+interface Tenant {
+  ns: string;
+  slug: string;
+  memexId: string;
+}
+
+let owner: Person;
+let member: Person;
+let outsider: Person;
+let home: Tenant; // org A, Milestones on — owner and member belong
+let off: Tenant; // org A, Milestones off
+let elsewhere: Tenant; // org B, Milestones on — only the outsider belongs
+let pub: Tenant; // org A, Milestones on, PUBLIC — anyone signed in reads, only org A writes
+let tagSeq = 0;
+const createdUsers: string[] = [];
+const createdNamespaces: string[] = [];
+
+async function person(label: string, name: string): Promise<Person> {
+  const [user] = await db
+    .insert(users)
+    .values({ email: `s590-msroutes-${label}-${run}@example.com`, name, emailVerifiedAt: new Date() } as typeof users.$inferInsert)
+    .returning();
+  await ensureUserNamespace(user.id);
+  createdUsers.push(user.id);
+  return { id: user.id, bearer: signSessionToken(user.id) };
+}
+
+async function memexIn(
+  namespaceId: string,
+  nsSlug: string,
+  slug: string,
+  enabled: boolean,
+  visibility: "public" | "private" = "private",
+): Promise<Tenant> {
+  const [memex] = await db
+    .insert(memexes)
+    .values({ namespaceId, slug, name: slug, milestonesEnabled: enabled, visibility })
+    .returning();
+  return { ns: nsSlug, slug, memexId: memex.id };
+}
+
+beforeAll(async () => {
+  owner = await person("owner", OWNER_NAME);
+  member = await person("member", "Milestone Routes Member");
+  outsider = await person("outsider", "Milestone Routes Outsider");
+  const orgA = await createOrgForUser({ slug: `s590msa-${run}`, name: "Routes Co A", userId: owner.id });
+  const orgB = await createOrgForUser({ slug: `s590msb-${run}`, name: "Routes Co B", userId: outsider.id });
+  createdNamespaces.push(orgA.namespace.id, orgB.namespace.id);
+  await db.insert(orgMemberships).values({ userId: member.id, orgId: orgA.org.id, role: "member" });
+  home = await memexIn(orgA.namespace.id, orgA.namespace.slug, "main", true);
+  off = await memexIn(orgA.namespace.id, orgA.namespace.slug, "dark", false);
+  elsewhere = await memexIn(orgB.namespace.id, orgB.namespace.slug, "main", true);
+  pub = await memexIn(orgA.namespace.id, orgA.namespace.slug, "open", true, "public");
+});
+
+afterAll(async () => {
+  await db.delete(namespaces).where(inArray(namespaces.id, createdNamespaces)).catch(() => {});
+  await db.delete(users).where(inArray(users.id, createdUsers)).catch(() => {});
+});
+
+function call(who: Person | null, method: string, path: string, body?: unknown): Promise<Response> {
+  const headers = new Headers({ "Content-Type": "application/json", Host: "memex.ai" });
+  if (who) headers.set("Authorization", `Bearer ${who.bearer}`);
+  return Promise.resolve(
+    app.request(`/api${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+  );
+}
+
+const at = (t: Tenant, path: string) => `/${t.ns}/${t.slug}${path}`;
+
+async function json(res: Response): Promise<Record<string, unknown>> {
+  return (await res.json()) as Record<string, unknown>;
+}
+
+async function createMs(t: Tenant, who: Person, extra: Record<string, unknown> = {}): Promise<{ handle: string; id: string }> {
+  const res = await call(who, "POST", at(t, "/milestones"), {
+    title: `Routes milestone ${++tagSeq}`,
+    ownerUserId: who.id,
+    tag: { kind: "new", value: `routes-${run}-${tagSeq}` },
+    ...extra,
+  });
+  expect(res.status).toBe(201);
+  const body = await json(res);
+  return { handle: body.handle as string, id: body.id as string };
+}
+
+async function makeSpec(t: Tenant, title: string, body = "Milestone routes fixture."): Promise<{ id: string; handle: string }> {
+  const doc = await createDocDraft(t.memexId, title, body, "spec");
+  return { id: doc.id, handle: doc.handle };
+}
+
+async function events(milestoneId: string) {
+  return db
+    .select({
+      kind: milestoneEvents.kind,
+      specHandle: milestoneEvents.specHandle,
+      reason: milestoneEvents.reason,
+      actorUserId: milestoneEvents.actorUserId,
+      actorName: milestoneEvents.actorName,
+      channel: milestoneEvents.channel,
+    })
+    .from(milestoneEvents)
+    .where(eq(milestoneEvents.milestoneId, milestoneId))
+    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+}
+
+// ── access (std-4, std-7) ───────────────────────────────────────────────────
+
+describe("who may read and write milestones", () => {
+  it("a member reads and writes; a non-member gets the same 404 as an unknown Memex", async () => {
+    tagAc(AC(37));
+    const ms = await createMs(home, member);
+
+    const list = await call(member, "GET", at(home, "/milestones"));
+    expect(list.status).toBe(200);
+    const listed = (await json(list)).milestones as Array<{ handle: string }>;
+    expect(listed.map((m) => m.handle)).toContain(ms.handle);
+
+    const unknown = await call(outsider, "GET", `/${home.ns}/no-such-memex-${run}/milestones`);
+    for (const [method, path, body] of [
+      ["GET", "/milestones", undefined],
+      ["GET", `/milestones/${ms.handle}`, undefined],
+      ["POST", "/milestones", { title: "x" }],
+      ["POST", `/milestones/${ms.handle}/start`, undefined],
+    ] as const) {
+      const res = await call(outsider, method, at(home, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res)).toEqual({ error: "Not found" });
+    }
+    expect(unknown.status).toBe(404);
+    expect(await json(unknown)).toEqual({ error: "Not found" });
+  });
+
+  it("an ms-N ref into a Memex the caller cannot read is the same 404 as one that does not exist (ac-37)", async () => {
+    tagAc(AC(37));
+    const theirs = await createMs(elsewhere, outsider);
+    const present = await call(owner, "GET", at(elsewhere, `/milestones/${theirs.handle}`));
+    const absent = await call(owner, "GET", at(elsewhere, "/milestones/ms-99999"));
+    expect(present.status).toBe(404);
+    expect(absent.status).toBe(404);
+    expect(await json(present)).toEqual(await json(absent));
+  });
+
+  it("another Memex's milestone, named in this Memex's path, is this Memex's plain not-found", async () => {
+    tagAc(AC(37));
+    // Handles are per Memex: make the other Memex's handle one this Memex has not reached.
+    let theirs = await createMs(elsewhere, outsider);
+    const mine = (await json(await call(owner, "GET", at(home, "/milestones")))).milestones as Array<{ handle: string }>;
+    while (mine.some((m) => m.handle === theirs.handle)) theirs = await createMs(elsewhere, outsider);
+    const res = await call(owner, "GET", at(home, `/milestones/${theirs.handle}`));
+    const absent = await call(owner, "GET", at(home, "/milestones/ms-99998"));
+    expect(res.status).toBe(404);
+    expect((await json(res)).error).toBe(`Milestone ${theirs.handle} not found`);
+    expect((await json(absent)).error).toBe("Milestone ms-99998 not found");
+  });
+
+  it("anonymous callers cannot write", async () => {
+    const res = await call(null, "POST", at(home, "/milestones"), { title: "x" });
+    expect(res.status).toBe(ANON_WRITE_STATUS);
+    expect(await json(res)).toEqual(ANON_WRITE_BODY);
+  });
+
+  it("a signed-in visitor of a public Memex reads milestones, but every write is the same 404 and writes nothing", async () => {
+    tagAc(AC(37));
+    // A recorded visit (spec-111): the strict session now admits the visitor with READ
+    // access, so the route's own write gate (std-4) is the only thing refusing the writes.
+    await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
+    const ms = await createMs(pub, owner);
+    const read = await call(outsider, "GET", at(pub, "/milestones"));
+    expect(read.status).toBe(200);
+    expect(((await json(read)).milestones as Array<{ handle: string }>).map((m) => m.handle)).toContain(ms.handle);
+
+    const countMilestones = async () =>
+      (await db.select({ id: milestones.documentId }).from(milestones).where(eq(milestones.memexId, pub.memexId))).length;
+    const before = await countMilestones();
+    const writes: Array<[string, string, unknown?]> = [
+      ["POST", "/milestones", { title: "A visitor milestone", ownerUserId: outsider.id, tag: { kind: "new", value: `visitor-${run}` } }],
+      ["PATCH", `/milestones/${ms.handle}`, { title: "Renamed by a visitor" }],
+      ["POST", `/milestones/${ms.handle}/start`],
+    ];
+    for (const [method, path, body] of writes) {
+      const res = await call(outsider, method, at(pub, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res), `${method} ${path}`).toEqual({ error: "Not found" });
+    }
+    expect(await countMilestones()).toBe(before);
+    const [row] = await db
+      .select({ title: documents.title, startedAt: milestones.startedAt })
+      .from(milestones)
+      .innerJoin(documents, eq(documents.id, milestones.documentId))
+      .where(eq(milestones.documentId, ms.id));
+    expect(row.title).not.toBe("Renamed by a visitor");
+    expect(row.startedAt).toBeNull();
+    expect((await events(ms.id)).every((e) => e.actorUserId === owner.id)).toBe(true);
+  });
+});
+
+// ── the switch (ac-38) ─────────────────────────────────────────────────────
+
+describe("with Milestones off", () => {
+  it("every route is a 404 whose body is the one actionable sentence, revealing nothing else", async () => {
+    tagAc(AC(38));
+    // A milestone made while on, then hidden by switching off: its data must not show.
+    await db.update(memexes).set({ milestonesEnabled: true }).where(eq(memexes.id, off.memexId));
+    const hidden = await createMs(off, owner);
+    await db.update(memexes).set({ milestonesEnabled: false }).where(eq(memexes.id, off.memexId));
+
+    const routes: Array<[string, string, unknown?]> = [
+      ["GET", "/milestones"],
+      ["GET", `/milestones/${hidden.handle}`],
+      ["GET", `/milestones/${hidden.handle}/history`],
+      ["GET", `/milestones/${hidden.handle}/specs/search?q=anything`],
+      ["POST", "/milestones", { title: "Nope", ownerUserId: owner.id, tag: { kind: "new", value: "nope" } }],
+      ["PATCH", `/milestones/${hidden.handle}`, { title: "Renamed" }],
+      ["POST", `/milestones/${hidden.handle}/acs`, { statement: "A thing" }],
+      ["PATCH", `/milestones/${hidden.handle}/acs/ac-1`, { statement: "A thing" }],
+      ["POST", `/milestones/${hidden.handle}/start`],
+      ["POST", `/milestones/${hidden.handle}/order`, { specs: [] }],
+      ["POST", `/milestones/${hidden.handle}/rank`, { top: true }],
+      ["POST", `/milestones/${hidden.handle}/archive`, {}],
+      ["POST", `/milestones/${hidden.handle}/specs`, { spec: "spec-1" }],
+    ];
+    for (const [method, path, body] of routes) {
+      const res = await call(owner, method, at(off, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res), `${method} ${path}`).toEqual({ error: MILESTONES_DISABLED_MESSAGE, code: "milestones_disabled" });
+    }
+    expect(MILESTONES_DISABLED_MESSAGE).toBe(
+      "Milestones is not enabled for this Memex. An org admin can turn it on in Memex settings.",
+    );
+    // Nothing was written while off.
+    const [row] = await db.select({ archivedAt: documents.archivedAt, title: documents.title }).from(documents).where(eq(documents.id, hidden.id));
+    expect(row.archivedAt).toBeNull();
+    expect(row.title).not.toBe("Renamed");
+  });
+
+  it("a non-member of a switched-off private Memex gets the plain not-found, never the switch's sentence", async () => {
+    tagAc(AC(37));
+    // Access is decided before the switch: the sentence would tell an outsider the Memex exists.
+    for (const [method, path, body] of [
+      ["GET", "/milestones", undefined],
+      ["GET", "/milestones/ms-1", undefined],
+      ["POST", "/milestones", { title: "x" }],
+      ["POST", "/milestones/ms-1/start", undefined],
+    ] as const) {
+      const res = await call(outsider, method, at(off, path), body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res), `${method} ${path}`).toEqual({ error: "Not found" });
+    }
+  });
+});
+
+// ── validation passes through with the service's words (ac-17, ac-18) ──────
+
+describe("references are validated on the server (ac-17)", () => {
+  it("refuses a non-http(s) link, an over-long label and too many references; a read returns plain fields", async () => {
+    tagAc(AC(17));
+    const ms = await createMs(home, owner);
+    const patch = (references: unknown) => call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { references });
+    const ref = (over: Record<string, unknown> = {}) => ({ kind: "link", label: "Design notes", url: "https://example.com/a", ...over });
+
+    for (const url of ["javascript:alert(1)", "data:text/html,<b>x</b>"]) {
+      const res = await patch([ref({ url })]);
+      expect(res.status).toBe(400);
+      expect((await json(res)).error).toBe("Reference 1: only http and https links are accepted");
+    }
+    const longLabel = await patch([ref({ label: "x".repeat(201) })]);
+    expect(longLabel.status).toBe(400);
+    expect((await json(longLabel)).error).toMatch(/at most 200 characters/);
+    const tooMany = await patch(Array.from({ length: 51 }, () => ref()));
+    expect(tooMany.status).toBe(400);
+    expect((await json(tooMany)).error).toBe("A milestone has at most 50 references (got 51)");
+
+    const label = "**not markdown** [x](javascript:y)";
+    const ok = await patch([ref({ label, note: "<b>plain</b>" })]);
+    expect(ok.status).toBe(200);
+    const read = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect(read.references).toEqual([{ kind: "link", label, url: "https://example.com/a", note: "<b>plain</b>" }]);
+  });
+
+  it("refuses a field the route does not take, naming it", async () => {
+    const ms = await createMs(home, owner);
+    const res = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { stage: "in_progress" });
+    expect(res.status).toBe(400);
+    expect((await json(res)).error).toMatch(/does not take 'stage'/);
+  });
+});
+
+describe("Start and the target over REST (ac-18)", () => {
+  it("names each missing condition, accepts a target with no Specs, and once started refuses clearing it", async () => {
+    tagAc(AC(18));
+    const ms = await createMs(home, owner);
+
+    const bare = await call(owner, "POST", at(home, `/milestones/${ms.handle}/start`));
+    expect(bare.status).toBe(400);
+    const bareError = (await json(bare)).error as string;
+    expect(bareError).toContain("Add at least one Spec");
+    expect(bareError).toContain("Set a target date");
+    expect(bareError.indexOf("Add at least one Spec")).toBeLessThan(bareError.indexOf("Set a target date"));
+
+    const target = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { targetDate: "2031-03-14" });
+    expect(target.status).toBe(200);
+    const noSpec = await call(owner, "POST", at(home, `/milestones/${ms.handle}/start`));
+    expect(noSpec.status).toBe(400);
+    expect((await json(noSpec)).error).not.toContain("Set a target date");
+
+    const spec = await makeSpec(home, "Start fixture");
+    expect((await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: spec.handle })).status).toBe(200);
+    const started = await call(owner, "POST", at(home, `/milestones/${ms.handle}/start`));
+    expect(started.status).toBe(200);
+    expect((await json(started)).handle).toBe(ms.handle);
+
+    const clear = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { targetDate: null });
+    expect(clear.status).toBe(400);
+    const moved = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { targetDate: "2031-04-01" });
+    expect(moved.status).toBe(200);
+
+    const again = await call(owner, "POST", at(home, `/milestones/${ms.handle}/start`));
+    expect(again.status).toBe(400);
+  });
+});
+
+// ── attribution (std-32) ───────────────────────────────────────────────────
+
+describe("writes are attributed to the session user on rest_ui", () => {
+  it("create, a join and a rank record the actor and channel", async () => {
+    tagAc(AC(8));
+    const ms = await createMs(home, owner);
+    const other = await createMs(home, owner);
+    const spec = await makeSpec(home, "Attribution fixture");
+    await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: spec.handle });
+    const ranked = await call(owner, "POST", at(home, `/milestones/${other.handle}/rank`), { top: true });
+    expect(ranked.status).toBe(200);
+
+    const attributed = { actorUserId: owner.id, actorName: OWNER_NAME, channel: "rest_ui" };
+    const mine = await events(ms.id);
+    expect(mine.map((e) => e.kind)).toEqual(["created", "spec_joined"]);
+    for (const e of mine) expect(e).toMatchObject(attributed);
+    const theirs = await events(other.id);
+    expect(theirs.map((e) => e.kind)).toEqual(["created", "rank_changed"]);
+    for (const e of theirs) expect(e).toMatchObject(attributed);
+  });
+});
+
+// ── membership: Add and "Move here" (ac-3) ─────────────────────────────────
+
+describe("adding a Spec, and Move here", () => {
+  it("adds a Spec not in any milestone; re-adding is a no-op", async () => {
+    tagAc(AC(3));
+    const ms = await createMs(home, owner);
+    const spec = await makeSpec(home, "Add fixture");
+    const added = await json(await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: spec.handle }));
+    expect(added).toMatchObject({ milestone: ms.handle, joined: true, movedFrom: null, spec: { handle: spec.handle } });
+    const again = await json(await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: spec.handle }));
+    expect(again).toMatchObject({ joined: false, movedFrom: null });
+    const detail = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect((detail.specs as Array<{ handle: string }>).map((s) => s.handle)).toEqual([spec.handle]);
+  });
+
+  it("refuses moving a Spec from another milestone without a reason, then moves it with one", async () => {
+    tagAc(AC(3));
+    tagAc(AC(47));
+    const from = await createMs(home, owner);
+    const to = await createMs(home, owner);
+    const spec = await makeSpec(home, "Move fixture");
+    await call(owner, "POST", at(home, `/milestones/${from.handle}/specs`), { spec: spec.handle });
+
+    for (const reason of [undefined, "", "   "]) {
+      const res = await call(owner, "POST", at(home, `/milestones/${to.handle}/specs`), { spec: spec.handle, reason });
+      expect(res.status).toBe(400);
+      const body = await json(res);
+      expect(body.code).toBe("move_needs_reason");
+      expect(body.error).toBe(
+        `${spec.handle} is in ${from.handle}. Moving it to ${to.handle} needs a reason: send it as 'reason' to say why it belongs here instead.`,
+      );
+    }
+    expect((await json(await call(owner, "GET", at(home, `/milestones/${from.handle}`)))).specs).toHaveLength(1);
+
+    const moved = await call(owner, "POST", at(home, `/milestones/${to.handle}/specs`), {
+      spec: spec.handle,
+      reason: "  Belongs with the billing work  ",
+    });
+    expect(moved.status).toBe(200);
+    expect(await json(moved)).toMatchObject({ joined: true, movedFrom: from.handle });
+    expect((await json(await call(owner, "GET", at(home, `/milestones/${from.handle}`)))).specs).toEqual([]);
+    const left = (await events(from.id)).find((e) => e.kind === "spec_left");
+    const joined = (await events(to.id)).find((e) => e.kind === "spec_joined");
+    const attributed = { actorUserId: owner.id, actorName: OWNER_NAME, channel: "rest_ui" };
+    expect(left).toMatchObject({ specHandle: spec.handle, reason: "Belongs with the billing work", ...attributed });
+    expect(joined).toMatchObject({ specHandle: spec.handle, reason: "Belongs with the billing work", ...attributed });
+  });
+
+  it("REST attach of another milestone's tag moves the Spec with no reason, recorded and attributed (ac-47, dec-15)", async () => {
+    tagAc(AC(47));
+    const from = await createMs(home, owner);
+    const to = await createMs(home, owner);
+    const spec = await makeSpec(home, "Attach move fixture");
+    await call(owner, "POST", at(home, `/milestones/${from.handle}/specs`), { spec: spec.handle });
+    const toTag = (await json(await call(owner, "GET", at(home, `/milestones/${to.handle}`)))).tag as {
+      scope: string;
+      value: string;
+    };
+
+    // The TagPicker's route: a plain tag write, no reason field, and no refusal.
+    const res = await call(member, "POST", at(home, `/docs/${spec.id}/tags`), { tags: [`${toTag.scope}::${toTag.value}`] });
+    expect(res.status).toBe(200);
+
+    expect((await json(await call(owner, "GET", at(home, `/milestones/${from.handle}`)))).specs).toEqual([]);
+    const toSpecs = (await json(await call(owner, "GET", at(home, `/milestones/${to.handle}`)))).specs as Array<{ handle: string }>;
+    expect(toSpecs.map((s) => s.handle)).toEqual([spec.handle]);
+    const attributed = { actorUserId: member.id, actorName: "Milestone Routes Member", channel: "rest_ui", reason: null };
+    const left = (await events(from.id)).filter((e) => e.kind === "spec_left");
+    const joined = (await events(to.id)).filter((e) => e.kind === "spec_joined");
+    expect(left).toEqual([expect.objectContaining({ specHandle: spec.handle, ...attributed })]);
+    expect(joined).toEqual([expect.objectContaining({ specHandle: spec.handle, ...attributed })]);
+  });
+
+  it("refuses a Spec of another Memex, an archived Spec and a malformed handle", async () => {
+    tagAc(AC(3));
+    const ms = await createMs(home, owner);
+    const foreign = await makeSpec(elsewhere, "Foreign fixture");
+    const mineHandles = new Set((await db.select({ h: documents.handle }).from(documents).where(eq(documents.memexId, home.memexId))).map((r) => r.h));
+    if (!mineHandles.has(foreign.handle)) {
+      const res = await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: foreign.handle });
+      expect(res.status).toBe(404);
+      expect((await json(res)).error).toBe(`Spec ${foreign.handle} not found`);
+    }
+    const archived = await makeSpec(home, "Archived fixture");
+    await archiveDoc(home.memexId, archived.id, { actorUserId: owner.id, channel: "rest_ui" });
+    const gone = await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: archived.handle });
+    expect(gone.status).toBe(404);
+    const bad = await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: "doc-1" });
+    expect(bad.status).toBe(400);
+  });
+});
+
+// ── the page's Spec search (ac-16) ─────────────────────────────────────────
+
+describe("the milestone page's Spec search", () => {
+  it("returns this Memex's live Specs only, each saying whether it can be added or moved", async () => {
+    tagAc(AC(16));
+    const word = `zephyrquill${run.replace(/[^a-z]/g, "")}`;
+    const here = await createMs(home, owner);
+    const there = await createMs(home, owner);
+    const free = await makeSpec(home, `Free ${word}`, `A ${word} Spec.`);
+    const inHere = await makeSpec(home, `Here ${word}`, `A ${word} Spec.`);
+    const inThere = await makeSpec(home, `There ${word}`, `A ${word} Spec.`);
+    const archived = await makeSpec(home, `Archived ${word}`, `A ${word} Spec.`);
+    const foreign = await makeSpec(elsewhere, `Foreign ${word}`, `A ${word} Spec.`);
+    await createDocDraft(home.memexId, `Doc ${word}`, `A ${word} document.`, "document");
+    await call(owner, "POST", at(home, `/milestones/${here.handle}/specs`), { spec: inHere.handle });
+    await call(owner, "POST", at(home, `/milestones/${there.handle}/specs`), { spec: inThere.handle });
+    await archiveDoc(home.memexId, archived.id, { actorUserId: owner.id, channel: "rest_ui" });
+
+    const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${word}&limit=25`));
+    expect(res.status).toBe(200);
+    const results = (await json(res)).results as Array<{ handle: string; title: string; phase: string; action: string; milestone: unknown }>;
+    const byTitle = new Map(results.map((r) => [r.title, r]));
+    expect([...byTitle.keys()].sort()).toEqual([`Free ${word}`, `Here ${word}`, `There ${word}`].sort());
+    expect(byTitle.get(`Free ${word}`)).toMatchObject({ handle: free.handle, action: "add", milestone: null });
+    expect(byTitle.get(`Here ${word}`)).toMatchObject({ handle: inHere.handle, action: "none", milestone: { handle: here.handle } });
+    expect(byTitle.get(`There ${word}`)).toMatchObject({ handle: inThere.handle, action: "move", milestone: { handle: there.handle } });
+    expect(results.some((r) => r.title.includes("Foreign") || r.title.includes("Archived") || r.title.startsWith("Doc "))).toBe(false);
+    expect(foreign.id).toBeTruthy();
+
+    expect(byTitle.get(`There ${word}`)?.milestone).toEqual({ handle: there.handle, title: expect.any(String), archived: false });
+
+    const capped = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${word}&limit=0`));
+    expect(capped.status).toBe(400);
+    const long = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${"a".repeat(201)}`));
+    expect(long.status).toBe(400);
+  });
+
+  it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {
+    tagAc(AC(16));
+    const word = `quillarc${run.replace(/[^a-z]/g, "")}`;
+    const here = await createMs(home, owner);
+    const gone = await createMs(home, owner);
+    const spec = await makeSpec(home, `Parked ${word}`, `A ${word} Spec.`);
+    await call(owner, "POST", at(home, `/milestones/${gone.handle}/specs`), { spec: spec.handle });
+    expect((await call(owner, "POST", at(home, `/milestones/${gone.handle}/archive`), { reason: "Folded in" })).status).toBe(200);
+
+    const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${word}`));
+    const results = (await json(res)).results as Array<{ handle: string; action: string; milestone: unknown }>;
+    expect(results).toEqual([
+      expect.objectContaining({
+        handle: spec.handle,
+        action: "move",
+        milestone: { handle: gone.handle, title: expect.any(String), archived: true },
+      }),
+    ]);
+  });
+});
+
+// ── the generic archive / restore routes (c-29) ─────────────────────────────
+
+describe("archiving a milestone", () => {
+  it("the generic document archive and restore refuse a milestone, naming the milestone route", async () => {
+    const ms = await createMs(home, owner);
+    const generic = await call(owner, "POST", at(home, `/docs/${ms.id}/archive`), { reason: "done with it" });
+    expect(generic.status).toBe(400);
+    const genericBody = await json(generic);
+    expect(genericBody.error).toContain(`POST /milestones/${ms.handle}/archive`);
+    expect(genericBody.error).toContain("milestone archive");
+    const [still] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, ms.id));
+    expect(still.archivedAt).toBeNull();
+
+    const archived = await call(owner, "POST", at(home, `/milestones/${ms.handle}/archive`), { reason: "Folded into another" });
+    expect(archived.status).toBe(200);
+    expect((await events(ms.id)).map((e) => e.kind)).toContain("archived");
+
+    const restore = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
+    expect(restore.status).toBe(400);
+    expect((await json(restore)).error).toBe(`${ms.handle} is a milestone, and a milestone has no restore.`);
+
+    // Archived: gone from the list, still readable by handle with archivedAt set.
+    const list = (await json(await call(owner, "GET", at(home, "/milestones")))).milestones as Array<{ handle: string }>;
+    expect(list.map((m) => m.handle)).not.toContain(ms.handle);
+    const read = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect(read.archivedAt).not.toBeNull();
+    const write = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "Back again" });
+    expect(write.status).toBe(404);
+  });
+
+  it("restoring a live milestone through the generic route gets the same one message", async () => {
+    const ms = await createMs(home, owner);
+    const res = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: `${ms.handle} is a milestone, and a milestone has no restore.`, code: "milestone_archive_route" });
+  });
+
+  it("with Milestones off, the generic archive and restore of a milestone are the switch's not-found", async () => {
+    await db.update(memexes).set({ milestonesEnabled: true }).where(eq(memexes.id, off.memexId));
+    const ms = await createMs(off, owner);
+    await db.update(memexes).set({ milestonesEnabled: false }).where(eq(memexes.id, off.memexId));
+    for (const verb of ["archive", "restore"]) {
+      const res = await call(owner, "POST", at(off, `/docs/${ms.id}/${verb}`), verb === "archive" ? { reason: "x" } : undefined);
+      expect(res.status, verb).toBe(404);
+      expect(await json(res), verb).toEqual({ error: MILESTONES_DISABLED_MESSAGE, code: "milestones_disabled" });
+    }
+    const [row] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, ms.id));
+    expect(row.archivedAt).toBeNull();
+  });
+
+  it("the refusal lives in the document service, so every caller of archiveDoc / restoreDoc gets it", async () => {
+    const ms = await createMs(home, owner);
+    const ctx = { actorUserId: owner.id, channel: "rest_ui" as const };
+    for (const attempt of [() => archiveDoc(home.memexId, ms.id, ctx, "x"), () => restoreDoc(home.memexId, ms.id, ctx)]) {
+      const err = await attempt().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as ValidationError).code).toBe("milestone_archive_route");
+    }
+    const [row] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, ms.id));
+    expect(row.archivedAt).toBeNull();
+  });
+
+  it("a Spec still archives and restores through the generic routes", async () => {
+    const spec = await makeSpec(home, "Generic archive fixture");
+    expect((await call(owner, "POST", at(home, `/docs/${spec.id}/archive`), { reason: "parked" })).status).toBe(200);
+    expect((await call(owner, "POST", at(home, `/docs/${spec.id}/restore`))).status).toBe(200);
+  });
+});
+
+// ── the remaining routes reach the service ─────────────────────────────────
+
+describe("ACs, order, rank and history", () => {
+  it("adds and edits a milestone AC, orders the Specs, ranks and pages the history", async () => {
+    const ms = await createMs(home, owner);
+    const added = await call(owner, "POST", at(home, `/milestones/${ms.handle}/acs`), { statement: "Customers can export" });
+    expect(added.status).toBe(201);
+    expect(await json(added)).toMatchObject({ handle: "ac-1", statement: "Customers can export" });
+    const edited = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}/acs/ac-1`), { statement: "Customers can export CSV" });
+    expect(edited.status).toBe(200);
+    expect((await call(owner, "PATCH", at(home, `/milestones/${ms.handle}/acs/ac-9`), { statement: "x" })).status).toBe(404);
+    expect((await call(owner, "PATCH", at(home, `/milestones/${ms.handle}/acs/zz`), { statement: "x" })).status).toBe(404);
+    const blank = await call(owner, "POST", at(home, `/milestones/${ms.handle}/acs`), { statement: "  " });
+    expect(blank.status).toBe(400);
+
+    const a = await makeSpec(home, "Order A");
+    const b = await makeSpec(home, "Order B");
+    await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: a.handle });
+    await call(owner, "POST", at(home, `/milestones/${ms.handle}/specs`), { spec: b.handle });
+    const ordered = await call(owner, "POST", at(home, `/milestones/${ms.handle}/order`), { specs: [b.handle, a.handle] });
+    expect(ordered.status).toBe(200);
+    const detail = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect((detail.specs as Array<{ handle: string }>).map((s) => s.handle)).toEqual([b.handle, a.handle]);
+    const wrong = await call(owner, "POST", at(home, `/milestones/${ms.handle}/order`), { specs: [a.handle] });
+    expect(wrong.status).toBe(400);
+    expect((await json(wrong)).error).toMatch(/Current order/);
+    const huge = await call(owner, "POST", at(home, `/milestones/${ms.handle}/order`), {
+      specs: Array.from({ length: 501 }, (_, i) => `spec-${i + 1}`),
+    });
+    expect(huge.status).toBe(400);
+    expect((await json(huge)).error).toBe("'specs' names at most 500 entries (got 501)");
+
+    const rankBad = await call(owner, "POST", at(home, `/milestones/${ms.handle}/rank`), { position: 1 });
+    expect(rankBad.status).toBe(400);
+    const rankTwo = await call(owner, "POST", at(home, `/milestones/${ms.handle}/rank`), { top: true, before: "ms-1" });
+    expect(rankTwo.status).toBe(400);
+
+    const history = await call(member, "GET", at(home, `/milestones/${ms.handle}/history?page=1&pageSize=2`));
+    expect(history.status).toBe(200);
+    const page = await json(history);
+    expect(page).toMatchObject({ page: 1, pageSize: 2 });
+    expect((page.events as unknown[]).length).toBe(2);
+    expect((await call(member, "GET", at(home, `/milestones/${ms.handle}/history?page=abc`))).status).toBe(400);
+    expect(detail.history).toMatchObject({ total: expect.any(Number) });
+
+    const [stored] = await db.select({ tagId: milestones.tagId }).from(milestones).where(and(eq(milestones.documentId, ms.id)));
+    expect(stored.tagId).toBeTruthy();
+  });
+});

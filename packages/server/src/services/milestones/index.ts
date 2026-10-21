@@ -17,9 +17,13 @@
 //   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
 //     shapes; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
 //     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//   Membership (t-13, membership.ts): findMilestone, addSpecToMilestone ("Move here" needs
+//     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
+//     The generic archive / restore refusal (archive-guard.ts) is imported by
+//     services/documents.ts directly, like tag-binding.ts, not through this barrel.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
-//     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema, t-13's
-//     REST client, t-16's reference editor).
+//     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
+//     source is @memex/shared, which the UI reads too (std-50).
 
 export {
   MILESTONES_DISABLED_CODE,
@@ -78,3 +82,12 @@ export {
   type MilestoneTagRef,
 } from "./reads.js";
 export { DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
+export {
+  addSpecToMilestone,
+  cleanMoveReason,
+  findMilestone,
+  searchSpecsForMilestone,
+  type MilestoneHead,
+  type MilestoneSpecSearchResult,
+  type SpecJoinResult,
+} from "./membership.js";

@@ -56,6 +56,9 @@ const VALID_KINDS: readonly MemexSearchKind[] = [
   "document",
   "decision",
   "issue",
+  // spec-590 t-13 (c-25): milestones are searchable. With the switch off the search
+  // service leaves them out (t-12), so this route needs no check of its own.
+  "milestone",
 ];
 
 function isValidKind(value: string): value is MemexSearchKind {

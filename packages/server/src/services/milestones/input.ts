@@ -8,19 +8,22 @@
 // (the UI escapes them; MCP returns them as text). Caps: label 200, note 1,000, 50 per
 // milestone.
 
+import {
+  MILESTONE_REFERENCE_KINDS,
+  MILESTONE_REFERENCE_LIMITS,
+  type MilestoneReferenceKind,
+} from "@memex/shared";
 import type { MilestoneReference } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 
 /**
- * dec-5's four kinds: a Claude artifact, a Markdown file, a document, any other link.
- * Exported for the surfaces that offer or check them: the MCP `milestone update` schema
- * (t-12), the REST validation and client (t-13) and the reference editor (t-16).
+ * dec-5's four kinds (a Claude artifact, a Markdown file, a document, any other link)
+ * and the caps the server enforces. Both live in @memex/shared (std-50), so the UI states
+ * the very values checked here; re-exported for the MCP `milestone update` schema (t-12)
+ * and the REST validation (t-13).
  */
-export const MILESTONE_REFERENCE_KINDS = ["claude_artifact", "markdown_file", "document", "link"] as const;
-export type MilestoneReferenceKind = (typeof MILESTONE_REFERENCE_KINDS)[number];
-
-/** The caps the server enforces, for the same callers (t-12, t-13, t-16) to state them. */
-export const REFERENCE_LIMITS = { label: 200, note: 1000, url: 2048, count: 50 } as const;
+export { MILESTONE_REFERENCE_KINDS, type MilestoneReferenceKind };
+export const REFERENCE_LIMITS = MILESTONE_REFERENCE_LIMITS;
 const TITLE_MAX = 500;
 const STATEMENT_MAX = 2000;
 const TARGET_YEAR_MIN = 1970;
