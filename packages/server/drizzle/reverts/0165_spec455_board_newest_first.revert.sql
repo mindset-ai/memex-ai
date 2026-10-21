@@ -46,6 +46,7 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS board_key_compact(uuid, boolean);
+DROP FUNCTION IF EXISTS board_key_compact(uuid);
 DROP FUNCTION IF EXISTS board_key_lock_id(uuid);
 DROP FUNCTION IF EXISTS board_key_below(text, text);
 DROP FUNCTION IF EXISTS board_key_between(text, text);

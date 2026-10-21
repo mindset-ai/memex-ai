@@ -1280,4 +1280,29 @@ describe("spec-455: the revert script undoes 0165", () => {
     const revert = readFileSync(REVERT_0165, "utf8").replace(/\r\n/g, "\n");
     expect(revert).toMatch(/BEGIN;\n+SET LOCAL lock_timeout = '5s';/);
   });
+
+  it("drops board_key_compact under both signatures it has ever had", () => {
+    const revert = readFileSync(REVERT_0165, "utf8").replace(/\r\n/g, "\n");
+    expect(revert).toContain("DROP FUNCTION IF EXISTS board_key_compact(uuid, boolean);");
+    expect(revert).toContain("DROP FUNCTION IF EXISTS board_key_compact(uuid);");
+  });
+});
+
+describe("spec-455: 0165 leaves exactly one board_key_compact", () => {
+  it("a database that applied an earlier draft (one-argument compact) ends with only the two-argument one", async () => {
+    tagAc(AC(25));
+    const statements = migrationStatements(MIGRATION_0165).filter((s) => /board_key_compact\(uuid\)|FUNCTION board_key_compact/.test(s));
+    expect(statements[0]).toBe("DROP FUNCTION IF EXISTS board_key_compact(uuid);");
+    await inRolledBackTx(async (tx) => {
+      // An earlier draft of 0165 created board_key_compact(uuid).
+      await tx.execute(sql.raw(`CREATE FUNCTION board_key_compact(p_memex_id uuid) RETURNS integer
+        LANGUAGE sql AS $f$ SELECT 0 $f$`));
+      for (const s of statements) await tx.execute(sql.raw(s));
+      const sigs = (await tx.execute(sql`
+        SELECT oid::regprocedure::text AS sig FROM pg_proc WHERE proname = 'board_key_compact'`)) as unknown as Array<{
+        sig: string;
+      }>;
+      expect(sigs.map((r) => r.sig)).toEqual(["board_key_compact(uuid,boolean)"]);
+    });
+  });
 });

@@ -161,8 +161,12 @@
 --   snapshot, so the lookups after the lock see the committed compaction (proven with
 --   two connections in board-key-concurrency.spec-455.integration.test.ts). Assumes READ
 --   COMMITTED, the app's isolation level. A transaction that holds row locks from
---   earlier statements and then waits for the advisory lock can still meet a deadlock
---   with a compacting transaction; Postgres detects it and aborts one, which is retried.
+--   earlier statements and then waits for the advisory lock could still meet a deadlock
+--   with a compacting transaction; Postgres would detect it and abort one with 40P01,
+--   which surfaces as an error — nothing retries it (withSeqRetry retries only 23505).
+--   For today's callers the risk is theoretical: a Spec insert is a single-statement
+--   autocommit, and a placement is a fresh top-level transaction that takes the
+--   advisory lock before any row lock.
 --
 --   std-8. Compaction rewrites other Specs' keys inside the inserting statement, not
 --   through mutate(). It keeps their relative order, but concurrent readers holding the
@@ -174,7 +178,8 @@
 -- ── STD-39, LOCK PROFILE ──
 --   apply-hand-migrations.mjs runs a file's statements in ONE transaction, and locks
 --   accumulate until COMMIT.
---   • CREATE OR REPLACE FUNCTION ×6: catalogue-only, no table lock.
+--   • CREATE OR REPLACE FUNCTION ×6, and one DROP FUNCTION IF EXISTS: catalogue-only,
+--     no table lock.
 --   • The guard: one aggregate over the Spec rows under ACCESS SHARE.
 --   • The lock step: SELECT … ORDER BY id FOR NO KEY UPDATE over the Spec rows (ROW
 --     SHARE on documents, which blocks no reads, inserts or updates of other rows) takes
@@ -496,6 +501,12 @@ SET search_path = public, pg_temp
 AS $$
   SELECT hashtextextended(p_memex_id::text, 455)
 $$;
+--> statement-breakpoint
+
+-- An earlier draft of this file created a one-argument board_key_compact(uuid). Drop it
+-- so a database that applied that draft does not keep an overload beside the
+-- two-argument function below (a one-argument call would then be ambiguous).
+DROP FUNCTION IF EXISTS board_key_compact(uuid);
 --> statement-breakpoint
 
 -- Order-preserving compaction: one Memex's Spec keys rewritten to short seeds, the
