@@ -2654,6 +2654,36 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
       'MCP-side — the web candidate cards are view-only and hand off here. ' +
       'The prompt forbids resolution so curation and answering stay separate.',
   },
+  {
+    // spec-590 (ac-4, ac-41) — the milestone page's coding-agent handoff. Specs that
+    // do not exist yet are written by the people who build them, in their coding agent,
+    // so the Plan view hands this prompt over rather than drafting Specs itself. Prose
+    // lives here, never in the page (std-23); the page passes the milestone's full ref,
+    // its tag and the Memex as context. Portable (std-22): no language, framework, path,
+    // tool name or bare handle — the agent discovers the project's shape itself.
+    kind: 'prompt_button',
+    id: 'plan-milestone-specs',
+    label: "Plan this milestone's Specs",
+    text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
+
+Milestone: {milestoneRef}
+Its tag: {tag}
+
+Plan the Specs for this milestone.
+
+1. Read the milestone: its need (the sections and the references), its milestone acceptance criteria, and the Specs already on it.
+2. Search this Memex for existing Specs that cover part of the need but are not on the milestone yet. List each with one line on what it covers. Adding one to the milestone means giving it the tag {tag}.
+3. Work out what is still missing. Read the code to see what exists today, using the project's own layout and conventions; assume nothing about them.
+4. Draft a Spec for each missing piece, tagged {tag} so it joins the milestone. Keep each one to a single outcome that someone can build and verify.
+
+Ask before changing anything. First show me the existing Specs you would add and the Specs you would draft, and wait for my go-ahead before you create, tag or edit anything. Do not start the milestone and do not accept its acceptance criteria: those stay with people.`,
+    surfaces: ['milestone-plan'],
+    rationale:
+      'spec-590 ac-4 / ac-41: the milestone page (Plan) hands Spec discovery and drafting to the coding agent of whoever builds the work. ' +
+      'Prose in the Scaffold per std-23, wired by id from the page with the milestone ref, tag and Memex as context. ' +
+      'It asks before writing because adding a Spec to a milestone is a tag change on that Spec, and Start, sign-off and AC acceptance stay with people. ' +
+      'Portable per std-22: it names no path, language, framework or tool.',
+  },
 ];
 
 // ──────────────────────────────────────────────────────────────────────────

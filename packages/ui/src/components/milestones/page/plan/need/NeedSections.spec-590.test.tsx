@@ -1,0 +1,167 @@
+// spec-590 t-16 — the need's sections and the suggested-section chips (dec-3).
+//
+//   ac-15  the unused suggested sections are offered as chips, in the order Problem
+//          space, Who it's for, Design goals, Use cases, Out of scope, Open questions,
+//          from one constant; choosing one makes an ordinary section with its type key;
+//          "+ Your own section" is always offered; nothing warns about a missing one.
+//   ac-2   the need is written in sections, rendered as on a Spec.
+
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { tagAc } from '@memex-ai-ac/vitest';
+import type { MilestoneSection } from '../../../../../api/milestones';
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
+
+vi.mock('../../../../ChatContext', () => ({ useChat: () => ({ addContextChip: () => {} }) }));
+vi.mock('../../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-ada' } }) }));
+
+import { NeedSections } from './NeedSections';
+import { SUGGESTED_SECTIONS, unusedSuggestions } from './suggestedSections';
+
+const section = (seq: number, sectionType: string, title: string, content: string): MilestoneSection => ({
+  id: `sec-${seq}`,
+  seq,
+  position: seq,
+  sectionType,
+  title,
+  description: null,
+  content,
+});
+
+function renderNeed(props: Partial<React.ComponentProps<typeof NeedSections>> = {}) {
+  return render(
+    <MemoryRouter>
+      <NeedSections sections={[]} canWrite onAddSection={vi.fn().mockResolvedValue(undefined)} {...props} />
+    </MemoryRouter>,
+  );
+}
+
+const chipNames = () =>
+  within(screen.getByTestId('milestone-section-chips'))
+    .getAllByRole('button')
+    .map((b) => b.textContent);
+
+describe('suggested sections (dec-3)', () => {
+  it('is one constant, in the decided order, with the decided type keys (ac-15)', () => {
+    tagAc(AC(15));
+    expect(SUGGESTED_SECTIONS.map((s) => [s.title, s.sectionType])).toEqual([
+      ['Problem space', 'problem'],
+      ['Who it’s for', 'who'],
+      ['Design goals', 'goals'],
+      ['Use cases', 'use-cases'],
+      ['Out of scope', 'out-of-scope'],
+      ['Open questions', 'open-questions'],
+    ]);
+  });
+
+  it('offers every suggestion as a chip, in order, plus "+ Your own section" (ac-15)', () => {
+    tagAc(AC(15));
+    renderNeed();
+    expect(chipNames()).toEqual([
+      'Problem space',
+      'Who it’s for',
+      'Design goals',
+      'Use cases',
+      'Out of scope',
+      'Open questions',
+      '+ Your own section',
+    ]);
+  });
+
+  it('drops a chip once its section exists, and always keeps "+ Your own section" (ac-15)', () => {
+    tagAc(AC(15));
+    const all = SUGGESTED_SECTIONS.map((s, i) => section(i + 1, s.sectionType, s.title, 'Written.'));
+    expect(unusedSuggestions([all[0]!, all[3]!]).map((s) => s.sectionType)).toEqual([
+      'who',
+      'goals',
+      'out-of-scope',
+      'open-questions',
+    ]);
+
+    renderNeed({ sections: all });
+    expect(chipNames()).toEqual(['+ Your own section']);
+  });
+
+  it('never nags about a missing section (ac-15)', () => {
+    tagAc(AC(15));
+    renderNeed();
+    expect(screen.queryByText(/missing|required|should add|no problem space/i)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('choosing a chip writes an ordinary section with its type key and title (ac-15)', async () => {
+    tagAc(AC(15));
+    const onAddSection = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderNeed({ onAddSection });
+
+    await user.click(screen.getByRole('button', { name: 'Use cases' }));
+    const form = screen.getByRole('form', { name: 'New section: Use cases' });
+    await user.type(within(form).getByLabelText('Content'), 'A launch lead checks the plan each morning.');
+    await user.click(within(form).getByRole('button', { name: 'Add section' }));
+
+    await waitFor(() =>
+      expect(onAddSection).toHaveBeenCalledWith({
+        sectionType: 'use-cases',
+        title: 'Use cases',
+        content: 'A launch lead checks the plan each morning.',
+      }),
+    );
+  });
+
+  it('"+ Your own section" asks for a title and writes a custom section (ac-15)', async () => {
+    tagAc(AC(15));
+    const onAddSection = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderNeed({ onAddSection });
+
+    await user.click(screen.getByRole('button', { name: '+ Your own section' }));
+    const form = screen.getByRole('form', { name: 'New section' });
+    await user.type(within(form).getByLabelText('Title'), 'Rollout risks');
+    await user.type(within(form).getByLabelText('Content'), 'Two regions go first.');
+    await user.click(within(form).getByRole('button', { name: 'Add section' }));
+
+    await waitFor(() =>
+      expect(onAddSection).toHaveBeenCalledWith({ sectionType: 'custom', title: 'Rollout risks', content: 'Two regions go first.' }),
+    );
+  });
+
+  it('shows a refused write as the server returned it', async () => {
+    tagAc(AC(15));
+    const onAddSection = vi.fn().mockRejectedValue(new Error('Section content cannot be empty'));
+    const user = userEvent.setup();
+    renderNeed({ onAddSection });
+
+    await user.click(screen.getByRole('button', { name: 'Problem space' }));
+    const form = screen.getByRole('form', { name: 'New section: Problem space' });
+    await user.type(within(form).getByLabelText('Content'), ' x');
+    await user.click(within(form).getByRole('button', { name: 'Add section' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Section content cannot be empty');
+  });
+});
+
+describe('the need sections', () => {
+  it('renders each section as on a Spec, in order (ac-2)', () => {
+    tagAc(AC(2));
+    renderNeed({
+      sections: [section(1, 'problem', 'Problem space', 'Teams copy **numbers** by hand.'), section(2, 'who', 'Who it’s for', 'Launch leads.')],
+    });
+    const cards = screen.getAllByTestId('section-card');
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]!).getByRole('heading', { name: /Problem space/ })).toBeInTheDocument();
+    // Section content is the ordinary markdown a Spec's sections are.
+    expect(within(cards[0]!).getByText('numbers').tagName).toBe('STRONG');
+  });
+
+  it('offers no chips to a read-only visitor, or where no write path is wired', () => {
+    tagAc(AC(15));
+    const { unmount } = renderNeed({ canWrite: false });
+    expect(screen.queryByTestId('milestone-section-chips')).toBeNull();
+    unmount();
+    renderNeed({ onAddSection: undefined });
+    expect(screen.queryByTestId('milestone-section-chips')).toBeNull();
+  });
+});

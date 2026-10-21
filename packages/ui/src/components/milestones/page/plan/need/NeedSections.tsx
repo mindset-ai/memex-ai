@@ -1,0 +1,158 @@
+// spec-590 t-16 — the need's sections, rendered as on a Spec, and the chips that start
+// a new one (Design & UX § Plan, dec-3).
+//
+// Each section is the Spec page's own <SectionCard>, so a milestone's need reads exactly
+// like a Spec's narrative. Comments on a milestone's sections are not part of this Spec,
+// so the card's comment composer is off (canWrite false on the card).
+//
+// The chips offer the suggested sections not used yet, then "+ Your own section".
+// Choosing one opens a small form (title, content) and hands the new section to
+// `onAddSection`. The chips show only when the page has a write path to give them
+// (`onAddSection`) and the visitor can write; nothing ever nags about a missing section.
+
+import { useState, type FormEvent } from 'react';
+import type { MilestoneSection } from '../../../../../api/milestones';
+import type { DocSection } from '../../../../../api/types';
+import { SectionCard } from '../../../../SectionCard';
+import { Button } from '../../../../ui/Button';
+import { messageOf } from '../../messageOf';
+import { OWN_SECTION_TYPE, unusedSuggestions, type SuggestedSection } from './suggestedSections';
+
+export interface NewNeedSection {
+  sectionType: string;
+  title: string;
+  content: string;
+}
+
+export interface NeedSectionsProps {
+  sections: readonly MilestoneSection[];
+  canWrite: boolean;
+  /** Writes a new section on the milestone. Absent → no chips. */
+  onAddSection?: (section: NewNeedSection) => Promise<void>;
+}
+
+function asDocSection(s: MilestoneSection): DocSection {
+  return { id: s.id, sectionType: s.sectionType, title: s.title, content: s.content, seq: s.seq, createdAt: '', updatedAt: '' };
+}
+
+export function NeedSections({ sections, canWrite, onAddSection }: NeedSectionsProps) {
+  const [choice, setChoice] = useState<SuggestedSection | 'own' | null>(null);
+  const showChips = canWrite && onAddSection !== undefined;
+
+  return (
+    <div className="space-y-3" data-testid="milestone-need-sections">
+      {sections.map((s, i) => (
+        <SectionCard key={s.id} section={asDocSection(s)} sectionNumber={i + 1} canWrite={false} canEdit={false} />
+      ))}
+      {showChips && choice === null && <SectionChips sections={sections} onChoose={setChoice} />}
+      {showChips && choice !== null && (
+        <NewSectionForm choice={choice} onAdd={onAddSection} onDone={() => setChoice(null)} />
+      )}
+    </div>
+  );
+}
+
+function SectionChips({
+  sections,
+  onChoose,
+}: {
+  sections: readonly MilestoneSection[];
+  onChoose: (choice: SuggestedSection | 'own') => void;
+}) {
+  const chip =
+    'rounded-full border border-edge-subtle bg-surface px-2.5 py-1 text-xs font-medium text-secondary hover:border-accent hover:text-accent';
+  return (
+    <div className="flex flex-wrap gap-2" data-testid="milestone-section-chips" aria-label="Add a section">
+      {unusedSuggestions(sections).map((s) => (
+        <button key={s.sectionType} type="button" className={chip} onClick={() => onChoose(s)}>
+          {s.title}
+        </button>
+      ))}
+      <button type="button" className={chip} onClick={() => onChoose('own')}>
+        + Your own section
+      </button>
+    </div>
+  );
+}
+
+function NewSectionForm({
+  choice,
+  onAdd,
+  onDone,
+}: {
+  choice: SuggestedSection | 'own';
+  onAdd: (section: NewNeedSection) => Promise<void>;
+  onDone: () => void;
+}) {
+  const own = choice === 'own';
+  const [title, setTitle] = useState(own ? '' : choice.title);
+  const [content, setContent] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const name = own ? 'New section' : `New section: ${choice.title}`;
+  const input =
+    'w-full rounded-md border border-edge bg-surface px-2.5 py-1.5 text-sm text-primary focus:outline-2 focus:outline-accent';
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    if (title.trim().length === 0) {
+      setError('Give the section a title.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onAdd({ sectionType: own ? OWN_SECTION_TYPE : choice.sectionType, title: title.trim(), content });
+      onDone();
+    } catch (err) {
+      setError(messageOf(err, 'Could not add the section.'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form aria-label={name} onSubmit={submit} className="space-y-2 rounded-lg border border-edge-subtle p-3" noValidate>
+      {own && (
+        <div className="space-y-1">
+          <label htmlFor="milestone-new-section-title" className="block text-xs font-medium text-secondary">
+            Title
+          </label>
+          <input
+            id="milestone-new-section-title"
+            className={input}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            autoFocus
+          />
+        </div>
+      )}
+      {!own && <p className="text-sm font-semibold text-heading">{choice.title}</p>}
+      <div className="space-y-1">
+        <label htmlFor="milestone-new-section-content" className="block text-xs font-medium text-secondary">
+          Content
+        </label>
+        <textarea
+          id="milestone-new-section-content"
+          className={`${input} min-h-24`}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          autoFocus={!own}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-status-danger-text">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={saving}>
+          Add section
+        </Button>
+      </div>
+    </form>
+  );
+}
