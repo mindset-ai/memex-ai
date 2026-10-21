@@ -390,10 +390,12 @@ const TOOL_MANIFEST_ENTRIES = [
     summary:
       "A milestone's writes by verb. create (memex, title, owner, tag). update: title, owner, assignees, target, references. ac: add or edit a milestone AC. order: its Specs' full list. rank: top/before/after. archive.",
     args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, specs?, top?, before?, after?, reason?, stage?)',
-    // 'build', not 'planning': every 'planning' tool rides onto the in-app creation
-    // agent's surface (agent/tools.ts creationServerToolNames), and this Spec adds no
-    // in-app agent surface for milestones (dec-7, ac-20). Coding agents see it either way.
-    group: 'build',
+    // 'planning': milestone management is planning work, and the Init Prompt's
+    // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
+    // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS
+    // keeps this one off it: this Spec adds no in-app agent surface for milestones
+    // (dec-7, ac-20).
+    group: 'planning',
     resource: 'milestone',
     verbs: {
       create: { homePhase: null, readOnly: false, destructive: false },
