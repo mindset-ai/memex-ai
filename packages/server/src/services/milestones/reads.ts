@@ -35,7 +35,7 @@
 // listMilestoneHistory at a bounded page size and a capped page number.
 
 import { and, asc, desc, eq, isNull, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { compareBoardOrder, type SpecPhase } from "@memex/shared";
+import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
 import { db, runWithMemexId, type Db } from "../../db/connection.js";
 import {
   docSections,
@@ -70,8 +70,9 @@ import {
 
 /** dec-9 point 5: a milestone read carries this many of the newest history events. */
 export const MILESTONE_HISTORY_LATEST = 10;
-/** The largest page of listMilestoneHistory; a larger pageSize is capped to it. */
-export const MILESTONE_HISTORY_PAGE_SIZE_MAX = 50;
+/** The largest page of listMilestoneHistory; a larger pageSize is capped to it. Declared in
+ *  @memex/shared (std-50), where the milestone page reads it too; re-exported for the server. */
+export { MILESTONE_HISTORY_PAGE_SIZE_MAX };
 const HISTORY_PAGE_SIZE_DEFAULT = 25;
 // The largest page number honoured: (page − 1) × pageSize stays far inside a safe
 // integer (and a bigint OFFSET); a larger page is capped to it and reads as empty.

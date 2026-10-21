@@ -39,18 +39,37 @@ vi.mock('../api/milestones', async (importOriginal) => {
   return { ...actual, ...api };
 });
 
-// Each subscriber kept by the doc id it subscribed with: a milestone id for its own
+// Subscribers kept by the doc id they subscribed with: a milestone id for its own
 // stream, null for the Memex-wide one (undefined = not subscribed yet, never kept).
-const stream = vi.hoisted(() => ({ byDoc: new Map<string | null, (changes: unknown) => void>() }));
-vi.mock('../hooks/useDocChangeStream', () => ({
-  useDocChangeStream: (docId: string | null | undefined, onEvent: (changes: unknown) => void) => {
-    if (docId !== undefined) stream.byDoc.set(docId, onEvent);
-  },
-}));
+// Like the real hook, every mounted caller is its own subscriber (the shell and the In
+// progress view both listen to the Memex-wide stream), each sees every event with its
+// latest handler, and an unmount unsubscribes; a doc id with no subscriber left is gone.
+type Subscriber = (changes: unknown) => void;
+const stream = vi.hoisted(() => ({ byDoc: new Map<string | null, Set<Subscriber>>() }));
+vi.mock('../hooks/useDocChangeStream', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    useDocChangeStream: (docId: string | null | undefined, onEvent: Subscriber) => {
+      const latest = useRef(onEvent);
+      latest.current = onEvent;
+      useEffect(() => {
+        if (docId === undefined) return;
+        const subscriber: Subscriber = (changes) => latest.current(changes);
+        const subscribers = stream.byDoc.get(docId) ?? new Set<Subscriber>();
+        subscribers.add(subscriber);
+        stream.byDoc.set(docId, subscribers);
+        return () => {
+          subscribers.delete(subscriber);
+          if (subscribers.size === 0 && stream.byDoc.get(docId) === subscribers) stream.byDoc.delete(docId);
+        };
+      }, [docId]);
+    },
+  };
+});
 function emit(docId: string | null, changes: unknown) {
-  const onEvent = stream.byDoc.get(docId);
-  if (!onEvent) throw new Error(`no subscriber on ${String(docId)}`);
-  onEvent(changes);
+  const subscribers = stream.byDoc.get(docId);
+  if (!subscribers || subscribers.size === 0) throw new Error(`no subscriber on ${String(docId)}`);
+  for (const subscriber of [...subscribers]) subscriber(changes);
 }
 
 // The real In progress view renders; its props are recorded to assert the seam.
