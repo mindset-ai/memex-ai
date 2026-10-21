@@ -34,6 +34,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documentTags, documents, memexes, milestoneEvents, tags } from "../db/schema.js";
 import { bus, type ChangeEvent } from "./bus.js";
+import { ValidationError } from "../types/errors.js";
 import type { RequestCtx } from "./mutate.js";
 import {
   applyTagString,
@@ -51,6 +52,7 @@ import {
   linkTag,
   seedMilestoneMemex,
   seedSpec,
+  seedTag,
   type FixtureSpec,
   type MilestoneFixtureMemex,
 } from "./milestones/__test__/fixtures.js";
@@ -58,13 +60,25 @@ import {
 // placeSpecs is stubbed only to FORCE a placement failure (std-53's warning path). Every
 // other case runs the real function: the stub delegates unless `placement.fail` is set,
 // and each case that sets it resets it in `finally` (std-37).
-const placement = vi.hoisted(() => ({ fail: false }));
+const placement = vi.hoisted(() => ({ fail: false, failOrder: false }));
 vi.mock("./board-placement.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("./board-placement.js")>();
   return {
     ...real,
     placeSpecs: (...args: Parameters<typeof real.placeSpecs>) =>
       placement.fail ? Promise.reject(new Error("placement stub: forced failure")) : real.placeSpecs(...args),
+  };
+});
+// compareBoardOrder is stubbed only to FORCE the read of the milestone's last Spec to
+// fail (the warning's fallback branch); it delegates unless `placement.failOrder` is set.
+vi.mock("@memex/shared", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@memex/shared")>();
+  return {
+    ...real,
+    compareBoardOrder: (...args: Parameters<typeof real.compareBoardOrder>) => {
+      if (placement.failOrder) throw new Error("order stub: forced failure");
+      return real.compareBoardOrder(...args);
+    },
   };
 });
 
@@ -209,9 +223,12 @@ describe("scope history and the bus on every tag write (ac-23, ac-8)", () => {
       }),
     );
 
-    // One milestone per Spec: it now carries only the new milestone's tag.
+    // One milestone per Spec: it now carries only the new milestone's tag, so exactly one
+    // milestone claims it, and the move records the reason it was given (ac-3).
     const onSpec = (await listDocTags(fx.memexId, spec.id)).map((t) => t.id);
     expect(onSpec).toEqual([to.tag.id]);
+    const claimedBy = await boundMilestoneFor(fx.memexId, onSpec);
+    expect([...claimedBy.values()].map((m) => m.handle)).toEqual([to.handle]);
     // Both rows come from one transaction, so they share created_at: compare as a set.
     const rows = (await scopeEvents(spec.id)).slice(1);
     expect(rows.map((r) => [r.kind, r.milestoneHandle, r.reason, r.channel]).sort()).toEqual([
@@ -367,7 +384,6 @@ describe("bound-tag guards (ac-30, ac-11)", () => {
 describe("join placement after commit (ac-35)", () => {
   it("a joining Spec lands directly after the milestone's last Spec; nothing else gets a new key", async () => {
     tagAc(AC(35));
-    tagAc(AC(3));
     const memex = await seedMilestoneMemex("mstags-place");
     const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
     const ms = await milestone(memex);
@@ -442,7 +458,8 @@ describe("join placement after commit (ac-35)", () => {
     // Outcome first, then the negative retry instruction, then the repair (std-53 cl-3..5).
     expect(warning).toMatch(new RegExp(`^Tagged: ${joiner.handle} joined milestone ${ms.handle}`));
     expect(warning).toMatch(/do not apply the tag again/i);
-    expect(warning).toContain("`spec place`");
+    expect(warning).toContain('spec(verb: "place", ref: "');
+    expect(warning).toMatch(new RegExp(`ref: "[^"]+/specs/${joiner.handle}", after: "[^"]+/specs/${member.handle}"`));
     expect(warning).toContain(`after ${member.handle}`);
     expect(warning.indexOf("Tagged")).toBeLessThan(warning.indexOf("⚠"));
     // The join stands: the link and its history row are there; the board is untouched.
@@ -451,6 +468,90 @@ describe("join placement after commit (ac-35)", () => {
     expect(await boardKeys(fx.memexId)).toEqual(before);
     // afterCommit logged the original error object (std-53 cl-8).
     expect(logCalls.some((call) => call.some((a) => a instanceof Error))).toBe(true);
+  });
+});
+
+describe("join placement: what counts as the milestone's last Spec (ac-35)", () => {
+  it("Done Specs are skipped: the joining Spec lands after the last not-Done Spec", async () => {
+    tagAc(AC(35));
+    const memex = await seedMilestoneMemex("mstags-done");
+    const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
+    const ms = await milestone(memex);
+    const joiner = await seedSpec(memex.memexId);
+    const open = await seedSpec(memex.memexId);
+    const below = await seedSpec(memex.memexId);
+    const doneLow = await seedSpec(memex.memexId, { status: "done", doneAt: new Date() });
+    await linkTag(memex.memexId, ms.tag.id, [open.id, doneLow.id]);
+
+    const link = await setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag);
+
+    expect(link?.placementWarning).toBeNull();
+    expect(await boardOrder(memex.memexId, [joiner, open, below])).toEqual([open.handle, joiner.handle, below.handle]);
+  });
+
+  it("with only Done Specs in the milestone, the joining Spec keeps its place", async () => {
+    tagAc(AC(35));
+    const memex = await seedMilestoneMemex("mstags-onlydone");
+    const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
+    const ms = await milestone(memex);
+    const joiner = await seedSpec(memex.memexId);
+    const done = await seedSpec(memex.memexId, { status: "done", doneAt: new Date() });
+    await linkTag(memex.memexId, ms.tag.id, [done.id]);
+    const before = await boardKeys(memex.memexId);
+
+    const link = await setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag);
+
+    expect(link?.placementWarning).toBeNull();
+    expect(await boardKeys(memex.memexId)).toEqual(before);
+  });
+
+  it("joining an archived milestone records the join but places nothing and warns nothing", async () => {
+    tagAc(AC(35));
+    const memex = await seedMilestoneMemex("mstags-archived");
+    const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
+    const ms = await milestone(memex);
+    const joiner = await seedSpec(memex.memexId);
+    const member = await seedSpec(memex.memexId);
+    await linkTag(memex.memexId, ms.tag.id, [member.id]);
+    await archiveMilestone(mctx, memex.memexId, ms.handle);
+    const before = await boardKeys(memex.memexId);
+
+    const events = await busEvents(memex.memexId, async () => {
+      const link = await setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag);
+      expect(link?.placementWarning).toBeNull();
+    });
+
+    expect((await scopeEvents(joiner.id)).map((r) => r.kind)).toEqual(["spec_joined"]);
+    expect(await boardKeys(memex.memexId)).toEqual(before);
+    expect(events.some((e) => e.entity === "spec_placement")).toBe(false);
+  });
+
+  it("when the last-Spec read fails, the join stands and the warning still names a callable repair", async () => {
+    tagAc(AC(35));
+    const memex = await seedMilestoneMemex("mstags-readfail");
+    const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
+    const ms = await milestone(memex);
+    const joiner = await seedSpec(memex.memexId);
+    const a = await seedSpec(memex.memexId);
+    const b = await seedSpec(memex.memexId);
+    await linkTag(memex.memexId, ms.tag.id, [a.id, b.id]);
+    const before = await boardKeys(memex.memexId);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    placement.failOrder = true;
+    let link: Awaited<ReturnType<typeof setTagOnDoc>>;
+    try {
+      link = await setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag);
+    } finally {
+      placement.failOrder = false;
+      logged.mockRestore();
+    }
+
+    const warning = link?.placementWarning ?? "";
+    expect(warning).toMatch(new RegExp(`^Tagged: ${joiner.handle} joined milestone ${ms.handle}, but it could not be placed after ${ms.handle}'s last Spec`));
+    expect(warning).toMatch(/do not apply the tag again/i);
+    expect(warning).toMatch(new RegExp(`spec\\(verb: "place", ref: "[^"<]+/specs/${joiner.handle}", after: `));
+    expect((await scopeEvents(joiner.id)).map((r) => r.kind)).toEqual(["spec_joined"]);
+    expect(await boardKeys(memex.memexId)).toEqual(before);
   });
 });
 
@@ -539,6 +640,44 @@ describe("an apply racing a removal on one Spec (ac-23)", () => {
   });
 });
 
+describe("deleteTag vs a milestone bound mid-delete (ac-30)", () => {
+  it("the RESTRICT backstop surfaces as the refusal naming the milestone, never a raw 23503", async () => {
+    tagAc(AC(30));
+    const memex = await seedMilestoneMemex("mstags-restrict");
+    const tagId = await seedTag(memex.memexId, `restrict-${++valueSeq}`);
+    const handle = "ms-901";
+    // A milestone binds the tag in a transaction the guard cannot see (uncommitted), so
+    // deleteTag's guard passes and its DELETE queues on the FK's KEY SHARE lock.
+    const conn = await side.reserve();
+    let del: Promise<unknown> = Promise.resolve();
+    try {
+      await conn`BEGIN`;
+      const [doc] = await conn<{ id: string }[]>`
+        INSERT INTO documents (memex_id, handle, title, doc_type)
+        VALUES (${memex.memexId}::uuid, ${handle}, 'Bound mid-delete', 'milestone')
+        RETURNING id`;
+      await conn`
+        INSERT INTO milestones (document_id, memex_id, tag_id, rank_key)
+        VALUES (${doc.id}::uuid, ${memex.memexId}::uuid, ${tagId}::uuid, 'V')`;
+      const [{ pid }] = await conn<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      del = deleteTag(ctx, memex.memexId, tagId);
+      del.catch(() => {});
+      await waitForBlocked(pid, 1);
+      await conn`COMMIT`;
+    } catch (err) {
+      await conn`ROLLBACK`.catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    const err = await refusal(del);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.message).toContain(handle);
+    expect(await db.select({ id: tags.id }).from(tags).where(eq(tags.id, tagId))).toHaveLength(1);
+  });
+});
+
 describe("module shape (ac-44)", () => {
   it("tags.ts reaches milestones only through boundMilestoneFor, recordScopeChange and assertTagChangeAllowed", () => {
     tagAc(AC(44));
@@ -557,5 +696,26 @@ describe("module shape (ac-44)", () => {
     expect(src).not.toMatch(/from\s*"\.\/milestones\/index\.js"/);
     expect(src).not.toMatch(/\b(milestones|milestoneEvents|milestoneAcs|milestoneAssignees)\b\s*[,}]/);
     expect(src).not.toMatch(/\bmilestone_(events|acs|assignees)\b|\bFROM\s+milestones\b/i);
+
+    // The schema is imported by name only: no namespace or default import, no alias, and
+    // no table beyond the three tag tables (types are free). A milestone table cannot be
+    // reached under another name.
+    const schemaPaths = [...src.matchAll(/from\s*"([^"]*schema[^"]*)"/g)].map((m) => m[1]);
+    expect(new Set(schemaPaths)).toEqual(new Set(["../db/schema.js"]));
+    expect(src).not.toMatch(/import\(\s*"[^"]*schema/);
+    const clauses = [...src.matchAll(/import\s+([^;]*?)\s+from\s*"\.\.\/db\/schema\.js"/g)].map((m) => m[1].trim());
+    for (const clause of clauses) expect(clause).toMatch(/^(type\s+)?\{[^}]*\}$/);
+    const named = clauses.flatMap((clause) => {
+      const typeOnly = clause.startsWith("type");
+      return clause
+        .replace(/^type\s+/, "")
+        .replace(/[{}]/g, "")
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((n) => (typeOnly || n.startsWith("type ") ? `type ${n.replace(/^type\s+/, "")}` : n));
+    });
+    expect(named.filter((n) => /\sas\s/.test(n))).toEqual([]);
+    expect(named.filter((n) => !n.startsWith("type ")).sort()).toEqual(["documentTags", "documents", "tags"]);
   });
 });

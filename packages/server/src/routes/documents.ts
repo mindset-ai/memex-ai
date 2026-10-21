@@ -346,9 +346,10 @@ docs.patch("/tags/:tagId", async (c) => {
 });
 
 // DELETE /api/docs/tags/:tagId — delete a catalogue tag; the FK cascade removes it
-// from every Spec that carried it, leaving those Specs otherwise untouched. Never
-// blocks; 404 when the tag isn't in this Memex. Returns the blast radius
-// ({ removed, affectedDocIds }) for the t-6 confirmation copy.
+// from every Spec that carried it, leaving those Specs otherwise untouched. 400 (a
+// plain reason naming the milestone, NO change) when the tag is bound to a milestone,
+// archived ones included (spec-590 dec-12); 404 when the tag isn't in this Memex.
+// Returns the blast radius ({ removed, affectedDocIds }) for the t-6 confirmation copy.
 docs.delete("/tags/:tagId", async (c) => {
   const memexId = requireMemexId(c);
   const tagId = c.req.param("tagId");

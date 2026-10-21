@@ -225,9 +225,10 @@ describe("MCP spec update records scope changes (ac-23, ac-8)", () => {
     ]);
   });
 
+  // Not tagged to ac-3: this move carries no reason, and ac-3's "moves only with a
+  // reason" is the surface's to enforce (spec-590 dec-15). It proves ac-23 only.
   it("tagging a Spec into another milestone moves it: spec_left on the old one, spec_joined on the new", async () => {
     tagAc(AC(23));
-    tagAc(AC(3));
     const from = await milestone();
     const to = await milestone();
     const spec = await makeSpec("MCP move");
@@ -340,12 +341,26 @@ describe("join placement on the routes (ac-35)", () => {
     );
 
     expect(reply).toMatch(new RegExp(`^ref: \\S+ updated\\. \\(tagged ${ms.label}\\)`));
-    expect(reply).toContain(`Tagged: ${joiner.handle} joined milestone ${ms.handle}`);
-    expect(reply).toMatch(/do not apply the tag again/i);
-    expect(reply).toContain("`spec place`");
-    expect(reply.indexOf("updated")).toBeLessThan(reply.indexOf("⚠"));
+    // std-53 cl-3..5: the outcome, the negative retry instruction, then a repair the
+    // caller can make as written (canonical refs — `spec place` refuses bare handles).
+    const home = `${nsSlug}/${memexSlug}`;
+    const expected =
+      `\n\nTagged: ${joiner.handle} joined milestone ${ms.handle}, but it could not be placed after ` +
+      `${member.handle} on the board, so it keeps its old place there. ⚠️ The tag and the join are saved — ` +
+      "do not apply the tag again. To fix the order, call " +
+      `spec(verb: "place", ref: "${home}/specs/${joiner.handle}", after: "${home}/specs/${member.handle}"), ` +
+      `or drag ${joiner.handle} below ${member.handle} on the board.`;
+    expect(reply.slice(reply.length - expected.length)).toBe(expected);
     expect((await listDocTags(memexId, joiner.id)).map((t) => t.id)).toEqual([ms.tag.id]);
     expect((await scopeRows(joiner.id)).map((r) => r.kind)).toEqual(["spec_joined"]);
+
+    // The repair, fed verbatim to the real `spec place` handler, succeeds.
+    const call = reply.match(/spec\(verb: "place", ref: "([^"]+)", after: "([^"]+)"\)/);
+    expect(call).not.toBeNull();
+    const [, ref, after] = call as RegExpMatchArray;
+    const placed = await tool("spec").handler({ verb: "place", ref, after }, mcpCtx());
+    expect(placed).toMatch(new RegExp(`placed \\S*${joiner.handle} directly after \\S*${member.handle}\\b`));
+    expect(await boardHandles([member.id, joiner.id])).toEqual([member.handle, joiner.handle]);
   });
 
   it("a failed placement: the REST attach succeeds with the tags and a `warnings` list", async () => {

@@ -64,13 +64,14 @@
 // unprotects them or stops recording their scope (Spec § Switched off, ac-30).
 //
 // Join placement (ac-35). A Spec that joins a milestone is placed directly after the
-// milestone's last live Spec with spec-455's placeSpecs, AFTER the tag transaction has
-// committed, in placeSpecs' own transaction, behind afterCommit (std-53). It never runs
+// milestone's last live, not-Done Spec (its order of work) with spec-455's placeSpecs,
+// AFTER the tag transaction has committed, in placeSpecs' own transaction, behind
+// afterCommit (std-53); joining an archived milestone places nothing. It never runs
 // while the tag transaction is open, so the tag path's one Spec row lock and placeSpecs'
 // FOR UPDATE locks over several Spec rows (taken in id order) are never held together
 // by one transaction: no lock-order cycle with placeSpecs, a phase change or another tag
 // write (std-39 cl-2, cl-8). A failed placement leaves the join standing; the caller
-// gets a success carrying a warning that names `spec place` as the repair.
+// gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { compareBoardOrder } from "@memex/shared";
@@ -83,6 +84,7 @@ import { resolveActorColumns } from "./actor.js";
 import type { ChangeKey } from "./mutate.js";
 import { afterCommit } from "./after-commit.js";
 import { placeSpecs } from "./board-placement.js";
+import { memexSlugsById } from "../mcp/refs.js";
 // Never the milestones barrel: it imports modules that import this file (a cycle).
 import {
   assertTagChangeAllowed,
@@ -609,10 +611,12 @@ export async function removeTagFromDoc(
 // ─── Join placement (spec-590 ac-35) ──────────────────────────────────────────
 
 /**
- * The milestone's last live Spec in board order, other than `specId`: the Specs that
- * carry its tag, not archived, sorted by compareBoardOrder (the board's own order).
- * Null when there is none. One indexed read (document_tags by memex + tag), bounded by
- * the milestone's size.
+ * The milestone's last Spec in board order, other than `specId`: the Specs that carry
+ * its tag, neither archived nor Done, sorted by compareBoardOrder (the board's own
+ * order). Done Specs are left out because the board orders them by date and ignores
+ * their key (spec-455 dec-2) — the same set as the milestone's order of work. Null when
+ * there is none. One indexed read (document_tags by memex + tag), bounded by the
+ * milestone's size.
  */
 async function lastMilestoneSpec(memexId: string, tagId: string, specId: string): Promise<string | null> {
   const rows = await db
@@ -625,6 +629,7 @@ async function lastMilestoneSpec(memexId: string, tagId: string, specId: string)
         eq(documentTags.tagId, tagId),
         eq(documents.docType, "spec"),
         isNull(documents.archivedAt),
+        ne(documents.status, "done"),
         isNotNull(documents.boardKey),
         ne(documents.id, specId),
       ),
@@ -635,24 +640,44 @@ async function lastMilestoneSpec(memexId: string, tagId: string, specId: string)
   return ordered.length > 0 ? ordered[ordered.length - 1].handle : null;
 }
 
-/** The std-53 warning for a join whose placement failed: the outcome first, then the
- *  negative retry instruction, then the repair — `spec place`, or a drag on the board
- *  for a person (std-34: never an MCP-only step). */
-function placementWarning(spec: string, milestone: string, after: string | null): string {
-  const target = after ?? `${milestone}'s last Spec`;
-  return (
-    `Tagged: ${spec} joined milestone ${milestone}, but it could not be placed after ${target} on the board, ` +
-    "so it keeps its old place there. ⚠️ The tag and the join are saved — do not apply the tag again. " +
-    `To fix the order, place it with \`spec place\` (${spec} after ${target}), or drag it below ${target} on the board.`
-  );
+/**
+ * The std-53 warning for a join whose placement failed: the outcome first, then the
+ * negative retry instruction, then the repair as a call the caller can make as written
+ * — `spec(verb: "place")` with canonical refs, since it refuses bare handles (std-10) —
+ * or a drag on the board for a person (std-34: never an MCP-only step). `home` is the
+ * Memex's `<namespace>/<memex>`; `after` is the anchor's handle, null when the read that
+ * finds it failed. Only reached on the failure path, so its one lookup costs nothing on
+ * a clean join.
+ */
+function placementWarning(home: string, spec: string, milestone: string, after: string | null): string {
+  const ref = (handle: string) => `"${home}/specs/${handle}"`;
+  const outcome =
+    `Tagged: ${spec} joined milestone ${milestone}, but it could not be placed after ` +
+    `${after ?? `${milestone}'s last Spec`} on the board, so it keeps its old place there. ` +
+    "⚠️ The tag and the join are saved — do not apply the tag again. ";
+  return after
+    ? `${outcome}To fix the order, call spec(verb: "place", ref: ${ref(spec)}, after: ${ref(after)}), ` +
+        `or drag ${spec} below ${after} on the board.`
+    : `${outcome}To fix the order, find ${milestone}'s last Spec in its order of work and call ` +
+        `spec(verb: "place", ref: ${ref(spec)}, after: "<that Spec's ref>"), or drag ${spec} below it on the board.`;
+}
+
+/** The warning with the Memex's canonical prefix, looked up behind afterCommit; if that
+ *  lookup fails too, a placeholder prefix the caller fills in (still never a throw). */
+async function joinWarning(memexId: string, spec: string, milestone: string, after: string | null): Promise<string> {
+  const slugs = await afterCommit("milestone join: memex slugs for the repair", () => memexSlugsById(memexId));
+  const home = slugs.ok && slugs.value ? `${slugs.value.namespace}/${slugs.value.memex}` : "<namespace>/<memex>";
+  return placementWarning(home, spec, milestone, after);
 }
 
 /**
  * After the tag transaction commits: place a Spec that joined a milestone directly
- * after the milestone's last Spec. With no other Spec it keeps its place, as does an
- * archived Spec (it has no live place to move). Never throws: both steps run behind
- * afterCommit, which logs the error object, and a failure returns the warning — the join
- * stands either way (std-53 cl-1..5, cl-8). Returns null when nothing needs saying.
+ * after the milestone's last not-Done Spec. With no such Spec it keeps its place, as
+ * does an archived Spec (it has no live place to move) and a Spec joining an archived
+ * milestone (the milestone has no order of work to join; no warning either). Never
+ * throws: every step runs behind afterCommit, which logs the error object, and a failure
+ * returns the warning — the join stands either way (std-53 cl-1..5, cl-8). Returns null
+ * when nothing needs saying.
  */
 async function placeJoiningSpec(
   ctx: RequestCtx,
@@ -660,17 +685,17 @@ async function placeJoiningSpec(
   spec: LockedSpec,
   milestone: BoundMilestone,
 ): Promise<string | null> {
-  if (spec.archived) return null;
+  if (spec.archived || milestone.archived) return null;
   const last = await afterCommit(`milestone join: ${milestone.handle}'s last Spec`, () =>
     lastMilestoneSpec(memexId, milestone.tagId, spec.id),
   );
-  if (!last.ok) return placementWarning(spec.handle, milestone.handle, null);
+  if (!last.ok) return joinWarning(memexId, spec.handle, milestone.handle, null);
   if (last.value === null) return null;
   const anchor = last.value;
   const placed = await afterCommit(`milestone join: place ${spec.handle} after ${anchor}`, () =>
     placeSpecs(ctx, memexId, [spec.handle], { after: anchor }),
   );
-  return placed.ok ? null : placementWarning(spec.handle, milestone.handle, anchor);
+  return placed.ok ? null : joinWarning(memexId, spec.handle, milestone.handle, anchor);
 }
 
 /**
