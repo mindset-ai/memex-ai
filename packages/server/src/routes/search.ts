@@ -6,8 +6,9 @@
 //
 // Response envelope (spec-64 t-1 ac-6): `{ jumpTo, assigned, content }`.
 //   - content  — MemexSearchHit[] from searchMemex, projected to the public
-//                shape (UUIDs stripped per ac-7).
-//   - jumpTo   — spec-64 t-2 (ac-17/ac-18): exact handle resolution
+//                shape (UUIDs stripped per ac-7), less any doc already in
+//                jumpTo (spec-590 dec-17: one doc is never listed twice).
+//   - jumpTo  — spec-64 t-2 (ac-17/ac-18): exact handle resolution
 //                (spec-N/std-N/doc-N) + case-insensitive Spec title-substring,
 //                via services/memex-search.ts:resolveJumpTo. Same public,
 //                UUID-stripped shape as content.
@@ -77,6 +78,15 @@ export type SearchContentHit = Omit<MemexSearchHit, "id" | "parentDocId">;
 function toContentHit(hit: MemexSearchHit): SearchContentHit {
   const { id: _id, parentDocId: _parentDocId, ...publicFields } = hit;
   return publicFields;
+}
+
+// spec-590 dec-17 (ac-51): searchMemex matches Spec titles and exact handles, and so
+// does the Jump-to lane, so the same doc would otherwise be listed twice. The content
+// tier drops every hit whose `id` is a doc already in jumpTo. Doc hits carry the doc id
+// as `id`; a decision or issue hit carries its own id, so one under a jumped Spec stays.
+function withoutJumpedDocs(content: MemexSearchHit[], jumpTo: MemexSearchHit[]): MemexSearchHit[] {
+  const jumped = new Set(jumpTo.map((h) => h.id));
+  return content.filter((h) => !jumped.has(h.id));
 }
 
 // spec-64 t-2 (ac-19): detect the `@<name>` shape that drives the assigned lane.
@@ -171,7 +181,7 @@ search.get("/", async (c) => {
   return c.json({
     jumpTo: jumpToHits.map(toContentHit),
     assigned: assignedHits.map(toContentHit),
-    content: hits.map(toContentHit),
+    content: withoutJumpedDocs(hits, jumpToHits).map(toContentHit),
   });
 });
 

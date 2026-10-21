@@ -19,6 +19,7 @@ import type {
   MemexSearchKind,
   MemexSlugs,
   SectionRow,
+  SpecTitleRow,
 } from "./types.js";
 
 // Relevance floor for the semantic (vector) arms (spec-64 i-1). pgvector's
@@ -254,6 +255,61 @@ export async function lookupByHandle(
       lastUpdatedAt: toIso(r.section_updated_at),
     })),
   };
+}
+
+// ── Spec title ─────────────────────────────────────────
+// spec-590 dec-17: the ONE Spec title query. ⌘K's Jump-to lane (spec-64 ac-18) and
+// searchMemex's title lane both call it (std-51), so the two can never disagree on which
+// Specs a title finds. A case-insensitive contains (ILIKE) over `documents.title`,
+// Specs only, with the content tier's visibility: archived and demo docs left out
+// unless `includeArchived` (drafts in — no status filter). The LIKE wildcards in the
+// user's text are escaped so `%` / `_` match literally.
+//
+// std-39: one query, bounded by `limit`. The match runs over this Memex's Specs, the
+// same scan the Jump-to lane has always made; the WHO/WHEN lookup (one index probe on
+// doc_sections per row) runs only over the capped rows, after the LIMIT in the CTE.
+export async function runSpecTitleMatch(
+  memexId: string,
+  query: string,
+  opts: { readonly includeArchived: boolean; readonly limit: number; readonly excludeDocId?: string },
+): Promise<SpecTitleRow[]> {
+  const pattern = `%${query.replace(/([\\%_])/g, "\\$1")}%`;
+  const archivedClause = opts.includeArchived ? sql`` : sql`AND d.archived_at IS NULL`;
+  const excludeClause = opts.excludeDocId ? sql`AND d.id <> ${opts.excludeDocId}::uuid` : sql``;
+  return (await db.execute(sql`
+    WITH hits AS (
+      SELECT d.id, d.handle, d.title, d.status, d.doc_type,
+             d.created_by_user_id, d.status_changed_at, d.created_at
+      FROM documents d
+      WHERE d.memex_id = ${memexId}
+        AND d.doc_type = 'spec'
+        ${archivedClause}
+        AND d.is_demo IS NOT TRUE
+        ${excludeClause}
+        AND d.title ILIKE ${pattern} ESCAPE '\\'
+      ORDER BY length(d.title) ASC, d.title ASC
+      LIMIT ${opts.limit}
+    )
+    SELECT
+      h.id        AS doc_id,
+      h.handle    AS doc_handle,
+      h.title     AS doc_title,
+      h.status    AS doc_status,
+      h.doc_type  AS doc_type,
+      COALESCE(NULLIF(TRIM(ls.actor_name), ''), NULLIF(TRIM(du.name), ''), du.email) AS author_name,
+      COALESCE(ls.updated_at, h.status_changed_at, h.created_at) AS updated_at
+    FROM hits h
+    LEFT JOIN users du ON du.id = h.created_by_user_id
+    LEFT JOIN LATERAL (
+      SELECT s.actor_name, s.updated_at
+      FROM doc_sections s
+      WHERE s.doc_id = h.id
+        AND (s.status <> 'deleted' OR s.status IS NULL)
+      ORDER BY s.updated_at DESC
+      LIMIT 1
+    ) ls ON true
+    ORDER BY length(h.title) ASC, h.title ASC
+  `)) as unknown as SpecTitleRow[];
 }
 
 // ── Section FTS ────────────────────────────────────────

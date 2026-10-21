@@ -24,6 +24,12 @@
 //      `to_tsvector('english', title || context || resolution)` since the
 //      `decisions` table doesn't carry a generated tsvector column.
 //
+//   2b. Spec title (spec-590 dec-17). A case-insensitive part of a Spec's
+//      TITLE finds that Spec, through the same query as ⌘K's Jump-to lane
+//      (retrieval.ts runSpecTitleMatch), so the milestone page, MCP
+//      `search_memex` and the in-app agent find a Spec by name with no
+//      embedding provider. Specs only; kind 'spec' or no kind.
+//
 //   3. Vector cosine search via pgvector. For sections,
 //      `doc_sections.embedding` (HNSW index from 0032). For decisions,
 //      `decisions.embedding` (HNSW index from 0052). Catches paraphrased
@@ -76,12 +82,14 @@ import {
   runIssueVector,
   runSectionFts,
   runSectionVector,
+  runSpecTitleMatch,
 } from "./memex-search/retrieval.js";
 import type {
   DecisionRow,
   IssueRow,
   MemexSearchHit,
   SectionRow,
+  SpecTitleRow,
 } from "./memex-search/types.js";
 
 // Re-export the public surface (types + the formatter) so existing importers —
@@ -172,6 +180,12 @@ export async function searchMemex(
     options.kind === undefined || options.kind === "decision";
   const includeIssues =
     options.kind === undefined || options.kind === "issue";
+  // spec-590 dec-17: titles apply to Specs only, so the lane runs for kind 'spec' or
+  // no kind. One query, capped at the result limit — the merge never keeps more.
+  const includeSpecTitles = options.kind === undefined || options.kind === "spec";
+  const specTitleTask = includeSpecTitles
+    ? runSpecTitleMatch(memexId, trimmed, { includeArchived, limit, excludeDocId })
+    : Promise.resolve<SpecTitleRow[]>([]);
 
   // 2. Run FTS + vector across all arms in parallel.
   const sectionTasks = sectionDocTypes
@@ -230,6 +244,7 @@ export async function searchMemex(
     decisionVector,
     issueFts,
     issueVector,
+    specTitles,
   ] = await Promise.all([
     sectionTasks[0],
     sectionTasks[1],
@@ -237,6 +252,7 @@ export async function searchMemex(
     decisionTasks[1],
     issueTasks[0],
     issueTasks[1],
+    specTitleTask,
   ]);
 
   const merged = mergeWithRrf(
@@ -246,6 +262,7 @@ export async function searchMemex(
     decisionVector as DecisionRow[],
     issueFts as IssueRow[],
     issueVector as IssueRow[],
+    specTitles as SpecTitleRow[],
     slugs,
     limit,
   );
@@ -268,8 +285,10 @@ export async function searchMemex(
 //      the content lane agree on what a handle points at.
 //   2. Spec title-substring (ac-18). A free-text query that appears inside a
 //      Spec's TITLE (docType='spec' only, per "Spec title") surfaces that Spec
-//      so you can jump straight to it even when the title text isn't strong
-//      enough to win the FTS content ranking. ILIKE = case-insensitive contains.
+//      so you can jump straight to it. ILIKE = case-insensitive contains. Since
+//      spec-590 dec-17 the query lives in retrieval.ts (runSpecTitleMatch) and
+//      searchMemex's title lane calls it too; the ⌘K route drops from the content
+//      tier any doc already listed here, so one Spec is never shown twice.
 //
 // Visibility posture matches the content tier EXACTLY (ac per design): archived
 // AND paused excluded, drafts included (NO status filter). Note lookupByHandle
@@ -283,14 +302,6 @@ export async function searchMemex(
 // Cap on title-substring jump hits. The jump lane is a short, high-signal list;
 // 5 keeps it scannable without flooding the omnibox.
 const JUMP_TITLE_LIMIT = 5;
-
-interface JumpTitleRow {
-  doc_id: string;
-  doc_handle: string;
-  doc_title: string;
-  doc_status: string;
-  doc_type: string;
-}
 
 export async function resolveJumpTo(
   memexId: string,
@@ -362,28 +373,13 @@ export async function resolveJumpTo(
     });
   }
 
-  // 2. Spec title-substring (ac-18) — docType='spec' only ("Spec title"),
-  //    case-insensitive contains. Same archived/paused exclusion as the content
-  //    tier; NO status filter so drafts are eligible. ESCAPE the LIKE wildcards
-  //    in the user's text so `%`/`_` are treated literally.
-  const escaped = trimmed.replace(/([\\%_])/g, "\\$1");
-  const pattern = `%${escaped}%`;
-  const titleRows = (await db.execute(sql`
-    SELECT
-      d.id        AS doc_id,
-      d.handle    AS doc_handle,
-      d.title     AS doc_title,
-      d.status    AS doc_status,
-      d.doc_type  AS doc_type
-    FROM documents d
-    WHERE d.memex_id = ${memexId}
-      AND d.doc_type = 'spec'
-      AND d.archived_at IS NULL
-      AND d.is_demo IS NOT TRUE
-      AND d.title ILIKE ${pattern} ESCAPE '\\'
-    ORDER BY length(d.title) ASC, d.title ASC
-    LIMIT ${JUMP_TITLE_LIMIT}
-  `)) as unknown as JumpTitleRow[];
+  // 2. Spec title-substring (ac-18) — the one Spec title query searchMemex's title
+  //    lane shares (spec-590 dec-17): Specs only, case-insensitive contains, the
+  //    content tier's archived exclusion, NO status filter so drafts are eligible.
+  const titleRows = await runSpecTitleMatch(memexId, trimmed, {
+    includeArchived: false,
+    limit: JUMP_TITLE_LIMIT,
+  });
 
   for (const r of titleRows) {
     // Dedupe against the handle hit: if the exact-handle arm already returned

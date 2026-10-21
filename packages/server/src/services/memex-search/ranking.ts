@@ -16,6 +16,7 @@ import type {
   MemexSlugs,
   SearchStrategy,
   SectionRow,
+  SpecTitleRow,
 } from "./types.js";
 
 // Reciprocal-rank-fusion constant. 60 is the canonical default from the
@@ -23,6 +24,17 @@ import type {
 // higher k flattens the curve. Keep at 60 unless we have measurements that
 // disagree.
 const RRF_K = 60;
+
+// spec-590 dec-17: what a Spec title match is worth. Every title hit gets the weight of
+// a TOP-ranked RRF arm, whatever its place in the title lane — not 1/(K + rank + 1) like
+// the text arms. A title is a curated name, and someone who types part of it means that
+// Spec; ranking the 5th title hit at 1/(K+5) would let the top text-only hit outrank it.
+// So a title-only Spec ranks at least as high as any content hit that matched on ONE arm
+// (ties go to the title hit: its arm is added first and the sort is stable, and the
+// title lane's own order — shortest title first — carries through the same way). Only a
+// content hit that also scores on a second arm (FTS + vector, prod) can outrank it, and a
+// Spec matched by title AND text sums both, so it ranks above either alone.
+const TITLE_MATCH_SCORE = 1 / (RRF_K + 1);
 
 interface AccumulatorEntry {
   id: string;
@@ -79,6 +91,7 @@ export function mergeWithRrf(
   decisionVector: DecisionRow[],
   issueFts: IssueRow[],
   issueVector: IssueRow[],
+  specTitles: SpecTitleRow[],
   slugs: MemexSlugs,
   limit: number,
 ): MemexSearchHit[] {
@@ -144,6 +157,36 @@ export function mergeWithRrf(
           lastUpdatedAt: toIso(r.updated_at),
         });
       }
+    }
+  }
+
+  // spec-590 dec-17: Spec title hits share the `doc:` key with the section arms, so a
+  // Spec matched by title and text is ONE hit. A title row has no matched section; the
+  // WHO/WHEN it carries (latest section, else creator) is the fallback byline, and
+  // authorAtMillis stays -Infinity so any matched section still claims the byline
+  // exactly as it did before this lane existed.
+  function addSpecTitleRows(rows: SpecTitleRow[]): void {
+    for (const r of rows) {
+      const key = `doc:${r.doc_id}`;
+      const entry: AccumulatorEntry = acc.get(key) ?? {
+        id: r.doc_id,
+        parentDocId: r.doc_id,
+        kind: kindForDocType(r.doc_type),
+        path: buildDocPath(slugs, r.doc_type, r.doc_handle),
+        title: r.doc_title,
+        status: r.doc_status,
+        score: 0,
+        strategies: new Set<SearchStrategy>(),
+        sectionsByVia: new Map(),
+        authorName: r.author_name?.trim() || null,
+        lastUpdatedAt: toIso(r.updated_at),
+        authorAtMillis: -Infinity,
+        recencyAt: toIso(r.updated_at),
+        recencyVerb: "updated",
+      };
+      acc.set(key, entry);
+      entry.score += TITLE_MATCH_SCORE;
+      entry.strategies.add("title");
     }
   }
 
@@ -225,6 +268,8 @@ export function mergeWithRrf(
     }
   }
 
+  // Title first: on an equal score the title hit keeps the earlier place (stable sort).
+  addSpecTitleRows(specTitles);
   addSectionRows(sectionFts, "fts");
   addSectionRows(sectionVector, "vector");
   addDecisionRows(decisionFts, "fts");

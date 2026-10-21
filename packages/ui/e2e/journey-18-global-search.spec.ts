@@ -36,9 +36,15 @@ import {
 // A title unlikely to collide with anything already in the local dev memex, so
 // the query resolves to exactly our seeded Spec.
 const SPEC_TITLE = "Zephyr Quokka Search Beacon";
+// spec-590 dec-17: ⌘K never lists one doc in both Jump to and content, so the Spec
+// found by its title is a Jump-to row only. The content-tier byline (spec-285) is shown
+// on a second Spec that a body-only word finds, which no Spec title carries.
+const BYLINE_TITLE = "Search byline companion";
+const BYLINE_WORD = "quokkabylinemarker";
 
 test.describe("Journey 18 — global ⌘K search palette", () => {
   let docId: string;
+  let bylineDocId: string;
   let nsSlug: string;
   let mxSlug: string;
   let specHandle: string;
@@ -66,10 +72,17 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
       purpose: "Zephyr Quokka Search Beacon — purpose body for the global search journey.",
       createdByUserId: devUserId,
     }));
+    ({ docId: bylineDocId } = await seedSpecInMemex({
+      memexId: memex.memexId,
+      title: BYLINE_TITLE,
+      purpose: `Its text alone carries ${BYLINE_WORD}, so it is a content-tier hit.`,
+      createdByUserId: devUserId,
+    }));
   });
 
   test.afterEach(async () => {
     if (docId) await deleteDoc(docId);
+    if (bylineDocId) await deleteDoc(bylineDocId);
   });
 
   // spec-192 t-5: emit AC pass/fail for the two trigger tests (ac-8 board, ac-10
@@ -119,13 +132,27 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
     const dialog = page.getByRole("dialog", { name: "Search this memex" });
     await expect(dialog).toBeVisible();
 
+    // ── spec-285: a content-tier row carries a WHO/WHEN byline ───────────────
+    // A word only the companion Spec's text carries finds it in the content tier
+    // (FTS on its body); that row renders "<author> · <YYYY-MM-DD>" from the
+    // author/timestamp the REST route returns. We stamped created_by = Dev User in
+    // beforeEach, so the byline resolves to that name. (jumpTo rows carry no byline.)
+    await page.getByPlaceholder(/Search specs/i).fill(BYLINE_WORD);
+    const byline = dialog
+      .locator('[data-testid="search-byline"]')
+      .filter({ hasText: "Dev User" })
+      .first();
+    await expect(byline).toBeVisible({ timeout: 10_000 });
+    await expect(byline).toContainText(/Dev User · \d{4}-\d{2}-\d{2}/);
+
     // ── ac-9: typing the Spec title surfaces a result row with a kind badge ──
     await page.getByPlaceholder(/Search specs/i).fill(SPEC_TITLE);
 
-    // The same Spec is eligible in two tiers — the jumpTo title-substring arm
-    // ("Jump to") and the content FTS arm ("Specs"). Both render a `spec`-kind
-    // row pointing at the same path. Assert at least one spec row appears, then
-    // that it shows the "Spec" kind badge and sits under a labelled group.
+    // The Spec is found by its title in the jumpTo title-substring arm ("Jump to").
+    // searchMemex matches it by title and text too, but the route drops from the
+    // content tier any doc already in jumpTo (spec-590 dec-17), so it is listed
+    // once. Assert the spec row appears, shows the "Spec" kind badge and sits
+    // under a labelled group.
     const specRow = dialog
       .locator('[data-testid="search-result"][data-kind="spec"]')
       .filter({ hasText: SPEC_TITLE })
@@ -141,24 +168,11 @@ test.describe("Journey 18 — global ⌘K search palette", () => {
     const expectedPath = `/${nsSlug}/${mxSlug}/specs/${specHandle}`;
     await expect(specRow).toHaveAttribute("data-path", `${nsSlug}/${mxSlug}/specs/${specHandle}`);
 
-    // ── spec-285: the content-tier row carries a WHO/WHEN byline ─────────────
-    // The same Spec surfaces in the content tier (FTS on its title/body); that
-    // row renders "<author> · <YYYY-MM-DD>" from the author/timestamp the REST
-    // route now returns. We stamped created_by = Dev User in beforeEach, so the
-    // byline resolves to that name. (jumpTo rows carry no byline — content only.)
-    const byline = dialog
-      .locator('[data-testid="search-byline"]')
-      .filter({ hasText: "Dev User" })
-      .first();
-    await expect(byline).toBeVisible({ timeout: 10_000 });
-    await expect(byline).toContainText(/Dev User · \d{4}-\d{2}-\d{2}/);
-
     // ── ac-10: ArrowDown moves the roving selection, Enter navigates ─────────
     // cmdk auto-selects the first option; ArrowDown proves the roving selection
-    // moves, leaving exactly one option aria-selected. Every row that surfaces
-    // for this unique title points at the SAME seeded Spec (the jumpTo and
-    // content tiers share its path), so Enter navigates to that path regardless
-    // of which of those rows the selection settled on.
+    // keeps exactly one option aria-selected. Every row that surfaces for this
+    // unique title points at the SAME seeded Spec, so Enter navigates to that path
+    // regardless of which row the selection settled on.
     await page.keyboard.press("ArrowDown");
     await expect(dialog.locator('[role="option"][aria-selected="true"]')).toHaveCount(1);
     await page.keyboard.press("Enter");
