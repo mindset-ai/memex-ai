@@ -361,6 +361,42 @@ export const USAGE_EVENT_REGISTRY = [
       "The user turned the new design on or off (spec-578 dec-11). props.state ('on' | 'off') is the NEW state; props.surface names where it was changed ('profile'). Nothing else — adoption and turn-back counts only.",
     source: "frontend",
   },
+  // ── Milestones (spec-590, std-35 Recipe A) ──────────────────────────────────
+  // The UI interactions around a milestone. Each records the INTENT only; the
+  // confirmed outcomes are the back-end milestone.* events below (or, for order
+  // and membership, the spec_placement / milestone.spec_joined bus events, which
+  // are deliberately not whitelisted). Never a title, handle, tag value, key,
+  // position or free text.
+  {
+    name: "settings.milestones_toggled",
+    description:
+      "An org admin flipped the Milestones switch in Memex settings (spec-590). props.on (bool) is the NEW state. Nothing else — adoption and turn-off counts only.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.prompt_copied",
+    description:
+      "The milestone page's 'Copy prompt for a coding agent' Prompt Button (std-23) copied its prompt (spec-590). No props — never the prompt text, the milestone's ref or its tag.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.spec_added",
+    description:
+      "A Spec was added to a milestone from the milestone page's Spec search (spec-590): Add for a Spec in no milestone, or Move here (with a reason) for a Spec in another milestone. props.via is search | move_here. Records the intent; the outcome is the tag write's milestone.spec_joined bus event. Never the Spec's handle, the search text or the reason.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.order_drag",
+    description:
+      "A Spec was moved in the milestone page's Order of work (spec-590): dragged, or moved with its menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is the spec_placement bus event, which stays off the timeline. No props — never a position, key or handle.",
+    source: "frontend",
+  },
+  {
+    name: "milestones.rerank_drag",
+    description:
+      "A milestone was re-ranked on the Milestones page (spec-590): dragged, or moved with its row menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is milestone.ranked. No props — never a position, key or handle.",
+    source: "frontend",
+  },
   // ── Back-end outcomes (whitelisted mutate() events, dec-8) ───────────────────
   // Name is EXACTLY `${entity}.${action}` so the t-3 whitelist maps 1:1.
   {
@@ -396,6 +432,35 @@ export const USAGE_EVENT_REGISTRY = [
     name: "ac.created",
     description:
       "An acceptance criterion was created on a Spec. Already on the bus from createAc ({entity:'ac',action:'created'}); whitelisted here so it mirrors into usage_events as the SUCCESS signal for the Home onboarding 'add-ac' step (spec-372 dec-6 Layer B — success rate = ac.created ÷ home_canvas.step_shown{step:add-ac}).",
+    source: "backend",
+  },
+  // spec-590: the milestone adoption outcomes. Each name is EXACTLY the milestone
+  // service's bus `${entity}.${action}` (std-35 cl-9); a server test drives the real
+  // emits through the sink to prove it. The sink forwards the bus payload through
+  // sanitizeUsageProps, so the payloads stay ids and counts (milestone/created
+  // carries joinedSpecCount, never the joined Specs' handles).
+  {
+    name: "milestone.created",
+    description:
+      "A milestone was created (spec-590), binding a new or an existing tag in the milestone tag group. The confirmed outcome of the New milestone dialog / `milestone create`. props.handle (the milestone's ms-N), props.tagId (opaque tag UUID), props.joinedSpecCount (Specs already carrying the tag at creation — a count, never their handles).",
+    source: "backend",
+  },
+  {
+    name: "milestone.started",
+    description:
+      "A milestone was started, Plan → In progress, recording its original plan (spec-590). People only — no MCP verb. props.handle (ms-N).",
+    source: "backend",
+  },
+  {
+    name: "milestone.ranked",
+    description:
+      "A milestone moved in the Memex's milestone ranking (spec-590): to the top, or before / after another, from the Milestones page or `milestone rank`. A rank that changes nothing emits nothing. props.handle (ms-N); props.from / props.to are its 1-based positions among live milestones before and after (counts, never a key).",
+    source: "backend",
+  },
+  {
+    name: "milestone.archived",
+    description:
+      "A milestone was archived (spec-590); milestones are archived, never hard-deleted. props.handle (ms-N).",
     source: "backend",
   },
   // ── Direct-path user-scoped funnel events (spec-297 dec-1) ───────────────────
