@@ -121,7 +121,11 @@ export const MEASURED_ENVELOPE_MAX_CHARS = 23_244;
  * It does NOT hold what `composeGuidanceEnvelope` adds after the handler returns:
  * the FOOTER_DELIMITER, the one-line dynamic state, the per-tool steer
  * (STEER_BY_TOOL), spec-249's status overview, spec-521 dec-5's supersession lead
- * line, and whatever the seat gains next.
+ * line, spec-589 dec-5's paused header line (at most 200 chars; the spec-paused
+ * footer block is NOT here — `toNudge` projects it, so the render computes it), and
+ * whatever the seat gains next. The worst-case lead (superseded with a full note,
+ * paused with a full reason, and replacing another Spec) is measured by the drift
+ * test.
  *
  * This constant stands in for exactly those, and [per std-50 cl-4] it errs in ONE
  * direction — it OVER-counts, so a response reserves more than the seat will

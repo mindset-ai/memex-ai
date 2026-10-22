@@ -135,6 +135,8 @@ export {
   // guidance seat leads with, the workable gate's stop text, and the status
   // line's Next step. Named here for the explicit-barrel reason stated above.
   renderPausedHeaderLine,
+  // spec-589 t-5 review: the same line for a caller who proceeded past the pause.
+  renderPausedProceedingHeaderLine,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
   // spec-589 ac-18: the pause as a fact (list_docs, assess_spec) and

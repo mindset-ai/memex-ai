@@ -166,6 +166,12 @@ export function nudgeInputFor(
     // correct for a read that does not know (ac-7) and wrong as a default.
     grounding: groundingStateOf(doc),
     channel: nudge?.channel,
+    // spec-589 dec-5: the pause is state the read DOES know (paused_at is on the
+    // row), so a Spec says true or false and the `spec-paused` block projects
+    // exactly when it is paused. A non-Spec asserts nothing (undefined), so no
+    // paused-targeted block fires for it. Built here, in the one constructor, so
+    // the seat's cadence claims, the budget peek and the renderer agree.
+    paused: doc.docType === "spec" ? doc.pausedAt != null : undefined,
     orgBlocks: nudge?.orgBlocks,
   };
 }

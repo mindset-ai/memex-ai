@@ -2975,31 +2975,56 @@ function truncateTo(text: string, max: number): string {
   return `${out}…`;
 }
 
-/** dec-5's template: `⏸ PAUSED by {name} on {date}: {reason}. Ask before working: unpause or proceed.` */
-function pausedHeaderTemplate(by: string | null, date: string | null, reason: string): string {
+/** The closing sentence for a caller who has not proceeded: the ask (dec-5). */
+const PAUSED_HEADER_ASK = 'Ask before working: unpause or proceed.';
+
+/** The closing sentence for a caller who HAS proceeded past this pause (dec-1):
+ *  the person already answered the ask, so the line says so instead of asking
+ *  again. The pause itself still leads, so it stays in front of the agent. */
+const PAUSED_HEADER_PROCEEDING = 'You chose to carry on with the pause in place.';
+
+/** dec-5's template: `⏸ PAUSED by {name} on {date}: {reason}. {closing}` */
+function pausedHeaderTemplate(by: string | null, date: string | null, reason: string, closing: string): string {
   const on = date === null ? '' : ` on ${date}`;
   const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
-  return `⏸ PAUSED${who}: ${reason}. Ask before working: unpause or proceed.`;
+  return `⏸ PAUSED${who}: ${reason}. ${closing}`;
+}
+
+/** Both header lines: at most 200 characters, the reason truncated with an
+ *  ellipsis to fit, the closing sentence never cut. A name so long that the
+ *  reason would be squeezed below a readable length is shortened too — only as
+ *  far as THIS reason needs — so the cap holds for any input. */
+function renderPausedLine(pause: PausedFacts, closing: string): string {
+  const date = formatPauseDate(pause.at);
+  const reason = reasonOf(pause.reason);
+  const reserve = Math.min(PAUSED_HEADER_MIN_REASON_CHARS, reason.length);
+  let by = nameOf(pause.by);
+  let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  if (by !== null && room < reserve) {
+    by = truncateTo(by, Math.max(1, by.length - (reserve - room)));
+    room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  }
+  return pausedHeaderTemplate(by, date, truncateTo(reason, room), closing);
 }
 
 /**
  * The one line that leads every response on a paused Spec (dec-5), at most
  * 200 characters. The reason is truncated with an ellipsis to fit; the closing
- * ask never is, because it is the part the agent acts on. A name so long that
- * the reason would be squeezed below a readable length is shortened too — only
- * as far as THIS reason needs — so the cap holds for any input.
+ * ask never is, because it is the part the agent acts on.
  */
 export function renderPausedHeaderLine(pause: PausedFacts): string {
-  const date = formatPauseDate(pause.at);
-  const reason = reasonOf(pause.reason);
-  const reserve = Math.min(PAUSED_HEADER_MIN_REASON_CHARS, reason.length);
-  let by = nameOf(pause.by);
-  let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '').length;
-  if (by !== null && room < reserve) {
-    by = truncateTo(by, Math.max(1, by.length - (reserve - room)));
-    room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '').length;
-  }
-  return pausedHeaderTemplate(by, date, truncateTo(reason, room));
+  return renderPausedLine(pause, PAUSED_HEADER_ASK);
+}
+
+/**
+ * The same line for a caller who has proceeded past THIS pause (dec-1: until the
+ * Spec is paused again). It still states who, when and why, so the pause stays
+ * in front of the agent on every response, but it closes by saying the person
+ * chose to carry on rather than asking a question they have already answered.
+ * Same cap and truncation as `renderPausedHeaderLine`.
+ */
+export function renderPausedProceedingHeaderLine(pause: PausedFacts): string {
+  return renderPausedLine(pause, PAUSED_HEADER_PROCEEDING);
 }
 
 /**

@@ -94,7 +94,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (cleanup.keys.length) {
-    await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id = ANY(${cleanup.keys})`).catch(() => {});
+    await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id IN (${sql.join(cleanup.keys.map((k) => sql`${k}`), sql`, `)})`);
   }
   if (cleanup.docs.length) {
     await db.delete(decisions).where(inArray(decisions.docId, cleanup.docs)).catch(() => {});

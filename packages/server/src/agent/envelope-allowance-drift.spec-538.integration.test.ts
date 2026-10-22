@@ -6,7 +6,12 @@
 // `composeGuidanceEnvelope` adds AFTER the handler returns:
 //
 //   the FOOTER_DELIMITER · the one-line dynamic state · STEER_BY_TOOL ·
-//   spec-249's status overview · spec-521 dec-5's supersession lead line
+//   spec-249's status overview · spec-521 dec-5's supersession lead line ·
+//   spec-589 dec-5's paused header line (at most 200 chars)
+//
+// The lead is measured at its worst case in its own test below: a Spec that is
+// superseded (with a maximum-length note), paused (with a maximum-length reason)
+// and replaces another, so all four lead lines render at once.
 //
 // ENVELOPE_SEAT_ALLOWANCE_CHARS = 3,000 stands in for exactly those, and until
 // this file nothing checked it. That is the hole t-15's own checklist recorded as
@@ -32,9 +37,11 @@ import {
   type SpecPhase,
 } from "@memex/shared";
 import { db } from "../db/connection.js";
-import { memexes, documents, docSections, users } from "../db/schema.js";
+import { memexes, documents, docSections, users, specLifecycleEvents } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { supersedeSpec, SUPERSESSION_NOTE_MAX_LENGTH } from "../services/supersession.js";
+import { pauseSpec, PAUSE_REASON_MAX_LENGTH } from "../services/spec-pause.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS } from "../mcp/response-budget.js";
 import { composeGuidanceEnvelope, type ToolCtx } from "./tool-specs.js";
 
@@ -45,6 +52,12 @@ const cleanup = { memexes: [] as string[], docs: [] as string[], users: [] as st
 
 afterAll(async () => {
   if (cleanup.docs.length) {
+    await db
+      .update(documents)
+      .set({ supersededByDocId: null })
+      .where(inArray(documents.id, cleanup.docs))
+      .catch(() => {});
+    await db.delete(specLifecycleEvents).where(inArray(specLifecycleEvents.briefId, cleanup.docs)).catch(() => {});
     await db.delete(docSections).where(inArray(docSections.docId, cleanup.docs)).catch(() => {});
     await db.delete(documents).where(inArray(documents.id, cleanup.docs)).catch(() => {});
   }
@@ -139,5 +152,62 @@ describe("the seat allowance is a bound, not a hope (ac-34)", () => {
       `every phase composed an empty envelope — the fixture did not exercise the ` +
         `seat. Observed: ${observed.join(" | ")}`,
     ).toBe(true);
+  });
+});
+
+describe("the seat allowance covers the worst-case lead (spec-589 dec-5, ac-34)", () => {
+  it("a superseded, paused Spec that replaces another stays within the allowance in draft and specify", async () => {
+    tagAc(AC(34));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-589/acs/ac-15");
+
+    const [u] = await db
+      .insert(users)
+      .values({
+        email: `s538lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@memex.ai`,
+        name: "N".repeat(80),
+      } as never)
+      .returning();
+    cleanup.users.push(u.id);
+    const memexId = await makeTestMemex("s538lead");
+    cleanup.memexes.push(memexId);
+    const ctx = { actorUserId: u.id, channel: "mcp" as const };
+    const make = async (title: string) => {
+      const d = await createDocDraft(memexId, title, "Overview body.", "spec", undefined, undefined, u.id, ctx);
+      cleanup.docs.push(d.id);
+      return d;
+    };
+    // predecessor → doc → successor: `doc` carries all four lead lines.
+    const predecessor = await make("Absorbed predecessor");
+    const doc = await make("Worst-case lead fixture");
+    const successor = await make("Current successor");
+    await supersedeSpec(memexId, predecessor.id, doc.id, "absorbed", ctx);
+    await supersedeSpec(memexId, doc.id, successor.id, "n".repeat(SUPERSESSION_NOTE_MAX_LENGTH), ctx);
+    await pauseSpec(memexId, doc.id, "r".repeat(PAUSE_REASON_MAX_LENGTH), ctx);
+
+    const observed: string[] = [];
+    for (const phase of ["draft", "specify"] as SpecPhase[]) {
+      await db.update(documents).set({ status: phase }).where(eq(documents.id, doc.id));
+      const first = await composeGuidanceEnvelope(memexId, doc.id, verboseCtx(u.id));
+      const second = await composeGuidanceEnvelope(memexId, doc.id, verboseCtx(u.id));
+      const lengthOf = (e: { header?: string; footer?: string }) =>
+        (e.header?.length ?? 0) + (e.footer?.length ?? 0);
+      // The lead really rendered, all of it — or this measures nothing.
+      expect(second.header ?? "").toContain("SUPERSEDED BY");
+      expect(second.header ?? "").toContain("⏸ PAUSED");
+      expect(second.header ?? "").toContain("Replaces ");
+      // The render knows the paused Spec's projection (nudgeInputFor passes
+      // paused: true, so spec-paused is in it); only the seat's additions are
+      // left to the allowance.
+      const known =
+        toNudge({ dataset: BASE_SCAFFOLD, phase, paused: true }).length +
+        (toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length;
+      const seatAdditions = Math.min(lengthOf(first), lengthOf(second)) - known;
+      observed.push(`${phase}: seat +${seatAdditions}`);
+      expect(
+        seatAdditions,
+        `phase "${phase}": the worst-case lead took the seat to ${seatAdditions} chars against ` +
+          `${ENVELOPE_SEAT_ALLOWANCE_CHARS}. Observed: ${observed.join(" | ")}`,
+      ).toBeLessThanOrEqual(ENVELOPE_SEAT_ALLOWANCE_CHARS);
+    }
   });
 });
