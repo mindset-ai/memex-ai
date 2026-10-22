@@ -33,6 +33,10 @@
 //     setMilestoneAcAcceptance (accept, accept with an exception, withdraw; a person on
 //     the page only) and editMilestoneAcEvidence (covering Specs, evidence notes; agents
 //     may link and add, only a note's author removes it). Both refuse while Done.
+//   Settling what is left at Sign off (spec-591 t-4, leftovers.ts / settle-issue.ts):
+//     settleLeftoverSpec (won't do, which archives; or move to another milestone) and
+//     settleIssue (won't fix with a reason, convert to a task, reopen-and-task on a Done
+//     Spec, or convert to a new Spec), each recorded in the milestone's history.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -126,3 +130,5 @@ export {
   type MilestoneAcEvidenceEdit,
   type MilestoneAcEvidenceEdited,
 } from "./evidence.js";
+export { settleLeftoverSpec, type LeftoverSpecAct, type LeftoverSpecSettled } from "./leftovers.js";
+export { settleIssue, type IssueAct, type IssueRef, type IssueSettled } from "./settle-issue.js";
