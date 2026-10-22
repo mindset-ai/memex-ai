@@ -12,7 +12,7 @@
 //   ac-8   Scope changes are shown.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { memberSpec, milestoneDetail } from '../../../../test/milestoneFixtures';
@@ -182,7 +182,10 @@ describe('spec-590 t-17: an Order of work move holds live refetches', () => {
   function dragLastToTop() {
     const rows = () => screen.getAllByTestId('milestone-order-row');
     const dt = dataTransfer();
-    fireEvent.dragStart(rows()[rows().length - 1]!, { dataTransfer: dt });
+    // A drag starts from the row's drag handle (t-31: the row is a SpecRow).
+    fireEvent.dragStart(within(rows()[rows().length - 1]!).getByTestId('milestone-order-drag-handle'), {
+      dataTransfer: dt,
+    });
     for (const type of ['dragOver', 'drop'] as const) {
       const ev = createEvent[type](rows()[0]!, { dataTransfer: dt });
       Object.defineProperty(ev, 'clientY', { value: -1 });

@@ -86,10 +86,16 @@ function dataTransfer() {
   };
 }
 
-/** Drag row `from` onto the upper or lower half of row `on` (jsdom rects are zeros). */
+/**
+ * Drag row `from` by its drag handle (the row itself when it has none, a read-only
+ * visitor's) onto the upper or lower half of row `on` (jsdom rects are zeros).
+ */
 function dragOnto(from: number, on: number, half: 'upper' | 'lower') {
   const dt = dataTransfer();
-  fireEvent.dragStart(rows()[from]!, { dataTransfer: dt });
+  const source = rows()[from]!;
+  fireEvent.dragStart(source.querySelector('[data-testid="milestone-order-drag-handle"]') ?? source, {
+    dataTransfer: dt,
+  });
   for (const type of ['dragOver', 'drop'] as const) {
     const target = rows()[on]!;
     const ev = createEvent[type](target, { dataTransfer: dt });
@@ -126,6 +132,73 @@ describe('spec-590 t-17: what Order of work lists', () => {
     renderOrder(inProgress([memberSpec(21, 'done')]));
     expect(screen.queryAllByTestId('milestone-order-row')).toHaveLength(0);
     expect(screen.getByTestId('milestone-order-empty')).toHaveTextContent('Every Spec in this milestone is Done.');
+  });
+});
+
+describe('spec-590 t-31: Order of work as in the prototype (item 28)', () => {
+  it('is headed in the section-label style with the prototype helper line', () => {
+    tagAc(AC(5));
+    renderOrder();
+    const heading = screen.getByRole('heading', { name: 'Order of work' });
+    expect(heading.className).toContain('uppercase');
+    expect(screen.getByTestId('milestone-order-helper')).toHaveTextContent(
+      'The same order as every board. Drag to reorder.',
+    );
+  });
+
+  it('shows each row as a Spec row: phase glyph, handle above title, phase pill, with the drag handle and ⋯ menu kept', () => {
+    tagAc(AC(5));
+    tagAc(AC(45));
+    renderOrder();
+    const row = rows()[0]!;
+    const glyph = row.querySelector('svg[data-glyph]');
+    expect(glyph).toHaveAttribute('data-shape', 'square');
+    expect(glyph?.querySelector('[data-fill]')).toHaveAttribute('data-fill', 'active'); // Build
+    expect(within(row).getByTestId('spec-row-handle')).toHaveTextContent('spec-11');
+    expect(within(row).getByTestId('spec-row-title')).toHaveTextContent('Quarry search');
+    expect(within(row).getByRole('link', { name: 'Quarry search' })).toHaveAttribute('href', '/specs/spec-11');
+    expect(within(row).getByTestId('spec-row-phase')).toHaveTextContent('Build');
+    const handle = within(row).getByTestId('milestone-order-drag-handle');
+    expect(handle).toHaveAttribute('draggable', 'true');
+    // The handle leads, then the glyph and the phase pill, and the ⋯ menu trails.
+    const order = [handle, glyph!, within(row).getByTestId('spec-row-phase'), menuButton('Quarry search')];
+    order.slice(1).forEach((el, i) =>
+      expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(),
+    );
+  });
+
+  it('a drag from the handle shows the drop line where it would land, over any part of a row', () => {
+    tagAc(AC(5));
+    api.orderMilestoneSpecs.mockResolvedValueOnce(ordered([]));
+    renderOrder();
+    const dt = dataTransfer();
+    fireEvent.dragStart(within(rows()[2]!).getByTestId('milestone-order-drag-handle'), { dataTransfer: dt });
+    expect(rows()[2]).toHaveClass('opacity-40');
+
+    // dragover lands on whatever is under the pointer: here the first row's title.
+    const title = within(rows()[0]!).getByTestId('spec-row-title');
+    const over = createEvent.dragOver(title, { dataTransfer: dt });
+    Object.defineProperty(over, 'clientY', { value: -1 });
+    fireEvent(title, over);
+    expect(screen.getAllByTestId('milestone-order-drop-line')).toHaveLength(1);
+    expect(within(rows()[0]!).getByTestId('milestone-order-drop-line')).toBeInTheDocument();
+
+    const drop = createEvent.drop(title, { dataTransfer: dt });
+    Object.defineProperty(drop, 'clientY', { value: -1 });
+    fireEvent(title, drop);
+    expect(api.orderMilestoneSpecs).toHaveBeenCalledWith('ms-4', ['spec-13', 'spec-11', 'spec-12']);
+    expect(screen.queryByTestId('milestone-order-drop-line')).toBeNull();
+  });
+
+  it('a drag that starts on the row but not its handle (a title link) does not reorder', () => {
+    tagAc(AC(5));
+    renderOrder();
+    const dt = dataTransfer();
+    fireEvent.dragStart(within(rows()[2]!).getByRole('link', { name: 'Northwind sync' }), { dataTransfer: dt });
+    const drop = createEvent.drop(rows()[0]!, { dataTransfer: dt });
+    Object.defineProperty(drop, 'clientY', { value: -1 });
+    fireEvent(rows()[0]!, drop);
+    expect(api.orderMilestoneSpecs).not.toHaveBeenCalled();
   });
 });
 

@@ -129,6 +129,30 @@ function markDeparted(people: readonly PickerPerson[], members: ReadonlySet<stri
   return people.map((p) => (members.has(p.userId) ? p : { ...p, name: `${p.name ?? 'Unknown'}${DEPARTED}` }));
 }
 
+/** Overdue by the server's own count (ac-19), as the Target fact tile reads it; never a client date sum. */
+const isOverdue = (m: MilestoneDetail): boolean =>
+  m.facts.target.daysToTarget !== null && m.facts.target.daysToTarget < 0;
+
+/**
+ * t-31 item 26 — the days-to-target pill beside the title, as the prototype's outlined
+ * pill: larger than a chip, neutral while on time, the danger tokens once Overdue. The
+ * words are the server's statusText, as sent (ac-19).
+ */
+function StatusPill({ text, overdue }: { text: string; overdue: boolean }) {
+  const tone = overdue
+    ? 'border-status-danger-border bg-status-danger-bg text-status-danger-text'
+    : 'border-edge-strong text-secondary';
+  return (
+    <span
+      data-testid="milestone-header-status"
+      data-overdue={overdue ? 'true' : undefined}
+      className={`inline-flex rounded-full border px-2.5 py-0.5 text-sm font-semibold ${tone}`}
+    >
+      {text}
+    </span>
+  );
+}
+
 export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHeaderProps) {
   const { token, user } = useAuth();
   const [editingTarget, setEditingTarget] = useState(false);
@@ -227,14 +251,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
-        {started && (
-          <span
-            data-testid="milestone-header-status"
-            className="rounded-full bg-overlay px-2 py-0.5 text-xs font-medium text-secondary"
-          >
-            {milestone.statusText}
-          </span>
-        )}
+        {started && <StatusPill text={milestone.statusText} overdue={isOverdue(milestone)} />}
       </div>
 
       {error && (

@@ -9,6 +9,12 @@
 // drop where the row already sits writes nothing. Pointer-only and hidden from assistive
 // technology — the ⋯ menu (t-15's RowMoveMenu) is the keyboard path.
 //
+// t-31 item 28: each row is t-30's SpecRow, which owns the <li>. So a drag starts only
+// from a row's drag handle, and the list itself hears dragover and drop, finding the row
+// under the pointer by its data-handle. Only a drag that started here is a drop the list
+// accepts: anything else dragged over it (a title link, a file) is left alone. Between
+// two cards the line stays where it was, and a drop there lands in that gap.
+//
 // FOCUS (ac-45): a menu move re-inserts the moved <li>, and a real browser then drops
 // focus to <body>. So the list remembers which row's menu made the move and, each time
 // the rows re-render (the optimistic order, a rollback, the server's order), puts focus
@@ -20,6 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { MilestoneDetail, MilestoneSpecView } from '../../../../../api/milestones';
 import { RowMoveMenu } from '../../../list/RowMoveMenu';
+import { SectionHeading } from '../../SectionHeading';
 import { dropOrder, menuOrder } from './orderMoves';
 import { OrderRow, type OrderRowDrag } from './OrderRow';
 import { useOrderOfWork } from './useOrderOfWork';
@@ -32,9 +39,17 @@ export interface OrderOfWorkProps {
   hold: () => () => void;
 }
 
-/** Gap `i` is above row `i`, gap `i + 1` below it. A drag with no pointer position reads as the lower half. */
-function gapOf(e: DragEvent<HTMLElement>, i: number): number {
-  const rect = e.currentTarget.getBoundingClientRect();
+/** The row under a drag event, by its data-handle (the list hears the events, not the rows). */
+function rowOf(e: DragEvent<HTMLElement>): HTMLElement | null {
+  return e.target instanceof Element ? e.target.closest<HTMLElement>('li[data-handle]') : null;
+}
+
+/**
+ * The gap a drag over the row `li` (at index `i`) points at: gap `i` is above it, gap
+ * `i + 1` below it. A drag with no pointer position reads as the lower half.
+ */
+function gapOf(e: DragEvent<HTMLElement>, li: HTMLElement, i: number): number {
+  const rect = li.getBoundingClientRect();
   return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
 }
 
@@ -96,24 +111,44 @@ export function OrderOfWork({ milestone, canWrite, onChanged, hold }: OrderOfWor
     onDragStart: (e) => {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', spec.handle);
+      // The drag starts on the handle; the ghost is the whole row, as before.
+      const li = e.currentTarget.closest('li');
+      if (li && typeof e.dataTransfer.setDragImage === 'function') e.dataTransfer.setDragImage(li, 12, 12);
       setDraggingHandle(spec.handle);
     },
     onDragEnd: endDrag,
-    onDragOver: (e) => {
+  });
+
+  /** The gap a drag over the list points at: the row under it, else the line as it stands. */
+  const gapAt = (e: DragEvent<HTMLElement>): number | null => {
+    const li = rowOf(e);
+    const i = li ? handles.indexOf(li.dataset.handle ?? '') : -1;
+    return li && i >= 0 ? gapOf(e, li, i) : hoverGap;
+  };
+
+  const listDrag = {
+    onDragOver: (e: DragEvent<HTMLOListElement>) => {
+      if (draggingHandle === null) return; // not ours: not a drop target
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      const gap = gapOf(e, i);
+      const gap = gapAt(e);
       if (gap !== hoverGap) setHoverGap(gap);
     },
-    onDrop: (e) => {
+    onDrop: (e: DragEvent<HTMLOListElement>) => {
+      const dragged = draggingHandle;
+      if (dragged === null) return;
       e.preventDefault();
-      const dragged = e.dataTransfer.getData('text/plain') || draggingHandle;
-      const gap = gapOf(e, i);
+      const gap = gapAt(e);
       endDrag();
-      const next = dragged ? dropOrder(handles, dragged, gap) : null;
-      if (dragged && next) void move(dragged, next);
+      const next = gap === null ? null : dropOrder(handles, dragged, gap);
+      if (next) void move(dragged, next);
     },
-  });
+    onDragLeave: (e: DragEvent<HTMLOListElement>) => {
+      // dragleave also fires crossing between rows; only leaving the list clears the line.
+      const to = e.relatedTarget;
+      if (!(to instanceof Node) || !e.currentTarget.contains(to)) setHoverGap(null);
+    },
+  };
 
   const menuFor = (spec: MilestoneSpecView, i: number) => (
     <RowMoveMenu
@@ -130,11 +165,14 @@ export function OrderOfWork({ milestone, canWrite, onChanged, hold }: OrderOfWor
   );
 
   return (
-    <section aria-labelledby="milestone-order-heading" className="space-y-2">
-      <h2 id="milestone-order-heading" className="text-sm font-semibold text-heading">
+    <section aria-labelledby="milestone-order-heading" className="space-y-3">
+      <SectionHeading
+        id="milestone-order-heading"
+        helper="The same order as every board. Drag to reorder."
+        helperTestId="milestone-order-helper"
+      >
         Order of work
-      </h2>
-      <p className="text-xs text-muted">The Specs not yet Done, in the same order as every board.</p>
+      </SectionHeading>
       {error && (
         <p
           role="alert"
@@ -153,12 +191,8 @@ export function OrderOfWork({ milestone, canWrite, onChanged, hold }: OrderOfWor
           ref={listRef}
           aria-labelledby="milestone-order-heading"
           data-testid="milestone-order-of-work"
-          className="rounded-lg border border-edge-subtle"
-          onDragLeave={(e) => {
-            // dragleave also fires crossing between rows; only leaving the list clears the line.
-            const to = e.relatedTarget;
-            if (!(to instanceof Node) || !e.currentTarget.contains(to)) setHoverGap(null);
-          }}
+          className="space-y-2"
+          {...(canWrite ? listDrag : {})}
         >
           {rows.map((spec, i) => (
             <OrderRow

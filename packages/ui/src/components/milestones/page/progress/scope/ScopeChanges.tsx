@@ -10,6 +10,9 @@
 // first (SCOPE_REASON_EXISTS_CODE) the dialog closes, the list is read again, and the
 // page says so — visibly and through the live region — adding "The list now shows
 // theirs." only when the re-read brought that change back with its reason.
+//
+// t-31 item 29: a ruled list as in the prototype, not a boxed card: no outer border, each
+// entry a row under a thin rule (ScopeChangeEntry), under t-30's section heading.
 
 import { useEffect, useState } from 'react';
 import {
@@ -19,6 +22,7 @@ import {
   type MilestoneHistoryEvent,
 } from '../../../../../api/milestones';
 import { ApiError } from '../../../../../api/errors';
+import { SectionHeading } from '../../SectionHeading';
 import { AddReasonDialog } from './AddReasonDialog';
 import { ScopeChangeEntry } from './ScopeChangeEntry';
 import { useScopeHistory } from './useScopeHistory';
@@ -73,10 +77,14 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
   };
 
   return (
-    <section aria-labelledby="milestone-scope-heading" className="space-y-2">
-      <h2 id="milestone-scope-heading" className="text-sm font-semibold text-heading">
+    <section aria-labelledby="milestone-scope-heading" className="space-y-3">
+      <SectionHeading
+        id="milestone-scope-heading"
+        helper="Every Spec that joined, left or moved, with who, when and why"
+        helperTestId="milestone-scope-changes-helper"
+      >
         Scope changes
-      </h2>
+      </SectionHeading>
       {notice && (
         <p role="status" data-testid="milestone-scope-changes-notice" className="text-sm text-secondary">
           {notice}
@@ -90,7 +98,7 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
         <ol
           aria-labelledby="milestone-scope-heading"
           data-testid="milestone-scope-changes"
-          className="rounded-lg border border-edge-subtle"
+          className="text-sm"
         >
           {history.events.map((event) => (
             <ScopeChangeEntry
