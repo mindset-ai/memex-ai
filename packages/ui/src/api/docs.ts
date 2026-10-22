@@ -748,6 +748,36 @@ export async function clearDocSensitive(docId: string): Promise<void> {
 }
 
 /**
+ * spec-589 t-7 (dec-2, dec-4) — pause a Spec, with a reason (1–280 characters). The
+ * reason goes on the Spec's permanent record with the caller's name, and is public in
+ * a publicly readable Memex (std-31). Re-pausing a paused Spec keeps its pause and
+ * records the new reason. People are never stopped by a pause; agents stop and ask.
+ *
+ * Throws NotFoundError (404: missing, or not in this Memex — std-7) or ApiError
+ * (400: a bad reason or an archived Spec; 403: a read-only visitor), carrying the
+ * server's message so the reason dialog can show it inline.
+ */
+export async function pauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'pause', reason);
+}
+
+/**
+ * spec-589 t-7 — end a Spec's pause, with a reason. Unpausing a Spec that is not
+ * paused succeeds and records nothing. Throws as `pauseDoc` does.
+ */
+export async function unpauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'unpause', reason);
+}
+
+function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): Promise<unknown> {
+  return fetchJsonRaw<unknown>(fetchWithRetry, `${tBase()}/docs/${docId}/${act}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
+}
+
+/**
  * spec-566 t-7 (dec-7) — close a Spec over an unaccepted supersession proposal,
  * on the record. Called by the board after `updateDocStatus` refuses with
  * `DONE_GATE_BLOCKED`, and by the Spec page's own override control.
