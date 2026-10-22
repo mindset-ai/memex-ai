@@ -82,7 +82,7 @@ export const scaffoldTools: ToolSpec[] = [
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          "For 'add': where the guidance attaches. Any subset of phase/tool/transition/button; an absent dimension matches every value. Scope it — an empty target rides every nudge and is pushed back. No other key is accepted: `channel` and `grounding` are reserved to base guidance and are refused.",
+          "For 'add': where the guidance attaches. Any subset of phase/tool/transition/button; an absent dimension matches every value. Scope it — an empty target rides every nudge and is pushed back. No other key is accepted: `channel`, `grounding` and `paused` are reserved to base guidance and are refused.",
         ),
       text: z
         .string()

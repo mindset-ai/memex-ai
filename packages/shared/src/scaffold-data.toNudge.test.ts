@@ -95,7 +95,10 @@ describe('toNudge against BASE_SCAFFOLD — phase-agnostic fallback (ac-25)', ()
         // demand the very claim spec-542 removed ("nothing known" rendered as
         // "known to be ungrounded"). The predicate was written before the
         // dimension existed; the test's intent is unchanged.
-        b.target.grounding === undefined,
+        b.target.grounding === undefined &&
+        // spec-589: `paused` narrows the same way — no pause state is passed,
+        // so the pause teaching must not be asserted as global.
+        b.target.paused === undefined,
     );
     expect(globalBlocks.length).toBeGreaterThan(0);
     for (const block of globalBlocks) {
@@ -260,7 +263,9 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
         // spec-542: as above — this call passes no grounding state, so a
         // grounding-targeted block does not match the context and cannot be
         // expected in the output.
-        b.target.grounding === undefined,
+        b.target.grounding === undefined &&
+        // spec-589: likewise no pause state, so no paused-targeted block.
+        b.target.paused === undefined,
     );
     expect(matchingBaseBlocks.length).toBeGreaterThan(0);
 
