@@ -193,7 +193,7 @@ export interface GuidanceBlock extends BaseNodeShape {
    * Spec) states its own cap here.
    *
    * Optional and data, not behaviour: nothing in the projection truncates to
-   * it. The guard `scaffold-data.paused.spec-589.test.ts` fails the build on
+   * it. The guard `scaffold-data.max-chars.test.ts` fails the build on
    * any base block whose `text` is longer than its `maxChars`, so the cap is
    * enforced at authoring time, where the fix is to shorten the prose. Org
    * additions never carry it — the storage has no column for it.

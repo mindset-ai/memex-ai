@@ -135,7 +135,6 @@ export {
   // guidance seat leads with, the workable gate's stop text, and the status
   // line's Next step. Named here for the explicit-barrel reason stated above.
   renderPausedHeaderLine,
-  PAUSED_HEADER_MAX_CHARS,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
 } from './scaffold-data.js';

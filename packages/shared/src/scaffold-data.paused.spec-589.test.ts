@@ -1,5 +1,4 @@
-// spec-589 t-2 (dec-1, dec-5, ac-16) — the shipped pause prose, and the
-// per-block size cap that bounds it.
+// spec-589 t-2 (dec-1, dec-5, ac-16) — the shipped pause prose.
 //
 // Four pieces of agent-facing text live in scaffold-data.ts [per std-15], and
 // the server only ever fills them in:
@@ -13,16 +12,13 @@
 // of this repository. The calls they name are the two the user chooses between,
 // exactly as dec-1 words them.
 //
-// The size-cap guard (`maxChars`) is a population guard over every base block,
-// not a check on this one block: dec-5 added the field so later blocks can use
-// it too, and a cap that is only checked where it was introduced is a cap on
-// one block.
+// The size cap that bounds the block is a general guard over every base block,
+// in scaffold-data.max-chars.test.ts.
 
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
   BASE_SCAFFOLD,
-  PAUSED_HEADER_MAX_CHARS,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
   renderPausedHeaderLine,
@@ -38,8 +34,9 @@ const AC_16 = 'mindset-prod/memex-building-itself/specs/spec-589/acs/ac-16';
 
 const PHASES: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
 
-const UNPAUSE_CALL = "spec({verb:'unpause', ref, reason})";
-const PROCEED_CALL = "spec({verb:'proceed', ref, reason})";
+// One call style in the block and the stop text.
+const UNPAUSE_CALL = 'spec({ verb: "unpause", ref, reason })';
+const PROCEED_CALL = 'spec({ verb: "proceed", ref, reason })';
 
 // A numbered handle in portable text is a citation that resolves in no
 // customer's Memex [per std-22]; a path is an assumption about their layout.
@@ -47,13 +44,7 @@ const BARE_HANDLE = /\b(?:spec|std|dec|ac|cl|t|doc|s|c|b|issue)-\d+\b/;
 const PATH_LIKE = /\b(?:packages|src)\/|__regression__|__smoke__/;
 
 const PAUSED_AT = new Date('2026-10-21T09:30:00Z');
-
-/** The guard's predicate: every block whose text is longer than its own cap. */
-function overCap(blocks: readonly GuidanceBlock[]): string[] {
-  return blocks
-    .filter((b) => b.maxChars !== undefined && b.text.length > b.maxChars)
-    .map((b) => `${b.id}: ${b.text.length} chars, cap ${b.maxChars}`);
-}
+const ASK = '. Ask before working: unpause or proceed.';
 
 function spec_paused(): GuidanceBlock {
   const found = BASE_SCAFFOLD.baseGuidance.find((b) => b.id === 'spec-paused');
@@ -61,36 +52,11 @@ function spec_paused(): GuidanceBlock {
   return found;
 }
 
-describe('spec-589 — GuidanceBlock.maxChars guard (ac-16)', () => {
-  it('no base block is longer than its own maxChars', () => {
-    tagAc(AC_16);
-    const offenders = overCap(BASE_SCAFFOLD.baseGuidance);
-    expect(offenders, `Blocks over their cap:\n  ${offenders.join('\n  ')}`).toEqual([]);
-  });
-
-  it('the guard still flags a known-bad block (a guard that stopped looking would also be green)', () => {
-    tagAc(AC_16);
-    const bad: GuidanceBlock = {
-      kind: 'guidance_block',
-      id: 'too-long',
-      source: 'base',
-      target: {},
-      text: 'x'.repeat(11),
-      maxChars: 10,
-      enabled: true,
-      order: 0,
-    };
-    const atCap: GuidanceBlock = { ...bad, id: 'at-cap', text: 'x'.repeat(10) };
-    const uncapped: GuidanceBlock = { ...bad, id: 'uncapped', maxChars: undefined };
-
-    expect(overCap([bad, atCap, uncapped])).toEqual(['too-long: 11 chars, cap 10']);
-  });
-
-  it('at least one shipped block carries a cap, so the population guard is not vacuous', () => {
-    tagAc(AC_16);
-    expect(BASE_SCAFFOLD.baseGuidance.filter((b) => b.maxChars !== undefined).length).toBeGreaterThan(0);
-  });
-});
+/** The text between the first ': ' and the ellipsis — the kept part of a truncated reason. */
+function keptReason(line: string): string {
+  const start = line.indexOf(': ') + 2;
+  return line.slice(start, line.indexOf('…', start));
+}
 
 describe('spec-589 — the spec-paused GuidanceBlock (ac-16)', () => {
   it('is a static base block targeted at paused Specs, capped at 600', () => {
@@ -140,25 +106,39 @@ describe('spec-589 — the spec-paused GuidanceBlock (ac-16)', () => {
     }
   });
 
-  it('teaches the two choices with the real calls, the retry, and what stays open', () => {
+  it('reads true in the recovery topic too: conditional, never asserting this Spec is paused', () => {
+    tagAc(AC_16);
+    // The recovery topic serves this block to agents on Specs that are NOT
+    // paused, where "This Spec is paused" and "the line at the top of this
+    // response" would both be false.
+    const text = spec_paused().text;
+    expect(text).not.toMatch(/This Spec is paused/);
+    expect(text).not.toMatch(/top of this response/);
+    expect(text).toMatch(/^When a Spec is paused, every response about it opens with a ⏸ PAUSED line/);
+  });
+
+  it('teaches the two choices with the real calls, the retry, the stop-list and what stays open', () => {
     tagAc(AC_16);
     const text = spec_paused().text;
     expect(text).toContain(UNPAUSE_CALL);
     expect(text).toContain(PROCEED_CALL);
+    expect(text).toContain('carry on with the pause in place');
     expect(text).toMatch(/retry/i);
-    // What stops (dec-1): task writes, the QA report, forward moves.
-    expect(text).toMatch(/task/);
-    expect(text).toMatch(/QA report/);
-    expect(text).toMatch(/build, verify or done/);
-    // What stays open.
-    expect(text).toMatch(/decisions/);
+    // What stops (dec-1), exactly.
+    expect(text).toContain(
+      '(creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done)',
+    );
+    // What stays open, writes included.
+    expect(text).toContain(
+      'Everything else needs no ask: reading, and writing sections, decisions, acceptance criteria and comments.',
+    );
     expect(text).not.toMatch(BARE_HANDLE);
     expect(text).not.toMatch(PATH_LIKE);
   });
 
   it('pins the shipped text (a change here is a change to what every paused footer teaches)', () => {
     tagAc(AC_16);
-    expect(spec_paused().text).toMatchInlineSnapshot(`"This Spec is paused: someone set it aside on purpose, and the line at the top of this response says who, when and why. Before any call that does work on it (creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done), stop and ask the person you are working with to choose: end the pause with spec({verb:'unpause', ref, reason}), or carry on with it in place with spec({verb:'proceed', ref, reason}). Then retry. Reading and thinking need no ask: sections, decisions, acceptance criteria and comments stay open."`);
+    expect(spec_paused().text).toMatchInlineSnapshot(`"When a Spec is paused, every response about it opens with a ⏸ PAUSED line naming who, when and why. Before any call that does work on it (creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done), stop and ask the person you are working with to choose: end the pause with spec({ verb: "unpause", ref, reason }), or carry on with the pause in place with spec({ verb: "proceed", ref, reason }). Then retry. Everything else needs no ask: reading, and writing sections, decisions, acceptance criteria and comments."`);
   });
 });
 
@@ -174,29 +154,55 @@ describe('spec-589 — the paused header line (ac-16, dec-5)', () => {
 
   it('truncates a long reason with an ellipsis so the line is at most 200 characters', () => {
     tagAc(AC_16);
-    expect(PAUSED_HEADER_MAX_CHARS).toBe(200);
-    const reason = 'r'.repeat(280);
-    const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason });
+    const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason: 'r'.repeat(280) });
 
     expect(line.length).toBeLessThanOrEqual(200);
     expect(line.length).toBe(200); // uses the room it has, not less
     expect(line.startsWith('⏸ PAUSED by Sam Placeholder on 21 Oct 2026: rrr')).toBe(true);
     // The ask survives truncation: it is the part the agent acts on.
-    expect(line.endsWith('…. Ask before working: unpause or proceed.')).toBe(true);
+    expect(line.endsWith(`…${ASK}`)).toBe(true);
   });
 
   it('keeps the line to one line: a multi-line reason is collapsed', () => {
     tagAc(AC_16);
     const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason: '  first\n\nsecond\tthird  ' });
-    expect(line).toContain(': first second third. Ask before working');
+    expect(line).toContain(`: first second third${ASK}`);
     expect(line).not.toMatch(/\n/);
+  });
+
+  it('does not double the full stop when the reason already ends in punctuation', () => {
+    tagAc(AC_16);
+    for (const reason of ['waiting on legal.', 'waiting on legal!?', 'waiting on legal…', 'waiting on legal...']) {
+      const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason });
+      expect(line, reason).toContain(`: waiting on legal${ASK}`);
+    }
+  });
+
+  it('renders a blank reason as "(no reason given)", never ": ."', () => {
+    tagAc(AC_16);
+    for (const reason of ['', '   ', '\n\t', '...']) {
+      const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason });
+      expect(line, JSON.stringify(reason)).toBe(
+        `⏸ PAUSED by Sam Placeholder on 21 Oct 2026: (no reason given)${ASK}`,
+      );
+    }
   });
 
   it('says so when no name is recorded, rather than naming nobody as somebody', () => {
     tagAc(AC_16);
-    const line = renderPausedHeaderLine({ by: null, at: PAUSED_AT, reason: 'parked' });
-    expect(line).toBe(
-      '⏸ PAUSED on 21 Oct 2026 (no name recorded): parked. Ask before working: unpause or proceed.',
+    expect(renderPausedHeaderLine({ by: null, at: PAUSED_AT, reason: 'parked' })).toBe(
+      `⏸ PAUSED on 21 Oct 2026 (no name recorded): parked${ASK}`,
+    );
+  });
+
+  it('omits the date rather than printing an invalid one', () => {
+    tagAc(AC_16);
+    const bad = new Date('not a date');
+    expect(renderPausedHeaderLine({ by: 'Sam Placeholder', at: bad, reason: 'parked' })).toBe(
+      `⏸ PAUSED by Sam Placeholder: parked${ASK}`,
+    );
+    expect(renderPausedHeaderLine({ by: null, at: bad, reason: 'parked' })).toBe(
+      `⏸ PAUSED (no name recorded): parked${ASK}`,
     );
   });
 
@@ -204,7 +210,16 @@ describe('spec-589 — the paused header line (ac-16, dec-5)', () => {
     tagAc(AC_16);
     const line = renderPausedHeaderLine({ by: 'N'.repeat(400), at: PAUSED_AT, reason: 'r'.repeat(280) });
     expect(line.length).toBeLessThanOrEqual(200);
-    expect(line.endsWith('. Ask before working: unpause or proceed.')).toBe(true);
+    expect(line.endsWith(ASK)).toBe(true);
+  });
+
+  it('shortens a long name only as far as a SHORT reason needs', () => {
+    tagAc(AC_16);
+    // 130 Ns fill the line exactly with an empty reason; "parked" needs 6 more.
+    const line = renderPausedHeaderLine({ by: 'N'.repeat(130), at: PAUSED_AT, reason: 'parked' });
+    expect(line.length).toBeLessThanOrEqual(200);
+    expect(line).toContain(`: parked${ASK}`);
+    expect((line.match(/N/g) ?? []).length).toBeGreaterThanOrEqual(120);
   });
 
   it('never splits a surrogate pair when it truncates', () => {
@@ -213,20 +228,32 @@ describe('spec-589 — the paused header line (ac-16, dec-5)', () => {
     expect(line.length).toBeLessThanOrEqual(200);
     expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
+
+  it('truncates by grapheme: a ZWJ emoji or a combining mark is kept whole or dropped whole', () => {
+    tagAc(AC_16);
+    for (const unit of ['👩‍👩‍👧', 'é']) {
+      const line = renderPausedHeaderLine({ by: 'Sam Placeholder', at: PAUSED_AT, reason: unit.repeat(200) });
+      expect(line.length).toBeLessThanOrEqual(200);
+      const kept = keptReason(line);
+      expect(kept.length % unit.length, JSON.stringify(unit)).toBe(0);
+      expect(kept).toBe(unit.repeat(kept.length / unit.length));
+    }
+  });
 });
 
 describe('spec-589 — the paused stop text and status string (ac-16, dec-1)', () => {
   const REF = 'acme/main/specs/spec-7';
+  const stop = (reason: string, by: string | null = 'Sam Placeholder', at: Date = PAUSED_AT) =>
+    WORKABLE_STOP_PROSE.paused({ by, at, reason, ref: REF });
 
   it('names who, when and why, both calls on this ref, and the retry', () => {
     tagAc(AC_16);
-    const text = WORKABLE_STOP_PROSE.paused({ by: 'Sam Placeholder', at: PAUSED_AT, reason: 'waiting on legal', ref: REF });
+    const text = stop('waiting on legal');
 
-    expect(text).toContain('Sam Placeholder');
-    expect(text).toContain('21 Oct 2026');
-    expect(text).toContain('waiting on legal');
+    expect(text).toContain('Sam Placeholder paused this Spec on 21 Oct 2026: waiting on legal. ');
     expect(text).toContain(`spec({ verb: "unpause", ref: "${REF}", reason })`);
     expect(text).toContain(`spec({ verb: "proceed", ref: "${REF}", reason })`);
+    expect(text).toContain('carry on with the pause in place');
     expect(text).toMatch(/retry this call/);
     expect(text).toMatch(/Nothing was written/);
     // Ask first: nothing in code can check consent, so the text has to ask for it.
@@ -235,9 +262,29 @@ describe('spec-589 — the paused stop text and status string (ac-16, dec-1)', (
 
   it('handles an unattributed pause without inventing a name', () => {
     tagAc(AC_16);
-    const text = WORKABLE_STOP_PROSE.paused({ by: null, at: PAUSED_AT, reason: 'parked', ref: REF });
+    const text = stop('parked', null);
     expect(text).toContain('no name recorded');
     expect(text).not.toContain('null');
+  });
+
+  it('shares the header line rules for punctuation, a blank reason and a bad date', () => {
+    tagAc(AC_16);
+    expect(stop('waiting on legal.')).toContain(': waiting on legal. Nothing was written.');
+    expect(stop('   ')).toContain(': (no reason given). Nothing was written.');
+    expect(stop('parked', 'Sam Placeholder', new Date('nope'))).toMatch(/^Sam Placeholder paused this Spec: parked\. /);
+  });
+
+  it('caps the reason at 280 characters, by grapheme, with an ellipsis', () => {
+    tagAc(AC_16);
+    const long = stop('w'.repeat(400));
+    expect(keptReason(long).length + 1).toBe(280);
+    expect(long).toContain('…. Nothing was written.');
+    expect(stop('w'.repeat(280))).toContain(`: ${'w'.repeat(280)}. Nothing was written.`);
+
+    const unit = '👩‍👩‍👧';
+    const kept = keptReason(stop(unit.repeat(300)));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept).toBe(unit.repeat(kept.length / unit.length));
   });
 
   it('carries no repository detail and no bare handle in its fixed prose', () => {
