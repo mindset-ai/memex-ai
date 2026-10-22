@@ -3039,6 +3039,77 @@ export function renderPausedProceedingHeaderLine(pause: PausedFacts): string {
 }
 
 /**
+ * spec-589 ac-18: a pause stated as a FACT — under a paused row in a verbose
+ * list_docs, and in assess_spec's fact sheet. Unlike the header line it keeps
+ * the whole reason (the write-time cap already bounds it), because a reader
+ * scanning a list or a fact sheet has no other line to find it on.
+ */
+export function renderPauseFact(pause: PausedFacts): string {
+  const by = nameOf(pause.by);
+  const date = formatPauseDate(pause.at);
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `Paused${who}: ${truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
+}
+
+/**
+ * spec-589 ac-18: assess_spec's nudge when a paused Spec is assessed for a move
+ * into build, verify or done — moves the workable gate holds back (dec-1). The
+ * who and why are already in the fact sheet, so this carries only the ask and
+ * the two calls, in the same call style as the `spec-paused` block.
+ */
+export function renderPausedAssessNudge(target: string): string {
+  return (
+    `This Spec is paused (see its pause under Spec facts), and moving it into ${target} is work a pause holds back. ` +
+    `Before you move it, ask the user whether to unpause it or carry on with the pause in place, ` +
+    `then call spec({ verb: "unpause", ref, reason }) or spec({ verb: "proceed", ref, reason }) with their reason. ` +
+    `A proceed covers only the person who gives it: their calls on this Spec go through until it is paused again.`
+  );
+}
+
+/**
+ * spec-589 dec-1 / ac-18: the same nudge for a caller who has already proceeded
+ * past THIS pause. The person answered the ask, so it is not put again (in step
+ * with `renderPausedProceedingHeaderLine`); the fact sheet still states the pause.
+ */
+export function renderPausedProceedingAssessNudge(target: string): string {
+  return (
+    `Paused, and you chose to carry on with the pause in place, so moving it into ${target} needs no further question. ` +
+    `That choice holds until it is paused again.`
+  );
+}
+
+/** How much of a pause reason a terse list_docs row carries (ac-6): enough to
+ *  say why, short enough that a long list stays a list. */
+const PAUSED_LIST_REASON_MAX_CHARS = 80;
+
+/** How many left-out paused handles an omission note names before it counts. */
+const PAUSED_OMITTED_MAX_HANDLES = 10;
+
+/**
+ * spec-589 ac-18 / ac-6: the list_docs pieces of a pause.
+ *   - `terseSegment`: the bracket segment on a terse row, with the reason (one
+ *     line, at most 80 characters, cut between graphemes).
+ *   - `verboseMarker`: the bracket segment on a verbose row; the who / when / why
+ *     line under it is `renderPauseFact`.
+ *   - `headerCount`: the header's paused count.
+ *   - `omittedPaused`: appended to the omission note when the response budget
+ *     cut paused rows, so a cut never hides a pause. Handles are data here.
+ */
+export const PAUSED_LIST_PROSE = {
+  terseSegment: (reason: string): string =>
+    ` · paused: ${truncateGraphemes(reasonOf(reason), PAUSED_LIST_REASON_MAX_CHARS)}`,
+  verboseMarker: ' · PAUSED',
+  headerCount: (count: number): string => `${count} paused`,
+  omittedPaused: (handles: readonly string[]): string => {
+    if (handles.length === 0) return '';
+    const named = handles.slice(0, PAUSED_OMITTED_MAX_HANDLES).join(', ');
+    const rest = handles.length - PAUSED_OMITTED_MAX_HANDLES;
+    return ` Paused among those not shown: ${named}${rest > 0 ? `, and ${rest} more` : ''}.`;
+  },
+} as const;
+
+/**
  * dec-1: the text a stopped call returns, one entry per reason the workable gate
  * can give. Modelled on the checkout takeover error: who and when, then the ask,
  * then the exact calls, then the retry, then the reassurance that this is

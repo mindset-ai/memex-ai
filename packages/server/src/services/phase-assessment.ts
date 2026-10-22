@@ -19,9 +19,12 @@ import { parsePhaseDescriptions } from "../mcp/phase-descriptions.js";
 import { listOrgScaffoldAdditionsCached } from "./scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "./scaffold-additions.js";
 import { orgIdForMemex } from "./shared/memex-ownership.js";
+import { hasPauseOverride, latestPauseByDoc, type PauseInfo } from "./spec-pause.js";
 import {
   BASE_SCAFFOLD,
   SPEC_SHAPE_MISSING_LENS_WARNING,
+  renderPausedAssessNudge,
+  renderPausedProceedingAssessNudge,
   computeSpecReadiness,
   type AcStatusForReadiness,
   toRubric,
@@ -324,6 +327,14 @@ export interface PhaseAssessment {
     resolvedDecisionAcCoverage: DecisionAcCoverageFact[];
     /** spec-583 dec-6 A1: criteria this Spec revised on other Specs, not yet re-proven. Computed at verify/done only. */
     revisedElsewhereUnproven: RevisedElsewhereFact[];
+    /**
+     * spec-589 t-6 (ac-18, dec-5): the Spec's open pause — who, when (the latest
+     * `paused` row) and why — or null when it is not paused. Read only when the
+     * Spec's own `pausedAt` is set, so an unpaused Spec costs no query [std-39].
+     * `callerProceeded`: the caller has proceeded past THIS pause (dec-1), so the
+     * nudge says so instead of asking again. False when no caller is named.
+     */
+    paused: PausedFact | null;
   };
   /**
    * Cross-surface "outstanding work" view — same data the React UI uses to
@@ -728,6 +739,51 @@ function nudgeOpenCommentsAtBuild(
   ];
 }
 
+// spec-589 t-6 (ac-18, dec-1): a move into build, verify or done is work the
+// workable gate holds back on a paused Spec, so the assessment asks first. A move
+// into specify is not held back: it gets the fact, not the nudge. Leads the list,
+// because until the user answers, nothing else on it can be acted on.
+const PAUSE_HELD_TARGETS: ReadonlySet<PhaseTarget> = new Set(["build", "verify", "done"]);
+
+// dec-1, in step with the header line (t-5): a caller who has proceeded past this
+// pause already answered the ask, so they get a short note rather than the question.
+function nudgePaused(paused: PausedFact | null, targetPhase: PhaseTarget): string[] {
+  if (!paused || !PAUSE_HELD_TARGETS.has(targetPhase)) return [];
+  return [
+    paused.callerProceeded
+      ? renderPausedProceedingAssessNudge(targetPhase)
+      : renderPausedAssessNudge(targetPhase),
+  ];
+}
+
+/** The pause as assess_spec reports it: the latest pause, plus whether the caller proceeded past it. */
+export type PausedFact = PauseInfo & { readonly callerProceeded: boolean };
+
+/** Who is asking for the assessment. Optional: without a caller nobody has proceeded. */
+export interface AssessPhaseOptions {
+  readonly userId?: string;
+}
+
+/**
+ * The open pause on `spec`, or null. Made only when the row's own flag says it is
+ * paused [std-39]: one batched latest-pause read and one indexed override check,
+ * in parallel. Should the journal ever lack the row the flag implies, the fact
+ * still reports the pause, with no name and no reason, rather than hiding it.
+ */
+async function openPauseOf(
+  memexId: string,
+  spec: { id: string; pausedAt: Date | null },
+  userId: string | undefined,
+): Promise<PausedFact | null> {
+  if (!spec.pausedAt) return null;
+  const [latest, callerProceeded] = await Promise.all([
+    latestPauseByDoc(memexId, [spec.id]),
+    hasPauseOverride(memexId, spec.id, userId),
+  ]);
+  const info = latest.get(spec.id) ?? { byName: null, at: spec.pausedAt, reason: "" };
+  return { ...info, callerProceeded };
+}
+
 /**
  * Assess readiness to transition a Spec into `targetPhase`.
  *
@@ -806,6 +862,7 @@ export async function assessPhaseTransition(
   briefId: string,
   targetPhase: PhaseTarget,
   codeGrounding?: CodeGrounding,
+  options: AssessPhaseOptions = {},
 ): Promise<PhaseAssessment> {
   if (!isPhaseTarget(targetPhase)) {
     throw new ValidationError(
@@ -979,7 +1036,9 @@ export async function assessPhaseTransition(
   // Rule-based nudges — sol-5 (spec-368): each rule is a per-rule predicate
   // (the `nudge*` helpers above). Composed here in the SAME order as before so
   // the emitted array is byte-identical.
+  const paused = await openPauseOf(memexId, spec, options.userId);
   const nudges: string[] = [
+    ...nudgePaused(paused, targetPhase),
     ...nudgeOpenDecisions(openDecisions.length, targetPhase),
     ...nudgeIncompleteTasks(incomplete.length, targetPhase),
     ...nudgeVerifyDrift(specDrift.length, targetPhase),
@@ -1100,6 +1159,7 @@ export async function assessPhaseTransition(
       resolvedDecisionCoverage,
       resolvedDecisionAcCoverage,
       revisedElsewhereUnproven,
+      paused,
     },
     nudges,
     codeGrounding: effectiveCodeGrounding,

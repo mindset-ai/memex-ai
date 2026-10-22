@@ -303,11 +303,14 @@ export const lifecycleTools: ToolSpec[] = [
         if (!isPhaseTarget(target)) {
           throw new ValidationError(`Invalid target '${target}'. Must be specify/build/verify/done.`);
         }
+        // spec-589 t-6 (dec-1): the caller, so a person who proceeded past the
+        // pause is told so rather than asked again.
         const assessment = await assessPhaseTransition(
           memexId,
           missionUuid,
           target,
           codeGrounding,
+          { userId: ctx.userId },
         );
         return formatPhaseAssessment(assessment);
       }

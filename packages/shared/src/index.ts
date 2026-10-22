@@ -143,6 +143,13 @@ export {
   WORKABLE_STOP_PROSE,
   // spec-589 t-3: what spec(verb: pause | unpause | proceed) answers with.
   PAUSE_CONFIRMATION_PROSE,
+  // spec-589 ac-18: the pause as a fact (list_docs, assess_spec) and
+  // assess_spec's nudge on a move the pause holds back (and its variant for a
+  // caller who proceeded), plus the list_docs marker, count and omission note.
+  renderPauseFact,
+  renderPausedAssessNudge,
+  renderPausedProceedingAssessNudge,
+  PAUSED_LIST_PROSE,
 } from './scaffold-data.js';
 export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold-data.js';
 // spec-111 t-9 — read-only agent block, injected by buildSystemBlocks when the
