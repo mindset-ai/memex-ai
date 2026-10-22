@@ -78,6 +78,21 @@ describe('spec-590 t-28: the people picker — chips', () => {
     expect(screen.queryByRole('button', { name: /\+ Assign/ })).not.toBeInTheDocument();
   });
 
+  it('moves focus to the pill once × has removed a chip, so it is never lost (t-30)', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    renderPicker({ value: [ada, bo] });
+    await user.click(screen.getByRole('button', { name: 'Remove Ada Quill' }));
+    expect(screen.getByRole('button', { name: '+ Assign' })).toHaveFocus();
+  });
+
+  it('the caller can give the pill an accessible name; its visible text stays the label (t-30)', () => {
+    tagAc(AC_2);
+    renderPicker({ value: [ada], addLabel: 'Edit', addAriaLabel: 'Edit assignees' });
+    const pill = screen.getByRole('button', { name: 'Edit assignees' });
+    expect(pill).toHaveTextContent('Edit');
+  });
+
   it('the caller can name the remove button', () => {
     tagAc(AC_2);
     renderPicker({ value: [ada], removeLabel: (n) => `Unassign ${n}` });

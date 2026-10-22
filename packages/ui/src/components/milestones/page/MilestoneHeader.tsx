@@ -10,9 +10,10 @@
 // the owner in single mode, where a pick replaces them; the assignees in multi mode, each
 // a chip with ×. A pick or a removal writes at once. An assignee who has left the org is
 // still a chip, so they stay removable (the server refuses a list naming a non-member).
-// The roster loads the first time a picker opens, never for a reader.
+// The roster loads the first time a picker opens, never for a reader. Once it is read, an
+// assignee it does not list shows as "(no longer a member)", as PeopleDialog showed them.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
 import {
   updateMilestone,
@@ -35,6 +36,8 @@ export interface MilestoneHeaderProps {
 
 const LABEL = 'text-xs text-muted';
 const EDIT = 'text-xs font-medium text-accent hover:underline';
+const ERROR_ID = 'milestone-header-error-message';
+const DEPARTED = ' (no longer a member)';
 
 const asPicked = (p: MilestonePerson): PickerPerson => ({
   userId: p.userId,
@@ -43,50 +46,113 @@ const asPicked = (p: MilestonePerson): PickerPerson => ({
   avatarColor: p.avatarColor,
 });
 
-/** One people write at a time; a refusal is kept to show as the server said it. */
-function useHeaderWrite(handle: string, onChanged: () => void) {
+interface People {
+  owner: PickerPerson[];
+  assignees: PickerPerson[];
+}
+
+const peopleOf = (m: MilestoneDetail): People => ({
+  owner: m.owner ? [asPicked(m.owner)] : [],
+  assignees: m.assignees.map(asPicked),
+});
+
+/**
+ * The people as last written. A write is built from these, never from the `milestone`
+ * prop: the reload after a write is coalesced with the stream's echo, so the prop stays
+ * stale for a while, and a second quick edit built on it would bring back a person just
+ * removed, or drop one just added (as MilestoneReferences does for its list). The
+ * server's people win whenever no write is in flight; a refused write rolls back.
+ */
+function useHeaderPeople(milestone: MilestoneDetail, onChanged: () => void) {
+  const [people, setPeople] = useState<People>(() => peopleOf(milestone));
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!savingRef.current) setPeople(peopleOf(milestone));
+  }, [milestone]);
+
   const write = useCallback(
-    async (patch: MilestoneUpdate) => {
+    async (next: People, patch: MilestoneUpdate) => {
+      if (savingRef.current) return;
+      const before = people;
+      savingRef.current = true;
       setSaving(true);
       setError(null);
+      setPeople(next);
       try {
-        await updateMilestone(handle, patch);
+        await updateMilestone(milestone.handle, patch);
         onChanged();
       } catch (err) {
+        setPeople(before);
         setError(messageOf(err, 'Could not save.'));
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     },
-    [handle, onChanged],
+    [people, milestone.handle, onChanged],
   );
-  return { saving, error, setError, write };
+  return { people, saving, error, setError, write };
+}
+
+/**
+ * The org roster, loaded the first time either picker opens and shared by both. It also
+ * says who has left the org, as PeopleDialog's roster did; until it is read nothing is
+ * claimed about membership (std-50).
+ */
+function useLazyRoster(token: string | null) {
+  const [members, setMembers] = useState<ReadonlySet<string> | null>(null);
+  const loaded = useRef<Promise<readonly PickerPerson[]> | null>(null);
+  const load = useCallback(() => {
+    if (!loaded.current) {
+      loaded.current = listTeamMembersApi(token).then(
+        (people) => {
+          setMembers(new Set(people.map((p) => p.userId)));
+          return people;
+        },
+        (err: unknown) => {
+          loaded.current = null; // a failed load is retried the next time a picker opens
+          throw err;
+        },
+      );
+    }
+    return loaded.current;
+  }, [token]);
+  return { load, members };
+}
+
+/** An assignee the roster no longer lists reads "(no longer a member)", so they can be removed. */
+function markDeparted(people: readonly PickerPerson[], members: ReadonlySet<string> | null): PickerPerson[] {
+  if (!members) return [...people];
+  return people.map((p) => (members.has(p.userId) ? p : { ...p, name: `${p.name ?? 'Unknown'}${DEPARTED}` }));
 }
 
 export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHeaderProps) {
   const { token, user } = useAuth();
   const [editingTarget, setEditingTarget] = useState(false);
-  const { saving, error, setError, write } = useHeaderWrite(milestone.handle, onChanged);
-  const loadRoster = useCallback(() => listTeamMembersApi(token), [token]);
+  const { people, saving, error, setError, write } = useHeaderPeople(milestone, onChanged);
+  const roster = useLazyRoster(token);
   const me: PickerPerson | null = user
     ? { userId: user.id, name: user.name, email: user.email, avatarLabel: user.avatarLabel, avatarColor: user.avatarColor }
     : null;
   const started = milestone.stage !== 'plan';
-  const owner = milestone.owner ? [asPicked(milestone.owner)] : [];
-  const assignees = milestone.assignees.map(asPicked);
+  const { owner, assignees } = people;
+  const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
-    if (picked) void write({ ownerUserId: picked.userId });
+    if (picked) void write({ ...people, owner: [picked] }, { ownerUserId: picked.userId });
   };
   const saveAssignees = (next: readonly PickerPerson[]) => {
     if (next.length > MILESTONE_ASSIGNEES_MAX) {
       setError(`A milestone has at most ${MILESTONE_ASSIGNEES_MAX} assignees.`);
       return;
     }
-    void write({ assigneeUserIds: next.map((p) => p.userId) });
+    // Keep each person as held (the chip's "(no longer a member)" is display only).
+    const kept = next.map((p) => assignees.find((a) => a.userId === p.userId) ?? p);
+    void write({ ...people, assignees: kept }, { assigneeUserIds: kept.map((p) => p.userId) });
   };
 
   return (
@@ -111,10 +177,12 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
             mode="single"
             value={owner}
             onChange={saveOwner}
-            roster={loadRoster}
+            roster={roster.load}
             readOnly={!canWrite}
             disabled={saving}
             addLabel="Change"
+            addAriaLabel="Change owner"
+            {...errorProps}
             labelledBy="milestone-owner-label"
             testId="milestone-owner-picker"
           />
@@ -127,13 +195,15 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
           {assignees.length === 0 && <span className="text-muted">none yet</span>}
           <PeoplePicker
             mode="multi"
-            value={assignees}
+            value={markDeparted(assignees, roster.members)}
             onChange={saveAssignees}
-            roster={loadRoster}
+            roster={roster.load}
             assignMe={me ? { person: me, testId: 'milestone-assign-me' } : undefined}
             readOnly={!canWrite}
             disabled={saving}
             addLabel="Edit"
+            addAriaLabel="Edit assignees"
+            {...errorProps}
             labelledBy="milestone-assignees-label"
             testId="milestone-assignees-picker"
           />
@@ -168,7 +238,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       </div>
 
       {error && (
-        <p role="alert" data-testid="milestone-header-error" className="text-sm text-status-danger-text">
+        <p id={ERROR_ID} role="alert" data-testid="milestone-header-error" className="text-sm text-status-danger-text">
           {error}
         </p>
       )}
