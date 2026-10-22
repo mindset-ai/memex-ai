@@ -14,7 +14,9 @@
 //
 // RANK writes exactly one milestones row: a new rank_key from keyBetween over the
 // neighbours at the drop point (archived milestones included, so keys never collide).
-// It never touches a Spec, and a move to where the milestone already sits writes nothing. The Memex's milestone-rank advisory lock is taken first, so
+// It never touches a Spec, and a move to where the milestone already sits writes nothing.
+// A Done milestone is never re-ranked (spec-591 dec-9), on the no-op path too: it keeps its
+// key while Done, so a reopen returns it to its place. The Memex's milestone-rank advisory lock is taken first, so
 // two re-ranks (or a re-rank and a create) never read the same neighbours.
 //
 // ARCHIVE stamps the milestone's documents row (archived_at, reason, who), as archiveDoc
@@ -40,6 +42,7 @@ import { specCountedSql } from "./reads.js";
 import { milestoneStartBlockers } from "./text.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import {
+  assertNotDone,
   eventRow,
   lockMilestone,
   lockMilestoneRank,
@@ -189,12 +192,13 @@ interface RankRow {
   readonly rankKey: string;
   readonly handle: string;
   readonly archived: boolean;
+  readonly stage: LockedMilestone["stage"];
 }
 
 /** Every milestone of the Memex in rank order (archived included: they hold keys too). */
 async function rankOrder(reader: Pick<Tx, "execute">, memexId: string): Promise<RankRow[]> {
   return (await reader.execute(sql`
-    SELECT m.document_id AS id, m.rank_key AS "rankKey", d.handle, d.archived_at IS NOT NULL AS archived
+    SELECT m.document_id AS id, m.rank_key AS "rankKey", d.handle, d.archived_at IS NOT NULL AS archived, m.stage
       FROM milestones m
       JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
      WHERE m.memex_id = ${memexId}::uuid
@@ -261,6 +265,7 @@ export async function rankMilestone(
     // with no lock, no write and no bus event.
     const seen = await rankOrder(db, memexId);
     const self = liveRow(seen, handle);
+    assertNotDone(self, "its rank");
     const preview = planRank(seen, self, anchor);
     if (!preview.moves) {
       const unchanged = { id: self.id, handle, rankKey: preview.rankKey, from: preview.from, to: preview.from };
@@ -272,6 +277,7 @@ export async function rankMilestone(
       db.transaction(async (tx): Promise<MilestoneRanked> => {
         await lockMilestoneRank(tx, memexId);
         const m = await lockMilestone(tx, memexId, handle);
+        assertNotDone(m, "its rank");
         const order = await rankOrder(tx, memexId);
         const plan = planRank(order, liveRow(order, m.handle), anchor);
         // Moved into place by a concurrent re-rank since the read above: nothing to write.

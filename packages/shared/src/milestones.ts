@@ -128,6 +128,12 @@ export const ARCHIVE_REASON_MAX_LENGTH = 280;
 /** dec-9: the code a write a Done milestone must not take is refused with (a 409). */
 export const MILESTONE_DONE_CODE = 'milestone_done';
 
+/**
+ * dec-6: the code Mark done is refused with while a live member Spec is not Done or a
+ * milestone AC is not accepted (a 400; the refusal lists each). The confirm dialog maps it.
+ */
+export const MILESTONE_NOT_READY_CODE = 'milestone_not_ready';
+
 /** dec-9: the code a backward stage move (Back to In progress, Reopen) without a non-blank reason is refused with (a 400). */
 export const REOPEN_NEEDS_REASON_CODE = 'reopen_needs_reason';
 
