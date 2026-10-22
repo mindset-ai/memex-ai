@@ -8,7 +8,7 @@
 // TAGGED with tagAc → emits to the PROD memex.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
   COVERS_NOT_MEMBER_CODE,
@@ -16,15 +16,14 @@ import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_DONE_CODE,
-  type DoneRecord,
-  type MilestoneStage,
 } from "@memex/shared";
-import { db, runWithMemexId } from "../../db/connection.js";
-import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs, milestoneEvents, milestones } from "../../db/schema.js";
+import { db } from "../../db/connection.js";
+import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs, milestoneEvents } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { editMilestoneAcEvidence } from "./evidence.js";
+import { changeMilestoneStage } from "./stage.js";
 import {
   cleanupMilestoneFixtures,
   linkTag,
@@ -32,41 +31,20 @@ import {
   seedSpec,
   type MilestoneFixtureMemex,
 } from "./__test__/fixtures.js";
-import { seedAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
+import {
+  markDoneThroughStageMachine,
+  seedAcceptanceMilestone,
+  signOffAcceptanceMilestone,
+  startAcceptanceMilestone,
+  type AcceptanceFixture,
+} from "./__test__/acceptance-fixtures.js";
 
-// Stands in for t-2's stage machine (built in parallel): puts the milestone in `stage`
-// with the columns that stage's CHECKs demand, and nothing else. Raw, so it lives in the
-// test file (the std-8 static scan skips *.test.ts), not in the shared fixtures.
-const PLAN_TARGET = "2026-12-01";
-const EMPTY_RECORD: DoneRecord = {
-  doneAt: "2026-11-20T10:00:00.000Z",
-  originalPlan: { targetDate: PLAN_TARGET, specs: [], acs: [] },
-  delivered: [],
-  wontDo: [],
-  moved: [],
-  archivedElsewhere: [],
-  issues: { settled: [], open: [] },
-  acs: [],
-  owner: null,
-  assignees: [],
-  targetDate: PLAN_TARGET,
-  time: { elapsedDays: 0, activeDays: 0, reopenCount: 0 },
-};
-async function setStage(memexId: string, milestoneId: string, stage: MilestoneStage): Promise<void> {
-  const started = stage !== "plan";
-  await runWithMemexId(memexId, async () =>
-    db
-      .update(milestones)
-      .set({
-        stage,
-        startedAt: started ? new Date() : null,
-        originalPlan: started ? { targetDate: PLAN_TARGET, specs: [], acs: [] } : null,
-        targetDate: PLAN_TARGET,
-        doneAt: stage === "done" ? new Date() : null,
-        doneRecord: stage === "done" ? EMPTY_RECORD : null,
-      })
-      .where(eq(milestones.documentId, milestoneId)),
-  );
+/** Make every member Spec of the milestone Done (fixture setup: Mark done needs it). */
+async function membersDone(ms: AcceptanceFixture): Promise<void> {
+  await db
+    .update(documents)
+    .set({ status: "done", statusChangedAt: new Date() })
+    .where(sql`${documents.id} IN (SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.tagId} = ${ms.tagId})`);
 }
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
@@ -253,8 +231,11 @@ describe("evidence notes", () => {
     tagAc(AC(30));
     const ms = await seedAcceptanceMilestone(fx, "add");
     const added = [];
+    // Plan, then the real moves: Start (In progress), then Sign off.
+    const moves = { plan: async () => {}, in_progress: () => startAcceptanceMilestone(fx, ms), sign_off: () =>
+      changeMilestoneStage(ownerCtx, fx.memexId, ms.handle, "sign_off").then(() => undefined) };
     for (const stage of ["plan", "in_progress", "sign_off"] as const) {
-      await setStage(fx.memexId, ms.milestoneId, stage);
+      await moves[stage]();
       const r = await editMilestoneAcEvidence(memberCtx, fx.memexId, ms.handle, ms.seq, {
         add: `  Seen in ${stage}: https://example.test/run/1  `,
       });
@@ -271,7 +252,8 @@ describe("evidence notes", () => {
     const kinds = (await db.select().from(milestoneEvents).where(eq(milestoneEvents.milestoneId, ms.milestoneId))).map(
       (e) => e.kind,
     );
-    expect(kinds).toEqual(["created"]);
+    // Only the moves this test made (create, target, Start, Sign off) are in it.
+    expect([...kinds].sort()).toEqual(["created", "stage_changed", "started", "target_changed"]);
   });
 
   it("refuses a blank, over-cap or non-text note", async () => {
@@ -388,7 +370,10 @@ describe("refusals", () => {
       add: "Before Done",
       covers: [ms.member.handle],
     });
-    await setStage(fx.memexId, ms.milestoneId, "done");
+    // A real Mark done (t-2's stage machine): Sign off, the AC accepted, the members Done.
+    await signOffAcceptanceMilestone(fx, ms);
+    await membersDone(ms);
+    await markDoneThroughStageMachine(fx, ms);
     const edits = [{ covers: [] }, { add: "After Done" }, { remove: added?.id as string }];
     for (const edit of edits) {
       const err = await refusal(editMilestoneAcEvidence(ownerCtx, fx.memexId, ms.handle, ms.seq, edit));

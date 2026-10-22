@@ -2,15 +2,24 @@
 // bound tag), for the acceptance and evidence tests. The milestone and AC are made
 // through the spec-590 write paths, and every read runs under the Memex's own RLS
 // context, so the same fixtures serve the owner suite and the
-// restricted-role suite. Nothing here writes a row directly (the std-8 static scan
-// covers this directory); the test files that need a stage set it themselves.
+// restricted-role suite. The stage moves are the real ones: Start (lifecycle.ts) and
+// t-2's stage machine (stage.ts). Nothing here writes a row directly (the std-8 static
+// scan covers this directory): Mark done needs the members Done, which the test files
+// set themselves, then call markDoneThroughStageMachine.
 // Never imported by production code.
 
 import { eq } from "drizzle-orm";
 import { db, runWithMemexId } from "../../../db/connection.js";
 import { milestones } from "../../../db/schema.js";
 import type { RequestCtx } from "../../mutate.js";
-import { addMilestoneAc, createMilestone } from "../index.js";
+import {
+  addMilestoneAc,
+  changeMilestoneStage,
+  createMilestone,
+  setMilestoneAcAcceptance,
+  startMilestone,
+  updateMilestone,
+} from "../index.js";
 import { linkTag, seedSpec, type FixtureSpec, type MilestoneFixtureMemex } from "./fixtures.js";
 
 export interface AcceptanceFixture {
@@ -41,4 +50,33 @@ export async function seedAcceptanceMilestone(fx: MilestoneFixtureMemex, label: 
   const member = await seedSpec(fx.memexId, { status: "build" });
   await linkTag(fx.memexId, row.tagId, [member.id]);
   return { milestoneId: ms.id, handle: ms.handle, tagId: row.tagId, acId: ac.id, seq: ac.seq, member };
+}
+
+const pageCtx = (fx: MilestoneFixtureMemex): RequestCtx => ({ actorUserId: fx.actor.id, channel: "rest_ui" });
+
+/** Plan → In progress through Start: a target date, then Start (the fixture's member Spec is counted). */
+export async function startAcceptanceMilestone(fx: MilestoneFixtureMemex, ms: AcceptanceFixture): Promise<void> {
+  await updateMilestone(pageCtx(fx), fx.memexId, ms.handle, { targetDate: "2026-12-01" });
+  await startMilestone(pageCtx(fx), fx.memexId, ms.handle);
+}
+
+/** Plan → In progress → Sign off, through the real moves. */
+export async function signOffAcceptanceMilestone(fx: MilestoneFixtureMemex, ms: AcceptanceFixture): Promise<void> {
+  await startAcceptanceMilestone(fx, ms);
+  await changeMilestoneStage(pageCtx(fx), fx.memexId, ms.handle, "sign_off");
+}
+
+/**
+ * Sign off → Done through a real Mark done: accepts the fixture's AC unless `alreadyAccepted`,
+ * then marks done. The caller has put the milestone in Sign off and made its members Done.
+ */
+export async function markDoneThroughStageMachine(
+  fx: MilestoneFixtureMemex,
+  ms: AcceptanceFixture,
+  opts: { alreadyAccepted?: boolean } = {},
+): Promise<void> {
+  if (!opts.alreadyAccepted) {
+    await setMilestoneAcAcceptance(pageCtx(fx), fx.memexId, ms.handle, ms.seq, { kind: "accept" });
+  }
+  await changeMilestoneStage(pageCtx(fx), fx.memexId, ms.handle, "done");
 }
