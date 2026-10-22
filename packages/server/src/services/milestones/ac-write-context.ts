@@ -1,7 +1,8 @@
 // spec-591 t-3 — what the two milestone-AC sign-off writes share, inside the module
 // only: acceptance.ts (accept / withdraw) and evidence.ts (covering Specs, notes). The
 // plain-text and seq checks they hoist above their writes (std-53), the AC they act on
-// (read under the milestone's row lock), and the rule that each act names a person.
+// (read under the milestone's row lock), the rule that each act names a person, and the
+// rule that the people-only acts come from the milestone page.
 //
 // Nothing here writes. Every INSERT / UPDATE stays lexically inside its writer's
 // mutate() callback, where the std-8 static scan can see it.
@@ -57,5 +58,18 @@ export async function findMilestoneAc(
 export function assertAttributed(actor: WriteActor, what: string): void {
   if (!actor.actorUserId || !actor.actorName) {
     throw new ValidationError(`${what} must be done by a signed-in person; this request names nobody.`);
+  }
+}
+
+/**
+ * dec-7: accepting, withdrawing and removing an evidence note are people's acts, on the
+ * milestone page; acceptance has no MCP path and there is no remove argument. The page
+ * writes through REST (`rest_ui`), so every other channel (mcp, in_app_agent, server) is
+ * refused here, in the service, before the transaction opens (std-53) — a later surface
+ * that reached this function would be refused too, not trusted.
+ */
+export function assertFromMilestonePage(actor: WriteActor, what: string): void {
+  if (actor.channel !== "rest_ui") {
+    throw new ValidationError(`${what} is done by a person, on the milestone page; it can't be done from here.`);
   }
 }

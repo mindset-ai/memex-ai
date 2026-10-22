@@ -10,7 +10,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { MILESTONE_AC_EXCEPTION_MAX, MILESTONE_DONE_CODE, type DoneRecord, type MilestoneStage } from "@memex/shared";
+import {
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_DONE_CODE,
+  type DoneRecord,
+  type MilestoneStage,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { memexes, milestoneAcs, milestoneEvents, milestones } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
@@ -185,14 +192,28 @@ describe("accept", () => {
     expect(event).toMatchObject({ actorUserId: fx.member.id, actorName: fx.member.name, channel: "rest_ui" });
   });
 
-  it("records the channel from the request (mcp, never NULL)", async () => {
+  it("is people-only: an agent channel (mcp, in_app_agent) is refused before anything is written (dec-7)", async () => {
+    tagAc(AC(4));
     tagAc(AC(18));
     const ms = await seedAcceptanceMilestone(fx, "channel");
-    await setMilestoneAcAcceptance({ actorUserId: fx.actor.id, channel: "mcp" }, fx.memexId, ms.handle, ms.seq, {
-      kind: "accept",
-    });
-    const [event] = await acceptanceEvents(ms);
-    expect(event.channel).toBe("mcp");
+    for (const channel of ["mcp", "in_app_agent", "server"] as const) {
+      const err = await refusal(
+        setMilestoneAcAcceptance({ actorUserId: fx.actor.id, channel }, fx.memexId, ms.handle, ms.seq, { kind: "accept" }),
+      );
+      expect(err, channel).toBeInstanceOf(ValidationError);
+      expect(err.message).toMatch(/person, on the milestone page/);
+    }
+    expect((await acRow(ms)).acceptedAt).toBeNull();
+    await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
+    const w = await refusal(
+      setMilestoneAcAcceptance({ actorUserId: fx.actor.id, channel: "mcp" }, fx.memexId, ms.handle, ms.seq, {
+        kind: "withdraw",
+      }),
+    );
+    expect(w).toBeInstanceOf(ValidationError);
+    expect((await acRow(ms)).acceptedAt).not.toBeNull();
+    expect(await acceptanceEvents(ms)).toHaveLength(1);
+    expect(acceptanceKeys()).toHaveLength(1);
   });
 
   it("refuses an AC that is already accepted, naming who accepted it, and writes nothing", async () => {
@@ -202,6 +223,7 @@ describe("accept", () => {
     const before = await acRow(ms);
     const err = await refusal(setMilestoneAcAcceptance(memberCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" }));
     expect(err).toBeInstanceOf(ConflictError);
+    expect(err.code).toBe(AC_ALREADY_ACCEPTED_CODE);
     expect(err.message).toContain(fx.actor.name);
     expect(await acRow(ms)).toEqual(before);
     expect(await acceptanceEvents(ms)).toHaveLength(1);
@@ -273,6 +295,7 @@ describe("withdraw", () => {
     const ms = await seedAcceptanceMilestone(fx, "notaccepted");
     const err = await refusal(setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "withdraw" }));
     expect(err).toBeInstanceOf(ConflictError);
+    expect(err.code).toBe(AC_NOT_ACCEPTED_CODE);
     expect(await acceptanceEvents(ms)).toHaveLength(0);
   });
 });
@@ -326,6 +349,8 @@ describe("refusals", () => {
       { kind: "accept", note: "bad\u0000byte" },
       { kind: "accept", note: 42 as unknown as string },
       { kind: "nope" } as unknown as Parameters<typeof setMilestoneAcAcceptance>[4],
+      { kind: "withdraw", note: "why" } as unknown as Parameters<typeof setMilestoneAcAcceptance>[4],
+      { kind: "accept", reason: "x" } as unknown as Parameters<typeof setMilestoneAcAcceptance>[4],
     ];
     for (const change of cases) {
       const err = await refusal(setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, change));

@@ -12,9 +12,10 @@
 // acceptance is ever lost: an AC accepted by one person, withdrawn and re-accepted by
 // another keeps both acceptances in its history.
 //
-// WHO (dec-5). Anyone with write access to the Memex (the route's check); the server
-// never checks the owner. Accepting is an attestation, so it must name a person: an
-// unattributed ctx is refused. There is no MCP path to this function (people only).
+// WHO (dec-5, dec-7). Anyone with write access to the Memex (the route's check); the
+// server never checks the owner. Accepting is an attestation, so it must name a person:
+// an unattributed ctx is refused. People only, on the milestone page: any channel but
+// `rest_ui` is refused here, so no agent surface can accept or withdraw.
 //
 // REFUSED, before anything is written (std-53: validation hoisted): invalid input; the
 // switch off; a milestone that is absent, archived or another Memex's, or an AC it lacks
@@ -26,14 +27,20 @@
 // milestone_acs row. Never a documents row (std-39 cl-2).
 
 import { and, eq, sql } from "drizzle-orm";
-import { MILESTONE_AC_EXCEPTION_MAX } from "@memex/shared";
+import { AC_ALREADY_ACCEPTED_CODE, AC_NOT_ACCEPTED_CODE, MILESTONE_AC_EXCEPTION_MAX } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { milestoneAcs, milestoneEvents, type MilestoneAc } from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { assertNotDone, eventRow, lockMilestone, resolveWriteActor } from "./write-context.js";
-import { assertAttributed, cleanAcSeq, cleanAcText, findMilestoneAc } from "./ac-write-context.js";
+import {
+  assertAttributed,
+  assertFromMilestonePage,
+  cleanAcSeq,
+  cleanAcText,
+  findMilestoneAc,
+} from "./ac-write-context.js";
 
 /** What to do to a milestone AC's acceptance. */
 export type AcceptanceChange =
@@ -63,11 +70,22 @@ type CleanChange =
   | { readonly kind: "accept"; readonly exception: string | null; readonly note: string | null }
   | { readonly kind: "withdraw" };
 
+const CHANGE_KEYS = { accept: new Set(["kind", "exception", "note"]), withdraw: new Set(["kind"]) } as const;
+
 function cleanChange(raw: unknown): CleanChange {
-  const kind = (raw as { kind?: unknown } | null)?.kind;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ValidationError('An acceptance change is { kind: "accept" } or { kind: "withdraw" }');
+  }
+  const fields = raw as Record<string, unknown>;
+  const kind = fields.kind;
+  if (kind !== "accept" && kind !== "withdraw") {
+    throw new ValidationError('An acceptance change is { kind: "accept" } or { kind: "withdraw" }');
+  }
+  // Known keys only, as the evidence edit checks: a withdrawal carries nothing else.
+  const extra = Object.keys(fields).find((k) => fields[k] !== undefined && !CHANGE_KEYS[kind].has(k));
+  if (extra) throw new ValidationError(`An acceptance ${kind === "accept" ? "" : "withdrawal "}does not take "${extra}"`);
   if (kind === "withdraw") return { kind };
-  if (kind !== "accept") throw new ValidationError('An acceptance change is { kind: "accept" } or { kind: "withdraw" }');
-  const change = raw as { exception?: unknown; note?: unknown };
+  const change = fields as { exception?: unknown; note?: unknown };
   // A blank exception is refused rather than dropped: someone meant to state one.
   if (typeof change.exception === "string" && change.exception.trim().length === 0) {
     throw new ValidationError("An exception cannot be empty: leave it out to accept without one");
@@ -121,7 +139,9 @@ export async function setMilestoneAcAcceptance(
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
     const actor = await resolveWriteActor(ctx);
-    assertAttributed(actor, clean.kind === "accept" ? "Accepting a milestone AC" : "Withdrawing an acceptance");
+    const what = clean.kind === "accept" ? "Accepting a milestone AC" : "Withdrawing an acceptance";
+    assertAttributed(actor, what);
+    assertFromMilestonePage(actor, what);
     return mutate(
       ctx,
       (r: MilestoneAcAcceptance) => ({
@@ -145,6 +165,7 @@ export async function setMilestoneAcAcceptance(
               throw new ConflictError(
                 `ac-${ac.seq} on ${m.handle} is already accepted by ${ac.acceptedBy ?? "a former member"}. ` +
                   "Withdraw that acceptance first to accept it again.",
+                AC_ALREADY_ACCEPTED_CODE,
               );
             }
             const [row] = await tx
@@ -164,7 +185,10 @@ export async function setMilestoneAcAcceptance(
           }
 
           if (!ac.acceptedAt) {
-            throw new ConflictError(`ac-${ac.seq} on ${m.handle} is not accepted, so there is nothing to withdraw.`);
+            throw new ConflictError(
+              `ac-${ac.seq} on ${m.handle} is not accepted, so there is nothing to withdraw.`,
+              AC_NOT_ACCEPTED_CODE,
+            );
           }
           // dec-8: the withdrawal's row keeps everything it is about to clear.
           await tx

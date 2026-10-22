@@ -13,6 +13,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import {
   COVERS_NOT_MEMBER_CODE,
   EVIDENCE_NOT_AUTHOR_CODE,
+  MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_DONE_CODE,
   type DoneRecord,
@@ -23,7 +24,7 @@ import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs, milesto
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../types/errors.js";
-import { editMilestoneAcEvidence, MILESTONE_AC_COVERS_MAX } from "./evidence.js";
+import { editMilestoneAcEvidence } from "./evidence.js";
 import {
   cleanupMilestoneFixtures,
   linkTag,
@@ -74,6 +75,7 @@ let fx: MilestoneFixtureMemex;
 let other: MilestoneFixtureMemex;
 let ownerCtx: RequestCtx;
 let memberCtx: RequestCtx;
+let memberPageCtx: RequestCtx;
 let captured: ChangeEvent[] = [];
 let unsubscribe: () => void = () => {};
 
@@ -82,6 +84,7 @@ beforeAll(async () => {
   other = await seedMilestoneMemex("s591evd-other");
   ownerCtx = { actorUserId: fx.actor.id, channel: "rest_ui" };
   memberCtx = { actorUserId: fx.member.id, channel: "mcp" };
+  memberPageCtx = { actorUserId: fx.member.id, channel: "rest_ui" };
   unsubscribe = bus.subscribe({ memexId: fx.memexId }, (e) => captured.push(e));
 });
 
@@ -291,7 +294,7 @@ describe("evidence notes", () => {
     const { added } = await editMilestoneAcEvidence(ownerCtx, fx.memexId, ms.handle, ms.seq, { add: "Load test passed" });
     const id = added?.id as string;
 
-    const err = await refusal(editMilestoneAcEvidence(memberCtx, fx.memexId, ms.handle, ms.seq, { remove: id }));
+    const err = await refusal(editMilestoneAcEvidence(memberPageCtx, fx.memexId, ms.handle, ms.seq, { remove: id }));
     expect(err).toBeInstanceOf(ForbiddenError);
     expect(err.code).toBe(EVIDENCE_NOT_AUTHOR_CODE);
     expect((await notes(ms))[0].removedAt).toBeNull();
@@ -308,6 +311,41 @@ describe("evidence notes", () => {
     expect(await refusal(editMilestoneAcEvidence(ownerCtx, fx.memexId, ms.handle, ms.seq, { remove: id }))).toBeInstanceOf(
       NotFoundError,
     );
+  });
+
+  it("covers and add work over MCP; remove is people-only, refused over an agent channel before anything is written", async () => {
+    tagAc(AC(30));
+    tagAc(AC(34));
+    const ms = await seedAcceptanceMilestone(fx, "agent");
+    const agent: RequestCtx = { actorUserId: fx.actor.id, channel: "mcp" };
+    const r = await editMilestoneAcEvidence(agent, fx.memexId, ms.handle, ms.seq, {
+      covers: [ms.member.handle],
+      add: "CI run 412 green: https://example.test/ci/412",
+    });
+    expect(r.covers?.added).toEqual([ms.member.handle]);
+    expect(r.added?.by).toBe(fx.actor.name);
+    expect((await links(ms))[0]).toMatchObject({ channel: "mcp", actorUserId: fx.actor.id });
+    expect((await notes(ms))[0]).toMatchObject({ channel: "mcp", actorUserId: fx.actor.id });
+    const inApp = await editMilestoneAcEvidence({ actorUserId: fx.actor.id, channel: "in_app_agent" }, fx.memexId, ms.handle, ms.seq, {
+      add: "From the in-app agent",
+    });
+    expect(inApp.added).not.toBeNull();
+
+    // Even the note's own author can't remove it over an agent channel; and a refused
+    // remove takes nothing else in the same edit with it.
+    for (const channel of ["mcp", "in_app_agent"] as const) {
+      const err = await refusal(
+        editMilestoneAcEvidence({ actorUserId: fx.actor.id, channel }, fx.memexId, ms.handle, ms.seq, {
+          remove: r.added?.id as string,
+          add: "never lands",
+        }),
+      );
+      expect(err, channel).toBeInstanceOf(ValidationError);
+      expect(err.message).toMatch(/person, on the milestone page/);
+    }
+    const rows = await notes(ms);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((n) => n.removedAt === null)).toBe(true);
   });
 
   it("remove names a note on this AC only: another AC's or another Memex's note is not-found", async () => {

@@ -250,6 +250,14 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
       "services/ac-supersession.ts",
       "agent/handlers/acs.ts",
       "routes/test-events.ts",
+      // spec-591 t-3: the other readers of `acs` — task ↔ AC links, plan versions, the
+      // narrative, AC comments, the AC routes and standard-clause coverage.
+      "services/task-ac-links.ts",
+      "services/versioning.ts",
+      "services/narrative.ts",
+      "services/comments.ts",
+      "services/clause-coverage.ts",
+      "routes/acs.ts",
     ];
     for (const m of modules) {
       const src = readFileSync(join(SERVER_SRC, m), "utf8");

@@ -123,12 +123,13 @@ describe("acceptance and evidence under memex_app", () => {
     const bAfterSetup = JSON.stringify(await rowsOf(b.memexId));
     expect(bAfterSetup).not.toBe(bBefore);
 
-    const refusals = [
-      setMilestoneAcAcceptance(ctxA, a.memexId, msB.handle, msB.seq, { kind: "accept" }),
-      editMilestoneAcEvidence(ctxA, a.memexId, msA.handle, msA.seq, { covers: [theirSpec.handle] }),
-      editMilestoneAcEvidence(ctxA, a.memexId, msA.handle, msA.seq, { remove: theirNote.added?.id as string }),
+    // Thunks, run one at a time: a refusal started early would reject unobserved.
+    const refusals: Array<() => Promise<unknown>> = [
+      () => setMilestoneAcAcceptance(ctxA, a.memexId, msB.handle, msB.seq, { kind: "accept" }),
+      () => editMilestoneAcEvidence(ctxA, a.memexId, msA.handle, msA.seq, { covers: [theirSpec.handle] }),
+      () => editMilestoneAcEvidence(ctxA, a.memexId, msA.handle, msA.seq, { remove: theirNote.added?.id as string }),
     ];
-    for (const op of refusals) expect(await refusal(op)).toBeInstanceOf(NotFoundError);
+    for (const op of refusals) expect(await refusal(op())).toBeInstanceOf(NotFoundError);
     expect(JSON.stringify(await rowsOf(a.memexId))).toBe(aBefore);
     expect(JSON.stringify(await rowsOf(b.memexId))).toBe(bAfterSetup);
   });

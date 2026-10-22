@@ -20,12 +20,17 @@
 //           EVIDENCE_NOT_AUTHOR_CODE. It stamps removed_at and the remover; the row stays
 //           in the database, and leaves the page and the record (the reads filter it).
 //
-// WHO (dec-5, dec-7): anyone with write access, from the page or (covers and add only)
-// over MCP; each act names a person. Refused while the milestone is Done (assertNotDone).
+// WHO (dec-5, dec-7): anyone with write access; each act names a person. `covers` and
+// `add` are open to the agent channels (mcp, in_app_agent) as well as the page; `remove`
+// is people-only, from the milestone page (`rest_ui`), refused in the service on any
+// other channel. Refused while the milestone is Done (assertNotDone).
 //
-// HISTORY. dec-8 gives these acts no milestone_events kind, and ac-31 does not list them:
-// each link and note row carries its own who, when and how (std-32), and a removed note
-// keeps its remover, so the rows ARE the record. This writes no milestone_events row.
+// HISTORY. dec-8 gives these acts no milestone_events kind, and ac-31 does not list them,
+// so this writes no milestone_events row. A note's row carries its author's who, when and
+// how (std-32), and a removed note keeps its remover, so notes need nothing more. Links
+// are different: `covers` replaces the set (dec-7), so an unlinked Spec's row is
+// hard-deleted, and who unlinked it, and when, survives only in the activity_log row
+// mutate() writes for the edit (30-day retention), not in any durable milestone table.
 //
 // REFUSED, all before the first write (std-53): the edit's shape and every part are
 // checked before the transaction opens; the milestone, the AC, Done, every covering Spec
@@ -36,22 +41,26 @@
 // row and the covering Specs' documents rows, compatible with every lock the Spec and
 // tag paths take (FOR NO KEY UPDATE); no documents row is locked for update (std-39).
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { COVERS_NOT_MEMBER_CODE, EVIDENCE_NOT_AUTHOR_CODE, MILESTONE_AC_EVIDENCE_MAX } from "@memex/shared";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  COVERS_NOT_MEMBER_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs } from "../../db/schema.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { assertNotDone, lockMilestone, resolveWriteActor, type LockedMilestone, type Tx } from "./write-context.js";
-import { assertAttributed, cleanAcSeq, cleanAcText, findMilestoneAc } from "./ac-write-context.js";
-
-/**
- * The most covering Specs one AC may list. A milestone has a handful of Specs; the cap
- * only bounds one request's IN list (std-39). TODO(orchestrator): hoist to @memex/shared
- * if a surface needs to state it (std-50).
- */
-export const MILESTONE_AC_COVERS_MAX = 100;
+import {
+  assertAttributed,
+  assertFromMilestonePage,
+  cleanAcSeq,
+  cleanAcText,
+  findMilestoneAc,
+} from "./ac-write-context.js";
 
 const SPEC_HANDLE = /^spec-[1-9][0-9]*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -183,8 +192,7 @@ async function currentCovers(tx: Tx, memexId: string, acId: string, tagId: strin
       documentTags,
       and(eq(documentTags.docId, documents.id), eq(documentTags.memexId, documents.memexId), eq(documentTags.tagId, tagId)),
     )
-    .where(and(eq(milestoneAcSpecs.milestoneAcId, acId), eq(milestoneAcSpecs.memexId, memexId)))
-    .orderBy(asc(documents.handle));
+    .where(and(eq(milestoneAcSpecs.milestoneAcId, acId), eq(milestoneAcSpecs.memexId, memexId)));
 }
 
 interface CoversPlan {
@@ -259,6 +267,7 @@ export async function editMilestoneAcEvidence(
     await assertMilestonesEnabled(memexId);
     const actor = await resolveWriteActor(ctx);
     assertAttributed(actor, "Changing a milestone AC's evidence");
+    if (clean.remove) assertFromMilestonePage(actor, "Removing an evidence note");
     const userId = actor.actorUserId as string;
     return mutate(
       ctx,
@@ -324,7 +333,14 @@ export async function editMilestoneAcEvidence(
             await tx
               .update(milestoneAcEvidence)
               .set({ removedAt: sql`now()`, removedByUserId: actor.actorUserId, removedByName: actor.actorName })
-              .where(and(eq(milestoneAcEvidence.id, clean.remove), eq(milestoneAcEvidence.memexId, memexId)));
+              .where(
+                and(
+                  eq(milestoneAcEvidence.id, clean.remove),
+                  eq(milestoneAcEvidence.milestoneAcId, ac.id),
+                  eq(milestoneAcEvidence.memexId, memexId),
+                  isNull(milestoneAcEvidence.removedAt),
+                ),
+              );
             removed = { id: clean.remove };
           }
 
