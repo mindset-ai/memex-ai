@@ -609,13 +609,15 @@ docs.post("/:id/restore", async (c) => {
 // user text and public in this Memex; the dialog's placeholder carries std-31's warning.
 // Never stopped: the workable gate (dec-1) sits on the agent seam, not on REST.
 docs.post("/:id/pause", async (c) => {
-  const { memexId, id, reason, ctx } = await pauseRequestOf(c);
+  const memexId = requireMemexId(c);
+  const { id, reason, ctx } = await pauseRequestOf(c);
   const { doc } = await pauseSpec(memexId, id, reason, ctx);
   return c.json(doc);
 });
 
 docs.post("/:id/unpause", async (c) => {
-  const { memexId, id, reason, ctx } = await pauseRequestOf(c);
+  const memexId = requireMemexId(c);
+  const { id, reason, ctx } = await pauseRequestOf(c);
   // Unpausing a Spec that is not paused is the service's documented no-op: 200, the
   // unchanged row, nothing written.
   const { doc } = await unpauseSpec(memexId, id, reason, ctx);
@@ -643,19 +645,19 @@ function pauseFieldsOf(pause: PauseInfo | undefined): {
 }
 
 /**
- * The parts of a pause / unpause request, gated and shaped. The ctx is built with
+ * The parts of a pause / unpause request, shaped. The member write gate
+ * (`requireMemexId`) is called inline in each handler, where spec-596's
+ * read-only-write-gate source scan looks for it. The ctx is built with
  * `actorCtx`, not `restCtx`: the pause services REQUIRE a channel [std-32], and
  * restCtx's unauthenticated branch returns `{}`. Behind the strict session a user is
  * always resolved; were one ever missing, the act is refused (std-7's 404) rather
  * than journaled unattributed.
  */
 async function pauseRequestOf(c: Context<Env>): Promise<{
-  memexId: string;
   id: string;
   reason: string;
   ctx: PauseCtx;
 }> {
-  const memexId = requireMemexId(c);
   const user = c.get("user") as User | undefined;
   if (!user) throw new NotFoundError("Not found");
   const id = c.req.param("id") ?? "";
@@ -665,7 +667,7 @@ async function pauseRequestOf(c: Context<Env>): Promise<{
   const reason = requireStringType(body?.reason, "reason", {
     message: "Body must include a 'reason' string",
   });
-  return { memexId, id, reason, ctx: actorCtx(user, "rest_ui") };
+  return { id, reason, ctx: actorCtx(user, "rest_ui") };
 }
 
 // spec-535 (dec-4) — the byline control's two verbs. Mounted on the existing doc
