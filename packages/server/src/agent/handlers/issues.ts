@@ -181,7 +181,8 @@ const resolveVerb: IssueVerb = async (input, ctx) => {
     );
   }
   const { memexId, doc, slugs, entity } = resolved;
-  const updated = await updateIssueStatus(memexId, entity.row.id, resolution);
+  // spec-591 dec-8 (std-32): attributed to the agent's user, on its channel.
+  const updated = await updateIssueStatus(memexId, entity.row.id, resolution, reqCtx(ctx));
   const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
   if (ctx.verbose) {
     return `Resolved Issue ${issueRef} → status=${updated.status} "${updated.title}".`;

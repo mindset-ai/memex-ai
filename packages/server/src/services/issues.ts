@@ -22,7 +22,8 @@
 //   listIssuesForSpec  — list Issues for a Spec, optionally filtered by type/status
 //   getIssue           — fetch one Issue by id, tenancy-scoped
 //   updateIssue        — edit title/body/severity
-//   updateIssueStatus  — transition status (validated against ISSUE_STATUSES, ac-16)
+//   updateIssueStatus  — transition status (validated against ISSUE_STATUSES, ac-16),
+//                        attributed by the caller's ctx; wont_fix may carry a reason (spec-591)
 //   deleteIssue        — hard delete
 
 import { and, eq, asc, desc, isNull } from "drizzle-orm";
@@ -45,6 +46,7 @@ import { resolveActorColumns } from "./actor.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
 import { embedAndStoreIssue } from "./memex-embeddings.js";
 import { buildAcRef } from "./acs.js";
+import { ISSUE_RESOLUTION_REASON_MAX } from "@memex/shared";
 
 export type { Issue };
 
@@ -60,6 +62,9 @@ function maybeEmbedIssueInBackground(memexId: string, issueId: string): void {
     // already logged inside the helper; nothing more to do.
   });
 }
+
+// C0 controls other than tab / newline / carriage return, and DEL: never in a reason.
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 // bug | todo (ac-3 / ac-30). Mirrors the `issues_type_valid` CHECK in schema.ts.
 export type IssueType = "bug" | "todo";
@@ -259,10 +264,39 @@ export async function updateIssue(
   );
 }
 
+// spec-591 dec-12: why an issue is won't fix. Optional here; sign-off requires it
+// (services/milestones/settle-issue.ts). A one-line plain-text reason, capped by the
+// shared constant the UI states too (std-50).
+function cleanResolutionReason(raw: string | null | undefined): string | null {
+  const reason = raw?.trim() ?? "";
+  if (reason.length === 0) return null;
+  if (reason.length > ISSUE_RESOLUTION_REASON_MAX) {
+    throw new ValidationError(
+      `A won't-fix reason must be ${ISSUE_RESOLUTION_REASON_MAX} characters or fewer (got ${reason.length})`,
+    );
+  }
+  if (CONTROL_CHARS.test(reason)) throw new ValidationError("A won't-fix reason must be plain text");
+  return reason;
+}
+
+export interface IssueStatusOpts {
+  /**
+   * spec-591 dec-12 — stored on `resolution_reason` when the status is wont_fix. A
+   * wont_fix with no reason keeps any reason already stored; any other status clears it
+   * (the reason says why the issue is won't fix, and it no longer is).
+   */
+  readonly resolutionReason?: string | null;
+}
+
+// spec-591 dec-8 (std-32): `ctx` attributes the activity row mutate() emits — the issues
+// table has no actor columns. Every caller threads it: the REST status route, MCP
+// `issue resolve` and sign-off's won't fix. Defaulted only for system callers.
 export async function updateIssueStatus(
   memexId: string,
   issueId: string,
   status: string,
+  ctx: RequestCtx = {},
+  opts: IssueStatusOpts = {},
 ): Promise<Mutated<Issue>> {
   // ac-16: reject any status value outside the allowed set BEFORE the write, so a
   // bad value never reaches the `issues_status_valid` CHECK as a raw 23514.
@@ -271,15 +305,18 @@ export async function updateIssueStatus(
       `Invalid issue status '${status}'. Must be one of: ${ISSUE_STATUSES.join(", ")}`,
     );
   }
+  const reason = cleanResolutionReason(opts.resolutionReason);
   const issue = await getIssue(memexId, issueId); // tenancy check (std-7)
+  const reasonSet =
+    status !== "wont_fix" ? { resolutionReason: null } : reason !== null ? { resolutionReason: reason } : {};
 
   return mutate(
-    {},
+    ctx,
     { memexId, docId: issue.docId, entity: "issue", action: "updated" },
     async () => {
       const [row] = await db
         .update(issues)
-        .set({ status, updatedAt: new Date() })
+        .set({ status, ...reasonSet, updatedAt: new Date() })
         .where(and(eq(issues.id, issueId), eq(issues.memexId, memexId)))
         .returning();
       return row;
@@ -346,13 +383,25 @@ async function resolveSpecSlugs(
 export interface ConvertIssueToTaskResult {
   task: Task;
   acId: string;
+  /** The verifying AC's per-Spec seq (its ac-N), so a caller can name it (spec-591). */
+  acSeq: number;
   issue: Issue;
+}
+
+export interface ConvertIssueToTaskOpts {
+  /**
+   * spec-591 — the task's title when the person edited it in sign-off's Convert dialog
+   * (pre-filled visibly from the Issue). Trimmed; a blank one is the Issue's title. The
+   * AC statement always names the Issue, whatever the task is called.
+   */
+  readonly title?: string;
 }
 
 export async function convertIssueToTask(
   memexId: string,
   issueId: string,
   ctx: RequestCtx = {},
+  opts: ConvertIssueToTaskOpts = {},
 ): Promise<Mutated<ConvertIssueToTaskResult>> {
   const issue = await getIssue(memexId, issueId); // tenancy check (std-7)
 
@@ -364,7 +413,7 @@ export async function convertIssueToTask(
 
   // The Task title/body are seeded from the Issue; the AC statement captures the
   // Issue's expected behaviour (for a bug, that the symptom no longer reproduces).
-  const taskTitle = issue.title;
+  const taskTitle = opts.title?.trim() || issue.title;
   const taskDescription =
     `${issue.body}\n\n` +
     `(Converted from Issue issue-${issue.seq} [${issue.type}` +
@@ -437,7 +486,7 @@ export async function convertIssueToTask(
           .where(and(eq(issues.id, issue.id), eq(issues.memexId, memexId)))
           .returning();
 
-        return { task, acId: ac.id, issue: updatedIssue };
+        return { task, acId: ac.id, acSeq: ac.seq, issue: updatedIssue };
       }),
   );
 }
@@ -789,14 +838,18 @@ export async function maybeAutoResolveIssuesForPromotedDoc(
 // minted the child Spec. Sets the Issue → converted and records promoted_doc_id so
 // the child-done auto-resolve hook can find it. The child Spec's parent_doc_id is
 // the Issue's SOURCE Spec (set by promoteToSpec), preserving lineage (ac-23).
+//
+// spec-591 dec-8 (std-32): `ctx` attributes the activity row, threaded from create_doc's
+// promoteFromIssueRef path and from sign-off's Convert to Spec.
 export async function markIssuePromoted(
   memexId: string,
   issueId: string,
   childDocId: string,
+  ctx: RequestCtx = {},
 ): Promise<Mutated<Issue>> {
   const issue = await getIssue(memexId, issueId); // tenancy check (std-7)
   return mutate(
-    {},
+    ctx,
     { memexId, docId: issue.docId, entity: "issue", action: "updated" },
     async () => {
       const [row] = await db
