@@ -13,6 +13,7 @@ import { ShareModal } from '../components/ShareModal';
 import { RenameSpecDialog } from '../components/RenameSpecDialog';
 import { ArchiveSpecDialog } from '../components/ArchiveSpecDialog';
 import { MoveSpecDialog } from '../components/MoveSpecDialog';
+import { PauseReasonDialog, type PauseReasonDialogMode } from '../components/PauseReasonDialog';
 import { parseTenantFromPathname, tenantPath } from '../utils/tenantUrl';
 import { useAuth } from '../components/AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
@@ -220,6 +221,8 @@ export function SpecList() {
   // for a reason instead of a bare yes/no.
   const [archiveDoc, setArchiveDoc] = useState<DocSummary | null>(null);
   const [moveDoc_, setMoveDoc] = useState<DocSummary | null>(null);
+  // spec-589 t-8 (dec-2): the Spec awaiting a pause or unpause reason, and which act.
+  const [pauseTarget, setPauseTarget] = useState<{ doc: DocSummary; mode: PauseReasonDialogMode } | null>(null);
 
   // spec-303: the Home Canvas "Create your first spec" CTA deep-links here with
   // ?new=1 to open the SAME NewSpecModal the board's "+ New Spec" button uses —
@@ -373,12 +376,23 @@ export function SpecList() {
       const items: SpecMenuItem[] = [
         { label: 'Rename', onClick: () => setRenameDoc(doc) },
         { label: 'Share', onClick: () => setShareDocId(doc.id) },
+        // spec-589 t-8 (dec-2): Pause… or Unpause…, whichever fits the Spec's state.
+        // Both ask for a reason (dec-4). Writers only [spec-596]: the menu itself
+        // renders only for writers, and the item is withheld here too so the rule
+        // does not rest on where the menu happens to be mounted.
+        ...(canWrite
+          ? [
+              doc.pausedAt
+                ? { label: 'Unpause…', onClick: () => setPauseTarget({ doc, mode: 'unpause' }) }
+                : { label: 'Pause…', onClick: () => setPauseTarget({ doc, mode: 'pause' }) },
+            ]
+          : []),
         { label: 'Move to another memex', onClick: () => setMoveDoc(doc), separatorBefore: true },
         { label: 'Archive', onClick: () => setArchiveDoc(doc), danger: true, separatorBefore: true },
       ];
       return items;
     },
-    [],
+    [canWrite],
   );
 
   // spec-482 (dec-4, ac-24): the create modal — shared by the ?new=1 onboarding
@@ -685,6 +699,20 @@ export function SpecList() {
           title={archiveDoc.title}
           onClose={() => setArchiveDoc(null)}
           onArchived={() => handleArchived(archiveDoc.id)}
+        />
+      )}
+      {/* spec-589 t-8: on success, refetch so the pill appears or goes at once (the
+          live stream refetches too, std-8); the board order is server-held, so the
+          card keeps its place (spec-455). The act has already landed, so a failed
+          refetch must not replace the board with an error screen: the same
+          non-erroring refetch a placement uses. */}
+      {pauseTarget && (
+        <PauseReasonDialog
+          mode={pauseTarget.mode}
+          docId={pauseTarget.doc.id}
+          title={pauseTarget.doc.title}
+          onClose={() => setPauseTarget(null)}
+          onDone={() => void reloadAfterPlacement()}
         />
       )}
       {renameDoc && (

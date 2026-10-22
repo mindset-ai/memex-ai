@@ -29,6 +29,68 @@ function slotOf(e: DragEvent<HTMLElement>, i: number): number {
   return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
 }
 
+/** spec-589 (Design & UX "Board card"): the tooltip carries "about 100" characters
+ *  of the reason; the full reason lives on the Spec page's banner. */
+const PAUSE_TOOLTIP_REASON_CHARS = 100;
+
+// The UI's TS lib predates Intl.Segmenter's typings, so it is typed here (the shape
+// @memex/shared's avatar.ts uses).
+type GraphemeSegmenter = { segment(s: string): Iterable<{ segment: string }> };
+type SegmenterCtor = new (l?: string, o?: { granularity: 'grapheme' }) => GraphemeSegmenter;
+
+/** Cut to at most `max` UTF-16 units plus an ellipsis, only between graphemes, so
+ *  an emoji in a reason never renders as a broken fragment. Code points where the
+ *  runtime lacks a segmenter. Runs only for a reason longer than `max`. */
+function truncateReason(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const Segmenter = (Intl as { Segmenter?: SegmenterCtor }).Segmenter;
+  const parts =
+    typeof Segmenter === 'function'
+      ? Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment)
+      : Array.from(text);
+  let out = '';
+  for (const part of parts) {
+    if (out.length + part.length > max) break;
+    out += part;
+  }
+  return `${out}…`;
+}
+
+/**
+ * spec-589 (dec-2, "Which date shows"): "Paused by {name} on {date}: {reason}". The
+ * date is the LATEST pause's (pausedLatestAt), so name, date and reason describe one
+ * act; pausedAt (the start of the open pause) is only the fallback. A missing name
+ * reads "(no name recorded)", matching the agent header line's wording.
+ */
+function pausedTooltip(d: DocSummary): string {
+  const when = d.pausedLatestAt ?? d.pausedAt;
+  const on = when ? ` on ${formatDate(when)}` : '';
+  const name = d.pausedByName?.trim();
+  const who = name ? ` by ${name}${on}` : `${on} (no name recorded)`;
+  const reason = d.pauseReason?.replace(/\s+/g, ' ').trim();
+  return reason ? `Paused${who}: ${truncateReason(reason, PAUSE_TOOLTIP_REASON_CHARS)}` : `Paused${who}`;
+}
+
+/**
+ * spec-589 (dec-2): the amber "Paused" marker in the card's tags row. A plain span,
+ * never a control — it sits inside the card's <Link>, where a button is invalid — and
+ * its only text is "Paused", so a screen reader focusing the card hears the state, not
+ * a 280-character reason (c-13). The who/when/why is a desktop hover tooltip only; the
+ * full reason is one tap away on the Spec page (c-14). React renders the reason as
+ * text, never HTML.
+ */
+function PausedPill({ doc }: { doc: DocSummary }) {
+  return (
+    <span
+      data-testid="spec-card-paused"
+      title={pausedTooltip(doc)}
+      className="inline-flex items-center rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[11px] font-medium leading-none text-status-warning-text"
+    >
+      Paused
+    </span>
+  );
+}
+
 /** The insertion line drawn in the gap a drop would land in. Decorative. */
 function DropIndicator({ edge }: { edge: 'top' | 'bottom' }) {
   return (
@@ -284,12 +346,16 @@ export function KanbanColumn(props: KanbanColumnProps) {
                 </div>
                 {/* spec-136 t-5 (ac-4): the Spec's tags render as read-only chips
                     on the card, straight from the list payload (`d.tags`, which
-                    the board requests via `include: ['tags']`). */}
-                {d.tags && d.tags.length > 0 && (
+                    the board requests via `include: ['tags']`).
+                    spec-589 (dec-2): a paused Spec's "Paused" pill follows the
+                    chips, so the row also renders for a paused Spec with no tags.
+                    The card is never dimmed and keeps its place. */}
+                {((d.tags && d.tags.length > 0) || d.pausedAt) && (
                   <div className="mt-2 flex flex-wrap gap-1" data-testid="spec-card-tags">
-                    {d.tags.map((tag) => (
+                    {d.tags?.map((tag) => (
                       <TagChip key={tag.id} tag={tag} />
                     ))}
+                    {d.pausedAt && <PausedPill doc={d} />}
                   </div>
                 )}
                 <SpecHealthStrip health={d.acHealth} />
