@@ -26,7 +26,14 @@ interface TagDialogShellProps {
   children: ReactNode;
   /** The action row (Cancel + the confirm/delete button). */
   footer: ReactNode;
+  /**
+   * The panel's width: 'md' (the default) for a short form, 'wide' for a two-column
+   * form such as New milestone (spec-590 t-28).
+   */
+  width?: 'md' | 'wide';
 }
+
+const PANEL_WIDTH = { md: 'max-w-md', wide: 'max-w-2xl' } as const;
 
 export function TagDialogShell({
   title,
@@ -34,6 +41,7 @@ export function TagDialogShell({
   onClose,
   children,
   footer,
+  width = 'md',
 }: TagDialogShellProps): React.ReactPortal {
   const panelRef = useRef<HTMLDivElement>(null);
   // The element focused when the dialog opened — restored on close so focus
@@ -104,7 +112,7 @@ export function TagDialogShell({
         aria-labelledby={titleId}
         data-testid={testId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden"
+        className={`w-full ${PANEL_WIDTH[width]} rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-edge flex items-center justify-between">
