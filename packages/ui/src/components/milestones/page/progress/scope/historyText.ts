@@ -43,6 +43,12 @@ const CHANGED: Partial<Record<MilestoneHistoryEvent['kind'], string>> = {
   assignees_changed: 'Assignees',
 };
 
+/** How a spec_archived row's archive was made: 'wont_do' at sign-off, else the generic archive. */
+function archivedVia(e: MilestoneHistoryEvent): string | null {
+  const to = e.toValue as { via?: unknown } | null;
+  return typeof to?.via === 'string' ? to.via : null;
+}
+
 /** What happened: "spec-12 joined the milestone", "Target changed from 30 Oct 2026 to 14 Nov 2026", … */
 export function eventText(e: MilestoneHistoryEvent): string {
   switch (e.kind) {
@@ -60,6 +66,12 @@ export function eventText(e: MilestoneHistoryEvent): string {
     case 'spec_joined':
     case 'spec_left':
       return `${e.specHandle ?? 'A deleted Spec'} ${e.kind === 'spec_joined' ? 'joined' : 'left'} the milestone`;
+    // spec-591 dec-8: a member Spec archived by any route (won't do at sign-off is an archive
+    // marked so), or restored, which makes it a member again. The reason shows beside it.
+    case 'spec_archived':
+      return `${e.specHandle ?? 'A deleted Spec'} archived${archivedVia(e) === 'wont_do' ? " (won't do)" : ''}`;
+    case 'spec_restored':
+      return `${e.specHandle ?? 'A deleted Spec'} restored, a member again`;
     default: {
       const what = CHANGED[e.kind] ?? e.kind.replace(/_/g, ' ');
       return `${what} changed from ${describe(e.fromValue)} to ${describe(e.toValue)}`;

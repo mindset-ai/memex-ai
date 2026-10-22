@@ -41,3 +41,21 @@ describe('spec-591: stage moves in the history read the shared stage labels', ()
     expect(MILESTONE_STAGES).toBe(SHARED_STAGES);
   });
 });
+
+// spec-591 t-5 (dec-8) — a member Spec's archive (generic or won't do) and restore, in words.
+const AC_19 = 'mindset-prod/memex-building-itself/specs/spec-591/acs/ac-19';
+
+function specEvent(kind: 'spec_archived' | 'spec_restored', toValue: unknown, specHandle: string | null = 'spec-12'): MilestoneHistoryEvent {
+  return { ...stageChange('in_progress', 'in_progress'), kind, specId: 's1', specHandle, fromValue: null, toValue, reason: 'Folded in' };
+}
+
+describe('spec-591: a member Spec archived or restored reads in the history', () => {
+  it("names an archive, marks won't do, and says a restore makes it a member again", () => {
+    tagAc(AC_19);
+    expect(eventText(specEvent('spec_archived', { via: 'archive' }))).toBe('spec-12 archived');
+    expect(eventText(specEvent('spec_archived', { via: 'wont_do' }))).toBe("spec-12 archived (won't do)");
+    expect(eventText(specEvent('spec_archived', null))).toBe('spec-12 archived');
+    expect(eventText(specEvent('spec_restored', null))).toBe('spec-12 restored, a member again');
+    expect(eventText(specEvent('spec_restored', null, null))).toBe('A deleted Spec restored, a member again');
+  });
+});
