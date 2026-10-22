@@ -66,6 +66,8 @@ const EXPECTED: Record<Exclude<AgentMode, "spec">, string[]> = {
     "ac_supersession",
     "search_memex",
     "get_doc",
+    // spec-583 t-15 (issue-6): get(view: content) reads an AC by ref.
+    "get",
     // spec-511 t-15 (dec-12): list(of: comments) only — see operation-gates for the of.
     "list",
     // spec-511 t-12: only section:update — the gate decides per (tool, verb).

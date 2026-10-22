@@ -194,10 +194,58 @@ export async function buildDocumentContext(
  *  full text with `get_doc` / `list(of: 'comments')` when it needs to act on an item. */
 const DRIFT_BODY_MAX = 500;
 
+/** spec-583 t-15: tagged tests listed per AC proposal before "+N more". */
+const DRIFT_TESTS_PER_AC = 10;
+
 function truncateBody(text: string): string {
   const trimmed = text.trim();
   if (trimmed.length <= DRIFT_BODY_MAX) return trimmed;
   return `${trimmed.slice(0, DRIFT_BODY_MAX).trimEnd()}…`;
+}
+
+/**
+ * spec-583 t-15 (issue-6): an AC supersession proposal, rendered as the criterion it
+ * changes. Everything the person deciding needs is in the row already (spec-583 t-5,
+ * t-13): the live statement, the replacement, where the change comes from, and the
+ * tests that will go on reporting to the handle. Without it the agent had only the
+ * comment's raw payload, and no tool in drift mode could read an AC to fill the gap.
+ */
+function renderAcProposal(item: DriftInboxRow, specRef: string): string[] {
+  const ac = item.ac!;
+  const proposalRef = `${specRef}/comments/${item.commentHandle}`;
+  const acRef = `${specRef}/acs/${ac.handle}`;
+  const proposal = item.proposal?.kind === "ac-supersession" ? item.proposal : null;
+  const out = [
+    `- AC SUPERSESSION PROPOSAL ${item.commentHandle} by ${item.authorName} — proposal ref: ${proposalRef}`,
+    `  Criterion: ${ac.handle} (${ac.kind}) — ref: ${acRef}${item.doc.status === "done" ? ` — its Spec ${item.doc.handle} is closed` : ""}`,
+    `  Live statement: ${ac.statement}`,
+    proposal?.after
+      ? `  Proposed statement: ${proposal.after}`
+      : "  Proposed: retire the criterion with no replacement (it becomes superseded; the statement is kept).",
+  ];
+  if (item.cause) {
+    out.push(
+      item.cause.crossSpec
+        ? `  Cause: cross-Spec decision ${item.cause.specHandle}/${item.cause.decisionHandle} — only ${item.doc.handle}'s owner or an editor can accept it.`
+        : `  Cause: same-Spec decision ${item.cause.decisionHandle}.`,
+    );
+  }
+  if (ac.tests.length === 0) {
+    out.push("  Tagged tests: No test is tagged to it yet.");
+  } else {
+    // Capped so one widely-tagged criterion cannot crowd out the other items. The
+    // inbox orders failures first (t-5), so the cap keeps the red tests — the ones
+    // most likely to assert the old statement.
+    out.push("  Tagged tests (latest result; these keep reporting to the same handle after an accept):");
+    for (const t of ac.tests.slice(0, DRIFT_TESTS_PER_AC)) {
+      out.push(`    ${t.latestStatus} · ${t.testIdentifier ?? "(unnamed test)"}`);
+    }
+    const more = ac.tests.length - DRIFT_TESTS_PER_AC;
+    if (more > 0) out.push(`    … +${more} more — get({ ref: '${acRef}', view: 'tests' }) lists them all`);
+  }
+  out.push(`  Decide it: ac_supersession({ verb: 'accept', ref: '${proposalRef}' }) or verb 'reject'.`);
+  if (item.content) out.push(`  Rationale: ${truncateBody(item.content.split("~~~proposed-statement")[0] ?? "")}`);
+  return out;
 }
 
 /**
@@ -277,10 +325,16 @@ export async function buildDriftContext(
 
   const groups = [...byHandle.values()];
   const lines: string[] = [];
+  // spec-583 t-15: the queue also carries AC supersession proposals on Specs
+  // (spec-566), so the count names both kinds of document honestly.
+  const specGroups = groups.filter((g) => g.docType === "spec").length;
+  const standardGroups = groups.length - specGroups;
+  const counted = [
+    standardGroups > 0 ? `${standardGroups} Standard${standardGroups === 1 ? "" : "s"}` : null,
+    specGroups > 0 ? `${specGroups} Spec${specGroups === 1 ? "" : "s"}` : null,
+  ].filter(Boolean).join(" and ");
   lines.push(
-    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${
-      groups.length
-    } standard${groups.length === 1 ? "" : "s"}. The actual observation / proposal text for each item is below, grouped by Standard.`,
+    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${counted}. The actual observation / proposal text for each item is below, grouped by document.`,
   );
   lines.push("");
 
@@ -299,13 +353,17 @@ export async function buildDriftContext(
       ? buildDocRef(slugs, { docType: g.docType, handle: g.handle })
       : g.handle;
     lines.push(`## ${g.handle} "${g.title}" — ${parts.join(", ")}`);
-    lines.push(`Standard ref: ${standardRef}`);
+    lines.push(`${g.docType === "spec" ? "Spec" : "Standard"} ref: ${standardRef}`);
     if (g.currentRule) {
       lines.push("Current rule (the section text drift is measured against):");
       lines.push(truncateBody(g.currentRule));
     }
     lines.push("");
     for (const item of g.items) {
+      if (item.ac) {
+        lines.push(...renderAcProposal(item, standardRef));
+        continue;
+      }
       // spec-143 i-2: each line leads with the item's c-N handle — the same ref
       // the inbox rows display — so the agent and the user name the same item
       // and the agent can act on it without a list(of: 'comments') recovery trip.
