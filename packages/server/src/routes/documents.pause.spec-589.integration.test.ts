@@ -38,6 +38,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { createDocDraft } from "../services/documents.js";
+import { createMilestone } from "../services/milestones/index.js";
 import { latestPauseByDoc } from "../services/spec-pause.js";
 import { recordPublicMemexVisit } from "../services/users.js";
 import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
@@ -265,6 +266,26 @@ describe("POST /docs/:id/pause and /unpause — the reason is validated (ac-22)"
     const id = await makeSpec("Long reason");
     const res = await act("pause", id, { reason: "y".repeat(280) });
     expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /docs/:id/pause — a milestone is refused (t-3 review HIGH-1)", () => {
+  it("is a 400 whose message names no internal Spec, and writes nothing", async () => {
+    tagAc(AC(22));
+    await db.update(memexes).set({ milestonesEnabled: true }).where(eq(memexes.id, memexId));
+    const ms = await createMilestone({ actorUserId: owner.userId, channel: "rest_ui" }, memexId, {
+      title: "REST pause refusal",
+      ownerUserId: owner.userId,
+      tag: { kind: "new", value: `s589-rest-ms-${Date.now().toString(36)}` },
+    });
+    const res = await act("pause", ms.id, { reason: "not a Spec" });
+    expect(res.status).toBe(400);
+    const body = JSON.stringify(await res.json());
+    expect(body).toMatch(/milestone/);
+    // The text is user- and agent-facing in arbitrary codebases [per std-22].
+    expect(body).not.toMatch(/\bspec-\d+/);
+    expect(await pausedAtOf(ms.id)).toBeNull();
+    expect(await journalOf(ms.id)).toEqual([]);
   });
 });
 

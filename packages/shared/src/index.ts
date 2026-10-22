@@ -139,6 +139,8 @@ export {
   renderPausedProceedingHeaderLine,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
+  // spec-589 t-3: what spec(verb: pause | unpause | proceed) answers with.
+  PAUSE_CONFIRMATION_PROSE,
 } from './scaffold-data.js';
 export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold-data.js';
 // spec-111 t-9 — read-only agent block, injected by buildSystemBlocks when the
