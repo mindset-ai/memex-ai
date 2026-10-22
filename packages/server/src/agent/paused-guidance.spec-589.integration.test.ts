@@ -17,9 +17,14 @@
 // this file's rows. TAGGED with tagAc → emits to the PROD memex.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { BASE_SCAFFOLD, PAUSED_NEXT_ACTION, renderPausedHeaderLine } from "@memex/shared";
+import {
+  BASE_SCAFFOLD,
+  PAUSED_NEXT_ACTION,
+  renderPausedHeaderLine,
+  renderPausedProceedingHeaderLine,
+} from "@memex/shared";
 import { db } from "../db/connection.js";
 import {
   users,
@@ -32,6 +37,7 @@ import {
   tasks,
   acs,
   specLifecycleEvents,
+  agentSessionClaims,
 } from "../db/schema.js";
 import { createDocDraft } from "../services/documents.js";
 import { createDecision } from "../services/decisions.js";
@@ -41,6 +47,7 @@ import { supersedeSpec } from "../services/supersession.js";
 import {
   latestPauseByDoc,
   pauseSpec,
+  proceedPausedSpec,
   unpauseSpec,
   type PauseCtx,
 } from "../services/spec-pause.js";
@@ -61,6 +68,7 @@ const REASON = "Waiting on the design review before anyone builds this";
 const NOTE = "folded into a later Spec";
 const ASK = "Ask before working: unpause or proceed.";
 const SHOWN_EARLIER = "guidance shown earlier this session";
+const CADENCE_KEY_PREFIX = "paused-guidance-589-";
 
 const created = {
   users: [] as string[],
@@ -71,6 +79,7 @@ const created = {
 let memexId: string;
 let nsSlug: string;
 let userId: string;
+let otherUserId: string;
 let pauseCtx: PauseCtx;
 
 interface ToolResult {
@@ -79,8 +88,12 @@ interface ToolResult {
 }
 
 /** Call a tool through the MCP server's registered handler — the MCP ctx. */
-async function callMcp(name: string, args: Record<string, unknown>): Promise<string> {
-  const server = createMcpServer(userId);
+async function callMcp(
+  name: string,
+  args: Record<string, unknown>,
+  asUser: string = userId,
+): Promise<string> {
+  const server = createMcpServer(asUser);
   const registry = (
     server as unknown as {
       _registeredTools: Record<
@@ -94,11 +107,17 @@ async function callMcp(name: string, args: Record<string, unknown>): Promise<str
 }
 
 /** Call a tool through the in-app agent's ctx. */
-function callInApp(name: string, args: Record<string, unknown>): Promise<string> {
-  return executeServerTool(memexId, name, args, userId);
+function callInApp(
+  name: string,
+  args: Record<string, unknown>,
+  asUser: string = userId,
+): Promise<string> {
+  return executeServerTool(memexId, name, args, asUser);
 }
 
-const SURFACES: ReadonlyArray<[string, (n: string, a: Record<string, unknown>) => Promise<string>]> = [
+const SURFACES: ReadonlyArray<
+  [string, (n: string, a: Record<string, unknown>, asUser?: string) => Promise<string>]
+> = [
   ["mcp", callMcp],
   ["in-app", callInApp],
 ];
@@ -126,6 +145,13 @@ async function expectedHeader(docId: string): Promise<string> {
   return renderPausedHeaderLine({ by: info.byName, at: info.at, reason: info.reason });
 }
 
+/** The variant the caller sees once THEY have proceeded past the latest pause. */
+async function expectedProceedingHeader(docId: string): Promise<string> {
+  const info = (await latestPauseByDoc(memexId, [docId])).get(docId);
+  if (!info) throw new Error(`no paused row for ${docId}`);
+  return renderPausedProceedingHeaderLine({ by: info.byName, at: info.at, reason: info.reason });
+}
+
 function spec_paused_text(): string {
   const block = BASE_SCAFFOLD.baseGuidance.find((b) => b.id === "spec-paused");
   if (!block) throw new Error("no spec-paused block in BASE_SCAFFOLD");
@@ -134,7 +160,7 @@ function spec_paused_text(): string {
 
 /** A unique, cleaned-up cadence key — a session that has seen nothing yet. */
 function freshKey(): string {
-  const key = `paused-guidance-589-${process.pid}-${Date.now()}-${created.cadenceKeys.length}`;
+  const key = `${CADENCE_KEY_PREFIX}${process.pid}-${Date.now()}-${created.cadenceKeys.length}`;
   created.cadenceKeys.push(key);
   return key;
 }
@@ -171,6 +197,14 @@ beforeAll(async () => {
   memexId = m.id;
   created.memexes.push(m.id);
   await db.insert(orgMemberships).values({ userId: u.id, orgId: org.id, role: "administrator" });
+  // A second member: a proceed is one person's choice, so their agent still asks.
+  const [o] = await db
+    .insert(users)
+    .values({ email: `pg589b-${tag}@memex.ai`, name: "Other Member" } as typeof users.$inferInsert)
+    .returning();
+  otherUserId = o.id;
+  created.users.push(o.id);
+  await db.insert(orgMemberships).values({ userId: o.id, orgId: org.id, role: "member" });
   pauseCtx = { actorUserId: userId, channel: "rest_ui" };
 
   // The main fixture: a paused build-phase Spec with a decision, a task and an AC,
@@ -183,11 +217,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (created.cadenceKeys.length) {
-    await db
-      .execute(sql`DELETE FROM agent_session_claims WHERE session_id = ANY(${created.cadenceKeys})`)
-      .catch(() => {});
-  }
+  // This file's claim rows, by their prefix — which also clears any a crashed
+  // earlier run left behind. Not swallowed: a teardown that silently fails leaks
+  // rows into every later run (std-37).
+  await db.delete(agentSessionClaims).where(like(agentSessionClaims.sessionId, `${CADENCE_KEY_PREFIX}%`));
   if (created.docs.length) {
     await db
       .update(documents)
@@ -247,6 +280,17 @@ describe("ac-15 — every Spec-resolving response on a paused Spec opens with th
       const pauseAt = out.indexOf("⏸ PAUSED");
       expect(pauseAt, surface).toBe(0);
       expect(out.indexOf(REASON), surface).toBeLessThan(out.indexOf("A paused Spec"));
+    }
+  });
+
+  it("a write the pause never stops (a decision) also opens with the paused line", async () => {
+    tagAc(AC(15));
+    const spec = await makeSpec("Paused, still open for decisions");
+    await pauseSpec(memexId, spec.id, REASON, pauseCtx);
+    const header = await expectedHeader(spec.id);
+    for (const [surface, call] of SURFACES) {
+      const out = await call("decision", { verb: "create", ref: spec.ref, title: `A fork via ${surface}` });
+      expect(firstLine(out), surface).toBe(header);
     }
   });
 
@@ -374,9 +418,9 @@ describe("ac-16 — the spec-paused block rides the footer once per session", ()
   it("a verbose read of a paused Spec carries the block in its footer, never in the header", async () => {
     tagAc(AC(16));
     const out = await callMcp("get_doc", { ref: paused.ref, verbose: true });
-    const { footer } = splitToolResult(out);
+    const { body, footer } = splitToolResult(out);
     expect(footer ?? "").toContain(spec_paused_text());
-    expect(out.indexOf(spec_paused_text())).toBeGreaterThan(out.indexOf(firstLine(out)) + firstLine(out).length);
+    expect(body).not.toContain(spec_paused_text());
   });
 
   it("is shown once per session, then the pointer — while the paused line keeps leading every response", async () => {
@@ -447,6 +491,8 @@ describe("ac-16 — the status line's Next step on a paused Spec", () => {
       untestedAcs: [],
       failingAcs: ["ac-1"],
       supersededBy: null,
+      paused: false,
+      pauseOverridden: false,
     };
     expect(composeStatusOverview({ ...base, paused: true })).toMatch(
       new RegExp(`Next: ${PAUSED_NEXT_ACTION}\\.$`),
@@ -454,7 +500,49 @@ describe("ac-16 — the status line's Next step on a paused Spec", () => {
     expect(composeStatusOverview({ ...base, paused: true, supersededBy: "spec-2" })).toContain(
       "Next: nothing here — superseded by spec-2",
     );
-    expect(composeStatusOverview({ ...base, paused: false })).toBe(composeStatusOverview(base));
     expect(composeStatusOverview(base)).toContain("Next: fix the failing test for ac-1.");
+    // dec-1: a caller who proceeded past the pause gets the ordinary next step.
+    expect(composeStatusOverview({ ...base, paused: true, pauseOverridden: true })).toBe(
+      composeStatusOverview(base),
+    );
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════
+// dec-1 — after `proceed`, that person's agent is no longer asked
+// ══════════════════════════════════════════════════════════════════
+
+describe("ac-15 / ac-16 — a caller who proceeded sees the pause without the ask, until the next pause", () => {
+  it("the proceeding caller gets the variant line and the normal Next; another member still gets the ask; a re-pause asks again", async () => {
+    tagAc(AC(15));
+    tagAc(AC(16));
+    const spec = await makeSpec("Paused, then proceeded");
+    await createTask(memexId, spec.id, "The work to carry on with.", "Body.");
+    await pauseSpec(memexId, spec.id, REASON, pauseCtx);
+    await proceedPausedSpec(memexId, spec.id, "The fix cannot wait for the review", pauseCtx);
+
+    const proceeding = await expectedProceedingHeader(spec.id);
+    expect(proceeding).toContain(REASON);
+    expect(proceeding).not.toContain("Ask before working");
+    for (const [surface, call] of SURFACES) {
+      const out = await call("get_doc", { ref: spec.ref });
+      expect(firstLine(out), `${surface} proceeding caller`).toBe(proceeding);
+      expect(footerOf(out), `${surface} proceeding caller`).toContain("Next: complete t-1.");
+      expect(footerOf(out), `${surface} proceeding caller`).not.toContain(PAUSED_NEXT_ACTION);
+
+      const theirs = await call("get_doc", { ref: spec.ref }, otherUserId);
+      expect(firstLine(theirs), `${surface} other member`).toBe(await expectedHeader(spec.id));
+      expect(footerOf(theirs), `${surface} other member`).toContain(`Next: ${PAUSED_NEXT_ACTION}.`);
+    }
+
+    // A fresh pause is a fresh question: the override covered the previous one only.
+    await pauseSpec(memexId, spec.id, "Paused again for a new reason", pauseCtx);
+    const asked = await expectedHeader(spec.id);
+    expect(asked).toContain("Paused again for a new reason");
+    for (const [surface, call] of SURFACES) {
+      const out = await call("get_doc", { ref: spec.ref });
+      expect(firstLine(out), `${surface} after re-pause`).toBe(asked);
+      expect(footerOf(out), `${surface} after re-pause`).toContain(`Next: ${PAUSED_NEXT_ACTION}.`);
+    }
   });
 });
