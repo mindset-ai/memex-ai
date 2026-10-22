@@ -259,8 +259,15 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // Admitted on purpose: it only re-orders the board of the creation agent's own
       // Memex, relative to another Spec, writes no content and deletes nothing, and the
       // same user can make the identical change by dragging a card.
+      // spec-589 t-3: pause / unpause / proceed are three more verbs on the same tool,
+      // so they ride in with it. Admitted on purpose: anyone in the Memex may pause or
+      // unpause (c-8), each is recorded with who, channel and reason, none changes
+      // content or deletes anything, and the same user can do the same from the board.
+      "spec:pause",
       "spec:place",
+      "spec:proceed",
       "spec:supersede",
+      "spec:unpause",
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became
       // spec(verb: update). Both were on this surface, so the one verb is too.
       "spec:update",
