@@ -366,9 +366,13 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-455 t-5: place is a fourth verb, not a tool [per std-54] — a board placement
     // is relative to another Spec (after / before / top) and never takes a position or
     // key. homePhase: null — a Spec has a board place in every phase.
+    // spec-589 t-3: pause / unpause / proceed are three more verbs, not a tool [per
+    // std-54] — a pause sits beside the phase, so homePhase: null, and each is a write
+    // (readOnly: false), which is what spec-596's write gate refuses a read-only caller
+    // on. `reason` already existed, so the signature is unchanged.
     name: 'spec',
     summary:
-      "A document's lifecycle by verb. update: status, title, tags (`from`: only from that status). supersede (supersededBy; null clears). override (reason): pass the done-gate. place (after|before|top): relative board order.",
+      "A document's lifecycle by verb. update: status, title, tags (`from` guards it). supersede (supersededBy). override: pass the done-gate. place (after|before|top). pause|unpause|proceed (reason): agents ask first.",
     args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
     group: 'planning',
     resource: 'spec',
@@ -377,6 +381,9 @@ const TOOL_MANIFEST_ENTRIES = [
       supersede: { homePhase: null, readOnly: false, destructive: false },
       override: { homePhase: null, readOnly: false, destructive: false },
       place: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      proceed: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   {

@@ -35,6 +35,7 @@ import {
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import { createStandard, proposeStandardChange } from "../services/standards.js";
 import { createClause } from "../services/clauses.js";
 import { proposeAcSupersession } from "../services/ac-supersession.js";
@@ -875,6 +876,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  /** spec-589 t-3: one Spec per pause verb, so no probe depends on another's order. */
+  let pauseDocHandle: string;
+  let unpauseDocHandle: string;
+  let proceedDocHandle: string;
   let supersedePredHandle: string;
   let supersedeSuccHandle: string;
   // Issues (spec-112): one each for get/update/resolve probes.
@@ -1035,6 +1040,18 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
     const gateDoc = await createDocDraft(memexId, "Gate override audit", "p", "spec");
     cleanup.docs.push(gateDoc.id);
     overrideGateDocHandle = gateDoc.handle;
+
+    // spec-589 t-3: `spec(verb: "pause" | "unpause" | "proceed")` each on its own Spec
+    // (std-37). unpause and proceed act on a pause, so theirs start paused; proceed
+    // REFUSES on a Spec that is not.
+    const pauseDocs = await Promise.all(
+      ["Pause audit", "Unpause audit", "Proceed audit"].map((t) => createDocDraft(memexId, t, "p", "spec")),
+    );
+    cleanup.docs.push(...pauseDocs.map((d) => d.id));
+    [pauseDocHandle, unpauseDocHandle, proceedDocHandle] = pauseDocs.map((d) => d.handle);
+    for (const d of pauseDocs.slice(1)) {
+      await pauseSpec(memexId, d.id, "probe fixture pause", { actorUserId: userId, channel: "mcp" });
+    }
     const [gateAc] = await db
       .insert(acs)
       .values({
@@ -1579,6 +1596,19 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
             reason: "probe override reason",
           }),
         },
+      ],
+      // spec-589 t-3: spec(verb: pause | unpause | proceed), each on its own Spec.
+      [
+        "spec:pause",
+        { input: () => ({ verb: "pause", ref: docRef(slugs, pauseDocHandle), reason: "probe pause" }) },
+      ],
+      [
+        "spec:unpause",
+        { input: () => ({ verb: "unpause", ref: docRef(slugs, unpauseDocHandle), reason: "probe unpause" }) },
+      ],
+      [
+        "spec:proceed",
+        { input: () => ({ verb: "proceed", ref: docRef(slugs, proceedDocHandle), reason: "probe proceed" }) },
       ],
     ]);
   }
