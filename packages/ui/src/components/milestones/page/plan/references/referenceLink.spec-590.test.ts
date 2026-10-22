@@ -82,14 +82,71 @@ describe('deriveReferenceLabel', () => {
       'Launch plan – v2',
     );
     expect(deriveReferenceLabel('https://example.test/a/two%0Alines')).toBe('two lines');
+    // Invisible format characters (a zero-width space, a right-to-left override) fold too.
+    expect(deriveReferenceLabel('https://example.test/a/plan%E2%80%8Bv2%E2%80%AEx')).toBe('plan v2 x');
     // A malformed escape is shown as it was written.
     expect(deriveReferenceLabel('https://example.test/a/100%')).toBe('100%');
   });
 
-  it('is the host when the path is empty (ac-17)', () => {
+  it('names a Google Doc, Sheet or Slides by what it is: the path holds only an id (ac-17)', () => {
+    tagAc(AC(17));
+    const id = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-aB';
+    expect(deriveReferenceLabel(`https://docs.google.com/document/d/${id}/edit`)).toBe('Google Doc');
+    expect(deriveReferenceLabel(`https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`)).toBe('Google Sheet');
+    expect(deriveReferenceLabel(`https://docs.google.com/presentation/d/${id}/edit`)).toBe('Google Slides');
+  });
+
+  it('names a claude.ai artifact "Claude artifact": the path holds only an id (ac-17)', () => {
+    tagAc(AC(17));
+    expect(deriveReferenceLabel('https://claude.ai/artifact/3f2a9c1e-8b7d-4e6f-a5c4-1b2d3e4f5a6b')).toBe('Claude artifact');
+    expect(deriveReferenceLabel('https://claude.ai/code/artifact/3f2a9c1e-8b7d-4e6f-a5c4-1b2d3e4f5a6b')).toBe(
+      'Claude artifact',
+    );
+  });
+
+  it("reads a Notion page's title from its slug, without the page id (ac-17)", () => {
+    tagAc(AC(17));
+    expect(deriveReferenceLabel('https://www.notion.so/acme/Launch-plan-0f3c5e7a9b1d4f6a8c0e2b4d6f8a0c1e')).toBe(
+      'Launch plan',
+    );
+    expect(deriveReferenceLabel('https://acme.notion.site/Depot+survey-0f3c5e7a9b1d4f6a8c0e2b4d6f8a0c1e?pvs=4')).toBe(
+      'Depot survey',
+    );
+  });
+
+  it("reads a Confluence page's title from its slug (ac-17)", () => {
+    tagAc(AC(17));
+    expect(deriveReferenceLabel('https://acme.atlassian.net/wiki/spaces/ENG/pages/123456/Launch+plan+v2')).toBe(
+      'Launch plan v2',
+    );
+    // Elsewhere, a hyphen is part of the name.
+    expect(deriveReferenceLabel('https://example.test/a/launch-plan')).toBe('launch-plan');
+  });
+
+  it('skips a generic last word such as edit or view for the segment before it (ac-17)', () => {
+    tagAc(AC(17));
+    expect(deriveReferenceLabel('https://example.test/reports/roadmap/preview')).toBe('roadmap');
+    expect(deriveReferenceLabel('https://example.test/reports/roadmap/view')).toBe('roadmap');
+    expect(deriveReferenceLabel('https://example.test/handbook/index.html')).toBe('handbook');
+    expect(deriveReferenceLabel('https://acme.sharepoint.com/sites/roadmap/Edit.aspx?id=1')).toBe('roadmap');
+  });
+
+  it('skips an id-like segment: a uuid, 16+ hex, or a long token with a digit in it (ac-17)', () => {
+    tagAc(AC(17));
+    expect(deriveReferenceLabel('https://example.test/roadmap/3f2a9c1e-8b7d-4e6f-a5c4-1b2d3e4f5a6b')).toBe('roadmap');
+    expect(deriveReferenceLabel('https://example.test/board/0123456789abcdef0')).toBe('board');
+    expect(deriveReferenceLabel('https://example.test/share/AbC123dEf456GhI789jKl012mN')).toBe('share');
+    // A long readable slug has no digit, and is kept.
+    expect(deriveReferenceLabel('https://example.test/blog/how-we-plan-our-launches-together')).toBe(
+      'how-we-plan-our-launches-together',
+    );
+  });
+
+  it('is the host when the path is empty, or holds only generic words and ids (ac-17)', () => {
     tagAc(AC(17));
     expect(deriveReferenceLabel('https://example.test')).toBe('example.test');
     expect(deriveReferenceLabel('https://www.example.test/?q=1')).toBe('www.example.test');
+    expect(deriveReferenceLabel('https://example.test/0123456789abcdef0/edit')).toBe('example.test');
   });
 
   it('is the text itself when it is not an http(s) URL, and never longer than a label may be (ac-17)', () => {

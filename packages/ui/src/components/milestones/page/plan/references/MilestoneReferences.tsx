@@ -47,6 +47,7 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const addLinkRef = useRef<HTMLButtonElement>(null);
+  const capRef = useRef<HTMLParagraphElement>(null);
   const returnFocus = useRef(false);
   const full = list.length >= MILESTONE_REFERENCE_LIMITS.count;
 
@@ -55,11 +56,12 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
     if (!savingRef.current) setList(references);
   }, [references]);
 
-  // The add link is back once the row closes: give it focus then (it is gone at 50).
+  // The add link is back once the row closes: give it focus then. After the save that
+  // reaches 50 it is gone, so focus goes to the line saying why instead.
   useEffect(() => {
     if (adding || !returnFocus.current) return;
     returnFocus.current = false;
-    addLinkRef.current?.focus();
+    (addLinkRef.current ?? capRef.current)?.focus();
   }, [adding]);
 
   const closeRow = () => {
@@ -136,7 +138,9 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
         </button>
       )}
       {canWrite && full && (
-        <p className="text-xs text-muted">{`A milestone has at most ${MILESTONE_REFERENCE_LIMITS.count} references.`}</p>
+        <p ref={capRef} tabIndex={-1} className="text-xs text-muted">
+          {`A milestone has at most ${MILESTONE_REFERENCE_LIMITS.count} references.`}
+        </p>
       )}
     </section>
   );

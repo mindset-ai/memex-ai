@@ -5,10 +5,16 @@
 // Once there is a link, the row shows the kind it inferred as a chip (a real button that
 // opens a menu of dec-5's four kinds) and a label derived from the URL, editable in
 // place. Both defaults are visible before saving (std-50), and once a person picks a
-// kind or edits the label, a later change to the link leaves that choice alone. "+ Add a
-// note" expands a one-line note. Enter saves, Esc discards (Esc inside the kind menu only
-// closes the menu). Nothing is checked here: the server's validation is the one rule set
-// (ac-17), and its refusal shows inline on the row with what was typed kept.
+// kind or edits the label, a later change to the link leaves that choice alone (until the
+// link is cleared, or the label emptied: then the guess resumes). A paste is summed up
+// for a screen reader ("Document · Launch plan"). "+ Add a note" expands a one-line note.
+// Enter saves, Esc discards (Esc inside the kind menu only closes the menu); while a write
+// is in flight, Esc and Cancel wait for it, so its outcome is never lost.
+//
+// Nothing is checked here: the server's validation is the one rule set (ac-17). Its
+// refusal shows inline on the row, with what was typed kept, without the "Reference N: "
+// prefix (this row IS the reference), and marks only the field it is about. Any edit
+// clears it.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
@@ -31,6 +37,20 @@ export interface AddReferenceRowProps {
 
 const ERROR_ID = 'milestone-reference-new-error';
 
+type Field = 'url' | 'label' | 'note';
+
+interface Refusal {
+  field: Field;
+  message: string;
+}
+
+/** The server's refusal as the row shows it: unprefixed, capitalised, tied to its field. */
+function refusalOf(err: unknown): Refusal {
+  const text = messageOf(err, 'Could not add the reference.').replace(/^Reference \d+: /, '');
+  const field: Field = /^the label\b/i.test(text) ? 'label' : /^the note\b/i.test(text) ? 'note' : 'url';
+  return { field, message: text.charAt(0).toUpperCase() + text.slice(1) };
+}
+
 export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps) {
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
@@ -39,13 +59,34 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
   const [kindChosen, setKindChosen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Refusal | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const pasted = useRef(false);
   const hasLink = url.trim().length > 0;
 
   const changeUrl = (next: string) => {
+    const cleared = next.trim().length === 0;
+    const nextKind = kindChosen && !cleared ? kind : inferReferenceKind(next);
+    const nextLabel = labelEdited && !cleared ? label : deriveReferenceLabel(next);
     setUrl(next);
-    if (!labelEdited) setLabel(deriveReferenceLabel(next));
-    if (!kindChosen) setKind(inferReferenceKind(next));
+    setKind(nextKind);
+    setLabel(nextLabel);
+    setError(null);
+    if (cleared) {
+      setKindChosen(false);
+      setLabelEdited(false);
+    }
+    if (pasted.current) {
+      pasted.current = false;
+      setAnnouncement(cleared ? '' : `${REFERENCE_KIND_LABELS[nextKind]} · ${nextLabel}`);
+    }
+  };
+
+  const changeLabel = (next: string) => {
+    setLabel(next);
+    // An emptied label is the guess's again.
+    setLabelEdited(next.trim().length > 0);
+    setError(null);
   };
 
   const submit = async (e: FormEvent) => {
@@ -61,17 +102,19 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
         ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
       });
     } catch (err) {
-      setError(messageOf(err, 'Could not add the reference.'));
+      setError(refusalOf(err));
     }
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    onCancel();
+    // A write in flight finishes first: its refusal still needs this row to show on.
+    if (!busy) onCancel();
   };
 
-  const invalid = error ? { 'aria-invalid': true, 'aria-describedby': ERROR_ID } : {};
+  const invalid = (field: Field) =>
+    error?.field === field ? { 'aria-invalid': true, 'aria-describedby': ERROR_ID } : {};
 
   return (
     <li data-testid="milestone-reference-new" className="py-1.5 text-sm">
@@ -104,10 +147,16 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
             inputMode="url"
             placeholder="Paste a link"
             value={url}
+            onPaste={() => {
+              pasted.current = true;
+            }}
             onChange={(e) => changeUrl(e.target.value)}
             autoFocus
-            {...invalid}
+            {...invalid('url')}
           />
+          <p role="status" className="sr-only">
+            {announcement}
+          </p>
           {hasLink && (
             <>
               <label htmlFor="milestone-reference-new-label" className="sr-only">
@@ -115,12 +164,10 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
               </label>
               <Input
                 id="milestone-reference-new-label"
+                placeholder="Label"
                 value={label}
-                onChange={(e) => {
-                  setLabel(e.target.value);
-                  setLabelEdited(true);
-                }}
-                {...invalid}
+                onChange={(e) => changeLabel(e.target.value)}
+                {...invalid('label')}
               />
               {noteOpen ? (
                 <>
@@ -131,9 +178,12 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
                     id="milestone-reference-new-note"
                     placeholder="A note (optional)"
                     value={note}
-                    onChange={(e) => setNote(e.target.value)}
+                    onChange={(e) => {
+                      setNote(e.target.value);
+                      setError(null);
+                    }}
                     autoFocus
-                    {...invalid}
+                    {...invalid('note')}
                   />
                 </>
               ) : (
@@ -149,12 +199,12 @@ export function AddReferenceRow({ busy, onSave, onCancel }: AddReferenceRowProps
           )}
           {error && (
             <p id={ERROR_ID} role="alert" className="text-xs text-status-danger-text">
-              {error}
+              {error.message}
             </p>
           )}
         </div>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onCancel}>
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
           <Button type="submit" disabled={busy || !hasLink}>

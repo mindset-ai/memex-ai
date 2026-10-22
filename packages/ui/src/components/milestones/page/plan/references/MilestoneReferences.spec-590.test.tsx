@@ -137,19 +137,21 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     const user = userEvent.setup();
     const { onChanged } = renderRefs([existing]);
     const row = await openRow(user);
+    const doc = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit';
     await user.click(within(row).getByLabelText('Link'));
-    await user.paste('https://docs.google.com/document/d/1AbC/Launch%20plan.docx');
+    await user.paste(doc);
 
     expect(within(row).getByRole('button', { name: 'Kind: document, change' })).toHaveTextContent('Document');
-    expect(within(row).getByLabelText('Label')).toHaveValue('Launch plan');
+    const label = within(row).getByLabelText('Label');
+    expect(label).toHaveValue('Google Doc');
+    expect(label).toHaveAttribute('placeholder', 'Label');
+    // A screen reader hears what the paste filled in.
+    expect(within(row).getByRole('status')).toHaveTextContent('Document · Google Doc');
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', {
-      references: [
-        existing,
-        { kind: 'document', label: 'Launch plan', url: 'https://docs.google.com/document/d/1AbC/Launch%20plan.docx' },
-      ],
+      references: [existing, { kind: 'document', label: 'Google Doc', url: doc }],
     });
     expect(screen.queryByTestId('milestone-reference-new')).toBeNull();
     expect(screen.getByRole('button', { name: ADD_REFERENCE })).toHaveFocus();
@@ -263,14 +265,104 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     const row = await openRow(user);
     await user.type(within(row).getByLabelText('Link'), 'ftp://example.test/notes{Enter}');
 
-    expect(await within(row).findByRole('alert')).toHaveTextContent('Reference 1: only http and https links are accepted');
+    // The row is the reference's own place: no "Reference 1:" prefix, and a capital.
+    expect(await within(row).findByRole('alert')).toHaveTextContent(/^Only http and https links are accepted$/);
     expect(within(row).getByLabelText('Link')).toHaveValue('ftp://example.test/notes');
     expect(within(row).getByLabelText('Link')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(row).getByLabelText('Link')).toHaveAccessibleDescription('Only http and https links are accepted');
+    expect(within(row).getByLabelText('Label')).not.toHaveAttribute('aria-invalid');
     expect(onChanged).not.toHaveBeenCalled();
 
+    // Editing clears the refusal.
     await user.clear(within(row).getByLabelText('Link'));
+    expect(within(row).queryByRole('alert')).toBeNull();
+    expect(within(row).getByLabelText('Link')).not.toHaveAttribute('aria-invalid');
     await user.type(within(row).getByLabelText('Link'), 'https://example.test/notes{Enter}');
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('marks only the field a refusal is about: the label, or the note (ac-17)', async () => {
+    tagAc(AC(17));
+    api.updateMilestone
+      .mockRejectedValueOnce(new ApiError(400, 'Reference 1: the label cannot be empty'))
+      .mockRejectedValueOnce(new ApiError(400, 'Reference 1: the note must be at most 1,000 characters'));
+    const user = userEvent.setup();
+    renderRefs();
+    const row = await openRow(user);
+    await user.type(within(row).getByLabelText('Link'), 'https://example.test/notes');
+    await user.clear(within(row).getByLabelText('Label'));
+    await user.type(within(row).getByLabelText('Link'), '{Enter}');
+    expect(await within(row).findByRole('alert')).toHaveTextContent(/^The label cannot be empty$/);
+    expect(within(row).getByLabelText('Label')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(row).getByLabelText('Link')).not.toHaveAttribute('aria-invalid');
+
+    await user.type(within(row).getByLabelText('Label'), 'Notes');
+    await user.click(within(row).getByRole('button', { name: '+ Add a note' }));
+    await user.type(within(row).getByLabelText('Note'), 'y{Enter}');
+    expect(await within(row).findByRole('alert')).toHaveTextContent(/^The note must be at most 1,000 characters$/);
+    expect(within(row).getByLabelText('Note')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(row).getByLabelText('Label')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('guesses afresh once the link is cleared, even after a kind was chosen or the label edited (ac-17)', async () => {
+    tagAc(AC(17));
+    const user = userEvent.setup();
+    renderRefs();
+    const row = await openRow(user);
+    const link = within(row).getByLabelText('Link');
+    await user.type(link, 'https://example.test/first');
+    await user.click(within(row).getByRole('button', { name: 'Kind: link, change' }));
+    await user.click(within(row).getByRole('menuitemradio', { name: 'Document' }));
+    await user.clear(within(row).getByLabelText('Label'));
+    await user.type(within(row).getByLabelText('Label'), 'Mine');
+    await user.clear(link);
+    await user.click(link);
+    await user.paste('https://example.test/notes/PLAN.md');
+    expect(within(row).getByRole('button', { name: 'Kind: markdown file, change' })).toBeInTheDocument();
+    expect(within(row).getByLabelText('Label')).toHaveValue('PLAN');
+  });
+
+  it('a label cleared by hand is filled again from the next link (ac-17)', async () => {
+    tagAc(AC(17));
+    const user = userEvent.setup();
+    renderRefs();
+    const row = await openRow(user);
+    await user.type(within(row).getByLabelText('Link'), 'https://example.test/first');
+    await user.clear(within(row).getByLabelText('Label'));
+    await user.type(within(row).getByLabelText('Link'), '-draft');
+    expect(within(row).getByLabelText('Label')).toHaveValue('first-draft');
+  });
+
+  it('Esc and Cancel wait while the add is in flight, so its refusal is still shown (ac-17)', async () => {
+    tagAc(AC(17));
+    let reject: (e: unknown) => void = () => {};
+    api.updateMilestone.mockImplementationOnce(() => new Promise((_, r) => (reject = r)));
+    const user = userEvent.setup();
+    renderRefs();
+    const row = await openRow(user);
+    await user.type(within(row).getByLabelText('Link'), 'https://example.test/notes{Enter}');
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('milestone-reference-new')).toBe(row);
+    reject(new ApiError(400, 'Reference 1: the label must be plain text'));
+    expect(await within(row).findByRole('alert')).toHaveTextContent('The label must be plain text');
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('Esc while the add is in flight does not lose the save: the row closes when it lands (ac-17)', async () => {
+    tagAc(AC(17));
+    let resolve: (v: unknown) => void = () => {};
+    api.updateMilestone.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    const { onChanged } = renderRefs();
+    const row = await openRow(user);
+    await user.type(within(row).getByLabelText('Link'), 'https://example.test/notes{Enter}');
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('milestone-reference-new')).toBe(row);
+    resolve(OK);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('milestone-reference-new')).toBeNull();
+    expect(screen.getByRole('button', { name: ADD_REFERENCE })).toHaveFocus();
   });
 
   it('Esc discards the row, writes nothing and gives focus back to the add link (ac-17)', async () => {
@@ -321,6 +413,18 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     expect(api.updateMilestone).toHaveBeenCalledTimes(1);
     resolve(OK);
     await waitFor(() => expect(screen.queryByTestId('milestone-reference-new')).toBeNull());
+  });
+
+  it('after the save that reaches 50, focus goes to the line saying why there is no add (ac-17)', async () => {
+    tagAc(AC(17));
+    api.updateMilestone.mockResolvedValueOnce(OK);
+    const user = userEvent.setup();
+    renderRefs(Array.from({ length: 49 }, (_, i) => ref(`R${i}`, `https://example.test/${i}`)));
+    const row = await openRow(user);
+    await user.type(within(row).getByLabelText('Link'), 'https://example.test/fiftieth{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('milestone-reference-new')).toBeNull());
+    expect(screen.queryByRole('button', { name: ADD_REFERENCE })).toBeNull();
+    expect(screen.getByText(/at most 50 references/)).toHaveFocus();
   });
 });
 
