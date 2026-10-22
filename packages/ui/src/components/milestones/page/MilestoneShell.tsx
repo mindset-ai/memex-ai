@@ -39,8 +39,8 @@ export interface MilestoneShellProps {
 
 /**
  * Button's secondary variant at the default size, on a link (it navigates). Copied from
- * components/ui/Button.tsx: its base classes, `variantClasses.secondary` and
- * `sizeClasses.md`. Keep the three in step if Button's change.
+ * components/ui/Button.tsx: its base classes, the `secondary` entry of `variantClasses` and
+ * the `md` entry of `sizeClasses`. Keep the three in step if Button's change.
  */
 const SECONDARY_BUTTON =
   'inline-flex items-center rounded-lg bg-btn-secondary px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-btn-secondary-hover';
