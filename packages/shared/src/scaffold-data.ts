@@ -2951,8 +2951,19 @@ function nameOf(by: string | null): string | null {
 /** The reason as the templates splice it: one line, its own closing
  *  punctuation dropped (the template supplies the full stop), never blank. */
 function reasonOf(reason: string): string {
-  const text = oneLine(reason).replace(/[.!?…]+$/u, '').trimEnd();
+  const text = stripTrailingPunctuation(oneLine(reason)).trimEnd();
   return text === '' ? NO_REASON_GIVEN : text;
+}
+
+const CLOSING_PUNCTUATION = new Set(['.', '!', '?', '…']);
+
+/** Drop the closing run of `.!?…`. A linear scan from the end, not an anchored
+ *  `[.!?…]+$` regex: the reason is user text, and that pattern backtracks
+ *  quadratically on a long run of punctuation followed by another character. */
+function stripTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && CLOSING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
 }
 
 /** One segmenter for the process: constructing one per call is the costly part.
