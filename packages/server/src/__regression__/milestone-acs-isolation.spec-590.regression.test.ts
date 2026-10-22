@@ -14,6 +14,12 @@
 // `ac(verb: "create" | "update")` refusing a milestone ref is already pinned (ac-26) in
 // mcp/milestones-tools.spec-590.integration.test.ts and is not repeated here.
 //
+// spec-591 (ac-17, t-3) widens it to sign-off: accepting, accepting with an exception,
+// withdrawing, linking covering Specs and adding or removing evidence leave the same
+// snapshot unchanged, and the source scan also refuses `milestone_ac_specs` and
+// `milestone_ac_evidence` (the two dec-7 tables). The positive controls stay, and one
+// more shows the scan's pattern does match a module that names the new tables.
+//
 // TAGGED with tagAc → emits to the PROD memex.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,7 +28,7 @@ import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { documents, milestoneAcs } from "../db/schema.js";
+import { documents, milestoneAcEvidence, milestoneAcSpecs, milestoneAcs } from "../db/schema.js";
 import { createMcpServer } from "../mcp/tools.js";
 import { memexSlugsById } from "../mcp/refs.js";
 import { createAc } from "../services/acs.js";
@@ -32,6 +38,8 @@ import { assessPhaseTransition } from "../services/phase-assessment.js";
 import { listDoneGateBlockers } from "../services/done-gate.js";
 import { listDriftInbox } from "../services/drift-inbox.js";
 import { addMilestoneAc, createMilestone, editMilestoneAc } from "../services/milestones/index.js";
+import { setMilestoneAcAcceptance } from "../services/milestones/acceptance.js";
+import { editMilestoneAcEvidence } from "../services/milestones/evidence.js";
 import {
   cleanupMilestoneFixtures,
   linkTag,
@@ -42,6 +50,10 @@ import {
 } from "../services/milestones/__test__/fixtures.js";
 
 const AC_26 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-26";
+const AC_17 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-17";
+// What no AC-tooling module may name: spec-590's table and spec-591's two (dec-7), by
+// SQL name or by Drizzle symbol.
+const MILESTONE_AC_TABLES = /milestone_acs|milestoneAcs|milestone_ac_specs|milestoneAcSpecs|milestone_ac_evidence|milestoneAcEvidence/;
 const SERVER_SRC = join(__dirname, "..");
 
 interface ToolResult {
@@ -142,6 +154,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
 
   it("positive control: the same snapshot moves when a Spec AC is added, so the comparison can fail", async () => {
     tagAc(AC_26);
+    tagAc(AC_17);
     const before = await snapshot();
     await createAc({ memexId: fx.memexId, briefId: spec.id, kind: "implementation", statement: "A second Spec AC" });
     const after = await snapshot();
@@ -154,6 +167,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
 
   it("positive control: the Drift Inbox, done-gate and revised-elsewhere joins move in this fixture too", async () => {
     tagAc(AC_26);
+    tagAc(AC_17);
     const before = await snapshot();
     const decision = await createDecision(fx.memexId, spec.id, "Positive-control decision");
     await resolveDecision(fx.memexId, decision.id, "Restate the criteria it touches.");
@@ -222,8 +236,11 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     expect(await planRevisionCount()).toBe(proposalsBefore);
   });
 
+  // Named as spec-590 named it (its test identifier on ac-26); the pattern now also
+  // covers the two sign-off tables (spec-591 ac-17).
   it("no AC-tooling module names milestone_acs, so no join can reach a milestone AC", () => {
     tagAc(AC_26);
+    tagAc(AC_17);
     const modules = [
       "services/acs.ts",
       "services/analytics.ts",
@@ -237,7 +254,68 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     for (const m of modules) {
       const src = readFileSync(join(SERVER_SRC, m), "utf8");
       expect(src.length, m).toBeGreaterThan(0);
-      expect(src, m).not.toMatch(/milestone_acs|milestoneAcs/);
+      expect(src, m).not.toMatch(MILESTONE_AC_TABLES);
     }
+  });
+
+  it("positive control: the scan's pattern matches the modules that do name each table, so it can fail", () => {
+    tagAc(AC_17);
+    const writers: Array<[string, RegExp]> = [
+      ["services/milestones/acs.ts", /milestoneAcs/],
+      ["services/milestones/evidence.ts", /milestoneAcSpecs/],
+      ["services/milestones/evidence.ts", /milestoneAcEvidence/],
+      ["services/milestones/acceptance.ts", /milestoneAcs/],
+    ];
+    for (const [m, table] of writers) {
+      const src = readFileSync(join(SERVER_SRC, m), "utf8");
+      expect(src, m).toMatch(table);
+      expect(src, m).toMatch(MILESTONE_AC_TABLES);
+    }
+    for (const name of ["milestone_ac_specs", "milestone_ac_evidence", "milestoneAcSpecs", "milestoneAcEvidence"]) {
+      expect(`select * from ${name}`).toMatch(MILESTONE_AC_TABLES);
+    }
+  });
+});
+
+describe("spec-591 ac-17: accepting milestone ACs and adding their evidence leaves AC tooling unchanged", () => {
+  it("accept, accept with an exception, withdraw, covering Specs and evidence notes move no AC-tooling read", async () => {
+    tagAc(AC_17);
+    const before = await snapshot();
+    expect(before.listAcs.isError, before.listAcs.text).toBe(false);
+
+    const ctx = { actorUserId: fx.actor.id, channel: "rest_ui" as const };
+    const agent = { actorUserId: fx.actor.id, channel: "mcp" as const };
+    const plain = await addMilestoneAc(ctx, fx.memexId, msHandle, "Orders ship the same day");
+    const excepted = await addMilestoneAc(ctx, fx.memexId, msHandle, "Every order has a receipt");
+    const withdrawn = await addMilestoneAc(ctx, fx.memexId, msHandle, "Invoices reach the customer");
+    // The fixture's Spec covers each one: a covering link is exactly where a wandering
+    // join from that Spec's ACs to a milestone AC would start.
+    for (const ac of [plain, excepted, withdrawn]) {
+      await editMilestoneAcEvidence(agent, fx.memexId, msHandle, ac.seq, {
+        covers: [spec.handle],
+        add: "Proven by the checkout suite: https://example.test/ci/1",
+      });
+    }
+    const removable = await editMilestoneAcEvidence(ctx, fx.memexId, msHandle, plain.seq, { add: "A note to remove" });
+    await editMilestoneAcEvidence(ctx, fx.memexId, msHandle, plain.seq, { remove: removable.added?.id as string });
+    await setMilestoneAcAcceptance(ctx, fx.memexId, msHandle, plain.seq, { kind: "accept", note: "Looks right" });
+    await setMilestoneAcAcceptance(ctx, fx.memexId, msHandle, excepted.seq, {
+      kind: "accept",
+      exception: "Paper receipts are a follow-up",
+    });
+    await setMilestoneAcAcceptance(ctx, fx.memexId, msHandle, withdrawn.seq, { kind: "accept" });
+    await setMilestoneAcAcceptance(ctx, fx.memexId, msHandle, withdrawn.seq, { kind: "withdraw" });
+
+    // The writes landed (so an unchanged snapshot is not an empty test)…
+    const [{ links, notes }] = (await db.execute(
+      sql`SELECT (SELECT count(*)::int FROM ${milestoneAcSpecs} WHERE memex_id = ${fx.memexId}) AS links,
+                 (SELECT count(*)::int FROM ${milestoneAcEvidence} WHERE memex_id = ${fx.memexId}) AS notes`,
+    )) as unknown as Array<{ links: number; notes: number }>;
+    expect(links).toBe(3);
+    expect(notes).toBe(4);
+    // …and no AC-tooling surface moved.
+    const after = await snapshot();
+    expect(after).toEqual(before);
+    expect(after.listAcs.text).not.toMatch(/Orders ship|Every order has|Invoices reach|Paper receipts/);
   });
 });
