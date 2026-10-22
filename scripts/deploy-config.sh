@@ -165,7 +165,7 @@ export GOOGLE_CLIENT_ID EMAIL_FROM SLACK_CLIENT_ID
 # wired into Cloud Run via the ${VAR+...} optional pattern in packages/server/deploy.sh.
 export EMAIL_ACTIVATION_FROM EMAIL_ACTIVATION_REPLY_TO EMAIL_SENDER_NAME
 # HIDDEN_FEATURES — comma-separated feature slugs to hide on this environment
-# (e.g. 'scaffold,spec-pause,pulse'). Read at runtime by the server's
+# (e.g. 'scaffold,pulse'). Read at runtime by the server's
 # getHiddenFeatures() (packages/server/src/services/auth.ts). Hiding is
 # per-environment, all-or-nothing, and FAIL-OPEN: unset or empty => nothing
 # hidden. To hide features on an environment, set HIDDEN_FEATURES in that

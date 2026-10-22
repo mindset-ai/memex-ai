@@ -11,7 +11,7 @@ Element.prototype.scrollIntoView = () => {};
 // spec-136: Node 22+/25 ship an experimental built-in `localStorage` global that,
 // without the `--localstorage-file` flag, shadows jsdom's Storage and throws
 // "localStorage.getItem is not a function" the moment any auth/storage code runs
-// (e.g. http.ts withAutoAuth, SpecList's show-paused toggle). Install a real
+// (e.g. http.ts withAutoAuth). Install a real
 // in-memory Storage so the jsdom environment behaves like a browser. Persists
 // within a test file (matching jsdom's prior behaviour); does not auto-clear
 // between tests — suites that assert persistence clear it themselves.

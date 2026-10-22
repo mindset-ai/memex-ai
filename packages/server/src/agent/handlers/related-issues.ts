@@ -10,9 +10,9 @@ import {
 
 // spec-112 (ac-25/ac-27): rank the best-suited Specs to home a homeless Issue.
 // Semantic search over the issue text (title + body) restricted to Specs
-// (kind:'spec'). searchMemex already excludes archived + paused content; we
-// additionally drop `done` so ONLY active-phase Specs are suggested. The vector
-// arm of searchMemex runs whenever a provider is supplied — so this ranks via
+// (kind:'spec'). searchMemex already excludes archived content (a paused Spec
+// stays searchable, spec-589); we additionally drop `done` so ONLY active-phase
+// Specs are suggested. The vector arm of searchMemex runs whenever a provider is supplied — so this ranks via
 // the vector path when embeddings are configured, and falls back to FTS-only
 // otherwise (ac-27). Exported so the assist's ranking is unit-testable with an
 // injected provider without driving the whole issue(verb: "register") handler.
@@ -30,8 +30,9 @@ export async function suggestActiveSpecsForIssue(
     provider,
     limit,
   });
-  // searchMemex drops archived/paused already; exclude `done` so the
-  // suggestions are active-phase Specs only (ac-27).
+  // searchMemex drops archived already; exclude `done` so the suggestions are
+  // active-phase Specs only (ac-27). A paused Spec stays in: pausing is advisory and
+  // only stops agent work on it (spec-589 dec-1), so it is still a fair home for an Issue.
   return hits.filter((h) => h.status !== "done" && h.status !== "archived");
 }
 

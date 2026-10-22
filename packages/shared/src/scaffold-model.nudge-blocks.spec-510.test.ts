@@ -150,8 +150,12 @@ const PRE_REFACTOR = {
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
   // Also moves with the surface's size (see combinations above).
-  totalChars: 7_227_745,
-  sha256: '5699f1954aa9e65492b2a1a8b903d0829936c0b648ae091ff081a1b79a55622f',
+  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the search_memex block's last sentence
+  // no longer says paused content is excluded. Was 7_227_745 / 5699f195…; the +4,864
+  // chars are that +16-char sentence in 304 combinations. With "Archived and paused
+  // content is excluded by default." substituted back it is byte-identical to 5699f195….
+  totalChars: 7_232_609,
+  sha256: '7fe4a27b1defbc668b7da4593891db412ea2741621c94f11577df5cd231bb59e',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

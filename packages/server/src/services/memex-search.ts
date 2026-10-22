@@ -42,8 +42,10 @@
 // their parent doc; decision hits are atomic. The search method (FTS vs
 // vector) is recorded per-result for debug / telemetry.
 //
-// Archived and paused content is excluded by default (per b-34 spec
-// requirement); `includeArchived: true` opts back in.
+// Archived content is excluded by default (per b-34 spec requirement);
+// `includeArchived: true` opts back in. Paused Specs are always included:
+// spec-589's pause stops agent work, never visibility (dec-1), so no lane
+// filters on documents.paused_at.
 //
 // Handhold demo specs (documents.is_demo) are excluded UNCONDITIONALLY from
 // every arm (spec-178 t-11 / dec-11, ac-36). This reverses the earlier
@@ -308,8 +310,8 @@ export async function searchMemex(
 // Visibility posture matches the content tier EXACTLY: archived and demo
 // (`is_demo`) docs excluded, drafts included (NO status filter). Both arms get it
 // from the queries they share with the content tier — lookupByHandle and
-// runSpecTitleMatch. There is no separate "paused" state: archived_at is the only
-// visibility column. The route projects these MemexSearchHit[] through the same
+// runSpecTitleMatch. archived_at is the only visibility column: a paused Spec
+// (spec-589) is a normal jump target. The route projects these MemexSearchHit[] through the same
 // public, UUID-stripped shape as content.
 
 // Cap on title-substring jump hits. The jump lane is a short, high-signal list;
@@ -436,7 +438,7 @@ export async function resolveJumpTo(
 // Specs assigned to them in THIS memex as navigable hits. The assignment data
 // itself comes from the spec-118 doc_assignees relation
 // (doc-assignees.ts:listSpecsAssignedToUser, which applies the same
-// archived/paused exclusion + no-status-filter posture as the content tier).
+// archived exclusion + no-status-filter posture as the content tier).
 // Here we only own the slug/path projection — building the canonical doc path
 // so the hit is a jump target, identical to how the section/handle arms do it.
 // A Spec assigned to two matched people (an ambiguous `@al`) is deduped so it
@@ -452,7 +454,7 @@ export async function resolveAssignedSpecs(
 
   // spec-178 t-11 / dec-11 (ac-36): a demo spec must not surface in the
   // assigned lane either. listSpecsAssignedToUser (doc-assignees.ts) excludes
-  // archived/paused but not is_demo and doesn't project the flag, so resolve the
+  // archived but not is_demo and doesn't project the flag, so resolve the
   // demo doc ids for this memex in one batched read and skip them below. The
   // demo set is tiny (one per phase), so this is a cheap single round-trip.
   const demoRows = (await db.execute(sql`
