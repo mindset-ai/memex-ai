@@ -25,6 +25,10 @@
 //     spec_joined / spec_left event its reason, attributed (dec-16); no new history row.
 //   Need sections (t-16, sections.ts): addMilestoneSection writes the page's chip / own
 //     section through the ordinary section service, with the suggested type keys.
+//   Sign-off's stage machine (spec-591 t-2, stage.ts): changeMilestoneStage (Sign off,
+//     Back to In progress, Mark done with its frozen Done record, Reopen; people only, so
+//     REST alone calls it) and getMarkDoneCheck, the confirm step's read (what holds Mark
+//     done, and the dec-6 warnings: open issues, no ACs).
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -98,3 +102,9 @@ export {
 } from "./membership.js";
 export { addScopeChangeReason, type ScopeChangeReasonAdded } from "./scope-reason.js";
 export { addMilestoneSection, type MilestoneSectionInput } from "./sections.js";
+export {
+  changeMilestoneStage,
+  getMarkDoneCheck,
+  type MarkDoneCheck,
+  type MilestoneStageChanged,
+} from "./stage.js";

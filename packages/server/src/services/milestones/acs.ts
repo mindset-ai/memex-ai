@@ -4,6 +4,9 @@
 // resolver's acs branch for a milestone parent). This module adds and edits them;
 // accepting one is spec-591's, on the acceptance columns this leaves untouched.
 //
+// spec-591 dec-9: both writes are refused while the milestone is Done (assertNotDone,
+// under the row lock, before the write): its ACs are part of the frozen record.
+//
 // The seq is allocated under the milestone's row lock (lockMilestone), so two adds to
 // one milestone queue and never mint the same ac-N; milestone_acs_milestone_id_seq_unique
 // backs it. The std-32 columns carry the last writer: the adder, then each editor.
@@ -15,7 +18,7 @@ import { NotFoundError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { validateStatement } from "./input.js";
-import { lockMilestone, resolveWriteActor } from "./write-context.js";
+import { assertNotDone, lockMilestone, resolveWriteActor } from "./write-context.js";
 
 /** A milestone AC row plus its `ac-N` handle. */
 export type MilestoneAcWritten = MilestoneAc & { readonly handle: string };
@@ -45,6 +48,7 @@ export async function addMilestoneAc(
       () =>
         db.transaction(async (tx) => {
           const m = await lockMilestone(tx, memexId, milestoneHandle);
+          assertNotDone(m, "its ACs");
           const [{ next }] = await tx
             .select({ next: sql<number>`coalesce(max(${milestoneAcs.seq}), 0)::int + 1` })
             .from(milestoneAcs)
@@ -83,6 +87,7 @@ export async function editMilestoneAc(
       () =>
         db.transaction(async (tx) => {
           const m = await lockMilestone(tx, memexId, milestoneHandle);
+          assertNotDone(m, "its ACs");
           const [row] = await tx
             .update(milestoneAcs)
             .set({ statement: text, updatedAt: new Date(), ...actor })

@@ -25,6 +25,11 @@
 //     the caller's boundMilestoneFor and its write is still recorded (see the lock note
 //     below). Returns what it wrote. Runs whatever the Milestones switch says: switching
 //     off hides milestones, it never stops recording their scope.
+//     spec-591 dec-9: a join into a DONE milestone is refused here (a 409 with
+//     MILESTONE_DONE_CODE, naming the Spec and the milestone), which rolls the tag write
+//     back: a Done milestone's Specs are its frozen record. Every join route (the tag
+//     picker, MCP, "Move here") reaches it. A Spec leaving a Done milestone is allowed
+//     and recorded as ever.
 //
 //   assertTagChangeAllowed(tag, change, reader?)
 //     Before deleteTag / renameTag write (renameTag: inside its transaction, after its
@@ -51,8 +56,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
-import { ValidationError } from "../../types/errors.js";
+import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
+import { MILESTONE_DONE_CODE } from "@memex/shared";
 import { eventRow, type Tx, type WriteActor } from "./write-context.js";
 
 /** A milestone a tag is bound to, as the tag service needs it. */
@@ -158,6 +164,7 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
     .where(and(eq(documents.id, change.specId), eq(documents.memexId, change.memexId), eq(documents.docType, "spec")))
     .limit(1);
   if (!spec) return { joined: null, left: [] };
+  if (joined) await refuseJoiningDone(tx, joined, spec.handle);
 
   const actor = await actorFor(tx, change.ctx);
   const reason = change.reason?.trim() ? change.reason.trim() : null;
@@ -168,6 +175,26 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
   ];
   await tx.insert(milestoneEvents).values(rows);
   return { joined, left: leftMilestones };
+}
+
+/**
+ * spec-591 dec-9: refuse a Spec joining a Done milestone, before anything is recorded.
+ * The stage is read through the tag write's transaction, under its shared tag-scope lock,
+ * which Mark done takes EXCLUSIVE: so a join and a Mark done never interleave, and the
+ * stage read here is the committed one.
+ */
+async function refuseJoiningDone(tx: Tx, milestone: BoundMilestone, specHandle: string): Promise<void> {
+  const [row] = await tx
+    .select({ stage: milestones.stage })
+    .from(milestones)
+    .where(eq(milestones.documentId, milestone.milestoneId))
+    .limit(1);
+  if (row?.stage !== "done") return;
+  throw new ConflictError(
+    `${specHandle} can't join ${milestone.handle}: ${milestone.handle} is Done, so no Spec can join it. ` +
+      "Reopen the milestone to change this.",
+    MILESTONE_DONE_CODE,
+  );
 }
 
 /**

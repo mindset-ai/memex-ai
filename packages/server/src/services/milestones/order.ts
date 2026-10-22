@@ -92,7 +92,7 @@ import { documentTags, documents, milestones } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
-import { milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
+import { assertNotDone, milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
 
 export interface MilestoneOrdered {
   /** The milestone's documents.id. */
@@ -131,7 +131,7 @@ function validateList(specHandles: readonly string[]): void {
 /** The live milestone and its not-Done members in board order, or not-found. */
 async function readOrder(reader: Reader, memexId: string, handle: string): Promise<OrderState> {
   const [milestone] = await reader
-    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId })
+    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
     .where(
@@ -143,6 +143,9 @@ async function readOrder(reader: Reader, memexId: string, handle: string): Promi
       ),
     );
   if (!milestone) throw milestoneNotFound(handle);
+  // spec-591 dec-9: a Done milestone's order of work is part of its record. Checked on
+  // both reads, the no-op preview and the one under the Spec locks.
+  assertNotDone(milestone, "the order of its Specs");
   const rows = await reader
     .select({ id: documents.id, handle: documents.handle, boardKey: documents.boardKey })
     .from(documentTags)
