@@ -707,6 +707,10 @@ export async function listDocs(
       // orders without a second call (by key, then id — compareBoardOrder). Null for
       // non-Spec docs, which have no place on the board.
       boardKey: documents.boardKey,
+      // spec-589 dec-4: the pause flag rides every DocSummary in the same bulk select.
+      // The reason and who paused it are looked up afterwards for paused rows only
+      // (`latestPauseByDoc`), so an unpaused board pays nothing extra [std-39].
+      pausedAt: documents.pausedAt,
       sectionCount: count(docSections.id),
       // LEFT JOIN — null when the doc predates migration 0036 or the creator
       // has been deleted (FK is ON DELETE SET NULL). The React UI renders

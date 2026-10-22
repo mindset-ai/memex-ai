@@ -110,6 +110,11 @@ export interface DocSummary {
   // compared by key then id (compareBoardOrder). Always projected by listDocs; null
   // for non-Spec docs. Optional for other DocSummary constructors.
   boardKey?: string | null;
+  // spec-589 dec-4: when the open pause began; null = not paused. Always projected by
+  // listDocs, so the board and `list_docs` know which rows are paused without a second
+  // call. Who paused it and why are NOT here: callers fetch them for the paused rows
+  // only, in one batch (`latestPauseByDoc`). Optional for other DocSummary constructors.
+  pausedAt?: Date | null;
   // Set when ?include=driftCount is requested (t-19 W2). Open `commentType='drift'` count
   // joined via doc_sections.doc_id = this.id. Undefined when not requested so callers
   // that don't pass `include` aren't paying for the join.
