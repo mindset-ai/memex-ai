@@ -1,5 +1,9 @@
 -- spec-589 t-1: revert 0169 + 0170 — documents.paused_at and the three pause kinds.
 --
+-- DEPLOY THE PREVIOUS RELEASE FIRST. The current code selects and writes paused_at
+-- (listDocs, the pause services, every full-row document read), so dropping the column
+-- under it breaks those paths. Roll the service back, then run this.
+--
 -- Dropping the column un-pauses every paused Spec and milestone. The journal rows are
 -- KEPT: spec_lifecycle_events is write-once (spec-566 dec-3), so this revert deletes
 -- nothing from it. The narrower kind CHECK goes back NOT VALID and is deliberately left

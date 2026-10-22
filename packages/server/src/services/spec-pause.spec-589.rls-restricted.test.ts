@@ -9,12 +9,12 @@
 // TAGGED with tagAc → emits to the PROD memex.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, specLifecycleEvents } from "../db/schema.js";
 import { NotFoundError } from "../types/errors.js";
-import type { RequestCtx } from "./mutate.js";
+import type { PauseCtx } from "./spec-pause.js";
 import { hasPauseOverride, latestPauseByDoc, pauseSpec, proceedPausedSpec, unpauseSpec } from "./spec-pause.js";
 import {
   cleanupMilestoneFixtures,
@@ -49,7 +49,7 @@ async function stateOf(memexId: string, docId: string) {
 describe("spec-589 t-1 under memex_app", () => {
   it("pauses, proceeds and unpauses in its own Memex with no tenant context set by the caller", async () => {
     tagAc(AC_12);
-    const ctx: RequestCtx = { actorUserId: a.actor.id, channel: "mcp" };
+    const ctx: PauseCtx = { actorUserId: a.actor.id, channel: "mcp" };
     const spec = await seedSpec(a.memexId);
 
     const paused = await pauseSpec(a.memexId, spec.id, "parked under RLS", ctx);
@@ -73,7 +73,7 @@ describe("spec-589 t-1 under memex_app", () => {
   it("cannot reach another Memex's Spec: NotFoundError, nothing written, nothing read", async () => {
     tagAc(AC_12);
     tagAc(AC_13);
-    const ctx: RequestCtx = { actorUserId: a.actor.id, channel: "mcp" };
+    const ctx: PauseCtx = { actorUserId: a.actor.id, channel: "mcp" };
     const foreign = await seedSpec(b.memexId);
 
     expect(await pauseSpec(a.memexId, foreign.id, "cross-tenant", ctx).then(() => null, (e: unknown) => e)).toBeInstanceOf(
@@ -85,5 +85,28 @@ describe("spec-589 t-1 under memex_app", () => {
     await pauseSpec(b.memexId, foreign.id, "home tenant", { actorUserId: b.actor.id, channel: "mcp" });
     expect((await latestPauseByDoc(a.memexId, [foreign.id])).size).toBe(0);
     expect((await latestPauseByDoc(b.memexId, [foreign.id])).get(foreign.id)?.reason).toBe("home tenant");
+  });
+
+  it("RLS itself hides another Memex's pause row and Spec, with no app-level memex filter in the query", async () => {
+    tagAc(AC_13);
+    const foreign = await seedSpec(b.memexId);
+    const paused = await pauseSpec(b.memexId, foreign.id, "home tenant only", { actorUserId: b.actor.id, channel: "mcp" });
+    const eventId = paused.event!.id;
+
+    // Raw selects by primary key only — no `memex_id = …` clause — so the only thing
+    // that can hide the rows is the memex_isolation policy [std-36].
+    const probe = (memexId: string) =>
+      runWithMemexId(memexId, async () => ({
+        events: (await db.execute(sql`SELECT id FROM spec_lifecycle_events WHERE id = ${eventId}`)) as unknown as unknown[],
+        docs: (await db.execute(sql`SELECT id FROM documents WHERE id = ${foreign.id}`)) as unknown as unknown[],
+      }));
+
+    const fromA = await probe(a.memexId);
+    expect(fromA.events).toHaveLength(0);
+    expect(fromA.docs).toHaveLength(0);
+    // Positive control: the same queries in the owning Memex see both rows.
+    const fromB = await probe(b.memexId);
+    expect(fromB.events).toHaveLength(1);
+    expect(fromB.docs).toHaveLength(1);
   });
 });

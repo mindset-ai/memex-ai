@@ -28,6 +28,7 @@
 // `regenerateSectionContentTx`: a tx-helper reached only from inside a mutate()
 // callback, which the callback-scoped heuristic cannot follow.
 
+import type { SQL } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
 import {
   specLifecycleEvents,
@@ -74,6 +75,14 @@ export interface LifecycleEventInput {
   /** Denormalised at write [std-32] so a later rename cannot rewrite history. */
   actorName?: string | null;
   channel: "rest_ui" | "mcp" | "in_app_agent" | "server";
+  /**
+   * spec-589 — WHEN, stamped by the caller. Omit it and the column default applies
+   * (now(): the time the enclosing transaction BEGAN), which is what every other writer
+   * keeps. The pause acts pass a clock_timestamp() taken after they hold the Spec row
+   * lock, so racing acts are recorded in the order they committed; it is a SQL
+   * expression so the timestamp keeps its microseconds.
+   */
+  createdAt?: Date | SQL;
 }
 
 /**
@@ -121,6 +130,8 @@ export async function recordLifecycleEvent(
       actorUserId: input.actorUserId ?? null,
       actorName: input.actorName ?? null,
       channel: input.channel,
+      // Only when stamped by the caller; otherwise the column default stands.
+      ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
     })
     .returning();
 

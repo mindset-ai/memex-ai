@@ -363,7 +363,9 @@ export interface ToolCtx {
  * 'mcp' for the same reason the dispatch layer does — a hand-rolled test ctx
  * without a channel is the MCP server) plus the per-client session id.
  */
-export function reqCtx(ctx: ToolCtx): RequestCtx {
+// The return type names the channel as always present (it is: defaulted to 'mcp'
+// below), so services that require a threaded channel — spec-589's PauseCtx — accept it.
+export function reqCtx(ctx: ToolCtx): RequestCtx & { readonly channel: NonNullable<RequestCtx["channel"]> } {
   return {
     actorUserId: ctx.userId,
     ...(ctx.userName !== undefined ? { actorName: ctx.userName } : {}),

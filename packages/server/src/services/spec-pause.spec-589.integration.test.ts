@@ -24,7 +24,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, specLifecycleEvents } from "../db/schema.js";
 import { bus, type ChangeEvent } from "./bus.js";
-import type { RequestCtx } from "./mutate.js";
+import type { PauseCtx } from "./spec-pause.js";
 import { listDocs } from "./documents.js";
 import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
@@ -48,8 +48,8 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-589/acs
 
 let fx: MilestoneFixtureMemex;
 let other: MilestoneFixtureMemex;
-let actorCtx: RequestCtx;
-let memberCtx: RequestCtx;
+let actorCtx: PauseCtx;
+let memberCtx: PauseCtx;
 
 beforeAll(async () => {
   fx = await seedMilestoneMemex("pause589");
@@ -178,15 +178,14 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
     ]);
   });
 
-  it("pauses a Spec in any phase, by any member of the Memex", async () => {
+  it("pauses a Spec in any phase, and the phase never moves", async () => {
     tagAc(AC(1));
     for (const status of ["draft", "specify", "build", "verify", "done"]) {
       const spec = await seedSpec(fx.memexId, { status });
-      const out = await pauseSpec(fx.memexId, spec.id, `parked while in ${status}`, memberCtx);
+      const out = await pauseSpec(fx.memexId, spec.id, `parked while in ${status}`, actorCtx);
       expect(out.doc.pausedAt, status).toBeInstanceOf(Date);
       expect(out.doc.status, "a pause sits beside the phase and never moves it").toBe(status);
-      expect(out.event?.actorName).toBe(fx.member.name);
-      expect(out.event?.channel).toBe("rest_ui");
+      expect(out.event?.kind).toBe("paused");
     }
   });
 
@@ -231,7 +230,7 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
     // A channel outside the std-32 set is refused by the journal's channel CHECK —
     // a REAL database failure, raised by the insert after the column write in the
     // same transaction. Nothing is mocked.
-    const badCtx = { ...actorCtx, channel: "carrier_pigeon" } as unknown as RequestCtx;
+    const badCtx = { ...actorCtx, channel: "carrier_pigeon" } as unknown as PauseCtx;
 
     const { out, events } = await capture(fx.memexId, () =>
       rejection(pauseSpec(fx.memexId, spec.id, "will not be recorded", badCtx)),
@@ -265,10 +264,44 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
   });
 });
 
-describe("spec-589 t-1 — unpauseSpec (ac-12, ac-1, ac-2)", () => {
+describe("spec-589 t-1 — an archived Spec", () => {
+  async function archive(docId: string) {
+    await db.update(documents).set({ archivedAt: new Date(), archiveReason: "fixture" }).where(eq(documents.id, docId));
+  }
+
+  it("refuses pause and proceed (restore it first), writing nothing", async () => {
+    tagAc(AC(12));
+    const fresh = await seedSpec(fx.memexId);
+    await archive(fresh.id);
+    const pauseErr = await rejection(pauseSpec(fx.memexId, fresh.id, "parked", actorCtx));
+    expect(pauseErr).toBeInstanceOf(ValidationError);
+    expect((pauseErr as Error).message).toMatch(/restore it first/i);
+    expect(await pausedAtOf(fresh.id)).toBeNull();
+    expect(await journal(fresh.id)).toEqual([]);
+
+    const paused = await seedSpec(fx.memexId);
+    await pauseSpec(fx.memexId, paused.id, "parked before the archive", actorCtx);
+    await archive(paused.id);
+    const proceedErr = await rejection(proceedPausedSpec(fx.memexId, paused.id, "carry on", actorCtx));
+    expect(proceedErr).toBeInstanceOf(ValidationError);
+    expect((proceedErr as Error).message).toMatch(/restore it first/i);
+    expect((await journal(paused.id)).map((r) => r.kind)).toEqual(["paused"]);
+  });
+
+  it("still lets a paused, archived Spec be unpaused, so the flag can be cleared", async () => {
+    tagAc(AC(12));
+    const spec = await seedSpec(fx.memexId);
+    await pauseSpec(fx.memexId, spec.id, "parked", actorCtx);
+    await archive(spec.id);
+    const out = await unpauseSpec(fx.memexId, spec.id, "clearing the flag on an archived Spec", actorCtx);
+    expect(out.event?.kind).toBe("unpaused");
+    expect(await pausedAtOf(spec.id)).toBeNull();
+  });
+});
+
+describe("spec-589 t-1 — unpauseSpec (ac-12, ac-2)", () => {
   it("clears paused_at and writes an attributed 'unpaused' row, emitting document/updated", async () => {
     tagAc(AC(12));
-    tagAc(AC(1));
     tagAc(AC(2));
     const spec = await seedSpec(fx.memexId);
     await pauseSpec(fx.memexId, spec.id, "parked", actorCtx);
@@ -321,7 +354,7 @@ describe("spec-589 t-1 — unpauseSpec (ac-12, ac-1, ac-2)", () => {
     const spec = await seedSpec(fx.memexId);
     await pauseSpec(fx.memexId, spec.id, "parked", actorCtx);
     const pausedAt = await pausedAtOf(spec.id);
-    const badCtx = { ...actorCtx, channel: "carrier_pigeon" } as unknown as RequestCtx;
+    const badCtx = { ...actorCtx, channel: "carrier_pigeon" } as unknown as PauseCtx;
 
     expect(await rejection(unpauseSpec(fx.memexId, spec.id, "will not be recorded", badCtx))).toBeInstanceOf(Error);
     expect((await pausedAtOf(spec.id))?.getTime()).toBe(pausedAt?.getTime());

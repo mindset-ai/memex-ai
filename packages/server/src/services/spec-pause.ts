@@ -17,6 +17,16 @@
 // `recordLifecycleEvent` throws, so a failed journal insert fails the act and rolls the
 // column back with it: the flag and the record can never disagree.
 //
+// ── The record reads in commit order ──
+//
+// Every act takes the Spec row lock FIRST (`SELECT … FOR UPDATE`, the first statement
+// after tenant setup), then stamps ONE time with clock_timestamp() and uses it for both
+// paused_at and the journal row's created_at. The journal's own default, now(), is the
+// time the transaction BEGAN, not the time it got the row: two racing acts could then be
+// recorded out of the order they committed — a proceed surviving a re-pause that
+// committed after it, or paused_at set while the journal reads closed. Stamping after
+// the lock means the later committer always carries the later time (review MEDIUM-1).
+//
 // ── What this module does NOT do ──
 //
 // Authorise. "Anyone in the Memex can pause or unpause" (c-8) is the ordinary write
@@ -25,7 +35,7 @@
 // every read and write to the named Memex, so a document outside it is a NotFoundError
 // [std-7], never a write.
 
-import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import {
   documents,
@@ -35,7 +45,7 @@ import {
 } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { resolveActorColumns } from "./actor.js";
-import { recordLifecycleEvent, type LifecycleEventKind } from "./lifecycle-journal.js";
+import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "./mutate.js";
 
 /**
@@ -44,6 +54,14 @@ import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "./mutate.
  * not a place to re-argue the Spec; the cap also bounds the agent header line (dec-5).
  */
 export const PAUSE_REASON_MAX_LENGTH = 280;
+
+/**
+ * The ctx every act takes: a RequestCtx whose channel is REQUIRED [std-32]. A caller
+ * that has not threaded its surface fails to compile, rather than being journaled under
+ * a default. `reqCtx` (agent tools) and `actorCtx` (REST, via the session user) both
+ * return this shape.
+ */
+export type PauseCtx = RequestCtx & { readonly channel: NonNullable<RequestCtx["channel"]> };
 
 /** What a pause, unpause or proceed did. */
 export interface PauseActResult {
@@ -65,13 +83,18 @@ export interface PauseInfo {
   readonly reason: string;
 }
 
-/** The two fields of a journal row `pausedDurationMs` reads. */
+/**
+ * The two fields of a journal row `pausedDurationMs` reads. `kind` is a plain string so
+ * rows read straight from spec_lifecycle_events (where it is `text`) can be passed in.
+ */
 export interface PauseJournalRow {
-  readonly kind: LifecycleEventKind | string;
+  readonly kind: string;
   readonly createdAt: Date;
 }
 
 type PauseAct = "pause" | "unpause" | "proceed";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // ── Validation, hoisted above every write [std-53] ──────────────────────────────
 
@@ -113,6 +136,34 @@ async function findPausableSpec(memexId: string, docId: string): Promise<Doc> {
   return doc;
 }
 
+/**
+ * Pause and proceed start or extend work on a Spec, which an archived Spec is not open
+ * to. Unpause is deliberately NOT refused, so a pause left on an archived Spec can
+ * still be cleared.
+ */
+function refuseArchived(doc: Doc, act: "pause" | "proceed"): void {
+  if (doc.archivedAt) {
+    throw new ValidationError(`${doc.handle} is archived, so it can't be ${act === "pause" ? "paused" : "worked on"}. Restore it first.`);
+  }
+}
+
+/**
+ * The first statement of every act's transaction: lock the Spec row, then take the
+ * act's ONE timestamp. Stamped after the lock, so it orders acts by commit (see the
+ * module header). Returned as text and cast back in SQL so microseconds survive — a
+ * JS Date would round them away and let two quick acts tie.
+ */
+async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<{ row: Doc; at: SQL }> {
+  const [row] = await tx
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
+    .for("update");
+  if (!row) throw new NotFoundError(`Document ${docId} not found`);
+  const [stamp] = (await tx.execute(sql`SELECT clock_timestamp()::text AS at`)) as unknown as Array<{ at: string }>;
+  return { row, at: sql`${stamp!.at}::timestamptz` };
+}
+
 /** The one bus key every act emits: the Spec changed [std-8]. */
 function updatedKey(memexId: string, doc: Doc, narrative: string, paused: boolean): ChangeKey {
   return {
@@ -126,16 +177,30 @@ function updatedKey(memexId: string, doc: Doc, narrative: string, paused: boolea
 }
 
 /** WHO and HOW for the journal row [std-32], resolved before the transaction opens. */
-async function journalActor(ctx: RequestCtx) {
+async function journalActor(ctx: PauseCtx) {
   const actor = await resolveActorColumns(ctx);
-  return {
-    actorUserId: actor.actorUserId,
-    actorName: actor.actorName,
-    // The same fallback every lifecycle-journal writer uses (the done-gate override,
-    // the reopen). mutate()'s event still carries the ctx's own channel, so a caller
-    // that threaded none is flagged at the activity sink (spec-122 ac-21), not hidden.
-    channel: ctx.channel ?? ("server" as const),
-  };
+  return { actorUserId: actor.actorUserId, actorName: actor.actorName, channel: ctx.channel };
+}
+
+/**
+ * Thrown inside unpause's transaction when the pause ended while it waited for the row
+ * (a competing unpause committed first). Caught outside mutate(), so the act becomes the
+ * same silent no-op as the pre-check path instead of emitting an `unpaused` event
+ * attributed to someone whose act changed nothing. Never escapes this module.
+ */
+class NothingToUnpause extends Error {
+  constructor(readonly doc: Doc) {
+    super("nothing to unpause");
+  }
+}
+
+/** The documented unpause no-op: nothing written, nothing emitted. */
+function unpauseNoOp(ctx: PauseCtx, memexId: string, doc: Doc): Promise<Mutated<PauseActResult>> {
+  // silent: nothing is written — the Spec already is what the call asks for, so there
+  // is no change for any subscriber to see [std-8 §5, as restoreDoc].
+  return mutate(ctx, updatedKey(memexId, doc, `unpaused ${doc.handle}`, false), async () => ({ doc, event: null }), {
+    silent: true,
+  });
 }
 
 // ── The three acts ──────────────────────────────────────────────────────────────
@@ -146,33 +211,36 @@ async function journalActor(ctx: RequestCtx) {
  * Sets `paused_at` and writes a `paused` journal row in one transaction. Re-pausing an
  * already-paused Spec keeps the original `paused_at` (the pause is still the same
  * interval, ac-14) and adds a row carrying the new reason, which every reader then
- * shows as the latest. A Spec in any phase can be paused; the phase never moves.
+ * shows as the latest. A Spec in any phase can be paused; the phase never moves. An
+ * archived Spec is refused.
  */
 export async function pauseSpec(
   memexId: string,
   docId: string,
   reason: string,
-  ctx: RequestCtx = {},
+  ctx: PauseCtx,
 ): Promise<Mutated<PauseActResult>> {
   const why = validateReason(reason, "pause");
   return runWithMemexId(memexId, async () => {
     const doc = await findPausableSpec(memexId, docId);
+    refuseArchived(doc, "pause");
     const actor = await journalActor(ctx);
     return mutate(ctx, updatedKey(memexId, doc, `paused ${doc.handle}`, true), () =>
       db.transaction(async (tx) => {
-        // COALESCE keeps an open pause's start; now() is the transaction's time, so a
-        // first pause's paused_at equals its journal row's created_at exactly.
+        const { row: locked, at } = await lockSpecRow(tx, memexId, doc.id);
+        refuseArchived(locked, "pause");
+        // COALESCE keeps an open pause's start; a first pause's paused_at IS its
+        // journal row's time.
         const [row] = await tx
           .update(documents)
-          .set({ pausedAt: sql`COALESCE(${documents.pausedAt}, now())` })
+          .set({ pausedAt: sql`COALESCE(${documents.pausedAt}, ${at})` })
           .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
           .returning();
-        if (!row) throw new NotFoundError(`Document ${docId} not found`);
         const event = await recordLifecycleEvent(
-          { memexId, briefId: doc.id, kind: "paused", reason: why, ...actor },
+          { memexId, briefId: doc.id, kind: "paused", reason: why, createdAt: at, ...actor },
           tx,
         );
-        return { doc: row, event };
+        return { doc: row!, event };
       }),
     );
   });
@@ -182,51 +250,44 @@ export async function pauseSpec(
  * End a pause, with a reason (ac-1, ac-12).
  *
  * Clears `paused_at` and writes an `unpaused` journal row in one transaction. On a
- * Spec that is not paused it is a no-op: it writes nothing, emits nothing, and returns
- * `event: null`. The reason is still validated first, so a bad call is refused the
- * same way whatever state the Spec is in.
+ * Spec that is not paused — including one whose pause ended while this call waited for
+ * the row — it is a no-op: it writes nothing, emits nothing, and returns `event: null`.
+ * The reason is still validated first, so a bad call is refused the same way whatever
+ * state the Spec is in. An archived Spec CAN be unpaused, so the flag can be cleared.
  */
 export async function unpauseSpec(
   memexId: string,
   docId: string,
   reason: string,
-  ctx: RequestCtx = {},
+  ctx: PauseCtx,
 ): Promise<Mutated<PauseActResult>> {
   const why = validateReason(reason, "unpause");
   return runWithMemexId(memexId, async () => {
     const doc = await findPausableSpec(memexId, docId);
-    if (!doc.pausedAt) {
-      // silent: nothing is written — the Spec already is what the call asks for, so
-      // there is no change for any subscriber to see [std-8 §5, as restoreDoc].
-      return mutate(ctx, updatedKey(memexId, doc, `unpaused ${doc.handle}`, false), async () => ({ doc, event: null }), {
-        silent: true,
-      });
-    }
+    if (!doc.pausedAt) return unpauseNoOp(ctx, memexId, doc);
     const actor = await journalActor(ctx);
-    return mutate(ctx, updatedKey(memexId, doc, `unpaused ${doc.handle}`, false), () =>
-      db.transaction(async (tx) => {
-        const [row] = await tx
-          .update(documents)
-          .set({ pausedAt: null })
-          .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId), isNotNull(documents.pausedAt)))
-          .returning();
-        if (!row) {
-          // Another unpause committed between the read above and this write. That pause
-          // is already over and its end already recorded; a second "unpaused" row would
-          // record an act that did nothing. Write nothing (the event this emits is a
-          // harmless extra refetch on a race only).
-          const current = await tx.query.documents.findFirst({
-            where: and(eq(documents.id, doc.id), eq(documents.memexId, memexId)),
-          });
-          return { doc: current ?? doc, event: null };
-        }
-        const event = await recordLifecycleEvent(
-          { memexId, briefId: doc.id, kind: "unpaused", reason: why, ...actor },
-          tx,
-        );
-        return { doc: row, event };
-      }),
-    );
+    try {
+      return await mutate(ctx, updatedKey(memexId, doc, `unpaused ${doc.handle}`, false), () =>
+        db.transaction(async (tx) => {
+          const { row: locked, at } = await lockSpecRow(tx, memexId, doc.id);
+          if (!locked.pausedAt) throw new NothingToUnpause(locked);
+          const [row] = await tx
+            .update(documents)
+            .set({ pausedAt: null })
+            .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
+            .returning();
+          const event = await recordLifecycleEvent(
+            { memexId, briefId: doc.id, kind: "unpaused", reason: why, createdAt: at, ...actor },
+            tx,
+          );
+          return { doc: row!, event };
+        }),
+      );
+    } catch (err) {
+      // The transaction rolled back having written nothing; answer as the no-op it was.
+      if (err instanceof NothingToUnpause) return unpauseNoOp(ctx, memexId, err.doc);
+      throw err;
+    }
   });
 }
 
@@ -237,7 +298,7 @@ export async function unpauseSpec(
  * so people and every agent response still see it. From then on the workable gate lets
  * this caller's agent work through until the Spec is paused again (`hasPauseOverride`).
  * Refused on a Spec that is not paused — an override of nothing would inflate the
- * record (ac-8).
+ * record (ac-8) — and on an archived Spec.
  *
  * It still emits document/updated (c-4): the write is tenancy-scoped, so std-8 requires
  * it, the same as `overrideDoneGate`, which also writes only a journal row.
@@ -246,26 +307,23 @@ export async function proceedPausedSpec(
   memexId: string,
   docId: string,
   reason: string,
-  ctx: RequestCtx = {},
+  ctx: PauseCtx,
 ): Promise<Mutated<PauseActResult>> {
   const why = validateReason(reason, "proceed");
   return runWithMemexId(memexId, async () => {
     const doc = await findPausableSpec(memexId, docId);
+    refuseArchived(doc, "proceed");
     if (!doc.pausedAt) throw notPausedError(doc.handle);
     const actor = await journalActor(ctx);
     return mutate(ctx, updatedKey(memexId, doc, `proceeded on paused ${doc.handle}`, true), () =>
       db.transaction(async (tx) => {
-        // Lock the row so an unpause racing this call either commits first (and this
-        // is refused) or waits until the override is on the record.
-        const [row] = await tx
-          .select()
-          .from(documents)
-          .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
-          .for("update");
-        if (!row) throw new NotFoundError(`Document ${docId} not found`);
+        // Under the row lock: an unpause or archive that committed while this call
+        // waited is seen here, and the proceed is refused rather than recorded.
+        const { row, at } = await lockSpecRow(tx, memexId, doc.id);
+        refuseArchived(row, "proceed");
         if (!row.pausedAt) throw notPausedError(doc.handle);
         const event = await recordLifecycleEvent(
-          { memexId, briefId: doc.id, kind: "pause_overridden", reason: why, ...actor },
+          { memexId, briefId: doc.id, kind: "pause_overridden", reason: why, createdAt: at, ...actor },
           tx,
         );
         return { doc: row, event };
@@ -291,7 +349,7 @@ function notPausedError(handle: string): ValidationError {
  * and runs no query, so a board with nothing paused pays nothing. Documents with no
  * `paused` row, or outside `memexId`, are simply absent from the map.
  *
- * `DISTINCT ON (brief_id) … ORDER BY brief_id, created_at DESC` rides
+ * `DISTINCT ON (brief_id) … ORDER BY brief_id, created_at DESC, id DESC` rides
  * spec_lifecycle_events_brief_id_created_at_idx (0149).
  */
 export async function latestPauseByDoc(
@@ -316,7 +374,8 @@ export async function latestPauseByDoc(
           eq(specLifecycleEvents.kind, "paused"),
         ),
       )
-      .orderBy(specLifecycleEvents.briefId, desc(specLifecycleEvents.createdAt)),
+      // id breaks an exact created_at tie, so the pick is deterministic run to run.
+      .orderBy(specLifecycleEvents.briefId, desc(specLifecycleEvents.createdAt), desc(specLifecycleEvents.id)),
   );
   return new Map(
     rows.flatMap((r) => (r.briefId ? [[r.briefId, { byName: r.byName, at: r.at, reason: r.reason }] as const] : [])),

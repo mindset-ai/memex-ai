@@ -21,11 +21,18 @@
 --
 -- ── STD-39, LOCK PROFILE ──
 --   apply-hand-migrations.mjs runs this file in ONE transaction; locks are held to COMMIT.
---   • documents first, then spec_lifecycle_events — the order the live write paths that
---     touch both take them: pause / unpause and the done-reopen (`updateDocStatus`) write
---     documents, then insert the journal row. Journal-only writers (the done-gate
---     override, test retirements) take documents only for the FK check inside their one
---     INSERT statement, never across statements.
+--   • documents first, then spec_lifecycle_events — the order the live paths that write
+--     both take them: pause / unpause / proceed and the done-reopen (`updateDocStatus`)
+--     lock or update documents, then insert the journal row. Journal-only writers (the
+--     done-gate override, test retirements) take the OPPOSITE order: their INSERT takes
+--     ROW EXCLUSIVE on the journal, then its brief_id FK check takes ROW SHARE on
+--     documents. So a deadlock with this file IS possible: such an INSERT holding the
+--     journal while this file holds documents and asks for the journal. It is bounded —
+--     the window is a single statement on a rare, deliberate act; Postgres's deadlock
+--     detector aborts one side after deadlock_timeout; and lock_timeout below caps every
+--     wait. If the side aborted is this file, it rolls back whole and the next deploy
+--     retries it; if it is the live act, that act fails cleanly and can be repeated.
+--     No order avoids both kinds of writer, so this one follows the commoner path.
 --   • ADD COLUMN, nullable, no default: catalogue-only on Postgres 11+, no rewrite.
 --     ACCESS EXCLUSIVE on documents for the catalogue write only.
 --   • The kind CHECK is replaced with DROP + ADD ... NOT VALID (0160's pattern): ACCESS
