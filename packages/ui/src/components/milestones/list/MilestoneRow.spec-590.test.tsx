@@ -209,3 +209,47 @@ describe('spec-590 t-28: rank and status styling', () => {
     expect(row).toHaveClass('rounded-lg', 'border');
   });
 });
+
+describe('spec-590 t-28 review: what the row claims', () => {
+  it('a milestone with no owner says "no owner"', () => {
+    tagAc(AC_7);
+    const row = renderRow({ owner: null });
+    expect(within(row).getByTestId('milestone-owner')).toHaveTextContent('no owner');
+  });
+
+  it('in Plan, Specs already in Build or Verify are not "none started": the row counts done instead', () => {
+    tagAc(AC_7);
+    tagAc(AC_43);
+    const row = renderRow({
+      stage: 'plan',
+      specCounts: { draft: 1, specify: 0, build: 1, verify: 0, done: 0, total: 2 },
+      specsDone: { done: 0, total: 2, doneEarlier: 0 },
+    });
+    expect(within(row).getByTestId('milestone-row-specs')).toHaveTextContent('0/2 done');
+    expect(within(row).getByTestId('milestone-row-specs')).not.toHaveTextContent('none started');
+  });
+
+  it('in Plan, a Spec already Done is counted as done', () => {
+    tagAc(AC_7);
+    const row = renderRow({
+      stage: 'plan',
+      specCounts: { draft: 1, specify: 0, build: 0, verify: 0, done: 1, total: 2 },
+      specsDone: { done: 1, total: 2, doneEarlier: 0 },
+    });
+    expect(within(row).getByTestId('milestone-row-specs')).toHaveTextContent('1/2 done');
+  });
+
+  it('hovering anywhere on the Specs cell shows the tooltip, label included', async () => {
+    tagAc(AC_7);
+    const user = userEvent.setup();
+    const row = renderRow({
+      stage: 'in_progress',
+      specCounts: { draft: 0, specify: 2, build: 1, verify: 0, done: 3, total: 6 },
+      specsDone: { done: 3, total: 6, doneEarlier: 0 },
+    });
+    await user.hover(within(row).getByText('3/6 done'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Specify 2 · Build 1 · Done 3');
+    await user.unhover(within(row).getByText('3/6 done'));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+});

@@ -492,6 +492,37 @@ describe('spec-590 t-28: the page aligns with the prototype', () => {
     const line = within(rows()[1]!).getByTestId('milestone-drop-indicator');
     expect(line).toHaveClass('-top-1');
   });
+
+  it('a drop in the gap between two cards, on the list itself, re-ranks where the line was drawn', async () => {
+    tagAc(AC(7));
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', rankKey: 'a1', from: 3, to: 2 });
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+    const dt = dataTransfer();
+    fireEvent.dragStart(rows()[2]!, { dataTransfer: dt });
+    const overRow = createEvent.dragOver(rows()[0]!, { dataTransfer: dt });
+    Object.defineProperty(overRow, 'clientY', { value: 1 }); // the lower half of the first card
+    fireEvent(rows()[0]!, overRow);
+    const list = screen.getByTestId('milestones-list');
+    // The pointer leaves the card for the gap: the events now land on the <ol> itself.
+    const overGap = createEvent.dragOver(list, { dataTransfer: dt });
+    fireEvent(list, overGap);
+    expect(overGap.defaultPrevented).toBe(true);
+    fireEvent(list, createEvent.drop(list, { dataTransfer: dt }));
+    expect(api.rankMilestone).toHaveBeenCalledWith('ms-3', { after: 'ms-1' });
+    expect(api.rankMilestone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drop on a card is made once, not again by the list around it', async () => {
+    tagAc(AC(7));
+    api.fetchMilestones.mockResolvedValue(three());
+    api.rankMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', rankKey: 'a0', from: 3, to: 1 });
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+    dragOnto(2, 0, 'upper');
+    expect(api.rankMilestone).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ── review follow-ups ───────────────────────────────────────────────────────

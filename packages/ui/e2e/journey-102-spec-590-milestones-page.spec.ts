@@ -129,7 +129,7 @@ async function seedRankedTenant(resources: TestResources, prefix: string): Promi
   return {
     tenant,
     milestones: [orchard, beacon, kestrel],
-    // t-28: "No Specs yet" with none; "N Specs, none started" in Plan while none is done.
+    // t-28: "No Specs yet" with none; "N Specs, none started" in Plan while none has reached Build.
     specsDone: { [orchard.handle]: "1/2 done", [beacon.handle]: "No Specs yet", [kestrel.handle]: "2 Specs, none started" },
   };
 }

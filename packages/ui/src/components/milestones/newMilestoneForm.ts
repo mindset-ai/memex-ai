@@ -41,8 +41,16 @@ export interface GroupKnowledge {
   boundTagIds: ReadonlySet<string>;
 }
 
-/** What the tag value names: a tag to create, a free tag to bind, or a tag another milestone holds. */
-export type TagResolution = { kind: 'new' } | { kind: 'existing'; tag: Tag } | { kind: 'held'; tag: Tag };
+/**
+ * What the tag value names: a tag to create, a free tag to bind, a tag another milestone
+ * holds, or unknown while the group's tags are not loaded (loading, failed, or the group
+ * unread), when the server makes the check and nothing here may claim either (std-50).
+ */
+export type TagResolution =
+  | { kind: 'new' }
+  | { kind: 'existing'; tag: Tag }
+  | { kind: 'held'; tag: Tag }
+  | { kind: 'unknown' };
 
 // input.ts refuses C0 controls in a title; tags.ts refuses every C0 control in a tag.
 const CONTROL = /[\u0000-\u001F\u007F]/;
@@ -71,7 +79,8 @@ export function withTag(v: FormValues, tagValue: string): FormValues {
 }
 
 export function resolveTag(value: string, group: GroupKnowledge): TagResolution {
-  const match = group.groupTags?.find((t) => sameText(t.value, value.trim()));
+  if (group.groupTags === null) return { kind: 'unknown' };
+  const match = group.groupTags.find((t) => sameText(t.value, value.trim()));
   if (!match) return { kind: 'new' };
   return group.boundTagIds.has(match.id) ? { kind: 'held', tag: match } : { kind: 'existing', tag: match };
 }
@@ -91,7 +100,7 @@ function tagError(raw: string, group: GroupKnowledge): string | undefined {
   if (CONTROL.test(value)) return 'A tag cannot contain control characters.';
   // With the group unread, nothing matches: the dialog says the server will check.
   const resolved = resolveTag(value, group);
-  return resolved.kind === 'held' ? `${formatTagString(resolved.tag)} already belongs to another milestone.` : undefined;
+  return resolved.kind === 'held' ? `${formatTagString(resolved.tag)} is already on another milestone.` : undefined;
 }
 
 /**

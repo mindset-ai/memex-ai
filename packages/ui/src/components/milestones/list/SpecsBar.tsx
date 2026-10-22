@@ -11,7 +11,9 @@
 //     what the colours mean. Escape hides it. A milestone with no Specs has nothing to
 //     read out, so its bar is not a tab stop.
 //   - item 7: the label is "No Specs yet" with none, "N Specs, none started" in Plan
-//     while none is done, and "n/N done" otherwise.
+//     while every Spec is still before Build, and "n/N done" otherwise. A Plan milestone
+//     can already hold Specs in Build, Verify or Done (dec-2), and those have started.
+//   - the hover area is the whole cell, label included; keyboard focus stays on the bar.
 
 import { useId, useState } from 'react';
 import type { MilestonePhaseCounts, MilestoneSpecsDone, MilestoneStage } from '../../../api/milestones';
@@ -40,7 +42,8 @@ function tooltipText(counts: MilestonePhaseCounts): string {
 
 function specsLabel(stage: MilestoneStage, counts: MilestonePhaseCounts, done: MilestoneSpecsDone): string {
   if (counts.total === 0) return 'No Specs yet';
-  if (stage === 'plan' && done.done === 0 && done.total > 0) {
+  const started = counts.build + counts.verify + counts.done;
+  if (stage === 'plan' && started === 0 && done.total > 0) {
     return `${done.total} ${done.total === 1 ? 'Spec' : 'Specs'}, none started`;
   }
   return `${done.done}/${done.total} done`;
@@ -61,15 +64,18 @@ export function SpecsBar({
   const show = () => readable && setTipOpen(true);
   const hide = () => setTipOpen(false);
   return (
-    <span className="flex flex-col gap-1 min-w-0" data-testid="milestone-row-specs">
+    <span
+      className="flex flex-col gap-1 min-w-0"
+      data-testid="milestone-row-specs"
+      onMouseEnter={show}
+      onMouseLeave={hide}
+    >
       <span className="relative flex">
         <span
           role="img"
           aria-label={barLabel(counts)}
           aria-describedby={tipOpen ? tipId : undefined}
           tabIndex={readable ? 0 : undefined}
-          onMouseEnter={show}
-          onMouseLeave={hide}
           onFocus={show}
           onBlur={hide}
           onKeyDown={(e) => {

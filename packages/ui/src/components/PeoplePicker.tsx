@@ -18,7 +18,7 @@
 //   - A pick closes the dropdown and returns focus to the pill.
 //   - Escape or a click outside closes the dropdown only, never a dialog around it.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useDropdownDismiss } from '../hooks/useDropdownDismiss';
 import { Avatar } from './ui/Avatar';
 
@@ -41,7 +41,7 @@ export type PeopleChange =
   | { kind: 'added'; person: PickerPerson; viaAssignMe: boolean }
   | { kind: 'removed'; person: PickerPerson };
 
-export interface PeoplePickerProps {
+interface PeoplePickerProps {
   /** 'single' holds at most one person (an owner); 'multi' holds many (assignees). */
   mode: 'single' | 'multi';
   value: readonly PickerPerson[];
@@ -52,7 +52,10 @@ export interface PeoplePickerProps {
   assignMe?: { person: PickerPerson; testId?: string };
   /** Chips only: no ×, no pill. */
   readOnly?: boolean;
-  /** Disables every control, e.g. while the caller's write is in flight. */
+  /**
+   * Disables every control, e.g. while the caller's write is in flight. The pill stays
+   * focusable (aria-disabled), so focus returned to it after a pick is not lost.
+   */
   disabled?: boolean;
   /** The pill's text. Defaults to "+ Assign". */
   addLabel?: string;
@@ -60,6 +63,10 @@ export interface PeoplePickerProps {
   removeLabel?: (name: string) => string;
   /** The id of the visible label naming this field; the picker becomes a labelled group. */
   labelledBy?: string;
+  /** The id of the caller's error (or hint) for this field, set on the group. */
+  describedBy?: string;
+  /** True while the caller holds an error for this field. */
+  invalid?: boolean;
   testId?: string;
 }
 
@@ -120,6 +127,8 @@ export function PeoplePicker({
   addLabel = '+ Assign',
   removeLabel = (name) => `Remove ${name}`,
   labelledBy,
+  describedBy,
+  invalid = false,
   testId,
 }: PeoplePickerProps) {
   const [open, setOpen] = useState(false);
@@ -128,6 +137,7 @@ export function PeoplePicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const close = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -178,6 +188,8 @@ export function PeoplePicker({
       ref={rootRef}
       role={labelledBy ? 'group' : undefined}
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
       data-testid={testId}
       className="inline-flex flex-wrap items-center gap-1.5"
     >
@@ -211,11 +223,16 @@ export function PeoplePicker({
           <button
             ref={triggerRef}
             type="button"
-            onClick={() => (open ? close() : setOpen(true))}
-            disabled={disabled}
+            onClick={() => {
+              if (disabled) return;
+              if (open) close();
+              else setOpen(true);
+            }}
+            aria-disabled={disabled || undefined}
             aria-haspopup="listbox"
             aria-expanded={open}
-            className="inline-flex h-6 items-center px-2 rounded-full border border-edge text-[11px] font-medium leading-none text-secondary hover:text-primary hover:bg-overlay disabled:opacity-50"
+            aria-controls={open ? listId : undefined}
+            className="inline-flex h-6 items-center px-2 rounded-full border border-edge text-[11px] font-medium leading-none text-secondary hover:text-primary hover:bg-overlay aria-disabled:opacity-50"
           >
             {addLabel}
           </button>
@@ -235,28 +252,25 @@ export function PeoplePicker({
               </div>
               <div
                 ref={listRef}
+                id={listId}
                 role="listbox"
                 aria-label="People"
                 onKeyDown={(e) => moveFocus(e, listRef.current, filterRef.current)}
                 className="max-h-60 overflow-y-auto py-1"
               >
                 {offerMe && (
-                  <>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={false}
-                      onClick={() => pick(assignMe.person, true)}
-                      disabled={disabled}
-                      data-testid={assignMe.testId}
-                      className={OPTION_CLASS}
-                    >
-                      Assign me
-                    </button>
-                    <div className="my-1 border-t border-edge" />
-                  </>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    onClick={() => pick(assignMe.person, true)}
+                    disabled={disabled}
+                    data-testid={assignMe.testId}
+                    className={`${OPTION_CLASS} mb-1 border-b border-edge`}
+                  >
+                    Assign me
+                  </button>
                 )}
-                {available.length === 0 && <div className="px-3 py-1.5 text-xs text-muted/70 italic">{emptyText}</div>}
                 {available.map((p) => (
                   <button
                     key={p.userId}
@@ -271,6 +285,10 @@ export function PeoplePicker({
                     <span className="truncate">{personLabel(p)}</span>
                   </button>
                 ))}
+              </div>
+              {/* Loading, an error or no match: a status, outside the listbox, so it is announced. */}
+              <div role="status" className={available.length === 0 ? 'px-3 pb-2 text-xs text-muted/70 italic' : 'sr-only'}>
+                {available.length === 0 ? emptyText : ''}
               </div>
             </div>
           )}

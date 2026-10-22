@@ -179,6 +179,27 @@ describe('BylineAssignees (spec-159)', () => {
     expect(assignUser).toHaveBeenCalledWith('d1', 'u-carol');
   });
 
+  it('spec-590 t-28: after a pick, focus is on "+ Assign" once the write settles, never lost to the page', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-2');
+    let settle!: () => void;
+    assignUser.mockReturnValueOnce(new Promise<void>((r) => (settle = r)));
+    listTeamMembersApi.mockResolvedValue([
+      { userId: 'u-bob', email: 'bob@x.com', name: 'Bob Ferro', role: 'member', joinedAt: '2026-01-01T00:00:00Z' },
+    ]);
+
+    render(<BylineAssignees docId="d1" />);
+    const user = userEvent.setup();
+    const pill = await screen.findByRole('button', { name: /\+ assign/i });
+    await user.click(pill);
+    await user.click(await screen.findByRole('option', { name: 'Bob Ferro' }));
+    // While the write is in flight the pill stays focusable (aria-disabled), so focus holds.
+    expect(pill).not.toBeDisabled();
+    expect(pill).toHaveFocus();
+    settle();
+    await waitFor(() => expect(pill).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(pill).toHaveFocus();
+  });
+
   it('hides "Assign me" when the session user is already assigned (matched by id)', async () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-159/acs/ac-21');
     fetchDocAssignees.mockResolvedValue([

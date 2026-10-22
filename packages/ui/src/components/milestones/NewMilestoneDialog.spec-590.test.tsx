@@ -200,6 +200,7 @@ describe('spec-590 t-28: New milestone dialog — owner and assignees by the peo
     listTeamMembersApi.mockRejectedValueOnce(new Error('Members are unavailable'));
     const { dialog } = renderDialog();
     expect(await within(dialog).findByText('Could not load people: Members are unavailable')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Loading people…')).not.toBeInTheDocument();
   });
 });
 
@@ -308,7 +309,7 @@ describe('spec-590 t-28: New milestone dialog — the tag pill field', () => {
     await user.keyboard('{Enter}');
     expect(tagField(dialog)).toHaveTextContent('· already on another milestone');
     await user.click(submit(dialog));
-    expect(within(dialog).getByText('milestone::northwind already belongs to another milestone.')).toBeInTheDocument();
+    expect(within(dialog).getByText('milestone::northwind is already on another milestone.')).toBeInTheDocument();
     expect(createMilestone).not.toHaveBeenCalled();
   });
 
@@ -445,6 +446,9 @@ describe('spec-590 t-15 review: the tag group and the catalogue can be missing',
     const { dialog } = renderDialog();
     expect(within(dialog).getByText('The milestone tag group could not be read.')).toBeInTheDocument();
     await typeName(user, dialog, 'Lantern rollout');
+    // It cannot know whether the tag exists, so it never claims "will be created" (std-50).
+    expect(tagField(dialog)).toHaveTextContent('· checked when you create it');
+    expect(tagField(dialog)).not.toHaveTextContent('will be created');
     await typeTag(user, dialog, 'harbour');
     expect(within(dialog).getByTestId('new-milestone-new-tag')).toHaveAccessibleName(
       'Filter or name a tag in the milestone tag group',
@@ -513,5 +517,51 @@ describe('spec-590 t-34: the target date names no date format (issue-5)', () => 
     Object.defineProperty(target(dialog), 'validity', { configurable: true, value: { badInput: false } });
     await user.click(submit(dialog));
     expect(createMilestone).toHaveBeenCalledWith({ title: 'Lantern', ownerUserId: 'u-bo', tag: { kind: 'new', value: 'lantern' } });
+  });
+});
+
+describe('spec-590 t-28 review: the tag pill claims only what it knows', () => {
+  it('while the catalogue loads, the pill says it is checking, not "will be created"', async () => {
+    tagAc(AC_29);
+    const user = userEvent.setup();
+    fetchMemexTags.mockReturnValueOnce(new Promise(() => {}));
+    const { dialog } = renderDialog();
+    await typeName(user, dialog, 'Harbour');
+    expect(tagField(dialog)).toHaveTextContent('· checking…');
+    expect(tagField(dialog)).not.toHaveTextContent('will be created');
+  });
+
+  it('when the catalogue failed, the pill says the check happens on create', async () => {
+    tagAc(AC_29);
+    const user = userEvent.setup();
+    fetchMemexTags.mockRejectedValueOnce(new Error('Tags are unavailable'));
+    const { dialog } = renderDialog();
+    await loaded(dialog);
+    await typeName(user, dialog, 'Harbour');
+    expect(tagField(dialog)).toHaveTextContent('· checked when you create it');
+    expect(tagField(dialog)).not.toHaveTextContent('will be created');
+  });
+
+  it('opened on the defaulted slug, the field lists every free tag, selects the slug, and ArrowDown reaches the tags', async () => {
+    tagAc(AC_29);
+    const user = userEvent.setup();
+    const { dialog } = renderDialog();
+    await loaded(dialog);
+    await typeName(user, dialog, 'Quarry search');
+    await user.click(tagField(dialog));
+    const input = within(dialog).getByTestId('new-milestone-new-tag') as HTMLInputElement;
+    expect(input).toHaveFocus();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'quarry-search'.length]);
+    const free = within(dialog).getByTestId('new-milestone-existing-tag');
+    expect(within(free).getAllByRole('option').map((o) => o.getAttribute('data-tag'))).toEqual([
+      'milestone::harbour',
+      'Milestone::quarry',
+    ]);
+    await user.keyboard('{ArrowDown}');
+    expect(within(free).getAllByRole('option')[0]).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(within(free).getAllByRole('option')[1]).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(input).toHaveFocus();
   });
 });

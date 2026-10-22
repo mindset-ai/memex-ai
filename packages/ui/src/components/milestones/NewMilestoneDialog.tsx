@@ -213,6 +213,8 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
                 roster={pickerRoster}
                 addLabel={values.ownerUserId === '' ? '+ Choose' : 'Change'}
                 labelledBy="new-milestone-owner-label"
+                describedBy={described('owner')}
+                invalid={errors.owner !== undefined}
                 testId="new-milestone-owner"
               />
               {fieldError('owner')}
@@ -226,6 +228,8 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
                 roster={pickerRoster}
                 assignMe={me ? { person: me, testId: 'new-milestone-assign-me' } : undefined}
                 labelledBy="new-milestone-assignees-label"
+                describedBy={described('assignees')}
+                invalid={errors.assignees !== undefined}
                 testId="new-milestone-assignees"
               />
               {fieldError('assignees')}
@@ -258,6 +262,7 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
           <NewMilestoneTagChoice
             group={tagGroup}
             value={values.tagValue}
+            edited={values.tagEdited}
             resolution={resolveTag(values.tagValue, group)}
             freeTags={freeTags}
             catalogue={catalogue}

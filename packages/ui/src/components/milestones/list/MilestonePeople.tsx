@@ -24,8 +24,14 @@ export function MilestonePeople({
   return (
     <span className="inline-flex flex-wrap items-center gap-1" data-testid="milestone-people">
       <span className="inline-flex items-center gap-1" data-testid="milestone-owner">
-        <span>owner</span>
-        {owner ? <Avatar person={owner} size="sm" /> : <span>none</span>}
+        {owner ? (
+          <>
+            <span>owner</span>
+            <Avatar person={owner} size="sm" />
+          </>
+        ) : (
+          <span>no owner</span>
+        )}
       </span>
       <span aria-hidden="true">·</span>
       {assignees.length === 0 ? (

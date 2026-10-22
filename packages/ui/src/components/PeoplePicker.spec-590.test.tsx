@@ -9,7 +9,7 @@
 //   - the roster is either held by the caller or loaded lazily on first open.
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { PeoplePicker, type PickerPerson, type PeopleRoster } from './PeoplePicker';
@@ -229,5 +229,96 @@ describe('spec-590 t-28: the people picker — where the roster comes from', () 
     renderPicker({ value: [ada, bo, cy] });
     await open(user);
     await waitFor(() => expect(screen.getByText('Everyone is assigned')).toBeInTheDocument());
+  });
+});
+
+describe('spec-590 t-28 review: the picker among other controls', () => {
+  it('an Escape from outside the picker is left alone: it reaches the page and the dropdown stays open', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    const behind = vi.fn();
+    renderPicker();
+    await open(user);
+    document.addEventListener('keydown', behind);
+    try {
+      // Focus left for nothing in particular (a layer opened over the page, say): the
+      // dropdown stays open, and an Escape pressed there belongs to the page.
+      act(() => screen.getByRole('textbox', { name: 'Filter people' }).blur());
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(behind).toHaveBeenCalled();
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+    } finally {
+      document.removeEventListener('keydown', behind);
+    }
+  });
+
+  it('focus leaving the picker closes the dropdown', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    render(<button type="button">elsewhere</button>);
+    renderPicker();
+    await open(user);
+    act(() => screen.getByRole('button', { name: 'elsewhere' }).focus());
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('two open pickers: Escape closes only the one holding focus', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    render(
+      <>
+        <PeoplePicker mode="multi" value={[]} onChange={vi.fn()} roster={ready([ada])} testId="first" />
+        <PeoplePicker mode="multi" value={[]} onChange={vi.fn()} roster={ready([bo])} testId="second" />
+      </>,
+    );
+    await user.click(within(screen.getByTestId('first')).getByRole('button', { name: '+ Assign' }));
+    await user.keyboard('{Escape}');
+    expect(within(screen.getByTestId('first')).getByRole('button', { name: '+ Assign' })).toHaveFocus();
+  });
+
+  it('describes the group by the caller’s error and marks it invalid', () => {
+    tagAc(AC_2);
+    render(<p id="owner-error">Choose an owner.</p>);
+    const { root } = renderPicker({ labelledBy: 'nope', describedBy: 'owner-error', invalid: true });
+    expect(root).toHaveAttribute('aria-describedby', 'owner-error');
+    expect(root).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('loading, error and "No one matches" are a status, outside the listbox; the pill controls the listbox', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    renderPicker();
+    await open(user);
+    const listbox = screen.getByRole('listbox');
+    expect(screen.getByRole('button', { name: /\+ Assign/ })).toHaveAttribute('aria-controls', listbox.id);
+    await user.type(screen.getByRole('textbox', { name: 'Filter people' }), 'zzz');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('No one matches');
+    expect(listbox).not.toContainElement(status);
+  });
+
+  it('the arrow keys move from the filter through the options and back', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    renderPicker();
+    await open(user);
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('option', { name: 'Ada Quill' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('option', { name: 'Bo Lindqvist' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(screen.getByRole('textbox', { name: 'Filter people' })).toHaveFocus();
+  });
+
+  it('while disabled the pill stays focusable (aria-disabled) and does not open', async () => {
+    tagAc(AC_2);
+    const user = userEvent.setup();
+    renderPicker({ disabled: true });
+    const pill = screen.getByRole('button', { name: /\+ Assign/ });
+    expect(pill).not.toBeDisabled();
+    expect(pill).toHaveAttribute('aria-disabled', 'true');
+    await user.click(pill);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(pill).toHaveFocus();
   });
 });

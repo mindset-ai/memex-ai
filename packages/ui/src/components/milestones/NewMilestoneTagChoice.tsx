@@ -13,7 +13,7 @@
 // know which are in the group), and says the duplicate check is the server's. When the
 // catalogue could not be read, the list says that, rather than "no tag is free".
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Tag } from '../../api/types';
 import { useDropdownDismiss } from '../../hooks/useDropdownDismiss';
 import { TagChip } from '../TagChip';
@@ -32,17 +32,37 @@ export interface NewMilestoneTagChoiceProps {
   /** The catalogue's unbound tags in the group (empty while loading or on error). */
   freeTags: readonly Tag[];
   catalogue: Loadable<unknown>;
+  /** False while the value is still the slug defaulted from the Name. */
+  edited: boolean;
   /** The person typed or chose a value. */
   onValue: (value: string) => void;
   error: ReactNode;
   describedBy: string | undefined;
 }
 
-const STATUS: Record<TagResolution['kind'], { text: string; className: string }> = {
+const STATUS: Record<Exclude<TagResolution['kind'], 'unknown'>, { text: string; className: string }> = {
   new: { text: '· will be created', className: 'text-muted' },
   existing: { text: '· existing tag', className: 'text-muted' },
   held: { text: '· already on another milestone', className: 'text-status-danger-text' },
 };
+
+/** What the pill may say. With the group's tags unknown it claims nothing (std-50). */
+function statusOf(resolution: TagResolution, catalogue: Loadable<unknown>, group: string | null) {
+  if (resolution.kind !== 'unknown') return STATUS[resolution.kind];
+  const checking = group !== null && catalogue.status === 'loading';
+  return { text: checking ? '· checking…' : '· checked when you create it', className: 'text-muted' };
+}
+
+/** Arrow keys move between the value field and the list's options. */
+function moveFocus(e: KeyboardEvent<HTMLElement>, list: HTMLElement | null, field: HTMLElement | null) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const options = Array.from(list?.querySelectorAll<HTMLElement>('button') ?? []);
+  const at = options.indexOf(document.activeElement as HTMLElement);
+  const next = e.key === 'ArrowDown' ? (options[at + 1] ?? options[at]) : at <= 0 ? field : options[at - 1];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
 
 const OPTION_CLASS =
   'flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs text-secondary hover:bg-overlay focus:bg-overlay focus:outline-hidden';
@@ -50,7 +70,7 @@ const OPTION_CLASS =
 /** The pill for the current value: the matched tag as stored, else the group and the value. */
 function ValuePill({ group, value, resolution }: Pick<NewMilestoneTagChoiceProps, 'group' | 'value' | 'resolution'>) {
   if (value.trim() === '') return <span className="text-muted">No tag yet</span>;
-  if (resolution.kind !== 'new') return <TagChip tag={resolution.tag} />;
+  if (resolution.kind === 'existing' || resolution.kind === 'held') return <TagChip tag={resolution.tag} />;
   if (group === null) return <span className="text-primary">{value.trim()}</span>;
   return <TagChip tag={{ scope: group, value: value.trim() }} />;
 }
@@ -58,14 +78,21 @@ function ValuePill({ group, value, resolution }: Pick<NewMilestoneTagChoiceProps
 interface TagListProps extends NewMilestoneTagChoiceProps {
   group: string;
   onChoose: (value: string) => void;
+  listRef: RefObject<HTMLDivElement | null>;
+  onListKey: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
-/** The group's free tags matching the value, then "Create" for a value no tag has. */
-function TagList({ group, value, resolution, freeTags, catalogue, onChoose }: TagListProps) {
+/**
+ * The group's free tags matching the value, then "Create" for a value no tag has. While
+ * the value is still the defaulted slug, every free tag is listed: the person has typed
+ * nothing to filter by yet.
+ */
+function TagList({ group, value, edited, resolution, freeTags, catalogue, onChoose, listRef, onListKey }: TagListProps) {
   const typed = value.trim();
-  const shown = freeTags.filter((t) => t.value.toLowerCase().includes(typed.toLowerCase()));
+  const filter = edited ? typed.toLowerCase() : '';
+  const shown = freeTags.filter((t) => t.value.toLowerCase().includes(filter));
   return (
-    <div className="max-h-56 overflow-y-auto py-1">
+    <div ref={listRef} onKeyDown={onListKey} className="max-h-56 overflow-y-auto py-1">
       {catalogue.status === 'error' && (
         <p className="px-2 py-1.5 text-xs text-status-danger-text">{`Could not load tags: ${catalogue.message}`}</p>
       )}
@@ -111,11 +138,15 @@ export function NewMilestoneTagChoice(props: NewMilestoneTagChoiceProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDropdownDismiss(open, close, rootRef, fieldRef);
 
+  // Opening selects the value, so typing replaces a defaulted slug rather than adding to it.
   useEffect(() => {
-    if (open) inputRef.current?.focus();
+    if (!open) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, [open]);
 
   const done = () => {
@@ -128,12 +159,16 @@ export function NewMilestoneTagChoice(props: NewMilestoneTagChoiceProps) {
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     // Enter keeps the typed value and closes the list; it never submits the dialog.
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    done();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      done();
+      return;
+    }
+    moveFocus(e, listRef.current, inputRef.current);
   };
+  const onListKey = (e: KeyboardEvent<HTMLElement>) => moveFocus(e, listRef.current, inputRef.current);
   const shownGroup = group ?? 'the milestone tag group';
-  const status = STATUS[resolution.kind];
+  const status = statusOf(resolution, props.catalogue, group);
 
   return (
     <div ref={rootRef} role="group" aria-labelledby="new-milestone-tag-label" className="relative space-y-1">
@@ -183,7 +218,7 @@ export function NewMilestoneTagChoice(props: NewMilestoneTagChoiceProps) {
               Whether this tag already exists is checked when you create the milestone.
             </p>
           ) : (
-            <TagList {...props} group={group} onChoose={choose} />
+            <TagList {...props} group={group} onChoose={choose} listRef={listRef} onListKey={onListKey} />
           )}
         </div>
       )}
