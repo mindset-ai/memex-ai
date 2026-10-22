@@ -6,8 +6,8 @@
 //   ac-2  the milestone's own page shows its Specs.
 //   ac-3  the search results (Add / Move here) are the same row.
 
-import { describe, it, expect } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SpecPhase } from '@memex/shared';
@@ -80,5 +80,28 @@ describe('a Spec row', () => {
     expect(line).toHaveTextContent('Done before this milestone started, not counted');
     expect(line.className).not.toContain('truncate');
     expect(line.className).toContain('wrap-break-word');
+  });
+});
+
+describe('a Spec row with drag (t-31, Order of work)', () => {
+  it('makes the whole row the drag source and keeps the title link from starting its own drag', () => {
+    tagAc(AC(5));
+    const onDragStart = vi.fn();
+    const onDragEnd = vi.fn();
+    const row = renderRow('build', { linkTo: '/specs/spec-7', drag: { onDragStart, onDragEnd } });
+    expect(row).toHaveAttribute('draggable', 'true');
+    const link = within(row).getByRole('link', { name: 'Billing export' });
+    expect(link).toHaveAttribute('draggable', 'false');
+    fireEvent.dragStart(link);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+    fireEvent.dragEnd(row);
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('without drag, neither the row nor its link carries a draggable attribute', () => {
+    tagAc(AC(2));
+    const row = renderRow('build', { linkTo: '/specs/spec-7' });
+    expect(row).not.toHaveAttribute('draggable');
+    expect(within(row).getByRole('link', { name: 'Billing export' })).not.toHaveAttribute('draggable');
   });
 });

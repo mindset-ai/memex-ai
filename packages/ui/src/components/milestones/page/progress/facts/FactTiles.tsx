@@ -11,7 +11,7 @@
 // "Spec"/"Specs" unit beside the server's scope count.
 
 import type { ReactNode } from 'react';
-import type { MilestoneProgressFacts } from '../../../../../api/milestones';
+import { isTargetOverdue, type MilestoneProgressFacts } from '../../../../../api/milestones';
 import { SpecsDoneBar } from './SpecsDoneBar';
 
 function Tile({
@@ -55,7 +55,7 @@ function Tile({
 
 export function FactTiles({ facts }: { facts: MilestoneProgressFacts }) {
   const { specsDone, acsAccepted, scope, target } = facts;
-  const overdue = target.daysToTarget !== null && target.daysToTarget < 0;
+  const overdue = isTargetOverdue(target);
   return (
     <div
       role="list"

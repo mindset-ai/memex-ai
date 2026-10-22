@@ -11,8 +11,13 @@
 // One row for every Spec list on the page: the search results (Add / Move here), the
 // milestone's Specs by phase, and t-31's Order of work (a drag handle in `leading`, the
 // ⋯ menu in `actions`). It renders an <li>; the caller owns the list.
+//
+// t-31: `drag` makes the whole row the drag source, as the Specs board and the Milestones
+// list drag theirs: `draggable` on the <li> and `draggable={false}` on the title link,
+// so a press on the title still drags the row, not the link's URL. Only the start and
+// end of a drag pass through; the caller's list hears dragover and drop.
 
-import type { ReactNode } from 'react';
+import type { DragEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { SpecPhase } from '@memex/shared';
 import { MapGlyph } from '../../../spec-map/MapGlyph';
@@ -28,6 +33,11 @@ const PHASE_STATE: Record<SpecPhase, ItemState> = {
   done: 'settled',
 };
 
+export interface SpecRowDrag {
+  onDragStart: (e: DragEvent<HTMLLIElement>) => void;
+  onDragEnd: () => void;
+}
+
 export interface SpecRowProps {
   handle: string;
   title: string;
@@ -41,16 +51,32 @@ export interface SpecRowProps {
   leading?: ReactNode;
   /** After the phase pill, e.g. Add, Move here or a ⋯ menu. */
   actions?: ReactNode;
+  /** Makes the whole row draggable (Order of work). */
+  drag?: SpecRowDrag;
   testId?: string;
   className?: string;
 }
 
-export function SpecRow({ handle, title, phase, linkTo, detail, leading, actions, testId, className = '' }: SpecRowProps) {
+export function SpecRow({
+  handle,
+  title,
+  phase,
+  linkTo,
+  detail,
+  leading,
+  actions,
+  drag,
+  testId,
+  className = '',
+}: SpecRowProps) {
   const pill = phaseColors(phase)?.pill ?? '';
   return (
     <li
       data-testid={testId}
       data-handle={handle}
+      draggable={drag ? true : undefined}
+      onDragStart={drag?.onDragStart}
+      onDragEnd={drag?.onDragEnd}
       className={`flex items-center gap-3 rounded-lg border border-edge-subtle bg-page px-3 py-2.5 ${className}`}
     >
       {leading}
@@ -64,7 +90,7 @@ export function SpecRow({ handle, title, phase, linkTo, detail, leading, actions
         </p>
         <p data-testid="spec-row-title" className="truncate text-sm text-primary">
           {linkTo ? (
-            <Link to={linkTo} className="hover:text-accent">
+            <Link to={linkTo} draggable={drag ? false : undefined} className="hover:text-accent">
               {title}
             </Link>
           ) : (

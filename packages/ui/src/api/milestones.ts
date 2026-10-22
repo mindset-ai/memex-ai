@@ -181,6 +181,14 @@ export interface MilestoneProgressFacts {
   target: { targetDate: string | null; daysToTarget: number | null; daysText: string | null; label: string };
 }
 
+/**
+ * Whether the target has passed, by the server's own day count (ac-19): never a date sum
+ * in the client. The one rule the header's status pill and the Target fact tile share.
+ */
+export function isTargetOverdue(target: Pick<MilestoneProgressFacts['target'], 'daysToTarget'>): boolean {
+  return target.daysToTarget !== null && target.daysToTarget < 0;
+}
+
 export type MilestoneEventKind =
   | 'created'
   | 'started'
