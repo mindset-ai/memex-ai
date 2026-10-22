@@ -182,7 +182,7 @@ describe('spec-590 t-17: an Order of work move holds live refetches', () => {
   function dragLastToTop() {
     const rows = () => screen.getAllByTestId('milestone-order-row');
     const dt = dataTransfer();
-    // A drag starts from the row's drag handle (t-31: the row is a SpecRow).
+    // Pressed on the grip, as journey-103 does; the drag source is the whole row around it.
     fireEvent.dragStart(within(rows()[rows().length - 1]!).getByTestId('milestone-order-drag-handle'), {
       dataTransfer: dt,
     });

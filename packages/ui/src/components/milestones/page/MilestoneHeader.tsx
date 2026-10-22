@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
 import {
+  isTargetOverdue,
   updateMilestone,
   type MilestoneDetail,
   type MilestonePerson,
@@ -128,10 +129,6 @@ function markDeparted(people: readonly PickerPerson[], members: ReadonlySet<stri
   if (!members) return [...people];
   return people.map((p) => (members.has(p.userId) ? p : { ...p, name: `${p.name ?? 'Unknown'}${DEPARTED}` }));
 }
-
-/** Overdue by the server's own count (ac-19), as the Target fact tile reads it; never a client date sum. */
-const isOverdue = (m: MilestoneDetail): boolean =>
-  m.facts.target.daysToTarget !== null && m.facts.target.daysToTarget < 0;
 
 /**
  * t-31 item 26 — the days-to-target pill beside the title, as the prototype's outlined
@@ -251,7 +248,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
-        {started && <StatusPill text={milestone.statusText} overdue={isOverdue(milestone)} />}
+        {started && <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />}
       </div>
 
       {error && (

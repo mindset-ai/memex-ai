@@ -9,11 +9,12 @@
 // drop where the row already sits writes nothing. Pointer-only and hidden from assistive
 // technology — the ⋯ menu (t-15's RowMoveMenu) is the keyboard path.
 //
-// t-31 item 28: each row is t-30's SpecRow, which owns the <li>. So a drag starts only
-// from a row's drag handle, and the list itself hears dragover and drop, finding the row
-// under the pointer by its data-handle. Only a drag that started here is a drop the list
-// accepts: anything else dragged over it (a title link, a file) is left alone. Between
-// two cards the line stays where it was, and a drop there lands in that gap.
+// t-31 item 28: each row is t-30's SpecRow, dragged whole (its `drag`), and the list
+// itself hears dragover and drop: over a row, the gap is split at that row's midpoint;
+// between two cards (the list's own space), it is the gap the pointer is in, worked out
+// from the rows' positions, so no part of the list is a dead drop zone. Only a drag that
+// started on one of these rows is accepted: anything else dragged over the list (a file,
+// a link from elsewhere) is left alone.
 //
 // FOCUS (ac-45): a menu move re-inserts the moved <li>, and a real browser then drops
 // focus to <body>. So the list remembers which row's menu made the move and, each time
@@ -42,6 +43,16 @@ export interface OrderOfWorkProps {
 /** The row under a drag event, by its data-handle (the list hears the events, not the rows). */
 function rowOf(e: DragEvent<HTMLElement>): HTMLElement | null {
   return e.target instanceof Element ? e.target.closest<HTMLElement>('li[data-handle]') : null;
+}
+
+/** The gap a pointer between cards is in: the count of rows whose middle is above it. */
+function gapBetween(list: HTMLOListElement | null, clientY: number): number | null {
+  if (!list || typeof clientY !== 'number') return null;
+  const items = Array.from(list.querySelectorAll<HTMLElement>(':scope > li[data-handle]'));
+  return items.filter((li) => {
+    const rect = li.getBoundingClientRect();
+    return rect.top + rect.height / 2 < clientY;
+  }).length;
 }
 
 /**
@@ -111,19 +122,16 @@ export function OrderOfWork({ milestone, canWrite, onChanged, hold }: OrderOfWor
     onDragStart: (e) => {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', spec.handle);
-      // The drag starts on the handle; the ghost is the whole row, as before.
-      const li = e.currentTarget.closest('li');
-      if (li && typeof e.dataTransfer.setDragImage === 'function') e.dataTransfer.setDragImage(li, 12, 12);
       setDraggingHandle(spec.handle);
     },
     onDragEnd: endDrag,
   });
 
-  /** The gap a drag over the list points at: the row under it, else the line as it stands. */
+  /** The gap a drag over the list points at: by the row under it, else by where it falls between cards. */
   const gapAt = (e: DragEvent<HTMLElement>): number | null => {
     const li = rowOf(e);
     const i = li ? handles.indexOf(li.dataset.handle ?? '') : -1;
-    return li && i >= 0 ? gapOf(e, li, i) : hoverGap;
+    return li && i >= 0 ? gapOf(e, li, i) : gapBetween(listRef.current, e.clientY);
   };
 
   const listDrag = {

@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { milestoneDetail } from '../../../test/milestoneFixtures';
-import type { MilestoneDetail } from '../../../api/milestones';
+import { isTargetOverdue, type MilestoneDetail } from '../../../api/milestones';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
@@ -70,5 +70,17 @@ describe('spec-590 t-31: the days-to-target pill (item 26)', () => {
     tagAc(AC(6));
     renderHeader(milestoneDetail());
     expect(screen.queryByTestId('milestone-header-status')).toBeNull();
+  });
+});
+
+describe('spec-590 t-31: one overdue rule for the header pill and the Target tile (L3)', () => {
+  it('is overdue only when the server counts the days to target below zero', () => {
+    tagAc(AC(6));
+    tagAc(AC(19));
+    const target = (daysToTarget: number | null) => ({ targetDate: '2026-10-30', daysToTarget, daysText: null, label: 'Due 30 Oct' });
+    expect(isTargetOverdue(target(-1))).toBe(true);
+    expect(isTargetOverdue(target(0))).toBe(false);
+    expect(isTargetOverdue(target(9))).toBe(false);
+    expect(isTargetOverdue(target(null))).toBe(false);
   });
 });
