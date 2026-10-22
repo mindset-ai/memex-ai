@@ -55,10 +55,17 @@ export function PausedBanner({ docId, title, onChange, ...pause }: PausedBannerP
     >
       {/* U+FE0E: text presentation, so the glyph takes the warning colour rather than
           rendering as a platform emoji. */}
-      <span aria-hidden="true" className="text-status-warning-text mt-0.5 shrink-0">
+      {/* The glyph shares the text's type scale (text-sm / leading-5), so its line box and
+          the text's first line are the same height and their centres meet. At the
+          inherited base size it sat a few pixels below the text. */}
+      <span
+        aria-hidden="true"
+        data-testid="spec-paused-glyph"
+        className="text-sm leading-5 text-status-warning-text shrink-0"
+      >
         {'⏸︎'}
       </span>
-      <p role="status" className="text-sm text-primary flex-1 min-w-0 break-words">
+      <p role="status" className="text-sm leading-5 text-primary flex-1 min-w-0 break-words">
         {rest === null ? (
           summary
         ) : (
@@ -73,7 +80,8 @@ export function PausedBanner({ docId, title, onChange, ...pause }: PausedBannerP
           ref={unpauseRef}
           type="button"
           onClick={() => setDialogOpen(true)}
-          className="shrink-0 inline-flex h-6 items-center px-2 rounded-full border border-status-warning-border text-[11px] font-medium leading-none text-status-warning-text hover:opacity-80"
+          // -my-0.5 centres the 24px pill on the 20px first line instead of 2px below it.
+          className="shrink-0 -my-0.5 inline-flex h-6 items-center px-2 rounded-full border border-status-warning-border text-[11px] font-medium leading-none text-status-warning-text hover:opacity-80"
         >
           Unpause…
         </button>

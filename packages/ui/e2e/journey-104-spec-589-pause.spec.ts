@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect, tenantPath, DEV_NAME } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, type SeededOrgTenant } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
+import { expectBannerAligned } from "./helpers/banner-alignment.js";
 
 // spec-589 t-11 — the PR-gate journey (std-28) for pausing a Spec.
 //
@@ -115,6 +116,8 @@ async function expectBanner(page: Page): Promise<Locator> {
   const line = banner.getByRole("status");
   await expect(line).toContainText(new RegExp(`^Paused by ${DEV_NAME} on \\d{1,2} \\w{3} \\d{4}: `));
   await expect(line).toContainText(PAUSE_REASON);
+  // The ⏸ glyph and the Unpause… pill sit on the text's first line.
+  await expectBannerAligned(banner, "paused banner");
   return banner;
 }
 
