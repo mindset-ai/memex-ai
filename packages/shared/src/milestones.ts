@@ -107,6 +107,12 @@ export const MILESTONE_AC_EXCEPTION_MAX = 1000;
 export const MILESTONE_AC_EVIDENCE_MAX = 2000;
 
 /**
+ * dec-7: the most covering Specs one milestone AC's `covers` may list. A milestone has a
+ * handful of Specs; the cap bounds one request's list (std-39), and the MCP schema states it.
+ */
+export const MILESTONE_AC_COVERS_MAX = 100;
+
+/**
  * dec-12: the longest won't-fix reason (`issues.resolution_reason`). A one-line "why",
  * the same kind of text as a stage-move or "Move here" reason, so the same size.
  */
@@ -130,6 +136,12 @@ export const COVERS_NOT_MEMBER_CODE = 'covers_not_member';
 
 /** dec-7: the code removing someone else's evidence note is refused with (a 403). */
 export const EVIDENCE_NOT_AUTHOR_CODE = 'evidence_not_author';
+
+/** dec-7: the code accepting an already-accepted milestone AC is refused with (a 409): withdraw it first. */
+export const AC_ALREADY_ACCEPTED_CODE = 'ac_already_accepted';
+
+/** dec-9: the code withdrawing the acceptance of a milestone AC that isn't accepted is refused with (a 409). */
+export const AC_NOT_ACCEPTED_CODE = 'ac_not_accepted';
 
 /** A Spec as the Done record names it: id, handle and title, as they stood at Mark done. */
 export interface DoneRecordSpec {

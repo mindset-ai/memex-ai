@@ -315,12 +315,15 @@ export {
   milestoneStageLabel,
   MILESTONE_AC_EXCEPTION_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_COVERS_MAX,
   ISSUE_RESOLUTION_REASON_MAX,
   ARCHIVE_REASON_MAX_LENGTH,
   MILESTONE_DONE_CODE,
   REOPEN_NEEDS_REASON_CODE,
   COVERS_NOT_MEMBER_CODE,
   EVIDENCE_NOT_AUTHOR_CODE,
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
 } from './milestones.js';
 export type { DoneRecord, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.

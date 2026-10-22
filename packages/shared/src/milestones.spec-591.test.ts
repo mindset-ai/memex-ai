@@ -5,10 +5,13 @@
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
   ARCHIVE_REASON_MAX_LENGTH,
   COVERS_NOT_MEMBER_CODE,
   EVIDENCE_NOT_AUTHOR_CODE,
   ISSUE_RESOLUTION_REASON_MAX,
+  MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_AC_EXCEPTION_MAX,
   MILESTONE_DONE_CODE,
@@ -63,6 +66,15 @@ describe("spec-591: sign-off caps and refusal codes", () => {
     tagAc(AC_15);
     const codes = [MILESTONE_DONE_CODE, REOPEN_NEEDS_REASON_CODE, COVERS_NOT_MEMBER_CODE, EVIDENCE_NOT_AUTHOR_CODE];
     expect(codes).toEqual(["milestone_done", "reopen_needs_reason", "covers_not_member", "evidence_not_author"]);
+  });
+});
+
+describe("spec-591 t-3: the acceptance and evidence cap and codes", () => {
+  it("bounds one AC's covering Specs at 100, and codes the two acceptance conflicts", () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-591/acs/ac-4");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-591/acs/ac-30");
+    expect(MILESTONE_AC_COVERS_MAX).toBe(100);
+    expect([AC_ALREADY_ACCEPTED_CODE, AC_NOT_ACCEPTED_CODE]).toEqual(["ac_already_accepted", "ac_not_accepted"]);
   });
 });
 
