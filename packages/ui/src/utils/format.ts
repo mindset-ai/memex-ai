@@ -8,6 +8,19 @@ export function formatDate(dateStr: string): string {
 }
 
 /**
+ * A date for a near-title banner — en-GB "21 Oct 2026", in the viewer's local zone —
+ * or null when there is none or it does not parse. The ONE helper the Superseded and
+ * Paused banners (and the pause summary the board card shares) use, so stacked
+ * banners never print the same kind of date two ways (spec-589 t-9).
+ */
+export function formatWhen(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
  * Extract the trailing sequence number from a doc handle (e.g. `doc-5` → `5`).
  * Returns null when the handle has no numeric suffix.
  */

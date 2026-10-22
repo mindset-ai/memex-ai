@@ -2955,16 +2955,27 @@ function reasonOf(reason: string): string {
   return text === '' ? NO_REASON_GIVEN : text;
 }
 
+/** One segmenter for the process: constructing one per call is the costly part.
+ *  Null where the runtime lacks Intl.Segmenter. */
+const GRAPHEME_SEGMENTER: Intl.Segmenter | null =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
 /** User-perceived characters, so a ZWJ emoji or a letter with a combining mark
  *  is kept or dropped whole. Code points where the runtime lacks a segmenter. */
 function graphemes(text: string): string[] {
-  if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return Array.from(text);
-  return Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment);
+  if (GRAPHEME_SEGMENTER === null) return Array.from(text);
+  return Array.from(GRAPHEME_SEGMENTER.segment(text), (s) => s.segment);
 }
 
-/** Shorten to at most `max` UTF-16 units, ending in an ellipsis, cutting only
- *  between graphemes (an emoji in a reason must not become mojibake). */
-function truncateTo(text: string, max: number): string {
+/** Shorten to at most `max` UTF-16 units, the "…" included, cutting only
+ *  between graphemes (an emoji in a reason must not become mojibake) and
+ *  trimming trailing whitespace before the ellipsis. Text that fits is returned
+ *  unchanged. Exported (spec-589 t-9) so the UI's pause summary — the card
+ *  tooltip and the banner — cuts a reason exactly as the agent header line
+ *  does: one rule, so the surfaces never disagree. */
+export function truncateGraphemes(text: string, max: number): string {
   if (text.length <= max) return text;
   if (max <= 0) return '';
   let out = '';
@@ -2972,7 +2983,7 @@ function truncateTo(text: string, max: number): string {
     if (out.length + grapheme.length + 1 > max) break;
     out += grapheme;
   }
-  return `${out}…`;
+  return `${out.trimEnd()}…`;
 }
 
 /** The closing sentence for a caller who has not proceeded: the ask (dec-5). */
@@ -3001,10 +3012,10 @@ function renderPausedLine(pause: PausedFacts, closing: string): string {
   let by = nameOf(pause.by);
   let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
   if (by !== null && room < reserve) {
-    by = truncateTo(by, Math.max(1, by.length - (reserve - room)));
+    by = truncateGraphemes(by, Math.max(1, by.length - (reserve - room)));
     room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
   }
-  return pausedHeaderTemplate(by, date, truncateTo(reason, room), closing);
+  return pausedHeaderTemplate(by, date, truncateGraphemes(reason, room), closing);
 }
 
 /**
@@ -3040,7 +3051,7 @@ export const WORKABLE_STOP_PROSE = {
     const who = by === null ? 'Someone (no name recorded)' : by;
     const date = formatPauseDate(pause.at);
     const on = date === null ? '' : ` on ${date}`;
-    const reason = truncateTo(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS);
+    const reason = truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS);
     return (
       `${who} paused this Spec${on}: ${reason}. ` +
       `Nothing was written. Ask the user whether to unpause it or to carry on with the pause in place. ` +

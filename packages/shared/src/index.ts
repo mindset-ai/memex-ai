@@ -137,6 +137,8 @@ export {
   renderPausedHeaderLine,
   // spec-589 t-5 review: the same line for a caller who proceeded past the pause.
   renderPausedProceedingHeaderLine,
+  // spec-589 t-9: the same grapheme-safe cut, for the UI's pause summary.
+  truncateGraphemes,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
   // spec-589 t-3: what spec(verb: pause | unpause | proceed) answers with.
