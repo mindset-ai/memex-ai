@@ -177,6 +177,21 @@ describe('spec-590 t-30: the milestone page wears the doc-page chrome', () => {
     expect(screen.queryByRole('link', { name: '← All milestones' })).not.toBeInTheDocument();
   });
 
+  it('keeps the sidebar, and no doc header, on a milestone URL while Milestones is switched off (ac-38)', async () => {
+    tagAc(AC(38));
+    tagAc(AC(10));
+    switchRead.enabled = false;
+    renderAt('/acme/team/milestones/ms-1');
+
+    // Once the switch reads off, the page is the switched-off page in the ordinary
+    // chrome: Specs in the sidebar, no Milestones, no "← All milestones" loop.
+    const nav = await screen.findByTestId('primary-nav');
+    expect(within(nav).getByRole('link', { name: 'Specs' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'Milestones' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '← All milestones' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('search-palette-trigger-header')).not.toBeInTheDocument();
+  });
+
   it('keeps the sidebar on the Milestones list itself', () => {
     tagAc(AC(2));
     renderAt('/acme/team/milestones');

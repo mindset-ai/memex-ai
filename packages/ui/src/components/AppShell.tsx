@@ -873,8 +873,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   // spec-590 t-30 (item 13): a milestone page wears the same doc-page chrome as a Spec:
   // no sidebar, the doc header bar with "← All milestones". No assistant comes with it
   // (ac-20): the chrome is the header bar only, and the page does not use DocumentShell.
-  // The Milestones list itself (`/milestones`) keeps the sidebar.
-  const onMilestonePage = !!useMatch('/:namespace/:memex/milestones/:handle');
+  // The Milestones list itself (`/milestones`) keeps the sidebar, and so does a
+  // milestone URL once the switch reads off: that is the switched-off page, in the
+  // ordinary chrome (ac-38), never a "← All milestones" link back to a page that is off.
+  // spec-590 t-14: the Memex's Milestones switch (MilestonesSwitchProvider, read once per
+  // tenant). Off, loading or unread ⇒ no Milestones nav item.
+  const milestonesSwitch = useMilestonesSwitch();
+  const milestonesOn = milestonesSwitch.enabled;
+  const milestonesOff = milestonesSwitch.status === 'ready' && !milestonesSwitch.enabled;
+  const onMilestonePage = !!useMatch('/:namespace/:memex/milestones/:handle') && !milestonesOff;
   const onDocPage =
     onDocPageFlat || onDocPageTenant || onSpecPageTenant || onSpecChildTenant || onMilestonePage;
 
@@ -927,9 +934,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hiddenFeatures = useHiddenFeatures();
   const isLinkHidden = (feature?: string): boolean =>
     !!feature && hiddenFeatures.includes(feature);
-  // spec-590 t-14: the Memex's Milestones switch (MilestonesSwitchProvider, read once per
-  // tenant). Off, loading or unread ⇒ no Milestones item.
-  const milestonesOn = useMilestonesSwitch().enabled;
 
   const isDark = theme === 'dark';
   // Org configuration is a multi-user-only concept (members, domain verification, rename).
