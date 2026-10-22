@@ -359,14 +359,16 @@ test(T1, async ({ page, resources }) => {
     await expect(chips.getByRole("button", { name: "Problem space", exact: true })).toHaveCount(0);
 
     await page.getByRole("button", { name: "+ Add a reference: a Claude artifact, a Markdown file, a doc or a link" }).click();
-    const refDialog = page.getByRole("dialog", { name: "Add a reference" });
-    await expect(refDialog.getByLabel("Kind")).toHaveValue("link");
-    await refDialog.getByLabel("Label").fill(reference.label);
-    await refDialog.getByLabel("Link").fill(reference.url);
+    // t-33: one inline row, paste-first; the kind and the label are pre-filled from the link.
+    const refRow = page.getByTestId("milestone-reference-new");
+    await refRow.getByLabel("Link", { exact: true }).fill(reference.url);
+    await expect(refRow.getByRole("button", { name: "Kind: link, change" })).toBeVisible();
+    await expect(refRow.getByLabel("Label", { exact: true })).toHaveValue("depot-survey");
+    await refRow.getByLabel("Label", { exact: true }).fill(reference.label);
     const refSaved = saved(page, "PATCH", `/milestones/${msHandle}`);
-    await refDialog.getByRole("button", { name: "Add reference" }).click();
+    await refRow.getByLabel("Label", { exact: true }).press("Enter");
     expect((await refSaved).ok(), "the reference was written").toBe(true);
-    await expect(refDialog).toBeHidden({ timeout: WRITE_MS });
+    await expect(refRow).toBeHidden({ timeout: WRITE_MS });
     const refLink = page.getByTestId("milestone-reference").getByRole("link", { name: reference.label });
     await expect(refLink).toHaveAttribute("href", reference.url);
     await expect(refLink).toHaveAttribute("rel", "noopener noreferrer");
