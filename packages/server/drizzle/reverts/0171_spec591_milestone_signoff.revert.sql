@@ -21,12 +21,18 @@
 -- memexes and users are unreadable from the first DROP to the end of this file. The rest
 -- is catalogue work on the three small milestone tables. That is milliseconds;
 -- lock_timeout bounds every wait. Run it in a quiet window.
+-- Every lock is taken up front, explicitly, in the order live writes take these tables
+-- (documents, memexes, users, then milestones, milestone_acs, milestone_events), so the
+-- drops below never ask for a lock mid-file that a live write already holds.
 --
 -- Then un-record the file so the runner would apply it again:
 --   psql "$DATABASE_URL" -c "DELETE FROM manual_migrations WHERE filename = '0171_spec591_milestone_signoff';"
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE "documents", "memexes", "users" IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE "milestones", "milestone_acs", "milestone_events" IN ACCESS EXCLUSIVE MODE;
 
 DROP TABLE IF EXISTS "milestone_ac_evidence";
 DROP TABLE IF EXISTS "milestone_ac_specs";

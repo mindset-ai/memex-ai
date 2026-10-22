@@ -48,14 +48,15 @@
 --     (1s, under the 5s lock_timeout) and aborts one side: if this file, it rolls back
 --     whole and the next deploy retries it; if the request, it fails cleanly and its
 --     caller retries. The window is the milliseconds the file runs.
---   • The CHECKs on existing tables go on NOT VALID and are then VALIDATEd (the
---     0161/0162, 0169/0170 pattern). spec-591 holds two migration numbers, and 0172 must
---     stay issues-only (below), so the VALIDATEs are in THIS file, not a third one: they
---     scan milestones, milestone_acs and milestone_events under the ACCESS EXCLUSIVE this
---     file already holds. That is acceptable only because those tables are this small.
---     Each VALIDATE cannot fail: every widened CHECK is strictly wider, and every
---     existing row has stage plan / in_progress, NULL done_at / done_record and NULL
---     exception.
+--   • The CHECKs on existing tables go on NOT VALID and are then VALIDATEd in this same
+--     file. apply-hand-migrations.mjs runs a whole file in ONE transaction, so here that
+--     buys nothing over a plain ADD CONSTRAINT: the VALIDATE scans under the ACCESS
+--     EXCLUSIVE the file already holds (0161/0162 and 0169/0170 gain from the split only
+--     because their VALIDATE is a separate file). It is kept for uniformity with that
+--     pattern, and it is acceptable because the three milestone tables it scans
+--     (milestones, milestone_acs, milestone_events) are tiny. Each VALIDATE cannot fail:
+--     every widened CHECK is strictly wider, and every existing row has stage plan /
+--     in_progress, NULL done_at / done_record and NULL exception.
 --   • issues.resolution_reason is NOT here. Its ADD COLUMN takes ACCESS EXCLUSIVE on
 --     issues; asking for that while this file holds documents would let an ordinary
 --     "write an issue, then touch its Spec" request deadlock with the deploy. 0172 runs

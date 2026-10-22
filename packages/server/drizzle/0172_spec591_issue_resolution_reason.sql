@@ -15,12 +15,12 @@
 --     0167 split, for the same deadlock reason): issue writes take issues, then their
 --     Spec's documents row.
 --   • ADD COLUMN, nullable, no default: catalogue-only on Postgres 11+, no rewrite.
---   • The CHECK goes on NOT VALID (no scan) and is VALIDATEd in this same file. spec-591
---     holds two migration numbers, so there is no third file to move the VALIDATE into;
---     here it scans issues under the ACCESS EXCLUSIVE the ADD COLUMN already holds, so
---     issue reads and writes wait for that scan. issues is small (a handful of rows per
---     Spec), so the scan is milliseconds. It cannot fail: the column is new, so every row
---     is NULL.
+--   • The CHECK goes on NOT VALID and is VALIDATEd in this same file. The whole file is
+--     ONE transaction, so that buys nothing over a plain ADD CONSTRAINT: the VALIDATE
+--     scans issues under the ACCESS EXCLUSIVE the ADD COLUMN already holds, and issue
+--     reads and writes wait for that scan. It is kept for uniformity with 0171, and is
+--     acceptable because issues is small (a handful of rows per Spec), so the scan is
+--     milliseconds. It cannot fail: the column is new, so every row is NULL.
 --   • lock_timeout bounds the wait (as 0166 / 0169 / 0171): if live traffic holds issues
 --     for 5s the file fails fast, nothing is half-applied, and the next deploy retries it.
 --

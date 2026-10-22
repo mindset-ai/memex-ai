@@ -220,12 +220,16 @@ describe("spec-591: the stage CHECK is the shared stage list", () => {
     );
   });
 
-  it("no other copy of the stage labels remains in server or UI source", () => {
+  it("no other copy of the stage labels remains in server, UI or e2e source", () => {
     tagAc(AC_15);
-    // A stage label beside its key is a copy of the list; only packages/shared may hold one.
-    // (Plan and Sign off are milestone-only; "In progress" is also a task status's label.)
-    const copy = /\bplan['"]?\s*[:,]\s*(label:\s*)?['"]Plan['"]|\bsign_off['"]?\s*[:,]\s*(label:\s*)?['"]Sign off['"]/;
-    expect(sourceFilesMatching(copy)).toEqual([]);
+    // Any stage key beside its own label ({ plan: 'Plan' }, { key: 'done', label: 'Done' },
+    // …) is a copy of the list; only packages/shared may hold one.
+    const pairs = SHARED_STAGES.map(({ key, label }) => `\\b${key}['"]?\\s*[:,]\\s*(label:\\s*)?['"]${label}['"]`);
+    const copy = new RegExp(pairs.join("|"));
+    // The one exemption: the build map's TASK status words, where in_progress is a task's
+    // status ("In progress"), not a milestone stage.
+    const TASK_STATUS_WORDS = "packages/ui/src/spec-map/buildMapLayout.ts";
+    expect(sourceFilesMatching(copy).filter((f) => f !== TASK_STATUS_WORDS)).toEqual([]);
   });
 
   it("the archive reason cap is defined once, in packages/shared (std-50)", () => {
@@ -234,7 +238,7 @@ describe("spec-591: the stage CHECK is the shared stage list", () => {
   });
 });
 
-/** Non-test server and UI source files whose text matches `pattern`, repo-relative. */
+/** Non-test server, UI and e2e source files whose text matches `pattern`, repo-relative. */
 function sourceFilesMatching(pattern: RegExp): string[] {
   const hits: string[] = [];
   const walk = (dir: string) => {
@@ -249,6 +253,7 @@ function sourceFilesMatching(pattern: RegExp): string[] {
   };
   walk(resolve(REPO_ROOT, "packages/server/src"));
   walk(resolve(REPO_ROOT, "packages/ui/src"));
+  walk(resolve(REPO_ROOT, "packages/ui/e2e"));
   return hits;
 }
 

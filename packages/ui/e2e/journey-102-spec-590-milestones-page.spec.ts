@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { milestoneStageLabel } from "@memex/shared";
 import { test, expect, tenantPath, emitAcEvents, type TestResources } from "./helpers/index.js";
 import {
   getBoardOrder,
@@ -72,7 +73,6 @@ test.describe.configure({ timeout: 90_000 });
 const FIRST_OPEN_MS = 30_000;
 const RELOAD_MS = 15_000;
 const DISABLED_TEXT = "Milestones is not enabled for this Memex";
-const STAGE_LABEL: Record<MilestoneListEntry["stage"], string> = { plan: "Plan", in_progress: "In progress" };
 
 // ── Seeding ─────────────────────────────────────────────────────────────────
 
@@ -195,7 +195,7 @@ async function expectRowsMatchServer(page: Page, ranked: RankedTenant): Promise<
     expect(m.statusText, `${m.handle} has a status from the server`).not.toBe("");
     await expect(r.getByTestId("milestone-row-rank"), `${m.handle} rank`).toHaveText(String(m.position));
     await expect(r.getByTestId("milestone-row-title"), `${m.handle} title`).toHaveText(m.title);
-    await expect(r.getByTestId("milestone-row-stage"), `${m.handle} stage`).toHaveText(STAGE_LABEL[m.stage]);
+    await expect(r.getByTestId("milestone-row-stage"), `${m.handle} stage`).toHaveText(milestoneStageLabel(m.stage));
     await expect(r.getByTestId("milestone-row-target"), `${m.handle} target`).toHaveText(m.targetLabel);
     await expect(r.getByTestId("milestone-row-status"), `${m.handle} status`).toHaveText(m.statusText);
     await expect(r.getByTestId("milestone-row-specs"), `${m.handle} Specs`).toContainText(

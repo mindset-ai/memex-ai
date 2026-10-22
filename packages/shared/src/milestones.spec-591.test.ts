@@ -77,8 +77,8 @@ describe("spec-591 dec-10: the DoneRecord shape", () => {
       moved: [{ id: "s3", handle: "spec-3", title: "Three", toMilestone: "ms-2", reason: "Later" }],
       archivedElsewhere: [{ id: "s4", handle: "spec-4", title: "Four", reason: null, by: null }],
       issues: {
-        settled: [{ issue: "issue-1", spec: "spec-1", action: "wont_fix", reason: "Edge case" }],
-        open: [{ issue: "issue-2", spec: "spec-1" }],
+        settled: [{ issue: "issue-1", onSpec: "spec-1", action: "wont_fix", reason: "Edge case", task: null, spec: null }],
+        open: [{ issue: "issue-2", onSpec: "spec-1" }],
       },
       acs: [
         {
@@ -86,6 +86,7 @@ describe("spec-591 dec-10: the DoneRecord shape", () => {
           statement: "People can sign off",
           acceptedBy: "Fixture person",
           acceptedAt: "2026-10-23T09:00:00.000Z",
+          note: "Checked on the demo Memex",
           exception: null,
           coveringSpecs: ["spec-1"],
           evidenceNotes: 2,

@@ -110,7 +110,7 @@ export const MILESTONE_AC_EVIDENCE_MAX = 2000;
  * dec-12: the longest won't-fix reason (`issues.resolution_reason`). A one-line "why",
  * the same kind of text as a stage-move or "Move here" reason, so the same size.
  */
-export const ISSUE_RESOLUTION_REASON_MAX = 500;
+export const ISSUE_RESOLUTION_REASON_MAX = MILESTONE_MOVE_REASON_MAX;
 
 /**
  * The longest reason a Spec's archive may carry (spec-521; documents.archive_reason).
@@ -143,7 +143,8 @@ export interface DoneRecordSpec {
  * clears (earlier completions survive in their `stage_changed` history rows, dec-9). It
  * holds exactly what dec-10 names, so the Done view, the Done tab and MCP `get ms-N` read
  * one row. People are display snapshots (std-32), never ids; times are ISO strings and
- * dates `YYYY-MM-DD` in GMT (dec-6).
+ * dates `YYYY-MM-DD` in GMT (dec-6). Every field is always present; one that has no value
+ * is `null`, never left out.
  */
 export interface DoneRecord {
   /** The completion this record is for (equals `milestones.done_at`). */
@@ -156,30 +157,35 @@ export interface DoneRecord {
   };
   /** Member Specs Done at Mark done. */
   delivered: DoneRecordSpec[];
-  /** Specs marked won't do at sign-off (archived there, with the required reason). */
-  wontDo: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
+  /** Specs marked won't do at sign-off (archived there, with the reason it requires, dec-12). */
+  wontDo: Array<DoneRecordSpec & { reason: string; by: string | null }>;
   /** Specs moved to another milestone, with the move's reason. */
   moved: Array<DoneRecordSpec & { toMilestone: string; reason: string | null }>;
   /** Member Specs archived by another route (dec-8), with the archive's reason. */
   archivedElsewhere: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
-  /** Issue outcomes on member Specs (dec-12), and any left open (dec-6). Handles only. */
+  /**
+   * Issue outcomes on member Specs (dec-12), and any left open (dec-6). Handles only. Named
+   * as dec-8's `issue_settled` row names them: `onSpec` is the Spec the issue is on, `task`
+   * the task it became, `spec` the new Spec it became; `reason` is the won't-fix reason.
+   */
   issues: {
     settled: Array<{
       issue: string;
-      spec: string;
+      onSpec: string;
       action: 'wont_fix' | 'task' | 'spec';
-      reason?: string | null;
-      task?: string;
-      newSpec?: string;
+      reason: string | null;
+      task: string | null;
+      spec: string | null;
     }>;
-    open: Array<{ issue: string; spec: string }>;
+    open: Array<{ issue: string; onSpec: string }>;
   };
-  /** Each milestone AC: how it was accepted, any exception, who, and its evidence summary. */
+  /** Each milestone AC: how it was accepted (with the accepter's note), any exception, who, and its evidence summary. */
   acs: Array<{
     seq: number;
     statement: string;
     acceptedBy: string | null;
     acceptedAt: string;
+    note: string | null;
     exception: string | null;
     coveringSpecs: string[];
     evidenceNotes: number;
