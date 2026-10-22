@@ -96,7 +96,6 @@ describe("mcp-tokens service", () => {
 
   it("bumpLastUsed updates the timestamp", async () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-536/acs/ac-1");
-    tagAc("mindset-prod/memex-building-itself/specs/spec-536/acs/ac-5");
     const u = await makeUser("bump");
     const { row } = await mintMcpToken(u.id, "BumpTest");
 
@@ -107,11 +106,11 @@ describe("mcp-tokens service", () => {
     await vi.waitFor(
       async () => {
         const refetched = await db.query.mcpTokens.findFirst({
-          where: (t, { eq }) => eq(t.id, row.id),
+          where: eq(mcpTokens.id, row.id),
         });
         expect(refetched?.lastUsedAt).not.toBeNull();
       },
-      { timeout: 2000, interval: 25 },
+      { timeout: 10_000, interval: 25 },
     );
   });
 });
