@@ -4,6 +4,8 @@
 // Every cap is read from @memex/shared, the numbers the server enforces (std-50):
 // services/milestones/input.ts (title, target year), routes/milestones.ts (assignees) and
 // services/tags.ts (a tag's value). Whatever the server still refuses is shown as sent.
+// The target date is checked by targetDateInput.ts, shared with the Target date dialog,
+// in words that name no date format (t-34).
 //
 // THE TAG (t-28 item 12, Will 2026-10-22). One value in the milestone tag group. It
 // starts as a slug of the Name and follows the Name until the person edits the tag
@@ -14,16 +16,11 @@
 // whose value already exists); a value that matches a tag another milestone holds is
 // refused here.
 
-import {
-  MILESTONE_ASSIGNEES_MAX,
-  MILESTONE_TARGET_YEAR_MAX,
-  MILESTONE_TARGET_YEAR_MIN,
-  MILESTONE_TITLE_MAX,
-  TAG_PART_MAX_LENGTH,
-} from '@memex/shared';
+import { MILESTONE_ASSIGNEES_MAX, MILESTONE_TITLE_MAX, TAG_PART_MAX_LENGTH } from '@memex/shared';
 import type { CreateMilestoneInput, MilestoneTagChoice } from '../../api/milestones';
 import type { Tag } from '../../api/types';
 import { formatTagString } from '../TagDialogShell';
+import { targetDateError } from './targetDateInput';
 
 export interface FormValues {
   title: string;
@@ -79,19 +76,6 @@ export function resolveTag(value: string, group: GroupKnowledge): TagResolution 
   return group.boundTagIds.has(match.id) ? { kind: 'held', tag: match } : { kind: 'existing', tag: match };
 }
 
-function targetError(raw: string): string | undefined {
-  if (raw === '') return undefined;
-  const day = new Date(`${raw}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== raw) {
-    return 'A target date is a calendar date.';
-  }
-  const year = Number(raw.slice(0, 4));
-  if (year < MILESTONE_TARGET_YEAR_MIN || year > MILESTONE_TARGET_YEAR_MAX) {
-    return `A target date's year is between ${MILESTONE_TARGET_YEAR_MIN} and ${MILESTONE_TARGET_YEAR_MAX}.`;
-  }
-  return undefined;
-}
-
 function titleError(raw: string): string | undefined {
   const title = raw.trim();
   if (title === '') return 'Give the milestone a name.';
@@ -110,13 +94,17 @@ function tagError(raw: string, group: GroupKnowledge): string | undefined {
   return resolved.kind === 'held' ? `${formatTagString(resolved.tag)} already belongs to another milestone.` : undefined;
 }
 
-export function validate(v: FormValues, group: GroupKnowledge): FieldErrors {
+/**
+ * Every field's error, or none. `targetIncomplete` is the date input's `validity.badInput`:
+ * a part-typed date reaches the page as an empty value, so only the input knows (t-34).
+ */
+export function validate(v: FormValues, group: GroupKnowledge, { targetIncomplete = false } = {}): FieldErrors {
   const errors: FieldErrors = {
     title: titleError(v.title),
     owner: v.ownerUserId === '' ? 'Choose an owner.' : undefined,
     assignees:
       v.assigneeUserIds.length > MILESTONE_ASSIGNEES_MAX ? `At most ${MILESTONE_ASSIGNEES_MAX} assignees.` : undefined,
-    target: targetError(v.targetDate),
+    target: targetDateError(v.targetDate, { required: false, incomplete: targetIncomplete }),
     tag: tagError(v.tagValue, group),
   };
   return Object.fromEntries(Object.entries(errors).filter(([, msg]) => msg !== undefined)) as FieldErrors;

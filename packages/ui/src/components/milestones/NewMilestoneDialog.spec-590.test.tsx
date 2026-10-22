@@ -472,3 +472,46 @@ describe('spec-590 t-15 review: the tag group and the catalogue can be missing',
     expect(within(dialog).queryByText(/is free to bind/)).not.toBeInTheDocument();
   });
 });
+
+describe('spec-590 t-34: the target date names no date format (issue-5)', () => {
+  const AC_53 = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-53';
+  const AC_18 = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-18';
+  const target = (dialog: HTMLElement) => within(dialog).getByLabelText('Target date (optional)') as HTMLInputElement;
+
+  it('the input carries min and max from the shared year bounds', () => {
+    tagAc(AC_53);
+    const { dialog } = renderDialog();
+    expect(target(dialog)).toHaveAttribute('min', '1970-01-01');
+    expect(target(dialog)).toHaveAttribute('max', '9999-12-31');
+  });
+
+  it('an over-long year is refused as out of range, never with a format', async () => {
+    tagAc(AC_53);
+    tagAc(AC_18);
+    const user = userEvent.setup();
+    const { dialog } = renderDialog();
+    await typeName(user, dialog, 'Lantern');
+    fireEvent.change(target(dialog), { target: { value: '202020-01-01' } });
+    await user.click(submit(dialog));
+    expect(within(dialog).getByText('Choose a date between 1970 and 9999.')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/YYYY|DD\/MM/);
+    expect(createMilestone).not.toHaveBeenCalled();
+  });
+
+  it('an incomplete date asks for a full date; an empty one is fine (the target is optional)', async () => {
+    tagAc(AC_53);
+    tagAc(AC_18);
+    const user = userEvent.setup();
+    createMilestone.mockResolvedValueOnce(CREATED);
+    const { dialog } = renderDialog();
+    await loaded(dialog);
+    await typeName(user, dialog, 'Lantern');
+    Object.defineProperty(target(dialog), 'validity', { configurable: true, value: { badInput: true } });
+    await user.click(submit(dialog));
+    expect(within(dialog).getByText('Enter a full date.')).toBeInTheDocument();
+    expect(createMilestone).not.toHaveBeenCalled();
+    Object.defineProperty(target(dialog), 'validity', { configurable: true, value: { badInput: false } });
+    await user.click(submit(dialog));
+    expect(createMilestone).toHaveBeenCalledWith({ title: 'Lantern', ownerUserId: 'u-bo', tag: { kind: 'new', value: 'lantern' } });
+  });
+});

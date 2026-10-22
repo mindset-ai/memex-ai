@@ -32,6 +32,7 @@ import { TagDialogShell } from '../TagDialogShell';
 import { Button } from '../ui/Button';
 import { useMilestonesSwitch } from './MilestonesSwitch';
 import { type Loadable, NewMilestoneTagChoice } from './NewMilestoneTagChoice';
+import { TARGET_DATE_BOUNDS } from './targetDateInput';
 import {
   type FieldErrors,
   type FormValues,
@@ -95,6 +96,7 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
+  const targetRef = useRef<HTMLInputElement>(null);
 
   // The group's tags, or null when the group (or the catalogue) is unknown — the
   // duplicate check is then the server's, and the dialog says so.
@@ -125,7 +127,7 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inFlight.current) return;
-    const found = validate(values, group);
+    const found = validate(values, group, { targetIncomplete: targetRef.current?.validity.badInput ?? false });
     setErrors(found);
     setServerError(null);
     if (Object.keys(found).length > 0) return;
@@ -240,8 +242,11 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
               Target date (optional)
             </label>
             <input
+              ref={targetRef}
               id="new-milestone-target"
               type="date"
+              min={TARGET_DATE_BOUNDS.min}
+              max={TARGET_DATE_BOUNDS.max}
               data-testid="new-milestone-target"
               className={inputClass}
               value={values.targetDate}
