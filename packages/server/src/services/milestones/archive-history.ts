@@ -8,7 +8,7 @@
 //   archiveChangeKeys(memexId, doc)
 //     Before the write, outside its transaction: one `milestone/updated` key (docId = the
 //     milestone's document id) per milestone whose bound tag the Spec carries, through
-//     boundMilestoneFor. mutate() emits a fixed key list, so it is sized here, as the tag
+//     tag-binding.ts's bindingsOfSpec on `db`. mutate() emits a fixed key list, so it is sized here, as the tag
 //     path sizes its spec_joined / spec_left keys. The milestone page refetches on its own
 //     docId; its Spec list leaves archived Specs out, so without this key a restore (and
 //     an archive) would not reach an open page. A Spec tagged between this read and the
@@ -38,16 +38,19 @@
 //   history and never touches a milestones row, so a frozen done_record (dec-10) stays
 //   exactly as Mark done wrote it.
 //
-// The binding is read on `tx`, not through boundMilestoneFor (which reads on `db`, its
-// own connection, before the caller's transaction), so it sees the Spec's tags and the
-// Memex's milestones as committed after the locks below are held, on one connection.
+// ONE reader of the binding rule. Which milestones a Spec belongs to is tag-binding.ts's
+// bindingsOfSpec: the bindings of the tags it carries, archived milestones included, read
+// by the same readBindings the tag path's boundMilestoneFor and recordScopeChange use.
+// This file has no query of its own over tags or milestones. It reads on `db` for the
+// keys, and on `tx` for the rows, so the history sees the Spec's tags and the Memex's
+// milestones as committed after the locks below are held, on one connection.
 //
 // LOCKS (std-39 cl-2), in this order, the tag path's own order:
 //   1. the Spec's documents row, taken by the caller's UPDATE (FOR NO KEY UPDATE). A tag
 //      write on this Spec locks the same row first (lockSpecRow in services/tags.ts), so
 //      it has either committed before this transaction reads, or waits for it.
-//   2. the Memex's tag-scope advisory lock, SHARED, the lock a tag apply takes after its
-//      Spec row. createMilestone takes it EXCLUSIVE before it reads which Specs carry the
+//   2. the Memex's tag-scope advisory lock, SHARED (tag-binding.ts's lockTagScopeShared,
+//      one key with services/tags.ts), the lock a tag apply takes after its Spec row. createMilestone takes it EXCLUSIVE before it reads which Specs carry the
 //      tag it binds (lockTagScopeExclusive) and locks no documents row. So a create in
 //      flight commits first and this transaction then reads its milestone and records the
 //      archive on it; a create that starts after waits for this commit and reads the
@@ -64,11 +67,10 @@
 // services/documents.ts imports it directly, and it reaches nothing that imports
 // documents.ts, so no import cycle.
 
-import { and, eq, sql } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documentTags, documents, milestoneEvents, milestones } from "../../db/schema.js";
+import { milestoneEvents } from "../../db/schema.js";
 import type { ChangeKey, RequestCtx } from "../mutate.js";
-import { boundMilestoneFor } from "./tag-binding.js";
+import { bindingsOfSpec, lockTagScopeShared } from "./tag-binding.js";
 import { eventRow, type Tx } from "./write-context.js";
 
 /** How a Spec was archived: the generic archive (Spec page, Specs list) or won't do. */
@@ -111,37 +113,8 @@ export async function archiveChangeKeys(
   doc: Pick<ArchivedDoc, "id" | "docType">,
 ): Promise<ChangeKey[]> {
   if (doc.docType !== "spec") return [];
-  const links = await runWithMemexId(memexId, () =>
-    db
-      .select({ tagId: documentTags.tagId })
-      .from(documentTags)
-      .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, doc.id))),
-  );
-  if (links.length === 0) return [];
-  const bound = await boundMilestoneFor(memexId, links.map((l) => l.tagId));
-  return [...bound.values()].map(
-    (m): ChangeKey => ({ memexId, docId: m.milestoneId, entity: "milestone", action: "updated" }),
-  );
-}
-
-/**
- * The Memex's tag-scope advisory lock, SHARED (LOCKS step 2). The key is
- * services/tags.ts's tagScopeLockKey and tag-binding.ts's lockTagScopeExclusive,
- * character for character; neither module exports a shared-mode helper yet, so a test
- * pins all three sources to the same literal (archive-history.spec-591.integration).
- */
-async function shareTagScopeLock(tx: Tx, memexId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`memex-tag-scope:${memexId}`}, 0))`);
-}
-
-/** The milestones bound to a tag the Spec carries, read through the caller's transaction. */
-async function milestonesCarrying(tx: Tx, memexId: string, specId: string): Promise<ArchiveRecordedFor[]> {
-  return tx
-    .select({ milestoneId: milestones.documentId, handle: documents.handle })
-    .from(documentTags)
-    .innerJoin(milestones, and(eq(milestones.tagId, documentTags.tagId), eq(milestones.memexId, documentTags.memexId)))
-    .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
+  const bound = await runWithMemexId(memexId, () => bindingsOfSpec(db, memexId, doc.id));
+  return bound.map((m): ChangeKey => ({ memexId, docId: m.milestoneId, entity: "milestone", action: "updated" }));
 }
 
 /**
@@ -153,8 +126,8 @@ export async function recordSpecArchiveChange(
   record: SpecArchiveRecord,
 ): Promise<readonly ArchiveRecordedFor[]> {
   if (record.doc.docType !== "spec") return [];
-  await shareTagScopeLock(tx, record.memexId);
-  const bound = await milestonesCarrying(tx, record.memexId, record.doc.id);
+  await lockTagScopeShared(tx, record.memexId);
+  const bound: readonly ArchiveRecordedFor[] = await bindingsOfSpec(tx, record.memexId, record.doc.id);
   if (bound.length === 0) return [];
   if (!record.ctx.channel) {
     // Thrown inside the transaction, so the archive rolls back with it: an unattributed
