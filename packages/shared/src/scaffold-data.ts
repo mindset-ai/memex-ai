@@ -3003,6 +3003,34 @@ export function renderPausedHeaderLine(pause: PausedFacts): string {
 }
 
 /**
+ * spec-589 ac-18: a pause stated as a FACT — under a paused row in a verbose
+ * list_docs, and in assess_spec's fact sheet. Unlike the header line it keeps
+ * the whole reason (the write-time cap already bounds it), because a reader
+ * scanning a list or a fact sheet has no other line to find it on.
+ */
+export function renderPauseFact(pause: PausedFacts): string {
+  const by = nameOf(pause.by);
+  const date = formatPauseDate(pause.at);
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `Paused${who}: ${truncateTo(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
+}
+
+/**
+ * spec-589 ac-18: assess_spec's nudge when a paused Spec is assessed for a move
+ * into build, verify or done — moves the workable gate holds back (dec-1). The
+ * who and why are already in the fact sheet, so this carries only the ask and
+ * the two calls, in the same call style as the `spec-paused` block.
+ */
+export function renderPausedAssessNudge(target: string): string {
+  return (
+    `This Spec is paused (see its pause under Spec facts), and moving it into ${target} is work a pause holds back. ` +
+    `Before you move it, ask the user whether to unpause it or carry on with the pause in place, ` +
+    `then call spec({ verb: "unpause", ref, reason }) or spec({ verb: "proceed", ref, reason }) with their reason.`
+  );
+}
+
+/**
  * dec-1: the text a stopped call returns, one entry per reason the workable gate
  * can give. Modelled on the checkout takeover error: who and when, then the ask,
  * then the exact calls, then the retry, then the reassurance that this is

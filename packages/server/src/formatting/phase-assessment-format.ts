@@ -10,6 +10,7 @@ import {
   blockerLines,
   timeAgo,
   capitalizeDisplayName,
+  renderPauseFact,
   type SpecPhase,
 } from "@memex/shared";
 import type { PhaseAssessment } from "../services/phase-assessment.js";
@@ -32,6 +33,13 @@ export function formatPhaseAssessment(assessment: PhaseAssessment): string {
   // Fact sheet first — grep-able for the agent.
   lines.push("## Spec facts");
   const f = assessment.facts;
+  // spec-589 t-6 (ac-18, dec-5): a pause leads the fact sheet — who, when and
+  // the full reason. No line at all on an unpaused Spec, so its sheet is unchanged.
+  if (f.paused) {
+    lines.push(
+      `- ${renderPauseFact({ by: f.paused.byName, at: f.paused.at, reason: f.paused.reason })}`,
+    );
+  }
   lines.push(`- Open decisions: ${f.openDecisionsCount}`);
   if (f.openDecisions.length > 0) {
     for (const d of f.openDecisions) {

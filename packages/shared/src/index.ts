@@ -137,6 +137,10 @@ export {
   renderPausedHeaderLine,
   PAUSED_NEXT_ACTION,
   WORKABLE_STOP_PROSE,
+  // spec-589 ac-18: the pause as a fact (list_docs, assess_spec) and
+  // assess_spec's nudge on a move the pause holds back.
+  renderPauseFact,
+  renderPausedAssessNudge,
 } from './scaffold-data.js';
 export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold-data.js';
 // spec-111 t-9 — read-only agent block, injected by buildSystemBlocks when the

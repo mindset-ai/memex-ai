@@ -19,9 +19,11 @@ import { parsePhaseDescriptions } from "../mcp/phase-descriptions.js";
 import { listOrgScaffoldAdditionsCached } from "./scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "./scaffold-additions.js";
 import { orgIdForMemex } from "./shared/memex-ownership.js";
+import { latestPauseByDoc, type PauseInfo } from "./spec-pause.js";
 import {
   BASE_SCAFFOLD,
   SPEC_SHAPE_MISSING_LENS_WARNING,
+  renderPausedAssessNudge,
   computeSpecReadiness,
   type AcStatusForReadiness,
   toRubric,
@@ -324,6 +326,12 @@ export interface PhaseAssessment {
     resolvedDecisionAcCoverage: DecisionAcCoverageFact[];
     /** spec-583 dec-6 A1: criteria this Spec revised on other Specs, not yet re-proven. Computed at verify/done only. */
     revisedElsewhereUnproven: RevisedElsewhereFact[];
+    /**
+     * spec-589 t-6 (ac-18, dec-5): the Spec's open pause — who, when (the latest
+     * `paused` row) and why — or null when it is not paused. Read only when the
+     * Spec's own `pausedAt` is set, so an unpaused Spec costs no query [std-39].
+     */
+    paused: PauseInfo | null;
   };
   /**
    * Cross-surface "outstanding work" view — same data the React UI uses to
@@ -728,6 +736,32 @@ function nudgeOpenCommentsAtBuild(
   ];
 }
 
+// spec-589 t-6 (ac-18, dec-1): a move into build, verify or done is work the
+// workable gate holds back on a paused Spec, so the assessment asks first. A move
+// into specify is not held back: it gets the fact, not the nudge. Leads the list,
+// because until the user answers, nothing else on it can be acted on.
+const PAUSE_HELD_TARGETS: ReadonlySet<PhaseTarget> = new Set(["build", "verify", "done"]);
+
+function nudgePaused(paused: PauseInfo | null, targetPhase: PhaseTarget): string[] {
+  if (!paused || !PAUSE_HELD_TARGETS.has(targetPhase)) return [];
+  return [renderPausedAssessNudge(targetPhase)];
+}
+
+/**
+ * The open pause on `spec`, or null. One batched read, made only when the row's
+ * own flag says it is paused [std-39]. Should the journal ever lack the row the
+ * flag implies, the fact still reports the pause, with no name and no reason,
+ * rather than hiding it.
+ */
+async function openPauseOf(
+  memexId: string,
+  spec: { id: string; pausedAt: Date | null },
+): Promise<PauseInfo | null> {
+  if (!spec.pausedAt) return null;
+  const latest = (await latestPauseByDoc(memexId, [spec.id])).get(spec.id);
+  return latest ?? { byName: null, at: spec.pausedAt, reason: "" };
+}
+
 /**
  * Assess readiness to transition a Spec into `targetPhase`.
  *
@@ -979,7 +1013,9 @@ export async function assessPhaseTransition(
   // Rule-based nudges — sol-5 (spec-368): each rule is a per-rule predicate
   // (the `nudge*` helpers above). Composed here in the SAME order as before so
   // the emitted array is byte-identical.
+  const paused = await openPauseOf(memexId, spec);
   const nudges: string[] = [
+    ...nudgePaused(paused, targetPhase),
     ...nudgeOpenDecisions(openDecisions.length, targetPhase),
     ...nudgeIncompleteTasks(incomplete.length, targetPhase),
     ...nudgeVerifyDrift(specDrift.length, targetPhase),
@@ -1100,6 +1136,7 @@ export async function assessPhaseTransition(
       resolvedDecisionCoverage,
       resolvedDecisionAcCoverage,
       revisedElsewhereUnproven,
+      paused,
     },
     nudges,
     codeGrounding: effectiveCodeGrounding,

@@ -27,6 +27,7 @@ import {
   promoteToSpec,
 } from "../../services/documents.js";
 import { successorHandlesByDoc } from "../../services/supersession.js";
+import { latestPauseByDoc } from "../../services/spec-pause.js";
 import {
   listDecisions,
 } from "../../services/decisions.js";
@@ -411,6 +412,11 @@ export const docsTools: ToolSpec[] = [
           ? await formatSkillCatalogueAppendix(memexId)
           : "";
 
+      // spec-589 t-6 (ac-18, dec-5): the paused rows among those shown. Counted in
+      // the header too, so a pause still reaches the agent when the budget below
+      // drops the paused row itself. Read from the row's own flag — no query.
+      const pausedShown = docs.filter((d) => d.pausedAt);
+
       // spec-521 ac-8 — THE HONEST HEADER. Load-bearing, not decoration: it is the
       // actual fix for the original defect. The response states what it contains AND
       // what it is excluding, so an answer drawn from a filtered set can never again
@@ -418,6 +424,7 @@ export const docsTools: ToolSpec[] = [
       // added here later that hides a row MUST be visible in this line.
       const header = (shown: number): string => {
         const parts = [`${shown} of ${everything.length}`];
+        if (pausedShown.length > 0) parts.push(`${pausedShown.length} paused`);
         if (archivedCount > 0) parts.push(`${archivedCount} archived, hidden`);
         if (narrowedOut > 0) {
           parts.push(`${narrowedOut} outside statusIn ${JSON.stringify(statusNarrow)}`);
@@ -432,7 +439,14 @@ export const docsTools: ToolSpec[] = [
 
       if (ctx.verbose) {
         const url = await ctx.workspaceUrl(memexId);
-        return header(docs.length) + formatSpecList(docs, url) + catalogue;
+        // spec-589 t-6 [std-39]: who, when and why for the paused rows only, in one
+        // batched read; none at all when nothing shown is paused. Terse output
+        // carries only the marker, so it never asks.
+        const pauses =
+          pausedShown.length > 0
+            ? await latestPauseByDoc(memexId, pausedShown.map((d) => d.id))
+            : undefined;
+        return header(docs.length) + formatSpecList(docs, url, undefined, pauses) + catalogue;
       }
 
       if (docs.length === 0) {
@@ -467,9 +481,13 @@ export const docsTools: ToolSpec[] = [
             // be a second silent exclusion — the accretion dec-3 rules out.
             const successor = successorHandles.get(d.id);
             const supersededSeg = successor ? ` · superseded by ${successor}` : "";
+            // spec-589 t-6 (ac-18, dec-5): a paused Spec is marked in the same bracket,
+            // after supersession (the order the response header lines take). The who
+            // and why are on the Spec's own reads and the verbose list.
+            const pausedSeg = d.pausedAt ? " · paused" : "";
             const decisionCount = decisionCounts.get(d.id) ?? 0;
             const taskCount = taskCounts.get(d.id) ?? 0;
-            return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
+            return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}${pausedSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
           });
 
       // The marker is reserved BEFORE the split, so announcing the omission
