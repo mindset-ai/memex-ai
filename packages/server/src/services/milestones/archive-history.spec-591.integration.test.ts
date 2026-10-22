@@ -17,8 +17,8 @@
 //   - won't do (sign-off's route) is the same archive, marked `via: 'wont_do'`;
 //   - both emit `milestone/updated` for the milestone, so an open page refetches;
 //   - the guards: concurrent archives (or restores) record one row; a ctx with no channel
-//     rolls the whole archive back; the archive takes the tag-scope lock, shared, on the
-//     same key as the tag path and createMilestone.
+//     rolls the whole archive back; the archive takes the tag-scope lock, shared, through
+//     tag-binding.ts's exported helper (one key with the tag path and createMilestone).
 //
 // Fixtures follow std-37: unique users, orgs and Memexes per run; fresh milestones and
 // Specs per case.
@@ -28,7 +28,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import type { DoneRecord } from "@memex/shared";
 
@@ -47,6 +47,7 @@ import { signSessionToken } from "../auth-jwt.js";
 import { ensureUserNamespace } from "../user-namespaces.js";
 import { createOrgForUser } from "../orgs.js";
 import { archiveDoc, createDocDraft, restoreDoc } from "../documents.js";
+import { lockTagScopeExclusive } from "./tag-binding.js";
 
 const AC19 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-19";
 const AC31 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-31";
@@ -343,13 +344,21 @@ describe("the guards", () => {
     expect(await archiveHistory(ms.id)).toEqual([]);
   });
 
-  it("uses the same tag-scope advisory key as services/tags.ts and tag-binding.ts, in shared mode", () => {
+  it("takes the tag-scope lock and reads the binding only through tag-binding.ts's exported helpers", () => {
     tagAc(AC19);
+    const mine = readFileSync(resolve(__dirname, "archive-history.ts"), "utf8");
+    // One reader and one lock key: the helpers are imported, nothing is copied here.
+    expect(mine).toMatch(/import \{[^}]*\bbindingsOfSpec\b[^}]*\blockTagScopeShared\b[^}]*\} from "\.\/tag-binding\.js"/);
+    expect(mine).toContain("await lockTagScopeShared(tx, record.memexId)");
+    expect(mine).not.toContain("memex-tag-scope");
+    expect(mine).not.toMatch(/pg_advisory/);
+    expect(mine).not.toMatch(/from\(documentTags\)|from\(milestones\)/);
+    // The exported helper is the shared mode of the one key services/tags.ts also uses.
+    const binding = readFileSync(resolve(__dirname, "tag-binding.ts"), "utf8");
+    expect(binding).toMatch(/export async function lockTagScopeShared[\s\S]*?pg_advisory_xact_lock_shared\(\$\{tagScopeLockKey\(memexId\)\}\)/);
     const key = "`memex-tag-scope:${memexId}`";
-    for (const file of ["../tags.ts", "tag-binding.ts", "archive-history.ts"]) {
-      expect(readFileSync(resolve(__dirname, file), "utf8"), file).toContain(key);
-    }
-    expect(readFileSync(resolve(__dirname, "archive-history.ts"), "utf8")).toContain("pg_advisory_xact_lock_shared");
+    expect(binding).toContain(key);
+    expect(readFileSync(resolve(__dirname, "../tags.ts"), "utf8")).toContain(key);
   });
 
   it("waits for a createMilestone in flight (the tag-scope lock held exclusive), then records", async () => {
@@ -361,7 +370,7 @@ describe("the guards", () => {
     const locked = new Promise<void>((r) => (lockTaken = r));
     // Stand-in for createMilestone mid-transaction: the tag-scope lock held EXCLUSIVE.
     const create = db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`memex-tag-scope:${home.memexId}`}, 0))`);
+      await lockTagScopeExclusive(tx, home.memexId);
       lockTaken();
       await held;
     });
