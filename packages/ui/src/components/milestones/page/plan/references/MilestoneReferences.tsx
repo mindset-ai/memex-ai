@@ -28,7 +28,7 @@ import { SectionHeading } from '../../SectionHeading';
 import { ReferenceDialog } from './ReferenceDialog';
 import { REFERENCE_KIND_LABELS, safeHref } from './referenceForm';
 
-export const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
+const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 
 export interface MilestoneReferencesProps {
   handle: string;

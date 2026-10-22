@@ -72,4 +72,13 @@ describe('a Spec row', () => {
     expect(within(row).getByTestId('spec-row-handle').parentElement).toHaveTextContent('spec-7 · in ms-2 Autumn billing');
     expect(within(row).getByRole('button', { name: 'Move here' })).toBeInTheDocument();
   });
+
+  it('lets a long detail wrap rather than cutting it off (ac-14)', () => {
+    tagAc(AC(14));
+    const row = renderRow('done', { detail: 'Done before this milestone started, not counted' });
+    const line = within(row).getByTestId('spec-row-handle').parentElement!;
+    expect(line).toHaveTextContent('Done before this milestone started, not counted');
+    expect(line.className).not.toContain('truncate');
+    expect(line.className).toContain('wrap-break-word');
+  });
 });

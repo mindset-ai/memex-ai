@@ -14,7 +14,8 @@
 // t-30 item 21: the box sits at the top of the right column, in the prototype's layout:
 // a bold lead and a sentence, the button below, then the explainer. Ready reads
 // "**Ready to start.** N Specs to deliver · Due 30 Oct · 8 days to target" (the lead is
-// the server's status text). With no Specs the lead is "**No Specs yet.** A milestone
+// the server's status text). With no Spec to deliver (the server's counted total, so
+// Specs Done before the milestone started do not count, ac-14) the lead is "**No Specs yet.** A milestone
 // needs at least one Spec before it can start."; with Specs but no target there is no
 // lead of its own, and the blocker line says what is missing.
 
@@ -78,7 +79,7 @@ export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
       className={`space-y-2.5 rounded-lg border bg-surface px-4 py-3.5 ${ready ? 'border-accent/50' : 'border-edge'}`}
     >
       {ready && <Lead testId="milestone-start-ready" lead={`${milestone.statusText}.`} line={readyDetail(milestone)} />}
-      {!ready && milestone.specs.length === 0 && (
+      {!ready && milestone.facts.specsDone.total === 0 && (
         <Lead testId="milestone-start-blocked" lead={NO_SPECS_LEAD} line={NO_SPECS_LINE} />
       )}
       {canWrite && (

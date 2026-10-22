@@ -21,7 +21,9 @@ vi.mock('../../../../../api/milestones', async (importOriginal) => {
   return { ...actual, ...api };
 });
 
-import { ADD_REFERENCE, MilestoneReferences } from './MilestoneReferences';
+import { MilestoneReferences } from './MilestoneReferences';
+
+const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 import { validateReference } from './referenceForm';
 import { ApiError } from '../../../../../api/errors';
 
@@ -99,7 +101,6 @@ describe('references as quiet rows (t-30 item 19)', () => {
   it('offers the add as a text link naming what can be referenced (ac-2)', () => {
     tagAc(AC(2));
     renderRefs([]);
-    expect(ADD_REFERENCE).toBe('+ Add a reference: a Claude artifact, a Markdown file, a doc or a link');
     const add = screen.getByRole('button', { name: ADD_REFERENCE });
     expect(add.className).toContain('text-accent');
   });

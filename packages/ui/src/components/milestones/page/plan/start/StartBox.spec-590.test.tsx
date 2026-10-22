@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { milestoneDetail } from '../../../../../test/milestoneFixtures';
+import { memberSpec, milestoneDetail } from '../../../../../test/milestoneFixtures';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
@@ -63,11 +63,27 @@ describe('the Start box', () => {
   it('with no Specs, leads with "No Specs yet." and why a milestone needs one (t-30 item 21, ac-18)', () => {
     tagAc(AC(18));
     tagAc(AC(6));
-    renderBox({ specs: [], statusText: 'No Specs yet', startBlockers: ['Add at least one Spec'] });
+    renderBox({
+      specs: [],
+      statusText: 'No Specs yet',
+      facts: { ...milestoneDetail().facts, specsDone: { ...milestoneDetail().facts.specsDone, total: 0, notStarted: 0 } },
+      startBlockers: ['Add at least one Spec'],
+    });
     const blocked = screen.getByTestId('milestone-start-blocked');
     expect(blocked).toHaveTextContent('No Specs yet. A milestone needs at least one Spec before it can start.');
     expect(blocked.querySelector('strong')).toHaveTextContent('No Specs yet.');
     expect(screen.getAllByTestId('milestone-start-blocker').map((l) => l.textContent)).toEqual(['Add at least one Spec']);
+  });
+
+  it('leads with "No Specs yet." when every Spec was Done before the milestone, so none counts (ac-18, ac-14)', () => {
+    tagAc(AC(18));
+    tagAc(AC(14));
+    renderBox({
+      specs: [memberSpec(5, 'done', { doneBeforeStart: true, note: 'Done before this milestone started, not counted' })],
+      facts: { ...milestoneDetail().facts, specsDone: { ...milestoneDetail().facts.specsDone, total: 0, notStarted: 0 } },
+      startBlockers: ['Add at least one Spec'],
+    });
+    expect(screen.getByTestId('milestone-start-blocked')).toHaveTextContent('No Specs yet.');
   });
 
   it('with Specs but no target, adds no lead of its own: the blocker line says it (ac-18)', () => {

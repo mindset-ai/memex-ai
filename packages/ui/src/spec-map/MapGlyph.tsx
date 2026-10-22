@@ -22,7 +22,7 @@ export const STATE_NAME: Record<ItemState, string> = {
 
 /** The kinds a glyph draws: the map's items, plus a Spec, drawn as the prototype's
  *  square (spec-590 t-30: the milestone page's Spec rows). */
-export type GlyphKind = ItemKind | 'spec';
+type GlyphKind = ItemKind | 'spec';
 
 const SHAPE: Record<GlyphKind, 'diamond' | 'circle' | 'square' | 'triangle'> = {
   decision: 'diamond',

@@ -34,7 +34,8 @@ export interface SpecRowProps {
   phase: SpecPhase;
   /** Links the title to the Spec. Without it the title is plain text. */
   linkTo?: string;
-  /** A muted note after the handle: "in ms-2 …", "Already in this milestone", the Done-before note. */
+  /** A muted note after the handle: "in ms-2 …", "Already in this milestone", the Done-before
+   *  note. It wraps rather than truncating, so ac-14's note is never cut off. */
   detail?: ReactNode;
   /** Before the glyph, e.g. a drag handle. */
   leading?: ReactNode;
@@ -55,7 +56,7 @@ export function SpecRow({ handle, title, phase, linkTo, detail, leading, actions
       {leading}
       <MapGlyph kind="spec" state={PHASE_STATE[phase]} size={18} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs text-muted">
+        <p className="text-xs text-muted wrap-break-word">
           <span data-testid="spec-row-handle" className="font-mono">
             {handle}
           </span>
