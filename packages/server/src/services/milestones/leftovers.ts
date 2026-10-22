@@ -33,12 +33,10 @@ import { documentTags, documents, milestones } from "../../db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { archiveDoc } from "../documents.js";
+import { PLAIN_TEXT_CONTROL_CHARS } from "../issues.js";
 import { addSpecToMilestone, cleanMoveReason, findMilestone, type MilestoneHead } from "./membership.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { resolveWriteActor } from "./write-context.js";
-
-// C0 controls other than tab / newline / carriage return, and DEL: never in a reason.
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 /** A trimmed, non-blank, plain-text reason of at most `max` characters; refused otherwise. */
 export function requiredReason(raw: unknown, what: string, max: number): string {
@@ -50,7 +48,7 @@ export function requiredReason(raw: unknown, what: string, max: number): string 
   if (reason.length > max) {
     throw new ValidationError(`${what}'s reason must be ${max} characters or fewer (got ${reason.length})`);
   }
-  if (CONTROL_CHARS.test(reason)) throw new ValidationError(`${what}'s reason must be plain text`);
+  if (PLAIN_TEXT_CONTROL_CHARS.test(reason)) throw new ValidationError(`${what}'s reason must be plain text`);
   return reason;
 }
 

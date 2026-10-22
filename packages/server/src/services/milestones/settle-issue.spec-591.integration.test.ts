@@ -71,6 +71,7 @@ import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { createIssue, updateIssueStatus } from "../issues.js";
 import { REOPEN_NEEDS_REASON } from "../spec-reopen.js";
+import { pauseSpec } from "../spec-pause.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { archiveMilestone, createMilestone, startMilestone } from "./index.js";
 import { settleIssue } from "./settle-issue.js";
@@ -158,9 +159,9 @@ async function milestoneIn(stage: "in_progress" | "sign_off" | "done", specs: re
 }
 
 /** A Spec in `status`, a member of a milestone in Sign off, with one open issue on it. */
-async function leftoverIssue(status: string, opts: { paused?: Date } = {}) {
+async function leftoverIssue(status: string, opts: { pauseReason?: string } = {}) {
   const spec = await seedSpec(fx.memexId, { status });
-  if (opts.paused) await db.update(documents).set({ pausedAt: opts.paused }).where(eq(documents.id, spec.id));
+  if (opts.pauseReason) await pauseSpec(fx.memexId, spec.id, opts.pauseReason, { actorUserId: fx.actor.id, channel: "rest_ui" });
   const ms = await milestoneIn("sign_off", [spec]);
   const issue = await createIssue({
     memexId: fx.memexId,
@@ -295,18 +296,23 @@ describe("convert to a task (ac-8, ac-20, ac-2)", () => {
     const [task] = await tasksOn(spec.id);
     expect(task.title).toBe("Keep the last row");
     expect(settled).toMatchObject({ outcome: "task", onSpec: { handle: spec.handle, phase: "verify" }, reopened: false });
+    expect(settled.notes).toEqual([`${spec.handle} stays in Verify. Whoever picks up the task moves it back to Build.`]);
   });
 
-  it("on a paused Spec: converts and leaves paused_at as it was (ac-26)", async () => {
+  it("on a paused Spec: converts, names the pause in the reply, and leaves paused_at as it was (ac-26)", async () => {
     tagAc(AC(26));
-    const pausedAt = new Date("2026-10-03T10:00:00Z");
-    const { spec, ms, ref } = await leftoverIssue("build", { paused: pausedAt });
+    const { spec, ms, ref } = await leftoverIssue("build", { pauseReason: "Waiting on the vendor" });
+    const pausedAt = (await docRow(spec.id)).pausedAt;
+    expect(pausedAt).not.toBeNull();
 
     const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { task: {} });
 
     expect(settled.onSpec).toMatchObject({ handle: spec.handle, paused: true });
+    expect(settled.notes).toEqual([
+      `${spec.handle} is paused (paused by ${fx.actor.name}): Waiting on the vendor. The pause stays in place.`,
+    ]);
     expect(await tasksOn(spec.id)).toHaveLength(1);
-    expect((await docRow(spec.id)).pausedAt?.toISOString()).toBe(pausedAt.toISOString());
+    expect((await docRow(spec.id)).pausedAt?.toISOString()).toBe(pausedAt?.toISOString());
   });
 
   it("refuses reopen on a Spec that is not Done, before any write", async () => {
@@ -424,7 +430,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
       expect.objectContaining({
         specId: spec.id,
         reason: null,
-        toValue: { issue: ref.issue, action: "spec", spec: child.handle, milestone: dest.handle },
+        toValue: { issue: ref.issue, action: "spec", spec: child.handle, milestone: dest.handle, tagged: true, linked: true },
         ...attributedTo(fx.member),
       }),
     ]);
@@ -480,9 +486,14 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
     expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${ms.handle}'s page`);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
-    // The later steps still ran: the issue links to the new Spec and the history has it.
+    // The later steps still ran: the issue links to the new Spec and the history has it,
+    // saying the tag didn't go on.
     expect((await issueRow(issue.id)).status).toBe("converted");
-    expect(await settledRows(ms.id)).toHaveLength(1);
+    expect(await settledRows(ms.id)).toEqual([
+      expect.objectContaining({
+        toValue: { issue: ref.issue, action: "spec", spec: child, milestone: ms.handle, tagged: false, linked: true },
+      }),
+    ]);
   });
 
   it("when marking the issue fails after the Spec is created: a success with the warning naming the repair", async () => {
@@ -499,13 +510,17 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
     const child = settled.spec as string;
     const [warning] = settled.warnings ?? [];
     expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
-    expect(warning).toContain(`${ref.issue} is still open`);
+    expect(warning).toContain(`${ref.issue}'s link to ${child} wasn't recorded`);
     expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${spec.handle}'s Issues panel`);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
     expect((await issueRow(issue.id)).status).toBe("open");
-    // Only the tag stands; with the issue unsettled, no issue_settled row claims otherwise.
-    expect(await settledRows(ms.id)).toHaveLength(0);
+    // The conversion happened, so the history has it, saying the link wasn't recorded.
+    expect(await settledRows(ms.id)).toEqual([
+      expect.objectContaining({
+        toValue: { issue: ref.issue, action: "spec", spec: child, milestone: ms.handle, tagged: true, linked: false },
+      }),
+    ]);
   });
 });
 
@@ -692,5 +707,43 @@ describe("tenancy, attribution and the won't-fix reason elsewhere (std-7, std-32
     expect((await issueRow(issue.id)).resolutionReason).toBe("Out of scope");
     await updateIssueStatus(fx.memexId, issue.id, "open", ownerCtx);
     expect((await issueRow(issue.id)).resolutionReason).toBeNull();
+  });
+});
+
+describe("a settle racing Mark done (M-1, ac-31)", () => {
+  beforeEach(useFreshMemex);
+
+  it("still records issue_settled when the milestone went Done meanwhile, and the reply says so", async () => {
+    tagAc(AC(31));
+    tagAc(AC(8));
+    const { spec, ms, ref } = await leftoverIssue("build");
+    // Mark done lands between the settle's early read and its history row.
+    forced.beforeConvert = async () => {
+      await db
+        .update(milestones)
+        .set({ stage: "done", doneAt: new Date(), doneRecord: {} as DoneRecord })
+        .where(eq(milestones.documentId, ms.id));
+    };
+
+    const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { task: {} });
+
+    const [task] = await tasksOn(spec.id);
+    const [warning] = settled.warnings ?? [];
+    expect(warning.startsWith(`${ref.issue} is converted to t-${task.seq} on ${spec.handle}.`)).toBe(true);
+    expect(warning).toContain(`${ms.handle} was marked done meanwhile`);
+    expect(await settledRows(ms.id)).toHaveLength(1);
+  });
+});
+
+describe("a resolution reason with another status (L-3, std-50)", () => {
+  beforeEach(useFreshMemex);
+
+  it("is refused, not dropped", async () => {
+    tagAc(AC(27));
+    const { issue } = await leftoverIssue("build");
+    await expect(
+      updateIssueStatus(fx.memexId, issue.id, "resolved", ownerCtx, { resolutionReason: "Because" }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect((await issueRow(issue.id)).status).toBe("open");
   });
 });

@@ -125,6 +125,13 @@ export const MILESTONE_DONE_CODE = 'milestone_done';
 /** dec-9: the code a backward stage move (Back to In progress, Reopen) without a non-blank reason is refused with (a 400). */
 export const REOPEN_NEEDS_REASON_CODE = 'reopen_needs_reason';
 
+/**
+ * The platform's code for leaving a Done Spec without a non-blank reason (spec-566 dec-9,
+ * a 400; services/spec-reopen.ts throws it). Here so the UI can map sign-off's "Reopen and
+ * create task" refusal by code. Distinct from REOPEN_NEEDS_REASON_CODE, the milestone's.
+ */
+export const SPEC_REOPEN_NEEDS_REASON_CODE = 'REOPEN_NEEDS_REASON';
+
 /** dec-7: the code a covering Spec that doesn't carry the milestone's tag is refused with (a 400). */
 export const COVERS_NOT_MEMBER_CODE = 'covers_not_member';
 

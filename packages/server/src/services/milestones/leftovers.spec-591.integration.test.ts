@@ -223,6 +223,8 @@ describe("move to another milestone (ac-27, ac-2)", () => {
     const attributed = { reason: "Next quarter's work", actorUserId: fx.member.id, actorName: fx.member.name, channel: "rest_ui" };
     expect(left).toEqual([expect.objectContaining({ specId: spec.id, ...attributed })]);
     expect(joined).toEqual([expect.objectContaining({ specId: spec.id, ...attributed })]);
+    // One transaction writes both rows: t-2's "moved" detection pairs them on this.
+    expect(left[0].createdAt).toEqual(joined[0].createdAt);
   });
 });
 

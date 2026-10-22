@@ -63,8 +63,9 @@ function maybeEmbedIssueInBackground(memexId: string, issueId: string): void {
   });
 }
 
-// C0 controls other than tab / newline / carriage return, and DEL: never in a reason.
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+// C0 controls other than tab / newline / carriage return, and DEL: never in a reason or a
+// title a person types. The one definition the issue and sign-off paths share (spec-591).
+export const PLAIN_TEXT_CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 // bug | todo (ac-3 / ac-30). Mirrors the `issues_type_valid` CHECK in schema.ts.
 export type IssueType = "bug" | "todo";
@@ -275,7 +276,7 @@ function cleanResolutionReason(raw: string | null | undefined): string | null {
       `A won't-fix reason must be ${ISSUE_RESOLUTION_REASON_MAX} characters or fewer (got ${reason.length})`,
     );
   }
-  if (CONTROL_CHARS.test(reason)) throw new ValidationError("A won't-fix reason must be plain text");
+  if (PLAIN_TEXT_CONTROL_CHARS.test(reason)) throw new ValidationError("A won't-fix reason must be plain text");
   return reason;
 }
 
@@ -319,6 +320,10 @@ export async function updateIssueStatus(
     );
   }
   const reason = cleanResolutionReason(opts.resolutionReason);
+  // std-50: a reason sent with any other status would be dropped in silence; refuse it.
+  if (reason !== null && status !== "wont_fix") {
+    throw new ValidationError(`A resolution reason goes with won't fix only, not with '${status}'.`);
+  }
   const issue = await getIssue(memexId, issueId); // tenancy check (std-7)
   const reasonSet =
     status !== "wont_fix" ? { resolutionReason: null } : reason !== null ? { resolutionReason: reason } : {};
@@ -411,8 +416,9 @@ export interface ConvertIssueToTaskResult {
 export interface ConvertIssueToTaskOpts {
   /**
    * spec-591 — the task's title when the person edited it in sign-off's Convert dialog
-   * (pre-filled visibly from the Issue). Trimmed; a blank one is the Issue's title. The
-   * AC statement always names the Issue, whatever the task is called.
+   * (pre-filled visibly from the Issue). Sign-off refuses a blank title before it gets
+   * here; this service trims it, and an absent one is the Issue's title. The AC statement
+   * always names the Issue, whatever the task is called.
    */
   readonly title?: string;
 }
