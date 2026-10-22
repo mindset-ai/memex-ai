@@ -115,7 +115,31 @@ async function expectBanner(page: Page): Promise<Locator> {
   const line = banner.getByRole("status");
   await expect(line).toContainText(new RegExp(`^Paused by ${DEV_NAME} on \\d{1,2} \\w{3} \\d{4}: `));
   await expect(line).toContainText(PAUSE_REASON);
+  await expectBannerAligned(banner);
   return banner;
+}
+
+/** The ⏸ glyph and the Unpause… pill centre on the banner text's FIRST line (within
+ *  2px). jsdom can't measure layout, so this is the only test that sees alignment. */
+async function expectBannerAligned(banner: Locator): Promise<void> {
+  const offsets = await banner.evaluate((el) => {
+    const text = el.querySelector('[role="status"]') as HTMLElement;
+    // The decorative glyph: the banner's aria-hidden lead span.
+    const glyph = el.querySelector(':scope > span[aria-hidden="true"]') as HTMLElement;
+    const button = el.querySelector("button");
+    const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+    const firstLineCentre = text.getBoundingClientRect().top + lineHeight / 2;
+    const centre = (n: Element) => {
+      const r = n.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+    return {
+      glyph: Math.abs(centre(glyph) - firstLineCentre),
+      button: button ? Math.abs(centre(button) - firstLineCentre) : 0,
+    };
+  });
+  expect(offsets.glyph, "⏸ glyph centres on the first line of text").toBeLessThanOrEqual(2);
+  expect(offsets.button, "Unpause… centres on the first line of text").toBeLessThanOrEqual(2);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
