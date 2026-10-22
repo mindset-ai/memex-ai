@@ -250,7 +250,7 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
     expect(await journal(foreign.id)).toEqual([]);
   });
 
-  it("refuses a milestone: pausing one belongs to spec-592", async () => {
+  it("refuses a milestone, in words that name no internal Spec (std-22)", async () => {
     tagAc(AC(12));
     const ms = await createMilestone(actorCtx, fx.memexId, {
       title: "pause refusal",
@@ -259,7 +259,9 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
     });
     const err = await rejection(pauseSpec(fx.memexId, ms.id, "not here", actorCtx));
     expect(err).toBeInstanceOf(ValidationError);
-    expect((err as Error).message).toContain("spec-592");
+    expect((err as Error).message).toMatch(/milestone/);
+    // The message reaches agents in arbitrary codebases: no Spec handle [per std-22].
+    expect((err as Error).message).not.toMatch(/\bspec-\d+/);
     expect(await pausedAtOf(ms.id)).toBeNull();
   });
 });

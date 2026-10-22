@@ -24,15 +24,14 @@ describe('spec(verb: pause | unpause | proceed) in the tool manifest (spec-589 a
     expect(resolveOperation('spec', { verb })?.key).toBe(`spec:${verb}`);
   });
 
-  it('adds no tool: one `spec` entry, no pause tool of its own, and the tool count stays 37', () => {
+  it('adds no tool: one `spec` entry and no pause tool of its own', () => {
     tagAc(AC_19);
     expect(toolManifest.filter((e) => e.name === 'spec')).toHaveLength(1);
     const names = toolManifest.map((e) => e.name);
     for (const stray of ['pause', 'unpause', 'proceed', 'pause_spec', 'unpause_spec', 'proceed_spec', 'spec_pause']) {
       expect(names, `${stray} must be a verb, not a tool`).not.toContain(stray);
     }
-    // TOOL_CEILING is unchanged at 37 (std-54 cl-6); the count is the same as before.
-    expect(toolManifest).toHaveLength(37);
+    // The tool count is guarded one-sidedly by tool-ceiling.spec-511 (TOOL_CEILING 37).
   });
 
   it('keeps the tool a writer, so its MCP readOnlyHint stays false', () => {
@@ -46,6 +45,11 @@ describe('spec(verb: pause | unpause | proceed) in the tool manifest (spec-589 a
     const entry = spec()!;
     for (const verb of PAUSE_VERBS) expect(entry.summary).toMatch(new RegExp(`\\b${verb}\\b`));
     expect(entry.summary).toMatch(/reason/);
+    // What a pause does, not just that it exists.
+    expect(entry.summary).toMatch(/stop and ask/);
+    // The other verbs keep what their summary already taught (review LOW-5).
+    expect(entry.summary).toContain('override (reason)');
+    expect(entry.summary).toContain('null clears');
     // `reason` already exists (override, update's reopen), so the signature is unchanged.
     expect(entry.args).toBe(
       'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',

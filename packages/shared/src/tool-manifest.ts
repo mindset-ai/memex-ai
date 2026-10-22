@@ -372,7 +372,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // on. `reason` already existed, so the signature is unchanged.
     name: 'spec',
     summary:
-      "A document's lifecycle by verb. update: status, title, tags (`from` guards it). supersede (supersededBy). override: pass the done-gate. place (after|before|top). pause|unpause|proceed (reason): agents ask first.",
+      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (supersededBy; null clears). override (reason): done-gate. place (after|before|top). pause|unpause|proceed (reason): agents stop and ask first.",
     args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
     group: 'planning',
     resource: 'spec',

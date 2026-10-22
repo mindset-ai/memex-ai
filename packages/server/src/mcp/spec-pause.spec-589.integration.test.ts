@@ -24,11 +24,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import type { ZodType } from "zod";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { toolManifest } from "@memex/shared";
+import { PAUSE_CONFIRMATION_PROSE, toolManifest } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { documents, memexes, specLifecycleEvents } from "../db/schema.js";
+import { createDocDraft } from "../services/documents.js";
+import { createStandard } from "../services/standards.js";
+import { addSection } from "../services/sections.js";
 import { createMcpServer } from "./tools.js";
-import { memexSlugsById } from "./refs.js";
+import { buildDocRef, memexSlugsById } from "./refs.js";
 import { toolSpecs } from "../agent/tool-specs.js";
 import { getToolDefinitions } from "../agent/tools.js";
 import { stampCheckout } from "../services/checkout.js";
@@ -121,11 +124,7 @@ describe("spec(verb: pause) over MCP (ac-19, ac-5)", () => {
     tagAc(AC(5));
     const s = await newSpec();
     const out = expectOk(await call(fx.actor.id, { verb: "pause", ref: s.ref, reason: "  waiting on the API review  " }));
-    expect(out).toContain(
-      `Spec ref: ${s.ref} is paused. Your reason is on the record with your name. ` +
-        "Agents now stop and ask before working on it; reading and planning stay open. " +
-        `To end the pause: spec({verb:'unpause', ref:'${s.ref}', reason}).`,
-    );
+    expect(out).toContain(PAUSE_CONFIRMATION_PROSE.paused(s.ref));
     expect((await rowOf(s.id)).pausedAt).toBeInstanceOf(Date);
     const rows = await journal(s.id);
     expect(rows).toHaveLength(1);
@@ -143,18 +142,27 @@ describe("spec(verb: pause) over MCP (ac-19, ac-5)", () => {
     expectOk(await call(fx.actor.id, { verb: "pause", ref: s.ref, reason: "first" }));
     const startedAt = (await rowOf(s.id)).pausedAt;
     const out = expectOk(await call(fx.actor.id, { verb: "pause", ref: s.ref, reason: "second" }));
-    expect(out).toContain(
-      `Spec ref: ${s.ref} was already paused; your reason is now the latest on the record and the pause keeps its start. ` +
-        `To end the pause: spec({verb:'unpause', ref:'${s.ref}', reason}).`,
-    );
+    expect(out).toContain(PAUSE_CONFIRMATION_PROSE.alreadyPaused(s.ref));
+    expect(out).not.toContain(PAUSE_CONFIRMATION_PROSE.paused(s.ref));
     expect((await rowOf(s.id)).pausedAt).toEqual(startedAt);
     expect((await journal(s.id)).map((r) => r.reason)).toEqual(["first", "second"]);
   });
 
   it("verbose returns the Spec's full state, like the tool's other verbs", async () => {
-    const s = await newSpec();
-    const out = expectOk(await call(fx.actor.id, { verb: "pause", ref: s.ref, reason: "verbose", verbose: true }));
-    expect(out).toContain(`fixture ${s.handle}`);
+    tagAc(AC(19));
+    // seedSpec, not createDocDraft: the fixture numbers its own spec-N handles, so a
+    // handle the sequence hands out could collide with a later seedSpec.
+    const doc = await newSpec();
+    await addSection(fx.memexId, doc.id, "overview", "Why this Spec exists, for the verbose read.");
+    await addSection(fx.memexId, doc.id, "design-ux", "A design section body only the full state carries.");
+    const ref = doc.ref;
+    const out = expectOk(await call(fx.actor.id, { verb: "pause", ref, reason: "verbose", verbose: true }));
+    // The full state, not the terse confirmation: title and both section bodies.
+    expect(out).toContain(`fixture ${doc.handle}`);
+    expect(out).toContain("Why this Spec exists, for the verbose read.");
+    expect(out).toContain("A design section body only the full state carries.");
+    expect(out).not.toContain(PAUSE_CONFIRMATION_PROSE.paused(ref));
+    expect((await rowOf(doc.id)).pausedAt).toBeInstanceOf(Date);
   });
 });
 
@@ -165,10 +173,7 @@ describe("spec(verb: unpause) over MCP (ac-19, ac-5)", () => {
     const s = await newSpec();
     expectOk(await call(fx.actor.id, { verb: "pause", ref: s.ref, reason: "parked" }));
     const out = expectOk(await call(fx.member.id, { verb: "unpause", ref: s.ref, reason: "review done" }));
-    expect(out).toContain(
-      `Spec ref: ${s.ref} is no longer paused. Your reason is on the record with your name. ` +
-        "Agents can work on it again: retry the call that stopped now.",
-    );
+    expect(out).toContain(PAUSE_CONFIRMATION_PROSE.unpaused(s.ref));
     expect((await rowOf(s.id)).pausedAt).toBeNull();
     const last = (await journal(s.id)).at(-1)!;
     expect(last).toMatchObject({ kind: "unpaused", reason: "review done", channel: "mcp", actorUserId: fx.member.id });
@@ -178,7 +183,8 @@ describe("spec(verb: unpause) over MCP (ac-19, ac-5)", () => {
     tagAc(AC(19));
     const s = await newSpec();
     const out = expectOk(await call(fx.actor.id, { verb: "unpause", ref: s.ref, reason: "just in case" }));
-    expect(out).toContain(`Spec ref: ${s.ref} is not paused, so nothing changed. Go ahead: retry the call now.`);
+    expect(out).toContain(PAUSE_CONFIRMATION_PROSE.notPaused(s.ref));
+    expect(out).toContain("nothing is blocked");
     expect(await journal(s.id)).toEqual([]);
   });
 });
@@ -189,11 +195,7 @@ describe("spec(verb: proceed) over MCP (ac-19)", () => {
     const s = await newSpec();
     expectOk(await call(fx.member.id, { verb: "pause", ref: s.ref, reason: "parked" }));
     const out = expectOk(await call(fx.actor.id, { verb: "proceed", ref: s.ref, reason: "hot fix needs it" }));
-    expect(out).toContain(
-      `Proceeding on ref: ${s.ref} with the pause in place. Your reason is on the record with your name. ` +
-        "Your agent calls on this Spec now go through until it is paused again: retry the call now. " +
-        "The pause stays on the Spec, so everyone still sees it.",
-    );
+    expect(out).toContain(PAUSE_CONFIRMATION_PROSE.proceeding(s.ref));
     expect((await rowOf(s.id)).pausedAt).toBeInstanceOf(Date);
     const last = (await journal(s.id)).at(-1)!;
     expect(last).toMatchObject({
@@ -248,16 +250,41 @@ describe("the pause verbs' refusals (ac-19)", () => {
     const msRef = `${slugs.namespace}/${slugs.memex}/milestones/${ms.handle}`;
     const t = expectRefused(await call(fx.actor.id, { verb, ref: msRef, reason: "not a Spec" }), /milestone/);
     expect(t).not.toMatch(UUID_RE);
+    // The tool surface ships to arbitrary codebases: no Spec handle in it [per std-22].
+    expect(t).not.toMatch(/\bspec-\d+/);
+    expect(t).toMatch(/pause its Specs/);
     expect((await rowOf(ms.id)).pausedAt).toBeNull();
     expect(await journal(ms.id)).toEqual([]);
   });
 
+  it.each(PAUSE_VERBS)("%s on a Standard or a plain document is refused: only a Spec pauses", async (verb) => {
+    tagAc(AC(19));
+    const std = await createStandard(fx.memexId, {
+      title: `Pause target standard ${verb}`,
+      sections: [{ sectionType: "rule", content: "A rule body." }],
+    });
+    const doc = await createDocDraft(fx.memexId, `Pause target doc ${verb}`, "body", "document");
+    for (const target of [std, doc]) {
+      const ref = buildDocRef(slugs, target);
+      const t = expectRefused(await call(fx.actor.id, { verb, ref, reason: "not a Spec" }), /Spec/);
+      expect(t, ref).not.toMatch(UUID_RE);
+      expect((await rowOf(target.id)).pausedAt).toBeNull();
+      expect(await journal(target.id)).toEqual([]);
+    }
+  });
+
+  // Every argument the three verbs refuse (PAUSE_FORBIDS): the other verbs' own.
   it.each([
     ["status", { status: "build" }],
+    ["from", { from: "build" }],
     ["title", { title: "renamed" }],
+    ["tags", { tags: ["bug"] }],
+    ["removeTags", { removeTags: ["bug"] }],
     ["supersededBy", { supersededBy: null }],
     ["note", { note: "n" }],
+    ["refs", { refs: ["x"] }],
     ["after", { after: "x" }],
+    ["before", { before: "x" }],
     ["top", { top: true }],
   ])("refuses another verb's argument (%s) rather than ignoring it", async (arg, extra) => {
     tagAc(AC(19));

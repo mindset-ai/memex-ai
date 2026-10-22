@@ -3051,6 +3051,36 @@ export const WORKABLE_STOP_PROSE = {
   },
 } as const;
 
+/**
+ * spec-589 t-3: what `spec(verb: "pause" | "unpause" | "proceed")` answers with, one
+ * entry per outcome. The handler only fills in the ref [per std-15]. Portable
+ * [per std-22]: it names only the `spec` tool and the caller's own ref. The ask-
+ * before-unpause rule lives in the tool description and WORKABLE_STOP_PROSE; these
+ * confirm what was done and say what to do next.
+ */
+const PAUSE_ON_RECORD = 'Your reason is on the record with your name.';
+const unpauseCallFor = (ref: string): string => `To end the pause: spec({ verb: "unpause", ref: "${ref}", reason }).`;
+
+export const PAUSE_CONFIRMATION_PROSE = {
+  /** The Spec was not paused and now is. */
+  paused: (ref: string): string =>
+    `Spec ref: ${ref} is paused. ${PAUSE_ON_RECORD} ` +
+    `Agents now stop and ask before working on it; reading and planning stay open. ${unpauseCallFor(ref)}`,
+  /** The Spec was already paused: the new reason is the latest, the pause keeps its start. */
+  alreadyPaused: (ref: string): string =>
+    `Spec ref: ${ref} was already paused; your reason is now the latest on the record and the pause keeps its start. ${unpauseCallFor(ref)}`,
+  /** The pause ended. */
+  unpaused: (ref: string): string =>
+    `Spec ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD} Agents can work on it again: retry the call that stopped now.`,
+  /** unpause on a Spec that was not paused: the documented no-op. */
+  notPaused: (ref: string): string => `Spec ref: ${ref} is not paused, so nothing changed; nothing is blocked.`,
+  /** proceed: carry on with the pause in place. */
+  proceeding: (ref: string): string =>
+    `Proceeding on ref: ${ref} with the pause in place. ${PAUSE_ON_RECORD} ` +
+    'Your agent calls on this Spec now go through until it is paused again: retry the call now. ' +
+    'The pause stays on the Spec, so everyone still sees it.',
+} as const;
+
 // ──────────────────────────────────────────────────────────────────────────
 // spec-263 — get(view: prompt), formerly get_prompt: fetch the phase handoff prompt over MCP.
 //

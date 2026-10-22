@@ -48,6 +48,7 @@ import {
 import {
   timeAgo,
   capitalizeDisplayName,
+  PAUSE_CONFIRMATION_PROSE,
 } from "@memex/shared";
 import {
   assessNarrativeFreshness,
@@ -186,37 +187,25 @@ async function verboseState(memexId: string, docId: string, ctx: ToolCtx): Promi
   return formatState(url, state, ctx);
 }
 
-const ON_RECORD = "Your reason is on the record with your name.";
-const unpauseCall = (ref: string) => `To end the pause: spec({verb:'unpause', ref:'${ref}', reason}).`;
-
+// The confirmation text lives in the Scaffold (PAUSE_CONFIRMATION_PROSE) [per std-15];
+// these only pick the outcome and fill in the ref.
 const pauseVerb: SpecVerb = async (input, ctx) => {
   const r = await runPauseAct("pause", pauseSpec, input, ctx);
   if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
-  if (r.wasPaused) {
-    return `Spec ref: ${r.ref} was already paused; your reason is now the latest on the record and the pause keeps its start. ${unpauseCall(r.ref)}`;
-  }
-  return (
-    `Spec ref: ${r.ref} is paused. ${ON_RECORD} ` +
-    `Agents now stop and ask before working on it; reading and planning stay open. ${unpauseCall(r.ref)}`
-  );
+  return r.wasPaused ? PAUSE_CONFIRMATION_PROSE.alreadyPaused(r.ref) : PAUSE_CONFIRMATION_PROSE.paused(r.ref);
 };
 
 const unpauseVerb: SpecVerb = async (input, ctx) => {
   const r = await runPauseAct("unpause", unpauseSpec, input, ctx);
   if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
   // event null = the documented no-op: the Spec was not paused, nothing was written.
-  if (!r.event) return `Spec ref: ${r.ref} is not paused, so nothing changed. Go ahead: retry the call now.`;
-  return `Spec ref: ${r.ref} is no longer paused. ${ON_RECORD} Agents can work on it again: retry the call that stopped now.`;
+  return r.event ? PAUSE_CONFIRMATION_PROSE.unpaused(r.ref) : PAUSE_CONFIRMATION_PROSE.notPaused(r.ref);
 };
 
 const proceedVerb: SpecVerb = async (input, ctx) => {
   const r = await runPauseAct("proceed", proceedPausedSpec, input, ctx);
   if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
-  return (
-    `Proceeding on ref: ${r.ref} with the pause in place. ${ON_RECORD} ` +
-    "Your agent calls on this Spec now go through until it is paused again: retry the call now. " +
-    "The pause stays on the Spec, so everyone still sees it."
-  );
+  return PAUSE_CONFIRMATION_PROSE.proceeding(r.ref);
 };
 
 // What each verb cannot do without, and what it refuses rather than ignores,
