@@ -73,7 +73,9 @@ describe("spec-583 t-15 — the drift context renders an AC proposal as a criter
     // A Spec, not a Standard.
     expect(context).toContain("Spec ref: mindset-prod/mindset-four/specs/spec-727");
     expect(context).not.toContain("Standard ref: mindset-prod/mindset-four/specs/spec-727");
-    expect(context).toMatch(/across 0 Standards and 1 Spec\b/);
+    // The header names only what is there: no "0 Standards".
+    expect(context).toMatch(/across 1 Spec\./);
+    expect(context).not.toContain("0 Standards");
     // The criterion and the exact refs to act on.
     expect(context).toContain("mindset-prod/mindset-four/specs/spec-727/acs/ac-3");
     expect(context).toContain("mindset-prod/mindset-four/specs/spec-727/comments/c-3");
@@ -114,5 +116,35 @@ describe("spec-583 t-15 — the drift context renders an AC proposal as a criter
     expect(
       isOperationAllowedInMode("drift", "get", { ref: "mindset-prod/mindset-four/specs/spec-727/acs/ac-3", view: "content" }),
     ).toBe(true);
+  });
+
+  it("caps the tagged tests at 10, keeps the failing ones, and points at the full list", async () => {
+    tagAc(AC_35);
+    const tests = [
+      { testIdentifier: "a › fails", latestStatus: "fail" as const, latestRunAt: new Date() },
+      { testIdentifier: "b › errors", latestStatus: "error" as const, latestRunAt: new Date() },
+      ...Array.from({ length: 13 }, (_, i) => ({ testIdentifier: `p${String(i).padStart(2, "0")} › passes`, latestStatus: "pass" as const, latestRunAt: new Date() })),
+    ];
+    vi.mocked(listDriftInbox).mockResolvedValueOnce({
+      items: [acProposal({ ac: { handle: "ac-3", kind: "implementation", statement: BEFORE, tests } })],
+      nextCursor: null,
+    });
+
+    const { context } = await buildDriftContext("mx");
+
+    expect(context).toContain("fail · a › fails");
+    expect(context).toContain("error · b › errors");
+    expect(context).toContain("+5 more");
+    expect(context).toContain("view: 'tests'");
+    expect(context).not.toContain("p12 › passes");
+  });
+
+  it("admits only the content and tests views of get in drift mode", () => {
+    tagAc(AC_35);
+    const ref = "mindset-prod/mindset-four/specs/spec-727/acs/ac-3";
+    expect(isOperationAllowedInMode("drift", "get", { ref, view: "tests" })).toBe(true);
+    for (const view of ["export", "prompt", "roles"]) {
+      expect(isOperationAllowedInMode("drift", "get", { ref, view }), view).toBe(false);
+    }
   });
 });

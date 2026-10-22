@@ -126,7 +126,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-590 t-12: list(of: milestones) is new, and no scoped mode reads milestones.
       list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
-      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history"] },
+      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history"] },
     },
     scaffold: {},
     standards: {

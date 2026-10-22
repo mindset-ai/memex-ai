@@ -194,6 +194,9 @@ export async function buildDocumentContext(
  *  full text with `get_doc` / `list(of: 'comments')` when it needs to act on an item. */
 const DRIFT_BODY_MAX = 500;
 
+/** spec-583 t-15: tagged tests listed per AC proposal before "+N more". */
+const DRIFT_TESTS_PER_AC = 10;
+
 function truncateBody(text: string): string {
   const trimmed = text.trim();
   if (trimmed.length <= DRIFT_BODY_MAX) return trimmed;
@@ -210,10 +213,11 @@ function truncateBody(text: string): string {
 function renderAcProposal(item: DriftInboxRow, specRef: string): string[] {
   const ac = item.ac!;
   const proposalRef = `${specRef}/comments/${item.commentHandle}`;
+  const acRef = `${specRef}/acs/${ac.handle}`;
   const proposal = item.proposal?.kind === "ac-supersession" ? item.proposal : null;
   const out = [
     `- AC SUPERSESSION PROPOSAL ${item.commentHandle} by ${item.authorName} — proposal ref: ${proposalRef}`,
-    `  Criterion: ${ac.handle} (${ac.kind}) — ref: ${specRef}/acs/${ac.handle}${item.doc.status === "done" ? ` — its Spec ${item.doc.handle} is closed` : ""}`,
+    `  Criterion: ${ac.handle} (${ac.kind}) — ref: ${acRef}${item.doc.status === "done" ? ` — its Spec ${item.doc.handle} is closed` : ""}`,
     `  Live statement: ${ac.statement}`,
     proposal?.after
       ? `  Proposed statement: ${proposal.after}`
@@ -229,8 +233,15 @@ function renderAcProposal(item: DriftInboxRow, specRef: string): string[] {
   if (ac.tests.length === 0) {
     out.push("  Tagged tests: No test is tagged to it yet.");
   } else {
+    // Capped so one widely-tagged criterion cannot crowd out the other items. The
+    // inbox orders failures first (t-5), so the cap keeps the red tests — the ones
+    // most likely to assert the old statement.
     out.push("  Tagged tests (latest result; these keep reporting to the same handle after an accept):");
-    for (const t of ac.tests) out.push(`    ${t.latestStatus} · ${t.testIdentifier ?? "(unnamed test)"}`);
+    for (const t of ac.tests.slice(0, DRIFT_TESTS_PER_AC)) {
+      out.push(`    ${t.latestStatus} · ${t.testIdentifier ?? "(unnamed test)"}`);
+    }
+    const more = ac.tests.length - DRIFT_TESTS_PER_AC;
+    if (more > 0) out.push(`    … +${more} more — get({ ref: '${acRef}', view: 'tests' }) lists them all`);
   }
   out.push(`  Decide it: ac_supersession({ verb: 'accept', ref: '${proposalRef}' }) or verb 'reject'.`);
   if (item.content) out.push(`  Rationale: ${truncateBody(item.content.split("~~~proposed-statement")[0] ?? "")}`);
@@ -318,10 +329,12 @@ export async function buildDriftContext(
   // (spec-566), so the count names both kinds of document honestly.
   const specGroups = groups.filter((g) => g.docType === "spec").length;
   const standardGroups = groups.length - specGroups;
+  const counted = [
+    standardGroups > 0 ? `${standardGroups} Standard${standardGroups === 1 ? "" : "s"}` : null,
+    specGroups > 0 ? `${specGroups} Spec${specGroups === 1 ? "" : "s"}` : null,
+  ].filter(Boolean).join(" and ");
   lines.push(
-    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${standardGroups} Standard${
-      standardGroups === 1 ? "" : "s"
-    } and ${specGroups} Spec${specGroups === 1 ? "" : "s"}. The actual observation / proposal text for each item is below, grouped by document.`,
+    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${counted}. The actual observation / proposal text for each item is below, grouped by document.`,
   );
   lines.push("");
 
@@ -380,12 +393,6 @@ export async function buildDriftContext(
     lines.push("");
   }
 
-  lines.push(
-    "An AC SUPERSESSION PROPOSAL is decided with `ac_supersession({ verb: 'accept' | 'reject', ref: <its proposal ref> })`, " +
-      "never with `comment(verb: 'resolve')`. Accepting one rewrites the criterion IN PLACE under the same handle; it then reads " +
-      "unproven until a tagged test passes after the change. A cross-Spec one can be accepted only by the criterion's Spec owner " +
-      "or an editor (the Memex admins when it has neither). Read a criterion by ref with `get({ ref })`.",
-  );
   lines.push(
     "Each item above carries its comment ref (c-N). The Drift Inbox shows the user the same " +
       'item as "Drift #N" / "Proposed change #N" — "#N" IS c-N, so when the user (or a ' +
