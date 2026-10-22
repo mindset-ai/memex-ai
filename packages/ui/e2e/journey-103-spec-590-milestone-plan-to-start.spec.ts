@@ -28,7 +28,7 @@ import {
 //      second, which sat ABOVE the first on the board, now sits directly after it.
 //   5. Add a Spec already in Build: the "in Build or Verify while this milestone is in
 //      Plan" warning shows, as the server wrote it.
-//   6. Copy prompt for a coding agent: the dialog and the clipboard hold the
+//   6. Copy the coding-agent prompt ("Plan this milestone's Specs"): the dialog and the clipboard hold the
 //      milestone's full ref and its tag.
 //   7. Start is disabled with one blocker, "Set a target date". Set a target, Start:
 //      the page shows In progress, the Original plan line and the progress facts.
@@ -276,7 +276,7 @@ test(T1, async ({ page, resources }) => {
 
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(section).toContainText("On · everyone in this Memex sees Milestones under Specs");
-    await expect(page.getByTestId("milestones-tag-group")).toHaveText("milestone");
+    await expect(page.getByTestId("milestones-tag-group")).toHaveValue("milestone");
 
     // Milestones appears in the nav, directly under Specs, without a reload.
     await expect(nav(page).getByRole("link", { name: "Milestones" })).toBeVisible();
@@ -297,12 +297,21 @@ test(T1, async ({ page, resources }) => {
     const dialog = page.getByRole("dialog", { name: "New milestone" });
     await expect(dialog).toBeVisible();
     await dialog.getByTestId("new-milestone-name").fill(TITLE);
-    const ownerSelect = dialog.getByTestId("new-milestone-owner");
-    await expect(ownerSelect.locator("option", { hasText: OWNER_NAME })).toHaveCount(1, { timeout: PAGE_MS });
-    await ownerSelect.selectOption({ label: OWNER_NAME });
-    await dialog.getByRole("checkbox", { name: ASSIGNEE_NAME, exact: true }).check();
-    await expect(dialog.getByRole("radio", { name: "New tag" })).toBeChecked();
-    await dialog.getByTestId("new-milestone-new-tag").fill(TAG_VALUE);
+    // t-28: owner and assignees are chosen with the shared people picker, by search.
+    const ownerPicker = dialog.getByTestId("new-milestone-owner");
+    await ownerPicker.getByRole("button", { name: "Change" }).click();
+    await ownerPicker.getByRole("textbox", { name: "Filter people" }).fill(OWNER_NAME);
+    await ownerPicker.getByRole("option", { name: OWNER_NAME, exact: true }).click({ timeout: PAGE_MS });
+    await expect(ownerPicker).toContainText(OWNER_NAME);
+    const assigneePicker = dialog.getByTestId("new-milestone-assignees");
+    await assigneePicker.getByRole("button", { name: "+ Assign" }).click();
+    await assigneePicker.getByRole("textbox", { name: "Filter people" }).fill(ASSIGNEE_NAME);
+    await assigneePicker.getByRole("option", { name: ASSIGNEE_NAME, exact: true }).click({ timeout: PAGE_MS });
+    await expect(assigneePicker.getByRole("button", { name: `Remove ${ASSIGNEE_NAME}` })).toBeVisible();
+    // t-28: the tag defaults to a slug of the Name (TITLE slugs to TAG_VALUE), shown as its pill.
+    const tagField = dialog.getByTestId("new-milestone-tag-field");
+    await expect(tagField.getByTestId("tag-chip")).toHaveAttribute("title", TAG_TEXT);
+    await expect(tagField).toContainText("will be created");
     await expect(dialog.getByTestId("new-milestone-target")).toHaveValue("");
 
     const created = saved(page, "POST", `/${ns}/${mx}/milestones`);
@@ -314,7 +323,7 @@ test(T1, async ({ page, resources }) => {
     await expect(page.getByTestId("milestone-page")).toBeVisible({ timeout: PAGE_MS });
     await expect(page.getByTestId("milestone-handle")).toHaveText(msHandle);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
-    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]')).toHaveText("Plan");
+    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]').getByTestId("milestone-stage-name")).toHaveText("Plan");
     await expect(page.getByTestId("milestone-plan-view")).toBeVisible();
     await expect(page.getByTestId("milestone-header-tag").getByTestId("tag-chip")).toHaveAttribute("title", TAG_TEXT);
     await expect(page.getByTestId("milestone-header-owner")).toContainText(OWNER_NAME);
@@ -349,15 +358,17 @@ test(T1, async ({ page, resources }) => {
     // The chip is used now, so it is no longer offered.
     await expect(chips.getByRole("button", { name: "Problem space", exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "+ Add a reference" }).click();
-    const refDialog = page.getByRole("dialog", { name: "Add a reference" });
-    await expect(refDialog.getByLabel("Kind")).toHaveValue("link");
-    await refDialog.getByLabel("Label").fill(reference.label);
-    await refDialog.getByLabel("Link").fill(reference.url);
+    await page.getByRole("button", { name: "+ Add a reference: a Claude artifact, a Markdown file, a doc or a link" }).click();
+    // t-33: one inline row, paste-first; the kind and the label are pre-filled from the link.
+    const refRow = page.getByTestId("milestone-reference-new");
+    await refRow.getByLabel("Link", { exact: true }).fill(reference.url);
+    await expect(refRow.getByRole("button", { name: "Kind: link, change" })).toBeVisible();
+    await expect(refRow.getByLabel("Label", { exact: true })).toHaveValue("depot-survey");
+    await refRow.getByLabel("Label", { exact: true }).fill(reference.label);
     const refSaved = saved(page, "PATCH", `/milestones/${msHandle}`);
-    await refDialog.getByRole("button", { name: "Add reference" }).click();
+    await refRow.getByLabel("Label", { exact: true }).press("Enter");
     expect((await refSaved).ok(), "the reference was written").toBe(true);
-    await expect(refDialog).toBeHidden({ timeout: WRITE_MS });
+    await expect(refRow).toBeHidden({ timeout: WRITE_MS });
     const refLink = page.getByTestId("milestone-reference").getByRole("link", { name: reference.label });
     await expect(refLink).toHaveAttribute("href", reference.url);
     await expect(refLink).toHaveAttribute("rel", "noopener noreferrer");
@@ -422,7 +433,7 @@ test(T1, async ({ page, resources }) => {
 
     await page
       .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: /^Copy prompt for a coding agent to find the Specs/ })
+      .getByRole("button", { name: "Show the Plan this milestone's Specs prompt to copy into a coding agent" })
       .click();
     const dialog = page.getByRole("dialog", { name: "Plan this milestone's Specs prompt" });
     await expect(dialog).toBeVisible();
@@ -464,8 +475,9 @@ test(T1, async ({ page, resources }) => {
     expect(ready.facts.target.daysToTarget).toBe(45);
     await expect(page.getByTestId("milestone-header-target")).toContainText(ready.targetLabel);
     await expect(startBox.getByTestId("milestone-start-blocker")).toHaveCount(0);
+    // t-30: a bold lead (the server's status text) and the sentence after it.
     await expect(startBox.getByTestId("milestone-start-ready")).toHaveText(
-      [ready.statusText, "3 Specs to deliver", ready.targetLabel, ready.facts.target.daysText].join(" · "),
+      `${ready.statusText}. ${["3 Specs to deliver", ready.targetLabel, ready.facts.target.daysText].join(" · ")}`,
     );
     await expect(start).toBeEnabled();
 
@@ -474,7 +486,7 @@ test(T1, async ({ page, resources }) => {
     expect((await started).ok(), "Start succeeded").toBe(true);
 
     await expect(page.getByTestId("milestone-progress-view")).toBeVisible({ timeout: WRITE_MS });
-    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]')).toHaveText("In progress");
+    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]').getByTestId("milestone-stage-name")).toHaveText("In progress");
     await expect(page.getByTestId("milestone-plan-view")).toHaveCount(0);
 
     const m = await readMilestone(memexId, msHandle);

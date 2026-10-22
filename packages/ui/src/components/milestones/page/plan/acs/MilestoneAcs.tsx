@@ -5,6 +5,12 @@
 // or one over the server's cap (MILESTONE_AC_STATEMENT_MAX, read from @memex/shared,
 // std-50), is stopped here; anything else the server refuses is shown as it says it.
 // Every refusal is announced (role alert) and tied to the field.
+//
+// t-30 item 20: each AC is a row, not a card: the circle glyph (MapGlyph kind 'ac';
+// pending ○ until accepted, settled ✓ once spec-591 accepts it), the statement, an
+// "Open" pill while `acceptedAt` is null, and a muted sub-line "ac-N · The owner accepts
+// it at sign-off". Accepting and its evidence are spec-591's. Edit stays, a quiet text
+// action.
 
 import { useState, type FormEvent } from 'react';
 import {
@@ -13,8 +19,10 @@ import {
   editMilestoneAc,
   type MilestoneAcView,
 } from '../../../../../api/milestones';
+import { MapGlyph } from '../../../../../spec-map/MapGlyph';
 import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
+import { SectionHeading } from '../../SectionHeading';
 
 export interface MilestoneAcsProps {
   handle: string;
@@ -23,6 +31,8 @@ export interface MilestoneAcsProps {
   onChanged: () => void;
 }
 
+const HELPER = 'Business acceptance, signed off by the owner.';
+const NONE_YET = 'No acceptance criteria yet. These are business acceptance, signed off by the owner.';
 const BLANK = 'Write the AC first.';
 const TOO_LONG = `An AC must be at most ${MILESTONE_AC_STATEMENT_MAX.toLocaleString('en-GB')} characters.`;
 const INPUT =
@@ -34,15 +44,14 @@ export function MilestoneAcs({ handle, acs, canWrite, onChanged }: MilestoneAcsP
 
   return (
     <section className="space-y-2" aria-labelledby="milestone-acs-heading" data-testid="milestone-acs">
-      <h2 id="milestone-acs-heading" className="text-base font-semibold text-heading">
+      <SectionHeading id="milestone-acs-heading" helper={acs.length > 0 ? HELPER : undefined}>
         Milestone acceptance
-      </h2>
-      <p className="text-xs text-muted">Business acceptance, signed off by the owner</p>
-      {acs.length === 0 && <p className="text-sm text-muted">No milestone ACs yet.</p>}
-      <ul className="space-y-2">
+      </SectionHeading>
+      {acs.length === 0 && <p className="text-sm text-secondary">{NONE_YET}</p>}
+      <ul>
         {acs.map((ac) =>
           editing === ac.handle ? (
-            <li key={ac.id}>
+            <li key={ac.id} className="border-b border-edge-subtle py-2.5">
               <StatementForm
                 label={`Edit ${ac.handle}`}
                 initial={ac.statement}
@@ -56,24 +65,7 @@ export function MilestoneAcs({ handle, acs, canWrite, onChanged }: MilestoneAcsP
               />
             </li>
           ) : (
-            <li
-              key={ac.id}
-              data-testid="milestone-ac"
-              className="flex items-start gap-2 rounded-md border border-edge-subtle px-3 py-2 text-sm"
-            >
-              <span className="flex-none font-mono text-xs text-muted">{ac.handle}</span>
-              <span className="flex-1 whitespace-pre-wrap text-primary">{ac.statement}</span>
-              {canWrite && (
-                <button
-                  type="button"
-                  onClick={() => setEditing(ac.handle)}
-                  aria-label={`Edit ${ac.handle}`}
-                  className="flex-none text-xs text-muted hover:text-primary"
-                >
-                  Edit
-                </button>
-              )}
-            </li>
+            <AcRow key={ac.id} ac={ac} onEdit={canWrite ? () => setEditing(ac.handle) : undefined} />
           ),
         )}
       </ul>
@@ -91,11 +83,54 @@ export function MilestoneAcs({ handle, acs, canWrite, onChanged }: MilestoneAcsP
             }}
           />
         ) : (
-          <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)}>
+          <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
             + Add milestone AC
           </Button>
         ))}
     </section>
+  );
+}
+
+function AcRow({ ac, onEdit }: { ac: MilestoneAcView; onEdit?: () => void }) {
+  const open = ac.acceptedAt === null;
+  return (
+    <li
+      data-testid="milestone-ac"
+      className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-2.5 border-b border-edge-subtle py-2.5 text-sm"
+    >
+      <span className="pt-0.5">
+        <MapGlyph kind="ac" state={open ? 'pending' : 'settled'} size={18} />
+      </span>
+      <div className="min-w-0">
+        <p data-testid="milestone-ac-statement" className="whitespace-pre-wrap text-primary">
+          {ac.statement}
+        </p>
+        <p data-testid="milestone-ac-sub" className="mt-0.5 text-xs text-muted">
+          <span className="font-mono">{ac.handle}</span>
+          {open && ' · The owner accepts it at sign-off'}
+        </p>
+      </div>
+      <div className="flex flex-none items-center gap-2">
+        {open && (
+          <span
+            data-testid="milestone-ac-open"
+            className="rounded-full border border-status-neutral-border bg-status-neutral-bg px-2 py-0.5 text-[11px] font-medium text-status-neutral-text"
+          >
+            Open
+          </span>
+        )}
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Edit ${ac.handle}`}
+            className="text-xs text-muted hover:text-primary focus-visible:text-primary"
+          >
+            Edit
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -156,10 +191,10 @@ function StatementForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
+        <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" disabled={saving}>
           {submitText}
         </Button>
       </div>

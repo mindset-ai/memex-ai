@@ -347,6 +347,31 @@ describe("references are validated on the server (ac-17)", () => {
     expect(read.references).toEqual([{ kind: "link", label, url: "https://example.com/a", note: "<b>plain</b>" }]);
   });
 
+  // t-33: the add row no longer checks anything itself, so these refusals reach the
+  // person exactly as worded here (the row strips only the "Reference N: " prefix).
+  it("refuses the link, label and note shapes the add row sends straight through, in its own words", async () => {
+    tagAc(AC(17));
+    const ms = await createMs(home, owner);
+    const patch = (references: unknown) => call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { references });
+    const ref = (over: Record<string, unknown> = {}) => ({ kind: "link", label: "Design notes", url: "https://example.com/a", ...over });
+    const cases: ReadonlyArray<[string, Record<string, unknown>, string]> = [
+      ["a link with a space", { url: "https://example.com/a b" }, "Reference 1: a link cannot contain spaces or control characters"],
+      ["a link with a control character", { url: "https://example.com/a\u0007b" }, "Reference 1: a link cannot contain spaces or control characters"],
+      ["text that is not a link", { url: "not-a-link" }, "Reference 1: that is not a link"],
+      ["a note over 1,000 characters", { note: "y".repeat(1001) }, "Reference 1: the note must be at most 1,000 characters"],
+      ["an empty label", { label: "" }, "Reference 1: the label cannot be empty"],
+      ["a whitespace-only label", { label: "   " }, "Reference 1: the label cannot be empty"],
+      ["a two-line label", { label: "Design\nnotes" }, "Reference 1: the label must be plain text"],
+    ];
+    for (const [what, over, message] of cases) {
+      const res = await patch([ref(over)]);
+      expect(res.status, what).toBe(400);
+      expect((await json(res)).error, what).toBe(message);
+    }
+    const read = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect(read.references).toEqual([]);
+  });
+
   it("refuses a field the route does not take, naming it", async () => {
     const ms = await createMs(home, owner);
     const res = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { stage: "in_progress" });
@@ -576,6 +601,23 @@ describe("the milestone page's Spec search", () => {
       milestone: null,
       action: "add",
     });
+  });
+
+  // t-29 / ac-52: Will found on int that typing a Spec's number found nothing here, while
+  // ⌘K found it. Most people search by number, and a number can be one or two digits.
+  it("finds a Spec by its number: a bare number, a short handle and a full handle", async () => {
+    tagAc(AC(16));
+    tagAc(AC(52));
+    const here = await createMs(home, owner);
+    const target = await makeSpec(home, "Numbered target", "No digit in this text.");
+    const n = target.handle.split("-")[1];
+    for (const q of [n, `s${n}`, `s-${n}`, target.handle]) {
+      const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${encodeURIComponent(q)}`));
+      expect(res.status).toBe(200);
+      const results = (await json(res)).results as Array<{ handle: string; action: string }>;
+      expect(results[0], `"${q}"`).toMatchObject({ handle: target.handle, action: "add" });
+      expect(results.filter((r) => r.handle === target.handle), `"${q}"`).toHaveLength(1);
+    }
   });
 
   it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {

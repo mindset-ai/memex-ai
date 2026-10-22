@@ -150,6 +150,74 @@ describe('spec-590 t-17: the history as it reads (ac-8)', () => {
   });
 });
 
+describe('spec-590 t-31: Scope changes as a ruled list (item 29)', () => {
+  it('is headed in the section-label style with the prototype helper line', () => {
+    tagAc(AC(8));
+    renderScope(withHistory([event()]));
+    const heading = screen.getByRole('heading', { name: 'Scope changes' });
+    expect(heading.className).toContain('uppercase');
+    expect(screen.getByTestId('milestone-scope-changes-helper')).toHaveTextContent(
+      'Every Spec that joined, left or moved, with who, when and why',
+    );
+  });
+
+  it('is a ruled list with no outer box: each entry a row under a thin rule', () => {
+    tagAc(AC(8));
+    renderScope(withHistory([event(), event({ kind: 'spec_left' })]));
+    const list = screen.getByTestId('milestone-scope-changes');
+    expect(list.className).not.toMatch(/(^|\s)(border|rounded-lg)(\s|$)/);
+    entries().forEach((e) => expect(e).toHaveClass('border-b', 'border-edge-subtle'));
+  });
+
+  it('puts the date in a narrow left column, before the sentence', () => {
+    tagAc(AC(8));
+    renderScope(withHistory([event({ createdAt: '2026-10-21T12:00:00.000Z' })]));
+    const entry = entries()[0]!;
+    const date = within(entry).getByTestId('milestone-scope-change-date');
+    const when = date.querySelector('time');
+    expect(when).toHaveAttribute('dateTime', '2026-10-21T12:00:00.000Z');
+    expect(when).toHaveTextContent('21 Oct 2026');
+    const what = within(entry).getByTestId('milestone-scope-change-what');
+    expect(date.compareDocumentPosition(what) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(date.contains(what)).toBe(false);
+  });
+
+  it('sets the Spec handle in mono without changing the words historyText builds', () => {
+    tagAc(AC(8));
+    renderScope(withHistory([event({ kind: 'spec_left', specHandle: 'spec-13' }), event({ kind: 'target_changed', fromValue: '2026-10-30', toValue: '2026-11-14' })]));
+    const [left, target] = entries().map((e) => within(e).getByTestId('milestone-scope-change-what'));
+    expect(left!.textContent).toBe('spec-13 left the milestone');
+    expect(within(left!).getByText('spec-13')).toHaveClass('font-mono');
+    expect(target!.textContent).toBe('Target changed from 30 Oct 2026 to 14 Nov 2026');
+    expect(target!.querySelector('.font-mono')).toBeNull();
+  });
+
+  it('keeps who did it, the reason, "added later by" and Add reason on the row', () => {
+    tagAc(AC(8));
+    tagAc(AC(48));
+    renderScope(
+      withHistory([
+        event({
+          specHandle: 'spec-14',
+          reason: 'Needed for launch',
+          actorName: 'Bo Tamsin',
+          reasonAddedByName: 'Cy Ferrow',
+          reasonAddedAt: '2026-10-22T09:00:00.000Z',
+        }),
+        event({ specHandle: 'spec-12', actorName: 'Ada Quill' }),
+      ]),
+    );
+    const [given, missing] = entries();
+    expect(given).toHaveTextContent('by Bo Tamsin');
+    expect(within(given!).getByTestId('milestone-scope-change-reason')).toHaveTextContent('Reason: Needed for launch');
+    expect(within(given!).getByTestId('milestone-scope-change-reason-added')).toHaveTextContent(
+      'added later by Cy Ferrow, 22 Oct 2026',
+    );
+    expect(missing).toHaveTextContent('by Ada Quill');
+    expect(within(missing!).getByRole('button', { name: 'Add reason: spec-12 joined the milestone' })).toBeInTheDocument();
+  });
+});
+
 describe('spec-590 t-17: Show more (ac-8)', () => {
   it('pages through the history route after the latest 10, until there is no more', async () => {
     tagAc(AC(8));

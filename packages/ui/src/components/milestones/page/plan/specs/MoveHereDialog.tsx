@@ -56,10 +56,10 @@ export function MoveHereDialog({ result, onClose, onMove }: MoveHereDialogProps)
       onClose={onClose}
       footer={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="milestone-move-here-form" disabled={moving}>
+          <Button type="submit" form="milestone-move-here-form" disabled={moving}>
             Move here
           </Button>
         </>

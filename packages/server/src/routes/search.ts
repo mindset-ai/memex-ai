@@ -147,11 +147,16 @@ search.get("/", async (c) => {
   // that needs a guessed margin and still fails when the overlap exceeds it, whereas this
   // is exact. The cost is that the two no longer run in parallel; jumpTo is a few
   // indexed lookups plus one title query capped at 5.
+  //
+  // spec-590 t-29 (ac-52): searchMemex resolves numbers too, with the same lookup as
+  // jumpTo. Every doc it would find is already in jumpTo, so `numberLane: false` skips
+  // those lookups rather than run them twice and drop the result (std-39).
   const jumpToHits = await resolveJumpTo(memexId, query);
   const hits = await searchMemex(memexId, query, {
     kind,
     limit,
     excludeDocIds: jumpToHits.map((h) => h.id),
+    numberLane: false,
   });
 
   // spec-64 t-2 (ac-19): the `assigned` lane is populated ONLY for an `@<name>`

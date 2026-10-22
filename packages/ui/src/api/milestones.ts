@@ -57,6 +57,16 @@ export {
 
 export type MilestoneStage = 'plan' | 'in_progress';
 
+/**
+ * The stages in order, with their display labels: the ONE list the milestone page's
+ * stage bar and the Milestones list's stage pips both read (t-28), so spec-591 grows
+ * both to Sign off and Done here, in one place.
+ */
+export const MILESTONE_STAGES: ReadonlyArray<{ key: MilestoneStage; label: string }> = [
+  { key: 'plan', label: 'Plan' },
+  { key: 'in_progress', label: 'In progress' },
+];
+
 export interface MilestoneReference {
   kind: MilestoneReferenceKind;
   label: string;
@@ -169,6 +179,14 @@ export interface MilestoneProgressFacts {
   /** Null until Start. */
   scope: { specCount: number; joined: number; left: number; text: string } | null;
   target: { targetDate: string | null; daysToTarget: number | null; daysText: string | null; label: string };
+}
+
+/**
+ * Whether the target has passed, by the server's own day count (ac-19): never a date sum
+ * in the client. The one rule the header's status pill and the Target fact tile share.
+ */
+export function isTargetOverdue(target: Pick<MilestoneProgressFacts['target'], 'daysToTarget'>): boolean {
+  return target.daysToTarget !== null && target.daysToTarget < 0;
 }
 
 export type MilestoneEventKind =

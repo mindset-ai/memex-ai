@@ -11,33 +11,31 @@
 // visitors see the chips (or nothing when unassigned). Behaviour is ported from
 // the original SpecRoleControls assignment block — identical API calls, identical
 // live-refresh + lazy-roster + outside-click-to-close patterns.
+//
+// spec-590 t-28: the chips, pill and dropdown are the shared PeoplePicker, which
+// adds a type-to-filter field and shows names (the email only where none exists).
+// This component keeps what is the byline's own: its API calls, the live refresh
+// over the change stream, and the lazy roster (the loader runs on first open, so a
+// reviewer's read of the chips never fires it).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchDocAssignees,
   assignUser,
   unassignUser,
   listTeamMembersApi,
   type DocAssigneeView,
-  type TeamMemberDto,
 } from '../api/client';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
 import { useAuth } from './AuthContext';
-import { Avatar } from './ui/Avatar';
-
-function personLabel(a: { name: string | null; email: string | null }): string {
-  return a.name?.trim() || a.email?.trim() || 'Unknown';
-}
+import { PeoplePicker, type PeopleChange } from './PeoplePicker';
 
 export function BylineAssignees({ docId }: { docId: string }) {
   const { canWrite } = useMemexAccess();
   const { token, user } = useAuth();
   const [assignees, setAssignees] = useState<DocAssigneeView[]>([]);
-  const [members, setMembers] = useState<TeamMemberDto[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const pickerRef = useRef<HTMLDivElement>(null);
 
   const loadAssignees = useCallback(() => {
     fetchDocAssignees(docId)
@@ -51,70 +49,35 @@ export function BylineAssignees({ docId }: { docId: string }) {
   // Live: assignment changes (a 'doc_assignee' event) refresh the chips.
   useDocChangeStream(docId, loadAssignees);
 
-  // The org roster powers the picker. Loaded lazily the first time the picker
-  // opens (only members with write access ever open it), so a reviewer's read of
-  // the chips never fires this request.
-  useEffect(() => {
-    if (!pickerOpen || members.length > 0) return;
-    listTeamMembersApi(token)
-      .then(setMembers)
-      .catch(() => setMembers([]));
-  }, [pickerOpen, members.length, token]);
+  // The org roster powers the picker, loaded by the picker the first time it opens.
+  const loadRoster = useCallback(() => listTeamMembersApi(token), [token]);
 
-  // Close the picker on an outside click so it behaves like a normal dropdown.
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setPickerOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [pickerOpen]);
-
-  const assignMe = useCallback(async () => {
-    setBusy(true);
-    try {
-      await assignUser(docId); // no userId → server uses the session user
-      setPickerOpen(false);
-      loadAssignees();
-    } finally {
-      setBusy(false);
-    }
-  }, [docId, loadAssignees]);
-
-  const assignMember = useCallback(
-    async (userId: string) => {
+  const write = useCallback(
+    async (call: () => Promise<unknown>) => {
       setBusy(true);
       try {
-        await assignUser(docId, userId);
-        setPickerOpen(false);
+        await call();
         loadAssignees();
       } finally {
         setBusy(false);
       }
     },
-    [docId, loadAssignees],
+    [loadAssignees],
   );
 
-  const removeAssignee = useCallback(
-    async (userId: string) => {
-      setBusy(true);
-      try {
-        await unassignUser(docId, userId);
-        loadAssignees();
-      } finally {
-        setBusy(false);
-      }
+  const onChange = useCallback(
+    (_next: unknown, change: PeopleChange) => {
+      const { userId } = change.person;
+      if (change.kind === 'removed') return void write(() => unassignUser(docId, userId));
+      // "Assign me" sends no userId: the server uses the session user.
+      return void write(() => (change.viaAssignMe ? assignUser(docId) : assignUser(docId, userId)));
     },
-    [docId, loadAssignees],
+    [docId, write],
   );
 
   // Is the session user already an assignee? AuthContext exposes the user's id
   // (and email as a fallback), so we can hide the "Assign me" row once they're on
-  // the list. If we can't match (no identity), we leave it shown — assignUser is
-  // idempotent server-side, so a redundant self-assign is harmless.
+  // the list. assignUser is idempotent server-side, so a redundant self-assign is harmless.
   const alreadyAssignedToMe = useMemo(() => {
     if (!user) return false;
     return assignees.some(
@@ -124,101 +87,26 @@ export function BylineAssignees({ docId }: { docId: string }) {
     );
   }, [assignees, user]);
 
-  const hasChips = assignees.length > 0;
-
   // Read-only visitor with no assignees: render nothing (no placeholder).
-  if (!canWrite && !hasChips) return null;
+  if (!canWrite && assignees.length === 0) return null;
 
   return (
     <span className="inline-flex items-center gap-1.5" data-testid="byline-assignees">
-      {assignees.map((a) => {
-        const label = personLabel(a);
-        return (
-          <span
-            key={a.userId}
-            className="inline-flex h-6 items-center gap-1 pl-1 pr-1.5 rounded-full bg-overlay border border-edge text-[11px] leading-none text-heading"
-            title={label}
-          >
-            <Avatar person={a} size="xs" decorative />
-            {label}
-            {canWrite && (
-              <button
-                type="button"
-                onClick={() => removeAssignee(a.userId)}
-                disabled={busy}
-                aria-label={`Unassign ${label}`}
-                className="text-muted hover:text-primary disabled:opacity-50"
-              >
-                ×
-              </button>
-            )}
-          </span>
-        );
-      })}
-
-      {/* One "+ Assign" pill → one dropdown: "Assign me" first, then the roster
-          minus already-assigned members. Replaces the old "Assign me" +
-          "Assign someone" pair. */}
-      {canWrite && (
-        <div className="relative" ref={pickerRef} data-testid="byline-assign-picker">
-          <button
-            type="button"
-            onClick={() => setPickerOpen((v) => !v)}
-            disabled={busy}
-            aria-haspopup="listbox"
-            aria-expanded={pickerOpen}
-            className="inline-flex h-6 items-center px-2 rounded-full border border-edge text-[11px] font-medium leading-none text-secondary hover:text-primary hover:bg-overlay disabled:opacity-50"
-          >
-            + Assign
-          </button>
-          {pickerOpen && (
-            <div
-              role="listbox"
-              className="absolute z-10 mt-1 max-h-60 w-56 overflow-y-auto rounded-md border border-edge bg-panel py-1 shadow-lg"
-            >
-              {!alreadyAssignedToMe && (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  onClick={assignMe}
-                  disabled={busy}
-                  data-testid="byline-assign-me"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-heading hover:bg-overlay disabled:opacity-50"
-                >
-                  Assign me
-                </button>
-              )}
-              {!alreadyAssignedToMe && <div className="my-1 border-t border-edge" />}
-              {(() => {
-                const assignedIds = new Set(assignees.map((a) => a.userId));
-                const available = members.filter((m) => !assignedIds.has(m.userId));
-                if (available.length === 0) {
-                  return (
-                    <div className="px-3 py-1.5 text-xs text-muted/70 italic">
-                      {members.length === 0 ? 'Loading…' : 'Everyone is assigned'}
-                    </div>
-                  );
-                }
-                return available.map((m) => (
-                  <button
-                    key={m.userId}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    onClick={() => assignMember(m.userId)}
-                    disabled={busy}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-heading hover:bg-overlay disabled:opacity-50"
-                  >
-                    <Avatar person={m} size="xs" decorative />
-                    <span className="truncate">{m.email}</span>
-                  </button>
-                ));
-              })()}
-            </div>
-          )}
-        </div>
-      )}
+      <PeoplePicker
+        mode="multi"
+        value={assignees}
+        onChange={onChange}
+        roster={loadRoster}
+        assignMe={
+          user && !alreadyAssignedToMe
+            ? { person: { userId: user.id, name: user.name, email: user.email }, testId: 'byline-assign-me' }
+            : undefined
+        }
+        readOnly={!canWrite}
+        disabled={busy}
+        removeLabel={(name) => `Unassign ${name}`}
+        testId={canWrite ? 'byline-assign-picker' : undefined}
+      />
     </span>
   );
 }

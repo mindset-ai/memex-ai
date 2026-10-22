@@ -1,13 +1,22 @@
-// spec-590 t-16 — the milestone page's shell: the title, Open on board, the header, the
-// stage bar, and the stage's view. Plan → the Plan view (t-16). Any other stage → the
-// In progress view, `progress/MilestoneProgressView` — the seam t-17 fills by replacing
-// that one file, so this shell never changes for it.
+// spec-590 t-16 — the milestone page's shell: the header, the stage bar, and the stage's
+// view. Plan → the Plan view (t-16). Any other stage → the In progress view,
+// `progress/MilestoneProgressView` — the seam t-17 fills by replacing that one file, so
+// this shell never changes for it.
 //
 // No Assistant tab (dec-7, ac-20): the milestone assistant is a later Spec.
+//
+// t-30 items 13 and 14: the page wears the Spec page's doc-page chrome (AppShell hides
+// the sidebar and shows the doc header bar with "← All milestones"), so the content
+// follows the Spec page's width and alignment (`px-6 py-4`, no centred column), and
+// "Open on board" is a neutral secondary button in that header bar, through the header
+// slot. It stays a link: it navigates to the ordinary filtered board, and Back is the
+// browser's. The document title is the milestone's own, as PageHeader set it before.
 
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import type { MilestoneDetail } from '../../../api/milestones';
-import { PageHeader } from '../../PageHeader';
+import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
+import { useHeaderSlot } from '../../HeaderSlot';
 import { MilestoneHeader } from './MilestoneHeader';
 import { MilestoneStageBar } from './MilestoneStageBar';
 import { boardUrlForTag } from './milestoneLinks';
@@ -28,6 +37,28 @@ export interface MilestoneShellProps {
   refreshError?: string | null;
 }
 
+/**
+ * Button's secondary variant at the default size, on a link (it navigates). Copied from
+ * components/ui/Button.tsx: its base classes, the `secondary` entry of `variantClasses` and
+ * the `md` entry of `sizeClasses`. Keep the three in step if Button's change.
+ */
+const SECONDARY_BUTTON =
+  'inline-flex items-center rounded-lg bg-btn-secondary px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-btn-secondary-hover';
+
+function useOpenOnBoard(milestone: MilestoneDetail) {
+  const href = boardUrlForTag(milestone.tag);
+  // Memoised on the href: the header slot re-renders its sink for every new element.
+  const action = useMemo(
+    () => (
+      <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
+        Open on board
+      </Link>
+    ),
+    [href],
+  );
+  useHeaderSlot(action);
+}
+
 export function MilestoneShell({
   milestone,
   canWrite,
@@ -36,19 +67,11 @@ export function MilestoneShell({
   onAddSection,
   refreshError = null,
 }: MilestoneShellProps) {
-  const openOnBoard = (
-    <Link
-      to={boardUrlForTag(milestone.tag)}
-      data-testid="milestone-open-on-board"
-      className="text-sm font-medium text-accent hover:underline"
-    >
-      Open on board
-    </Link>
-  );
+  useDocumentTitle({ kind: 'page', title: milestone.title });
+  useOpenOnBoard(milestone);
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-6 space-y-6" data-testid="milestone-page">
-      <PageHeader title={milestone.title} actions={openOnBoard} />
+    <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
       {refreshError && (
         <div
           role="status"

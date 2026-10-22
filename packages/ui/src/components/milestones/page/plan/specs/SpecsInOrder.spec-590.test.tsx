@@ -75,6 +75,49 @@ describe('the heading', () => {
     expect(within(box).getByTestId('tag-chip')).toHaveTextContent('milestone::spring-launch');
     expect(box).toHaveTextContent('the same order as every board');
   });
+
+  it('reads "Tag [pill] · the same order as every board." under the section label (t-30 item 22)', () => {
+    tagAc(AC(2));
+    renderSpecs();
+    const box = screen.getByTestId('milestone-specs');
+    expect(within(box).getByRole('heading', { name: 'Specs in order of work' })).toBeInTheDocument();
+    expect(within(box).getByTestId('milestone-specs-helper')).toHaveTextContent(
+      'Tag milestone::spring-launch · the same order as every board.',
+    );
+  });
+});
+
+describe('Spec rows in the new Spec UI language (t-30 item 23)', () => {
+  it("shows the milestone's Specs with the phase glyph, the handle above the title and the phase pill (ac-2)", () => {
+    tagAc(AC(2));
+    renderSpecs({ specs: [memberSpec(1, 'build'), memberSpec(2, 'done')] });
+    const [build, done] = screen.getAllByTestId('milestone-spec');
+    expect(build!.querySelector('svg[data-glyph] [data-fill]')).toHaveAttribute('data-fill', 'active');
+    expect(done!.querySelector('svg[data-glyph] [data-fill]')).toHaveAttribute('data-fill', 'settled');
+    expect(within(build!).getByTestId('spec-row-handle')).toHaveTextContent('spec-1');
+    expect(within(build!).getByTestId('spec-row-phase')).toHaveTextContent('Build');
+  });
+
+  it('shows search results as the same row, with Add and Move here as default-size secondary buttons (ac-3)', async () => {
+    tagAc(AC(3));
+    api.searchSpecsForMilestone.mockResolvedValue([
+      result(21, { phase: 'draft' }),
+      result(31, { action: 'move', milestone: { handle: 'ms-2', title: 'Autumn billing', archived: false } }),
+    ]);
+    const user = userEvent.setup();
+    renderSpecs();
+
+    await search(user, 'x');
+    const rows = await screen.findAllByTestId('milestone-spec-search-result');
+    expect(rows[0]!.querySelector('svg[data-glyph]')).toHaveAttribute('data-shape', 'square');
+    expect(within(rows[0]!).getByTestId('spec-row-phase')).toHaveTextContent('Draft');
+    const add = within(rows[0]!).getByRole('button', { name: 'Add spec-21' });
+    const move = within(rows[1]!).getByRole('button', { name: 'Move spec-31 here' });
+    for (const button of [add, move]) {
+      expect(button.className).toContain('bg-btn-secondary');
+      expect(button.className).toContain('text-sm');
+    }
+  });
 });
 
 describe('searching Specs to add', () => {
@@ -94,6 +137,22 @@ describe('searching Specs to add', () => {
     expect(screen.getByTestId('milestone-spec-search-hint')).toHaveTextContent(
       "Adding gives the Spec this milestone's tag and puts it after the milestone's last Spec, on every board.",
     );
+  });
+
+  // t-29: a Spec number can be one digit, and the server resolves it (ac-52), so the
+  // field sends any non-blank query — it sets no minimum length of its own.
+  it('a single-digit Spec number is sent as typed and its Spec is listed (ac-52)', async () => {
+    tagAc(AC(52));
+    tagAc(AC(16));
+    api.searchSpecsForMilestone.mockResolvedValue([result(7)]);
+    const user = userEvent.setup();
+    renderSpecs();
+
+    await search(user, '7');
+    await waitFor(() => expect(api.searchSpecsForMilestone).toHaveBeenLastCalledWith('ms-4', '7'));
+    const row = await screen.findByTestId('milestone-spec-search-result');
+    expect(row).toHaveAttribute('data-handle', 'spec-7');
+    expect(row).toHaveTextContent('Found Spec 7');
   });
 
   it('Add puts the Spec in the milestone and tracks via search (ac-3)', async () => {

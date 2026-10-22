@@ -64,10 +64,10 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
       onClose={onClose}
       footer={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="milestone-add-reason-form" disabled={saving}>
+          <Button type="submit" form="milestone-add-reason-form" disabled={saving}>
             Add reason
           </Button>
         </>

@@ -142,6 +142,10 @@ export function formatSearchResults(
       // so say how it was found rather than leave a bare heading. One short line per hit.
       if (hit.matchingSections.length === 0 && hit.strategies.includes("title")) {
         lines.push("- (title match)");
+      } else if (hit.matchingSections.length === 0 && hit.strategies.includes("handle")) {
+        // spec-590 t-29 (ac-52): searchMemex's number lane carries no sections, nor does a
+        // full-handle hit on a doc that has none. Both were found by handle (review L3).
+        lines.push("- (handle match)");
       }
       for (const sec of hit.matchingSections) {
         const titleSeg = sec.title ? `"${sec.title}"` : `(${sec.sectionType})`;

@@ -20,7 +20,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { MILESTONES_DISABLED_MESSAGE } from '@memex/shared';
-import { milestoneDetail } from '../test/milestoneFixtures';
+import { milestoneDetail, person } from '../test/milestoneFixtures';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
@@ -116,14 +116,23 @@ vi.mock('../api/org', () => ({
 import { MilestonePage } from './MilestonePage';
 import { ApiError, NotFoundError } from '../api/errors';
 import { MilestonesDisabledError } from '../api/milestones';
+import { HeaderSlotProvider, useHeaderSlotContent } from '../components/HeaderSlot';
+
+/** The doc-page header bar's right side, as AppShell's DocPageHeader renders it. */
+function HeaderBar() {
+  return <div data-testid="doc-header-slot">{useHeaderSlotContent()}</div>;
+}
 
 function renderPage(handle = 'ms-4') {
   window.history.pushState({}, '', `/acme/launchpad/milestones/${handle}`);
   return render(
     <MemoryRouter initialEntries={[`/acme/launchpad/milestones/${handle}`]}>
-      <Routes>
-        <Route path="/:ns/:mx/milestones/:handle" element={<MilestonePage />} />
-      </Routes>
+      <HeaderSlotProvider>
+        <HeaderBar />
+        <Routes>
+          <Route path="/:ns/:mx/milestones/:handle" element={<MilestonePage />} />
+        </Routes>
+      </HeaderSlotProvider>
     </MemoryRouter>,
   );
 }
@@ -162,6 +171,43 @@ describe('the milestone page shell', () => {
     expect(link).toHaveAttribute('href', '/acme/launchpad/specs?tags=milestone%3A%3Aspring-launch');
   });
 
+  it('puts Open on board in the header bar as a neutral default-size button (t-30 item 14, ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    renderPage();
+
+    await screen.findByTestId('milestone-header');
+    const bar = screen.getByTestId('doc-header-slot');
+    const link = await within(bar).findByTestId('milestone-open-on-board');
+    expect(link).toHaveTextContent('Open on board');
+    expect(link.className).toContain('bg-btn-secondary');
+    expect(link.className).toContain('text-sm');
+    expect(within(screen.getByTestId('milestone-page')).queryByTestId('milestone-open-on-board')).toBeNull();
+  });
+
+  it('puts the metadata line above a larger title, on the Spec page width (t-30 items 13 and 15, ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    renderPage();
+
+    const header = await screen.findByTestId('milestone-header');
+    const meta = within(header).getByTestId('milestone-header-meta');
+    const title = within(header).getByRole('heading', { level: 1, name: 'Spring launch' });
+    expect(meta.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const id of [
+      'milestone-handle',
+      'milestone-header-tag',
+      'milestone-header-owner',
+      'milestone-header-assignees',
+      'milestone-header-target',
+    ]) {
+      expect(within(meta).getByTestId(id)).toBeInTheDocument();
+    }
+    expect(title.className).toContain('text-2xl');
+    // Doc-page chrome: no centred max-width column (the sidebar is gone).
+    expect(screen.getByTestId('milestone-page').className).not.toMatch(/mx-auto|max-w-6xl/);
+  });
+
   it('has a stage bar with Plan and In progress, marking the current stage (ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
@@ -169,9 +215,29 @@ describe('the milestone page shell', () => {
 
     const bar = await screen.findByRole('list', { name: 'Stage' });
     const steps = within(bar).getAllByRole('listitem');
-    expect(steps.map((s) => s.textContent)).toEqual(['Plan', 'In progress']);
+    expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual([
+      'Plan',
+      'In progress',
+    ]);
     expect(steps[0]).toHaveAttribute('aria-current', 'step');
     expect(steps[1]).not.toHaveAttribute('aria-current');
+  });
+
+  it('draws the stages as slanted segments, the current one filled and labelled "current stage" (t-30 item 16, ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(
+      milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z' }),
+    );
+    renderPage();
+
+    const bar = await screen.findByRole('list', { name: 'Stage' });
+    const [plan, inProgress] = within(bar).getAllByRole('listitem');
+    expect(inProgress).toHaveAttribute('aria-current', 'step');
+    expect(within(inProgress!).getByText('current stage')).toBeInTheDocument();
+    expect(within(plan!).queryByText('current stage')).toBeNull();
+    expect(inProgress!.className).toContain('bg-accent');
+    expect(plan!.className).not.toContain('bg-accent');
+    for (const step of [plan!, inProgress!]) expect(step.className).toContain('clip-path:polygon');
   });
 
   it('has no Assistant tab (ac-20)', async () => {
@@ -203,40 +269,153 @@ describe('the milestone page shell', () => {
   });
 });
 
-describe('header edits', () => {
-  it('Change owner saves the chosen person through updateMilestone (ac-2)', async () => {
+describe('header edits (the shared people picker, t-30 item 15)', () => {
+  it('Change owner picks one person by search and saves them through updateMilestone (ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['owner'] });
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Change owner' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Change owner' });
-    await user.click(await within(dialog).findByRole('radio', { name: 'Cy Ferrow' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const owner = await screen.findByTestId('milestone-header-owner');
+    expect(within(owner).getByRole('group', { name: 'Owner' })).toBeInTheDocument();
+    await user.click(within(owner).getByRole('button', { name: 'Change owner' }));
+    await user.type(within(owner).getByRole('textbox', { name: 'Filter people' }), 'cy');
+    await user.click(await within(owner).findByRole('option', { name: 'Cy Ferrow' }));
 
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { ownerUserId: 'u-cy' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(api.fetchMilestone).toHaveBeenCalledTimes(2));
+    // Single mode: the owner is never removed, only replaced. No radios.
+    expect(within(owner).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
-  it('Edit assignees saves the whole list through updateMilestone (ac-2)', async () => {
+  it('Edit assignees adds by search and saves the whole list through updateMilestone (ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Edit assignees' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit assignees' });
-    expect(await within(dialog).findByRole('checkbox', { name: 'Bo Tamsin' })).toBeChecked();
-    await user.click(within(dialog).getByRole('checkbox', { name: 'Cy Ferrow' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    await user.click(within(assignees).getByRole('button', { name: 'Edit assignees' }));
+    await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
 
     await waitFor(() =>
       expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'] }),
     );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('removes an assignee with x and shows a refusal as the server said it (ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    api.updateMilestone.mockRejectedValueOnce(new ApiError(400, 'An assignee must be a member of this org'));
+    const user = userEvent.setup();
+    renderPage();
+
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    await user.click(within(assignees).getByRole('button', { name: 'Remove Bo Tamsin' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: [] }));
+    const error = await screen.findByTestId('milestone-header-error');
+    expect(error).toHaveTextContent('An assignee must be a member of this org');
+    // The refused removal is rolled back: Bo is still a chip.
+    expect(within(assignees).getByRole('button', { name: 'Remove Bo Tamsin' })).toBeInTheDocument();
+    // The error is tied to both people groups.
+    for (const name of ['Owner', 'Assignees']) {
+      const group = screen.getByRole('group', { name });
+      expect(group).toHaveAttribute('aria-invalid', 'true');
+      expect(group.getAttribute('aria-describedby')).toBe(error.id);
+    }
+  });
+
+  it('two quick removals each build on the last write, never on the stale milestone (ac-2)', async () => {
+    tagAc(AC(2));
+    // The first read, then a reload that has not landed yet: the page keeps the old props.
+    api.fetchMilestone
+      .mockResolvedValueOnce(milestoneDetail({ assignees: [person('u-bo', 'Bo Tamsin'), person('u-cy', 'Cy Ferrow')] }))
+      .mockReturnValue(new Promise(() => {}));
+    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
+    const user = userEvent.setup();
+    renderPage();
+
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    await user.click(within(assignees).getByRole('button', { name: 'Remove Bo Tamsin' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(1));
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-cy'] });
+    await waitFor(() =>
+      expect(within(assignees).getByRole('button', { name: 'Remove Cy Ferrow' })).not.toBeDisabled(),
+    );
+    expect(within(assignees).queryByRole('button', { name: 'Remove Bo Tamsin' })).toBeNull();
+
+    await user.click(within(assignees).getByRole('button', { name: 'Remove Cy Ferrow' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: [] });
+  });
+
+  it('two quick adds each build on the last write (ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValueOnce(milestoneDetail()).mockReturnValue(new Promise(() => {}));
+    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
+    const user = userEvent.setup();
+    renderPage();
+
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    const pill = within(assignees).getByRole('button', { name: 'Edit assignees' });
+    await user.click(pill);
+    await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(1));
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'] });
+    await waitFor(() => expect(pill).not.toHaveAttribute('aria-disabled'));
+
+    await user.click(pill);
+    // Cy is chosen now, so is not offered again.
+    expect(within(assignees).queryByRole('option', { name: 'Cy Ferrow' })).toBeNull();
+    await user.click(await within(assignees).findByRole('option', { name: 'Ada Quill' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy', 'u-ada'] });
+  });
+
+  it('shows a departed assignee as a chip, "no longer a member" once the roster is known, and × removes them (ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(
+      milestoneDetail({ assignees: [person('u-bo', 'Bo Tamsin'), person('u-gone', 'Dee Former')] }),
+    );
+    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
+    const user = userEvent.setup();
+    renderPage();
+
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    // Before the roster is read, nothing is claimed about membership (std-50).
+    expect(assignees).toHaveTextContent('Dee Former');
+    expect(assignees).not.toHaveTextContent('no longer a member');
+
+    await user.click(within(assignees).getByRole('button', { name: 'Edit assignees' }));
+    await within(assignees).findByRole('option', { name: 'Cy Ferrow' });
+    await user.keyboard('{Escape}');
+    expect(assignees).toHaveTextContent('Dee Former (no longer a member)');
+    expect(assignees).not.toHaveTextContent('Bo Tamsin (no longer a member)');
+
+    await user.click(within(assignees).getByRole('button', { name: 'Remove Dee Former (no longer a member)' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo'] }));
+  });
+
+  it('adding while a departed assignee is still there shows the server refusal as returned (ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail({ assignees: [person('u-gone', 'Dee Former')] }));
+    api.updateMilestone.mockRejectedValue(new ApiError(400, 'u-gone is not a member of this org'));
+    const user = userEvent.setup();
+    renderPage();
+
+    const assignees = await screen.findByTestId('milestone-header-assignees');
+    await user.click(within(assignees).getByRole('button', { name: 'Edit assignees' }));
+    await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
+    await waitFor(() =>
+      expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-gone', 'u-cy'] }),
+    );
+    expect(await screen.findByTestId('milestone-header-error')).toHaveTextContent('u-gone is not a member of this org');
+    // Rolled back: Cy is not left showing as an assignee.
+    expect(within(assignees).queryByRole('button', { name: 'Remove Cy Ferrow' })).toBeNull();
   });
 
   it('sets a target on a milestone with no Specs (ac-18)', async () => {
@@ -319,15 +498,49 @@ describe('what the page shows instead', () => {
       'Change target date',
       'Start milestone',
       '+ Add milestone AC',
-      '+ Add a reference',
+      '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link',
     ]) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
     expect(screen.queryByRole('searchbox', { name: 'Search Specs to add' })).toBeNull();
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
+    // The people are chips only: no ×, no pill.
+    expect(screen.queryAllByRole('button', { name: /^Remove / })).toHaveLength(0);
+    for (const id of ['milestone-header-owner', 'milestone-header-assignees']) {
+      expect(within(screen.getByTestId(id)).queryAllByRole('button'), id).toHaveLength(0);
+    }
+    expect(within(screen.getByTestId('milestone-header-assignees')).getByText('Bo Tamsin')).toBeInTheDocument();
     // Reading stays: the need, the ACs and the Specs.
     expect(screen.getByTestId('milestone-acs')).toBeInTheDocument();
     expect(screen.getByTestId('milestone-specs')).toBeInTheDocument();
+  });
+});
+
+describe('the Plan view layout (t-30)', () => {
+  it('puts the Start box at the top of the right column, above the Spec search (item 21, ac-6)', async () => {
+    tagAc(AC(6));
+    tagAc(AC(12));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    renderPage();
+
+    const start = await screen.findByTestId('milestone-start-box');
+    const column = screen.getByTestId('milestone-plan-right');
+    expect(column.firstElementChild).toBe(start);
+    const search = screen.getByRole('searchbox', { name: 'Search Specs to add' });
+    expect(start.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('labels the columns with the prototype headings and helper lines (item 17, ac-2)', async () => {
+    tagAc(AC(2));
+    api.fetchMilestone.mockResolvedValue(milestoneDetail());
+    renderPage();
+
+    const need = await screen.findByTestId('milestone-need');
+    expect(within(need).getByRole('heading', { name: 'Need' })).toBeInTheDocument();
+    expect(need).toHaveTextContent("A document with sections, like a Spec's narrative. Link the research behind it.");
+    for (const name of ['Need', 'Milestone acceptance', 'Specs in order of work', 'References']) {
+      expect(screen.getByRole('heading', { name }).className).toContain('uppercase');
+    }
   });
 });
 
@@ -347,12 +560,12 @@ describe('the need on the page (ac-15)', () => {
 
     const chips = await screen.findByTestId('milestone-section-chips');
     expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Problem space',
-      'Who it’s for',
-      'Design goals',
-      'Use cases',
-      'Out of scope',
-      'Open questions',
+      '+ Problem space',
+      '+ Who it’s for',
+      '+ Design goals',
+      '+ Use cases',
+      '+ Out of scope',
+      '+ Open questions',
       '+ Your own section',
     ]);
     // Nothing in the need nags about a section it does not have.
@@ -469,10 +682,9 @@ describe('live updates', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Change owner' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Change owner' });
-    await user.click(await within(dialog).findByRole('radio', { name: 'Cy Ferrow' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const owner = await screen.findByTestId('milestone-header-owner');
+    await user.click(within(owner).getByRole('button', { name: 'Change owner' }));
+    await user.click(await within(owner).findByRole('option', { name: 'Cy Ferrow' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalled());
     await act(async () => {
       emit('id-4', [{ entity: 'milestone', action: 'updated' }]);

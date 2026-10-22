@@ -101,11 +101,14 @@ describe('spec-167: on-accent foreground token', () => {
     // email chip is a bg-accent fill (the token's intended contrast case).
     // spec-502: the onboarding wizard's primary buttons — NameStep "Continue" and
     // ConsoleDemo "Connect my agent" — are bg-accent fills (the token's intended case).
+    // spec-590 t-30: MilestoneStageBar.tsx added — the current stage's parallelogram
+    // segment is a bg-accent fill carrying the stage name (the token's intended case).
     expect(consumers).toEqual(
       [
         'components/DesktopMcpSection.tsx',
         'components/home/CreateFirstSpecStep.tsx',
         'components/home/IdentityStep.tsx',
+        'components/milestones/page/MilestoneStageBar.tsx',
         'components/upgrade/PricingCard.tsx',
         'onboarding/ConsoleDemo.tsx',
         'onboarding/NameStep.tsx',

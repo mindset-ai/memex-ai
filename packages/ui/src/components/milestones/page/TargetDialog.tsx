@@ -6,9 +6,10 @@
 // on the server (dec-6). Whatever the server refuses is shown as it says it.
 // On the focus-trapped TagDialogShell.
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { TagDialogShell } from '../../TagDialogShell';
 import { Button } from '../../ui/Button';
+import { TARGET_DATE_BOUNDS, targetDateError } from '../targetDateInput';
 import { messageOf } from './messageOf';
 
 export interface TargetDialogProps {
@@ -23,6 +24,7 @@ export function TargetDialog({ targetDate, canClear, onClose, onSave }: TargetDi
   const [value, setValue] = useState(targetDate ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const write = async (next: string | null) => {
     if (saving) return;
@@ -36,10 +38,14 @@ export function TargetDialog({ targetDate, canClear, onClose, onSave }: TargetDi
     }
   };
 
+  // t-34: checked here, in words that name no date format, before the server's
+  // "YYYY-MM-DD" refusal (meant for API callers) could reach the person.
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (value.trim().length === 0) {
-      setError('Choose a date.');
+    const incomplete = inputRef.current?.validity.badInput ?? false;
+    const invalid = targetDateError(value.trim(), { required: true, incomplete });
+    if (invalid) {
+      setError(invalid);
       return;
     }
     void write(value.trim());
@@ -53,14 +59,14 @@ export function TargetDialog({ targetDate, canClear, onClose, onSave }: TargetDi
       footer={
         <>
           {canClear && targetDate && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => void write(null)} disabled={saving}>
+            <Button type="button" variant="ghost" onClick={() => void write(null)} disabled={saving}>
               Clear target date
             </Button>
           )}
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="milestone-target-form" disabled={saving}>
+          <Button type="submit" form="milestone-target-form" disabled={saving}>
             Save
           </Button>
         </>
@@ -71,8 +77,11 @@ export function TargetDialog({ targetDate, canClear, onClose, onSave }: TargetDi
           Target date
         </label>
         <input
+          ref={inputRef}
           id="milestone-target-input"
           type="date"
+          min={TARGET_DATE_BOUNDS.min}
+          max={TARGET_DATE_BOUNDS.max}
           data-autofocus
           data-testid="milestone-target-input"
           className="w-full rounded-md border border-edge bg-surface px-2.5 py-1.5 text-sm text-primary focus:outline-2 focus:outline-accent"

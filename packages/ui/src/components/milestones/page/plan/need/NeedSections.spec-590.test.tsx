@@ -60,14 +60,36 @@ describe('suggested sections (dec-3)', () => {
   it('offers every suggestion as a chip, in order, plus "+ Your own section"', () => {
     renderNeed();
     expect(chipNames()).toEqual([
-      'Problem space',
-      'Who it’s for',
-      'Design goals',
-      'Use cases',
-      'Out of scope',
-      'Open questions',
+      '+ Problem space',
+      '+ Who it’s for',
+      '+ Design goals',
+      '+ Use cases',
+      '+ Out of scope',
+      '+ Open questions',
       '+ Your own section',
     ]);
+  });
+
+  it('reads as optional adds: dashed chips with a "+ " the name leaves out (t-30 item 18, ac-15)', () => {
+    tagAc(AC(15));
+    renderNeed();
+    const chip = screen.getByRole('button', { name: 'Problem space' });
+    expect(chip).toHaveTextContent('+ Problem space');
+    expect(chip.className).toContain('border-dashed');
+    expect(screen.getByRole('button', { name: '+ Your own section' }).className).toContain('border-dashed');
+  });
+
+  it('says nothing is written yet, and how to start, while there are no sections (t-30 item 17, ac-15)', () => {
+    tagAc(AC(15));
+    const { unmount } = renderNeed();
+    expect(screen.getByTestId('milestone-need-sections')).toHaveTextContent(
+      'Nothing written yet. Start with a suggested section, or add your own.',
+    );
+    unmount();
+    // A reader who cannot add one is not told to.
+    renderNeed({ canWrite: false });
+    expect(screen.getByTestId('milestone-need-sections')).toHaveTextContent('Nothing written yet.');
+    expect(screen.getByTestId('milestone-need-sections')).not.toHaveTextContent('Start with a suggested section');
   });
 
   it('drops a chip once its section exists, and always keeps "+ Your own section"', () => {
@@ -84,6 +106,7 @@ describe('suggested sections (dec-3)', () => {
 
     renderNeed({ sections: all });
     expect(chipNames()).toEqual(['+ Your own section']);
+    expect(screen.getByTestId('milestone-need-sections')).not.toHaveTextContent('Nothing written yet');
   });
 
   it('never nags about a missing section', () => {

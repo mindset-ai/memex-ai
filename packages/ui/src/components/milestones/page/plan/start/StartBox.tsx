@@ -10,6 +10,14 @@
 // server's order (Spec first), so both show when both are missing — never an "and/or"
 // (ac-18). Start itself is refused by the server with the same lines; a refusal is shown
 // as returned.
+//
+// t-30 item 21: the box sits at the top of the right column, in the prototype's layout:
+// a bold lead and a sentence, the button below, then the explainer. Ready reads
+// "**Ready to start.** N Specs to deliver · Due 30 Oct · 8 days to target" (the lead is
+// the server's status text). With no Spec to deliver (the server's counted total, so
+// Specs Done before the milestone started do not count, ac-14) the lead is "**No Specs yet.** A milestone
+// needs at least one Spec before it can start."; with Specs but no target there is no
+// lead of its own, and the blocker line says what is missing.
 
 import { useState } from 'react';
 import { startMilestone, type MilestoneDetail } from '../../../../../api/milestones';
@@ -24,16 +32,23 @@ export interface StartBoxProps {
 
 export const START_EXPLAINER = 'Records the plan as it stands. Nothing is built or run.';
 
-function readyLine(m: MilestoneDetail): string {
+const NO_SPECS_LEAD = 'No Specs yet.';
+const NO_SPECS_LINE = 'A milestone needs at least one Spec before it can start.';
+
+/** The sentence after the bold lead: "N Specs to deliver · target · days to target". */
+function readyDetail(m: MilestoneDetail): string {
   const n = m.facts.specsDone.total;
-  return [
-    m.statusText,
-    `${n} ${n === 1 ? 'Spec' : 'Specs'} to deliver`,
-    m.targetLabel,
-    m.facts.target.daysText,
-  ]
+  return [`${n} ${n === 1 ? 'Spec' : 'Specs'} to deliver`, m.targetLabel, m.facts.target.daysText]
     .filter((part): part is string => typeof part === 'string' && part.length > 0)
     .join(' · ');
+}
+
+function Lead({ testId, lead, line }: { testId: string; lead: string; line: string }) {
+  return (
+    <p data-testid={testId} className="text-sm text-secondary">
+      <strong className="font-semibold text-heading">{lead}</strong> {line}
+    </p>
+  );
 }
 
 export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
@@ -61,17 +76,15 @@ export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
     <section
       aria-label="Start milestone"
       data-testid="milestone-start-box"
-      className="space-y-2 rounded-lg border border-edge-subtle bg-overlay px-4 py-3"
+      className={`space-y-2.5 rounded-lg border bg-surface px-4 py-3.5 ${ready ? 'border-accent/50' : 'border-edge'}`}
     >
-      {ready && (
-        <p data-testid="milestone-start-ready" className="text-sm font-medium text-heading">
-          {readyLine(milestone)}
-        </p>
+      {ready && <Lead testId="milestone-start-ready" lead={`${milestone.statusText}.`} line={readyDetail(milestone)} />}
+      {!ready && milestone.facts.specsDone.total === 0 && (
+        <Lead testId="milestone-start-blocked" lead={NO_SPECS_LEAD} line={NO_SPECS_LINE} />
       )}
       {canWrite && (
         <Button
           type="button"
-          size="sm"
           onClick={() => void start()}
           disabled={!ready || starting}
           aria-describedby={ready ? undefined : 'milestone-start-blockers'}

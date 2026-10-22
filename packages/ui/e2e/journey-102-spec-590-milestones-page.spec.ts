@@ -80,7 +80,7 @@ interface RankedTenant {
   tenant: SeededOrgTenant;
   /** In seeded rank order: Orchard pilot, Beacon review, Kestrel rollout. */
   milestones: readonly [SeededMilestone, SeededMilestone, SeededMilestone];
-  /** What each row's Specs column must say, by handle ("done/total done"). */
+  /** What each row's Specs column must say, by handle ("n/N done", "No Specs yet", "N Specs, none started"). */
   specsDone: Record<string, string>;
 }
 
@@ -129,7 +129,8 @@ async function seedRankedTenant(resources: TestResources, prefix: string): Promi
   return {
     tenant,
     milestones: [orchard, beacon, kestrel],
-    specsDone: { [orchard.handle]: "1/2 done", [beacon.handle]: "0/0 done", [kestrel.handle]: "0/2 done" },
+    // t-28: "No Specs yet" with none; "N Specs, none started" in Plan while none has reached Build.
+    specsDone: { [orchard.handle]: "1/2 done", [beacon.handle]: "No Specs yet", [kestrel.handle]: "2 Specs, none started" },
   };
 }
 

@@ -1,4 +1,4 @@
-// spec-590 t-15 — the New milestone dialog (Design & UX § New milestone dialog, ac-2).
+// spec-590 t-15, t-28 — the New milestone dialog (Design & UX § New milestone dialog, ac-2).
 //
 // Name; owner, accountable for the milestone and its ACs (the current person by
 // default); assignees, who build it (optional); target date (optional until Start); and
@@ -6,29 +6,44 @@
 // existing tag in the group that no milestone holds. The need and the ACs are written on
 // the milestone's page afterwards.
 //
+// Layout (t-28, Will's visual review 2026-10-22): a wide dialog in two columns, Name at
+// full width, Owner beside Assignees, Target date beside Tag, collapsing to one column
+// when narrow, under the prototype's subtitle. Owner (single) and assignees (multi) are
+// chosen with the shared PeoplePicker; the tag is NewMilestoneTagChoice's pill field.
+//
 // The checks mirror the server's, with the server's own caps from @memex/shared
 // (newMilestoneForm.ts), so a bad field is refused here before a round trip. Whatever the
 // server still refuses — a tag bound meanwhile, a tag an archived milestone holds (the
 // list shows live milestones only, so the client cannot see those) — is shown as sent.
 // The roster and the tag catalogue each show loading, or their error, never a silent
-// empty list; a submit already on its way is never sent twice.
+// empty list (the form is aria-busy until both arrive); a submit already on its way is
+// never sent twice.
 //
 // Built on the focus-trapped TagDialogShell (Escape closes, focus returns to the opener).
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createMilestone, type CreatedMilestone } from '../../api/milestones';
 import { fetchMemexTags } from '../../api/docs';
-import { listTeamMembersApi, type TeamMemberDto } from '../../api/org';
+import { listTeamMembersApi } from '../../api/org';
 import type { Tag } from '../../api/types';
 import { useAuth } from '../AuthContext';
+import { PeoplePicker, type PeopleRoster, type PickerPerson } from '../PeoplePicker';
 import { TagDialogShell } from '../TagDialogShell';
-import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { useMilestonesSwitch } from './MilestonesSwitch';
 import { type Loadable, NewMilestoneTagChoice } from './NewMilestoneTagChoice';
-import { type FieldErrors, type FormValues, sameText, toInput, validate } from './newMilestoneForm';
+import { TARGET_DATE_BOUNDS } from './targetDateInput';
+import {
+  type FieldErrors,
+  type FormValues,
+  resolveTag,
+  sameText,
+  toInput,
+  validate,
+  withTag,
+  withTitle,
+} from './newMilestoneForm';
 
-const memberName = (m: Pick<TeamMemberDto, 'name' | 'email'>) => m.name?.trim() || m.email;
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'Request failed');
 
 /** Load once per token, as loading / ready / error. */
@@ -48,6 +63,15 @@ function useLoadable<T>(load: () => Promise<T>, key: unknown): Loadable<T> {
   return state;
 }
 
+/** A visible field label with its hint after a middle dot, naming the field by id. */
+function HintedLabel({ id, label, hint }: { id: string; label: string; hint: string }) {
+  return (
+    <span id={id} className="block text-xs font-medium text-secondary">
+      {label} <span className="font-normal text-muted">{`· ${hint}`}</span>
+    </span>
+  );
+}
+
 export interface NewMilestoneDialogProps {
   /** Tags the listed milestones already hold; never offered as an existing tag. */
   boundTagIds: ReadonlySet<string>;
@@ -65,16 +89,15 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
     ownerUserId: user?.id ?? '',
     assigneeUserIds: [],
     targetDate: '',
-    tagMode: 'new',
-    newTag: '',
-    existingTagId: '',
+    tagValue: '',
+    tagEdited: false,
   });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
+  const targetRef = useRef<HTMLInputElement>(null);
 
-  const members = roster.status === 'ready' ? roster.data : [];
   // The group's tags, or null when the group (or the catalogue) is unknown — the
   // duplicate check is then the server's, and the dialog says so.
   const groupTags = useMemo<Tag[] | null>(
@@ -84,34 +107,34 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
         : catalogue.data.filter((t) => t.scope !== null && sameText(t.scope, tagGroup)),
     [catalogue, tagGroup],
   );
+  const group = { groupTags, boundTagIds };
   const freeTags = (groupTags ?? []).filter((t) => !boundTagIds.has(t.id));
-  // The current person is always offered as owner, even before the roster arrives.
-  const owners =
-    !user || members.some((m) => m.userId === user.id)
-      ? members
-      : [{ userId: user.id, email: user.email, name: user.name, role: 'member' as const, joinedAt: '' }, ...members];
+
+  // The people offered: the roster, plus the current person, who is always offered as
+  // owner even before the roster arrives.
+  const me: PickerPerson | null = user
+    ? { userId: user.id, name: user.name, email: user.email, avatarLabel: user.avatarLabel, avatarColor: user.avatarColor }
+    : null;
+  const members: PickerPerson[] = roster.status === 'ready' ? roster.data : [];
+  const people = !me || members.some((m) => m.userId === me.userId) ? members : [me, ...members];
+  const byId = new Map(people.map((p) => [p.userId, p]));
+  const pick = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
+  const pickerRoster: PeopleRoster = roster.status === 'ready' ? { status: 'ready', people } : roster;
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }));
-  const toggleAssignee = (userId: string) =>
-    set(
-      'assigneeUserIds',
-      values.assigneeUserIds.includes(userId)
-        ? values.assigneeUserIds.filter((id) => id !== userId)
-        : [...values.assigneeUserIds, userId],
-    );
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inFlight.current) return;
-    const found = validate(values, { groupTags, boundTagIds });
+    const found = validate(values, group, { targetIncomplete: targetRef.current?.validity.badInput ?? false });
     setErrors(found);
     setServerError(null);
     if (Object.keys(found).length > 0) return;
     inFlight.current = true;
     setSubmitting(true);
     try {
-      onCreated(await createMilestone(toInput(values)));
+      onCreated(await createMilestone(toInput(values, group)));
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Could not create the milestone.');
       inFlight.current = false;
@@ -133,19 +156,28 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
     <TagDialogShell
       title="New milestone"
       testId="new-milestone-dialog"
+      width="wide"
       onClose={onClose}
       footer={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="new-milestone-form" disabled={submitting}>
+          <Button type="submit" form="new-milestone-form" disabled={submitting}>
             Create milestone
           </Button>
         </>
       }
     >
-      <form id="new-milestone-form" noValidate onSubmit={submit} className="space-y-4">
+      <form
+        id="new-milestone-form"
+        noValidate
+        onSubmit={submit}
+        aria-busy={roster.status === 'loading' || catalogue.status === 'loading'}
+        className="space-y-4"
+      >
+        <p className="text-sm text-secondary">You write the need and its acceptance criteria on the milestone page next.</p>
+
         <div className="space-y-1">
           <label htmlFor="new-milestone-name" className="block text-xs font-medium text-secondary">
             Name
@@ -156,7 +188,10 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
             data-testid="new-milestone-name"
             className={inputClass}
             value={values.title}
-            onChange={(e) => set('title', e.target.value)}
+            onChange={(e) => {
+              const title = e.target.value;
+              setValues((prev) => withTitle(prev, title));
+            }}
             aria-invalid={errors.title ? true : undefined}
             aria-describedby={described('title')}
           />
@@ -164,76 +199,78 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="new-milestone-owner" className="block text-xs font-medium text-secondary">
-            Owner
-          </label>
-          <select
-            id="new-milestone-owner"
-            data-testid="new-milestone-owner"
-            className={inputClass}
-            value={values.ownerUserId}
-            onChange={(e) => set('ownerUserId', e.target.value)}
-            aria-describedby={described('owner')}
-          >
-            {owners.map((m) => (
-              <option key={m.userId} value={m.userId}>
-                {memberName(m)}
-              </option>
-            ))}
-          </select>
-          {fieldError('owner')}
-        </div>
-
-        <fieldset className="space-y-1" aria-describedby={described('assignees')}>
-          <legend className="text-xs font-medium text-secondary">Assignees (optional)</legend>
-          <div className="max-h-32 overflow-y-auto space-y-1 rounded-md border border-edge-subtle p-2">
-            {roster.status === 'loading' && <p className="text-xs text-muted">Loading people…</p>}
-            {roster.status === 'error' && (
-              <p className="text-xs text-status-danger-text">{`Could not load people: ${roster.message}`}</p>
-            )}
-            {members.map((m) => (
-              <label key={m.userId} className="flex items-center gap-2 text-sm text-primary">
-                <input
-                  type="checkbox"
-                  checked={values.assigneeUserIds.includes(m.userId)}
-                  onChange={() => toggleAssignee(m.userId)}
-                />
-                <Avatar person={m} size="xs" decorative />
-                <span>{memberName(m)}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="new-milestone-people-row">
+            <div className="space-y-1.5">
+              <HintedLabel
+                id="new-milestone-owner-label"
+                label="Owner"
+                hint="accountable for the milestone and its ACs"
+              />
+              <PeoplePicker
+                mode="single"
+                value={pick(values.ownerUserId === '' ? [] : [values.ownerUserId])}
+                onChange={(next) => set('ownerUserId', next[0]?.userId ?? '')}
+                roster={pickerRoster}
+                addLabel={values.ownerUserId === '' ? '+ Choose' : 'Change'}
+                labelledBy="new-milestone-owner-label"
+                describedBy={described('owner')}
+                invalid={errors.owner !== undefined}
+                testId="new-milestone-owner"
+              />
+              {fieldError('owner')}
+            </div>
+            <div className="space-y-1.5">
+              <HintedLabel id="new-milestone-assignees-label" label="Assignees" hint="who builds them (optional)" />
+              <PeoplePicker
+                mode="multi"
+                value={pick(values.assigneeUserIds)}
+                onChange={(next) => set('assigneeUserIds', next.map((p) => p.userId))}
+                roster={pickerRoster}
+                assignMe={me ? { person: me, testId: 'new-milestone-assign-me' } : undefined}
+                labelledBy="new-milestone-assignees-label"
+                describedBy={described('assignees')}
+                invalid={errors.assignees !== undefined}
+                testId="new-milestone-assignees"
+              />
+              {fieldError('assignees')}
+            </div>
           </div>
-          {fieldError('assignees')}
-        </fieldset>
-
-        <div className="space-y-1">
-          <label htmlFor="new-milestone-target" className="block text-xs font-medium text-secondary">
-            Target date (optional)
-          </label>
-          <input
-            id="new-milestone-target"
-            type="date"
-            data-testid="new-milestone-target"
-            className={inputClass}
-            value={values.targetDate}
-            onChange={(e) => set('targetDate', e.target.value)}
-            aria-describedby={described('target')}
-          />
-          {fieldError('target')}
+          {roster.status === 'error' && (
+            <p className="text-xs text-status-danger-text">{`Could not load people: ${roster.message}`}</p>
+          )}
         </div>
 
-        <NewMilestoneTagChoice
-          group={tagGroup}
-          values={values}
-          freeTags={freeTags}
-          catalogue={catalogue}
-          onMode={(mode) => set('tagMode', mode)}
-          onNewTag={(v) => set('newTag', v)}
-          onExisting={(id) => set('existingTagId', id)}
-          error={fieldError('tag')}
-          describedBy={described('tag')}
-          inputClass={inputClass}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="new-milestone-target-tag-row">
+          <div className="space-y-1">
+            <label htmlFor="new-milestone-target" className="block text-xs font-medium text-secondary">
+              Target date (optional)
+            </label>
+            <input
+              ref={targetRef}
+              id="new-milestone-target"
+              type="date"
+              min={TARGET_DATE_BOUNDS.min}
+              max={TARGET_DATE_BOUNDS.max}
+              data-testid="new-milestone-target"
+              className={inputClass}
+              value={values.targetDate}
+              onChange={(e) => set('targetDate', e.target.value)}
+              aria-describedby={described('target')}
+            />
+            {fieldError('target')}
+          </div>
+          <NewMilestoneTagChoice
+            group={tagGroup}
+            value={values.tagValue}
+            edited={values.tagEdited}
+            resolution={resolveTag(values.tagValue, group)}
+            freeTags={freeTags}
+            catalogue={catalogue}
+            onValue={(v) => setValues((prev) => withTag(prev, v))}
+            error={fieldError('tag')}
+            describedBy={described('tag')}
+          />
+        </div>
 
         {serverError && (
           <p role="alert" data-testid="new-milestone-error" className="text-sm text-status-danger-text">
