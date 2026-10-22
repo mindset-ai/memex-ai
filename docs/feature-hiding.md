@@ -34,11 +34,14 @@ on the next server deploy.
 | Slug         | Hides                           |
 |--------------|---------------------------------|
 | `scaffold`   | Scaffold inspector              |
-| `spec-pause` | Spec pause/resume controls      |
 | `pulse`      | Pulse activity board            |
 | `home`       | Home tab (nav link + `/` route) |
 
-The value is a comma-separated slug list, e.g. `HIDDEN_FEATURES="spec-pause,home"`.
+The value is a comma-separated slug list, e.g. `HIDDEN_FEATURES="scaffold,home"`.
+
+The old pause slug is retired: spec-409 removed the pause controls it hid, and
+spec-589's pause (a reason-bearing state with a board pill and page banner) is not
+hideable by any slug. Don't revive it for something else.
 
 ## Where the value actually lives
 
@@ -94,7 +97,7 @@ silent bypass is what spec-518 t-6 was created to fix, and it ran unnoticed for 
 `HIDDEN_FEATURES` in that merge when the sourced config **explicitly set** it
 (`${HIDDEN_FEATURES+...}`):
 
-- **Set to a value** (`HIDDEN_FEATURES="spec-pause,home"`) → that value is written.
+- **Set to a value** (`HIDDEN_FEATURES="scaffold,home"`) → that value is written.
 - **Set to empty** (`HIDDEN_FEATURES=""`) → a deliberate "un-hide everything"; written as empty.
 - **Unset** (line absent/commented) → **omitted** from the merge; whatever is
   already live is left untouched. Deleting the line does **not** un-hide — it
@@ -118,7 +121,7 @@ read-modify-write on one store, with no mirror to keep in sync:
 ```bash
 ENV=prod                              # or int
 PROJECT=memex-ai-${ENV}
-NEW_VALUE="spec-pause"                # the desired full slug list
+NEW_VALUE="scaffold"                  # the desired full slug list
 TMP=$(mktemp)
 
 # 1. Pull the current body, flipping ONE line.
@@ -153,7 +156,7 @@ durable fix above is what makes it last.
 
 ```bash
 gcloud run services update memex-api --region=us-east4 --project=memex-ai-<env> \
-  --update-env-vars=HIDDEN_FEATURES=spec-pause
+  --update-env-vars=HIDDEN_FEATURES=scaffold
 ```
 
 Use this only for an instant change; pair it with the durable procedure above or

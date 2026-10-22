@@ -121,7 +121,8 @@ export interface SearchMemexOptions {
   disableVector?: boolean;
   /** Inject a deterministic provider; tests use this to avoid API calls. */
   provider?: EmbeddingProvider | null;
-  /** Include archived / paused content. Default false. */
+  /** Include archived content. Default false. Paused Specs are always included
+   *  (spec-589: a pause stops agent work, never visibility). */
   includeArchived?: boolean;
   /** Max cosine distance for a vector hit to count as relevant — the semantic
    *  relevance floor (spec-64 i-1). Vector hits at or beyond this distance are

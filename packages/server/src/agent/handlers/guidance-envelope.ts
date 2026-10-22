@@ -24,6 +24,7 @@ import {
 } from "../../services/acs.js";
 import { listActivityView } from "../../services/activity-view.js";
 import { countGateOverridesForBriefs } from "../../services/done-gate.js";
+import { hasPauseOverride, latestPauseByDoc } from "../../services/spec-pause.js";
 import { resolveTestEventActors } from "../../services/who-resolver.js";
 import { stripUuids, containsUuid } from "../../services/shared/identifiers.js";
 import { listPresent } from "../../services/presence.js";
@@ -49,6 +50,11 @@ import {
   isLiveAcStatus,
   coverageAnnotationLabels,
   countRevisedUnproven,
+  // spec-589 dec-5 — the paused header line and Next step; the prose lives in the
+  // Scaffold (std-15), the seat only places it.
+  renderPausedHeaderLine,
+  renderPausedProceedingHeaderLine,
+  PAUSED_NEXT_ACTION,
   type Phase,
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
@@ -300,22 +306,42 @@ export async function renderFooterSignal(
 }
 
 /**
- * spec-521 dec-5 (ac-7) — compose the supersession lead for a doc, if it has one.
+ * spec-521 dec-5 (ac-7) + spec-589 dec-5 (ac-15) — the lead: the state a reader must
+ * see BEFORE the tool output, if the doc has any.
  *
- * Returns BOTH directions of the relationship, because a Spec can be on either side
- * and a reader needs whichever applies:
- *   * this Spec is superseded  → "⚠ SUPERSEDED BY spec-N (date): note"
- *   * this Spec superseded others → "Replaces spec-A, spec-B." (one line, however
- *     many predecessors — a Spec that absorbed five others must not open with five
- *     lines of bookkeeping)
+ * Up to four lines, in the order the Spec pages stack their banners (spec-589 c-15),
+ * so an agent and a person read the same story the same way round:
+ *   1–2. this Spec is superseded → "⚠ SUPERSEDED BY spec-N (date): note" plus "Read
+ *      spec-N for current intent…" — don't work from it at all, so it outranks
+ *      everything;
+ *   3. this Spec is paused → "⏸ PAUSED by {name} on {date}: {reason}. Ask before
+ *      working: unpause or proceed." — parked, ask first. A caller who has proceeded
+ *      past THIS pause (dec-1) gets the same line closing "You chose to carry on with
+ *      the pause in place." instead of the ask;
+ *   4. this Spec superseded others → "Replaces spec-A, spec-B." (one line, however
+ *      many predecessors — a Spec that absorbed five others must not open with five
+ *      lines of bookkeeping). Informational, so it never pushes the pause down.
  *
- * Returns undefined when neither applies, which is the overwhelmingly common case,
- * so an ordinary read pays one indexed lookup and gains no text.
+ * The three parts are composed INDEPENDENTLY: a failing successor or predecessor
+ * lookup costs its own line, logged, never the paused line beside it — and the
+ * reverse. Returns no text when none applies, which is the overwhelmingly common
+ * case, so an ordinary read pays one indexed lookup and gains nothing. The pause adds
+ * no query to that read: `paused_at` rides the same row fetch, and the journal is
+ * consulted only when it is set [per std-39].
  */
-async function composeSupersessionHeader(
+interface Lead {
+  text: string | undefined;
+  /** dec-1: the caller has proceeded past the Spec's current pause. */
+  pauseOverridden: boolean;
+}
+
+const NO_LEAD: Lead = { text: undefined, pauseOverridden: false };
+
+async function composeLead(
   memexId: string,
   docId: string,
-): Promise<string | undefined> {
+  userId: string | undefined,
+): Promise<Lead> {
   const doc = await db.query.documents.findFirst({
     where: eq(documents.id, docId),
     columns: {
@@ -323,32 +349,101 @@ async function composeSupersessionHeader(
       supersededByDocId: true,
       supersededAt: true,
       supersessionNote: true,
+      pausedAt: true,
     },
   });
-  if (!doc || doc.docType !== "spec") return undefined;
+  if (!doc || doc.docType !== "spec") return NO_LEAD;
 
-  const lines: string[] = [];
+  const [superseded, paused, replaces] = await Promise.allSettled([
+    doc.supersededByDocId
+      ? composeSupersededLine(doc.supersededByDocId, doc.supersededAt, doc.supersessionNote)
+      : Promise.resolve(undefined),
+    doc.pausedAt ? composePausedLine(memexId, docId, doc.pausedAt, userId) : Promise.resolve(undefined),
+    composeReplacesLine(memexId, docId),
+  ]);
+  const pause = settledOrLogged(paused, "paused");
+  const lines = [settledOrLogged(superseded, "superseded"), pause?.line, settledOrLogged(replaces, "replaces")]
+    .filter((l): l is string => Boolean(l));
+  return {
+    text: lines.length > 0 ? lines.join("\n") : undefined,
+    pauseOverridden: pause?.overridden ?? false,
+  };
+}
 
-  if (doc.supersededByDocId) {
-    const successor = await db.query.documents.findFirst({
-      where: eq(documents.id, doc.supersededByDocId),
-      columns: { handle: true },
-    });
-    if (successor) {
-      lines.push(
-        formatSupersessionLead(successor.handle, doc.supersededAt, doc.supersessionNote),
-      );
-    }
-  }
+/** One lead part's value, or — when its lookup failed — nothing, with the error
+ *  OBJECT logged so a degraded lead is visible in Cloud Logging [per std-53, std-14]. */
+function settledOrLogged<T>(result: PromiseSettledResult<T>, part: string): T | undefined {
+  if (result.status === "fulfilled") return result.value;
+  // eslint-disable-next-line no-console
+  console.error(`[guidance-envelope] ${part} lead line failed — composing the lead without it:`, result.reason);
+  return undefined;
+}
 
-  // The mirror. Uses the partial index on superseded_by_doc_id (std-39) rather than
-  // scanning the Memex's documents.
+/** spec-521 (ac-7): the pointer a superseded Spec leads with, naming its successor. */
+async function composeSupersededLine(
+  successorId: string,
+  supersededAt: Date | null,
+  note: string | null,
+): Promise<string | undefined> {
+  const successor = await db.query.documents.findFirst({
+    where: eq(documents.id, successorId),
+    columns: { handle: true },
+  });
+  return successor ? formatSupersessionLead(successor.handle, supersededAt, note) : undefined;
+}
+
+/** spec-521 (ac-7): the mirror. Uses the partial index on superseded_by_doc_id
+ *  (std-39) rather than scanning the Memex's documents. */
+async function composeReplacesLine(memexId: string, docId: string): Promise<string | undefined> {
   const predecessors = await listPredecessors(memexId, docId);
-  if (predecessors.length > 0) {
-    lines.push(formatReplacesLead(predecessors.map((p) => p.handle).sort()));
-  }
+  return predecessors.length > 0
+    ? formatReplacesLead(predecessors.map((p) => p.handle).sort())
+    : undefined;
+}
 
-  return lines.length > 0 ? lines.join("\n") : undefined;
+/**
+ * spec-589 dec-5 (ac-15): the paused header line. Who, when and why all come from the
+ * LATEST `paused` journal row (dec-4's helper), so the three describe one act — a
+ * re-pause with a new reason moves the date too, while `paused_at` keeps the start of
+ * the pause for the time-paused sum. The text is the Scaffold's (std-15).
+ *
+ * dec-1: a caller who has proceeded past THIS pause (`hasPauseOverride`, one indexed
+ * query, made only here, on a paused Spec) is not asked again — the line says they
+ * chose to carry on. A later pause asks again, because the override covers only the
+ * pause it was made against. Other callers still get the ask.
+ *
+ * The flag is already known to be set, so a line is always returned: a pause must
+ * never become invisible. If the journal read fails or finds no row — which t-1's
+ * single transaction rules out — the line falls back to the flag's own time with no
+ * name and no reason. If the override read fails, the caller is asked, which is the
+ * side a pause errs on. Either failure is logged with its error object.
+ */
+async function composePausedLine(
+  memexId: string,
+  docId: string,
+  pausedAt: Date,
+  userId: string | undefined,
+): Promise<{ line: string; overridden: boolean }> {
+  const [latest, overridden] = await Promise.all([
+    latestPauseByDoc(memexId, [docId]).catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error("[guidance-envelope] paused header lookup failed — rendering from paused_at", err);
+      return undefined;
+    }),
+    hasPauseOverride(memexId, docId, userId).catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error("[guidance-envelope] pause override lookup failed — asking the caller", err);
+      return false;
+    }),
+  ]);
+  const info = latest?.get(docId);
+  const facts = info
+    ? { by: info.byName, at: info.at, reason: info.reason }
+    : { by: null, at: pausedAt, reason: "" };
+  return {
+    line: overridden ? renderPausedProceedingHeaderLine(facts) : renderPausedHeaderLine(facts),
+    overridden,
+  };
 }
 
 export async function composeGuidanceEnvelope(
@@ -392,7 +487,8 @@ export async function composeGuidanceEnvelope(
     if (footerBody) env.footer = footerBody;
     return env;
   };
-  // spec-521 dec-5 (ac-7) — THE SUPERSESSION LEAD LINE.
+  // spec-521 dec-5 (ac-7) — THE SUPERSESSION LEAD LINE, and since spec-589 dec-5
+  // (ac-15) the PAUSED line beside it (composeLead orders them).
   //
   // "The pointer is worthless if a read can miss it." This seat is the one place
   // that runs on EVERY Spec-resolving tool response — terse and verbose, read and
@@ -403,15 +499,19 @@ export async function composeGuidanceEnvelope(
   //
   // Deliberately composed BEFORE the docType guard below, and prepended to whatever
   // header the phase logic goes on to produce, so it always leads.
-  let supersessionLead: string | undefined;
+  let lead: Lead;
   try {
-    supersessionLead = await composeSupersessionHeader(memexId, docId);
-  } catch {
-    supersessionLead = undefined;
+    lead = await composeLead(memexId, docId, ctx.userId);
+  } catch (err) {
+    // The doc row itself could not be read. Logged with its error object [per
+    // std-53, std-14]: a silent miss here hides every lead line in the fleet.
+    // eslint-disable-next-line no-console
+    console.error("[guidance-envelope] lead unavailable — composing the response without it:", err);
+    lead = NO_LEAD;
   }
   const withLead = (header: string | undefined): string | undefined => {
-    if (!supersessionLead) return header;
-    return header ? `${supersessionLead}\n\n${header}` : `${supersessionLead}\n\n`;
+    if (!lead.text) return header;
+    return header ? `${lead.text}\n\n${header}` : `${lead.text}\n\n`;
   };
 
   try {
@@ -442,7 +542,7 @@ export async function composeGuidanceEnvelope(
     const orientOverview =
       (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
       (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation))
-        ? await craftStatusOverview(memexId, docId, state, phase)
+        ? await craftStatusOverview(memexId, docId, state, phase, lead.pauseOverridden)
         : null;
 
     // VERBOSE reads — the agent asked for the whole document, so author the FULL
@@ -662,9 +762,9 @@ export async function composeGuidanceEnvelope(
     if (activity) lines.push(activity);
     return compose(withLead(undefined), withSteer(lines.length > 0 ? lines.join("\n") : undefined));
   } catch {
-    // The phase/guidance composition failed — but the supersession lead is
-    // independent of it and must survive, or a reader of a superseded Spec loses
-    // the one line that tells them not to act on it.
+    // The phase/guidance composition failed — but the lead (supersession, pause) is
+    // independent of it and must survive, or a reader of a superseded or paused Spec
+    // loses the one line that tells them not to act on it, or to ask first.
     return compose(withLead(undefined), undefined);
   }
 }
@@ -841,6 +941,12 @@ export interface StatusFacts {
   // superseded Spec's open decisions and incomplete tasks as commitments — they are
   // history, and nagging an agent to resolve them sends it to work nobody wants.
   supersededBy: string | null;
+  // spec-589 dec-5 (ac-16): whether the Spec is paused. A paused Spec's next step is
+  // to ask the person, not the phase's next piece of work.
+  paused: boolean;
+  // spec-589 dec-1: whether THIS caller has proceeded past the current pause. Their
+  // agent was told to carry on, so its next step is the ordinary one.
+  pauseOverridden: boolean;
 }
 
 /**
@@ -859,6 +965,12 @@ function statusNextAction(f: StatusFacts): string {
   if (f.supersededBy) {
     return `nothing here — superseded by ${f.supersededBy}; work from that Spec instead`;
   }
+  // spec-589 dec-5 (ac-16) — a paused Spec's next step is to ask, so it outranks the
+  // failing-AC rule and every phase step below: fixing a red test IS working on the
+  // Spec. It sits after the superseded branch, which wins because a superseded Spec
+  // has nothing to do at all. A caller who proceeded past this pause (dec-1) falls
+  // through to the ordinary step: the person already answered the ask.
+  if (f.paused && !f.pauseOverridden) return PAUSED_NEXT_ACTION;
   // ac-4 — a regression reads louder than an absence: failing wins everywhere.
   if (f.failingAcs.length > 0) {
     return `fix the failing test for ${f.failingAcs[0]}`;
@@ -927,6 +1039,7 @@ async function craftStatusOverview(
   docId: string,
   state: FullDocState,
   phase: Phase,
+  pauseOverridden: boolean,
 ): Promise<string | null> {
   try {
     const acRows = await listAcsForBriefWithVerification(memexId, docId);
@@ -963,6 +1076,8 @@ async function craftStatusOverview(
       handle: state.doc.handle,
       phase,
       supersededBy: supersededByHandle,
+      paused: state.doc.pausedAt != null,
+      pauseOverridden,
       decisionsTotal: liveDecs.length,
       decisionsUnresolved: liveDecs.filter(
         (d) => d.status === "open" || d.status === "candidate",

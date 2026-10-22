@@ -90,6 +90,7 @@ function mkBuildAssessment(over: Partial<PhaseAssessment> = {}): PhaseAssessment
       resolvedDecisionCoverage: [],
       resolvedDecisionAcCoverage: [],
       revisedElsewhereUnproven: [],
+      paused: null,
     },
     readiness: { outstandingItems: [], isClean: true },
     nudges: [],

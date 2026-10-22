@@ -69,6 +69,9 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
   const copy = COPY[mode];
   const trimmed = reason.trim();
   const ids = useId();
+  // Where focus was when the dialog opened (its trigger). Read during the first render,
+  // before the mount effect below moves focus into the reason box.
+  const returnFocusTo = useRef<Element | null>(typeof document === 'undefined' ? null : document.activeElement);
 
   // Every dismissal goes through here. While the act is in flight the dialog cannot be
   // dismissed: closing mid-request would hide whether the pause landed, and the
@@ -79,6 +82,14 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
 
   useEffect(() => {
     inputRef.current?.focus();
+    // On every way out (Cancel, Escape, the backdrop, ×, or success) hand focus back to
+    // the trigger — if it is still on the page. After a successful act the page swaps
+    // that trigger for its opposite (Pause… ⇄ Unpause…), which takes focus itself when
+    // it mounts (t-9, pauseHandoff); until then the trigger holds it.
+    const target = returnFocusTo.current;
+    return () => {
+      if (target instanceof HTMLElement && target.isConnected) target.focus();
+    };
   }, []);
 
   // After a refusal, put the user back in the reason box so they can fix it and retry.

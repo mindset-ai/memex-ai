@@ -127,8 +127,8 @@ search.get("/", async (c) => {
 
   // spec-64 t-1 (ac-11/ac-13/ac-14): apply NO status filter and NO
   // includeArchived — searchMemex already returns drafts (ac-13), excludes
-  // archived/paused (ac-14), and falls back to FTS-only when no embedding
-  // provider is configured (ac-11). We forward only `kind` + `limit`; the
+  // archived docs (ac-14; paused Specs stay searchable, spec-589), and falls
+  // back to FTS-only when no embedding provider is configured (ac-11). We forward only `kind` + `limit`; the
   // provider is resolved inside searchMemex from env (omitted here).
   //
   // spec-64 t-2 (ac-17/ac-18/ac-19): resolve the jumpTo + assigned lanes

@@ -21,6 +21,12 @@ import {
   SUPERSESSION_NOTE_MAX_LENGTH,
 } from "../../services/supersession.js";
 import { overrideDoneGate } from "../../services/done-gate.js";
+import {
+  pauseSpec,
+  proceedPausedSpec,
+  unpauseSpec,
+  PAUSE_REASON_MAX_LENGTH,
+} from "../../services/spec-pause.js";
 import { updateDocVerb } from "./docs.js";
 import { placeVerb } from "./spec-place.js";
 import {
@@ -42,6 +48,7 @@ import {
 import {
   timeAgo,
   capitalizeDisplayName,
+  PAUSE_CONFIRMATION_PROSE,
 } from "@memex/shared";
 import {
   assessNarrativeFreshness,
@@ -144,6 +151,63 @@ const overrideVerb: SpecVerb = async (input, ctx) => {
   );
 };
 
+// ── spec-589 t-3: pause / unpause / proceed (dec-1, dec-4) ──
+// Thin over t-1's services, which hold every rule (reason 1–280 characters, the
+// re-pause, the unpause no-op, proceed refused with nothing to override, an archived
+// Spec, a milestone or other non-Spec refused). The verb resolves the ref, calls the
+// service with the caller's channel [std-32], and answers tersely. None of the three is
+// checkout-gated (absent from GATED_SPEC_OPERATIONS): anyone in the Memex may pause or
+// unpause, even while a colleague holds the Spec (c-8).
+
+type PauseService = typeof pauseSpec;
+
+/** Resolve `ref` to a doc-level ref and run one pause act against it. */
+async function runPauseAct(
+  verbName: "pause" | "unpause" | "proceed",
+  service: PauseService,
+  input: Record<string, unknown>,
+  ctx: ToolCtx,
+) {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `spec(verb: "${verbName}") expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs } = resolved;
+  const wasPaused = doc.pausedAt != null;
+  const { doc: after, event } = await service(memexId, doc.id, input.reason as string, reqCtx(ctx));
+  return { memexId, docId: after.id, ref: buildDocRef(slugs, after), wasPaused, event };
+}
+
+/** The verbose shape every spec verb returns: the Spec's full state. */
+async function verboseState(memexId: string, docId: string, ctx: ToolCtx): Promise<string> {
+  const state = await fullDocState(memexId, docId);
+  const url = await ctx.workspaceUrl(memexId);
+  return formatState(url, state, ctx);
+}
+
+// The confirmation text lives in the Scaffold (PAUSE_CONFIRMATION_PROSE) [per std-15];
+// these only pick the outcome and fill in the ref.
+const pauseVerb: SpecVerb = async (input, ctx) => {
+  const r = await runPauseAct("pause", pauseSpec, input, ctx);
+  if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
+  return r.wasPaused ? PAUSE_CONFIRMATION_PROSE.alreadyPaused(r.ref) : PAUSE_CONFIRMATION_PROSE.paused(r.ref);
+};
+
+const unpauseVerb: SpecVerb = async (input, ctx) => {
+  const r = await runPauseAct("unpause", unpauseSpec, input, ctx);
+  if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
+  // event null = the documented no-op: the Spec was not paused, nothing was written.
+  return r.event ? PAUSE_CONFIRMATION_PROSE.unpaused(r.ref) : PAUSE_CONFIRMATION_PROSE.notPaused(r.ref);
+};
+
+const proceedVerb: SpecVerb = async (input, ctx) => {
+  const r = await runPauseAct("proceed", proceedPausedSpec, input, ctx);
+  if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
+  return PAUSE_CONFIRMATION_PROSE.proceeding(r.ref);
+};
+
 // What each verb cannot do without, and what it refuses rather than ignores,
 // checked before any lookup or write. supersede_spec required `supersededBy`
 // (null to clear); override_done_gate required `reason`; update_doc required only
@@ -154,6 +218,8 @@ const UPDATE_ONLY_ARGS = ["status", "from", "title", "tags", "removeTags"] as co
 // spec-455 t-5: place's own arguments. The other verbs refuse them; place refuses
 // every argument it does not declare (spec-place.ts), not just these lists.
 const PLACE_ONLY_ARGS = ["refs", "after", "before", "top"] as const;
+// spec-589 t-3: what pause / unpause / proceed refuse — every argument but ref + reason.
+const PAUSE_FORBIDS = ["supersededBy", "note", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
 
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
@@ -175,6 +241,10 @@ const SPEC_VERBS: Readonly<
     needs: ["ref"],
     forbids: ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS],
   },
+  // spec-589 t-3: each takes only `ref` and its required `reason`.
+  pause: { run: pauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
+  unpause: { run: unpauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
+  proceed: { run: proceedVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
 };
 
 export const lifecycleTools: ToolSpec[] = [
@@ -233,11 +303,14 @@ export const lifecycleTools: ToolSpec[] = [
         if (!isPhaseTarget(target)) {
           throw new ValidationError(`Invalid target '${target}'. Must be specify/build/verify/done.`);
         }
+        // spec-589 t-6 (dec-1): the caller, so a person who proceeded past the
+        // pause is told so rather than asked again.
         const assessment = await assessPhaseTransition(
           memexId,
           missionUuid,
           target,
           codeGrounding,
+          { userId: ctx.userId },
         );
         return formatPhaseAssessment(assessment);
       }
@@ -457,15 +530,21 @@ export const lifecycleTools: ToolSpec[] = [
     annotations: { title: "Spec", readOnlyHint: false, destructiveHint: false },
     description:
       "A document's lifecycle, by verb. Every verb is on the record and non-destructive.\n" +
-      "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through draft → specify → build → verify → done; backward moves and pauses are supported. Run `assess_spec({mode:'phase', target:<phase>})` BEFORE any forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged — `from: 'draft'` publishes a draft and never walks a published Spec back. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
+      "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through draft → specify → build → verify → done; backward moves are supported (pausing is its own verb, below, and leaves the phase alone). Run `assess_spec({mode:'phase', target:<phase>})` BEFORE any forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged — `from: 'draft'` publishes a draft and never walks a published Spec back. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
       "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. Use this when you author or discover a Spec that absorbs, replaces or re-architects an earlier one, instead of noting it in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
       "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. If you think a Spec's premise is gone, register an Issue against it (type 'todo') while it is still live and let a person decide.\n" +
       "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path; reach for this only when neither is right. Refused when nothing is blocked. Propose through `render_confirmation` FIRST.\n" +
-      "place: set where Specs sit in their Memex's one board order (shared by the whole team, across every phase; Done is listed by completion date instead). Placement is RELATIVE and by ref: the Spec named by `ref` — followed, for a group, by the Specs in `refs`, in that order — goes directly `after` or `before` another Spec, or to the `top` of the board (e.g. a hot fix). `ref` and `refs` together are ONE ordered group: the lead Spec first, then its companions in the order listed. There is no position, index or key argument; one is refused. Every ref must be in the same Memex. One call is one write and one board update, and nothing locks: the last write wins, so a placement made by someone after you moves the Specs again. Read the board again before placing relative to it.",
+      "place: set where Specs sit in their Memex's one board order (shared by the whole team, across every phase; Done is listed by completion date instead). Placement is RELATIVE and by ref: the Spec named by `ref` — followed, for a group, by the Specs in `refs`, in that order — goes directly `after` or `before` another Spec, or to the `top` of the board (e.g. a hot fix). `ref` and `refs` together are ONE ordered group: the lead Spec first, then its companions in the order listed. There is no position, index or key argument; one is refused. Every ref must be in the same Memex. One call is one write and one board update, and nothing locks: the last write wins, so a placement made by someone after you moves the Specs again. Read the board again before placing relative to it.\n" +
+      // spec-589 t-3 (dec-1, dec-4). No Spec handle here [per std-22]: the tool
+      // surface ships to arbitrary codebases.
+      `pause: pause the Spec named by \`ref\`, in any phase, with a \`reason\` (required, at most ${PAUSE_REASON_MAX_LENGTH} characters, recorded against your name). A pause sits beside the phase and is advisory: an agent asked to do work on a paused Spec (write tasks, write the QA report, move it forward into build, verify or done) stops and asks the user first; reading and planning stay open, and people in the web app are never stopped. Pausing a paused Spec records the new reason and keeps the pause's start. Specs only.\n` +
+      "unpause: end the pause, with a `reason`. On a Spec that is not paused it changes nothing. Call it only when the user has agreed, then retry the call that stopped.\n" +
+      "proceed: carry on working with the pause in place, with a `reason`. Your calls on this Spec then go through until it is paused again, and the pause stays visible to everyone. Refused when the Spec is not paused. Call it only when the user has agreed.\n" +
+      "None of pause, unpause or proceed checks the Spec out, so each works while a colleague has it checked out.",
     schema: {
       verb: z
-        .enum(["update", "supersede", "override", "place"])
-        .describe("update | supersede | override | place."),
+        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed"])
+        .describe("update | supersede | override | place | pause | unpause | proceed."),
       ref: z
         .string()
         .describe(
@@ -508,7 +587,8 @@ export const lifecycleTools: ToolSpec[] = [
         .describe(
           // No Spec handle here [per std-22 / spec-551 ac-10]: the tool surface
           // ships to arbitrary codebases.
-          "override (required): why this Spec closes with the rewrite unaccepted. update: WHY a closed Spec is being reopened, required only when `status` moves a Spec out of 'done'. Recorded verbatim against your name — the server never invents one.",
+          `override (required): why this Spec closes with the rewrite unaccepted. pause / unpause / proceed (required, at most ${PAUSE_REASON_MAX_LENGTH} characters): why the Spec is parked, why the pause ends, or why work carries on past it. update: WHY` +
+          " a closed Spec is being reopened, required only when `status` moves a Spec out of 'done'. Recorded verbatim against your name — the server never invents one.",
         ),
       refs: z
         .array(z.string())
@@ -538,7 +618,7 @@ export const lifecycleTools: ToolSpec[] = [
           : undefined;
       if (!verb) {
         throw new ValidationError(
-          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of update, supersede, override, place.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`spec\` — use one of ${Object.keys(SPEC_VERBS).join(", ")}.`,
         );
       }
       const name = input.verb as string;

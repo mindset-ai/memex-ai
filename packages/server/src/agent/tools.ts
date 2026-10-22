@@ -40,7 +40,7 @@ import {
   type ToolSpec,
   type EntityKind,
 } from "./tool-specs.js";
-import { toolManifest } from "@memex/shared";
+import { toolManifest, verbArgOf } from "@memex/shared";
 import {
   anyOperationAllowed,
   operationAllowed,
@@ -696,6 +696,42 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 // Pinned in tools.creation-surface.spec-590.test.ts.
 const CREATION_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
 
+// spec-589 t-3 (review MEDIUM-1): single VERBS kept off the creation surface while
+// the rest of their tool stays on it. The creation agent authors one new Spec;
+// pausing an existing one, ending someone's pause or carrying on past it is not
+// that job. Enforced twice: the definition's verb enum leaves them out (never
+// offered), and /llm/tools/execute refuses them on the creation path (never run).
+// The bound in-app Spec agent and MCP keep all three.
+// Pinned in tools.creation-pause.spec-589.test.ts and operation-gates.spec-511.test.ts.
+const CREATION_EXCLUDED_OPERATIONS = operationSet(["spec:pause", "spec:unpause", "spec:proceed"]);
+
+/** spec-589 t-3: may the CREATION path run this call? False only for an operation
+ *  in CREATION_EXCLUDED_OPERATIONS. This is the verb-level exclusion, not the whole
+ *  creation surface: /llm/tools/execute cannot tell the creation agent from the
+ *  doc-less /chat fallback (both send no docId and no mode), so it refuses only what
+ *  neither may do. A call with no verb, or an undeclared one, is left to the handler. */
+export function isOperationAllowedInCreation(name: string, input: Readonly<Record<string, unknown>>): boolean {
+  return !operationAllowed(CREATION_EXCLUDED_OPERATIONS, name, input);
+}
+
+/** The tool's definition with its excluded verbs dropped from the verb enum, as a
+ *  NEW object (the shared definition is left alone). Unchanged when none apply. */
+function withoutCreationExcludedVerbs(tool: Tool): Tool {
+  const verbArg = verbArgOf(tool.name);
+  const properties = tool.input_schema.properties as Record<string, { enum?: unknown[] }> | undefined;
+  const verbs = properties?.[verbArg]?.enum;
+  if (!properties || !verbs) return tool;
+  const kept = verbs.filter((v) => !CREATION_EXCLUDED_OPERATIONS.has(`${tool.name}:${String(v)}`));
+  if (kept.length === verbs.length) return tool;
+  return {
+    ...tool,
+    input_schema: {
+      ...tool.input_schema,
+      properties: { ...properties, [verbArg]: { ...properties[verbArg], enum: kept } },
+    },
+  };
+}
+
 /** spec-230 t-1 (ac-7): the set of server-tool NAMES the in-app creation path
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
@@ -737,7 +773,8 @@ export function getCreationToolDefinitions(): Tool[] {
   const allowed = creationServerToolNames();
   const serverTools = toolSpecs
     .filter((s) => allowed.has(s.name))
-    .map(buildToolFromSpec);
+    .map(buildToolFromSpec)
+    .map(withoutCreationExcludedVerbs);
   const allTools: Tool[] = [...serverTools, ...uiTools];
   const last = allTools[allTools.length - 1];
   (last as Tool & { cache_control?: { type: string } }).cache_control = { type: "ephemeral" };

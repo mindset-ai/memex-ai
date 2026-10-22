@@ -725,6 +725,7 @@ async function assertMilestoneRefVisible(ctx: ToolCtx, ref: string): Promise<voi
 const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(verb: "ac").';
 const MILESTONE_HAS_NO_PHASE =
   "A milestone has no phase lifecycle: it moves from Plan to In progress when a person starts it on its page.";
+const MILESTONE_PAUSE_PATH = "Pausing a milestone isn't supported yet; pause its Specs instead.";
 
 /** The operations that act on Specs only, and what to do with a milestone instead. */
 const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<ServerOperation, string>([
@@ -740,6 +741,10 @@ const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<Serve
   ],
   ["spec:supersede", MILESTONE_HAS_NO_PHASE],
   ["spec:override", MILESTONE_HAS_NO_PHASE],
+  // spec-589 t-3: a pause is set on Specs. No Spec handle here [per std-22].
+  ["spec:pause", MILESTONE_PAUSE_PATH],
+  ["spec:unpause", MILESTONE_PAUSE_PATH],
+  ["spec:proceed", MILESTONE_PAUSE_PATH],
   ["assess_spec:assess", MILESTONE_HAS_NO_PHASE],
   ["ground_spec:ground", "Code-grounding is recorded on Specs; ground the milestone's Specs instead."],
   ["set_sensitive:set-sensitive", "The sensitive flag is set on Specs; set it on one of the milestone's Specs."],

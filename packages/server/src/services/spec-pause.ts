@@ -126,8 +126,9 @@ async function findPausableSpec(memexId: string, docId: string): Promise<Doc> {
   });
   if (!doc) throw new NotFoundError(`Document ${docId} not found`);
   if (doc.docType === "milestone") {
+    // No Spec handle in this text: it reaches agents in arbitrary codebases [per std-22].
     throw new ValidationError(
-      `${doc.handle} is a milestone. Pausing a milestone is spec-592's, not built yet; only a Spec can be paused here.`,
+      `${doc.handle} is a milestone. Pausing a milestone isn't supported yet; pause its Specs instead.`,
     );
   }
   if (doc.docType !== "spec") {
