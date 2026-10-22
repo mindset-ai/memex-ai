@@ -20,24 +20,29 @@ export const STATE_NAME: Record<ItemState, string> = {
   ghost: 'Superseded',
 };
 
-const SHAPE: Record<ItemKind, 'diamond' | 'circle' | 'square' | 'triangle'> = {
+/** The kinds a glyph draws: the map's items, plus a Spec, drawn as the prototype's
+ *  square (spec-590 t-30: the milestone page's Spec rows). */
+export type GlyphKind = ItemKind | 'spec';
+
+const SHAPE: Record<GlyphKind, 'diamond' | 'circle' | 'square' | 'triangle'> = {
   decision: 'diamond',
   ac: 'circle',
   task: 'square',
+  spec: 'square',
   issue: 'triangle',
 };
 
 /** The prototype's shape paths, centred on 0,0 with radius `r`. */
-function Shape({ kind, r, className }: { kind: ItemKind; r: number; className: string }) {
+function Shape({ kind, r, className }: { kind: GlyphKind; r: number; className: string }) {
   if (kind === 'decision') return <path className={className} d={`M0 ${-r} L${r} 0 L0 ${r} L${-r} 0Z`} />;
   if (kind === 'ac') return <circle className={className} r={r} />;
-  if (kind === 'task') return <rect className={className} x={-r * 0.88} y={-r * 0.88} width={r * 1.76} height={r * 1.76} rx={2} />;
+  if (kind === 'task' || kind === 'spec') return <rect className={className} x={-r * 0.88} y={-r * 0.88} width={r * 1.76} height={r * 1.76} rx={2} />;
   return <path className={className} d={`M0 ${-r * 1.05} L${r * 1.05} ${r * 0.8} L${-r * 1.05} ${r * 0.8}Z`} />;
 }
 
 /** A kind's shape in a state's colour, with the state's symbol on it. Without a
  *  `state`, the bare shape in the muted ink (the legend's kind entries). */
-export function MapGlyph({ kind, state, size = 20 }: { kind: ItemKind; state?: ItemState; size?: number }) {
+export function MapGlyph({ kind, state, size = 20 }: { kind: GlyphKind; state?: ItemState; size?: number }) {
   const r = 9;
   return (
     <svg data-glyph data-shape={SHAPE[kind]} width={size} height={size} viewBox="-11 -11 22 22" aria-hidden="true" className="shrink-0">
