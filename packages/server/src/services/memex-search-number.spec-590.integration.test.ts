@@ -21,7 +21,7 @@
 //   - a milestone is found by its number, last in a fan-out, and never with Milestones
 //     off (ac-38);
 //   - MCP `search_memex` finds a Spec by a bare number, with std-10 refs and no UUIDs,
-//     and renders the hit as "(number match)" rather than every section of the doc.
+//     and renders the hit as "(handle match)" rather than every section of the doc.
 //
 // Fixtures follow std-37: a fresh org, Memex and user per run. Each fresh Memex mints
 // spec-1 / std-1 / doc-1 (independent per-kind sequences), which the kind cases rely on.
@@ -114,6 +114,17 @@ describe("searchMemex finds a Spec by its number (ac-52)", () => {
   it("a short handle and a full handle find it too: s7, s-7, S7, spec7, spec-7, ' s7 '", async () => {
     tagAc(AC_52);
     for (const query of [`s${n}`, `s-${n}`, `S${n}`, `spec${n}`, `spec-${n}`, `  s${n} `]) {
+      const hits = await searchMemex(t.id, query, { kind: "spec", provider: null });
+      expect(hits[0]?.path, `"${query}"`).toBe(pathIn(t, "specs", specHandle));
+    }
+  });
+
+  // t-29 review L1: "spec-01" has the full-handle shape, so the short-circuit runs and
+  // misses (no doc's handle is zero-padded). The number lane must still run, as ⌘K's
+  // Jump to does, and read 01 as 1.
+  it("a zero-padded full handle finds the Spec: spec-0N, SPEC-00N", async () => {
+    tagAc(AC_52);
+    for (const query of [`spec-0${n}`, `SPEC-00${n}`]) {
       const hits = await searchMemex(t.id, query, { kind: "spec", provider: null });
       expect(hits[0]?.path, `"${query}"`).toBe(pathIn(t, "specs", specHandle));
     }
@@ -276,7 +287,7 @@ describe("MCP search_memex finds a Spec by a bare number (ac-52)", () => {
       expect(first, `"${query}"`).toContain(`### ${pathIn(t, "specs", s.handle)} — "Cinder dashboard" (spec, draft`);
       // A number hit carries no sections (t-29 review M1); one line says how it matched.
       const lines = out.split("\n");
-      expect(lines[lines.indexOf(first as string) + 1]).toBe("- (number match)");
+      expect(lines[lines.indexOf(first as string) + 1]).toBe("- (handle match)");
       expect(out).not.toMatch(UUID);
     }
   });
@@ -300,6 +311,8 @@ describe("the number lane and milestones (ac-52)", () => {
       tag: { kind: "new", value: `number-launch-${run}` },
     });
     const k = numberOf(ms.handle);
+    // Give the Spec the milestone's number, so the fan-out holds both (t-29 review L6).
+    await db.update(documents).set({ handle: `spec-${k}` }).where(eq(documents.id, s.id));
     const isMs = (h: { path: string }) => h.path.endsWith(`/milestones/${ms.handle}`);
     const numberRows = async (query: string, kind?: "milestone" | "spec") =>
       (await searchMemex(fx.memexId, query, { kind, provider: null })).filter((h) => h.strategies.includes("handle"));
@@ -309,7 +322,7 @@ describe("the number lane and milestones (ac-52)", () => {
     const fanOut = await numberRows(String(k));
     expect(fanOut.some(isMs)).toBe(true);
     expect(fanOut.findIndex(isMs)).toBe(fanOut.length - 1);
-    if (numberOf(s.handle) === k) expect(fanOut[0].kind).toBe("spec");
+    expect(fanOut[0]).toMatchObject({ kind: "spec", path: expect.stringMatching(new RegExp(`/specs/spec-${k}$`)) });
 
     await db.update(memexes).set({ milestonesEnabled: false }).where(eq(memexes.id, fx.memexId));
     expect(await numberRows(`ms${k}`)).toEqual([]);

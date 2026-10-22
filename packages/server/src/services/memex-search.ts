@@ -265,16 +265,18 @@ export async function searchMemex(
   //     out of this core. No minimum length: a Spec number can be one digit. The hits come
   //     first and the other lanes still run (unlike the full-handle short-circuit), with
   //     the matched docs left out of them before the cap (t-27 HIGH-1), so a doc is listed
-  //     once. A `kind` scopes the number to that kind; decision/issue have no number. A
-  //     full handle already ran its lookup above, so it is not repeated here. Like a
+  //     once. A `kind` scopes the number to that kind; decision/issue have no number. It
+  //     runs whenever the short-circuit above returned nothing, including for a full
+  //     handle that missed, so a zero-padded "spec-052" still finds spec-52 as ⌘K's Jump
+  //     to does (t-29 review L1). On a plain miss ("spec-99999") that repeats one indexed
+  //     lookup, cheaper than a second parser deciding when to skip it. Like a
   //     direct lookup, naming a doc's number bypasses the excludeDocId self-filter;
   //     excludeDocIds (docs the caller lists elsewhere) is honoured. ⌘K turns the lane
   //     off (`numberLane: false`): its Jump-to lane already resolved the number (std-39).
   //     A number hit carries no sections: the number, not any text, matched it, and a
   //     fan-out of four whole docs would crowd the MCP response budget (t-29 review M1);
-  //     the formatter says "(number match)" and get_doc reads the doc in full.
-  const runNumberLane = options.numberLane !== false && !HANDLE_REGEX.test(trimmed);
-  const numberHits = runNumberLane
+  //     the formatter says "(handle match)" and get_doc reads the doc in full.
+  const numberHits = options.numberLane !== false
     ? (
         await resolveNumberJump(memexId, slugs, trimmed, {
           includeArchived,
