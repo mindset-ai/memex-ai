@@ -9,7 +9,8 @@
 // refusal says which kind of key it was (dec-2):
 //
 //   - BASE-only: declared by `GuidanceTarget` but not storable on an addition
-//     (today `channel`, `grounding` — spec-510 dec-10, spec-542). The author is
+//     (today `channel`, `grounding`, `paused` — spec-510 dec-10, spec-542,
+//     spec-589). The author is
 //     asking for a capability reserved to base guidance, not making a typo.
 //   - unknown:   anything else.
 //
@@ -30,6 +31,8 @@ const TARGET_KEYS = {
   button: "stored",
   grounding: "base-only",
   channel: "base-only",
+  // spec-589 dec-5: pause state is the platform's to know, like grounding.
+  paused: "base-only",
 } as const satisfies Record<keyof GuidanceTarget, "stored" | "base-only">;
 
 const VALID_PHASES: ReadonlySet<string> = new Set(["draft", "specify", "build", "verify", "done"]);

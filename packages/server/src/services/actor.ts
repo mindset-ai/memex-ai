@@ -41,7 +41,9 @@ export function actorCtx(
   user: ActorUser,
   channel: NonNullable<RequestCtx["channel"]>,
   clientId?: string,
-): RequestCtx {
+  // The channel is always set here, and the return type says so, so services that
+  // require one (spec-589's PauseCtx) accept an actorCtx without a cast.
+): RequestCtx & { readonly channel: NonNullable<RequestCtx["channel"]> } {
   return {
     actorUserId: user.id,
     actorName: actorName(user),
