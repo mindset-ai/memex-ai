@@ -5,11 +5,13 @@
 //   - the pill is a plain marker inside the card's <Link>, never a control;
 //   - its accessible name is just "Paused", so a screen reader does not read a
 //     280-character reason on every card it focuses;
-//   - its hover tooltip reads "Paused by {name} on {date}: {reason}", the date
-//     being the LATEST pause's (pausedLatestAt), the reason cut to about 100;
+//   - its hover tooltip is the shared pauseSummary line the Spec page banner also
+//     shows (utils/pause-summary.ts), so card and banner never disagree: "Paused
+//     by {name} on {date}: {reason}", the date being the LATEST pause's, the
+//     reason cut to 100;
 //   - the tags row renders for a paused Spec with no tags;
-//   - the card is not dimmed, its title row is unchanged, and it keeps its place
-//     in the column (ac-3);
+//   - the card is not dimmed and its title row is unchanged (its place on the
+//     board is pinned at the SpecList level, where the order is decided);
 //   - an unpaused card shows no pill, and a read-only reader sees the pill too.
 
 import { render, screen, within } from '@testing-library/react';
@@ -18,12 +20,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { KanbanColumn } from './KanbanColumn';
 import type { DocSummary, Tag } from '../../api/types';
-import { formatDate } from '../../utils/format';
+import { formatWhen } from '../../utils/format';
+import { pauseSummary } from '../../utils/pause-summary';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-589/acs/ac-${n}`;
 
-const PAUSED_AT = '2026-10-01T09:00:00.000Z';
-const LATEST_AT = '2026-10-20T09:00:00.000Z';
+const PAUSED_AT = '2026-10-01T12:00:00.000Z';
+const LATEST_AT = '2026-10-20T12:00:00.000Z';
 
 function summary(over: Partial<DocSummary> & Pick<DocSummary, 'id' | 'handle' | 'title'>): DocSummary {
   return {
@@ -126,15 +129,15 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     expect(link).not.toHaveAccessibleName(expect.stringContaining('design review'));
   });
 
-  it('tooltip reads "Paused by {name} on {latest pause date}: {reason}"', () => {
+  it('tooltip is the shared pause summary: "Paused by {name} on {latest pause date}: {reason}"', () => {
     tagAc(AC(10));
-    renderColumn([paused({ id: 'p4', handle: 'spec-4', title: 'Tooltip' })]);
-    expect(screen.getByTestId('spec-card-paused')).toHaveAttribute(
-      'title',
-      `Paused by Ada on ${formatDate(LATEST_AT)}: Waiting on the design review`,
-    );
+    const doc = paused({ id: 'p4', handle: 'spec-4', title: 'Tooltip' });
+    renderColumn([doc]);
+    const title = screen.getByTestId('spec-card-paused').getAttribute('title');
+    expect(title).toBe(pauseSummary(doc, { maxReasonChars: 100 }));
+    expect(title).toBe(`Paused by Ada on ${formatWhen(LATEST_AT)}: Waiting on the design review`);
     // The date is the latest pause's, never the start of the open pause.
-    expect(formatDate(LATEST_AT)).not.toBe(formatDate(PAUSED_AT));
+    expect(formatWhen(LATEST_AT)).not.toBe(formatWhen(PAUSED_AT));
   });
 
   it('cuts a long reason to about 100 characters with an ellipsis, without splitting an emoji', () => {
@@ -142,11 +145,13 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     // 98 plain characters, then a ZWJ family emoji (11 UTF-16 units) that would
     // straddle the cut, then more text.
     const reason = `${'a'.repeat(98)}👨‍👩‍👧‍👦${'b'.repeat(150)}`;
-    renderColumn([paused({ id: 'p5', handle: 'spec-5', title: 'Long', pauseReason: reason })]);
+    const doc = paused({ id: 'p5', handle: 'spec-5', title: 'Long', pauseReason: reason });
+    renderColumn([doc]);
     const title = screen.getByTestId('spec-card-paused').getAttribute('title')!;
+    expect(title).toBe(pauseSummary(doc, { maxReasonChars: 100 }));
     const shown = title.slice(title.indexOf(': ') + 2);
     expect(shown.endsWith('…')).toBe(true);
-    expect(shown.length).toBeLessThanOrEqual(101);
+    expect(shown.length).toBeLessThanOrEqual(100);
     expect(shown.length).toBeGreaterThanOrEqual(90);
     // Either the whole emoji survived or none of it did — never a fragment.
     const body = shown.slice(0, -1);
@@ -158,7 +163,7 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     renderColumn([paused({ id: 'p6', handle: 'spec-6', title: 'Anon', pausedByName: null, pauseReason: 'Hot fix first' })]);
     expect(screen.getByTestId('spec-card-paused')).toHaveAttribute(
       'title',
-      `Paused on ${formatDate(LATEST_AT)} (no name recorded): Hot fix first`,
+      `Paused on ${formatWhen(LATEST_AT)} (no name recorded): Hot fix first`,
     );
   });
 
@@ -166,7 +171,16 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     tagAc(AC(10));
     renderColumn([paused({ id: 'p7', handle: 'spec-7', title: 'No latest', pausedLatestAt: null })]);
     expect(screen.getByTestId('spec-card-paused').getAttribute('title')).toBe(
-      `Paused by Ada on ${formatDate(PAUSED_AT)}: Waiting on the design review`,
+      `Paused by Ada on ${formatWhen(PAUSED_AT)}: Waiting on the design review`,
+    );
+  });
+
+  it('a blank reason reads "(no reason given)", as on the Spec page banner', () => {
+    tagAc(AC(10));
+    renderColumn([paused({ id: 'p9', handle: 'spec-13', title: 'Blank', pauseReason: '   ' })]);
+    expect(screen.getByTestId('spec-card-paused')).toHaveAttribute(
+      'title',
+      `Paused by Ada on ${formatWhen(LATEST_AT)}: (no reason given)`,
     );
   });
 
@@ -205,18 +219,5 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     renderColumn([paused({ id: 'r1', handle: 'spec-12', title: 'Read only' })], false);
     expect(within(cardOf('Read only')).getByTestId('spec-card-paused')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
-  });
-
-  it('a paused card keeps its place in the column', () => {
-    tagAc(AC(3));
-    renderColumn([
-      summary({ id: 'a', handle: 'spec-20', title: 'First' }),
-      paused({ id: 'b', handle: 'spec-21', title: 'Second' }),
-      summary({ id: 'c', handle: 'spec-22', title: 'Third' }),
-    ]);
-    const titles = screen
-      .getAllByRole('heading', { level: 3 })
-      .map((h) => h.textContent?.replace(/^\d+\.\s*/, ''));
-    expect(titles).toEqual(['First', 'Second', 'Third']);
   });
 });

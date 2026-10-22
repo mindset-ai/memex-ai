@@ -74,10 +74,10 @@ function spec(id: string, seq: number, key: string, over: Partial<DocSummary> = 
 }
 
 const PAUSE = {
-  pausedAt: '2026-10-20T09:00:00Z',
+  pausedAt: '2026-10-20T12:00:00Z',
   pausedByName: 'Ada',
   pauseReason: 'Waiting on the design review',
-  pausedLatestAt: '2026-10-20T09:00:00Z',
+  pausedLatestAt: '2026-10-20T12:00:00Z',
 };
 
 const a = spec('a', 1, 'V001V');
@@ -180,6 +180,57 @@ describe('SpecList card menu: Pause… / Unpause… (spec-589 t-8)', () => {
     expect(pauseDocMock).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByTestId('spec-card-paused')).toBeNull());
     expect(buildTitles()).toEqual(['Title a', 'Title b', 'Title c']);
+  });
+
+  it('a failed refetch after a pause that landed raises the board notice, never the error screen', async () => {
+    tagAc(AC(10));
+    fetchDocsMock.mockResolvedValueOnce([a, b, c]);
+    await renderBoard();
+
+    await openMenu('Title b');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Pause…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Pause Spec' });
+    fetchDocsMock.mockRejectedValue(new Error('network down'));
+    await userEvent.type(within(dialog).getByLabelText(/reason/i), 'Hot fix first');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Pause' }));
+
+    expect(pauseDocMock).toHaveBeenCalledWith('b', 'Hot fix first');
+    expect(await screen.findByTestId('board-notice')).toHaveTextContent(
+      'Paused — refresh to see the latest board.',
+    );
+    // The board stays up: no "Failed to load specs" screen replaces it.
+    expect(screen.getByTestId('kanban-board')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load specs/)).toBeNull();
+  });
+
+  it('a failed refetch after an unpause says "Unpaused"', async () => {
+    tagAc(AC(10));
+    fetchDocsMock.mockResolvedValueOnce([a, spec('b', 2, 'V002V', PAUSE), c]);
+    await renderBoard();
+
+    await openMenu('Title b');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Unpause…' }));
+    fetchDocsMock.mockRejectedValueOnce(new Error('network down'));
+    const dialog = screen.getByRole('dialog', { name: 'Unpause Spec' });
+    await userEvent.type(within(dialog).getByLabelText(/reason/i), 'Review done');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpause' }));
+    expect(await screen.findByTestId('board-notice')).toHaveTextContent(
+      'Unpaused — refresh to see the latest board.',
+    );
+  });
+
+  it('a successful refetch raises no notice', async () => {
+    tagAc(AC(10));
+    fetchDocsMock.mockResolvedValueOnce([a, b, c]);
+    await renderBoard();
+    await openMenu('Title b');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Pause…' }));
+    fetchDocsMock.mockResolvedValue([a, spec('b', 2, 'V002V', PAUSE), c]);
+    const dialog = screen.getByRole('dialog', { name: 'Pause Spec' });
+    await userEvent.type(within(dialog).getByLabelText(/reason/i), 'Hot fix first');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(within(cardOf('Title b')).getByTestId('spec-card-paused')).toBeInTheDocument());
+    expect(screen.queryByTestId('board-notice')).toBeNull();
   });
 
   it('cancelling the dialog makes no call and leaves the board as it was', async () => {

@@ -31,6 +31,10 @@ import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
 // enum value, and the ids stay the enum values.
+// spec-589 t-8: how long the "refresh to see the latest board" notice stays up,
+// matching useSpecBoard's placement notice.
+const PAUSE_NOTICE_MS = 5000;
+
 const ACTIVE_COLUMNS: { id: ActiveStatus; label: string }[] = [
   { id: 'draft', label: phaseDisplayName('draft') },
   { id: 'specify', label: phaseDisplayName('specify') },
@@ -223,6 +227,16 @@ export function SpecList() {
   const [moveDoc_, setMoveDoc] = useState<DocSummary | null>(null);
   // spec-589 t-8 (dec-2): the Spec awaiting a pause or unpause reason, and which act.
   const [pauseTarget, setPauseTarget] = useState<{ doc: DocSummary; mode: PauseReasonDialogMode } | null>(null);
+  // spec-589 t-8: a pause or unpause that landed but whose board refetch failed. The
+  // act is done, so the board stays up and says so in the board's notice spot rather
+  // than silently showing a stale card. Cleared after the same 5s the board's own
+  // notice uses.
+  const [pauseNotice, setPauseNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pauseNotice) return;
+    const t = setTimeout(() => setPauseNotice(null), PAUSE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [pauseNotice]);
 
   // spec-303: the Home Canvas "Create your first spec" CTA deep-links here with
   // ?new=1 to open the SAME NewSpecModal the board's "+ New Spec" button uses —
@@ -471,6 +485,9 @@ export function SpecList() {
   for (const status of Object.keys(docsByColumn) as SpecKanbanStatus[]) {
     docsByColumn[status] = orderColumn(status, docsByColumn[status]);
   }
+  // The board's one notice spot: a failed placement (useSpecBoard) or a pause whose
+  // refetch failed (spec-589 t-8).
+  const boardNotice = notice ?? pauseNotice;
   const slotIn = (column: SpecKanbanStatus) => (hoverSlot?.column === column ? hoverSlot.index : null);
 
   return (
@@ -488,13 +505,13 @@ export function SpecList() {
       <div role="status" aria-live="polite" className="sr-only" data-testid="board-announcer">
         {announcement}
       </div>
-      {notice && (
+      {boardNotice && (
         <div
           role="alert"
           data-testid="board-notice"
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-edge bg-panel px-4 py-2 text-sm text-primary shadow-2xl"
         >
-          {notice}
+          {boardNotice}
         </div>
       )}
       {showPersonalBanner && <CreateOrgBanner />}
@@ -712,7 +729,12 @@ export function SpecList() {
           docId={pauseTarget.doc.id}
           title={pauseTarget.doc.title}
           onClose={() => setPauseTarget(null)}
-          onDone={() => void reloadAfterPlacement()}
+          onDone={() => {
+            const act = pauseTarget.mode === 'pause' ? 'Paused' : 'Unpaused';
+            void reloadAfterPlacement().then((landed) => {
+              if (!landed) setPauseNotice(`${act} — refresh to see the latest board.`);
+            });
+          }}
         />
       )}
       {renameDoc && (
