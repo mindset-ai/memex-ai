@@ -29,6 +29,10 @@
 //     Back to In progress, Mark done with its frozen Done record, Reopen; people only, so
 //     REST alone calls it) and getMarkDoneCheck, the confirm step's read (what holds Mark
 //     done, and the dec-6 warnings: open issues, no ACs).
+//   Acceptance and evidence (spec-591 t-3, acceptance.ts / evidence.ts):
+//     setMilestoneAcAcceptance (accept, accept with an exception, withdraw; a person on
+//     the page only) and editMilestoneAcEvidence (covering Specs, evidence notes; agents
+//     may link and add, only a note's author removes it). Both refuse while Done.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -108,3 +112,17 @@ export {
   type MarkDoneCheck,
   type MilestoneStageChanged,
 } from "./stage.js";
+export {
+  setMilestoneAcAcceptance,
+  type AcceptanceChange,
+  type MilestoneAcAcceptance,
+  type MilestoneAcAcceptanceValue,
+} from "./acceptance.js";
+export {
+  editMilestoneAcEvidence,
+  type CoveringSpec,
+  type CoversChange,
+  type EvidenceNoteAdded,
+  type MilestoneAcEvidenceEdit,
+  type MilestoneAcEvidenceEdited,
+} from "./evidence.js";
