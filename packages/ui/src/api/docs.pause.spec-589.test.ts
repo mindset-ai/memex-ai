@@ -36,6 +36,23 @@ describe('pauseDoc / unpauseDoc (spec-589 t-7)', () => {
     expect(JSON.parse(init.body as string)).toEqual({ reason: 'waiting on review' });
   });
 
+  it.each([
+    ['pause', pauseDoc],
+    ['unpause', unpauseDoc],
+  ] as const)('%s is single-shot: no retry on a 503 or a lost response', async (_verb, call) => {
+    tagAc(AC(22));
+    // A retried POST whose first response was lost would append a second journal row.
+    const fetch503 = mockFetch(503, { error: 'Service unavailable' });
+    const err = await call('doc-1', 'r').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(fetch503).toHaveBeenCalledTimes(1);
+
+    const lost = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', lost);
+    await expect(call('doc-1', 'r')).rejects.toBeInstanceOf(TypeError);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
   it('throws typed errors: NotFoundError on 404, ApiError carrying the message on 400', async () => {
     tagAc(AC(22));
     mockFetch(404, { error: 'Not found' });

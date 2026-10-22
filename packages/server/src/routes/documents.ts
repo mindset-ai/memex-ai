@@ -18,7 +18,13 @@ import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 // spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
 // batched who-and-why lookup the board read attaches to paused rows.
-import { latestPauseByDoc, pauseSpec, unpauseSpec, type PauseCtx } from "../services/spec-pause.js";
+import {
+  latestPauseByDoc,
+  pauseSpec,
+  unpauseSpec,
+  type PauseCtx,
+  type PauseInfo,
+} from "../services/spec-pause.js";
 import { actorCtx } from "../services/actor.js";
 import { isUuid } from "../services/shared/identifiers.js";
 import { moveDoc } from "../services/doc-move.js";
@@ -262,19 +268,19 @@ docs.get("/", async (c) => {
     ...(handleFilter ? { handles: handleFilter } : {}),
   });
 
-  // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec and why.
-  // `pausedAt` rides every row from listDocs; the who and why are looked up in ONE
+  // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
+  // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
   // batched query for the PAUSED rows only, and not at all when none is paused, so an
-  // unpaused board pays nothing [std-39]. Every row carries both fields — null when
-  // not paused — so the client never reads `undefined` as "not paused" by accident.
+  // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
+  // paused — so the client never reads `undefined` as "not paused" by accident.
   const pauses = await latestPauseByDoc(
     memexId,
     result.filter((d) => d.pausedAt).map((d) => d.id),
   );
-  const withPause = result.map((d) => {
-    const pause = d.pausedAt ? pauses.get(d.id) : undefined;
-    return { ...d, pausedByName: pause?.byName ?? null, pauseReason: pause?.reason ?? null };
-  });
+  const withPause = result.map((d) => ({
+    ...d,
+    ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+  }));
 
   // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
   // batch round-trip (mirrors includeAssignees) so the React cards render tags
@@ -616,6 +622,26 @@ docs.post("/:id/unpause", async (c) => {
   return c.json(doc);
 });
 
+const DOCUMENT_NOT_FOUND = "Document not found";
+
+/**
+ * The board row's pause fields from its latest `paused` journal row, or all null when
+ * the Spec is not paused. `pausedLatestAt` is that row's time: the date the agent
+ * header line shows (dec-5), so the pill and the agent tell the same story after a
+ * re-pause, while `pausedAt` (on the row) stays the start of the open pause.
+ */
+function pauseFieldsOf(pause: PauseInfo | undefined): {
+  pausedByName: string | null;
+  pauseReason: string | null;
+  pausedLatestAt: Date | null;
+} {
+  return {
+    pausedByName: pause?.byName ?? null,
+    pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
+  };
+}
+
 /**
  * The parts of a pause / unpause request, gated and shaped. The ctx is built with
  * `actorCtx`, not `restCtx`: the pause services REQUIRE a channel [std-32], and
@@ -633,7 +659,8 @@ async function pauseRequestOf(c: Context<Env>): Promise<{
   const user = c.get("user") as User | undefined;
   if (!user) throw new NotFoundError("Not found");
   const id = c.req.param("id") ?? "";
-  if (!isUuid(id)) throw new NotFoundError(`Document ${id} not found`);
+  // A constant message: the caller's input is not echoed back.
+  if (!isUuid(id)) throw new NotFoundError(DOCUMENT_NOT_FOUND);
   const body = await parseJsonBodyOrNull<{ reason?: unknown }>(c);
   const reason = requireStringType(body?.reason, "reason", {
     message: "Body must include a 'reason' string",

@@ -1027,12 +1027,14 @@ export async function getDoc(
     /** spec-566 dec-9 (t-8) — reopens on this Spec, for the same four row-fed
      *  coverage surfaces `gateOverrides` serves. */
     reopens: number;
-    // spec-589 t-7 (dec-2, dec-4): who paused this Spec and why — the latest `paused`
-    // journal row, for the banner. Both null when the Spec is not paused; `pausedAt`
-    // itself rides along on `...doc`. A re-pause keeps `pausedAt` (the pause's start)
-    // and moves these to the newest reason.
+    // spec-589 t-7 (dec-2, dec-4): who paused this Spec, when and why — the latest
+    // `paused` journal row, for the banner. All null when the Spec is not paused;
+    // `pausedAt` itself rides along on `...doc`. A re-pause keeps `pausedAt` (the
+    // pause's start) and moves these to the newest row; `pausedLatestAt` is the date the
+    // agent header line shows (dec-5), so the banner tells the same story.
     pausedByName: string | null;
     pauseReason: string | null;
+    pausedLatestAt: Date | null;
   }
 > {
   const idMatch = isUuid(idOrHandle)
@@ -1135,6 +1137,7 @@ export async function getDoc(
     reopens: (await countReopensForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
     pausedByName: pause?.byName ?? null,
     pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
   };
 }
 

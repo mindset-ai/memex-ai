@@ -41,7 +41,7 @@ describe('PauseReasonDialog (spec-589 t-7)', () => {
   it('pause: neutral copy, the std-31 placeholder, a Pause button and nothing destructive', () => {
     tagAc(AC(11));
     renderDialog('pause');
-    const dialog = screen.getByRole('dialog', { name: /pause spec/i });
+    const dialog = screen.getByRole('dialog', { name: 'Pause Spec' });
     expect(
       screen.getByText('Agents will stop and ask before working on this Spec. You can unpause any time.'),
     ).toBeInTheDocument();
@@ -58,7 +58,7 @@ describe('PauseReasonDialog (spec-589 t-7)', () => {
   it('unpause: an Unpause button, the same placeholder, still neutral', () => {
     tagAc(AC(11));
     renderDialog('unpause');
-    expect(screen.getByRole('dialog', { name: /unpause spec/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Unpause Spec' })).toBeInTheDocument();
     expect(screen.getByLabelText(/reason/i)).toHaveAttribute('placeholder', PLACEHOLDER);
     const submit = screen.getByRole('button', { name: 'Unpause' });
     expect(submit.className).toMatch(/bg-btn-primary/);
@@ -97,7 +97,7 @@ describe('PauseReasonDialog (spec-589 t-7)', () => {
     await waitFor(() => expect(pauseDoc).toHaveBeenCalledWith('doc-1', 'waiting on review'));
     expect(unpauseDoc).not.toHaveBeenCalled();
     expect(onDone).toHaveBeenCalledWith('waiting on review');
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('unpause calls unpauseDoc', async () => {
@@ -110,16 +110,40 @@ describe('PauseReasonDialog (spec-589 t-7)', () => {
     expect(onDone).toHaveBeenCalledWith('review done');
   });
 
-  it('a refusal shows inline, keeps the typed reason, and does not close', async () => {
+  it('a refusal shows inline as a neutral error, keeps the typed reason, refocuses it, and does not close', async () => {
     tagAc(AC(11));
     pauseDoc.mockRejectedValueOnce(new Error('Restore it first.'));
     const { onClose, onDone } = renderDialog('pause');
     await userEvent.type(screen.getByLabelText(/reason/i), 'parked');
     await userEvent.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(await screen.findByText('Restore it first.')).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Restore it first.');
+    // Readable as an error, but no destructive colour (c-12).
+    expect(alert.className).not.toMatch(/status-danger/);
     expect(screen.getByLabelText(/reason/i)).toHaveValue('parked');
+    await waitFor(() => expect(screen.getByLabelText(/reason/i)).toHaveFocus());
     expect(onClose).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('while the act is in flight, Escape, the backdrop and the close button do not close it', async () => {
+    tagAc(AC(11));
+    let settle: () => void = () => {};
+    pauseDoc.mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    const { onClose } = renderDialog('pause');
+    await userEvent.type(screen.getByLabelText(/reason/i), 'parked');
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(pauseDoc).toHaveBeenCalled());
+
+    await userEvent.keyboard('{Escape}');
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toBeDisabled();
+    await userEvent.click(close);
+    await userEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+
+    settle();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('Escape and Cancel close without calling the server', async () => {

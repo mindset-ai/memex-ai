@@ -131,14 +131,17 @@ export interface DocSummary {
   /**
    * spec-589 t-7 (dec-2, dec-4) — the pause, for the board card's "Paused" pill and
    * its tooltip. `pausedAt` (ISO-8601) is set while the Spec is paused: the start of
-   * the open pause, which a re-pause keeps. `pausedByName` and `pauseReason` come from
-   * the LATEST pause record, looked up server-side for paused rows only; all three are
-   * null when the Spec is not paused. The reason is user text: render it as text.
+   * the open pause, which a re-pause keeps. `pausedByName`, `pauseReason` and
+   * `pausedLatestAt` (ISO-8601) come from the LATEST pause record, looked up
+   * server-side for paused rows only; all four are null when the Spec is not paused.
+   * Render "Paused by {pausedByName} on {pausedLatestAt}: {pauseReason}" — the date the
+   * agent header line shows (dec-5). The reason is user text: render it as text.
    * Optional so fixtures building a bare summary keep type-checking; absent = not paused.
    */
   pausedAt?: string | null;
   pausedByName?: string | null;
   pauseReason?: string | null;
+  pausedLatestAt?: string | null;
   /** Set when fetchDocs is called with `{ include: ['driftCount'] }` — open drift
    *  comment count for the doc. Undefined when not requested. (t-19 W2) */
   driftCount?: number;
@@ -584,15 +587,17 @@ export interface DocWithGraph extends Doc {
   catchUp?: CatchUpInfo;
   /**
    * spec-589 t-7 (dec-2, dec-4) — the pause, for the Spec page's paused banner
-   * ("Paused by {name} on {date}: {reason}"). Same meaning as on `DocSummary`:
-   * `pausedAt` (ISO-8601) is the start of the open pause; `pausedByName` and
-   * `pauseReason` are the latest pause record's, resolved server-side only while the
-   * Spec is paused; all null otherwise. The reason is user text: render it as text.
-   * Optional so fixtures building a bare `DocWithGraph` keep type-checking.
+   * ("Paused by {pausedByName} on {pausedLatestAt}: {pauseReason}"). Same meaning as
+   * on `DocSummary`: `pausedAt` (ISO-8601) is the start of the open pause;
+   * `pausedByName`, `pauseReason` and `pausedLatestAt` are the latest pause record's,
+   * resolved server-side only while the Spec is paused; all null otherwise. The
+   * reason is user text: render it as text. Optional so fixtures building a bare
+   * `DocWithGraph` keep type-checking.
    */
   pausedAt?: string | null;
   pausedByName?: string | null;
   pauseReason?: string | null;
+  pausedLatestAt?: string | null;
 }
 
 // Mirrors PlanReadinessEntry from the server (services/execution_plans.ts).

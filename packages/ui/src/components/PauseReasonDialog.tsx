@@ -14,7 +14,7 @@
 //
 // std-34: a human surface, so it names no MCP tool and implies no MCP-only step.
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, TextArea } from './ui';
 import { pauseDoc, unpauseDoc } from '../api/client';
@@ -32,7 +32,8 @@ export interface PauseReasonDialogProps {
   docId: string;
   /** The Spec's title, shown as plain text in the question. */
   title: string;
-  /** Called on Cancel, Escape, a backdrop click, and after a successful act. */
+  /** Called once: on Cancel, Escape, a backdrop click or ×, or after a successful act.
+   *  Never while the act is in flight. */
   onClose: () => void;
   /** Called once the server accepted the act, with the trimmed reason, before onClose. */
   onDone?: (reason: string) => void;
@@ -43,14 +44,14 @@ const COPY: Record<
   { heading: string; action: string; busy: string; explainer: string | null; failure: string }
 > = {
   pause: {
-    heading: 'Pause spec',
+    heading: 'Pause Spec',
     action: 'Pause',
     busy: 'Pausing…',
     explainer: 'Agents will stop and ask before working on this Spec. You can unpause any time.',
     failure: 'Could not pause this spec.',
   },
   unpause: {
-    heading: 'Unpause spec',
+    heading: 'Unpause Spec',
     action: 'Unpause',
     busy: 'Unpausing…',
     explainer: null,
@@ -67,19 +68,31 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const copy = COPY[mode];
   const trimmed = reason.trim();
-  const ids = `pause-reason-dialog-${mode}`;
+  const ids = useId();
+
+  // Every dismissal goes through here. While the act is in flight the dialog cannot be
+  // dismissed: closing mid-request would hide whether the pause landed, and the
+  // success path then closes it exactly once.
+  const requestClose = useCallback(() => {
+    if (!submitting) onClose();
+  }, [submitting, onClose]);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
+  // After a refusal, put the user back in the reason box so they can fix it and retry.
+  useEffect(() => {
+    if (error) inputRef.current?.focus();
+  }, [error]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') requestClose();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -101,7 +114,7 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <form
         className="w-full max-w-md rounded-xl border border-edge bg-panel shadow-2xl"
@@ -117,8 +130,9 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="text-muted hover:text-primary transition-colors"
+            onClick={requestClose}
+            disabled={submitting}
+            className="text-muted hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             aria-label="Close"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -145,21 +159,26 @@ export function PauseReasonDialog({ mode, docId, title, onClose, onDone }: Pause
             onChange={(e) => setReason(e.target.value)}
             maxLength={PAUSE_REASON_MAX_LENGTH}
             required
-            disabled={submitting}
+            // readOnly, not disabled, while in flight: the box keeps its place in the
+            // focus order, so the refocus after a refusal lands.
+            readOnly={submitting}
+            aria-busy={submitting}
             placeholder={PLACEHOLDER}
             aria-describedby={`${ids}-count`}
           />
           <p id={`${ids}-count`} className="text-xs text-muted text-right tabular-nums">
             {reason.length}/{PAUSE_REASON_MAX_LENGTH}
           </p>
+          {/* Readable as an error (role, accent border) but neutral: a refused pause is
+              not a destructive event, so no danger colour (c-12). */}
           {error && (
-            <div role="alert" className="text-sm text-primary">
+            <div role="alert" className="text-sm text-primary border-l-2 border-edge-strong pl-3">
               {error}
             </div>
           )}
         </div>
         <div className="px-6 py-4 border-t border-edge flex items-center justify-end gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>
+          <Button type="button" variant="secondary" size="sm" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" size="sm" variant="primary" disabled={submitting || !trimmed}>

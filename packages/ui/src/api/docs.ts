@@ -16,7 +16,7 @@ import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
-import { fetchWithRetry } from './http';
+import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 
 export interface FetchDocsOptions {
@@ -769,8 +769,12 @@ export async function unpauseDoc(docId: string, reason: string): Promise<void> {
   await postPauseAct(docId, 'unpause', reason);
 }
 
+// Single-shot (fetchOnce), deliberately NOT fetchWithRetry. Each act appends a row to
+// the Spec's permanent pause record; a retry after a lost response (or a 502/503 that
+// the server had in fact committed) would append a second `paused` row with the same
+// reason. A failure surfaces in the dialog instead, and the person decides to retry.
 function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): Promise<unknown> {
-  return fetchJsonRaw<unknown>(fetchWithRetry, `${tBase()}/docs/${docId}/${act}`, {
+  return fetchJsonRaw<unknown>(fetchOnce, `${tBase()}/docs/${docId}/${act}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason }),

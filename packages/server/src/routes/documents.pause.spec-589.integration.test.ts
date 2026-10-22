@@ -12,13 +12,14 @@
 //     a 403 before the handler runs — the routes do not opt out of it;
 //   • a blank, missing or over-long reason is a 400.
 // And the reads that feed the pill and the banner (ac-11): GET /docs/:id and the
-// board's GET /docs carry pausedAt / pausedByName / pauseReason, the who and why
-// looked up for PAUSED rows only — an unpaused Spec with pause history reads null.
+// board's GET /docs carry pausedAt / pausedByName / pauseReason / pausedLatestAt, the
+// latest pause looked up for PAUSED rows only — an unpaused Spec with pause history
+// reads null — and an anonymous reader of a public Memex sees them too.
 //
 // Fixture-isolated per std-37: a unique org + memex per file run.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
 // Force AUTH-mode session middleware so per-user Bearer tokens are honoured — in dev
 // mode every request resolves to dev@memex.ai and the refusals below would silently
@@ -37,6 +38,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import { createDocDraft } from "../services/documents.js";
+import { latestPauseByDoc } from "../services/spec-pause.js";
 import { recordPublicMemexVisit } from "../services/users.js";
 import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 
@@ -224,7 +226,19 @@ describe("POST /docs/:id/pause and /unpause — 404, never 403, for what is not 
     }
   });
 
+  it("a non-id gets one constant 404 body that does not echo the input", async () => {
+    tagAc(AC(22));
+    for (const verb of ["pause", "unpause"] as const) {
+      const res = await act(verb, "not-a-doc-id-xyz", { reason: "a reason" });
+      expect(res.status).toBe(404);
+      const text = await res.text();
+      expect(text).not.toContain("not-a-doc-id-xyz");
+      expect(JSON.parse(text)).toMatchObject({ error: "Document not found" });
+    }
+  });
+
   it("refuses an anonymous call with 401", async () => {
+    tagAc(AC(22));
     const id = await makeSpec("Anonymous target");
     const res = await req(docsUrl(`/${id}/pause`), { method: "POST", body: JSON.stringify({ reason: "x" }) });
     expect(res.status).toBe(401);
@@ -265,6 +279,7 @@ describe("the reads carry the pause (ac-11: what the pill and banner render from
     expect(body.pausedAt).toBeNull();
     expect(body.pausedByName).toBeNull();
     expect(body.pauseReason).toBeNull();
+    expect(body.pausedLatestAt).toBeNull();
 
     await act("pause", id, { reason: "parked for the release" });
     res = await req(docsUrl(`/${id}`), { bearer: owner.bearer });
@@ -272,22 +287,29 @@ describe("the reads carry the pause (ac-11: what the pill and banner render from
     expect(typeof body.pausedAt).toBe("string");
     expect(body.pausedByName).toBe(owner.name);
     expect(body.pauseReason).toBe("parked for the release");
+    // A first pause: the open pause's start IS its paused row's time.
+    expect(typeof body.pausedLatestAt).toBe("string");
+    expect(Date.parse(body.pausedLatestAt as string)).toBe(Date.parse(body.pausedAt as string));
 
-    // A re-pause keeps paused_at and shows the NEW reason (the latest paused row).
-    const firstPausedAt = body.pausedAt;
+    // A re-pause keeps paused_at (the start of the open pause) and moves the latest
+    // pause (who, when and why) to the new row: the story the agent header line tells.
+    const firstPausedAt = body.pausedAt as string;
+    const firstLatestAt = body.pausedLatestAt as string;
     await act("pause", id, { reason: "still parked: scope changed" });
     res = await req(docsUrl(`/${id}`), { bearer: owner.bearer });
     body = (await res.json()) as Record<string, unknown>;
     expect(body.pausedAt).toBe(firstPausedAt);
     expect(body.pauseReason).toBe("still parked: scope changed");
+    expect(Date.parse(body.pausedLatestAt as string)).toBeGreaterThan(Date.parse(firstLatestAt));
 
-    // Unpaused again: the history is not a pause, so the who and why read null.
+    // Unpaused again: the history is not a pause, so the who, when and why read null.
     await act("unpause", id, { reason: "back on" });
     res = await req(docsUrl(`/${id}`), { bearer: owner.bearer });
     body = (await res.json()) as Record<string, unknown>;
     expect(body.pausedAt).toBeNull();
     expect(body.pausedByName).toBeNull();
     expect(body.pauseReason).toBeNull();
+    expect(body.pausedLatestAt).toBeNull();
   });
 
   it("GET /docs (the board) carries the pause on paused rows and null on the rest", async () => {
@@ -309,18 +331,20 @@ describe("the reads carry the pause (ac-11: what the pill and banner render from
       expect(typeof paused.pausedAt).toBe("string");
       expect(paused.pausedByName).toBe(owner.name);
       expect(paused.pauseReason).toBe("on hold for a dependency");
+      expect(typeof paused.pausedLatestAt).toBe("string");
 
       for (const id of [historyId, plainId]) {
         const row = byId.get(id)!;
         expect(row.pausedAt).toBeNull();
         expect(row.pausedByName).toBeNull();
         expect(row.pauseReason).toBeNull();
+        expect(row.pausedLatestAt).toBeNull();
       }
       if (include) expect(Array.isArray(paused.tags)).toBe(true);
     }
   });
 
-  it("the read routes carry nothing from another Memex's pause", async () => {
+  it("the batched lookup returns nothing for another Memex's paused Spec", async () => {
     tagAc(AC(11));
     const elsewhere = await makeSpec("Paused elsewhere", otherMemexId);
     const res = await req(`/api/${nsSlug}/other/docs/${elsewhere}/pause`, {
@@ -329,12 +353,35 @@ describe("the reads carry the pause (ac-11: what the pill and banner render from
       body: JSON.stringify({ reason: "paused in its own Memex" }),
     });
     expect(res.status).toBe(200);
-    const board = (await (await req(docsUrl("?type=spec"), { bearer: owner.bearer })).json()) as Array<{ id: string }>;
-    expect(board.some((r) => r.id === elsewhere)).toBe(false);
-    const [row] = await db
-      .select({ p: documents.pausedAt })
-      .from(documents)
-      .where(and(eq(documents.id, elsewhere), eq(documents.memexId, otherMemexId)));
-    expect(row.p).toBeInstanceOf(Date);
+    // Asked through THIS Memex, the foreign Spec's pause is invisible...
+    expect((await latestPauseByDoc(memexId, [elsewhere])).size).toBe(0);
+    // ...and through its own Memex it is there, so the empty map above is the tenancy
+    // scope at work, not a pause that was never written.
+    expect((await latestPauseByDoc(otherMemexId, [elsewhere])).get(elsewhere)?.reason).toBe(
+      "paused in its own Memex",
+    );
+  });
+
+  it("an anonymous reader of a PUBLIC Memex sees the pause on GET /docs and GET /docs/:id", async () => {
+    tagAc(AC(11));
+    const id = await makeSpec("Publicly paused");
+    expect((await act("pause", id, { reason: "held for the public to see" })).status).toBe(200);
+    await db.update(memexes).set({ visibility: "public" }).where(eq(memexes.id, memexId));
+    try {
+      const one = await req(docsUrl(`/${id}`));
+      expect(one.status).toBe(200);
+      const doc = (await one.json()) as Record<string, unknown>;
+      const board = await req(docsUrl("?type=spec"));
+      expect(board.status).toBe(200);
+      const row = ((await board.json()) as Array<Record<string, unknown>>).find((r) => r.id === id)!;
+      for (const read of [doc, row]) {
+        expect(typeof read.pausedAt).toBe("string");
+        expect(read.pausedByName).toBe(owner.name);
+        expect(read.pauseReason).toBe("held for the public to see");
+        expect(typeof read.pausedLatestAt).toBe("string");
+      }
+    } finally {
+      await db.update(memexes).set({ visibility: "private" }).where(eq(memexes.id, memexId));
+    }
   });
 });
