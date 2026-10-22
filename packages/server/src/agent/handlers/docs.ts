@@ -27,7 +27,8 @@ import {
   promoteToSpec,
 } from "../../services/documents.js";
 import { successorHandlesByDoc } from "../../services/supersession.js";
-import { latestPauseByDoc } from "../../services/spec-pause.js";
+import { latestPauseByDoc, type PauseInfo } from "../../services/spec-pause.js";
+import { PAUSED_LIST_PROSE } from "@memex/shared";
 import {
   listDecisions,
 } from "../../services/decisions.js";
@@ -412,10 +413,16 @@ export const docsTools: ToolSpec[] = [
           ? await formatSkillCatalogueAppendix(memexId)
           : "";
 
-      // spec-589 t-6 (ac-18, dec-5): the paused rows among those shown. Counted in
-      // the header too, so a pause still reaches the agent when the budget below
-      // drops the paused row itself. Read from the row's own flag — no query.
+      // spec-589 t-6 (ac-18, ac-6, dec-5): the paused rows among those shown, read
+      // from the row's own flag. Counted in the header, so a pause still reaches the
+      // agent when the budget below drops the paused row itself. Who, when and why
+      // come from ONE batched read of these ids only — none when nothing is paused
+      // [std-39]. Both modes need the reason: ac-6 asks for "why" in the listing.
       const pausedShown = docs.filter((d) => d.pausedAt);
+      const readPauses = () =>
+        pausedShown.length > 0
+          ? latestPauseByDoc(memexId, pausedShown.map((d) => d.id))
+          : Promise.resolve(new Map<string, PauseInfo>());
 
       // spec-521 ac-8 — THE HONEST HEADER. Load-bearing, not decoration: it is the
       // actual fix for the original defect. The response states what it contains AND
@@ -424,7 +431,7 @@ export const docsTools: ToolSpec[] = [
       // added here later that hides a row MUST be visible in this line.
       const header = (shown: number): string => {
         const parts = [`${shown} of ${everything.length}`];
-        if (pausedShown.length > 0) parts.push(`${pausedShown.length} paused`);
+        if (pausedShown.length > 0) parts.push(PAUSED_LIST_PROSE.headerCount(pausedShown.length));
         if (archivedCount > 0) parts.push(`${archivedCount} archived, hidden`);
         if (narrowedOut > 0) {
           parts.push(`${narrowedOut} outside statusIn ${JSON.stringify(statusNarrow)}`);
@@ -439,13 +446,7 @@ export const docsTools: ToolSpec[] = [
 
       if (ctx.verbose) {
         const url = await ctx.workspaceUrl(memexId);
-        // spec-589 t-6 [std-39]: who, when and why for the paused rows only, in one
-        // batched read; none at all when nothing shown is paused. Terse output
-        // carries only the marker, so it never asks.
-        const pauses =
-          pausedShown.length > 0
-            ? await latestPauseByDoc(memexId, pausedShown.map((d) => d.id))
-            : undefined;
+        const pauses = await readPauses();
         return header(docs.length) + formatSpecList(docs, url, undefined, pauses) + catalogue;
       }
 
@@ -461,10 +462,11 @@ export const docsTools: ToolSpec[] = [
       // and is not at several hundred, which is exactly what widening the default set
       // produces — so the N+1 is retired here rather than multiplied.
       const docIds = docs.map((d) => d.id);
-      const [decisionCounts, taskCounts, successorHandles] = await Promise.all([
+      const [decisionCounts, taskCounts, successorHandles, pauses] = await Promise.all([
         decisionCountsByDoc(memexId, docIds),
         taskCountsByDoc(memexId, docIds),
         successorHandlesByDoc(memexId, docs),
+        readPauses(),
       ]);
       // spec-538 dec-5 (ac-20, ac-21) — this list grows with the number of
       // documents in the Memex, which only ever increases and which nothing
@@ -481,10 +483,12 @@ export const docsTools: ToolSpec[] = [
             // be a second silent exclusion — the accretion dec-3 rules out.
             const successor = successorHandles.get(d.id);
             const supersededSeg = successor ? ` · superseded by ${successor}` : "";
-            // spec-589 t-6 (ac-18, dec-5): a paused Spec is marked in the same bracket,
-            // after supersession (the order the response header lines take). The who
-            // and why are on the Spec's own reads and the verbose list.
-            const pausedSeg = d.pausedAt ? " · paused" : "";
+            // spec-589 t-6 (ac-18, ac-6, dec-5): a paused Spec is marked in the same
+            // bracket, after supersession (the order the response header lines take),
+            // with a short reason. A flag with no journal row still shows the pause.
+            const pausedSeg = d.pausedAt
+              ? PAUSED_LIST_PROSE.terseSegment(pauses.get(d.id)?.reason ?? "")
+              : "";
             const decisionCount = decisionCounts.get(d.id) ?? 0;
             const taskCount = taskCounts.get(d.id) ?? 0;
             return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}${pausedSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
@@ -492,9 +496,14 @@ export const docsTools: ToolSpec[] = [
 
       // The marker is reserved BEFORE the split, so announcing the omission
       // cannot itself push the response over the line it announces.
+      // spec-589 t-6: plus room to name paused rows the cut leaves out — reserved
+      // at its longest (the longest handles), since which rows fall is not known yet.
       const OMISSION_MARKER_RESERVE = 240;
+      const pausedNoteReserve = PAUSED_LIST_PROSE.omittedPaused(
+        pausedShown.map((d) => d.handle).sort((a, b) => b.length - a.length),
+      ).length;
       const { kept, omitted } = boundRenderedList(entries, {
-        reservedChars: head.length + catalogue.length + OMISSION_MARKER_RESERVE,
+        reservedChars: head.length + catalogue.length + OMISSION_MARKER_RESERVE + pausedNoteReserve,
       });
 
       // A Memex small enough to list comfortably lists exactly as it did before
@@ -508,7 +517,11 @@ export const docsTools: ToolSpec[] = [
       // are real parameters on this tool, not advice invented for the message.
       const note =
         `\n… ${omitted} more not shown — this Memex holds more documents than one response can carry. ` +
-        `Narrow with docType, statusIn or tags, or use search_memex.`;
+        `Narrow with docType, statusIn or tags, or use search_memex.` +
+        // spec-589 t-6: a cut never hides a pause — name the paused rows it dropped.
+        PAUSED_LIST_PROSE.omittedPaused(
+          docs.slice(kept.length).filter((d) => d.pausedAt).map((d) => d.handle),
+        );
       return head + kept.join("\n") + note + catalogue;
     },
   },
