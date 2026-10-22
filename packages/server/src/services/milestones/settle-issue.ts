@@ -20,7 +20,15 @@
 //   then convertIssueToTask; then issue_settled.
 // - New Spec: promoteToSpec commits a Draft parented to the issue's Spec; then the
 //   destination's tag (setTagOnDoc: spec_joined and placement); then markIssuePromoted;
-//   then issue_settled — written only once the issue really is settled.
+//   then issue_settled — written only once the issue really is settled. Known debt, not
+//   this Spec's to fix (dec-12: no refactor of Spec creation): promoteToSpec itself
+//   commits twice (createDocDraft, then the parent link) with nothing guarding the second,
+//   so a failure there still surfaces as an error over a Draft that exists.
+//
+// CONCURRENCY. Two people may settle one issue at once (dec-5). Every issue write here
+// passes expectedStatus 'open' (convertIssueToTask always requires it), so the loser's
+// first write is refused with a 409; when the loser's issue write comes after a commit,
+// the warning says the issue was settled elsewhere and names that repair.
 //
 // Conversions take no reason: the task or Spec, and its ACs, say why (dec-12). A paused
 // Spec is settled like any other and its pause is left in place (dec-11). Anyone with
@@ -28,7 +36,7 @@
 // is checked before the first write (std-53 cl-9).
 
 import { and, eq, isNull } from "drizzle-orm";
-import { ISSUE_RESOLUTION_REASON_MAX, MILESTONE_MOVE_REASON_MAX } from "@memex/shared";
+import { ISSUE_RESOLUTION_REASON_MAX } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { issues, milestoneEvents } from "../../db/schema.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
@@ -111,7 +119,11 @@ function cleanTitle(raw: unknown, what: string): string {
   return title;
 }
 
-/** "Reopen and create task": the reopen's reason, refused like the platform's reopen when blank. */
+/**
+ * "Reopen and create task": the reopen's reason, refused like the platform's reopen when
+ * blank (REOPEN_NEEDS_REASON). No length cap beyond the one updateDocStatus applies (it
+ * has none), so sign-off accepts any reason the Spec's own Reopen does (std-50).
+ */
 function reopenReason(raw: unknown): string | null {
   if (raw === undefined) return null;
   const fields = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -119,7 +131,8 @@ function reopenReason(raw: unknown): string | null {
   if (reason.length === 0) {
     throw new ReopenNeedsReasonError("Reopening a Done Spec needs a reason: say why it is reopened.");
   }
-  return requiredReason(reason, "Reopening the Spec", MILESTONE_MOVE_REASON_MAX);
+  if (CONTROL_CHARS.test(reason)) throw new ValidationError("The reopen reason must be plain text");
+  return reason;
 }
 
 function parseIssueAct(act: unknown): ParsedAct {
@@ -217,25 +230,31 @@ async function recordIssueSettled(
 // ── The warnings (std-53 cl-3..cl-5): outcome first, then what is missing, the
 //    forbidden retry, and the repair a person can make on the page. ───────────────────
 
+// A lost history row has no repair call: the outcome itself stands on the issue, and
+// nothing about it needs redoing. The warning says exactly that rather than invent one.
 const notRecorded = (milestone: string) =>
-  `⚠️ ${milestone}'s history doesn't show it: its record of this could not be written.`;
+  `⚠️ ${milestone}'s history doesn't show it: its record of this could not be written. ` +
+  "Nothing needs redoing; only the history entry is missing.";
 
 function wontFixRecordWarning(milestone: string, issue: string, spec: string): string {
-  return (
-    `${issue} is closed as won't fix, with your reason. ${notRecorded(milestone)} ` +
-    `Do not close ${issue} again: it stays won't fix on ${spec}.`
-  );
+  return `${issue} is closed as won't fix on ${spec}, with your reason. ${notRecorded(milestone)} Do not close ${issue} again.`;
 }
 
 function taskRecordWarning(milestone: string, issue: string, task: string, spec: string, reopened: boolean): string {
   const outcome = reopened
     ? `${spec} is reopened (in Build), and ${issue} is converted to ${task}.`
     : `${issue} is converted to ${task} on ${spec}.`;
-  const retry = reopened ? `Do not reopen ${spec} or convert ${issue} again` : `Do not convert ${issue} again`;
-  return `${outcome} ${notRecorded(milestone)} ${retry}: ${task} stands.`;
+  const retry = reopened ? `Do not reopen ${spec} or convert ${issue} again.` : `Do not convert ${issue} again.`;
+  return `${outcome} ${notRecorded(milestone)} ${retry}`;
 }
 
-function reopenedNotConvertedWarning(issue: string, spec: string): string {
+function reopenedNotConvertedWarning(issue: string, spec: string, settledElsewhere: boolean): string {
+  if (settledElsewhere) {
+    return (
+      `${spec} is reopened (in Build), but ${issue} was settled by someone else meanwhile, so no task was made. ` +
+      `⚠️ Do not reopen ${spec} again. If nothing else needs doing on it, move ${spec} back to Done.`
+    );
+  }
   return (
     `${spec} is reopened (in Build), and ${issue} is not converted to a task. ⚠️ Do not reopen ${spec} again. ` +
     `Convert ${issue} from ${spec}'s Issues panel: it offers Convert to Task now that ${spec} is in Build.`
@@ -245,6 +264,8 @@ function reopenedNotConvertedWarning(issue: string, spec: string): string {
 interface SpecSteps {
   readonly tagged: boolean;
   readonly marked: boolean;
+  /** The issue was settled by someone else between the read and the link (not open any more). */
+  readonly settledElsewhere: boolean;
   readonly recorded: boolean;
 }
 
@@ -262,14 +283,22 @@ function newSpecWarning(
     missing.push(`It isn't tagged to ${destination} yet.`);
     repairs.push(`Add ${child} to ${destination} from ${destination}'s page.`);
   }
-  if (!steps.marked) {
+  if (steps.settledElsewhere) {
+    missing.push(`${issue} was settled by someone else meanwhile, so ${child} duplicates that outcome.`);
+    repairs.push(`If nothing else needs ${child}, archive it from its page.`);
+  } else if (!steps.marked) {
     missing.push(`${issue} is still open: it isn't linked to ${child}.`);
-    repairs.push(`Resolve ${issue} from ${onSpec}'s Issues panel once ${child} covers it.`);
+    repairs.push(`Resolve ${issue} from ${onSpec}'s Issues panel: ${child} carries its work now.`);
   } else if (!steps.recorded) {
     missing.push(`${milestone}'s history doesn't show the conversion: its record could not be written.`);
   }
   if (missing.length === 0) return null;
-  return [`${child} is created in Draft from ${issue}. ⚠️`, ...missing, `Do not create ${child} again.`, ...repairs].join(" ");
+  return [
+    `${child} is created in Draft from ${issue}. ⚠️`,
+    ...missing,
+    `Do not convert ${issue} to a Spec again: ${child} is that Spec.`,
+    ...repairs,
+  ].join(" ");
 }
 
 // ── The acts ─────────────────────────────────────────────────────────────────────
@@ -310,9 +339,26 @@ async function record(scope: ActScope, settlement: Settlement, reason: string | 
   return recorded.ok;
 }
 
+/**
+ * After a step on the issue failed post-commit: is the issue still open? A no means it was
+ * settled concurrently (the step's expected-status guard refused it), which changes the
+ * repair. Unknown (the read failed too) reads as still open, the safer repair.
+ */
+async function settledElsewhere(scope: ActScope): Promise<boolean> {
+  const read = await afterCommit(`sign-off ${scope.milestone.handle}: re-read ${scope.issue.handle}`, async () => {
+    const [row] = await db.select({ status: issues.status }).from(issues).where(eq(issues.id, scope.issue.id)).limit(1);
+    return row?.status ?? null;
+  });
+  return read.ok && read.value !== null && read.value !== "open";
+}
+
 async function settleWontFix(scope: ActScope, reason: string): Promise<Mutated<IssueSettled>> {
   const { ctx, memexId, milestone, spec, issue } = scope;
-  const closed = await updateIssueStatus(memexId, issue.id, "wont_fix", ctx, { resolutionReason: reason });
+  // expectedStatus: an issue settled by someone else since the read is refused, not overwritten.
+  const closed = await updateIssueStatus(memexId, issue.id, "wont_fix", ctx, {
+    resolutionReason: reason,
+    expectedStatus: "open",
+  });
   const recorded = await record(scope, { issue: issue.handle, action: "wont_fix" }, reason);
   const warnings = recorded ? [] : [wontFixRecordWarning(milestone.handle, issue.handle, spec.handle)];
   return forwardBrand(closed, reply(scope, "wont_fix", {}, warnings));
@@ -344,7 +390,7 @@ async function settleTaskReopening(
     convertIssueToTask(memexId, issue.id, ctx, { title }),
   );
   if (!converted.ok) {
-    const warning = reopenedNotConvertedWarning(issue.handle, spec.handle);
+    const warning = reopenedNotConvertedWarning(issue.handle, spec.handle, await settledElsewhere(scope));
     return forwardBrand(reopened, reply(scope, "task", { reopened: true, phase: "build" }, [warning]));
   }
   const made = taskFields(converted.value);
@@ -364,13 +410,19 @@ async function settleNewSpec(scope: ActScope, title: string, destination: Milest
     setTagOnDoc(ctx, memexId, child.id, destination.tag, ctx.actorUserId ?? null),
   );
   const marked = await afterCommit(`sign-off ${milestone.handle}: mark ${issue.handle} promoted to ${child.handle}`, () =>
-    markIssuePromoted(memexId, issue.id, child.id, ctx),
+    markIssuePromoted(memexId, issue.id, child.id, ctx, { expectedStatus: "open" }),
   );
-  // The history says the issue became a Spec only once the issue really did.
+  // The history says the issue became a Spec only once the issue really did, and names the
+  // destination only when the tag really went on.
   const recorded = marked.ok
     ? await record(
         scope,
-        { issue: issue.handle, action: "spec", spec: child.handle, milestone: destination.handle },
+        {
+          issue: issue.handle,
+          action: "spec",
+          spec: child.handle,
+          ...(tagged.ok ? { milestone: destination.handle } : {}),
+        },
         null,
       )
     : false;
@@ -378,6 +430,7 @@ async function settleNewSpec(scope: ActScope, title: string, destination: Milest
   const warning = newSpecWarning(child.handle, issue.handle, spec.handle, milestone.handle, destination.handle, {
     tagged: tagged.ok,
     marked: marked.ok,
+    settledElsewhere: !marked.ok && (await settledElsewhere(scope)),
     recorded,
   });
   const placement = tagged.ok ? (tagged.value?.placementWarning ?? null) : null;
@@ -414,6 +467,8 @@ export async function settleIssue(
 
     if (parsed.kind === "wont_fix") return settleWontFix(scope, parsed.reason);
     if (parsed.kind === "spec") {
+      // dec-12: the destination defaults visibly to THIS milestone and may be any that is
+      // not Done or archived, so this one is allowed here (unlike a leftover's move).
       const destination = await openDestination(memexId, parsed.milestone);
       return settleNewSpec(scope, parsed.title, destination);
     }

@@ -17,15 +17,34 @@ const forced = vi.hoisted(() => ({
   convert: null as Error | null,
   mark: null as Error | null,
   tag: null as Error | null,
+  /** Fails the milestone row lock, so the issue_settled record step fails after commit. */
+  lock: null as Error | null,
+  /** Runs just before the real step: a concurrent settle landing between read and write. */
+  beforeConvert: null as (() => Promise<void>) | null,
+  beforeMark: null as (() => Promise<void>) | null,
 }));
 vi.mock("../issues.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../issues.js")>();
   return {
     ...real,
-    convertIssueToTask: (...args: Parameters<typeof real.convertIssueToTask>) =>
-      forced.convert ? Promise.reject(forced.convert) : real.convertIssueToTask(...args),
-    markIssuePromoted: (...args: Parameters<typeof real.markIssuePromoted>) =>
-      forced.mark ? Promise.reject(forced.mark) : real.markIssuePromoted(...args),
+    convertIssueToTask: async (...args: Parameters<typeof real.convertIssueToTask>) => {
+      if (forced.convert) throw forced.convert;
+      if (forced.beforeConvert) await forced.beforeConvert();
+      return real.convertIssueToTask(...args);
+    },
+    markIssuePromoted: async (...args: Parameters<typeof real.markIssuePromoted>) => {
+      if (forced.mark) throw forced.mark;
+      if (forced.beforeMark) await forced.beforeMark();
+      return real.markIssuePromoted(...args);
+    },
+  };
+});
+vi.mock("./write-context.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./write-context.js")>();
+  return {
+    ...real,
+    lockMilestone: (...args: Parameters<typeof real.lockMilestone>) =>
+      forced.lock ? Promise.reject(forced.lock) : real.lockMilestone(...args),
   };
 });
 vi.mock("../tags.js", async (importOriginal) => {
@@ -50,7 +69,7 @@ import {
 } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
-import { createIssue } from "../issues.js";
+import { createIssue, updateIssueStatus } from "../issues.js";
 import { REOPEN_NEEDS_REASON } from "../spec-reopen.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { archiveMilestone, createMilestone, startMilestone } from "./index.js";
@@ -85,6 +104,9 @@ afterEach(() => {
   forced.convert = null;
   forced.mark = null;
   forced.tag = null;
+  forced.lock = null;
+  forced.beforeConvert = null;
+  forced.beforeMark = null;
   vi.restoreAllMocks();
 });
 
@@ -455,7 +477,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
     const [warning] = settled.warnings ?? [];
     expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
     expect(warning).toContain(`isn't tagged to ${ms.handle}`);
-    expect(warning).toContain(`Do not create ${child} again`);
+    expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${ms.handle}'s page`);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
     // The later steps still ran: the issue links to the new Spec and the history has it.
@@ -478,7 +500,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
     const [warning] = settled.warnings ?? [];
     expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
     expect(warning).toContain(`${ref.issue} is still open`);
-    expect(warning).toContain(`Do not create ${child} again`);
+    expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${spec.handle}'s Issues panel`);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
     expect((await issueRow(issue.id)).status).toBe("open");
@@ -519,5 +541,156 @@ describe("which issues sign-off settles (ac-27, ac-2)", () => {
     );
     await db.update(milestones).set({ stage: "in_progress" }).where(eq(milestones.documentId, ms.id));
     await expect(settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { task: {} })).rejects.toThrow(/Sign off/);
+  });
+});
+
+describe("after-commit failures of the history record (ac-31, ac-20)", () => {
+  beforeEach(useFreshMemex);
+
+  it("won't fix: the issue stays closed with its reason; the reply warns, forbids closing it again, and logs", async () => {
+    tagAc(AC(31));
+    tagAc(AC(27));
+    const { ms, issue, ref } = await leftoverIssue("build");
+    const boom = new Error("lock stub: forced failure");
+    forced.lock = boom;
+    const logged = silenceAndCaptureErrors();
+
+    const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { wontFix: { reason: "Not worth it" } });
+
+    const [warning] = settled.warnings ?? [];
+    expect(warning.startsWith(`${ref.issue} is closed as won't fix`)).toBe(true);
+    expect(warning).toContain(`${ms.handle}'s history doesn't show it`);
+    expect(warning).toContain(`Do not close ${ref.issue} again`);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
+    expect(await issueRow(issue.id)).toMatchObject({ status: "wont_fix", resolutionReason: "Not worth it" });
+    expect(await settledRows(ms.id)).toHaveLength(0);
+  });
+
+  it("task: the task stands; the reply warns and forbids converting again", async () => {
+    tagAc(AC(31));
+    tagAc(AC(8));
+    const { spec, ms, ref } = await leftoverIssue("build");
+    const boom = new Error("lock stub: forced failure");
+    forced.lock = boom;
+    const logged = silenceAndCaptureErrors();
+
+    const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { task: {} });
+
+    const [task] = await tasksOn(spec.id);
+    const [warning] = settled.warnings ?? [];
+    expect(settled.task).toBe(`t-${task.seq}`);
+    expect(warning.startsWith(`${ref.issue} is converted to t-${task.seq}`)).toBe(true);
+    expect(warning).toContain(`Do not convert ${ref.issue} again`);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[after-commit]"), boom);
+  });
+});
+
+describe("two people settling one issue at once (dec-5, ac-27)", () => {
+  beforeEach(useFreshMemex);
+
+  it("exactly one settle wins; the other is refused, and one issue_settled row is written", async () => {
+    tagAc(AC(27));
+    tagAc(AC(20));
+    const { spec, ms, issue, ref } = await leftoverIssue("build");
+
+    const results = await Promise.allSettled([
+      settleIssue(ownerCtx, fx.memexId, ms.handle, ref, { wontFix: { reason: "Not needed" } }),
+      settleIssue(memberCtx, fx.memexId, ms.handle, ref, { task: {} }),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const row = await issueRow(issue.id);
+    const tasksMade = await tasksOn(spec.id);
+    // Never both: a won't-fix issue with a live task, or a converted one with a reason.
+    if (row.status === "wont_fix") expect(tasksMade).toHaveLength(0);
+    else expect(row).toMatchObject({ status: "converted", resolutionReason: null });
+    expect(await settledRows(ms.id)).toHaveLength(1);
+  });
+
+  it("a guarded issue write refuses an issue that is no longer in the expected status", async () => {
+    tagAc(AC(27));
+    const { issue } = await leftoverIssue("build");
+    await updateIssueStatus(fx.memexId, issue.id, "resolved", ownerCtx);
+    await expect(
+      updateIssueStatus(fx.memexId, issue.id, "wont_fix", ownerCtx, { expectedStatus: "open", resolutionReason: "x" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await issueRow(issue.id)).toMatchObject({ status: "resolved", resolutionReason: null });
+  });
+
+  it("Reopen and create task, with the issue settled elsewhere after the reopen: the warning says so", async () => {
+    tagAc(AC(9));
+    const { spec, ms, issue, ref } = await leftoverIssue("done");
+    forced.beforeConvert = async () => {
+      await db.update(issues).set({ status: "wont_fix" }).where(eq(issues.id, issue.id));
+    };
+    silenceAndCaptureErrors();
+
+    const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, {
+      task: { reopen: { reason: "One more fix" } },
+    });
+
+    const [warning] = settled.warnings ?? [];
+    expect(warning.startsWith(`${spec.handle} is reopened (in Build)`)).toBe(true);
+    expect(warning).toContain("settled by someone else");
+    expect(warning).toContain(`Do not reopen ${spec.handle} again`);
+    expect(await tasksOn(spec.id)).toHaveLength(0);
+    expect(await settledRows(ms.id)).toHaveLength(0);
+  });
+
+  it("a new Spec, with the issue settled elsewhere before it is linked: the warning names the duplicate", async () => {
+    tagAc(AC(28));
+    const { ms, issue, ref } = await leftoverIssue("build");
+    forced.beforeMark = async () => {
+      await db.update(issues).set({ status: "wont_fix" }).where(eq(issues.id, issue.id));
+    };
+    silenceAndCaptureErrors();
+
+    const settled = await settleIssue(ownerCtx, fx.memexId, ms.handle, ref, {
+      spec: { title: "Exports keep every row", milestone: ms.handle },
+    });
+
+    const child = settled.spec as string;
+    const [warning] = settled.warnings ?? [];
+    expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
+    expect(warning).toContain("settled by someone else");
+    expect(warning).toContain(`archive it from its page`);
+    expect(await issueRow(issue.id)).toMatchObject({ status: "wont_fix", promotedDocId: null });
+    expect(await settledRows(ms.id)).toHaveLength(0);
+  });
+});
+
+describe("tenancy, attribution and the won't-fix reason elsewhere (std-7, std-32, ac-27)", () => {
+  beforeEach(useFreshMemex);
+
+  it("another Memex's milestone is not found, and a ctx without a channel is refused, before any write", async () => {
+    tagAc(AC(27));
+    tagAc(AC(20));
+    const { ms, issue, ref } = await leftoverIssue("build");
+    const other = await seedMilestoneMemex("msissueother");
+
+    await expect(
+      settleIssue(
+        { actorUserId: other.actor.id, channel: "rest_ui" },
+        other.memexId,
+        ms.handle,
+        ref,
+        { wontFix: { reason: "No" } },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      settleIssue({ actorUserId: fx.actor.id }, fx.memexId, ms.handle, ref, { wontFix: { reason: "No" } }),
+    ).rejects.toThrow(/channel/);
+    expect((await issueRow(issue.id)).status).toBe("open");
+  });
+
+  it("updateIssueStatus keeps the reason on a won't fix sent without one, and clears it when the issue leaves won't fix", async () => {
+    tagAc(AC(27));
+    const { issue } = await leftoverIssue("build");
+    await updateIssueStatus(fx.memexId, issue.id, "wont_fix", ownerCtx, { resolutionReason: "  Out of scope  " });
+    expect((await issueRow(issue.id)).resolutionReason).toBe("Out of scope");
+    await updateIssueStatus(fx.memexId, issue.id, "wont_fix", ownerCtx);
+    expect((await issueRow(issue.id)).resolutionReason).toBe("Out of scope");
+    await updateIssueStatus(fx.memexId, issue.id, "open", ownerCtx);
+    expect((await issueRow(issue.id)).resolutionReason).toBeNull();
   });
 });

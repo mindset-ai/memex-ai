@@ -191,6 +191,9 @@ function parseLeftoverAct(act: unknown): ParsedAct {
  * archived, with the reason) or move it to another milestone (with the reason). Every
  * refusal comes before the write. The reply says what was done; a move whose placement
  * on the destination failed carries the tag service's warning.
+ *
+ * Unbranded (no Mutated<T>), like addSpecToMilestone, which the move wraps: a caller that
+ * keeps working after this returns must still treat it as a commit (std-53).
  */
 export async function settleLeftoverSpec(
   ctx: RequestCtx,
@@ -202,8 +205,10 @@ export async function settleLeftoverSpec(
   const parsed = parseLeftoverAct(act);
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
-    // std-32: a missing channel is refused here, before either write path runs.
-    await resolveWriteActor(ctx);
+    // std-32: a missing channel is refused here, before either write path runs; the name
+    // resolved once is carried on, as settleIssue does.
+    const actor = await resolveWriteActor(ctx);
+    const actorCtx: RequestCtx = actor.actorName !== null ? { ...ctx, actorName: actor.actorName } : ctx;
     const milestone = await signOffMilestone(memexId, handle);
     const spec = await memberSpec(memexId, milestone, specHandle);
     if (spec.status === "done") {
@@ -212,7 +217,7 @@ export async function settleLeftoverSpec(
     const base = { milestone: milestone.handle, spec: { handle: spec.handle, title: spec.title } };
 
     if (parsed.kind === "wont_do") {
-      await archiveDoc(memexId, spec.id, ctx, parsed.reason, { via: "wont_do" });
+      await archiveDoc(memexId, spec.id, actorCtx, parsed.reason, { via: "wont_do" });
       return { ...base, outcome: "wont_do", movedTo: null };
     }
 
@@ -221,7 +226,14 @@ export async function settleLeftoverSpec(
     if (destination.id === milestone.id) {
       throw new ValidationError(`${spec.handle} is already in ${milestone.handle}. Choose another milestone.`);
     }
-    const moved = await addSpecToMilestone(ctx, memexId, destination, spec.handle, parsed.reason, ctx.actorUserId ?? null);
+    const moved = await addSpecToMilestone(
+      actorCtx,
+      memexId,
+      destination,
+      spec.handle,
+      parsed.reason,
+      ctx.actorUserId ?? null,
+    );
     return {
       ...base,
       outcome: "move",

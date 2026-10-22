@@ -40,7 +40,7 @@ import {
   namespaces,
 } from "../db/schema.js";
 import type { Issue, Task } from "../db/schema.js";
-import { NotFoundError, ValidationError } from "../types/errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
@@ -286,10 +286,23 @@ export interface IssueStatusOpts {
    * (the reason says why the issue is won't fix, and it no longer is).
    */
   readonly resolutionReason?: string | null;
+  /**
+   * spec-591 — move only if the issue is in this status now, checked in the UPDATE's
+   * WHERE clause, so a concurrent settle between the caller's read and this write is
+   * refused (a 409) rather than overwritten. Sign-off passes 'open'.
+   */
+  readonly expectedStatus?: IssueStatus;
 }
 
-// spec-591 dec-8 (std-32): `ctx` attributes the activity row mutate() emits — the issues
-// table has no actor columns. Every caller threads it: the REST status route, MCP
+/** A conditional issue write matched no row: someone else changed the issue first. */
+function issueChangedError(issue: Issue, expected: string): ConflictError {
+  return new ConflictError(
+    `issue-${issue.seq} is no longer ${expected}: it was changed by someone else just now. Reload it and check what it is.`,
+  );
+}
+
+// spec-591 dec-8 (std-32): `ctx` attributes the activity row mutate() emits — the issue
+// row itself records no actor. Every caller threads it: the REST status route, MCP
 // `issue resolve` and sign-off's won't fix. Defaulted only for system callers.
 export async function updateIssueStatus(
   memexId: string,
@@ -317,8 +330,15 @@ export async function updateIssueStatus(
       const [row] = await db
         .update(issues)
         .set({ status, ...reasonSet, updatedAt: new Date() })
-        .where(and(eq(issues.id, issueId), eq(issues.memexId, memexId)))
+        .where(
+          and(
+            eq(issues.id, issueId),
+            eq(issues.memexId, memexId),
+            opts.expectedStatus !== undefined ? eq(issues.status, opts.expectedStatus) : undefined,
+          ),
+        )
         .returning();
+      if (!row && opts.expectedStatus !== undefined) throw issueChangedError(issue, opts.expectedStatus);
       return row;
     },
   );
@@ -479,12 +499,15 @@ export async function convertIssueToTask(
           parentId: issue.id,
         });
 
-        // 5. Issue → converted, recording the satisfying Task (ac-21).
+        // 5. Issue → converted, recording the satisfying Task (ac-21). Only an issue that
+        //    is STILL open (spec-591): one settled concurrently since the read above rolls
+        //    the whole conversion back instead of being overwritten.
         const [updatedIssue] = await tx
           .update(issues)
           .set({ status: "converted", satisfyingTaskId: task.id, updatedAt: new Date(), ...actorCols })
-          .where(and(eq(issues.id, issue.id), eq(issues.memexId, memexId)))
+          .where(and(eq(issues.id, issue.id), eq(issues.memexId, memexId), eq(issues.status, "open")))
           .returning();
+        if (!updatedIssue) throw issueChangedError(issue, "open");
 
         return { task, acId: ac.id, acSeq: ac.seq, issue: updatedIssue };
       }),
@@ -846,6 +869,7 @@ export async function markIssuePromoted(
   issueId: string,
   childDocId: string,
   ctx: RequestCtx = {},
+  opts: Pick<IssueStatusOpts, "expectedStatus"> = {},
 ): Promise<Mutated<Issue>> {
   const issue = await getIssue(memexId, issueId); // tenancy check (std-7)
   return mutate(
@@ -855,8 +879,15 @@ export async function markIssuePromoted(
       const [row] = await db
         .update(issues)
         .set({ status: "converted", promotedDocId: childDocId, updatedAt: new Date() })
-        .where(and(eq(issues.id, issueId), eq(issues.memexId, memexId)))
+        .where(
+          and(
+            eq(issues.id, issueId),
+            eq(issues.memexId, memexId),
+            opts.expectedStatus !== undefined ? eq(issues.status, opts.expectedStatus) : undefined,
+          ),
+        )
         .returning();
+      if (!row && opts.expectedStatus !== undefined) throw issueChangedError(issue, opts.expectedStatus);
       return row;
     },
   );
