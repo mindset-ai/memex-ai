@@ -1205,6 +1205,8 @@ describe("resolveJumpTo — number / short-handle jump (spec-191)", () => {
   // the two callers agree, row for row, on what a number names.
   it("searchMemex resolves a number exactly as the Jump-to lane does (spec-590 ac-52)", async () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-590/acs/ac-52");
+    // spec-191 ac-10 as revised by spec-590 (spec-191 c-2): one shared number resolver.
+    tagAc(SPEC191_AC(10));
     for (const q of [String(n), `s${n}`, `std${n}`, `doc${n}`]) {
       const jump = (await resolveJumpTo(jumpMemexId, q)).filter(ours);
       const found = (await searchMemex(jumpMemexId, q, { disableVector: true })).filter(ours);
