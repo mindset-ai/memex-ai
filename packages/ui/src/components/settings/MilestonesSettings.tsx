@@ -23,6 +23,7 @@ import { useTelemetry } from '../../hooks/useTelemetry';
 import { useMilestonesSwitch, type MilestonesSwitchStatus } from '../milestones/MilestonesSwitch';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
+import { Input } from '../ui/Input';
 import { TagChip } from '../TagChip';
 import { MilestonesSettingsDialog, type MilestonesSettingsDialogMode } from './MilestonesSettingsDialog';
 
@@ -103,9 +104,8 @@ function SwitchRow({
 
 /**
  * The group as a read-only field (the Rename section's field row: label, then the
- * field and its button). A read-only textbox rather than an <input readOnly>, so the
- * group is the element's text (journey-103 reads it); Change… opens the check dialog,
- * where the edit happens.
+ * field and its button). A native read-only input, titled with the group so a long
+ * one can still be read in full; Change… opens the check dialog, where the edit happens.
  */
 function TagGroup({ group, onChange }: { group: string; onChange: () => void }) {
   return (
@@ -115,16 +115,14 @@ function TagGroup({ group, onChange }: { group: string; onChange: () => void }) 
           Milestone tag group
         </span>
         <div className="flex gap-2 mt-1">
-          <div
-            role="textbox"
-            aria-readonly="true"
+          <Input
+            readOnly
+            value={group}
+            title={group}
             aria-labelledby="milestones-tag-group-label"
-            tabIndex={0}
-            className="w-full min-w-0 truncate bg-input border border-edge text-primary px-3 py-2 text-sm rounded-lg font-mono focus:outline-hidden focus:ring-1 focus:ring-edge-strong focus:border-edge-strong"
+            className="font-mono"
             data-testid="milestones-tag-group"
-          >
-            {group}
-          </div>
+          />
           <Button type="button" variant="secondary" className="shrink-0" onClick={onChange}>
             Change…
           </Button>

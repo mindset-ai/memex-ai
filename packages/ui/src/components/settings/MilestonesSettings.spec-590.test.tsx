@@ -21,6 +21,7 @@ const { state } = vi.hoisted(() => ({
     role: 'administrator' as 'administrator' | 'member',
     enabled: false,
     group: 'milestone',
+    fetchFails: false,
   },
 }));
 
@@ -48,7 +49,9 @@ vi.mock('../PageHeader', () => ({ PageHeader: ({ title }: { title: string }) => 
 
 vi.mock('../../api/milestonesSwitch', () => ({
   fetchMilestonesSwitch: () =>
-    Promise.resolve({ memexId: 'mx-1', milestonesEnabled: state.enabled, milestoneTagGroup: state.group }),
+    state.fetchFails
+      ? Promise.reject(new Error('network down'))
+      : Promise.resolve({ memexId: 'mx-1', milestonesEnabled: state.enabled, milestoneTagGroup: state.group }),
 }));
 
 const { api } = vi.hoisted(() => ({
@@ -168,6 +171,7 @@ beforeEach(() => {
   state.role = 'administrator';
   state.enabled = false;
   state.group = 'milestone';
+  state.fetchFails = false;
   api.check.mockReset();
   api.apply.mockReset();
   track.mockReset();
@@ -197,7 +201,7 @@ describe('spec-590 t-14: who sees the Milestones section', () => {
     state.enabled = true;
     const s = await section();
     expect(await within(s).findByText('On · everyone in this Memex sees Milestones under Specs')).toBeInTheDocument();
-    expect(within(s).getByTestId('milestones-tag-group').textContent).toBe('milestone');
+    expect(within(s).getByTestId('milestones-tag-group')).toHaveValue('milestone');
     expect(within(s).getByRole('button', { name: 'Change…' })).toBeInTheDocument();
     expect(within(s).getByText(/carries a tag from this group, like/)).toHaveTextContent(
       'A Spec belongs to a milestone when it carries a tag from this group, like milestone::checkout-v2, so it can be in only one.',
@@ -319,7 +323,7 @@ describe('spec-590 t-14: Change… runs the same check (ac-1, ac-33)', () => {
     expect(api.check).toHaveBeenCalledWith('mx-1', { milestoneTagGroup: 'release' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith('mx-1', { milestoneTagGroup: 'release' }));
-    await waitFor(() => expect(within(s).getByTestId('milestones-tag-group').textContent).toBe('release'));
+    await waitFor(() => expect(within(s).getByTestId('milestones-tag-group')).toHaveValue('release'));
     // A group change is not a toggle: nothing tracked.
     expect(track).not.toHaveBeenCalled();
   });
@@ -423,7 +427,24 @@ describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
     // Synchronously after render the read is still in flight.
     expect(within(s).queryByText('Off · nobody in this Memex sees Milestones')).not.toBeInTheDocument();
     expect(within(s).getByText('Loading…')).toBeInTheDocument();
+    // Nor is a group or an example pill shown before the server has answered.
+    expect(within(s).queryByTestId('milestones-tag-group')).not.toBeInTheDocument();
+    expect(within(s).queryByTestId('tag-chip')).not.toBeInTheDocument();
     expect(await within(s).findByText('Off · nobody in this Memex sees Milestones')).toBeInTheDocument();
+  });
+
+  it('when the switch cannot be read, the section says so and shows no group or example pill', async () => {
+    tagAc(AC(1));
+    state.enabled = true;
+    state.fetchFails = true;
+    const s = await section();
+    expect(
+      await within(s).findByText('Could not read the Milestones settings. Reload the page to try again.'),
+    ).toBeInTheDocument();
+    expect(within(s).getByRole('switch', { name: 'Milestones' })).toBeDisabled();
+    expect(within(s).queryByTestId('milestones-tag-group')).not.toBeInTheDocument();
+    expect(within(s).queryByTestId('tag-chip')).not.toBeInTheDocument();
+    expect(within(s).queryByRole('button', { name: 'Change…' })).not.toBeInTheDocument();
   });
 
   it('Check again re-runs the switch-on check after a clash, and Turn on enables once clean', async () => {
@@ -525,14 +546,16 @@ describe('spec-590 t-32: the section layout (items 30–33)', () => {
     state.enabled = true;
     const s = await section();
     const field = await within(s).findByTestId('milestones-tag-group');
-    expect(field.textContent).toBe('milestone');
-    expect(field.tagName).not.toBe('CODE');
-    expect(field.tagName).not.toBe('INPUT');
+    expect(field).toHaveValue('milestone');
     expect(field.className).toContain('font-mono');
-    expect(field.className).toContain('w-full');
-    // Named by its label and announced as read-only: the edit happens in the dialog.
+    // A native read-only input named by its label: the edit happens in the dialog.
     expect(within(s).getByRole('textbox', { name: 'Milestone tag group' })).toBe(field);
-    expect(field.getAttribute('aria-readonly')).toBe('true');
+    expect(field).toHaveAttribute('readonly');
+    // A long group can still be read in full.
+    expect(field).toHaveAttribute('title', 'milestone');
+    // Typing does not change it.
+    fireEvent.change(field, { target: { value: 'something-else' } });
+    expect(field).toHaveValue('milestone');
 
     const change = within(s).getByRole('button', { name: 'Change…' });
     // Beside the field, in the same row, and the default md size (never sm).
@@ -576,7 +599,7 @@ describe('spec-590 t-32: the section layout (items 30–33)', () => {
     await within(dialog).findByText('Renames 2 tags (used on 5 Specs)');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 
-    await waitFor(() => expect(within(s).getByTestId('milestones-tag-group').textContent).toBe('release'));
+    await waitFor(() => expect(within(s).getByTestId('milestones-tag-group')).toHaveValue('release'));
     expect(within(within(s).getByTestId('tag-chip')).getByTestId('tag-chip-scope').textContent).toBe('release');
   });
 

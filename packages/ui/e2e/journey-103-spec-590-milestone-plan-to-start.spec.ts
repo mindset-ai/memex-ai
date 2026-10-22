@@ -276,7 +276,7 @@ test(T1, async ({ page, resources }) => {
 
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(section).toContainText("On · everyone in this Memex sees Milestones under Specs");
-    await expect(page.getByTestId("milestones-tag-group")).toHaveText("milestone");
+    await expect(page.getByTestId("milestones-tag-group")).toHaveValue("milestone");
 
     // Milestones appears in the nav, directly under Specs, without a reload.
     await expect(nav(page).getByRole("link", { name: "Milestones" })).toBeVisible();
