@@ -492,6 +492,11 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
+  // spec-583 t-15 (issue-6): read-only, and the one read that accepts an AC ref —
+  // get_doc refuses one, so an AC proposal was unreadable in this mode.
+  "get:content",
+  // …and the full tagged-test list behind the context's "+N more".
+  "get:tests",
   "list:comments",
   "section:update",
   "comment:resolve",
