@@ -199,7 +199,9 @@ describe('spec-590 t-14: who sees the Milestones section', () => {
     expect(await within(s).findByText('On · everyone in this Memex sees Milestones under Specs')).toBeInTheDocument();
     expect(within(s).getByTestId('milestones-tag-group').textContent).toBe('milestone');
     expect(within(s).getByRole('button', { name: 'Change…' })).toBeInTheDocument();
-    expect(within(s).getByText(/carries a tag from this group, and so can be in only one/)).toBeInTheDocument();
+    expect(within(s).getByText(/carries a tag from this group, like/)).toHaveTextContent(
+      'A Spec belongs to a milestone when it carries a tag from this group, like milestone::checkout-v2, so it can be in only one.',
+    );
   });
 });
 
@@ -483,5 +485,106 @@ describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
     expect(within(dialog).getByTestId('milestones-check-status')).toBe(live);
     expect(live.textContent).toContain('Ready');
     expect(dialog.querySelectorAll('[aria-live]')).toHaveLength(1);
+  });
+});
+
+// spec-590 t-32 — the section aligned with the prototype's layout (Will's visual
+// review, 2026-10-22, items 30–33): one short description, the switch in its own
+// bordered row, the tag group as a full-width read-only field with Change… beside
+// it, and one helper sentence whose example pill is built from the CURRENT group.
+describe('spec-590 t-32: the section layout (items 30–33)', () => {
+  it('item 30: the heading carries one short description, and no admin-only or applies-to-all line', async () => {
+    tagAc(AC(1));
+    const s = await section();
+    const heading = within(s).getByRole('heading', { name: 'Milestones', level: 3 });
+    expect(heading).toBeInTheDocument();
+    expect(
+      within(s).getByText('Group the Specs that deliver one outcome, on a page with its need, ACs and progress.'),
+    ).toBeInTheDocument();
+    expect(within(s).queryByText(/Applies to everyone in this Memex/)).not.toBeInTheDocument();
+    expect(within(s).queryByText(/Only org admins can change these/)).not.toBeInTheDocument();
+    // The page's own section convention: a border-t divider above the section.
+    expect(s.className).toContain('border-t');
+  });
+
+  it('item 31: the switch sits in its own bordered row with the title and the state line', async () => {
+    tagAc(AC(1));
+    const s = await section();
+    const row = within(s).getByTestId('milestones-switch-row');
+    expect(row.className).toContain('border');
+    expect(row.className).toContain('rounded-lg');
+    const sw = await within(row).findByRole('switch', { name: 'Milestones' });
+    expect(sw).toBe(within(s).getByTestId('milestones-switch'));
+    expect(within(row).getByText('Off · nobody in this Memex sees Milestones')).toBeInTheDocument();
+    expect(sw.getAttribute('aria-describedby')).toBe('milestones-settings-state');
+  });
+
+  it('item 32: the tag group is a full-width read-only mono field with a md Change… button beside it', async () => {
+    tagAc(AC(1));
+    tagAc(AC(31));
+    state.enabled = true;
+    const s = await section();
+    const field = await within(s).findByTestId('milestones-tag-group');
+    expect(field.textContent).toBe('milestone');
+    expect(field.tagName).not.toBe('CODE');
+    expect(field.tagName).not.toBe('INPUT');
+    expect(field.className).toContain('font-mono');
+    expect(field.className).toContain('w-full');
+    // Named by its label and announced as read-only: the edit happens in the dialog.
+    expect(within(s).getByRole('textbox', { name: 'Milestone tag group' })).toBe(field);
+    expect(field.getAttribute('aria-readonly')).toBe('true');
+
+    const change = within(s).getByRole('button', { name: 'Change…' });
+    // Beside the field, in the same row, and the default md size (never sm).
+    expect(change.parentElement).toBe(field.parentElement);
+    expect(change.className).toContain('px-3 py-1.5 text-sm');
+    expect(change.className).not.toContain('text-xs');
+  });
+
+  it('item 32: Change… opens the same check dialog as before', async () => {
+    tagAc(AC(31));
+    tagAc(AC(33));
+    state.enabled = true;
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('button', { name: 'Change…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the milestone tag group' });
+    expect(within(dialog).getByLabelText('New tag group')).toBeInTheDocument();
+  });
+
+  it('item 33: the helper sentence carries an example TagChip built from the current group', async () => {
+    tagAc(AC(1));
+    state.enabled = true;
+    state.group = 'release';
+    const s = await section();
+    await within(s).findByTestId('milestones-tag-group');
+    const chip = within(s).getByTestId('tag-chip');
+    expect(within(chip).getByTestId('tag-chip-scope').textContent).toBe('release');
+    expect(within(chip).getByTestId('tag-chip-value').textContent).toBe('checkout-v2');
+  });
+
+  it('item 33: after a group change applies, the example pill follows the new group', async () => {
+    tagAc(AC(31));
+    tagAc(AC(33));
+    state.enabled = true;
+    api.check.mockResolvedValue(RENAMES);
+    api.apply.mockResolvedValue({ memex: memex(true, 'release'), check: RENAMES });
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('button', { name: 'Change…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the milestone tag group' });
+    fireEvent.change(within(dialog).getByLabelText('New tag group'), { target: { value: 'release' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check' }));
+    await within(dialog).findByText('Renames 2 tags (used on 5 Specs)');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(within(s).getByTestId('milestones-tag-group').textContent).toBe('release'));
+    expect(within(within(s).getByTestId('tag-chip')).getByTestId('tag-chip-scope').textContent).toBe('release');
+  });
+
+  it('with Milestones off there is no tag group field and no example pill', async () => {
+    tagAc(AC(1));
+    const s = await section();
+    await within(s).findByText('Off · nobody in this Memex sees Milestones');
+    expect(within(s).queryByTestId('milestones-tag-group')).not.toBeInTheDocument();
+    expect(within(s).queryByTestId('tag-chip')).not.toBeInTheDocument();
   });
 });

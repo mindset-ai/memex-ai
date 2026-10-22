@@ -6,6 +6,11 @@
 //     until the check is clean and the admin applies. Turning it OFF hides milestones
 //     and touches no tag, so it applies straight away (t-10: flag only, no lock).
 //   - The tag group, shown once on, with Change… (the same check, dec-12).
+//   - t-32 (Will's visual review, 2026-10-22): the prototype's layout with shorter copy.
+//     One description line under the heading, the switch in its own bordered row (the
+//     Visibility section's card), and the group as a full-width read-only field with
+//     Change… beside it (the Rename section's field row), then one helper sentence whose
+//     example pill is a TagChip built from the current group.
 //   - Every applied flip is tracked as settings.milestones_toggled with the new state
 //     only (std-35: no ids beyond the event's own, no names).
 //
@@ -18,12 +23,15 @@ import { useTelemetry } from '../../hooks/useTelemetry';
 import { useMilestonesSwitch, type MilestonesSwitchStatus } from '../milestones/MilestonesSwitch';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
+import { TagChip } from '../TagChip';
 import { MilestonesSettingsDialog, type MilestonesSettingsDialogMode } from './MilestonesSettingsDialog';
 
 const ON_LINE = 'On · everyone in this Memex sees Milestones under Specs';
 const OFF_LINE = 'Off · nobody in this Memex sees Milestones';
+/** The example value in the helper sentence's pill; the scope is the live group. */
+const EXAMPLE_TAG_VALUE = 'checkout-v2';
 
-/** The line under the heading. Off is claimed only once the server has said so. */
+/** The state line under the switch row's title. Off is claimed only once the server has said so. */
 function stateLine(status: MilestonesSwitchStatus, enabled: boolean): string {
   if (status === 'loading') return 'Loading…';
   if (status !== 'ready') return '';
@@ -44,7 +52,7 @@ function MilestonesSwitchControl({
       type="button"
       role="switch"
       aria-checked={on}
-      aria-labelledby="milestones-settings-heading"
+      aria-labelledby="milestones-switch-title"
       aria-describedby="milestones-settings-state"
       onClick={onToggle}
       disabled={disabled}
@@ -63,20 +71,69 @@ function MilestonesSwitchControl({
   );
 }
 
+/** The switch in its own bordered row: title and state line on the left, toggle on the right. */
+function SwitchRow({
+  line,
+  on,
+  disabled,
+  onToggle,
+}: {
+  line: string;
+  on: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div
+      className="flex items-center justify-between gap-6 p-3 rounded-lg border border-edge bg-card"
+      data-testid="milestones-switch-row"
+    >
+      <div className="text-sm">
+        <span id="milestones-switch-title" className="font-medium text-primary">
+          Milestones
+        </span>
+        <span id="milestones-settings-state" className="block text-secondary">
+          {line}
+        </span>
+      </div>
+      <MilestonesSwitchControl on={on} disabled={disabled} onToggle={onToggle} />
+    </div>
+  );
+}
+
+/**
+ * The group as a read-only field (the Rename section's field row: label, then the
+ * field and its button). A read-only textbox rather than an <input readOnly>, so the
+ * group is the element's text (journey-103 reads it); Change… opens the check dialog,
+ * where the edit happens.
+ */
 function TagGroup({ group, onChange }: { group: string; onChange: () => void }) {
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-medium text-heading">Milestone tag group</h4>
-      <div className="flex items-center gap-2">
-        <code className="rounded-sm border border-edge bg-card px-2 py-0.5 text-sm" data-testid="milestones-tag-group">
-          {group}
-        </code>
-        <Button type="button" variant="secondary" size="sm" onClick={onChange}>
-          Change…
-        </Button>
+      <div>
+        <span id="milestones-tag-group-label" className="block text-sm text-secondary">
+          Milestone tag group
+        </span>
+        <div className="flex gap-2 mt-1">
+          <div
+            role="textbox"
+            aria-readonly="true"
+            aria-labelledby="milestones-tag-group-label"
+            tabIndex={0}
+            className="w-full min-w-0 truncate bg-input border border-edge text-primary px-3 py-2 text-sm rounded-lg font-mono focus:outline-hidden focus:ring-1 focus:ring-edge-strong focus:border-edge-strong"
+            data-testid="milestones-tag-group"
+          >
+            {group}
+          </div>
+          <Button type="button" variant="secondary" className="shrink-0" onClick={onChange}>
+            Change…
+          </Button>
+        </div>
       </div>
-      <p className="text-sm text-secondary">
-        A Spec belongs to a milestone when it carries a tag from this group, and so can be in only one.
+      <p className="text-xs text-muted">
+        A Spec belongs to a milestone when it carries a tag from this group, like{' '}
+        <TagChip tag={{ scope: group, value: EXAMPLE_TAG_VALUE }} className="align-middle" />, so it can be in
+        only one.
       </p>
     </div>
   );
@@ -132,17 +189,18 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
 
   return (
     <section className="space-y-4 border-t border-edge pt-6" data-testid="milestones-settings">
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h3 id="milestones-settings-heading" className="text-sm font-semibold text-heading">
-            Milestones
-          </h3>
-          <p id="milestones-settings-state" className="text-sm text-secondary mt-1">
-            {stateLine(status, enabled)}
-          </p>
-        </div>
-        <MilestonesSwitchControl on={enabled} disabled={status !== 'ready' || switchingOff} onToggle={onToggle} />
+      <div>
+        <h3 className="text-sm font-semibold text-heading">Milestones</h3>
+        <p className="text-sm text-secondary mt-1">
+          Group the Specs that deliver one outcome, on a page with its need, ACs and progress.
+        </p>
       </div>
+      <SwitchRow
+        line={stateLine(status, enabled)}
+        on={enabled}
+        disabled={status !== 'ready' || switchingOff}
+        onToggle={onToggle}
+      />
       {status === 'unavailable' && (
         <Alert variant="danger" size="md">
           Could not read the Milestones settings. Reload the page to try again.
