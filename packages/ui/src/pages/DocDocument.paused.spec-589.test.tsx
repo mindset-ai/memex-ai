@@ -38,7 +38,7 @@ vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 
 const REASON = `Waiting on the platform team to land the new queue. ${'z'.repeat(200)} END`;
 
-const server = vi.hoisted(() => ({ paused: true }));
+const server = vi.hoisted(() => ({ paused: true, archived: false }));
 
 function makeDoc(): DocWithGraph {
   return {
@@ -55,6 +55,7 @@ function makeDoc(): DocWithGraph {
     decisions: [],
     tasks: [],
     tags: [],
+    archivedAt: server.archived ? '2026-10-01T00:00:00Z' : null,
     ...(server.paused
       ? {
           pausedAt: '2026-10-20T09:00:00Z',
@@ -105,6 +106,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   access.canWrite = true;
   server.paused = true;
+  server.archived = false;
   api.fetchDoc.mockImplementation(() => Promise.resolve(makeDoc()));
 });
 
@@ -128,7 +130,11 @@ describe('spec-589 t-9: the tabbed Spec page shows the pause and why', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unpause' }));
     await waitFor(() => expect(api.unpauseDoc).toHaveBeenCalledWith('doc-uuid', 'Unblocked'));
     await waitFor(() => expect(screen.queryByTestId('spec-paused-banner')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Pause…' })).toBeInTheDocument();
+    // a11y: the act is announced, and focus lands on the control that replaced the
+    // one that went away.
+    const pause = screen.getByRole('button', { name: 'Pause…' });
+    await waitFor(() => expect(document.activeElement).toBe(pause));
+    expect(screen.getByTestId('spec-pause-announcer').textContent).toBe('Spec unpaused');
   });
 
   it('a writer pauses an unpaused Spec from the byline and the banner appears (ac-11)', async () => {
@@ -140,7 +146,21 @@ describe('spec-589 t-9: the tabbed Spec page shows the pause and why', () => {
     server.paused = true;
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(api.pauseDoc).toHaveBeenCalledWith('doc-uuid', REASON));
-    expect((await screen.findByTestId('spec-paused-banner')).textContent).toContain(REASON);
+    const banner = await screen.findByTestId('spec-paused-banner');
+    expect(banner.textContent).toContain(REASON);
+    const unpause = within(banner).getByRole('button', { name: 'Unpause…' });
+    await waitFor(() => expect(document.activeElement).toBe(unpause));
+    expect(screen.getByTestId('spec-pause-announcer').textContent).toBe('Spec paused');
+  });
+
+  it('an archived Spec offers no Pause… (pausing it is refused until it is restored) (ac-11)', async () => {
+    tagAc(AC(11));
+    server.paused = false;
+    server.archived = true;
+    renderPage();
+    await screen.findByTestId('spec-pause-announcer');
+    await waitFor(() => expect(api.fetchDoc).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Pause…' })).toBeNull();
   });
 
   it('a read-only reader sees the pause but neither action (ac-3, ac-11)', async () => {

@@ -26,6 +26,7 @@
 import { Link } from 'react-router-dom';
 import { Badge } from './ui';
 import { tenantPath } from '../utils/tenantUrl';
+import { formatWhen } from '../utils/format';
 
 interface SupersededByBannerProps {
   /** The successor's handle, e.g. `spec-510`. */
@@ -34,13 +35,6 @@ interface SupersededByBannerProps {
   supersededAt?: string | null;
   /** Why — the capped note recorded with the pointer. */
   note?: string | null;
-}
-
-function formatWhen(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /**

@@ -2,37 +2,35 @@
 //
 // ONE component for both Spec pages (DocDocument and the new-design SpecMapPage), so
 // the two cannot drift — the rule spec-535/521 settled for everything near the title.
-// Offered only on a Spec that is NOT paused: once it is, the action moves to the
-// paused banner's Unpause…, next to the reason it answers.
 //
-// Write affordance, so writers only (spec-596). A read-only reader gets nothing — not
-// a disabled control — because the byline separators are gated on each item existing.
-// State is OWNED BY THE PAGE: this reports upward via onChange and the page refetches,
-// the BylineSensitive pattern.
+// CALLERS GATE IT: render it only for a Spec that is neither paused (a paused Spec's
+// Unpause… sits on its banner, next to the reason it answers) nor archived (the
+// server refuses to pause an archived Spec: "restore it first"). The pages own that
+// gate because they also own the byline separator beside it.
+//
+// Write affordance, so writers only (spec-596): a read-only reader gets nothing — not
+// a disabled control. State is OWNED BY THE PAGE: this reports upward via onChange and
+// the page refetches, the BylineSensitive pattern. After a page-initiated unpause this
+// control replaces the banner's Unpause…, so it takes the focus hand-off (pauseHandoff).
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { PauseReasonDialog } from './PauseReasonDialog';
+import { notePauseAct, usePauseFocusOnMount } from './pauseHandoff';
 
-export function BylinePause({
-  docId,
-  title,
-  paused,
-  onChange,
-}: {
-  docId: string;
-  title: string;
-  paused: boolean;
-  onChange: () => void;
-}) {
-  const { canWrite } = useMemexAccess();
+export function BylinePause({ docId, title, onChange }: { docId: string; title: string; onChange: () => void }) {
+  const { canWrite } = useMemexAccess(useLocation().pathname);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  usePauseFocusOnMount(docId, 'unpaused', buttonRef);
 
-  if (!canWrite || paused) return null;
+  if (!canWrite) return null;
 
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setDialogOpen(true)}
         title="Pause — agents will stop and ask before working on this Spec. You can unpause any time."
@@ -45,7 +43,10 @@ export function BylinePause({
           mode="pause"
           docId={docId}
           title={title}
-          onDone={onChange}
+          onDone={() => {
+            notePauseAct(docId, 'paused');
+            onChange();
+          }}
           onClose={() => setDialogOpen(false)}
         />
       )}

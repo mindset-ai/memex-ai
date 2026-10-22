@@ -36,6 +36,7 @@ export function SpecTitleBanners({ doc, onChange }: { doc: DocWithGraph; onChang
           title={doc.title}
           pausedByName={doc.pausedByName ?? null}
           pausedLatestAt={doc.pausedLatestAt ?? null}
+          pausedAt={doc.pausedAt ?? null}
           pauseReason={doc.pauseReason ?? null}
           onChange={onChange}
         />
