@@ -351,12 +351,17 @@ function dataTransfer() {
 }
 
 /** Drag row `from`, then drop it on the upper or lower half of row `on` (the board's helper, spec-455). */
-function dragOnto(from: number, on: number, half: 'upper' | 'lower') {
+function dragOnto(
+  from: number,
+  on: number,
+  half: 'upper' | 'lower',
+  steps: ReadonlyArray<'dragOver' | 'drop'> = ['dragOver', 'drop'],
+) {
   const dt = dataTransfer();
   fireEvent.dragStart(rows()[from]!, { dataTransfer: dt });
   // jsdom drag events carry no pointer position and every rect is zeros, so a negative
   // clientY is a row's upper half and a positive one its lower half.
-  for (const type of ['dragOver', 'drop'] as const) {
+  for (const type of steps) {
     const target = rows()[on]!;
     const ev = createEvent[type](target, { dataTransfer: dt });
     Object.defineProperty(ev, 'clientY', { value: half === 'upper' ? -1 : 1 });
@@ -446,15 +451,46 @@ describe('spec-590 t-15: + New milestone', () => {
     await user.click(await screen.findByRole('button', { name: '+ New milestone' }));
     const dialog = await screen.findByRole('dialog', { name: 'New milestone' });
     await user.type(within(dialog).getByLabelText('Name'), 'Lantern rollout');
-    await user.type(within(dialog).getByLabelText('New tag in milestone'), 'lantern');
+    // t-28: the tag defaults to a slug of the Name, shown as its pill.
+    await waitFor(() => expect(dialog.querySelector('form')).toHaveAttribute('aria-busy', 'false'));
+    expect(within(dialog).getByTestId('new-milestone-tag-field')).toHaveTextContent('· will be created');
     await user.click(within(dialog).getByRole('button', { name: 'Create milestone' }));
 
     expect(await screen.findByTestId('milestone-page-stub')).toBeInTheDocument();
     expect(api.createMilestone).toHaveBeenCalledWith({
       title: 'Lantern rollout',
       ownerUserId: 'u-ada',
-      tag: { kind: 'new', value: 'lantern' },
+      tag: { kind: 'new', value: 'lantern-rollout' },
     });
+  });
+});
+
+describe('spec-590 t-28: the page aligns with the prototype', () => {
+  it('+ New milestone uses the default md size, and the page aligns left with a max width', async () => {
+    tagAc(AC(7));
+    api.fetchMilestones.mockResolvedValueOnce(three());
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+    const button = screen.getByTestId('new-milestone-button');
+    expect(button).toHaveClass('text-sm');
+    expect(button).not.toHaveClass('text-xs');
+    const page = screen.getByTestId('milestones-page');
+    expect(page).toHaveClass('max-w-6xl');
+    expect(page).not.toHaveClass('mx-auto');
+  });
+
+  it('each milestone is its own card under one column header, with the drop line in the gap between cards', async () => {
+    tagAc(AC(7));
+    api.fetchMilestones.mockResolvedValue(three());
+    renderPage();
+    await screen.findAllByTestId('milestone-row');
+    for (const r of rows()) expect(r).toHaveClass('rounded-lg', 'border');
+    expect(screen.getByTestId('milestones-list')).toHaveClass('space-y-1.5');
+    expect(screen.getByTestId('milestones-list-header')).toHaveTextContent(/#.*Milestone.*Stage.*Specs.*Target.*Status/);
+    dragOnto(2, 0, 'lower', ['dragOver']); // the gap between the first two cards
+    // Shown on the top edge of the lower card, lifted into the gap above it.
+    const line = within(rows()[1]!).getByTestId('milestone-drop-indicator');
+    expect(line).toHaveClass('-top-1');
   });
 });
 

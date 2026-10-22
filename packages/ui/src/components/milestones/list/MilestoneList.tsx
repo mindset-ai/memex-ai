@@ -16,6 +16,9 @@
 // No overflow container: the ⋯ menu opens in place (for tab order), and a scroll box
 // would clip it on the last rows. Narrow screens get a two-line row instead.
 //
+// t-28 (Will's visual review, 2026-10-22): each milestone is its own card under the one
+// column header, with a small gap between cards; the drop line sits in that gap.
+//
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
@@ -119,10 +122,11 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
   );
 
   return (
-    <div className="rounded-lg border border-edge-subtle">
+    <div>
       <div
         aria-hidden="true"
-        className={`${HEADER_GRID} px-3 py-2 border-b border-edge-subtle text-[11px] font-medium uppercase tracking-wider text-muted`}
+        data-testid="milestones-list-header"
+        className={`${HEADER_GRID} px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted`}
       >
         <span />
         <span className="text-right">#</span>
@@ -137,6 +141,7 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
         ref={listRef}
         aria-label="Milestones in priority order"
         data-testid="milestones-list"
+        className="space-y-1.5"
         onDragLeave={(e) => {
           // dragleave also fires crossing between rows; only leaving the list clears the line.
           const to = e.relatedTarget;

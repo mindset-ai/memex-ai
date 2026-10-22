@@ -57,6 +57,16 @@ export {
 
 export type MilestoneStage = 'plan' | 'in_progress';
 
+/**
+ * The stages in order, with their display labels: the ONE list the milestone page's
+ * stage bar and the Milestones list's stage pips both read (t-28), so spec-591 grows
+ * both to Sign off and Done here, in one place.
+ */
+export const MILESTONE_STAGES: ReadonlyArray<{ key: MilestoneStage; label: string }> = [
+  { key: 'plan', label: 'Plan' },
+  { key: 'in_progress', label: 'In progress' },
+];
+
 export interface MilestoneReference {
   kind: MilestoneReferenceKind;
   label: string;

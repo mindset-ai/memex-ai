@@ -2,17 +2,14 @@
 // the guide beside the bar). It shows where the milestone is; it is not navigation —
 // a stage changes only by Start milestone. The current stage carries aria-current="step".
 
-import type { MilestoneStage } from '../../../api/milestones';
+// The stages come from MILESTONE_STAGES, the list the Milestones list's pips read too (t-28).
 
-const STAGES: ReadonlyArray<{ key: MilestoneStage; label: string }> = [
-  { key: 'plan', label: 'Plan' },
-  { key: 'in_progress', label: 'In progress' },
-];
+import { MILESTONE_STAGES, type MilestoneStage } from '../../../api/milestones';
 
 export function MilestoneStageBar({ stage }: { stage: MilestoneStage }) {
   return (
     <ol aria-label="Stage" data-testid="milestone-stage-bar" className="flex items-center gap-1 text-xs font-medium">
-      {STAGES.map(({ key, label }) => {
+      {MILESTONE_STAGES.map(({ key, label }) => {
         const current = key === stage;
         return (
           <li

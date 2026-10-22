@@ -1,9 +1,11 @@
-// spec-590 t-15 — a milestone's people as avatars: the owner, then the assignees.
+// spec-590 t-15, t-28 — a milestone's people on its list row: "owner" and the owner's
+// avatar, then the assignee avatars, or "no assignees".
 //
-// Every avatar is the one spec-574 <Avatar>, labelled with the person's name, so a
-// milestone's people look as they do everywhere else. The owner is accountable for the
-// milestone and its ACs; the assignees build it. Assignees stack, three at most, then
-// "+N". Reusable by t-16's header.
+// The words "owner" and "no assignees" are visible text, not sr-only (t-28 item 4,
+// Will's visual review 2026-10-22), so a sighted reader can tell the owner, who is
+// accountable for the milestone and its ACs, from the assignees, who build it. Every
+// avatar is the one spec-574 <Avatar>, labelled with the person's name. Assignees
+// stack, three at most, then "+N".
 
 import { Avatar } from '../../ui/Avatar';
 import type { MilestonePerson } from '../../../api/milestones';
@@ -20,14 +22,15 @@ export function MilestonePeople({
   const shown = assignees.slice(0, SHOWN);
   const overflow = assignees.length - shown.length;
   return (
-    <span className="inline-flex items-center gap-2" data-testid="milestone-people">
-      {owner && (
-        <span className="inline-flex items-center" data-testid="milestone-owner">
-          <span className="sr-only">Owner</span>
-          <Avatar person={owner} size="sm" />
-        </span>
-      )}
-      {assignees.length > 0 && (
+    <span className="inline-flex flex-wrap items-center gap-1" data-testid="milestone-people">
+      <span className="inline-flex items-center gap-1" data-testid="milestone-owner">
+        <span>owner</span>
+        {owner ? <Avatar person={owner} size="sm" /> : <span>none</span>}
+      </span>
+      <span aria-hidden="true">·</span>
+      {assignees.length === 0 ? (
+        <span>no assignees</span>
+      ) : (
         <span className="inline-flex items-center" data-testid="milestone-assignees">
           <span className="sr-only">Assignees</span>
           <span className="flex -space-x-1.5">
