@@ -109,8 +109,8 @@ describe("buildDriftContext", () => {
     const result = await buildDriftContext("mx-uuid");
 
     expect(result.phase).toBe("specify");
-    // Headline count: 3 items across 2 standards.
-    expect(result.context).toContain("Open drift: 3 items across 2 standards.");
+    // Headline count: 3 items across 2 Standards (and no Spec — spec-583 t-15 counts both).
+    expect(result.context).toContain("Open drift: 3 items across 2 Standards and 0 Specs.");
     // Per-standard group headers (handle + title + counts).
     expect(result.context).toContain('## std-1 "Naming" — 1 observation, 1 proposal');
     expect(result.context).toContain('## std-9 "Infrastructure" — 1 observation');
@@ -153,7 +153,7 @@ describe("buildDriftContext", () => {
     );
 
     const result = await buildDriftContext("mx-uuid");
-    expect(result.context).toContain("Open drift: 1 item across 1 standard.");
+    expect(result.context).toContain("Open drift: 1 item across 1 Standard and 0 Specs.");
     expect(result.context).toContain('## std-1 "Naming" — 1 proposal');
     expect(result.context).toContain("PROPOSAL c-1 by Agent: Tighten the wording.");
     expect(result.context).toContain("Proposed new rule: x");
