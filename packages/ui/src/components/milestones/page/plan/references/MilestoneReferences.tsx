@@ -14,8 +14,11 @@
 //
 // t-30 item 19: quiet rows, not cards. Under a thin rule and the REFERENCES label, each
 // row is the kind (an accent label) · the linked label · the note, right-aligned and
-// muted. The add is a text link naming what can be referenced. The dialog it opens is
-// unchanged here (t-33 replaces it).
+// muted. The add is a text link naming what can be referenced.
+//
+// t-33: that link opens one inline row at the end of the list (AddReferenceRow), not a
+// dialog. While it is open the link is not offered again; after a save or a cancel,
+// focus goes back to it.
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -25,8 +28,8 @@ import {
 } from '../../../../../api/milestones';
 import { messageOf } from '../../messageOf';
 import { SectionHeading } from '../../SectionHeading';
-import { ReferenceDialog } from './ReferenceDialog';
-import { REFERENCE_KIND_LABELS, safeHref } from './referenceForm';
+import { AddReferenceRow } from './AddReferenceRow';
+import { REFERENCE_KIND_LABELS, safeHref } from './referenceLink';
 
 const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 
@@ -43,12 +46,28 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   const savingRef = useRef(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const addLinkRef = useRef<HTMLButtonElement>(null);
+  const capRef = useRef<HTMLParagraphElement>(null);
+  const returnFocus = useRef(false);
   const full = list.length >= MILESTONE_REFERENCE_LIMITS.count;
 
   // The server's list wins whenever nothing of ours is in flight.
   useEffect(() => {
     if (!savingRef.current) setList(references);
   }, [references]);
+
+  // The add link is back once the row closes: give it focus then. After the save that
+  // reaches 50 it is gone, so focus goes to the line saying why instead.
+  useEffect(() => {
+    if (adding || !returnFocus.current) return;
+    returnFocus.current = false;
+    (addLinkRef.current ?? capRef.current)?.focus();
+  }, [adding]);
+
+  const closeRow = () => {
+    returnFocus.current = true;
+    setAdding(false);
+  };
 
   /** Write `next`, built from the list as last written; throws the server's refusal. */
   const write = async (next: readonly MilestoneReference[]) => {
@@ -74,6 +93,13 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
     }
   };
 
+  /** Throws the server's refusal, which the row shows inline. */
+  const add = async (reference: MilestoneReference) => {
+    if (savingRef.current) return;
+    await write([...list, reference]);
+    closeRow();
+  };
+
   return (
     <section
       className="space-y-1.5 border-t border-edge-subtle pt-3"
@@ -93,14 +119,16 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
             onRemove={canWrite ? () => void remove(i) : undefined}
           />
         ))}
+        {canWrite && adding && <AddReferenceRow busy={saving} onSave={add} onCancel={closeRow} />}
       </ul>
       {error && (
         <p role="alert" className="text-xs text-status-danger-text">
           {error}
         </p>
       )}
-      {canWrite && !full && (
+      {canWrite && !full && !adding && (
         <button
+          ref={addLinkRef}
           type="button"
           onClick={() => setAdding(true)}
           disabled={saving}
@@ -110,18 +138,9 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
         </button>
       )}
       {canWrite && full && (
-        <p className="text-xs text-muted">{`A milestone has at most ${MILESTONE_REFERENCE_LIMITS.count} references.`}</p>
-      )}
-      {adding && (
-        <ReferenceDialog
-          existingCount={list.length}
-          onClose={() => setAdding(false)}
-          onSave={async (reference) => {
-            if (savingRef.current) return;
-            await write([...list, reference]);
-            setAdding(false);
-          }}
-        />
+        <p ref={capRef} tabIndex={-1} className="text-xs text-muted">
+          {`A milestone has at most ${MILESTONE_REFERENCE_LIMITS.count} references.`}
+        </p>
       )}
     </section>
   );
