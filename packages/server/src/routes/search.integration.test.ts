@@ -45,6 +45,8 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-64/acs/ac-${n}`;
 // spec-590 dec-17: ⌘K never lists one doc in both Jump to and content.
 const AC_590_51 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-51";
+// spec-590 t-29: searchMemex finds a Spec by its number; ⌘K's number jump is unchanged.
+const AC_590_52 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-52";
 
 interface ContentHit {
   kind: string;
@@ -481,13 +483,60 @@ describe("spec-191 — number jump is additive to jumpTo; content tier unchanged
     // Public shape preserved (no UUIDs leak through the jump lane).
     expect(jumpHit?.id).toBeUndefined();
 
-    // The content tier is unchanged: a bare digit has no FTS lexeme match against
-    // the seeded text, so the Spec does NOT appear as a content hit — the number
-    // jump never touched the semantic core.
+    // ⌘K's content tier is unchanged: the Spec does NOT appear as a content hit. Since
+    // spec-590 t-29 (ac-52) searchMemex resolves numbers too, through the same lookup;
+    // the route passes the jumpTo doc ids as excludeDocIds, so content never repeats it.
     const inContent = body.content.find((h) =>
       h.path.endsWith(`/specs/${numSpec.handle}`),
     );
     expect(inContent).toBeUndefined();
+  });
+});
+
+// spec-590 t-29 (ac-52): searchMemex now resolves a number with the Jump-to lane's own
+// lookup. ⌘K must not change: the number jump stays in jumpTo, at its spec-191 score,
+// and the content tier never lists the same Spec again (the dec-17 / t-27 rule).
+describe("spec-590 t-29 — ⌘K's number jump is unchanged and never repeated in content (ac-52)", () => {
+  it("a bare number, a short handle and a full handle list the Spec once, in jumpTo", async () => {
+    tagAc(AC_590_52);
+    tagAc(AC_590_51);
+    const numSpec = await createDocDraft(memexId, "Number jump dedupe target", "Body without any digit token.", "spec");
+    createdDocIds.push(numSpec.id);
+    const num = Number(numSpec.handle.split("-")[1]);
+    const isTarget = (h: ContentHit) => h.path.endsWith(`/specs/${numSpec.handle}`);
+
+    for (const [q, score] of [[String(num), 0.9], [`s${num}`, 0.9], [numSpec.handle, 1]] as const) {
+      const res = await req(searchUrl({ q }));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SearchEnvelope;
+      const jumpTo = (body.jumpTo as ContentHit[]).filter(isTarget);
+      expect(jumpTo, `"${q}"`).toHaveLength(1);
+      expect(jumpTo[0]).toMatchObject({ kind: "spec", score });
+      expect(body.content.filter(isTarget), `"${q}"`).toEqual([]);
+    }
+  });
+
+  // lookupByHandle used to take a doc's id from its LEFT-JOINed sections, so a doc with
+  // none (a new milestone, a section-less Spec) jumped with a NULL id. That NULL reached
+  // searchMemex's excludeDocIds as `NOT IN (NULL, …)`, which is never true, and emptied
+  // content for any query that also jumped to such a doc.
+  it("a section-less doc in jumpTo keeps its id, so content still lists the text hits", async () => {
+    tagAc(AC_590_52);
+    tagAc(AC_590_51);
+    const big = 70000 + Math.floor(Math.random() * 9000);
+    const [bare] = await db
+      .insert(documents)
+      .values({ memexId, handle: `spec-${big}`, title: "Section-less number target", docType: "spec" })
+      .returning({ id: documents.id });
+    createdDocIds.push(bare.id);
+    const byText = await createDocDraft(memexId, "Section-less neighbour", `Its text says ${big}.`, "spec");
+    createdDocIds.push(byText.id);
+
+    const res = await req(searchUrl({ q: String(big) }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SearchEnvelope;
+    expect((body.jumpTo as ContentHit[]).map((h) => h.path)).toContain(`${nsSlug}/main/specs/spec-${big}`);
+    expect(body.content.map((h) => h.path)).toEqual([`${nsSlug}/main/specs/${byText.handle}`]);
   });
 });
 

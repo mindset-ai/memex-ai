@@ -578,6 +578,23 @@ describe("the milestone page's Spec search", () => {
     });
   });
 
+  // t-29 / ac-52: Will found on int that typing a Spec's number found nothing here, while
+  // ⌘K found it. Most people search by number, and a number can be one or two digits.
+  it("finds a Spec by its number: a bare number, a short handle and a full handle", async () => {
+    tagAc(AC(16));
+    tagAc(AC(52));
+    const here = await createMs(home, owner);
+    const target = await makeSpec(home, "Numbered target", "No digit in this text.");
+    const n = target.handle.split("-")[1];
+    for (const q of [n, `s${n}`, `s-${n}`, target.handle]) {
+      const res = await call(member, "GET", at(home, `/milestones/${here.handle}/specs/search?q=${encodeURIComponent(q)}`));
+      expect(res.status).toBe(200);
+      const results = (await json(res)).results as Array<{ handle: string; action: string }>;
+      expect(results[0], `"${q}"`).toMatchObject({ handle: target.handle, action: "add" });
+      expect(results.filter((r) => r.handle === target.handle), `"${q}"`).toHaveLength(1);
+    }
+  });
+
   it("a Spec in an archived milestone is still offered as Move here, and says the milestone is archived", async () => {
     tagAc(AC(16));
     const word = `quillarc${run.replace(/[^a-z]/g, "")}`;

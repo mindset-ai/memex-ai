@@ -96,6 +96,22 @@ describe('searching Specs to add', () => {
     );
   });
 
+  // t-29: a Spec number can be one digit, and the server resolves it (ac-52), so the
+  // field sends any non-blank query — it sets no minimum length of its own.
+  it('a single-digit Spec number is sent as typed and its Spec is listed (ac-52)', async () => {
+    tagAc(AC(52));
+    tagAc(AC(16));
+    api.searchSpecsForMilestone.mockResolvedValue([result(7)]);
+    const user = userEvent.setup();
+    renderSpecs();
+
+    await search(user, '7');
+    await waitFor(() => expect(api.searchSpecsForMilestone).toHaveBeenLastCalledWith('ms-4', '7'));
+    const row = await screen.findByTestId('milestone-spec-search-result');
+    expect(row).toHaveAttribute('data-handle', 'spec-7');
+    expect(row).toHaveTextContent('Found Spec 7');
+  });
+
   it('Add puts the Spec in the milestone and tracks via search (ac-3)', async () => {
     tagAc(AC(3));
     api.searchSpecsForMilestone.mockResolvedValue([result(21)]);
