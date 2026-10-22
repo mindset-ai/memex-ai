@@ -83,7 +83,7 @@ describe("spec-535 t-3: the sensitivity fields on the web surface", () => {
 
   it("ac-7: neither endpoint accepts a reason in its body", async () => {
     tagAc(AC(7));
-    // The archive endpoint two blocks up DOES read `body.reason` — that is the
+    // The archive endpoint further up documents.ts DOES read `body.reason` — that is the
     // shape this Spec deliberately did not copy (dec-1: public Memex, std-31).
     // A source guard, because a body field that is never read is invisible at
     // runtime; the failure mode is someone adding it back "for symmetry".

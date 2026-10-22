@@ -8,6 +8,8 @@ import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "./mutate.
 // spec-566 t-7 (dec-10) — the done-gate refuses at this seam.
 import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import { assertDoneGateClear, countGateOverridesForBriefs } from "./done-gate.js";
+// spec-589 t-7 — getDoc's derived pause fields (who paused it, why).
+import { latestPauseByDoc } from "./spec-pause.js";
 // spec-566 t-8 (dec-9) — reopening a closed Spec is recorded, or refused.
 import {
   ReopenNeedsReasonError,
@@ -1025,6 +1027,14 @@ export async function getDoc(
     /** spec-566 dec-9 (t-8) — reopens on this Spec, for the same four row-fed
      *  coverage surfaces `gateOverrides` serves. */
     reopens: number;
+    // spec-589 t-7 (dec-2, dec-4): who paused this Spec, when and why — the latest
+    // `paused` journal row, for the banner. All null when the Spec is not paused;
+    // `pausedAt` itself rides along on `...doc`. A re-pause keeps `pausedAt` (the
+    // pause's start) and moves these to the newest row; `pausedLatestAt` is the date the
+    // agent header line shows (dec-5), so the banner tells the same story.
+    pausedByName: string | null;
+    pauseReason: string | null;
+    pausedLatestAt: Date | null;
   }
 > {
   const idMatch = isUuid(idOrHandle)
@@ -1110,6 +1120,11 @@ export async function getDoc(
     );
   const replacesHandles = predecessors.map((p) => p.handle).sort();
 
+  // spec-589 t-7 (dec-4): the who and why of a pause live only in the journal. Looked
+  // up only while `paused_at` is set — an unpaused Spec's past pauses are history, not
+  // a pause — so an unpaused read costs no query [std-39].
+  const pause = doc.pausedAt ? (await latestPauseByDoc(memexId, [doc.id])).get(doc.id) : undefined;
+
   return {
     ...doc,
     sections,
@@ -1120,6 +1135,9 @@ export async function getDoc(
     replacesHandles,
     gateOverrides: (await countGateOverridesForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
     reopens: (await countReopensForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
+    pausedByName: pause?.byName ?? null,
+    pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
   };
 }
 

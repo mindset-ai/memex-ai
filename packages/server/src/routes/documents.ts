@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   listDocs,
   getDoc,
@@ -16,6 +16,17 @@ import { placeSpecs, type PlacementTarget } from "../services/board-placement.js
 import { canWriteMemex } from "../mcp/auth.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+// spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
+// batched who-and-why lookup the board read attaches to paused rows.
+import {
+  latestPauseByDoc,
+  pauseSpec,
+  unpauseSpec,
+  type PauseCtx,
+  type PauseInfo,
+} from "../services/spec-pause.js";
+import { actorCtx } from "../services/actor.js";
+import { isUuid } from "../services/shared/identifiers.js";
 import { moveDoc } from "../services/doc-move.js";
 import { splitSection, updateSection } from "../services/sections.js";
 import { listDecisions } from "../services/decisions.js";
@@ -257,19 +268,33 @@ docs.get("/", async (c) => {
     ...(handleFilter ? { handles: handleFilter } : {}),
   });
 
+  // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
+  // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
+  // batched query for the PAUSED rows only, and not at all when none is paused, so an
+  // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
+  // paused — so the client never reads `undefined` as "not paused" by accident.
+  const pauses = await latestPauseByDoc(
+    memexId,
+    result.filter((d) => d.pausedAt).map((d) => d.id),
+  );
+  const withPause = result.map((d) => ({
+    ...d,
+    ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+  }));
+
   // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
   // batch round-trip (mirrors includeAssignees) so the React cards render tags
   // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
   // paying for the join.
-  if (includeTags && result.length > 0) {
+  if (includeTags && withPause.length > 0) {
     const tagsByDoc = await listDocTagsForDocs(
       memexId,
-      result.map((d) => d.id),
+      withPause.map((d) => d.id),
     );
-    const withTags = result.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
+    const withTags = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
     return c.json(withTags);
   }
-  return c.json(result);
+  return c.json(withPause);
 });
 
 // spec-136 t-4: the Memex's whole tag catalogue, for the picker type-ahead.
@@ -567,6 +592,81 @@ docs.post("/:id/restore", async (c) => {
   const updated = await restoreDoc(memexId, id, restCtx(c));
   return c.json(updated);
 });
+
+// spec-589 t-7 (dec-2, ac-22) — pause and unpause from the web: the card menu and the
+// Spec page's Pause… / Unpause… both land here. Mounted on the doc router beside
+// /sensitive (below) for the same reason (RESERVED_API_ROOTS), and gated the same way:
+//   • requireMemexId — the confirmed-member write gate [std-4]; a non-member never
+//     reaches the handler (the strict session's 404, std-7);
+//   • a signed-in visitor of a PUBLIC Memex is refused by spec-596's REST write gate
+//     with 403 before this runs. Deliberately NOT opted out with allowReadOnlyWrites:
+//     a pause is a write, and the caller can already read the Memex, so 403 hides
+//     nothing (spec-596 dec-1/dec-2);
+//   • the service looks the Spec up inside this Memex, so another Memex's document, or
+//     a missing one, is a NotFoundError → 404 [std-7]. A non-id is screened to the same
+//     404 here, before it can reach a uuid column as a 500.
+// Body: { reason } (1–280 characters, validated by the service → 400). The reason is
+// user text and public in this Memex; the dialog's placeholder carries std-31's warning.
+// Never stopped: the workable gate (dec-1) sits on the agent seam, not on REST.
+docs.post("/:id/pause", async (c) => {
+  const { memexId, id, reason, ctx } = await pauseRequestOf(c);
+  const { doc } = await pauseSpec(memexId, id, reason, ctx);
+  return c.json(doc);
+});
+
+docs.post("/:id/unpause", async (c) => {
+  const { memexId, id, reason, ctx } = await pauseRequestOf(c);
+  // Unpausing a Spec that is not paused is the service's documented no-op: 200, the
+  // unchanged row, nothing written.
+  const { doc } = await unpauseSpec(memexId, id, reason, ctx);
+  return c.json(doc);
+});
+
+const DOCUMENT_NOT_FOUND = "Document not found";
+
+/**
+ * The board row's pause fields from its latest `paused` journal row, or all null when
+ * the Spec is not paused. `pausedLatestAt` is that row's time: the date the agent
+ * header line shows (dec-5), so the pill and the agent tell the same story after a
+ * re-pause, while `pausedAt` (on the row) stays the start of the open pause.
+ */
+function pauseFieldsOf(pause: PauseInfo | undefined): {
+  pausedByName: string | null;
+  pauseReason: string | null;
+  pausedLatestAt: Date | null;
+} {
+  return {
+    pausedByName: pause?.byName ?? null,
+    pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
+  };
+}
+
+/**
+ * The parts of a pause / unpause request, gated and shaped. The ctx is built with
+ * `actorCtx`, not `restCtx`: the pause services REQUIRE a channel [std-32], and
+ * restCtx's unauthenticated branch returns `{}`. Behind the strict session a user is
+ * always resolved; were one ever missing, the act is refused (std-7's 404) rather
+ * than journaled unattributed.
+ */
+async function pauseRequestOf(c: Context<Env>): Promise<{
+  memexId: string;
+  id: string;
+  reason: string;
+  ctx: PauseCtx;
+}> {
+  const memexId = requireMemexId(c);
+  const user = c.get("user") as User | undefined;
+  if (!user) throw new NotFoundError("Not found");
+  const id = c.req.param("id") ?? "";
+  // A constant message: the caller's input is not echoed back.
+  if (!isUuid(id)) throw new NotFoundError(DOCUMENT_NOT_FOUND);
+  const body = await parseJsonBodyOrNull<{ reason?: unknown }>(c);
+  const reason = requireStringType(body?.reason, "reason", {
+    message: "Body must include a 'reason' string",
+  });
+  return { memexId, id, reason, ctx: actorCtx(user, "rest_ui") };
+}
 
 // spec-535 (dec-4) — the byline control's two verbs. Mounted on the existing doc
 // router rather than a new flat `/api/<root>` so RESERVED_API_ROOTS cannot bite:
