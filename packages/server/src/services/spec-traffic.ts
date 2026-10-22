@@ -55,6 +55,7 @@ import { markPresent } from "./presence.js";
 import { checkoutEffectOf, enforceCheckoutGate, isCheckoutGated } from "./checkout-gate.js";
 import { buildDocRef } from "../mcp/refs.js";
 import { enforcePhaseGate } from "./phase-gate.js";
+import { enforceWorkableGate } from "./workable-gate.js";
 import { recordCadenceBytes } from "./guidance-cadence.js";
 // Type-only imports — erased at compile time, so no runtime cycle with
 // agent/tool-specs.ts (which imports this module's consumers).
@@ -157,6 +158,25 @@ export async function observeSpecTraffic(event: SpecTrafficEvent): Promise<void>
 }
 
 /**
+ * spec-589 t-4: `ctx` with each ref resolved at most once, for the three gates that
+ * run back to back ahead of the handler (workable, checkout, phase) [per std-39]. The
+ * only write between them is the checkout stamp, and no later gate reads the checkout
+ * columns, so a second resolve of the same ref could only repeat the first. The
+ * handler keeps the caller's own `resolveRef`, so it still reads the Spec fresh.
+ */
+function withSharedResolve(ctx: ToolCtx): ToolCtx {
+  const resolves = new Map<string, ReturnType<ToolCtx["resolveRef"]>>();
+  return {
+    ...ctx,
+    resolveRef: (ref) => {
+      const pending = resolves.get(ref) ?? ctx.resolveRef(ref);
+      resolves.set(ref, pending);
+      return pending;
+    },
+  };
+}
+
+/**
  * The channel-neutral seam (dec-5): BOTH tool surfaces — the MCP wrap
  * (mcp/tools.ts) and the in-app agent loop (agent/tools.ts →
  * executeServerTool) — execute their tool handlers through this one
@@ -201,16 +221,25 @@ export async function runToolWithSpecTraffic(
       target = { memexId, docId };
     },
   };
+  // spec-589 dec-1 (t-4): the workable gate runs FIRST. A call that does work on a
+  // Spec that can't be worked on right now (paused, and this user hasn't proceeded)
+  // throws the stop text here — before the checkout gate, so a stopped call writes
+  // nothing and stamps no checkout. The three gates share one memoised resolve, so
+  // the Spec row the workable gate reads `paused_at` from is the one the checkout and
+  // phase gates would have resolved anyway: zero extra queries on an unpaused Spec
+  // (c-7) — one resolve fewer than before the gate, since the phase gate shares it too.
+  const gateCtx = withSharedResolve(ctx);
+  await enforceWorkableGate(spec.name, input, gateCtx);
   // spec-371 (dec-11): enforce the checkout gate BEFORE the handler writes. A
   // recent-colleague collision throws the agent-actionable takeover error here, so
   // the mutation never runs; otherwise this stamps the implicit checkout/refresh.
-  const checkedOutRef = await enforceCheckoutGate(spec.name, input, ctx);
+  const checkedOutRef = await enforceCheckoutGate(spec.name, input, gateCtx);
   // spec-464 dec-2: refuse an ahead-of-phase agent call BEFORE the handler
   // writes (enforcePhaseGate throws the teaching refusal), or capture an
   // advisory/nudge note to fold into the response for allowed-but-off-home
   // calls (draft planning nudge dec-3/5; behind-phase advisory dec-21). The
   // human web UI (rest_ui) is exempt inside the gate.
-  const phaseNote = await enforcePhaseGate(spec.name, input, ctx);
+  const phaseNote = await enforcePhaseGate(spec.name, input, gateCtx);
   const handlerText = await spec.handler(input, wrappedCtx);
   const text = phaseNote ? `${phaseNote}\n\n${handlerText}` : handlerText;
   // spec-511: tell the surface the call checked its Spec out or released it. Only

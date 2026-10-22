@@ -402,10 +402,13 @@ export async function hasPauseOverride(
   userId: string | null | undefined,
 ): Promise<boolean> {
   if (!userId) return false;
-  const latestPause = sql`(
+  // The floor is '-infinity' when no `paused` row exists (a flag set with nothing on
+  // the record): `created_at > NULL` would match nothing, leaving a caller with no way
+  // past a pause that proceed was written for (spec-589 t-4 review L2).
+  const latestPause = sql`COALESCE((
     SELECT max(p.created_at) FROM spec_lifecycle_events p
     WHERE p.memex_id = ${memexId} AND p.brief_id = ${docId} AND p.kind = 'paused'
-  )`;
+  ), '-infinity'::timestamptz)`;
   const [hit] = await runWithMemexId(memexId, async () =>
     db
       .select({ id: specLifecycleEvents.id })
