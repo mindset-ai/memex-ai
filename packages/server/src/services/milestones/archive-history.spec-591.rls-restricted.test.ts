@@ -3,15 +3,18 @@
 //
 // Runs ONLY under vitest.rls.config.ts, where the Drizzle singleton connects as the
 // RLS-subject role production uses (std-36: ENABLE, never FORCE, so the owner suite
-// bypasses RLS). It proves archiveDoc / restoreDoc read the Spec's milestone binding and
-// write the history row inside their transaction under the Memex's tenant context, and
-// that a same-named tag in another Memex records nothing there.
+// bypasses RLS). It proves:
+//   - archiveDoc / restoreDoc set the Memex's tenant context THEMSELVES: called with no
+//     tenant context in force, as here, every read under RLS would see nothing (the doc
+//     would be a not-found and no history row could be written) unless the service sets it;
+//   - the binding read and the history row stay in the Spec's own Memex: a stray link to
+//     another Memex's bound tag records nothing on that Memex's milestone.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { db, runWithMemexId } from "../../db/connection.js";
-import { milestoneEvents } from "../../db/schema.js";
+import { db, memexContext, runWithMemexId } from "../../db/connection.js";
+import { documentTags, milestoneEvents } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 import { archiveDoc, restoreDoc } from "../documents.js";
 import { setTagOnDoc } from "../tags.js";
@@ -30,7 +33,7 @@ async function member(fx: MilestoneFixtureMemex, value: string) {
   const spec = await seedSpec(fx.memexId);
   const head = await runWithMemexId(fx.memexId, () => findMilestone(fx.memexId, ms.handle));
   await setTagOnDoc(ctx, fx.memexId, spec.id, head.tag, fx.actor.id);
-  return { ms, spec, ctx };
+  return { ms, spec, ctx, tagId: head.tag.id };
 }
 
 const archiveKinds = async (fx: MilestoneFixtureMemex, milestoneId: string) =>
@@ -52,13 +55,19 @@ afterAll(async () => {
 });
 
 describe("spec-591 t-5 under memex_app", () => {
-  it("archive and restore write the member Spec's history in its own Memex only", async () => {
+  it("archive and restore set the tenant context themselves and write the member Spec's history in its own Memex only", async () => {
     tagAc(AC_19);
     const own = await member(a, "rls-archive");
     const foreign = await member(b, "rls-archive");
+    // A stray link from A's Spec to B's bound tag (single-column FKs allow it).
+    await runWithMemexId(a.memexId, async () =>
+      db.insert(documentTags).values({ memexId: a.memexId, docId: own.spec.id, tagId: foreign.tagId }),
+    );
 
-    await runWithMemexId(a.memexId, () => archiveDoc(a.memexId, own.spec.id, own.ctx, "Tenant-scoped"));
-    await runWithMemexId(a.memexId, () => restoreDoc(a.memexId, own.spec.id, own.ctx));
+    // No tenant context in force: the service must set its own.
+    expect(memexContext.getStore()?.memexId).toBeUndefined();
+    await archiveDoc(a.memexId, own.spec.id, own.ctx, "Tenant-scoped");
+    await restoreDoc(a.memexId, own.spec.id, own.ctx);
 
     expect(await archiveKinds(a, own.ms.id)).toEqual([
       ["spec_archived", own.spec.id, "Tenant-scoped", a.actor.name],

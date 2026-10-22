@@ -104,6 +104,15 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     case "spec_joined":
     case "spec_left":
       return `${e.kind === "spec_joined" ? "Spec joined" : "Spec left"} ${e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)"}`;
+    // spec-591 dec-8: a member Spec archived by any route (won't do at sign-off is an archive
+    // marked so), or restored, a member again. The reason rides the line's own `reason:`.
+    case "spec_archived": {
+      const via = (e.toValue as { via?: unknown } | null)?.via;
+      const ref = e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)";
+      return `Spec archived ${ref}${via === "wont_do" ? " (won't do)" : ""}`;
+    }
+    case "spec_restored":
+      return `Spec restored ${e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)"}, a member again`;
     case "started":
       return "started; the original plan was recorded";
     case "archived":
