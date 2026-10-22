@@ -10,6 +10,9 @@
 // Not here: stage filters (spec-592) and the Done tab (spec-591).
 //
 // App.tsx routes `milestones` here behind MilestonesRouteGate (t-14).
+//
+// t-28 (Will's visual review, 2026-10-22): left-aligned with a max width, as the Specs and
+// Drift pages are, and "+ New milestone" at the default size, as "+ New Spec" is.
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -35,13 +38,13 @@ export function Milestones() {
   if (state.status === 'off') return <MilestonesSwitchedOff />;
 
   const newButton = canWrite ? (
-    <Button type="button" size="sm" onClick={() => setCreating(true)} data-testid="new-milestone-button">
+    <Button type="button" onClick={() => setCreating(true)} data-testid="new-milestone-button">
       + New milestone
     </Button>
   ) : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-6 space-y-4" data-testid="milestones-page">
+    <div className="max-w-6xl px-6 py-6 space-y-4" data-testid="milestones-page">
       <PageHeader title="Milestones" actions={items.length > 0 ? newButton : null} />
 
       {/* Announces each move to screen readers; always mounted so the first move is heard. */}

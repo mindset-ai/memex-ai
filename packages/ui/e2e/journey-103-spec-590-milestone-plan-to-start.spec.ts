@@ -297,12 +297,21 @@ test(T1, async ({ page, resources }) => {
     const dialog = page.getByRole("dialog", { name: "New milestone" });
     await expect(dialog).toBeVisible();
     await dialog.getByTestId("new-milestone-name").fill(TITLE);
-    const ownerSelect = dialog.getByTestId("new-milestone-owner");
-    await expect(ownerSelect.locator("option", { hasText: OWNER_NAME })).toHaveCount(1, { timeout: PAGE_MS });
-    await ownerSelect.selectOption({ label: OWNER_NAME });
-    await dialog.getByRole("checkbox", { name: ASSIGNEE_NAME, exact: true }).check();
-    await expect(dialog.getByRole("radio", { name: "New tag" })).toBeChecked();
-    await dialog.getByTestId("new-milestone-new-tag").fill(TAG_VALUE);
+    // t-28: owner and assignees are chosen with the shared people picker, by search.
+    const ownerPicker = dialog.getByTestId("new-milestone-owner");
+    await ownerPicker.getByRole("button", { name: "Change" }).click();
+    await ownerPicker.getByRole("textbox", { name: "Filter people" }).fill(OWNER_NAME);
+    await ownerPicker.getByRole("option", { name: OWNER_NAME, exact: true }).click({ timeout: PAGE_MS });
+    await expect(ownerPicker).toContainText(OWNER_NAME);
+    const assigneePicker = dialog.getByTestId("new-milestone-assignees");
+    await assigneePicker.getByRole("button", { name: "+ Assign" }).click();
+    await assigneePicker.getByRole("textbox", { name: "Filter people" }).fill(ASSIGNEE_NAME);
+    await assigneePicker.getByRole("option", { name: ASSIGNEE_NAME, exact: true }).click({ timeout: PAGE_MS });
+    await expect(assigneePicker.getByRole("button", { name: `Remove ${ASSIGNEE_NAME}` })).toBeVisible();
+    // t-28: the tag defaults to a slug of the Name (TITLE slugs to TAG_VALUE), shown as its pill.
+    const tagField = dialog.getByTestId("new-milestone-tag-field");
+    await expect(tagField.getByTestId("tag-chip")).toHaveAttribute("title", TAG_TEXT);
+    await expect(tagField).toContainText("will be created");
     await expect(dialog.getByTestId("new-milestone-target")).toHaveValue("");
 
     const created = saved(page, "POST", `/${ns}/${mx}/milestones`);

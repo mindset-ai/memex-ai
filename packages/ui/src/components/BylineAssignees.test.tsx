@@ -159,6 +159,47 @@ describe('BylineAssignees (spec-159)', () => {
     expect(unassignUser).toHaveBeenCalledWith('d1', 'u1');
   });
 
+  it('spec-590 t-28: the roster shows names, and a filter field narrows it', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-2');
+    fetchDocAssignees.mockResolvedValue([]);
+    listTeamMembersApi.mockResolvedValue([
+      { userId: 'u-bob', email: 'bob@x.com', name: 'Bob Ferro', role: 'member', joinedAt: '2026-01-01T00:00:00Z' },
+      { userId: 'u-carol', email: 'carol@x.com', name: 'Carol Imre', role: 'member', joinedAt: '2026-01-01T00:00:00Z' },
+    ]);
+
+    render(<BylineAssignees docId="d1" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /\+ assign/i }));
+    expect(await screen.findByRole('option', { name: 'Bob Ferro' })).toBeInTheDocument();
+    expect(screen.queryByText('bob@x.com')).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Filter people' }), 'car');
+    expect(screen.queryByRole('option', { name: 'Bob Ferro' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Carol Imre' }));
+    expect(assignUser).toHaveBeenCalledWith('d1', 'u-carol');
+  });
+
+  it('spec-590 t-28: after a pick, focus is on "+ Assign" once the write settles, never lost to the page', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-2');
+    let settle!: () => void;
+    assignUser.mockReturnValueOnce(new Promise<void>((r) => (settle = r)));
+    listTeamMembersApi.mockResolvedValue([
+      { userId: 'u-bob', email: 'bob@x.com', name: 'Bob Ferro', role: 'member', joinedAt: '2026-01-01T00:00:00Z' },
+    ]);
+
+    render(<BylineAssignees docId="d1" />);
+    const user = userEvent.setup();
+    const pill = await screen.findByRole('button', { name: /\+ assign/i });
+    await user.click(pill);
+    await user.click(await screen.findByRole('option', { name: 'Bob Ferro' }));
+    // While the write is in flight the pill stays focusable (aria-disabled), so focus holds.
+    expect(pill).not.toBeDisabled();
+    expect(pill).toHaveFocus();
+    settle();
+    await waitFor(() => expect(pill).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(pill).toHaveFocus();
+  });
+
   it('hides "Assign me" when the session user is already assigned (matched by id)', async () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-159/acs/ac-21');
     fetchDocAssignees.mockResolvedValue([

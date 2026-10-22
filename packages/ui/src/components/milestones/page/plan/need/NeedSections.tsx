@@ -150,10 +150,10 @@ function NewSectionForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onDone}>
+        <Button type="button" variant="secondary" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" disabled={saving}>
           Add section
         </Button>
       </div>

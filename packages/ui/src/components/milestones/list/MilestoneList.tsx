@@ -16,6 +16,9 @@
 // No overflow container: the ⋯ menu opens in place (for tab order), and a scroll box
 // would clip it on the last rows. Narrow screens get a two-line row instead.
 //
+// t-28 (Will's visual review, 2026-10-22): each milestone is its own card under the one
+// column header, with a small gap between cards; the drop line sits in that gap.
+//
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
@@ -74,6 +77,29 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
     setHoverGap(null);
   };
 
+  /** Commit a drop of the dragged row into `gap`, if that moves it. */
+  const dropInto = (e: DragEvent<HTMLElement>, gap: number | null) => {
+    const draggedId = e.dataTransfer.getData('text/plain') || draggingId;
+    endDrag();
+    const dragged = items.find((m) => m.id === draggedId);
+    const target = dragged && gap !== null ? dragRankTarget(items, dragged.id, gap) : null;
+    if (dragged && target) onMove(dragged, target);
+  };
+
+  // The gaps between cards belong to no row, so the list itself takes a drop there,
+  // into the gap the line was last drawn in (t-28 review H1). A drop ON a row is the
+  // row's own; the list handles only what lands on it directly.
+  const listDragOver = (e: DragEvent<HTMLOListElement>) => {
+    if (draggingId === null || e.target !== e.currentTarget) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  };
+  const listDrop = (e: DragEvent<HTMLOListElement>) => {
+    if (draggingId === null || e.target !== e.currentTarget) return;
+    e.preventDefault();
+    dropInto(e, hoverGap);
+  };
+
   // The line shows only where a drop would actually move the row.
   const lineAt =
     draggingId !== null && hoverGap !== null && dragRankTarget(items, draggingId, hoverGap) !== null ? hoverGap : null;
@@ -95,12 +121,7 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
     },
     onDrop: (e) => {
       e.preventDefault();
-      const draggedId = e.dataTransfer.getData('text/plain') || draggingId;
-      const gap = gapOf(e, i);
-      endDrag();
-      const dragged = items.find((m) => m.id === draggedId);
-      const target = dragged ? dragRankTarget(items, dragged.id, gap) : null;
-      if (dragged && target) onMove(dragged, target);
+      dropInto(e, gapOf(e, i));
     },
   });
 
@@ -119,10 +140,11 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
   );
 
   return (
-    <div className="rounded-lg border border-edge-subtle">
+    <div>
       <div
         aria-hidden="true"
-        className={`${HEADER_GRID} px-3 py-2 border-b border-edge-subtle text-[11px] font-medium uppercase tracking-wider text-muted`}
+        data-testid="milestones-list-header"
+        className={`${HEADER_GRID} px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted`}
       >
         <span />
         <span className="text-right">#</span>
@@ -137,6 +159,9 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
         ref={listRef}
         aria-label="Milestones in priority order"
         data-testid="milestones-list"
+        className="space-y-1.5"
+        onDragOver={listDragOver}
+        onDrop={listDrop}
         onDragLeave={(e) => {
           // dragleave also fires crossing between rows; only leaving the list clears the line.
           const to = e.relatedTarget;
