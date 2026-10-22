@@ -8,10 +8,16 @@
 //
 // Read-only visitors see the same content with no write affordance. The handoff box is
 // for writers too: its prompt sends a coding agent to tag and draft Specs.
+//
+// t-30: the prototype's layout. The left column is the wider one's partner (1 : 1.25),
+// each section under a small uppercase label with its helper line; the Start box sits at
+// the top of the right column, above the search, so a long Spec list never pushes it
+// off screen (item 21).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { getCurrentTenant } from '../../../../utils/tenantUrl';
 import { memexRef, milestoneCanonicalRef, milestoneTagText } from '../milestoneLinks';
+import { SectionHeading } from '../SectionHeading';
 import { MilestoneAcs } from './acs/MilestoneAcs';
 import { AgentHandoffBox } from './handoff/AgentHandoffBox';
 import { NeedSections, type NewNeedSection } from './need/NeedSections';
@@ -31,12 +37,18 @@ export interface MilestonePlanViewProps {
 export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection }: MilestonePlanViewProps) {
   const tenant = getCurrentTenant();
   return (
-    <div data-testid="milestone-plan-view" className="grid gap-8 lg:grid-cols-2">
+    <div
+      data-testid="milestone-plan-view"
+      className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
+    >
       <div className="min-w-0 space-y-8">
         <section className="space-y-3" aria-labelledby="milestone-need-heading" data-testid="milestone-need">
-          <h2 id="milestone-need-heading" className="text-base font-semibold text-heading">
+          <SectionHeading
+            id="milestone-need-heading"
+            helper="A document with sections, like a Spec's narrative. Link the research behind it."
+          >
             Need
-          </h2>
+          </SectionHeading>
           <NeedSections sections={milestone.sections} canWrite={canWrite} onAddSection={onAddSection} />
           <MilestoneReferences
             handle={milestone.handle}
@@ -47,7 +59,8 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
         </section>
         <MilestoneAcs handle={milestone.handle} acs={milestone.acs} canWrite={canWrite} onChanged={onChanged} />
       </div>
-      <div className="min-w-0 space-y-6">
+      <div className="min-w-0 space-y-6" data-testid="milestone-plan-right">
+        <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />
         <SpecsInOrder milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
         {canWrite && (
           <AgentHandoffBox
@@ -56,7 +69,6 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
             memex={memexRef(tenant)}
           />
         )}
-        <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />
       </div>
     </div>
   );

@@ -81,6 +81,24 @@ describe('the coding-agent handoff box', () => {
     expect(within(box).getByRole('button', { name: /Copy prompt for a coding agent/ })).toBeInTheDocument();
   });
 
+  it("takes std-23's agent accent: a dashed agent border, a faint agent wash, the bold line and the explanation (t-30 item 24, ac-4)", () => {
+    tagAc(AC(4));
+    tagAc(AC(41));
+    renderBox();
+    const box = screen.getByTestId('milestone-agent-handoff');
+    expect(box.className).toContain('border-dashed');
+    expect(box.className).toContain('border-agent/55');
+    expect(box.className).toMatch(/bg-agent\//);
+    expect(box.querySelector('strong')).toHaveTextContent(
+      "Specs that don't exist yet are written by the people who build them.",
+    );
+    expect(box).toHaveTextContent(
+      "The prompt hands the need to an engineer's coding agent. It reads the milestone and the code, checks which Specs already exist, and drafts the rest with them.",
+    );
+    expect((seen.props as PromptButtonProps).variant).toBe('agent');
+    expect((seen.props as PromptButtonProps).linkText).toBe('Copy prompt for a coding agent');
+  });
+
   it("wires the PromptButton to the Scaffold's node by id, with the milestone's context and the Org's appends (ac-41)", () => {
     tagAc(AC(41));
     org.blocks = [ORG_BLOCK];

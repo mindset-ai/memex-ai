@@ -10,6 +10,12 @@
 // appends for this button (std-23's Org extension) come from useOrgScaffoldBlocks, as on
 // the Spec page, so an Org's guidance reaches the copied prompt.
 // A copy is tracked as milestone.prompt_copied, with no props (the registry's wording).
+//
+// t-30 item 24: the box takes the prototype's styling, which follows std-23's violet agent
+// accent: a dashed agent-tinted border and a faint agent wash, the bold line, then the
+// explanation, then the PromptButton. The button keeps PromptButton's sentence form (its
+// link text is "Copy prompt for a coding agent"): an outline-button look would need a new
+// PromptButton prop, which is outside this task (reported to the orchestrator).
 
 import { PromptButton } from '../../../../PromptButton';
 import { useOrgScaffoldBlocks } from '../../../../../hooks/useOrgScaffoldBlocks';
@@ -34,11 +40,20 @@ export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxPro
     <section
       aria-label="Specs for a coding agent"
       data-testid="milestone-agent-handoff"
-      className="space-y-1 rounded-lg border border-edge-subtle px-4 py-3"
+      className="space-y-2 rounded-lg border border-dashed border-agent/55 bg-agent/[0.04] px-4 py-3.5"
     >
-      <p className="text-sm text-secondary">Specs that don&apos;t exist yet are written by the people who build them.</p>
+      <p className="text-sm">
+        <strong className="font-semibold text-heading">
+          Specs that don&apos;t exist yet are written by the people who build them.
+        </strong>
+      </p>
+      <p className="text-sm text-secondary">
+        The prompt hands the need to an engineer&apos;s coding agent. It reads the milestone and the code, checks which
+        Specs already exist, and drafts the rest with them.
+      </p>
       <PromptButton
         buttonId={MILESTONE_PROMPT_BUTTON_ID}
+        variant="agent"
         context={{ milestoneRef, tag, memex }}
         orgBlocks={orgBlocks}
         linkText="Copy prompt for a coding agent"

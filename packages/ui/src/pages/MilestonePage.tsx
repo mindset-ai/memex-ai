@@ -11,7 +11,12 @@
 //
 // The need's suggested-section chips write through the milestone's own sections route
 // (addMilestoneSection, ac-15); the reload after it coalesces with the stream's echo.
+//
+// t-30 item 13: AppShell draws this page with the doc-page chrome, whose content area
+// does not scroll by itself (a Spec page's DocumentShell scrolls its own panes), so the
+// page is its own scroll container, left-aligned like a Spec page.
 
+import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { addMilestoneSection } from '../api/milestones';
 import { Button } from '../components/ui/Button';
@@ -26,16 +31,16 @@ export function MilestonePage() {
   const { canWrite } = useMemexAccess();
   const { state, reload, hold } = useMilestoneDetail(handle);
 
-  if (state.status === 'off') return <MilestonesSwitchedOff />;
-  if (state.status === 'notFound') return <MilestoneNotFound />;
+  if (state.status === 'off') return <Scroll><MilestonesSwitchedOff /></Scroll>;
+  if (state.status === 'notFound') return <Scroll><MilestoneNotFound /></Scroll>;
   if (state.status === 'loading') {
-    return <p className="max-w-6xl mx-auto px-6 py-6 text-sm text-muted">Loading milestone…</p>;
+    return <p className="px-6 py-4 text-sm text-muted">Loading milestone…</p>;
   }
   if (state.status === 'error') {
     return (
-      <div role="alert" className="max-w-6xl mx-auto px-6 py-6 space-y-2 text-sm text-status-danger-text">
+      <div role="alert" className="px-6 py-4 space-y-2 text-sm text-status-danger-text">
         <p>{state.message}</p>
-        <Button type="button" variant="secondary" size="sm" onClick={reload}>
+        <Button type="button" variant="secondary" onClick={reload}>
           Try again
         </Button>
       </div>
@@ -43,18 +48,25 @@ export function MilestonePage() {
   }
   const milestone = state.milestone;
   return (
-    <MilestoneShell
-      milestone={milestone}
-      canWrite={canWrite}
-      onChanged={reload}
-      hold={hold}
-      refreshError={state.refreshError}
-      onAddSection={async (section) => {
-        await addMilestoneSection(milestone.handle, section);
-        reload();
-      }}
-    />
+    <Scroll>
+      <MilestoneShell
+        milestone={milestone}
+        canWrite={canWrite}
+        onChanged={reload}
+        hold={hold}
+        refreshError={state.refreshError}
+        onAddSection={async (section) => {
+          await addMilestoneSection(milestone.handle, section);
+          reload();
+        }}
+      />
+    </Scroll>
   );
+}
+
+/** The page's own scroll container inside the doc-page chrome. */
+function Scroll({ children }: { children: ReactNode }) {
+  return <div className="h-full overflow-y-auto">{children}</div>;
 }
 
 function MilestoneNotFound() {

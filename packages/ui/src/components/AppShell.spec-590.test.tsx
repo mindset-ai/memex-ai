@@ -135,3 +135,52 @@ describe('spec-590 t-14: the Milestones nav item follows the switch', () => {
     expect(switchRead.calls).toHaveLength(0);
   });
 });
+
+// spec-590 t-30 item 13 — a milestone page wears the Spec page's doc-page chrome: the
+// sidebar is hidden and the doc header bar shows, its back link reading "← All
+// milestones" there and "← All specs" on every other doc page. No assistant (ac-20).
+function renderAt(path: string) {
+  return render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <MilestonesSwitchProvider namespace="acme" memex="team">
+          <AppShell>
+            <div data-testid="page-content">page</div>
+          </AppShell>
+        </MilestonesSwitchProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
+describe('spec-590 t-30: the milestone page wears the doc-page chrome', () => {
+  it('hides the sidebar and shows the doc header with "← All milestones" on a milestone page (ac-20)', () => {
+    tagAc(AC(20));
+    tagAc(AC(2));
+    switchRead.enabled = true;
+    renderAt('/acme/team/milestones/ms-4');
+
+    expect(screen.queryByTestId('primary-nav')).not.toBeInTheDocument();
+    const back = screen.getByRole('link', { name: '← All milestones' });
+    expect(back).toHaveAttribute('href', '/acme/team/milestones');
+    expect(screen.queryByRole('link', { name: '← All specs' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('search-palette-trigger-header')).toBeInTheDocument();
+    expect(screen.queryByText(/assistant/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps "← All specs" on a Spec page', () => {
+    tagAc(AC(20));
+    renderAt('/acme/team/specs/spec-7');
+
+    expect(screen.queryByTestId('primary-nav')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← All specs' })).toHaveAttribute('href', '/acme/team/specs');
+    expect(screen.queryByRole('link', { name: '← All milestones' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the sidebar on the Milestones list itself', () => {
+    tagAc(AC(2));
+    renderAt('/acme/team/milestones');
+    expect(screen.getByTestId('primary-nav')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '← All milestones' })).not.toBeInTheDocument();
+  });
+});

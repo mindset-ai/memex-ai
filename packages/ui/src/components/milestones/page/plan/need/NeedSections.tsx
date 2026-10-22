@@ -10,6 +10,11 @@
 // Choosing one opens a small form (title, content) and hands the new section to
 // `onAddSection`. The chips show only when the page has a write path to give them
 // (`onAddSection`) and the visitor can write; nothing ever nags about a missing section.
+//
+// t-30 items 17 and 18: with no sections, the prototype's line "Nothing written yet.",
+// plus "Start with a suggested section, or add your own." for someone who can. The chips
+// read as optional adds: dashed, with a "+ " the accessible name leaves out, so each
+// chip is still named for its section.
 
 import { useState, type FormEvent } from 'react';
 import type { MilestoneSection, NewMilestoneSection } from '../../../../../api/milestones';
@@ -38,6 +43,11 @@ export function NeedSections({ sections, canWrite, onAddSection }: NeedSectionsP
 
   return (
     <div className="space-y-3" data-testid="milestone-need-sections">
+      {sections.length === 0 && (
+        <p className="text-sm text-secondary">
+          {showChips ? 'Nothing written yet. Start with a suggested section, or add your own.' : 'Nothing written yet.'}
+        </p>
+      )}
       {sections.map((s, i) => (
         <SectionCard
           key={s.id}
@@ -64,11 +74,12 @@ function SectionChips({
   onChoose: (choice: SuggestedSection | 'own') => void;
 }) {
   const chip =
-    'rounded-full border border-edge-subtle bg-surface px-2.5 py-1 text-xs font-medium text-secondary hover:border-accent hover:text-accent';
+    'rounded-full border border-dashed border-edge-strong px-2.5 py-1 text-xs font-semibold text-secondary hover:border-accent hover:text-heading';
   return (
     <div className="flex flex-wrap gap-2" data-testid="milestone-section-chips" aria-label="Add a section">
       {unusedSuggestions(sections).map((s) => (
         <button key={s.sectionType} type="button" className={chip} onClick={() => onChoose(s)}>
+          <span aria-hidden="true">+ </span>
           {s.title}
         </button>
       ))}

@@ -803,11 +803,25 @@ function NavItem({
 // recess bleeds to the bar's top/bottom/right edges and can never overlap the
 // Edit / Share / download / ⋯ controls (ac-11). The bar's background + border +
 // blur move to the outer <header> so they sit behind the trigger too.
-function DocPageHeader() {
+//
+// spec-590 t-30 (item 13): the back link is parameterised. A milestone page wears this
+// chrome too, and its back link reads "← All milestones", to the Milestones page; every
+// other doc page keeps "← All specs".
+interface DocPageBack {
+  /** The tenant-relative path, e.g. '/specs'. */
+  path: string;
+  label: string;
+}
+
+const BACK_TO_SPECS: DocPageBack = { path: '/specs', label: 'All specs' };
+const BACK_TO_MILESTONES: DocPageBack = { path: '/milestones', label: 'All milestones' };
+
+function DocPageHeader({ back }: { back: DocPageBack }) {
   const slot = useHeaderSlotContent();
   const { session } = useAuth();
   const { pathname } = useLocation();
   const specsHref = resolveNavTo('/specs', pathname, session?.memberships);
+  const backHref = resolveNavTo(back.path, pathname, session?.memberships);
   return (
     <header className="border-b flex-none flex items-stretch backdrop-blur-xs border-edge bg-page/80">
       <div className="flex-1 min-w-0 flex items-center gap-8 px-6 py-3">
@@ -818,10 +832,10 @@ function DocPageHeader() {
           <Logo className="h-5" />
         </Link>
         <Link
-          to={specsHref}
+          to={backHref}
           className="text-sm transition-colors text-muted hover:text-primary"
         >
-          &larr; All specs
+          &larr; {back.label}
         </Link>
         {slot && <div className="ml-auto flex items-center gap-2">{slot}</div>}
       </div>
@@ -856,7 +870,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // doc-page chrome — without this match they fell into the sidebar layout
   // and lost the Spec top bar.
   const onSpecChildTenant = !!useMatch('/:namespace/:memex/specs/:id/:childType/:childId');
-  const onDocPage = onDocPageFlat || onDocPageTenant || onSpecPageTenant || onSpecChildTenant;
+  // spec-590 t-30 (item 13): a milestone page wears the same doc-page chrome as a Spec:
+  // no sidebar, the doc header bar with "← All milestones". No assistant comes with it
+  // (ac-20): the chrome is the header bar only, and the page does not use DocumentShell.
+  // The Milestones list itself (`/milestones`) keeps the sidebar.
+  const onMilestonePage = !!useMatch('/:namespace/:memex/milestones/:handle');
+  const onDocPage =
+    onDocPageFlat || onDocPageTenant || onSpecPageTenant || onSpecChildTenant || onMilestonePage;
 
   // spec-360 / spec-389: pages that dock the in-app agent RAIL keep the sidebar
   // layout (they're not doc pages) but manage their OWN internal scroll — a
@@ -966,7 +986,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <HeaderSlotProvider>
         <div className="h-screen flex flex-col overflow-hidden bg-page">
-          <DocPageHeader />
+          <DocPageHeader back={onMilestonePage ? BACK_TO_MILESTONES : BACK_TO_SPECS} />
           <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
         </div>
       </HeaderSlotProvider>

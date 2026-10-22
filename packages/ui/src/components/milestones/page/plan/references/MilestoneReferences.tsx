@@ -11,6 +11,11 @@
 // from props whenever no write is in flight, and every write builds on it. One write at
 // a time: while one is in flight, Remove and "+ Add a reference" are disabled. At 50 the
 // add is no longer offered, and the line says why.
+//
+// t-30 item 19: quiet rows, not cards. Under a thin rule and the REFERENCES label, each
+// row is the kind (an accent label) · the linked label · the note, right-aligned and
+// muted. The add is a text link naming what can be referenced. The dialog it opens is
+// unchanged here (t-33 replaces it).
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -18,10 +23,12 @@ import {
   updateMilestone,
   type MilestoneReference,
 } from '../../../../../api/milestones';
-import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
+import { SectionHeading } from '../../SectionHeading';
 import { ReferenceDialog } from './ReferenceDialog';
 import { REFERENCE_KIND_LABELS, safeHref } from './referenceForm';
+
+export const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 
 export interface MilestoneReferencesProps {
   handle: string;
@@ -68,12 +75,16 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   };
 
   return (
-    <section className="space-y-2" aria-labelledby="milestone-references-heading" data-testid="milestone-references">
-      <h3 id="milestone-references-heading" className="text-sm font-semibold text-heading">
+    <section
+      className="space-y-1.5 border-t border-edge-subtle pt-3"
+      aria-labelledby="milestone-references-heading"
+      data-testid="milestone-references"
+    >
+      <SectionHeading id="milestone-references-heading" level={3}>
         References
-      </h3>
+      </SectionHeading>
       {list.length === 0 && <p className="text-sm text-muted">No references yet.</p>}
-      <ul className="space-y-2">
+      <ul>
         {list.map((r, i) => (
           <ReferenceItem
             key={`${i}-${r.url}`}
@@ -89,9 +100,14 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
         </p>
       )}
       {canWrite && !full && (
-        <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)} disabled={saving}>
-          + Add a reference
-        </Button>
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          disabled={saving}
+          className="text-xs font-semibold text-accent hover:underline disabled:opacity-50 disabled:no-underline"
+        >
+          {ADD_REFERENCE}
+        </button>
       )}
       {canWrite && full && (
         <p className="text-xs text-muted">{`A milestone has at most ${MILESTONE_REFERENCE_LIMITS.count} references.`}</p>
@@ -122,26 +138,34 @@ function ReferenceItem({
 }) {
   const href = safeHref(reference.url);
   return (
-    <li data-testid="milestone-reference" className="rounded-md border border-edge-subtle px-3 py-2 text-sm">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
-          <span className="mr-2 text-[11px] font-medium uppercase tracking-wide text-muted">
-            {REFERENCE_KIND_LABELS[reference.kind] ?? reference.kind}
+    <li
+      data-testid="milestone-reference"
+      className="grid grid-cols-1 gap-x-2.5 gap-y-0.5 py-1.5 text-sm sm:grid-cols-[100px_minmax(0,1fr)_auto] sm:items-baseline"
+    >
+      <span data-testid="milestone-reference-kind" className="text-[11px] font-semibold text-accent">
+        {REFERENCE_KIND_LABELS[reference.kind] ?? reference.kind}
+      </span>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-w-0 font-medium text-accent hover:underline wrap-break-word"
+        >
+          {reference.label}
+        </a>
+      ) : (
+        <span className="min-w-0 font-medium text-primary wrap-break-word">{reference.label}</span>
+      )}
+      <span className="flex items-baseline justify-end gap-2">
+        {reference.note && (
+          <span
+            data-testid="milestone-reference-note"
+            className="whitespace-pre-wrap text-right text-xs text-muted wrap-break-word"
+          >
+            {reference.note}
           </span>
-          {href ? (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-accent hover:underline wrap-break-word"
-            >
-              {reference.label}
-            </a>
-          ) : (
-            <span className="font-medium text-primary">{reference.label}</span>
-          )}
-          {reference.note && <p className="whitespace-pre-wrap text-secondary">{reference.note}</p>}
-        </div>
+        )}
         {onRemove && (
           <button
             type="button"
@@ -153,7 +177,7 @@ function ReferenceItem({
             Remove
           </button>
         )}
-      </div>
+      </span>
     </li>
   );
 }

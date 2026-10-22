@@ -12,6 +12,7 @@
 import { useState } from 'react';
 import type { MilestoneDetail, MilestoneSpecJoined } from '../../../../../api/milestones';
 import { TagChip } from '../../../../TagChip';
+import { SectionHeading } from '../../SectionHeading';
 import { SpecPhaseGroups } from './SpecPhaseGroups';
 import { SpecSearch } from './SpecSearch';
 
@@ -37,15 +38,17 @@ export function SpecsInOrder({ milestone, canWrite, onChanged }: SpecsInOrderPro
 
   return (
     <section className="space-y-3" aria-labelledby="milestone-specs-heading" data-testid="milestone-specs">
-      <div className="space-y-1">
-        <h2 id="milestone-specs-heading" className="text-base font-semibold text-heading">
-          Specs in order of work
-        </h2>
-        <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          <TagChip tag={milestone.tag} />
-          <span>the same order as every board</span>
-        </p>
-      </div>
+      <SectionHeading
+        id="milestone-specs-heading"
+        helperTestId="milestone-specs-helper"
+        helper={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span>Tag</span> <TagChip tag={milestone.tag} /> <span>· the same order as every board.</span>
+          </span>
+        }
+      >
+        Specs in order of work
+      </SectionHeading>
 
       {canWrite && <SpecSearch handle={milestone.handle} onJoined={joined} />}
 
