@@ -1,5 +1,5 @@
-import { and, eq, ne, desc, count, isNull, inArray, or, exists, gt, sql, type SQL } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { and, eq, ne, desc, count, isNull, isNotNull, inArray, or, exists, gt, sql, type SQL } from "drizzle-orm";
+import { db, runWithMemexId } from "../db/connection.js";
 import { documents, docSections, docComments, decisions, tasks, acs, users, tags, documentTags, activityLog, memexes, namespaces } from "../db/schema.js";
 import type { Doc, DocSection, Decision } from "../db/schema.js";
 import type { DocSummary, TaskProgress, LastActivity } from "../types/index.js";
@@ -20,6 +20,9 @@ import {
 import { resolveActorColumns } from "./actor.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "./archived-docs.js";
 import { refuseGenericMilestoneArchive } from "./milestones/archive-guard.js";
+// spec-591 dec-8 — a member Spec's archive / restore is milestone history. See the
+// call-out note on archiveDoc below.
+import { recordSpecArchiveChange, type ArchiveVia } from "./milestones/archive-history.js";
 import { isUuid } from "./shared/identifiers.js";
 import { withSeqRetry } from "./shared/sequence.js";
 import { docAttribution } from "./shared/doc-attribution.js";
@@ -1171,6 +1174,20 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
   );
 }
 
+/** The document as committed now, read in `tx`: what a lost archive / restore race returns. */
+async function currentDoc(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  memexId: string,
+  id: string,
+): Promise<Doc> {
+  const [row] = await tx
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.memexId, memexId)));
+  if (!row) throw new NotFoundError(`Document ${id} not found`);
+  return row;
+}
+
 // spec-521 (ac-4, ac-12) — archive a document, recording WHY and WHO.
 //
 // The reason is not decoration. Before spec-521 archive recorded only a timestamp,
@@ -1184,11 +1201,24 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
 // defect, never silently defaulted to 'server'"), and the previous signature passed
 // a bare `{}` into mutate(), so archive writes arrived unattributed. Making the
 // parameter mandatory means a caller cannot forget it.
+//
+// spec-591 dec-8 — archiving a Spec that carries a milestone's bound tag writes
+// `spec_archived` on that milestone, in THIS transaction, by every route (the Spec page,
+// the Specs list, sign-off's won't do), whatever the Milestones switch says and for a
+// Done milestone too. `opts.via` is 'wont_do' only from sign-off's won't do (t-4); the
+// Done record tells the two apart by it.
+//
+// NOTE (std-51 cl-5): this is the SECOND feature-specific call out of a core path, after
+// the tag service's recordScopeChange (services/tags.ts). Both point one way, core →
+// milestone module, through one narrow function each. If a THIRD feature ever needs an
+// archive / restore hook, do not add a third call here: invert it into a seam that
+// features register into, and move these two onto it.
 export async function archiveDoc(
   memexId: string,
   id: string,
   ctx: RequestCtx,
   reason?: string,
+  opts: { readonly via?: Extract<ArchiveVia, "wont_do"> } = {},
 ): Promise<Mutated<Doc>> {
   const doc = await db.query.documents.findFirst({
     where: and(eq(documents.id, id), eq(documents.memexId, memexId)),
@@ -1227,19 +1257,34 @@ export async function archiveDoc(
   return mutate(
     ctx,
     { memexId, docId: id, entity: "document", action: "updated" },
-    async () => {
-      const [updated] = await db
-        .update(documents)
-        .set({
-          archivedAt: new Date(),
-          archiveReason: trimmedReason,
-          archivedByUserId: actor.actorUserId,
-          archivedByName: actor.actorName,
-        })
-        .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
-        .returning();
-      return updated;
-    },
+    () =>
+      runWithMemexId(memexId, () =>
+        db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(documents)
+            .set({
+              archivedAt: new Date(),
+              archiveReason: trimmedReason,
+              archivedByUserId: actor.actorUserId,
+              archivedByName: actor.actorName,
+            })
+            // Still live: a concurrent archive that committed first wins, and this one
+            // records no second history row (spec-591 dec-8).
+            .where(and(eq(documents.id, id), eq(documents.memexId, memexId), isNull(documents.archivedAt)))
+            .returning();
+          if (!updated) return currentDoc(tx, memexId, id);
+          // After the UPDATE, which holds the Spec's row: the milestone binding is read as
+          // committed now (spec-591 dec-8; see archive-history.ts).
+          await recordSpecArchiveChange(tx, {
+            memexId,
+            doc,
+            change: { kind: "archived", reason: trimmedReason, via: opts.via ?? "archive" },
+            actor,
+            ctx,
+          });
+          return updated;
+        }),
+      ),
   );
 }
 
@@ -1280,22 +1325,33 @@ export async function restoreDoc(
     );
   }
 
+  // std-32: who restored it, for the milestone history row (spec-591 dec-8).
+  const actor = await resolveActorColumns(ctx);
+
   return mutate(
     ctx,
     { memexId, docId: id, entity: "document", action: "updated" },
-    async () => {
-      const [updated] = await db
-        .update(documents)
-        .set({
-          archivedAt: null,
-          archiveReason: null,
-          archivedByUserId: null,
-          archivedByName: null,
-        })
-        .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
-        .returning();
-      return updated;
-    },
+    () =>
+      runWithMemexId(memexId, () =>
+        db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(documents)
+            .set({
+              archivedAt: null,
+              archiveReason: null,
+              archivedByUserId: null,
+              archivedByName: null,
+            })
+            // Still archived: a concurrent restore that committed first wins (as archiveDoc).
+            .where(and(eq(documents.id, id), eq(documents.memexId, memexId), isNotNull(documents.archivedAt)))
+            .returning();
+          if (!updated) return currentDoc(tx, memexId, id);
+          // spec-591 dec-8: restoring a member Spec is milestone history too, in this
+          // transaction (the second call-out of a core path; see archiveDoc's note).
+          await recordSpecArchiveChange(tx, { memexId, doc, change: { kind: "restored" }, actor, ctx });
+          return updated;
+        }),
+      ),
   );
 }
 
