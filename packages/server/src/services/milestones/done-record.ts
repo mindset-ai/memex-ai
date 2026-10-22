@@ -59,12 +59,16 @@ export interface StageMove {
 }
 
 /**
- * dec-9: elapsed (Start → `until`), active (elapsed less every interval spent Done, up to
- * `until`) and the reopen count, in whole days. `until` is the current Done for the
- * record, or now for a live read. Moves may arrive in any order.
+ * dec-9: elapsed (Start → `until`), active (elapsed less every interval spent Done before
+ * a reopen) and the reopen count, in whole days. `until` is the current Done for the
+ * record, or now for a live read; a milestone that is Done now stops at its current Done
+ * ("Elapsed is Start → the current Done"), whatever `until` says. Moves may arrive in any
+ * order.
  */
-export function computeMilestoneTime(startedAt: Date, moves: readonly StageMove[], until: Date): DoneRecord["time"] {
+export function computeMilestoneTime(startedAt: Date, moves: readonly StageMove[], asOf: Date): DoneRecord["time"] {
   const ordered = [...moves].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const last = ordered[ordered.length - 1];
+  const until = last?.to === "done" && last.at.getTime() < asOf.getTime() ? last.at : asOf;
   let deadMs = 0;
   let doneSince: number | null = null;
   let reopenCount = 0;
@@ -110,10 +114,16 @@ interface MemberRow {
   readonly archivedAt: Date | null;
   readonly archiveReason: string | null;
   readonly archivedByName: string | null;
+  /** Archived before Start: never in the original plan, so not a change to it. */
+  readonly archivedBeforeStart: boolean;
 }
 
+/** The milestone's started_at, read in SQL so comparisons keep its full precision. */
+const startedAtOf = (milestoneId: string) =>
+  sql`(SELECT ms.started_at FROM milestones ms WHERE ms.document_id = ${milestoneId}::uuid)`;
+
 /** Every Spec carrying the milestone's tag now, archived ones included, by handle. */
-async function readMembers(tx: Tx, memexId: string, tagId: string): Promise<MemberRow[]> {
+async function readMembers(tx: Tx, memexId: string, m: Pick<LockedMilestone, "id" | "tagId">): Promise<MemberRow[]> {
   return tx
     .select({
       id: documents.id,
@@ -123,10 +133,11 @@ async function readMembers(tx: Tx, memexId: string, tagId: string): Promise<Memb
       archivedAt: documents.archivedAt,
       archiveReason: documents.archiveReason,
       archivedByName: documents.archivedByName,
+      archivedBeforeStart: sql<boolean>`coalesce(${documents.archivedAt} < ${startedAtOf(m.id)}, false)`,
     })
     .from(documentTags)
     .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
-    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.tagId, tagId), eq(documents.docType, "spec")))
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.tagId, m.tagId), eq(documents.docType, "spec")))
     .orderBy(asc(documents.handle));
 }
 
@@ -143,9 +154,11 @@ interface ArchiveEvent {
 }
 
 /**
- * Each archived member's latest `spec_archived` row here (t-5's hook; its to_value
- * carries `via: 'wont_do' | 'archive'`). Won't do at sign-off is the archive whose latest
- * row says `via: 'wont_do'`; every other archived member was archived elsewhere.
+ * Each archived member's latest `spec_archived` row here since Start (t-5's hook; its
+ * to_value carries `via: 'wont_do' | 'archive'`). Won't do at sign-off is the archive whose
+ * latest row says `via: 'wont_do'`; every other one was archived elsewhere. Only changes
+ * after Start count, because the original plan is taken at Start: a member with no
+ * spec_archived row since Start (every archive by any route writes one) is left out.
  */
 async function latestArchiveEvents(
   tx: Tx,
@@ -166,6 +179,7 @@ async function latestArchiveEvents(
         eq(milestoneEvents.milestoneId, milestoneId),
         eq(milestoneEvents.kind, "spec_archived"),
         inArray(milestoneEvents.specId, [...specIds]),
+        sql`${milestoneEvents.createdAt} >= ${startedAtOf(milestoneId)}`,
       ),
     )
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
@@ -199,7 +213,8 @@ function splitArchived(
  * transaction in the tag service that writes both rows (recordScopeChange), and both take
  * created_at = now(), the transaction's start time; a plain tag removal writes a
  * spec_left alone. So the pair is matched on Spec and created_at, in SQL, at full
- * precision. The move's reason is on its spec_left row.
+ * precision. The move's reason is on its spec_left row. Only scope rows since Start count:
+ * a Spec that left during Plan was never in the original plan, so it did not move from it.
  */
 async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds: readonly string[]) {
   const notMember =
@@ -219,12 +234,14 @@ async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds
                AND o.spec_id = e.spec_id
                AND o.created_at = e.created_at
                AND o.milestone_id IS DISTINCT FROM e.milestone_id
+             ORDER BY o.id DESC
              LIMIT 1
            ) j ON TRUE
      WHERE e.memex_id = ${memexId}::uuid
        AND e.milestone_id = ${milestoneId}::uuid
        AND e.kind IN ('spec_joined', 'spec_left')
        AND e.spec_id IS NOT NULL
+       AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;
@@ -365,16 +382,23 @@ async function readPeopleAndPlan(tx: Tx, milestoneId: string) {
  * locks and its readiness check). Read-only; the caller writes it with done_at and the
  * stage, and copies it into the stage_changed row.
  */
-export async function buildDoneRecord(tx: Tx, memexId: string, m: LockedMilestone, doneAt: Date): Promise<DoneRecord> {
-  const members = await readMembers(tx, memexId, m.tagId);
+export async function buildDoneRecord(
+  tx: Tx,
+  memexId: string,
+  m: LockedMilestone,
+  doneAt: { readonly at: Date; readonly iso: string },
+): Promise<DoneRecord> {
+  const startedAt = m.startedAt as Date;
+  const members = await readMembers(tx, memexId, m);
   const live = members.filter((s) => s.archivedAt === null);
-  const archived = members.filter((s) => s.archivedAt !== null);
-  const archiveEvents = await latestArchiveEvents(tx, m.id, archived.map((s) => s.id));
+  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart);
+  const archiveEvents = await latestArchiveEvents(tx, m.id, archivedSinceStart.map((s) => s.id));
+  const archived = archivedSinceStart.filter((s) => archiveEvents.has(s.id));
   const open = await readOpenIssues(tx, memexId, live);
   const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
   const moves = await readStageMoves(tx, m.id);
   return {
-    doneAt: doneAt.toISOString(),
+    doneAt: doneAt.iso,
     originalPlan,
     delivered: live.map(specOf),
     ...splitArchived(archived, archiveEvents),
@@ -387,6 +411,6 @@ export async function buildDoneRecord(tx: Tx, memexId: string, m: LockedMileston
     owner,
     assignees,
     targetDate: m.targetDate as string,
-    time: computeMilestoneTime(m.startedAt as Date, [...moves, { from: "sign_off", to: "done", at: doneAt }], doneAt),
+    time: computeMilestoneTime(startedAt, [...moves, { from: "sign_off", to: "done", at: doneAt.at }], doneAt.at),
   };
 }

@@ -32,8 +32,10 @@
 // settled leftovers. rank_key is untouched throughout, so a reopened milestone returns to
 // its place in the ranked list.
 
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import {
+  MILESTONE_DONE_CODE,
+  MILESTONE_NOT_READY_CODE,
   MILESTONE_STAGES,
   REOPEN_NEEDS_REASON_CODE,
   milestoneStageLabel,
@@ -42,7 +44,7 @@ import {
 } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documentTags, documents, milestoneAcs, milestoneEvents, milestones } from "../../db/schema.js";
-import { ValidationError } from "../../types/errors.js";
+import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { ChangeAction } from "../bus.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { buildDoneRecord, doneRecordColumn, readOpenIssues } from "./done-record.js";
@@ -90,7 +92,7 @@ function cleanTarget(to: unknown): MilestoneStage {
 }
 
 /** Why `from → to` is not a move, in words a person can act on. */
-function moveRefusal(handle: string, from: MilestoneStage, to: MilestoneStage): ValidationError {
+function moveRefusal(handle: string, from: MilestoneStage, to: MilestoneStage): ValidationError | ConflictError {
   const label = milestoneStageLabel;
   if (to === "plan") {
     return new ValidationError(`No move returns a milestone to Plan: ${handle}'s original plan is recorded once.`);
@@ -100,7 +102,7 @@ function moveRefusal(handle: string, from: MilestoneStage, to: MilestoneStage): 
   }
   if (from === to) {
     return from === "done"
-      ? new ValidationError(`${handle} is already Done. Reopen the milestone to change this.`)
+      ? new ConflictError(`${handle} is already Done. Reopen the milestone to change this.`, MILESTONE_DONE_CODE)
       : new ValidationError(`${handle} is already in ${label(from)}.`);
   }
   const next = Object.keys(MOVES)
@@ -180,7 +182,10 @@ function notReadyRefusal(handle: string, r: Readiness): ValidationError | null {
     );
   }
   if (lines.length === 0) return null;
-  return new ValidationError(`${handle} can't be marked done yet:\n${lines.map((l) => `- ${l}`).join("\n")}`);
+  return new ValidationError(
+    `${handle} can't be marked done yet:\n${lines.map((l) => `- ${l}`).join("\n")}`,
+    MILESTONE_NOT_READY_CODE,
+  );
 }
 
 /** The confirm step's read for Mark done (dec-6): what holds it, and what it should warn about. */
@@ -239,22 +244,27 @@ export async function getMarkDoneCheck(memexId: string, handle: string): Promise
 
 type Applied = Pick<MilestoneStageChanged, "doneAt" | "doneRecord">;
 
+/** A timestamptz as an ISO string in UTC at full (microsecond) precision; a JS Date keeps only milliseconds. */
+const isoUtc = (expr: SQL) => sql<string>`to_char(${expr} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
 /** Mark done: refuse unless ready, then write the stage, done_at, done_record and the row. */
 async function applyMarkDone(tx: Tx, memexId: string, m: LockedMilestone, write: StageWrite): Promise<Applied> {
   const refusal = notReadyRefusal(m.handle, await readReadiness(tx, memexId, m));
   if (refusal) throw refusal;
-  // now() is the transaction's start time: the same instant the history row's created_at takes.
-  const [{ now }] = (await tx.execute(sql`SELECT now() AS now`)) as unknown as Array<{ now: Date | string }>;
-  const doneAt = new Date(now);
-  const record = await buildDoneRecord(tx, memexId, m, doneAt);
-  await write.stage({ stage: "done", doneAt, doneRecord: doneRecordColumn.write(record) });
+  // done_at is set to now(), the transaction's start time, in SQL (as Start sets started_at),
+  // so it equals the history row's created_at to the microsecond. The record carries the
+  // same instant as an ISO string at full precision; the time arithmetic needs only ms.
+  const [{ iso }] = (await tx.execute(sql`SELECT ${isoUtc(sql`now()`)} AS iso`)) as unknown as Array<{ iso: string }>;
+  const record = await buildDoneRecord(tx, memexId, m, { at: new Date(iso), iso });
+  const doneAt = await write.stage({ stage: "done", doneAt: sql`now()`, doneRecord: doneRecordColumn.write(record) });
   await write.event({ stage: "sign_off" }, { stage: "done", doneAt: record.doneAt, record });
   return { doneAt, doneRecord: record };
 }
 
 /** The two writes every move makes, bound to its milestone, actor and reason. */
 interface StageWrite {
-  stage(set: { stage: MilestoneStage; doneAt?: Date | null; doneRecord?: object | null }): Promise<void>;
+  /** Updates the milestones row; returns its done_at as written. */
+  stage(set: { stage: MilestoneStage; doneAt?: SQL | null; doneRecord?: object | null }): Promise<Date | null>;
   event(from: Record<string, unknown>, to: Record<string, unknown>): Promise<void>;
 }
 
@@ -296,10 +306,12 @@ export async function changeMilestoneStage(
 
           const write: StageWrite = {
             stage: async (set) => {
-              await tx
+              const [row] = await tx
                 .update(milestones)
                 .set(set)
-                .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId), eq(milestones.stage, m.stage)));
+                .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId), eq(milestones.stage, m.stage)))
+                .returning({ doneAt: milestones.doneAt });
+              return row?.doneAt ?? null;
             },
             event: async (from, toValue) => {
               await tx.insert(milestoneEvents).values(eventRow(memexId, m, actor, "stage_changed", { from, to: toValue, reason: why }));
@@ -323,11 +335,11 @@ async function applyMove(
   if (m.stage === "done") {
     // Reopen: the current completion is cleared; its record stays in its history row.
     const [prev] = await tx
-      .select({ doneAt: milestones.doneAt })
+      .select({ doneAt: isoUtc(sql`${milestones.doneAt}`) })
       .from(milestones)
       .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
     await write.stage({ stage: to, doneAt: null, doneRecord: null });
-    await write.event({ stage: "done", doneAt: prev?.doneAt?.toISOString() ?? null }, { stage: to });
+    await write.event({ stage: "done", doneAt: prev?.doneAt ?? null }, { stage: to });
     return { doneAt: null, doneRecord: null };
   }
   await write.stage({ stage: to });

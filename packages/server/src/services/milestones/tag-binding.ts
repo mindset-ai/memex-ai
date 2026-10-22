@@ -51,11 +51,14 @@
 // starts after waits for the create to commit and then records its own spec_joined,
 // because recordScopeChange re-reads the binding inside its transaction. Either way the
 // history has no gap. The advisory key MUST equal services/tags.ts's tagScopeLockKey
-// (a test pins both sources to the same literal).
+// (a test pins both sources to the same literal). tags.ts keeps its own copy because it
+// reaches this module through exactly three functions (spec-590 ac-44); every milestone
+// path that must queue with tag applies takes the lock through lockTagScopeShared /
+// lockTagScopeExclusive below, never a copied literal (spec-591).
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
+import { documentTags, documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { MILESTONE_DONE_CODE } from "@memex/shared";
@@ -119,6 +122,24 @@ async function readBindings(
       { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, archived: r.archivedAt !== null },
     ]),
   );
+}
+
+/**
+ * The milestones a Spec belongs to now: the bindings of the tags it carries (archived
+ * milestones included), as boundMilestoneFor reports them. Two small indexed reads through
+ * `reader`, so a caller inside a transaction reads what it will commit against
+ * (spec-591: the archive / restore history hook finds its milestone this way).
+ */
+export async function bindingsOfSpec(
+  reader: BindingReader,
+  memexId: string,
+  specId: string,
+): Promise<BoundMilestone[]> {
+  const links = await reader
+    .select({ tagId: documentTags.tagId })
+    .from(documentTags)
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
+  return [...(await readBindings(reader, memexId, links.map((l) => l.tagId))).values()];
 }
 
 /** Which of `tagIds` are bound to a milestone in this Memex, keyed by tag id. One query. */
@@ -245,9 +266,28 @@ async function tagChangeRefusal(
 }
 
 /**
- * The Memex's tag-scope advisory lock, EXCLUSIVE, for createMilestone (see LOCKS above).
- * The key is services/tags.ts's tagScopeLockKey, character for character.
+ * The Memex-wide tag-scope advisory lock's key: one per Memex, from a stable hash of a
+ * namespaced string, so it collides with no other advisory lock in the codebase. It is
+ * services/tags.ts's tagScopeLockKey, character for character (see LOCKS above); the
+ * milestone module's one copy, used by both helpers below.
+ */
+function tagScopeLockKey(memexId: string): SQL {
+  return sql`hashtextextended(${`memex-tag-scope:${memexId}`}, 0)`;
+}
+
+/**
+ * The Memex's tag-scope advisory lock, EXCLUSIVE (transaction-scoped): createMilestone,
+ * Start and Mark done (see LOCKS above). services/tags.ts's renameTag takes the same lock.
  */
 export async function lockTagScopeExclusive(tx: Tx, memexId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`memex-tag-scope:${memexId}`}, 0))`);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${tagScopeLockKey(memexId)})`);
+}
+
+/**
+ * The same lock SHARED (transaction-scoped), as every tag apply and removal in
+ * services/tags.ts takes it: for a milestone path that must queue behind an exclusive
+ * holder (the archive / restore history hook).
+ */
+export async function lockTagScopeShared(tx: Tx, memexId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${tagScopeLockKey(memexId)})`);
 }

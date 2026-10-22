@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { tagAc } from "@memex-ai-ac/vitest";
 
 // spec-591 t-2 — the sign-off acts reach the default (`?include=mutations`) change stream,
 // so the milestone page refreshes live when someone else signs off, marks done, reopens,
 // accepts or withdraws an acceptance (std-8). They are writes, so they belong in the
-// mutation allow-list beside spec-590's milestone actions; reads stay out.
+// mutation allow-list beside spec-590's milestone actions; reads stay out. Untagged: it
+// is plumbing, and the ACs it serves are verified by the writes' own tests.
 
 vi.mock("../middleware/session.js", async () => {
   const { createMiddleware } = await import("hono/factory");
@@ -17,7 +17,6 @@ import { docEventsRouter } from "./doc-events.js";
 import { bus, type ChangeAction, type ChangeEntity } from "../services/bus.js";
 import { makeTestAppWithTenant } from "./route-test-helpers.js";
 
-const AC_31 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-31";
 const MEMEX_ID = "00000000-0000-0000-0000-000000000001";
 const MILESTONE_DOC_ID = "33333333-3333-3333-3333-333333333333";
 
@@ -56,7 +55,6 @@ async function readChanges(res: Response, count: number, timeoutMs = 1500): Prom
 
 describe("spec-591: sign-off acts on the default (mutations) change stream", () => {
   it("delivers signed_off, done, reopened, accepted and acceptance_withdrawn, and no read", async () => {
-    tagAc(AC_31);
     const app = makeTestAppWithTenant({ memexId: MEMEX_ID });
     app.route("/api/docs", docEventsRouter);
     const res = await app.request("/api/docs/events?include=mutations");

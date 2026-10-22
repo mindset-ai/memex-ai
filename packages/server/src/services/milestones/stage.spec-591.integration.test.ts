@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { REOPEN_NEEDS_REASON_CODE, type DoneRecord } from "@memex/shared";
+import { MILESTONE_DONE_CODE, MILESTONE_NOT_READY_CODE, REOPEN_NEEDS_REASON_CODE, type DoneRecord } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import {
   documentTags,
@@ -22,7 +22,9 @@ import {
 } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { updateDocStatus } from "../documents.js";
+import { removeTagFromDoc } from "../tags.js";
 import {
   addMilestoneAc,
   addSpecToMilestone,
@@ -263,6 +265,7 @@ describe("Mark done", () => {
 
     let err = await refusal(changeMilestoneStage(ctx, fx.memexId, m.handle, "done"));
     expect(err).toBeInstanceOf(ValidationError);
+    expect((err as ValidationError).code).toBe(MILESTONE_NOT_READY_CODE);
     expect(err.message).toContain(m.specs[0].handle);
     expect(err.message).toContain(m.specs[1].handle);
     expect(err.message).toContain("ac-1");
@@ -317,20 +320,27 @@ describe("Mark done", () => {
     expect(row.stage).toBe("done");
     expect(row.doneAt?.toISOString()).toBe(res.doneAt?.toISOString());
     const record = row.doneRecord as DoneRecord;
-    expect(record.doneAt).toBe(res.doneAt?.toISOString());
+    expect(new Date(record.doneAt).getTime()).toBe(res.doneAt?.getTime());
     expect(res.doneRecord).toEqual(record);
 
     const rows = await stageEvents(m.id);
     expect(rows).toHaveLength(2);
     expect(rows[1]).toMatchObject({
       fromValue: { stage: "sign_off" },
-      toValue: { stage: "done", doneAt: res.doneAt?.toISOString(), record },
+      toValue: { stage: "done", doneAt: record.doneAt, record },
       actorUserId: fx.member.id,
       actorName: fx.member.name,
       channel: "rest_ui",
     });
-    // The history row commits in the same transaction as the stage: same instant.
-    expect(rows[1].createdAt.toISOString()).toBe(res.doneAt?.toISOString());
+    // done_at is the transaction's now(), as is the history row's created_at: the same
+    // instant to the microsecond, and the record's doneAt states it at full precision.
+    const [same] = (await db.execute(sql`
+      SELECT m.done_at = e.created_at AS "equal",
+             to_char(m.done_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS iso
+        FROM milestones m
+        JOIN milestone_events e ON e.id = ${rows[1].id}::uuid
+       WHERE m.document_id = ${m.id}::uuid`)) as unknown as Array<{ equal: boolean; iso: string }>;
+    expect(same).toEqual({ equal: true, iso: record.doneAt });
     expect(captured.some((e) => e.entity === "milestone" && e.action === "done" && e.docId === m.id)).toBe(true);
   });
 
@@ -443,22 +453,7 @@ describe("Mark done", () => {
       "Belongs with the next release",
       fx.member.id,
     );
-    await runWithMemexId(fx.memexId, () =>
-      db.delete(documentTags).where(and(eq(documentTags.docId, left.id), eq(documentTags.tagId, m.tagId))),
-    );
-    await runWithMemexId(fx.memexId, () =>
-      db.insert(milestoneEvents).values({
-        memexId: fx.memexId,
-        milestoneId: m.id,
-        milestoneHandle: m.handle,
-        specId: left.id,
-        specHandle: left.handle,
-        kind: "spec_left",
-        actorUserId: fx.member.id,
-        actorName: fx.member.name,
-        channel: "rest_ui",
-      }),
-    );
+    await removeTagFromDoc(ctx, fx.memexId, left.id, m.tagId);
 
     await markSpecsDone([delivered]);
     await acceptAllAcs(m.id, "Only in English for now");
@@ -525,6 +520,74 @@ describe("Mark done", () => {
     expect(record.targetDate).toBe("2026-12-01");
     expect(record.issues).toEqual({ settled: [], open: [] });
     expect(record.time).toEqual({ elapsedDays: 0, activeDays: 0, reopenCount: 0 });
+    // A planned Spec removed by a plain tag removal (no join elsewhere) is in no bucket:
+    // pinned as it stands, pending the owner's call on whether the record names it.
+    const everyBucket = [...record.delivered, ...record.wontDo, ...record.moved, ...record.archivedElsewhere];
+    expect(everyBucket.map((s) => s.handle)).not.toContain(left.handle);
+    expect(record.originalPlan.specs.map((s) => s.handle)).toContain(left.handle);
+  });
+
+  it("only changes since Start count: a move during Plan and an archive before Start are not in the record", async () => {
+    tagAc(AC(24));
+    tagAc(AC(31));
+    valueSeq += 1;
+    const ms = await createMilestone(ownerCtx, fx.memexId, {
+      title: `Plan-time changes ${valueSeq}`,
+      ownerUserId: fx.actor.id,
+      targetDate: "2026-12-01",
+      tag: { kind: "new", value: `stage-pl${valueSeq}` },
+    });
+    const head = await findMilestone(fx.memexId, ms.handle);
+    const kept = await seedSpec(fx.memexId);
+    const movedInPlan = await seedSpec(fx.memexId);
+    const archivedInPlan = await seedSpec(fx.memexId);
+    await linkTag(fx.memexId, head.tag.id, [kept.id, movedInPlan.id, archivedInPlan.id]);
+
+    // During Plan: one Spec moves to another milestone, one is archived (with its history row).
+    valueSeq += 1;
+    const other = await createMilestone(ownerCtx, fx.memexId, {
+      title: "Elsewhere",
+      ownerUserId: fx.actor.id,
+      tag: { kind: "new", value: `stage-el${valueSeq}` },
+    });
+    await addSpecToMilestone(
+      ctx,
+      fx.memexId,
+      await findMilestone(fx.memexId, other.handle),
+      movedInPlan.handle,
+      "Not this one",
+      fx.member.id,
+    );
+    await runWithMemexId(fx.memexId, async () => {
+      await db
+        .update(documents)
+        .set({ archivedAt: new Date(), archiveReason: "Out early" })
+        .where(eq(documents.id, archivedInPlan.id));
+      await db.insert(milestoneEvents).values({
+        memexId: fx.memexId,
+        milestoneId: ms.id,
+        milestoneHandle: ms.handle,
+        specId: archivedInPlan.id,
+        specHandle: archivedInPlan.handle,
+        kind: "spec_archived",
+        toValue: { via: "archive" },
+        reason: "Out early",
+        actorUserId: fx.member.id,
+        actorName: fx.member.name,
+        channel: "rest_ui",
+      });
+    });
+
+    await startMilestone(ownerCtx, fx.memexId, ms.handle);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await markSpecsDone([kept]);
+    const res = await changeMilestoneStage(ctx, fx.memexId, ms.handle, "done");
+    const record = res.doneRecord as DoneRecord;
+    expect(record.originalPlan.specs.map((s) => s.handle)).toEqual([kept.handle]);
+    expect(record.delivered.map((s) => s.handle)).toEqual([kept.handle]);
+    expect(record.moved).toEqual([]);
+    expect(record.archivedElsewhere).toEqual([]);
+    expect(record.wontDo).toEqual([]);
   });
 
   it("the record is a snapshot: a later member Spec reopen or restore leaves it unchanged", async () => {
@@ -532,9 +595,9 @@ describe("Mark done", () => {
     const m = await readyMilestone(2, 1);
     await changeMilestoneStage(ctx, fx.memexId, m.handle, "done");
     const before = await rowOf(m.id);
-    await runWithMemexId(fx.memexId, () =>
-      db.update(documents).set({ status: "build", statusChangedAt: new Date() }).where(eq(documents.id, m.specs[0].id)),
-    );
+    await updateDocStatus(fx.memexId, m.specs[0].id, "build", { ctx, reason: "A regression turned up" });
+    const [spec] = await db.select({ status: documents.status }).from(documents).where(eq(documents.id, m.specs[0].id));
+    expect(spec.status).toBe("build");
     const after = await rowOf(m.id);
     expect(after.doneRecord).toEqual(before.doneRecord);
     expect(after.doneAt?.toISOString()).toBe(before.doneAt?.toISOString());
@@ -573,7 +636,7 @@ describe("Reopen", () => {
     expect(rows.map((r) => (r.toValue as { stage: string }).stage)).toEqual(["sign_off", "done", "sign_off"]);
     expect((rows[1].toValue as { record: DoneRecord }).record).toEqual(done.doneRecord);
     expect(rows[2]).toMatchObject({
-      fromValue: { stage: "done", doneAt: done.doneAt?.toISOString() },
+      fromValue: { stage: "done", doneAt: done.doneRecord?.doneAt },
       reason: "A bug reached customers",
       actorUserId: fx.member.id,
       actorName: fx.member.name,
@@ -618,7 +681,8 @@ describe("while Done", () => {
     const m = await readyMilestone(1, 0);
     await changeMilestoneStage(ctx, fx.memexId, m.handle, "done");
     const err = await refusal(changeMilestoneStage(ctx, fx.memexId, m.handle, "done"));
-    expect(err).toBeInstanceOf(ValidationError);
-    expect(err.message).toMatch(/already Done.*Reopen/s);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as ConflictError).code).toBe(MILESTONE_DONE_CODE);
+    expect(err.message).toMatch(/already Done.*Reopen the milestone to change this/s);
   });
 });

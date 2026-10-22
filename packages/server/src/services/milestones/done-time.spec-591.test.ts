@@ -37,10 +37,10 @@ describe("computeMilestoneTime", () => {
     expect(computeMilestoneTime(at(0), moves, at(25))).toEqual({ elapsedDays: 25, activeDays: 20, reopenCount: 2 });
   });
 
-  it("a live read while Done stops the active clock at the current Done", () => {
+  it("a live read while Done stops at the current Done: elapsed is Start → the current Done", () => {
     tagAc(AC_22);
     const moves = [move("in_progress", "sign_off", 4), move("sign_off", "done", 6)];
-    expect(computeMilestoneTime(at(0), moves, at(9))).toEqual({ elapsedDays: 9, activeDays: 6, reopenCount: 0 });
+    expect(computeMilestoneTime(at(0), moves, at(9))).toEqual({ elapsedDays: 6, activeDays: 6, reopenCount: 0 });
   });
 
   it("counts whole days, and the moves need not arrive in order", () => {
