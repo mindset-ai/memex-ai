@@ -8,18 +8,16 @@
 // TAGGED with tagAc → emits to the PROD memex.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
   AC_ALREADY_ACCEPTED_CODE,
   AC_NOT_ACCEPTED_CODE,
   MILESTONE_AC_EXCEPTION_MAX,
   MILESTONE_DONE_CODE,
-  type DoneRecord,
-  type MilestoneStage,
 } from "@memex/shared";
-import { db, runWithMemexId } from "../../db/connection.js";
-import { memexes, milestoneAcs, milestoneEvents, milestones } from "../../db/schema.js";
+import { db } from "../../db/connection.js";
+import { documentTags, documents, memexes, milestoneAcs, milestoneEvents } from "../../db/schema.js";
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
@@ -27,41 +25,20 @@ import { setMilestoneAcAcceptance } from "./acceptance.js";
 import { editMilestoneAcEvidence } from "./evidence.js";
 import { MILESTONES_DISABLED_MESSAGE } from "./switch.js";
 import { cleanupMilestoneFixtures, seedMilestoneMemex, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
-import { seedAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
+import {
+  markDoneThroughStageMachine,
+  seedAcceptanceMilestone,
+  signOffAcceptanceMilestone,
+  startAcceptanceMilestone,
+  type AcceptanceFixture,
+} from "./__test__/acceptance-fixtures.js";
 
-// Stands in for t-2's stage machine (built in parallel): puts the milestone in `stage`
-// with the columns that stage's CHECKs demand, and nothing else. Raw, so it lives in the
-// test file (the std-8 static scan skips *.test.ts), not in the shared fixtures.
-const PLAN_TARGET = "2026-12-01";
-const EMPTY_RECORD: DoneRecord = {
-  doneAt: "2026-11-20T10:00:00.000Z",
-  originalPlan: { targetDate: PLAN_TARGET, specs: [], acs: [] },
-  delivered: [],
-  wontDo: [],
-  moved: [],
-  archivedElsewhere: [],
-  issues: { settled: [], open: [] },
-  acs: [],
-  owner: null,
-  assignees: [],
-  targetDate: PLAN_TARGET,
-  time: { elapsedDays: 0, activeDays: 0, reopenCount: 0 },
-};
-async function setStage(memexId: string, milestoneId: string, stage: MilestoneStage): Promise<void> {
-  const started = stage !== "plan";
-  await runWithMemexId(memexId, async () =>
-    db
-      .update(milestones)
-      .set({
-        stage,
-        startedAt: started ? new Date() : null,
-        originalPlan: started ? { targetDate: PLAN_TARGET, specs: [], acs: [] } : null,
-        targetDate: PLAN_TARGET,
-        doneAt: stage === "done" ? new Date() : null,
-        doneRecord: stage === "done" ? EMPTY_RECORD : null,
-      })
-      .where(eq(milestones.documentId, milestoneId)),
-  );
+/** Make every member Spec of the milestone Done (fixture setup: Mark done needs it). */
+async function membersDone(ms: AcceptanceFixture): Promise<void> {
+  await db
+    .update(documents)
+    .set({ status: "done", statusChangedAt: new Date() })
+    .where(sql`${documents.id} IN (SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.tagId} = ${ms.tagId})`);
 }
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
@@ -123,7 +100,7 @@ describe("accept", () => {
     tagAc(AC(18));
     tagAc(AC(31));
     const ms = await seedAcceptanceMilestone(fx, "plain");
-    await setStage(fx.memexId, ms.milestoneId, "sign_off");
+    await signOffAcceptanceMilestone(fx, ms);
 
     const result = await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, {
       kind: "accept",
@@ -236,7 +213,7 @@ describe("withdraw", () => {
     tagAc(AC(31));
     tagAc(AC(13));
     const ms = await seedAcceptanceMilestone(fx, "withdraw");
-    await setStage(fx.memexId, ms.milestoneId, "in_progress");
+    await startAcceptanceMilestone(fx, ms);
     await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, {
       kind: "accept",
       exception: "Only cards, not wallets",
@@ -304,24 +281,24 @@ describe("refusals", () => {
   it("refuses accepting and withdrawing while Done, with MILESTONE_DONE_CODE, and writes nothing", async () => {
     tagAc(AC(4));
     tagAc(AC(13));
-    const open = await seedAcceptanceMilestone(fx, "done-accept");
-    await setStage(fx.memexId, open.milestoneId, "done");
-    const err = await refusal(setMilestoneAcAcceptance(ownerCtx, fx.memexId, open.handle, open.seq, { kind: "accept" }));
-    expect(err).toBeInstanceOf(ConflictError);
-    expect(err.code).toBe(MILESTONE_DONE_CODE);
-    expect(err.message).toMatch(/Reopen the milestone to change this/);
-    expect((await acRow(open)).acceptedAt).toBeNull();
+    // A real Mark done (t-2's stage machine): Sign off, the AC accepted, the members Done.
+    const ms = await seedAcceptanceMilestone(fx, "done");
+    await signOffAcceptanceMilestone(fx, ms);
+    await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept", note: "Before Done" });
+    await membersDone(ms);
+    await markDoneThroughStageMachine(fx, ms, { alreadyAccepted: true });
+    const before = await acRow(ms);
+    captured = [];
 
-    const accepted = await seedAcceptanceMilestone(fx, "done-withdraw");
-    await setMilestoneAcAcceptance(ownerCtx, fx.memexId, accepted.handle, accepted.seq, { kind: "accept" });
-    await setStage(fx.memexId, accepted.milestoneId, "done");
-    const before = await acRow(accepted);
-    const w = await refusal(
-      setMilestoneAcAcceptance(ownerCtx, fx.memexId, accepted.handle, accepted.seq, { kind: "withdraw" }),
-    );
-    expect(w.code).toBe(MILESTONE_DONE_CODE);
-    expect(await acRow(accepted)).toEqual(before);
-    expect(await acceptanceEvents(accepted)).toHaveLength(1);
+    for (const change of [{ kind: "withdraw" }, { kind: "accept", exception: "After Done" }] as const) {
+      const err = await refusal(setMilestoneAcAcceptance(memberCtx, fx.memexId, ms.handle, ms.seq, change));
+      expect(err, change.kind).toBeInstanceOf(ConflictError);
+      expect(err.code).toBe(MILESTONE_DONE_CODE);
+      expect(err.message).toMatch(/Reopen the milestone to change this/);
+    }
+    expect(await acRow(ms)).toEqual(before);
+    expect((await acceptanceEvents(ms)).map((e) => e.kind)).toEqual(["ac_accepted"]);
+    expect(acceptanceKeys()).toHaveLength(0);
   });
 
   it("another Memex's milestone, an absent handle and an absent AC are the same not-found (std-7)", async () => {
