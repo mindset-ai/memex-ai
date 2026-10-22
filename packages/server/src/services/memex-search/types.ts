@@ -142,6 +142,11 @@ export interface SearchMemexOptions {
    *  take a place. Unlike `excludeDocId`, a decision or issue under one of them is its
    *  own hit and stays. */
   excludeDocIds?: readonly string[];
+  /** spec-590 t-29 (ac-52): run the number lane — a bare number or short handle finds
+   *  the doc carrying that number. Default true. ⌘K passes false: its Jump-to lane has
+   *  already resolved the number, and every such hit would be in `excludeDocIds` anyway,
+   *  so a second round of lookups would be thrown away (std-39). */
+  numberLane?: boolean;
 }
 
 export interface SectionRow {

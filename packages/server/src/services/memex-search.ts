@@ -18,6 +18,11 @@
 //      services/decisions.ts:getDecisionByHandle, NOT this file — keeps the
 //      cross-table resolution rules in one place).
 //
+//   1b. Number (spec-590 t-29, ac-52). A bare number ("52") or a short handle ("s52")
+//      finds the doc carrying that number through the SAME lookup as ⌘K's Jump-to lane
+//      (resolveNumberJump), first in the result and with no minimum length; the other
+//      arms still run, less that doc. Scoped by `kind`.
+//
 //   2. Full-text search via Postgres tsvector. For sections,
 //      `doc_sections.content_tsv` (generated column added in
 //      0027_v2_deferral_fixes). For decisions, an inline
@@ -90,6 +95,8 @@ import type {
   DecisionRow,
   IssueRow,
   MemexSearchHit,
+  MemexSearchKind,
+  MemexSlugs,
   SectionRow,
   SpecTitleRow,
 } from "./memex-search/types.js";
@@ -141,9 +148,77 @@ const NUMBER_JUMP_SCORE: Record<JumpKind, number> = {
   ms: 0.6,
 };
 
+// spec-590 t-29 (ac-52): the number-jump kind a searchMemex `kind` scopes to. Decisions
+// and issues carry no memex-global number, so with those kinds a number resolves to nothing.
+const JUMP_KIND_FOR_SEARCH_KIND: Partial<Record<MemexSearchKind, JumpKind>> = {
+  spec: "spec",
+  standard: "std",
+  document: "doc",
+  milestone: "ms",
+};
+
 // spec-590 dec-17 (t-27 review MEDIUM-1): the shortest query the Spec title lane runs
 // for. One or two characters match nearly every title, so they would flood the result.
 const TITLE_QUERY_MIN = 3;
+
+// ── Number jump (spec-191; shared with searchMemex since spec-590 t-29) ────────
+// The ONE number parser and lookup (std-51): ⌘K's Jump-to lane and searchMemex's number
+// lane both call resolveNumberJump, so the two never disagree on what "52" or "s52" means.
+//
+// A bare integer — or a kind-scoped short/long form — resolves to the doc(s) carrying that
+// number across the memex-global kinds (spec-N / std-N / doc-N, and ms-N since spec-590).
+// It reuses the SAME lookupByHandle the exact-handle arm uses, so the number jump and the
+// full-handle jump always agree on what a handle points at — no new SQL pattern, just
+// indexed equality lookups. A bare number fans out to all of them, specs first (spec-191
+// dec-1); a prefix scopes to one (s/spec → Spec, std → Standard, doc → Document, ms →
+// milestone — dec-2). `scope` narrows further to one kind (searchMemex's `kind`), and a
+// `null` scope means the caller's kind has no number, so nothing resolves. Visibility
+// (archived + is_demo excluded, drafts included) is inherited from lookupByHandle; with
+// Milestones off no milestone resolves (spec-590 ac-38).
+
+/** The candidate kinds a query's number names, in rank order, or null when it is not one. */
+function parseNumberJump(query: string): { kinds: ReadonlyArray<JumpKind>; n: number } | null {
+  const match = NUMBER_JUMP_REGEX.exec(query);
+  if (!match) return null;
+  const token = match[1]?.toLowerCase();
+  // token → ordered candidate kinds. No token → every memex-global kind, specs first
+  // (dec-1); milestones (spec-590) last. `s` is the single-letter short form for a Spec
+  // (std-1's `s-N` vocabulary).
+  const kinds: ReadonlyArray<JumpKind> =
+    token === undefined
+      ? ["spec", "std", "doc", "ms"]
+      : token === "std"
+        ? ["std"]
+        : token === "doc"
+          ? ["doc"]
+          : token === "ms"
+            ? ["ms"]
+            : ["spec"]; // "s" | "spec"
+  return { kinds, n: Number.parseInt(match[2], 10) };
+}
+
+async function resolveNumberJump(
+  memexId: string,
+  slugs: MemexSlugs,
+  query: string,
+  options: { includeArchived: boolean; scope?: JumpKind | null },
+): Promise<MemexSearchHit[]> {
+  const parsed = parseNumberJump(query);
+  if (!parsed || options.scope === null) return [];
+  const milestonesEnabled = slugs.milestones_enabled === true;
+  const kinds = parsed.kinds.filter(
+    (kind) => (milestonesEnabled || kind !== "ms") && (options.scope === undefined || kind === options.scope),
+  );
+  // Resolve the (up to 4) candidate handles in parallel, then keep kind order so the
+  // spec→std→doc→ms ranking is deterministic regardless of resolution timing.
+  const resolved = await Promise.all(
+    kinds.map((kind) => lookupByHandle(memexId, slugs, `${kind}-${parsed.n}`, options.includeArchived)),
+  );
+  return kinds.flatMap((kind, i) => {
+    const hit = resolved[i];
+    return hit ? [{ ...hit, score: NUMBER_JUMP_SCORE[kind] }] : [];
+  });
+}
 
 // ── Public entry point ─────────────────────────────────
 
@@ -161,7 +236,6 @@ export async function searchMemex(
   // t-27 review HIGH-1: docs the caller already lists elsewhere (⌘K's Jump to) are left
   // out of the doc-level arms BEFORE the cap, so they never take a place in the result.
   const excludeDocIds = options.excludeDocIds ?? [];
-  const excludedDocs = excludeDocId ? [excludeDocId, ...excludeDocIds] : excludeDocIds;
 
   const slugs = await loadMemexSlugs(memexId);
   if (!slugs) return [];
@@ -183,6 +257,38 @@ export async function searchMemex(
     // typed a handle that doesn't exist; better to show paraphrase candidates
     // than an empty result).
   }
+
+  // 1b. Number lane (spec-590 t-29, ac-52). A bare number ("52") or a short handle ("s52")
+  //     finds the doc carrying that number through resolveNumberJump — the same lookup as
+  //     ⌘K's Jump-to lane — so the milestone page, MCP `search_memex` and the in-app agent
+  //     find a Spec by typing its number. It reverses spec-191 dec-3, which kept numbers
+  //     out of this core. No minimum length: a Spec number can be one digit. The hits come
+  //     first and the other lanes still run (unlike the full-handle short-circuit), with
+  //     the matched docs left out of them before the cap (t-27 HIGH-1), so a doc is listed
+  //     once. A `kind` scopes the number to that kind; decision/issue have no number. A
+  //     full handle already ran its lookup above, so it is not repeated here. Like a
+  //     direct lookup, naming a doc's number bypasses the excludeDocId self-filter;
+  //     excludeDocIds (docs the caller lists elsewhere) is honoured. ⌘K turns the lane
+  //     off (`numberLane: false`): its Jump-to lane already resolved the number (std-39).
+  //     A number hit carries no sections: the number, not any text, matched it, and a
+  //     fan-out of four whole docs would crowd the MCP response budget (t-29 review M1);
+  //     the formatter says "(number match)" and get_doc reads the doc in full.
+  const runNumberLane = options.numberLane !== false && !HANDLE_REGEX.test(trimmed);
+  const numberHits = runNumberLane
+    ? (
+        await resolveNumberJump(memexId, slugs, trimmed, {
+          includeArchived,
+          scope: options.kind === undefined ? undefined : (JUMP_KIND_FOR_SEARCH_KIND[options.kind] ?? null),
+        })
+      )
+        .filter((hit) => !excludeDocIds.includes(hit.id))
+        .map((hit) => ({ ...hit, matchingSections: [] }))
+    : [];
+  const excludedDocs = [
+    ...(excludeDocId ? [excludeDocId] : []),
+    ...excludeDocIds,
+    ...numberHits.map((hit) => hit.id),
+  ];
 
   const provider =
     options.provider !== undefined ? options.provider : resolveEmbeddingProvider();
@@ -281,20 +387,23 @@ export async function searchMemex(
     issueVector as IssueRow[],
     specTitles as SpecTitleRow[],
     slugs,
-    limit,
+    Math.max(limit - numberHits.length, 0),
   );
+  // ac-52: the number hits lead; the cap still holds when a bare number fans out past it.
+  const capped = [...numberHits, ...merged].slice(0, limit);
 
   // spec-259 ac-12: enrich the (already-capped) result set with open-comment
   // indicators in one grouped query — batched over the result docs, never N+1.
   // spec-521 ac-7: the supersession pointer rides the same post-merge seat, for the
   // same reason and at the same cost — one batched query over the capped set.
-  return attachSupersession(await attachOpenComments(merged));
+  return attachSupersession(await attachOpenComments(capped));
 }
 
 // ── Jump-to lane (spec-64 t-2) ─────────────────────────
 // The omnibox's "Jump to" tier: high-confidence, doc-level navigation hints
-// that sit ABOVE the fuzzy content tier (ac-17/ac-18). Two strategies, merged
-// (exact handle first, then case-insensitive Spec title-substring):
+// that sit ABOVE the fuzzy content tier (ac-17/ac-18). Three strategies, merged
+// (exact handle first, then the number jump of spec-191 — arm 1b below, shared with
+// searchMemex through resolveNumberJump — then case-insensitive Spec title-substring):
 //
 //   1. Exact handle (ac-17). `spec-N` / `std-N` / `doc-N` resolves directly via
 //      the SAME lookupByHandle the search core uses for its handle short-circuit
@@ -343,49 +452,14 @@ export async function resolveJumpTo(
     }
   }
 
-  // 1b. Number / short-handle jump (spec-191). A bare integer — or a kind-scoped
-  //     short/long form — resolves to the doc(s) carrying that number across the
-  //     memex-global kinds (spec-N / std-N / doc-N, and ms-N since spec-590). It reuses the SAME
-  //     lookupByHandle the exact-handle arm uses, so the number jump and the
-  //     full-handle jump always agree on what a handle points at — no new SQL
-  //     pattern, just indexed equality lookups. A bare number fans out to all
-  //     of them, specs first (dec-1); a prefix scopes to one (s/spec → Spec,
-  //     std → Standard, doc → Document — dec-2). The semantic core (searchMemex)
-  //     is deliberately NOT taught numbers (dec-3): this arm is UI-only. A full
-  //     handle like `spec-178` is already resolved by the exact-handle arm above
-  //     and deduped here via seenDocIds, so it is never listed twice; visibility
-  //     (archived + is_demo excluded, drafts included) is inherited from
-  //     lookupByHandle unchanged.
-  const numberMatch = NUMBER_JUMP_REGEX.exec(trimmed);
-  if (numberMatch) {
-    const token = numberMatch[1]?.toLowerCase();
-    const n = Number.parseInt(numberMatch[2], 10);
-    // token → ordered candidate kinds. No token → every memex-global kind, specs
-    // first (dec-1); milestones (spec-590) last. `s` is the single-letter short
-    // form for a Spec (std-1's `s-N` vocabulary).
-    const allKinds: ReadonlyArray<JumpKind> =
-      token === undefined
-        ? ["spec", "std", "doc", "ms"]
-        : token === "std"
-          ? ["std"]
-          : token === "doc"
-            ? ["doc"]
-            : token === "ms"
-              ? ["ms"]
-              : ["spec"]; // "s" | "spec"
-    const kinds = milestonesEnabled ? allKinds : allKinds.filter((kind) => kind !== "ms");
-    // Resolve the (up to 4) candidate handles in parallel, then push in kind order so
-    // the spec→std→doc→ms ranking is deterministic regardless of resolution timing.
-    const resolved = await Promise.all(
-      kinds.map((kind) => lookupByHandle(memexId, slugs, `${kind}-${n}`, false)),
-    );
-    kinds.forEach((kind, i) => {
-      const hit = resolved[i];
-      if (hit && !seenDocIds.has(hit.id)) {
-        seenDocIds.add(hit.id);
-        hits.push({ ...hit, score: NUMBER_JUMP_SCORE[kind] });
-      }
-    });
+  // 1b. Number / short-handle jump (spec-191) — resolveNumberJump, the one number
+  //     lookup searchMemex's number lane shares (spec-590 t-29, ac-52). A full handle
+  //     like `spec-178` is already resolved by the exact-handle arm above and deduped
+  //     here via seenDocIds, so it is never listed twice.
+  for (const hit of await resolveNumberJump(memexId, slugs, trimmed, { includeArchived: false })) {
+    if (seenDocIds.has(hit.id)) continue;
+    seenDocIds.add(hit.id);
+    hits.push(hit);
   }
 
   // 2. Spec title-substring (ac-18) — the one Spec title query searchMemex's title

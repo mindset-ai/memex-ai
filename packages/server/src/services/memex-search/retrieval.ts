@@ -183,7 +183,10 @@ export async function lookupByHandle(
       s.content       AS section_content,
       s.actor_name    AS section_actor_name,
       s.updated_at    AS section_updated_at,
-      s.doc_id        AS doc_id,
+      -- spec-590 t-29: from the document, not the LEFT-JOINed section, so a doc with
+      -- no sections (a new milestone, a fixture Spec) still has its id. s.doc_id was
+      -- NULL there, and the number lane's batched supersession lookup failed on it.
+      d.id            AS doc_id,
       d.handle        AS doc_handle,
       d.title         AS doc_title,
       d.status        AS doc_status,

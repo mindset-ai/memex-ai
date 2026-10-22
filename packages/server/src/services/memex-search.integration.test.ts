@@ -1199,17 +1199,18 @@ describe("resolveJumpTo — number / short-handle jump (spec-191)", () => {
     expect(atHits.filter(ours)).toHaveLength(0);
   });
 
-  it("searchMemex (the agent core) does NOT short-circuit a bare number to a handle hit (ac-10)", async () => {
-    tagAc(SPEC191_AC(10));
-    // The number-jump arm lives ONLY in resolveJumpTo (dec-3). HANDLE_REGEX still
-    // matches only full `kind-N` handles, so a bare number must not short-circuit
-    // searchMemex to spec-N. With vector disabled, a bare digit has no FTS lexeme
-    // match against our text → no handle hit for the Spec.
-    const hits = await searchMemex(jumpMemexId, String(n), { disableVector: true });
-    const handleHit = hits.find(
-      (h) => h.id === specId && h.strategies.includes("handle"),
-    );
-    expect(handleHit).toBeUndefined();
+  // spec-590 t-29 (ac-52) reversed this Spec's dec-3 / ac-10: searchMemex now resolves a
+  // number too, through the SAME lookup (resolveNumberJump), so the milestone page and MCP
+  // `search_memex` find a Spec by its number. What used to be ac-10's test now pins that
+  // the two callers agree, row for row, on what a number names.
+  it("searchMemex resolves a number exactly as the Jump-to lane does (spec-590 ac-52)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-590/acs/ac-52");
+    for (const q of [String(n), `s${n}`, `std${n}`, `doc${n}`]) {
+      const jump = (await resolveJumpTo(jumpMemexId, q)).filter(ours);
+      const found = (await searchMemex(jumpMemexId, q, { disableVector: true })).filter(ours);
+      const shape = (h: { id: string; kind: string; score: number }) => [h.id, h.kind, h.score];
+      expect(found.slice(0, jump.length).map(shape), `"${q}"`).toEqual(jump.map(shape));
+    }
   });
 });
 
