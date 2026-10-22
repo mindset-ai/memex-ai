@@ -61,6 +61,7 @@ import { useMemexAccess } from '../hooks/useMemexAccess';
 import { BylineAssignees } from '../components/BylineAssignees';
 import { BylineSensitive } from '../components/BylineSensitive';
 import { SpecTitleBanners } from '../components/SpecTitleBanners';
+import { BylinePause } from '../components/BylinePause';
 import { useDocRole } from '../hooks/useDocRole';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
@@ -1022,6 +1023,16 @@ export function DocDocument() {
                   />
                 </>
               )}
+              {/* spec-589 dec-2: Pause… beside the other title actions, shared with the
+                  new Spec page. Writers only, and only while unpaused — a paused Spec's
+                  Unpause… sits on its banner. Separator gated the same way, so no
+                  orphan dot (the component also renders null otherwise). */}
+              {canWrite && !doc.pausedAt && (
+                <>
+                  <span className="opacity-40">&middot;</span>
+                  <BylinePause docId={doc.id} title={doc.title} paused={false} onChange={reloadDoc} />
+                </>
+              )}
               {/* spec-409 (ac-1): the code-grounded verification badge sits inline
                   with the tags on the byline. Renders only for a grounded Spec
                   (component returns null otherwise), so the separator is gated on
@@ -1087,7 +1098,7 @@ export function DocDocument() {
           std-34 Prompt Button obligation attaches. */}
       {/* spec-535 dec-4 / spec-521 — the near-title warnings, shared with the new Spec
           page (spec-578 issue-3) so the two cannot drift. Rationale beside the component. */}
-      <SpecTitleBanners doc={doc} />
+      <SpecTitleBanners doc={doc} onChange={reloadDoc} />
 
       {/* spec-182 dec-1: ONE shared phase block for every posture — the
           spec-159 ac-19 reviewer fork is dissolved (a writable reviewer used to

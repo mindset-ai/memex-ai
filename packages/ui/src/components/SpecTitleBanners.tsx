@@ -8,11 +8,18 @@
 // gated on write access. No std-34 Prompt Button obligation: the flag is settable from
 // the page, so no copy points at an MCP-only step. The supersession banners
 // (spec-521) say the Spec was replaced, or replaces others.
+//
+// spec-589 dec-2 (c-15): the paused banner joins them, and the stack has a fixed
+// order — Sensitive (safety first), Superseded (don't work from this at all), Paused
+// (parked, ask first), Replaces (informational). It mirrors dec-5's agent-side order,
+// where supersession comes before the pause. `onChange` lets the banner's Unpause…
+// tell the page to refetch.
 import type { DocWithGraph } from '../api/types';
 import { SensitiveBanner } from './SensitiveBanner';
 import { ReplacesBanner, SupersededByBanner } from './SupersessionBanner';
+import { PausedBanner } from './PausedBanner';
 
-export function SpecTitleBanners({ doc }: { doc: DocWithGraph }) {
+export function SpecTitleBanners({ doc, onChange }: { doc: DocWithGraph; onChange?: () => void }) {
   return (
     <>
       {doc.sensitive && <SensitiveBanner contactName={doc.sensitiveByName ?? null} />}
@@ -21,6 +28,16 @@ export function SpecTitleBanners({ doc }: { doc: DocWithGraph }) {
           successorHandle={doc.supersededByHandle}
           supersededAt={doc.supersededAt ?? null}
           note={doc.supersessionNote ?? null}
+        />
+      )}
+      {doc.pausedAt && (
+        <PausedBanner
+          docId={doc.id}
+          title={doc.title}
+          pausedByName={doc.pausedByName ?? null}
+          pausedLatestAt={doc.pausedLatestAt ?? null}
+          pauseReason={doc.pauseReason ?? null}
+          onChange={onChange}
         />
       )}
       {(doc.replacesHandles?.length ?? 0) > 0 && <ReplacesBanner predecessorHandles={doc.replacesHandles ?? []} />}

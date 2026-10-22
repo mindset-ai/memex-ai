@@ -27,6 +27,7 @@ import { TagPicker } from '../components/TagPicker';
 import { BylineSensitive } from '../components/BylineSensitive';
 import { CodeGroundedBadge } from '../components/CodeGroundedBadge';
 import { SpecTitleBanners } from '../components/SpecTitleBanners';
+import { BylinePause } from '../components/BylinePause';
 import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { useDocRole } from '../hooks/useDocRole';
@@ -366,6 +367,11 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
   if (canWrite) {
     items.push(<BylineSensitive key="sensitive" docId={doc.id} sensitive={doc.sensitive ?? false} onChange={reload} />);
   }
+  // spec-589 dec-2: Pause… on an unpaused Spec, the same component the tabbed page
+  // uses. A paused Spec's Unpause… sits on its banner instead.
+  if (canWrite && !doc.pausedAt) {
+    items.push(<BylinePause key="pause" docId={doc.id} title={doc.title} paused={false} onChange={reload} />);
+  }
   if (doc.groundedInCode) {
     items.push(
       <CodeGroundedBadge
@@ -389,7 +395,7 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
       </h1>
       {/* empty:hidden — no stray spacing when the Spec carries no warning. */}
       <div className="mt-3 empty:hidden">
-        <SpecTitleBanners doc={doc} />
+        <SpecTitleBanners doc={doc} onChange={reload} />
       </div>
       <div data-testid="spec-byline" className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
         {items.map((item, i) => (
