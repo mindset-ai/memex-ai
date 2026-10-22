@@ -13,9 +13,10 @@
 //
 // t-30 item 24: the box takes the prototype's styling, which follows std-23's violet agent
 // accent: a dashed agent-tinted border and a faint agent wash, the bold line, then the
-// explanation, then the PromptButton. The button keeps PromptButton's sentence form (its
-// link text is "Copy prompt for a coding agent"): an outline-button look would need a new
-// PromptButton prop, which is outside this task (reported to the orchestrator).
+// explanation, then the PromptButton in its button form, as a dashed agent outline
+// (Button's 'agent-outline'). Its visible label is the node's own, "Plan this
+// milestone's Specs" (std-23: the label is template metadata, never a page prop), so the
+// highlighted words name the action and the handover wording stays plain prose (std-34).
 
 import { PromptButton } from '../../../../PromptButton';
 import { useOrgScaffoldBlocks } from '../../../../../hooks/useOrgScaffoldBlocks';
@@ -48,17 +49,14 @@ export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxPro
         </strong>
       </p>
       <p className="text-sm text-secondary">
-        The prompt hands the need to an engineer&apos;s coding agent. It reads the milestone and the code, checks which
-        Specs already exist, and drafts the rest with them.
+        Copy the prompt for an engineer&apos;s coding agent. It hands the agent the need; the agent reads the milestone
+        and the code, checks which Specs already exist, and drafts the rest with them.
       </p>
       <PromptButton
         buttonId={MILESTONE_PROMPT_BUTTON_ID}
-        variant="agent"
+        variant="agent-outline"
         context={{ milestoneRef, tag, memex }}
         orgBlocks={orgBlocks}
-        linkText="Copy prompt for a coding agent"
-        sentence="to find the Specs that fit this milestone and draft the missing ones."
-        sentenceLabel="Copy prompt for a coding agent to find the Specs that fit this milestone and draft the missing ones"
         onCopy={() => track('milestone.prompt_copied')}
       />
     </section>

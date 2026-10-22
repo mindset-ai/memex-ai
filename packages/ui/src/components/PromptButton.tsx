@@ -56,7 +56,9 @@ export interface PromptButtonProps {
    */
   stub?: boolean;
   disabled?: boolean;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'agent';
+  /** The button form's look. 'agent-outline' (spec-590 t-30) is the agent accent as a
+   *  dashed outline; the sentence form ignores it. */
+  variant?: 'primary' | 'secondary' | 'ghost' | 'agent' | 'agent-outline';
   /** Fired with the composed prompt after a successful copy. */
   onCopy?: (prompt: string) => void;
 }

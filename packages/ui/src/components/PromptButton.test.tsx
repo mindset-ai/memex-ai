@@ -269,3 +269,16 @@ describe('PromptButton has no analytics (ac-5)', () => {
     expect(promptButtonSource).not.toMatch(/\.(?:capture|track)\s*\(/);
   });
 });
+
+describe('PromptButton agent-outline variant (spec-590 t-30)', () => {
+  it('the button form takes the outline agent look: a dashed agent border and agent text, no fill', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-41');
+    render(<PromptButton buttonId="verify-spec" context={CTX} variant="agent-outline" />);
+    const button = screen.getByRole('button', { name: OPEN_LABEL });
+    expect(button).toHaveTextContent('Verify handoff');
+    for (const cls of ['border-dashed', 'border-agent/55', 'text-agent', 'bg-transparent']) {
+      expect(button.className).toContain(cls);
+    }
+    expect(button.className).not.toContain('bg-agent ');
+  });
+});

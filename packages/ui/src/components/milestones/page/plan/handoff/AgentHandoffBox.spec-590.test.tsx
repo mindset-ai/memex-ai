@@ -1,6 +1,7 @@
 // spec-590 t-16 — the coding-agent handoff box on the Plan view.
 //
-//   ac-41  "Copy prompt for a coding agent" is the existing <PromptButton>, wired to the
+//   ac-41  the copy-prompt handoff (labelled by its node, "Plan this milestone's Specs") is
+//          the existing <PromptButton>, wired to the
 //          Scaffold's prompt_button node by id, with the milestone ref, tag and Memex
 //          as its context and the Org's appends — no prompt text in the page.
 //   ac-4   the copied prompt sends a coding agent to find the Specs that fit the
@@ -49,6 +50,9 @@ const ORG_BLOCK = {
   target: { button: MILESTONE_PROMPT_BUTTON_ID },
 } as unknown as GuidanceBlock;
 
+/** The button's name: PromptButton's own wording around the node's label (std-23). */
+const OPEN = "Show the Plan this milestone's Specs prompt to copy into a coding agent";
+
 const CONTEXT = {
   milestoneRef: 'acme/launchpad/milestones/ms-4',
   tag: 'milestone::spring-launch',
@@ -73,15 +77,16 @@ function stubClipboard() {
 }
 
 describe('the coding-agent handoff box', () => {
-  it('names who writes the missing Specs and offers "Copy prompt for a coding agent" (ac-41)', () => {
+  it("names who writes the missing Specs and offers the node's action, \"Plan this milestone's Specs\" (ac-41)", () => {
     tagAc(AC(41));
     renderBox();
     const box = screen.getByTestId('milestone-agent-handoff');
     expect(box).toHaveTextContent("Specs that don't exist yet are written by the people who build them");
-    expect(within(box).getByRole('button', { name: /Copy prompt for a coding agent/ })).toBeInTheDocument();
+    const button = within(box).getByRole('button', { name: OPEN });
+    expect(button).toHaveTextContent("Plan this milestone's Specs");
   });
 
-  it("takes std-23's agent accent: a dashed agent border, a faint agent wash, the bold line and the explanation (t-30 item 24, ac-4)", () => {
+  it("takes std-23's agent accent: a dashed agent box, the bold line, the explanation and an outline agent button (t-30 item 24, ac-4)", () => {
     tagAc(AC(4));
     tagAc(AC(41));
     renderBox();
@@ -93,10 +98,13 @@ describe('the coding-agent handoff box', () => {
       "Specs that don't exist yet are written by the people who build them.",
     );
     expect(box).toHaveTextContent(
-      "The prompt hands the need to an engineer's coding agent. It reads the milestone and the code, checks which Specs already exist, and drafts the rest with them.",
+      "Copy the prompt for an engineer's coding agent. It hands the agent the need; the agent reads the milestone and the code, checks which Specs already exist, and drafts the rest with them.",
     );
-    expect((seen.props as PromptButtonProps).variant).toBe('agent');
-    expect((seen.props as PromptButtonProps).linkText).toBe('Copy prompt for a coding agent');
+    const button = within(box).getByRole('button', { name: OPEN });
+    expect(button.className).toContain('border-dashed');
+    expect(button.className).toContain('text-agent');
+    // The button form: no sentence trailing after it.
+    expect(box).not.toHaveTextContent('to find the Specs that fit this milestone');
   });
 
   it("wires the PromptButton to the Scaffold's node by id, with the milestone's context and the Org's appends (ac-41)", () => {
@@ -127,7 +135,7 @@ describe('the coding-agent handoff box', () => {
     const writeText = stubClipboard();
     renderBox();
 
-    await user.click(screen.getByRole('button', { name: /Copy prompt for a coding agent/ }));
+    await user.click(screen.getByRole('button', { name: OPEN }));
     const dialog = await screen.findByRole('dialog');
     const expected = toButtonPrompt({
       dataset: BASE_SCAFFOLD,

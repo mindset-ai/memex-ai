@@ -28,7 +28,7 @@ import {
 //      second, which sat ABOVE the first on the board, now sits directly after it.
 //   5. Add a Spec already in Build: the "in Build or Verify while this milestone is in
 //      Plan" warning shows, as the server wrote it.
-//   6. Copy prompt for a coding agent: the dialog and the clipboard hold the
+//   6. Copy the coding-agent prompt ("Plan this milestone's Specs"): the dialog and the clipboard hold the
 //      milestone's full ref and its tag.
 //   7. Start is disabled with one blocker, "Set a target date". Set a target, Start:
 //      the page shows In progress, the Original plan line and the progress facts.
@@ -431,7 +431,7 @@ test(T1, async ({ page, resources }) => {
 
     await page
       .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: /^Copy prompt for a coding agent to find the Specs/ })
+      .getByRole("button", { name: "Show the Plan this milestone's Specs prompt to copy into a coding agent" })
       .click();
     const dialog = page.getByRole("dialog", { name: "Plan this milestone's Specs prompt" });
     await expect(dialog).toBeVisible();
