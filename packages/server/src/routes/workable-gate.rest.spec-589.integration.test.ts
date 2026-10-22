@@ -119,7 +119,10 @@ describe("REST never consults the workable gate (ac-9)", () => {
         return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
       });
     const importers = sources(srcRoot)
-      .filter((path) => /from\s+["'][./]+(?:services\/)?workable-gate\.js["']/.test(readFileSync(path, "utf8")))
+      // Static `from` imports and dynamic `import(...)` alike.
+      .filter((path) =>
+        /(?:from\s+|import\(\s*)["'][^"']*workable-gate(?:\.js)?["']/.test(readFileSync(path, "utf8")),
+      )
       .map((path) => relative(srcRoot, path).split(sep).join("/"));
     expect(importers).toEqual(["services/spec-traffic.ts"]);
   });

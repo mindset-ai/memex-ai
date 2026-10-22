@@ -158,10 +158,11 @@ export async function observeSpecTraffic(event: SpecTrafficEvent): Promise<void>
 }
 
 /**
- * spec-589 t-4: `ctx` with each ref resolved at most once, for the gates that run
- * back to back ahead of the handler (workable, then checkout). Nothing writes between
- * them, so a second resolve of the same ref could only repeat the first. The handler
- * keeps the caller's own `resolveRef`, so it still reads the Spec fresh.
+ * spec-589 t-4: `ctx` with each ref resolved at most once, for the three gates that
+ * run back to back ahead of the handler (workable, checkout, phase) [per std-39]. The
+ * only write between them is the checkout stamp, and no later gate reads the checkout
+ * columns, so a second resolve of the same ref could only repeat the first. The
+ * handler keeps the caller's own `resolveRef`, so it still reads the Spec fresh.
  */
 function withSharedResolve(ctx: ToolCtx): ToolCtx {
   const resolves = new Map<string, ReturnType<ToolCtx["resolveRef"]>>();
@@ -223,9 +224,10 @@ export async function runToolWithSpecTraffic(
   // spec-589 dec-1 (t-4): the workable gate runs FIRST. A call that does work on a
   // Spec that can't be worked on right now (paused, and this user hasn't proceeded)
   // throws the stop text here — before the checkout gate, so a stopped call writes
-  // nothing and stamps no checkout. The two gates share one memoised resolve, so the
-  // Spec row the workable gate reads `paused_at` from is the one the checkout gate
-  // would have resolved anyway: zero extra queries on an unpaused Spec (c-7).
+  // nothing and stamps no checkout. The three gates share one memoised resolve, so
+  // the Spec row the workable gate reads `paused_at` from is the one the checkout and
+  // phase gates would have resolved anyway: zero extra queries on an unpaused Spec
+  // (c-7) — one resolve fewer than before the gate, since the phase gate shares it too.
   const gateCtx = withSharedResolve(ctx);
   await enforceWorkableGate(spec.name, input, gateCtx);
   // spec-371 (dec-11): enforce the checkout gate BEFORE the handler writes. A
@@ -237,7 +239,7 @@ export async function runToolWithSpecTraffic(
   // advisory/nudge note to fold into the response for allowed-but-off-home
   // calls (draft planning nudge dec-3/5; behind-phase advisory dec-21). The
   // human web UI (rest_ui) is exempt inside the gate.
-  const phaseNote = await enforcePhaseGate(spec.name, input, ctx);
+  const phaseNote = await enforcePhaseGate(spec.name, input, gateCtx);
   const handlerText = await spec.handler(input, wrappedCtx);
   const text = phaseNote ? `${phaseNote}\n\n${handlerText}` : handlerText;
   // spec-511: tell the surface the call checked its Spec out or released it. Only

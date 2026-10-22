@@ -28,9 +28,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { WORKABLE_STOP_PROSE } from "@memex/shared";
+import { PHASE_GATING_CATALOG, WORKABLE_STOP_PROSE } from "@memex/shared";
 import { db, sqlClient } from "../db/connection.js";
-import { docSections, documents, specLifecycleEvents, tasks } from "../db/schema.js";
+import { docSections, documents, memexes, specLifecycleEvents, tasks } from "../db/schema.js";
 import { createMcpServer } from "../mcp/tools.js";
 import { memexSlugsById } from "../mcp/refs.js";
 import { executeServerTool } from "../agent/tools.js";
@@ -40,6 +40,8 @@ import { pauseSpec, proceedPausedSpec } from "./spec-pause.js";
 import { resolveRef as resolveCanonicalRef } from "./resolver.js";
 import { parseRef } from "./refs.js";
 import { enforceWorkableGate } from "./workable-gate.js";
+import { enforceCheckoutGate } from "./checkout-gate.js";
+import { runToolWithSpecTraffic } from "./spec-traffic.js";
 import { ValidationError } from "../types/errors.js";
 import type { ToolCtx } from "../agent/handlers/tool-contract.js";
 import {
@@ -49,15 +51,40 @@ import {
   type MilestoneFixtureMemex,
 } from "./milestones/__test__/fixtures.js";
 
+// The two journal reads are WRAPPED, not replaced: every path runs the real code, the
+// counters record calls, and a per-test switch makes the override lookup reject (L3).
+const control = vi.hoisted(() => ({ failOverride: false, latestPauseCalls: 0, overrideCalls: 0 }));
+
+vi.mock("./spec-pause.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./spec-pause.js")>();
+  return {
+    ...actual,
+    latestPauseByDoc: (...args: Parameters<typeof actual.latestPauseByDoc>) => {
+      control.latestPauseCalls += 1;
+      return actual.latestPauseByDoc(...args);
+    },
+    hasPauseOverride: (...args: Parameters<typeof actual.hasPauseOverride>) => {
+      control.overrideCalls += 1;
+      return control.failOverride
+        ? Promise.reject(new Error("journal unavailable"))
+        : actual.hasPauseOverride(...args);
+    },
+  };
+});
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-589/acs/ac-${n}`;
 const REASON = "Parked until the API review lands";
 
 let fx: MilestoneFixtureMemex;
+let other: MilestoneFixtureMemex;
 let slugs: { namespace: string; memex: string };
+let otherSlugs: { namespace: string; memex: string };
 
 beforeAll(async () => {
   fx = await seedMilestoneMemex("s589t4");
+  other = await seedMilestoneMemex("s589t4o");
   slugs = (await memexSlugsById(fx.memexId))!;
+  otherSlugs = (await memexSlugsById(other.memexId))!;
 });
 
 afterAll(async () => {
@@ -66,6 +93,7 @@ afterAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  control.failOverride = false;
 });
 
 // ── The two agent surfaces, one shape ───────────────────────────────────────────
@@ -380,38 +408,82 @@ describe.each(SURFACES)("proceed lets that person through until the Spec is paus
 // Counted at the driver: every statement or transaction the pooled client is asked
 // for. `unsafe` is one statement outside a tenant context; `begin` is one tenant-scoped
 // statement (the RLS proxy wraps each in a micro-transaction) or one explicit
-// transaction. Pinned, not bounded: the number is what this call cost on the
-// integration branch BEFORE the gate existed (17c1a1f3, measured with this test), so
-// the gate is proven to add nothing — and whoever adds a query here has to justify it.
+// transaction.
 
-const QUERIES_PER_UNPAUSED_TASK_UPDATE = 60;
+/** Driver calls made while `fn` runs. */
+async function driverCalls<T>(fn: () => Promise<T>): Promise<{ result: T; calls: number }> {
+  const unsafeSpy = vi.spyOn(sqlClient, "unsafe");
+  const beginSpy = vi.spyOn(sqlClient, "begin");
+  try {
+    const result = await fn();
+    return { result, calls: unsafeSpy.mock.calls.length + beginSpy.mock.calls.length };
+  } finally {
+    unsafeSpy.mockRestore();
+    beginSpy.mockRestore();
+  }
+}
 
-describe("one gated call on an unpaused Spec costs no extra query (ac-9)", () => {
-  it("task:update in build, over the in-app agent, issues exactly what it issued before the gate", async () => {
+describe("the gates share one resolve, and the gate itself issues no query (ac-9)", () => {
+  const update = (ref: string) => ({ verb: "update", ref, status: "in_progress" });
+
+  it("through runToolWithSpecTraffic, task:update's three gates resolve the ref ONCE", async () => {
+    tagAc(AC(9));
+    const spec = await newSpec("build");
+    const taskRef = await seedTaskRef(spec);
+    const { ctx, resolves } = resolverCtx(fx.actor.id);
+    // A stub handler that resolves nothing, so every resolve counted is a gate's.
+    const out = await runToolWithSpecTraffic({ name: "task", handler: async () => "stub ran" }, update(taskRef), ctx);
+    expect(out).toBe("stub ran");
+    expect(resolves()).toBe(1);
+  });
+
+  it("negative control: the workable and checkout gates on an UNSHARED ctx resolve twice", async () => {
+    tagAc(AC(9));
+    const spec = await newSpec("build");
+    const taskRef = await seedTaskRef(spec);
+    const { ctx, resolves } = resolverCtx(fx.actor.id);
+    await enforceWorkableGate("task", update(taskRef), ctx);
+    await enforceCheckoutGate("task", update(taskRef), ctx);
+    expect(resolves()).toBe(2);
+  });
+
+  it("on an unpaused Spec, enforceWorkableGate issues zero driver calls once the ref is resolved", async () => {
+    tagAc(AC(9));
+    const spec = await newSpec("build");
+    const taskRef = await seedTaskRef(spec);
+    const { ctx } = resolverCtx(fx.actor.id);
+    const resolved = await ctx.resolveRef(taskRef);
+    const primed = { ...ctx, resolveRef: async () => resolved } as ToolCtx;
+    const { result, calls } = await driverCalls(() => enforceWorkableGate("task", update(taskRef), primed));
+    expect(result).toEqual([]);
+    expect(calls).toBe(0);
+  });
+});
+
+// Whole-path pins: everything one unpaused task:update costs on each surface — the
+// resolver, membership, all three gates, the handler, traffic observation and the
+// guidance envelope — not the gate alone (the targeted tests above pin that). Pinned,
+// not bounded, so whoever adds a query to this path has to justify it here. The
+// in-app figure was 60 on the integration branch BEFORE the gate (17c1a1f3); it is
+// 55 now: one resolve (5 calls) fewer, because the phase gate shares the gates' one
+// resolve (review L7). MCP adds its membership, write-gate and telemetry work.
+const WHOLE_PATH_QUERIES: Readonly<Record<string, number>> = { in_app_agent: 55, mcp: 135 };
+
+describe.each(SURFACES)("one unpaused task:update, whole path, is pinned (%s, ac-9)", (surface, call) => {
+  it("issues the pinned number of driver calls, the same run to run", async () => {
     tagAc(AC(9));
     const counts: number[] = [];
     for (let i = 0; i < 2; i += 1) {
       const spec = await newSpec("build");
       const taskRef = await seedTaskRef(spec);
-      const unsafeSpy = vi.spyOn(sqlClient, "unsafe");
-      const beginSpy = vi.spyOn(sqlClient, "begin");
-      try {
-        const out = await executeServerTool(
-          fx.memexId,
-          "task",
-          { verb: "update", ref: taskRef, status: "in_progress" },
-          fx.actor.id,
-        );
-        expect(out).toContain("t-");
-        counts.push(unsafeSpy.mock.calls.length + beginSpy.mock.calls.length);
-      } finally {
-        unsafeSpy.mockRestore();
-        beginSpy.mockRestore();
-      }
+      const { result, calls } = await driverCalls(() =>
+        call(fx.actor.id, "task", { verb: "update", ref: taskRef, status: "in_progress" }),
+      );
+      expect(result.ok, result.text).toBe(true);
+      counts.push(calls);
     }
-    // Deterministic run to run, so the pin means something.
     expect(counts[0]).toBe(counts[1]);
-    expect(counts[0]).toBe(QUERIES_PER_UNPAUSED_TASK_UPDATE);
+    expect(counts[0]).toBe(WHOLE_PATH_QUERIES[surface]);
   });
 });
 
@@ -454,9 +526,12 @@ describe("enforceWorkableGate answers with a list of reasons (ac-9)", () => {
     await pause(spec);
     await proceedPausedSpec(fx.memexId, spec.id, "Hot fix", { actorUserId: fx.actor.id, channel: "mcp" });
     const { ctx } = resolverCtx(fx.actor.id);
-    expect(await enforceWorkableGate("task", work(spec.ref), ctx)).toEqual([
-      { kind: "paused", overridden: true, stopText: await expectedStop(spec) },
-    ]);
+    control.latestPauseCalls = 0;
+    control.overrideCalls = 0;
+    expect(await enforceWorkableGate("task", work(spec.ref), ctx)).toEqual([{ kind: "paused", overridden: true }]);
+    // L4: an overridden caller pays the override lookup only — no stop text is built.
+    expect(control.overrideCalls).toBe(1);
+    expect(control.latestPauseCalls).toBe(0);
   });
 
   it("throws the stop text of a reason the caller has not overridden", async () => {
@@ -496,5 +571,126 @@ describe("enforceWorkableGate answers with a list of reasons (ac-9)", () => {
     await expect(enforceWorkableGate("task", work(spec.ref), ctx)).rejects.toThrow(
       WORKABLE_STOP_PROSE.paused({ by: null, at: pausedAt, reason: "", ref: spec.ref }),
     );
+  });
+});
+
+// ── Calls that cannot go through anyway are not stopped by the pause (review M1) ─
+
+describe.each(SURFACES)("a call the phase gate refuses meets that refusal, not the pause (%s)", (_surface, call) => {
+  it("task:create on a paused Spec still in specify gets the phase refusal", async () => {
+    tagAc(AC(7));
+    const spec = await newSpec("specify");
+    await pause(spec);
+    const out = await call(fx.actor.id, "task", { verb: "create", ref: spec.ref, title: "Too early", description: "x" });
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain(PHASE_GATING_CATALOG.refusals["task:specify"]);
+    expect(out.text).not.toContain("Nothing was written.");
+  });
+
+  const DONE_CALLS: ReadonlyArray<readonly [string, (s: Spec) => Promise<readonly [string, Record<string, unknown>]>]> = [
+    ["task:update", async (s) => ["task", { verb: "update", ref: await seedTaskRef(s), status: "complete" }]],
+    ["write_qa_report", async (s) => ["write_qa_report", { ref: s.ref, content: "Late report." }]],
+  ];
+
+  it.each(DONE_CALLS)("%s on a paused done Spec gets the done-reopen refusal", async (_name, build) => {
+    tagAc(AC(7));
+    const spec = await newSpec("build");
+    const [tool, args] = await build(spec);
+    await db.update(documents).set({ status: "done" }).where(eq(documents.id, spec.id));
+    await pause(spec);
+    const out = await call(fx.actor.id, tool, args);
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain(PHASE_GATING_CATALOG.doneReopen);
+    expect(out.text).not.toContain("Nothing was written.");
+  });
+
+  it("a backward move out of done on a paused Spec runs", async () => {
+    tagAc(AC(7));
+    tagAc(AC(4));
+    const spec = await newSpec("done");
+    await pause(spec);
+    const out = await call(fx.actor.id, "spec", { verb: "update", ref: spec.ref, status: "verify", reason: "Reopen to fix" });
+    expect(out.ok, out.text).toBe(true);
+    expect((await snapshot(spec.id)).doc!.status).toBe("verify");
+  });
+});
+
+// ── Refs that never reach the pause (review L6) ─────────────────────────────────
+
+describe.each(SURFACES)("a call that cannot resolve its Spec gets the handler's answer, not the pause (%s)", (_surface, call) => {
+  it("an unknown task on a paused Spec is a not-found", async () => {
+    tagAc(AC(7));
+    const spec = await newSpec("build");
+    await pause(spec);
+    const out = await call(fx.actor.id, "task", { verb: "update", ref: `${spec.ref}/tasks/t-999`, status: "complete" });
+    expect(out.ok).toBe(false);
+    expect(out.text).toMatch(/not found/i);
+    expect(out.text).not.toContain("Nothing was written.");
+  });
+
+  it("a paused Spec in a Memex the caller is not in is a not-found [std-7]", async () => {
+    tagAc(AC(7));
+    const s = await seedSpec(other.memexId);
+    const ref = `${otherSlugs.namespace}/${otherSlugs.memex}/specs/${s.handle}`;
+    await pauseSpec(other.memexId, s.id, REASON, { actorUserId: other.member.id, channel: "rest_ui" });
+    const out = await call(fx.actor.id, "task", { verb: "create", ref, title: "Elsewhere", description: "x" });
+    expect(out.ok).toBe(false);
+    expect(out.text).toMatch(/not found/i);
+    expect(out.text).not.toContain("Nothing was written.");
+    expect(out.text).not.toContain(REASON);
+  });
+});
+
+describe("a read-only caller on a paused Spec gets the read-only refusal, not the pause (mcp)", () => {
+  it("a signed-in visitor of a PUBLIC Memex is refused as read-only", async () => {
+    tagAc(AC(7));
+    const s = await seedSpec(other.memexId);
+    const ref = `${otherSlugs.namespace}/${otherSlugs.memex}/specs/${s.handle}`;
+    await pauseSpec(other.memexId, s.id, REASON, { actorUserId: other.member.id, channel: "rest_ui" });
+    await db.update(memexes).set({ visibility: "public" }).where(eq(memexes.id, other.memexId));
+    try {
+      const [, mcp] = SURFACES[0]!;
+      const out = await mcp(other.outsider.id, "task", { verb: "create", ref, title: "Visitor", description: "x" });
+      expect(out.ok).toBe(false);
+      expect(out.text).toBe("Public Memexes are read-only for non-members");
+    } finally {
+      await db.update(memexes).set({ visibility: "private" }).where(eq(memexes.id, other.memexId));
+    }
+  });
+});
+
+// ── The way out when the flag has no pause on the record (review L2) ────────────
+
+describe.each(SURFACES)("proceed works on a flag with no pause on the record (%s)", (_surface, call) => {
+  it("the call stops, proceed is accepted, and the retry passes", async () => {
+    tagAc(AC(8));
+    const spec = await newSpec("build");
+    await db.update(documents).set({ pausedAt: new Date("2026-10-01T09:00:00Z") }).where(eq(documents.id, spec.id));
+    const create = { verb: "create", ref: spec.ref, title: "After proceed", description: "x" };
+    expect((await call(fx.actor.id, "task", create)).ok).toBe(false);
+    const proceeded = await call(fx.actor.id, "spec", { verb: "proceed", ref: spec.ref, reason: "Carry on" });
+    expect(proceeded.ok, proceeded.text).toBe(true);
+    const retried = await call(fx.actor.id, "task", create);
+    expect(retried.ok, retried.text).toBe(true);
+  });
+});
+
+// ── A failed journal read fails OPEN (review L3) ────────────────────────────────
+
+describe.each(SURFACES)("a journal read that fails on a paused Spec lets the call through (%s)", (_surface, call) => {
+  it("logs the original error object with the gate's prefix and runs the call", async () => {
+    tagAc(AC(7));
+    const spec = await newSpec("build");
+    await pause(spec);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    control.failOverride = true;
+    const out = await call(fx.actor.id, "task", { verb: "create", ref: spec.ref, title: "Through", description: "x" });
+    control.failOverride = false;
+    expect(out.ok, out.text).toBe(true);
+    expect((await snapshot(spec.id)).tasks.map((t) => t.title)).toEqual(["Through"]);
+    const hit = logged.mock.calls.find((c) => String(c[0]).startsWith("[workable-gate] pause lookup failed"));
+    expect(hit, "the gate logs its failure").toBeDefined();
+    expect(hit![1]).toBeInstanceOf(Error);
+    expect((hit![1] as Error).message).toBe("journal unavailable");
   });
 });
