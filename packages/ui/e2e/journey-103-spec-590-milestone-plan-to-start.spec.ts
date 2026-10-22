@@ -28,7 +28,7 @@ import {
 //      second, which sat ABOVE the first on the board, now sits directly after it.
 //   5. Add a Spec already in Build: the "in Build or Verify while this milestone is in
 //      Plan" warning shows, as the server wrote it.
-//   6. Copy prompt for a coding agent: the dialog and the clipboard hold the
+//   6. Copy the coding-agent prompt ("Plan this milestone's Specs"): the dialog and the clipboard hold the
 //      milestone's full ref and its tag.
 //   7. Start is disabled with one blocker, "Set a target date". Set a target, Start:
 //      the page shows In progress, the Original plan line and the progress facts.
@@ -323,7 +323,7 @@ test(T1, async ({ page, resources }) => {
     await expect(page.getByTestId("milestone-page")).toBeVisible({ timeout: PAGE_MS });
     await expect(page.getByTestId("milestone-handle")).toHaveText(msHandle);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
-    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]')).toHaveText("Plan");
+    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]').getByTestId("milestone-stage-name")).toHaveText("Plan");
     await expect(page.getByTestId("milestone-plan-view")).toBeVisible();
     await expect(page.getByTestId("milestone-header-tag").getByTestId("tag-chip")).toHaveAttribute("title", TAG_TEXT);
     await expect(page.getByTestId("milestone-header-owner")).toContainText(OWNER_NAME);
@@ -358,7 +358,7 @@ test(T1, async ({ page, resources }) => {
     // The chip is used now, so it is no longer offered.
     await expect(chips.getByRole("button", { name: "Problem space", exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "+ Add a reference" }).click();
+    await page.getByRole("button", { name: "+ Add a reference: a Claude artifact, a Markdown file, a doc or a link" }).click();
     const refDialog = page.getByRole("dialog", { name: "Add a reference" });
     await expect(refDialog.getByLabel("Kind")).toHaveValue("link");
     await refDialog.getByLabel("Label").fill(reference.label);
@@ -431,7 +431,7 @@ test(T1, async ({ page, resources }) => {
 
     await page
       .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: /^Copy prompt for a coding agent to find the Specs/ })
+      .getByRole("button", { name: "Show the Plan this milestone's Specs prompt to copy into a coding agent" })
       .click();
     const dialog = page.getByRole("dialog", { name: "Plan this milestone's Specs prompt" });
     await expect(dialog).toBeVisible();
@@ -473,8 +473,9 @@ test(T1, async ({ page, resources }) => {
     expect(ready.facts.target.daysToTarget).toBe(45);
     await expect(page.getByTestId("milestone-header-target")).toContainText(ready.targetLabel);
     await expect(startBox.getByTestId("milestone-start-blocker")).toHaveCount(0);
+    // t-30: a bold lead (the server's status text) and the sentence after it.
     await expect(startBox.getByTestId("milestone-start-ready")).toHaveText(
-      [ready.statusText, "3 Specs to deliver", ready.targetLabel, ready.facts.target.daysText].join(" · "),
+      `${ready.statusText}. ${["3 Specs to deliver", ready.targetLabel, ready.facts.target.daysText].join(" · ")}`,
     );
     await expect(start).toBeEnabled();
 
@@ -483,7 +484,7 @@ test(T1, async ({ page, resources }) => {
     expect((await started).ok(), "Start succeeded").toBe(true);
 
     await expect(page.getByTestId("milestone-progress-view")).toBeVisible({ timeout: WRITE_MS });
-    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]')).toHaveText("In progress");
+    await expect(page.getByTestId("milestone-stage-bar").locator('[aria-current="step"]').getByTestId("milestone-stage-name")).toHaveText("In progress");
     await expect(page.getByTestId("milestone-plan-view")).toHaveCount(0);
 
     const m = await readMilestone(memexId, msHandle);

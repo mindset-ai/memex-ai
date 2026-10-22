@@ -7,6 +7,9 @@
 // here. An archived source milestone is flagged. Typing is debounced; a reply overtaken
 // by a later query is dropped.
 //
+// Each result is the page's SpecRow (t-30 item 23), with Add / Move here as secondary
+// buttons at the default size.
+//
 // Add / Move here are tracked as milestone.spec_added with via search | move_here: Add
 // on the click, a move once it has happened (a refused reason is not a move). A join
 // whose placement after the milestone's last Spec failed still stands; the caller shows
@@ -27,7 +30,9 @@ import {
   type MilestoneSpecSearchResult,
 } from '../../../../../api/milestones';
 import { useTelemetry } from '../../../../../hooks/useTelemetry';
+import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
+import { SpecRow } from '../../SpecRow';
 import { MoveHereDialog } from './MoveHereDialog';
 
 const DEBOUNCE_MS = 250;
@@ -140,7 +145,7 @@ export function SpecSearch({ handle, onJoined }: SpecSearchProps) {
       {state.status === 'ready' && state.results.length === 0 && <p className="text-xs text-muted">No Specs found.</p>}
       {state.status === 'ready' && state.results.length > 0 && (
         <>
-          <ul className="space-y-1" aria-label="Specs found">
+          <ul className="space-y-1.5" aria-label="Specs found">
             {state.results.map((r) => (
               <SearchResultRow
                 key={r.handle}
@@ -180,34 +185,30 @@ function SearchResultRow({
   onMove: () => void;
 }) {
   const from = result.milestone;
-  const action = 'rounded-md px-2 py-0.5 text-xs font-medium text-accent hover:bg-overlay disabled:opacity-50';
+  const detail =
+    result.action === 'none'
+      ? 'Already in this milestone'
+      : from && result.action === 'move'
+        ? `in ${from.handle} ${from.title}${from.archived ? ' (archived)' : ''}`
+        : undefined;
+  const action =
+    result.action === 'add' ? (
+      <Button type="button" variant="secondary" onClick={onAdd} disabled={busy} aria-label={`Add ${result.handle}`}>
+        Add
+      </Button>
+    ) : result.action === 'move' ? (
+      <Button type="button" variant="secondary" onClick={onMove} aria-label={`Move ${result.handle} here`}>
+        Move here
+      </Button>
+    ) : null;
   return (
-    <li
-      data-testid="milestone-spec-search-result"
-      data-handle={result.handle}
-      className="flex items-center justify-between gap-2 rounded-md border border-edge-subtle px-3 py-1.5 text-sm"
-    >
-      <span className="min-w-0">
-        <span className="mr-2 font-mono text-xs text-muted">{result.handle}</span>
-        <span className="text-primary">{result.title}</span>
-        <span className="ml-2 text-xs capitalize text-muted">{result.phase}</span>
-        {from && result.action === 'move' && (
-          <span className="block text-xs text-muted">
-            {`in ${from.handle} ${from.title}${from.archived ? ' (archived)' : ''}`}
-          </span>
-        )}
-        {result.action === 'none' && <span className="block text-xs text-muted">Already in this milestone</span>}
-      </span>
-      {result.action === 'add' && (
-        <button type="button" className={action} onClick={onAdd} disabled={busy} aria-label={`Add ${result.handle}`}>
-          Add
-        </button>
-      )}
-      {result.action === 'move' && (
-        <button type="button" className={action} onClick={onMove} aria-label={`Move ${result.handle} here`}>
-          Move here
-        </button>
-      )}
-    </li>
+    <SpecRow
+      testId="milestone-spec-search-result"
+      handle={result.handle}
+      title={result.title}
+      phase={result.phase}
+      detail={detail}
+      actions={action}
+    />
   );
 }

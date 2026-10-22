@@ -22,6 +22,8 @@ vi.mock('../../../../../api/milestones', async (importOriginal) => {
 });
 
 import { MilestoneReferences } from './MilestoneReferences';
+
+const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 import { validateReference } from './referenceForm';
 import { ApiError } from '../../../../../api/errors';
 
@@ -77,6 +79,33 @@ describe('rendering references as plain text', () => {
   });
 });
 
+describe('references as quiet rows (t-30 item 19)', () => {
+  it('lists each reference as kind · linked label · note, under the REFERENCES label (ac-2)', () => {
+    tagAc(AC(2));
+    tagAc(AC(17));
+    renderRefs([
+      { kind: 'claude_artifact', label: 'Interview synthesis', url: 'https://example.test/a', note: 'Five launch leads' },
+    ]);
+    const box = screen.getByTestId('milestone-references');
+    expect(within(box).getByRole('heading', { name: 'References' })).toBeInTheDocument();
+    const row = within(box).getByTestId('milestone-reference');
+    expect(within(row).getByTestId('milestone-reference-kind')).toHaveTextContent('Claude artifact');
+    expect(within(row).getByRole('link', { name: 'Interview synthesis' })).toBeInTheDocument();
+    const note = within(row).getByTestId('milestone-reference-note');
+    expect(note).toHaveTextContent('Five launch leads');
+    expect(note.className).toContain('text-right');
+    // A row, not a card: no border box around it.
+    expect(row.className).not.toMatch(/border/);
+  });
+
+  it('offers the add as a text link naming what can be referenced (ac-2)', () => {
+    tagAc(AC(2));
+    renderRefs([]);
+    const add = screen.getByRole('button', { name: ADD_REFERENCE });
+    expect(add.className).toContain('text-accent');
+  });
+});
+
 describe('client validation mirrors the server (std-50)', () => {
   it('accepts http(s) only (ac-17)', () => {
     tagAc(AC(17));
@@ -104,7 +133,7 @@ describe('client validation mirrors the server (std-50)', () => {
     tagAc(AC(17));
     const user = userEvent.setup();
     renderRefs();
-    await user.click(screen.getByRole('button', { name: '+ Add a reference' }));
+    await user.click(screen.getByRole('button', { name: ADD_REFERENCE }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a reference' });
     await user.type(within(dialog).getByLabelText('Label'), 'Notes');
     await user.type(within(dialog).getByLabelText('Link'), 'javascript:alert(1)');
@@ -123,7 +152,7 @@ describe('client validation mirrors the server (std-50)', () => {
     const user = userEvent.setup();
     const { onChanged } = renderRefs([existing]);
 
-    await user.click(screen.getByRole('button', { name: '+ Add a reference' }));
+    await user.click(screen.getByRole('button', { name: ADD_REFERENCE }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a reference' });
     await user.selectOptions(within(dialog).getByLabelText('Kind'), 'claude_artifact');
     await user.type(within(dialog).getByLabelText('Label'), 'Prototype');
@@ -159,7 +188,7 @@ describe('client validation mirrors the server (std-50)', () => {
     await user.click(screen.getByRole('button', { name: 'Remove reference Alpha' }));
     // While the first write is in flight, every reference write is held back.
     expect(screen.getByRole('button', { name: 'Remove reference Bravo' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '+ Add a reference' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: ADD_REFERENCE })).toBeDisabled();
     resolveFirst({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'] });
     await waitFor(() => expect(screen.queryByText('Alpha')).toBeNull());
 
@@ -172,7 +201,7 @@ describe('client validation mirrors the server (std-50)', () => {
   it('stops offering "+ Add a reference" at 50, saying why (ac-17)', () => {
     tagAc(AC(17));
     renderRefs(Array.from({ length: 50 }, (_, i) => ref(`R${i}`, `https://example.test/${i}`)));
-    expect(screen.queryByRole('button', { name: '+ Add a reference' })).toBeNull();
+    expect(screen.queryByRole('button', { name: ADD_REFERENCE })).toBeNull();
     expect(screen.getByText(/at most 50 references/)).toBeInTheDocument();
   });
 

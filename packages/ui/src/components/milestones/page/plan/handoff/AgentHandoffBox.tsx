@@ -10,6 +10,13 @@
 // appends for this button (std-23's Org extension) come from useOrgScaffoldBlocks, as on
 // the Spec page, so an Org's guidance reaches the copied prompt.
 // A copy is tracked as milestone.prompt_copied, with no props (the registry's wording).
+//
+// t-30 item 24: the box takes the prototype's styling, which follows std-23's violet agent
+// accent: a dashed agent-tinted border and a faint agent wash, the bold line, then the
+// explanation, then the PromptButton in its button form, as a dashed agent outline
+// (Button's 'agent-outline'). Its visible label is the node's own, "Plan this
+// milestone's Specs" (std-23: the label is template metadata, never a page prop), so the
+// highlighted words name the action and the handover wording stays plain prose (std-34).
 
 import { PromptButton } from '../../../../PromptButton';
 import { useOrgScaffoldBlocks } from '../../../../../hooks/useOrgScaffoldBlocks';
@@ -34,16 +41,22 @@ export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxPro
     <section
       aria-label="Specs for a coding agent"
       data-testid="milestone-agent-handoff"
-      className="space-y-1 rounded-lg border border-edge-subtle px-4 py-3"
+      className="space-y-2 rounded-lg border border-dashed border-agent/55 bg-agent/[0.04] px-4 py-3.5"
     >
-      <p className="text-sm text-secondary">Specs that don&apos;t exist yet are written by the people who build them.</p>
+      <p className="text-sm">
+        <strong className="font-semibold text-heading">
+          Specs that don&apos;t exist yet are written by the people who build them.
+        </strong>
+      </p>
+      <p className="text-sm text-secondary">
+        Copy the prompt for an engineer&apos;s coding agent. It hands the agent the need; the agent reads the milestone
+        and the code, checks which Specs already exist, and drafts the rest with them.
+      </p>
       <PromptButton
         buttonId={MILESTONE_PROMPT_BUTTON_ID}
+        variant="agent-outline"
         context={{ milestoneRef, tag, memex }}
         orgBlocks={orgBlocks}
-        linkText="Copy prompt for a coding agent"
-        sentence="to find the Specs that fit this milestone and draft the missing ones."
-        sentenceLabel="Copy prompt for a coding agent to find the Specs that fit this milestone and draft the missing ones"
         onCopy={() => track('milestone.prompt_copied')}
       />
     </section>

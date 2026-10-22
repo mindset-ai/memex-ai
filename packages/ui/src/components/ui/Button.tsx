@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react';
 
-type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success' | 'agent';
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success' | 'agent' | 'agent-outline';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -14,6 +14,9 @@ const variantClasses: Record<Variant, string> = {
   ghost:     'bg-transparent text-muted hover:text-secondary',
   success:   'bg-status-success-border hover:bg-status-success-text text-white',
   agent:     'bg-agent hover:bg-agent-hover text-white',
+  // spec-590 t-30: the agent accent as an outline, for a handoff sitting inside an
+  // agent-tinted box (std-23's violet, existing tokens only).
+  'agent-outline': 'border border-dashed border-agent/55 text-agent bg-transparent hover:bg-agent/5',
 };
 
 const sizeClasses: Record<'sm' | 'md', string> = {

@@ -47,10 +47,41 @@ describe('Milestone acceptance', () => {
     const box = screen.getByTestId('milestone-acs');
     expect(box).toHaveTextContent('Business acceptance, signed off by the owner');
     const rows = within(box).getAllByTestId('milestone-ac');
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining('ac-1A launch lead sees every Spec in one place.'),
-      expect.stringContaining('ac-2The plan is recorded at Start.'),
+    expect(rows.map((r) => within(r).getByTestId('milestone-ac-statement').textContent)).toEqual([
+      'A launch lead sees every Spec in one place.',
+      'The plan is recorded at Start.',
     ]);
+    expect(within(rows[0]!).getByTestId('milestone-ac-sub')).toHaveTextContent('ac-1 · The owner accepts it at sign-off');
+    expect(box).not.toHaveTextContent(/evidence/i);
+  });
+
+  it('shows an open AC as a row: a pending circle glyph and an "Open" pill (t-30 item 20, ac-2)', () => {
+    tagAc(AC(2));
+    renderAcs([ac(1, 'A launch lead sees every Spec in one place.')]);
+    const row = screen.getByTestId('milestone-ac');
+    const glyph = row.querySelector('svg[data-glyph]');
+    expect(glyph).toHaveAttribute('data-shape', 'circle');
+    expect(glyph?.querySelector('[data-fill]')).toHaveAttribute('data-fill', 'pending');
+    expect(within(row).getByTestId('milestone-ac-open')).toHaveTextContent('Open');
+  });
+
+  it('shows no "Open" pill once an AC is accepted, and a settled glyph', () => {
+    tagAc(AC(2));
+    renderAcs([{ ...ac(1, 'Accepted wording.'), acceptedAt: '2026-10-20T10:00:00.000Z', acceptedBy: 'u-ada' }]);
+    const row = screen.getByTestId('milestone-ac');
+    expect(within(row).queryByTestId('milestone-ac-open')).toBeNull();
+    expect(row.querySelector('svg[data-glyph] [data-fill]')).toHaveAttribute('data-fill', 'settled');
+  });
+
+  it('says what milestone ACs are when there are none (t-30 item 17, ac-2)', () => {
+    tagAc(AC(2));
+    renderAcs([]);
+    expect(screen.getByTestId('milestone-acs')).toHaveTextContent(
+      'No acceptance criteria yet. These are business acceptance, signed off by the owner.',
+    );
+    expect(screen.getByRole('heading', { name: 'Milestone acceptance' })).toBeInTheDocument();
+    // "+ Add milestone AC" is a default-size button (t-28 item 10).
+    expect(screen.getByRole('button', { name: '+ Add milestone AC' }).className).not.toContain('text-xs');
   });
 
   it('"+ Add milestone AC" adds through addMilestoneAc (ac-2)', async () => {

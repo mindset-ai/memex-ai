@@ -2,14 +2,30 @@
 // ms-N, the tag pill, the owner (Change), the assignees (Edit) and the target. In
 // progress, the days-to-target or Overdue pill (the server's status text, ac-19) sits
 // beside the title. Owner, assignee and target edits write through updateMilestone and
-// reload; a refusal is shown in the dialog as the server said it. Read-only visitors see
-// the same facts with no Change / Edit.
+// reload; a refusal is shown as the server said it. Read-only visitors see the same facts
+// with no Change / Edit.
+//
+// t-30 item 15: the metadata line sits above the title, which is larger, as on a Spec.
+// Owner and assignees are t-28's shared PeoplePicker (one person-picking pattern, Will):
+// the owner in single mode, where a pick replaces them; the assignees in multi mode, each
+// a chip with ×. A pick or a removal writes at once. An assignee who has left the org is
+// still a chip, so they stay removable (the server refuses a list naming a non-member).
+// The roster loads the first time a picker opens, never for a reader. Once it is read, an
+// assignee it does not list shows as "(no longer a member)", as PeopleDialog showed them.
 
-import { useState } from 'react';
-import { updateMilestone, type MilestoneDetail, type MilestoneUpdate } from '../../../api/milestones';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
+import {
+  updateMilestone,
+  type MilestoneDetail,
+  type MilestonePerson,
+  type MilestoneUpdate,
+} from '../../../api/milestones';
+import { listTeamMembersApi } from '../../../api/org';
+import { useAuth } from '../../AuthContext';
+import { PeoplePicker, type PickerPerson } from '../../PeoplePicker';
 import { TagChip } from '../../TagChip';
-import { Avatar } from '../../ui/Avatar';
-import { PeopleDialog } from './PeopleDialog';
+import { messageOf } from './messageOf';
 import { TargetDialog } from './TargetDialog';
 
 export interface MilestoneHeaderProps {
@@ -18,29 +34,199 @@ export interface MilestoneHeaderProps {
   onChanged: () => void;
 }
 
-type Editing = 'owner' | 'assignees' | 'target' | null;
-
+const LABEL = 'text-xs text-muted';
 const EDIT = 'text-xs font-medium text-accent hover:underline';
+const ERROR_ID = 'milestone-header-error-message';
+const DEPARTED = ' (no longer a member)';
+
+const asPicked = (p: MilestonePerson): PickerPerson => ({
+  userId: p.userId,
+  name: p.name,
+  avatarLabel: p.avatarLabel,
+  avatarColor: p.avatarColor,
+});
+
+interface People {
+  owner: PickerPerson[];
+  assignees: PickerPerson[];
+}
+
+const peopleOf = (m: MilestoneDetail): People => ({
+  owner: m.owner ? [asPicked(m.owner)] : [],
+  assignees: m.assignees.map(asPicked),
+});
+
+/**
+ * The people as last written. A write is built from these, never from the `milestone`
+ * prop: the reload after a write is coalesced with the stream's echo, so the prop stays
+ * stale for a while, and a second quick edit built on it would bring back a person just
+ * removed, or drop one just added (as MilestoneReferences does for its list). The
+ * server's people win whenever no write is in flight; a refused write rolls back.
+ */
+function useHeaderPeople(milestone: MilestoneDetail, onChanged: () => void) {
+  const [people, setPeople] = useState<People>(() => peopleOf(milestone));
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!savingRef.current) setPeople(peopleOf(milestone));
+  }, [milestone]);
+
+  const write = useCallback(
+    async (next: People, patch: MilestoneUpdate) => {
+      if (savingRef.current) return;
+      const before = people;
+      savingRef.current = true;
+      setSaving(true);
+      setError(null);
+      setPeople(next);
+      try {
+        await updateMilestone(milestone.handle, patch);
+        onChanged();
+      } catch (err) {
+        setPeople(before);
+        setError(messageOf(err, 'Could not save.'));
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    },
+    [people, milestone.handle, onChanged],
+  );
+  return { people, saving, error, setError, write };
+}
+
+/**
+ * The org roster, loaded the first time either picker opens and shared by both. It also
+ * says who has left the org, as PeopleDialog's roster did; until it is read nothing is
+ * claimed about membership (std-50).
+ */
+function useLazyRoster(token: string | null) {
+  const [members, setMembers] = useState<ReadonlySet<string> | null>(null);
+  const loaded = useRef<Promise<readonly PickerPerson[]> | null>(null);
+  const load = useCallback(() => {
+    if (!loaded.current) {
+      loaded.current = listTeamMembersApi(token).then(
+        (people) => {
+          setMembers(new Set(people.map((p) => p.userId)));
+          return people;
+        },
+        (err: unknown) => {
+          loaded.current = null; // a failed load is retried the next time a picker opens
+          throw err;
+        },
+      );
+    }
+    return loaded.current;
+  }, [token]);
+  return { load, members };
+}
+
+/** An assignee the roster no longer lists reads "(no longer a member)", so they can be removed. */
+function markDeparted(people: readonly PickerPerson[], members: ReadonlySet<string> | null): PickerPerson[] {
+  if (!members) return [...people];
+  return people.map((p) => (members.has(p.userId) ? p : { ...p, name: `${p.name ?? 'Unknown'}${DEPARTED}` }));
+}
 
 export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHeaderProps) {
-  const [editing, setEditing] = useState<Editing>(null);
-  const close = () => setEditing(null);
-  const save = async (patch: MilestoneUpdate) => {
-    await updateMilestone(milestone.handle, patch);
-    setEditing(null);
-    onChanged();
-  };
+  const { token, user } = useAuth();
+  const [editingTarget, setEditingTarget] = useState(false);
+  const { people, saving, error, setError, write } = useHeaderPeople(milestone, onChanged);
+  const roster = useLazyRoster(token);
+  const me: PickerPerson | null = user
+    ? { userId: user.id, name: user.name, email: user.email, avatarLabel: user.avatarLabel, avatarColor: user.avatarColor }
+    : null;
   const started = milestone.stage !== 'plan';
+  const { owner, assignees } = people;
+  const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
+
+  const saveOwner = (next: readonly PickerPerson[]) => {
+    const picked = next[0];
+    if (picked) void write({ ...people, owner: [picked] }, { ownerUserId: picked.userId });
+  };
+  const saveAssignees = (next: readonly PickerPerson[]) => {
+    if (next.length > MILESTONE_ASSIGNEES_MAX) {
+      setError(`A milestone has at most ${MILESTONE_ASSIGNEES_MAX} assignees.`);
+      return;
+    }
+    // Keep each person as held (the chip's "(no longer a member)" is display only).
+    const kept = next.map((p) => assignees.find((a) => a.userId === p.userId) ?? p);
+    void write({ ...people, assignees: kept }, { assigneeUserIds: kept.map((p) => p.userId) });
+  };
 
   return (
-    <div data-testid="milestone-header" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div data-testid="milestone-header" className="space-y-2">
+      <div
+        data-testid="milestone-header-meta"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-secondary"
+      >
         <span data-testid="milestone-handle" className="font-mono text-xs text-muted">
           {milestone.handle}
         </span>
         <span data-testid="milestone-header-tag">
           <TagChip tag={milestone.tag} />
         </span>
+
+        <span className="inline-flex flex-wrap items-center gap-2" data-testid="milestone-header-owner">
+          <span id="milestone-owner-label" className={LABEL}>
+            Owner
+          </span>
+          {owner.length === 0 && <span className="text-muted">No owner</span>}
+          <PeoplePicker
+            mode="single"
+            value={owner}
+            onChange={saveOwner}
+            roster={roster.load}
+            readOnly={!canWrite}
+            disabled={saving}
+            addLabel="Change"
+            addAriaLabel="Change owner"
+            {...errorProps}
+            labelledBy="milestone-owner-label"
+            testId="milestone-owner-picker"
+          />
+        </span>
+
+        <span className="inline-flex flex-wrap items-center gap-2" data-testid="milestone-header-assignees">
+          <span id="milestone-assignees-label" className={LABEL}>
+            Assignees
+          </span>
+          {assignees.length === 0 && <span className="text-muted">none yet</span>}
+          <PeoplePicker
+            mode="multi"
+            value={markDeparted(assignees, roster.members)}
+            onChange={saveAssignees}
+            roster={roster.load}
+            assignMe={me ? { person: me, testId: 'milestone-assign-me' } : undefined}
+            readOnly={!canWrite}
+            disabled={saving}
+            addLabel="Edit"
+            addAriaLabel="Edit assignees"
+            {...errorProps}
+            labelledBy="milestone-assignees-label"
+            testId="milestone-assignees-picker"
+          />
+        </span>
+
+        <span className="inline-flex items-center gap-1.5" data-testid="milestone-header-target">
+          <span className={LABEL}>Target</span>
+          <span className="font-medium text-primary">{milestone.targetLabel}</span>
+          {canWrite && (
+            <button
+              type="button"
+              className={EDIT}
+              onClick={() => setEditingTarget(true)}
+              aria-label={milestone.targetDate ? 'Change target date' : 'Set target date'}
+            >
+              {milestone.targetDate ? 'Change' : 'Set'}
+            </button>
+          )}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
         {started && (
           <span
             data-testid="milestone-header-status"
@@ -51,84 +237,22 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
         )}
       </div>
 
-      <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        <div className="flex items-center gap-2" data-testid="milestone-header-owner">
-          <dt className="text-xs text-muted">Owner</dt>
-          <dd className="flex items-center gap-1.5 text-primary">
-            {milestone.owner ? (
-              <>
-                <Avatar person={milestone.owner} size="sm" decorative />
-                <span>{milestone.owner.name ?? 'Unknown'}</span>
-              </>
-            ) : (
-              <span className="text-muted">No owner</span>
-            )}
-            {canWrite && (
-              <button type="button" className={EDIT} onClick={() => setEditing('owner')} aria-label="Change owner">
-                Change
-              </button>
-            )}
-          </dd>
-        </div>
-
-        <div className="flex items-center gap-2" data-testid="milestone-header-assignees">
-          <dt className="text-xs text-muted">Assignees</dt>
-          <dd className="flex flex-wrap items-center gap-1.5 text-primary">
-            {milestone.assignees.length === 0 && <span className="text-muted">None</span>}
-            {milestone.assignees.map((p) => (
-              <span key={p.userId} className="inline-flex items-center gap-1">
-                <Avatar person={p} size="sm" decorative />
-                <span>{p.name ?? 'Unknown'}</span>
-              </span>
-            ))}
-            {canWrite && (
-              <button type="button" className={EDIT} onClick={() => setEditing('assignees')} aria-label="Edit assignees">
-                Edit
-              </button>
-            )}
-          </dd>
-        </div>
-
-        <div className="flex items-center gap-2" data-testid="milestone-header-target">
-          <dt className="text-xs text-muted">Target</dt>
-          <dd className="flex items-center gap-1.5 text-primary">
-            <span>{milestone.targetLabel}</span>
-            {canWrite && (
-              <button
-                type="button"
-                className={EDIT}
-                onClick={() => setEditing('target')}
-                aria-label={milestone.targetDate ? 'Change target date' : 'Set target date'}
-              >
-                {milestone.targetDate ? 'Change' : 'Set'}
-              </button>
-            )}
-          </dd>
-        </div>
-      </dl>
-
-      {editing === 'owner' && (
-        <PeopleDialog
-          mode="owner"
-          selected={milestone.owner?.userId ?? null}
-          onClose={close}
-          onSave={(ownerUserId) => save({ ownerUserId })}
-        />
+      {error && (
+        <p id={ERROR_ID} role="alert" data-testid="milestone-header-error" className="text-sm text-status-danger-text">
+          {error}
+        </p>
       )}
-      {editing === 'assignees' && (
-        <PeopleDialog
-          mode="assignees"
-          selected={milestone.assignees}
-          onClose={close}
-          onSave={(assigneeUserIds) => save({ assigneeUserIds })}
-        />
-      )}
-      {editing === 'target' && (
+
+      {editingTarget && (
         <TargetDialog
           targetDate={milestone.targetDate}
           canClear={!started}
-          onClose={close}
-          onSave={(targetDate) => save({ targetDate })}
+          onClose={() => setEditingTarget(false)}
+          onSave={async (targetDate) => {
+            await updateMilestone(milestone.handle, { targetDate });
+            setEditingTarget(false);
+            onChanged();
+          }}
         />
       )}
     </div>

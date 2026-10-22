@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { milestoneDetail } from '../../../../../test/milestoneFixtures';
+import { memberSpec, milestoneDetail } from '../../../../../test/milestoneFixtures';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
 
@@ -33,15 +33,63 @@ function renderBox(overrides: Parameters<typeof milestoneDetail>[0] = {}, canWri
 beforeEach(() => api.startMilestone.mockReset());
 
 describe('the Start box', () => {
-  it('reads "Ready to start · N Specs to deliver · target · days to target" with the explainer (ac-12)', () => {
+  it('reads "Ready to start. N Specs to deliver · target · days to target" with the explainer (ac-12)', () => {
+    tagAc(AC(12));
+    tagAc(AC(6));
+    renderBox();
+    const box = screen.getByTestId('milestone-start-box');
+    const ready = within(box).getByTestId('milestone-start-ready');
+    expect(ready).toHaveTextContent('Ready to start. 2 Specs to deliver · Due 30 Oct · 9 days to target');
+    // The lead is bold; the rest is the sentence after it (t-30 item 21).
+    expect(ready.querySelector('strong')).toHaveTextContent('Ready to start.');
+    expect(within(box).getByRole('button', { name: 'Start milestone' })).toBeEnabled();
+    expect(box).toHaveTextContent(EXPLAINER);
+  });
+
+  it('lays out lead, then the button, then the explainer (t-30 item 21, ac-12)', () => {
     tagAc(AC(12));
     renderBox();
     const box = screen.getByTestId('milestone-start-box');
-    expect(within(box).getByTestId('milestone-start-ready')).toHaveTextContent(
-      'Ready to start · 2 Specs to deliver · Due 30 Oct · 9 days to target',
-    );
-    expect(within(box).getByRole('button', { name: 'Start milestone' })).toBeEnabled();
-    expect(box).toHaveTextContent(EXPLAINER);
+    const order = [
+      within(box).getByTestId('milestone-start-ready'),
+      within(box).getByRole('button', { name: 'Start milestone' }),
+      within(box).getByText(EXPLAINER),
+    ];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('with no Specs, leads with "No Specs yet." and why a milestone needs one (t-30 item 21, ac-18)', () => {
+    tagAc(AC(18));
+    tagAc(AC(6));
+    renderBox({
+      specs: [],
+      statusText: 'No Specs yet',
+      facts: { ...milestoneDetail().facts, specsDone: { ...milestoneDetail().facts.specsDone, total: 0, notStarted: 0 } },
+      startBlockers: ['Add at least one Spec'],
+    });
+    const blocked = screen.getByTestId('milestone-start-blocked');
+    expect(blocked).toHaveTextContent('No Specs yet. A milestone needs at least one Spec before it can start.');
+    expect(blocked.querySelector('strong')).toHaveTextContent('No Specs yet.');
+    expect(screen.getAllByTestId('milestone-start-blocker').map((l) => l.textContent)).toEqual(['Add at least one Spec']);
+  });
+
+  it('leads with "No Specs yet." when every Spec was Done before the milestone, so none counts (ac-18, ac-14)', () => {
+    tagAc(AC(18));
+    tagAc(AC(14));
+    renderBox({
+      specs: [memberSpec(5, 'done', { doneBeforeStart: true, note: 'Done before this milestone started, not counted' })],
+      facts: { ...milestoneDetail().facts, specsDone: { ...milestoneDetail().facts.specsDone, total: 0, notStarted: 0 } },
+      startBlockers: ['Add at least one Spec'],
+    });
+    expect(screen.getByTestId('milestone-start-blocked')).toHaveTextContent('No Specs yet.');
+  });
+
+  it('with Specs but no target, adds no lead of its own: the blocker line says it (ac-18)', () => {
+    tagAc(AC(18));
+    renderBox({ targetDate: null, statusText: 'Needs a target date', startBlockers: ['Set a target date'] });
+    expect(screen.queryByTestId('milestone-start-blocked')).toBeNull();
   });
 
   it('says "1 Spec to deliver" for one', () => {

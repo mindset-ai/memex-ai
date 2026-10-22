@@ -111,7 +111,7 @@ describe('spec-590 t-28: stage pips', () => {
     renderRow();
     render(<MilestoneStageBar stage="plan" />);
     const bar = screen.getByTestId('milestone-stage-bar');
-    expect(within(bar).getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+    expect(within(bar).getAllByRole('listitem').map((li) => within(li).getByTestId('milestone-stage-name').textContent)).toEqual(
       MILESTONE_STAGES.map((s) => s.label),
     );
     expect(screen.getAllByTestId('milestone-stage-pip')).toHaveLength(MILESTONE_STAGES.length);

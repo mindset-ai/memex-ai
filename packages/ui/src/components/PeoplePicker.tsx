@@ -15,7 +15,8 @@
 //     case-insensitive, as TagPicker filters tags), "Assign me" first where the caller
 //     asks for it, then the roster minus the people already chosen.
 //   - Single mode (an owner) holds one person: picking another replaces them.
-//   - A pick closes the dropdown and returns focus to the pill.
+//   - A pick closes the dropdown and returns focus to the pill; so does × (spec-590
+//     t-30), since the chip it sat on is about to go.
 //   - Escape or a click outside closes the dropdown only, never a dialog around it.
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
@@ -59,6 +60,8 @@ interface PeoplePickerProps {
   disabled?: boolean;
   /** The pill's text. Defaults to "+ Assign". */
   addLabel?: string;
+  /** The pill's accessible name, where its short text needs context (e.g. "Change owner"). */
+  addAriaLabel?: string;
   /** The × button's accessible name. Defaults to "Remove <name>". */
   removeLabel?: (name: string) => string;
   /** The id of the visible label naming this field; the picker becomes a labelled group. */
@@ -125,6 +128,7 @@ export function PeoplePicker({
   readOnly = false,
   disabled = false,
   addLabel = '+ Assign',
+  addAriaLabel,
   removeLabel = (name) => `Remove ${name}`,
   labelledBy,
   describedBy,
@@ -159,11 +163,13 @@ export function PeoplePicker({
     close();
     triggerRef.current?.focus();
   };
-  const remove = (person: PickerPerson) =>
+  const remove = (person: PickerPerson) => {
     onChange(
       value.filter((p) => p.userId !== person.userId),
       { kind: 'removed', person },
     );
+    triggerRef.current?.focus();
+  };
 
   const onFilterKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -229,6 +235,7 @@ export function PeoplePicker({
               else setOpen(true);
             }}
             aria-disabled={disabled || undefined}
+            aria-label={addAriaLabel}
             aria-haspopup="listbox"
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
