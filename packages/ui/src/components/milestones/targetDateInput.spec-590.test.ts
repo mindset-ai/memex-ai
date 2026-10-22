@@ -19,10 +19,10 @@ describe('spec-590 t-34: targetDateError', () => {
     expect(targetDateError(TARGET_DATE_BOUNDS.max, { required: true, incomplete: false })).toBeUndefined();
   });
 
-  it('empty is fine when the date is optional, and asks for a full date when it is required', () => {
+  it('empty is fine when the date is optional, and asks for one to be chosen when it is required', () => {
     tagAc(AC_53);
     expect(targetDateError('', { required: false, incomplete: false })).toBeUndefined();
-    expect(targetDateError('', { required: true, incomplete: false })).toBe(FULL);
+    expect(targetDateError('', { required: true, incomplete: false })).toBe('Choose a date.');
   });
 
   it('an incomplete entry asks for a full date, required or not', () => {

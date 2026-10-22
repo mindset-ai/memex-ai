@@ -16,6 +16,7 @@ export const TARGET_DATE_BOUNDS = {
   max: `${MILESTONE_TARGET_YEAR_MAX}-12-31`,
 } as const;
 
+const CHOOSE = 'Choose a date.';
 const FULL_DATE = 'Enter a full date.';
 const IN_RANGE = `Choose a date between ${MILESTONE_TARGET_YEAR_MIN} and ${MILESTONE_TARGET_YEAR_MAX}.`;
 
@@ -24,7 +25,7 @@ export function targetDateError(
   { required, incomplete }: { required: boolean; incomplete: boolean },
 ): string | undefined {
   if (incomplete) return FULL_DATE;
-  if (raw === '') return required ? FULL_DATE : undefined;
+  if (raw === '') return required ? CHOOSE : undefined;
   // A browser lets a year run past four digits; any year is caught by the range check.
   const parts = /^(\d+)-(\d{2})-(\d{2})$/.exec(raw);
   if (!parts) return FULL_DATE;

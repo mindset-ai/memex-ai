@@ -49,11 +49,11 @@ describe('spec-590 t-34: the target date dialog names no date format', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('an empty date asks for a full date', async () => {
+  it('an empty date asks for one to be chosen', async () => {
     tagAc(AC_53);
     const { dialog, onSave } = renderDialog();
     await save(dialog);
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Enter a full date.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose a date.');
     expect(onSave).not.toHaveBeenCalled();
   });
 
