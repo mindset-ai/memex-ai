@@ -1,4 +1,5 @@
--- spec-590 t-3: revert 0166 — the milestone tables. Run 0167's revert first.
+-- spec-590 t-3: revert 0166 — the milestone tables. Run 0172's and 0171's reverts first
+-- (spec-591: 0171's tables reference milestone_acs), then 0167's.
 --
 -- Drops the four milestone tables (their policies, indexes and constraints go with
 -- them). Children first: milestone_events, milestone_acs and milestone_assignees

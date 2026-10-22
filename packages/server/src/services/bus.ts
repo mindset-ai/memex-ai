@@ -155,7 +155,18 @@ export type ChangeAction =
   | "ranked"
   | "archived"
   | "spec_joined"
-  | "spec_left";
+  | "spec_left"
+  // spec-591 — sign-off. On entity "milestone": `signed_off` (In progress → Sign off),
+  // `done` (Mark done) and `reopened` (Done → Sign off). On entity "milestone_ac":
+  // `accepted` and `acceptance_withdrawn`. Each names
+  // the deliberate act, so `milestone.signed_off`, `milestone.done` and
+  // `milestone.reopened` are unambiguous adoption events (std-35); milestone_events stays
+  // the durable record (dec-8).
+  | "signed_off"
+  | "done"
+  | "reopened"
+  | "accepted"
+  | "acceptance_withdrawn";
 
 export interface ChangeEvent {
   memexId: string;

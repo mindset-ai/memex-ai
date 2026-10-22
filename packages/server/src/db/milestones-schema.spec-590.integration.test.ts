@@ -226,12 +226,12 @@ describe("spec-590 ac-27: milestones — 1:1 with documents, tag binding, stage,
     expect(await db.select().from(tags).where(eq(tags.id, unbound))).toHaveLength(0);
   });
 
-  it("stage is a closed CHECK of plan | in_progress", async () => {
+  it("stage is a closed CHECK of plan | in_progress (spec-591's 0171 adds sign_off | done)", async () => {
     tagAc(AC_27);
-    expect([...MILESTONE_STAGES]).toEqual(["plan", "in_progress"]);
+    expect([...MILESTONE_STAGES]).toEqual(["plan", "in_progress", "sign_off", "done"]);
     const m = await newMilestone(memexId);
     await expectPgError(
-      db.update(milestones).set({ stage: "done" as never }).where(eq(milestones.documentId, m.id)),
+      db.update(milestones).set({ stage: "shipped" as never }).where(eq(milestones.documentId, m.id)),
       { code: "23514", constraint_name: "milestones_stage_valid" },
     );
   });
@@ -438,9 +438,9 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     expect(byName.get("reason")).toBe("YES");
   });
 
-  it("kind is a closed CHECK of exactly the ten day-one kinds", async () => {
+  it("kind is a closed CHECK of the ten day-one kinds (spec-591's 0171 appends five)", async () => {
     tagAc(AC_22);
-    expect([...MILESTONE_EVENT_KINDS]).toEqual([
+    expect([...MILESTONE_EVENT_KINDS].slice(0, 10)).toEqual([
       "created",
       "started",
       "stage_changed",
@@ -635,6 +635,10 @@ describe("spec-590: migrations 0166 + 0167 and their reverts", () => {
       SELECT column_name FROM information_schema.columns
        WHERE table_name = 'memexes' AND column_name IN ('milestones_enabled', 'milestone_tag_group')`;
     await inRolledBackTx(async (tx) => {
+      // spec-591's 0171 / 0172 sit on top (0171's tables reference milestone_acs), so their
+      // reverts run first, newest first, as an operator would.
+      await tx.execute(sql.raw(revertBody("reverts/0172_spec591_issue_resolution_reason.revert.sql")));
+      await tx.execute(sql.raw(revertBody("reverts/0171_spec591_milestone_signoff.revert.sql")));
       await tx.execute(sql.raw(revertBody(SETTINGS_REVERT)));
       await tx.execute(sql.raw(revertBody(TABLES_REVERT)));
       expect(await tx.execute(tables)).toHaveLength(0);

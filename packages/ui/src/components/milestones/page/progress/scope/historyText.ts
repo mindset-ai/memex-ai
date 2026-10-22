@@ -4,12 +4,13 @@
 // the MCP history line (agent/handlers/milestone-reads.ts eventDetail), so people and
 // agents read the same record: people by name, positions as #N, never an id.
 
+// Stage names come from the one shared stage list (spec-591, std-50), as the stage bar's do.
+import { milestoneStageLabel } from '@memex/shared';
 import type { MilestoneHistoryEvent } from '../../../../../api/milestones';
 import { formatDate } from '../../../../../utils/format';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const STAGE_LABEL: Record<string, string> = { plan: 'Plan', in_progress: 'In progress' };
 
 /** A `YYYY-MM-DD` target as "30 Oct 2026": a calendar date (GMT, dec-6), never shifted by a time zone. */
 function calendarDate(value: string): string {
@@ -29,7 +30,7 @@ function describe(value: unknown): string {
     const v = value as Record<string, unknown>;
     if (typeof v.name === 'string') return v.name;
     if (typeof v.position === 'number') return `#${v.position}`;
-    if (typeof v.stage === 'string') return STAGE_LABEL[v.stage] ?? v.stage;
+    if (typeof v.stage === 'string') return milestoneStageLabel(v.stage);
   }
   return '—';
 }
