@@ -32,7 +32,8 @@ import {
   type MilestoneListItem,
   type MilestonePerson,
 } from "../../services/milestones/index.js";
-import type { MilestoneStage } from "../../db/schema.js";
+// spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
+import { milestoneStageLabel as stageLabel } from "@memex/shared";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
@@ -41,8 +42,6 @@ type Slugs = ResolvedRef["slugs"];
 // What the reserve around a bounded list must hold: its header and the marker.
 const MARKER_RESERVE = 240;
 
-const STAGE_LABEL: Readonly<Record<MilestoneStage, string>> = { plan: "Plan", in_progress: "In progress" };
-const stageLabel = (stage: MilestoneStage) => STAGE_LABEL[stage] ?? stage;
 const personName = (p: Pick<MilestonePerson, "name"> | null) => p?.name ?? "a former member";
 const msRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: "milestone", handle });
 const specRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: "spec", handle });

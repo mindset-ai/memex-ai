@@ -24,10 +24,12 @@ import {
   MILESTONE_REFERENCE_KINDS,
   MILESTONE_REFERENCE_LIMITS,
   MILESTONE_SETTINGS_CLASH_CODE,
+  MILESTONE_STAGES,
   MILESTONES_DISABLED_CODE,
   MOVE_NEEDS_REASON_CODE,
   SCOPE_REASON_EXISTS_CODE,
   type MilestoneReferenceKind,
+  type MilestoneStage,
   type SpecPhase,
 } from '@memex/shared';
 import { ApiError, NotFoundError } from './errors';
@@ -55,17 +57,13 @@ export {
 
 // ── shapes (mirroring services/milestones/reads.ts; dates arrive as ISO strings) ──
 
-export type MilestoneStage = 'plan' | 'in_progress';
-
 /**
- * The stages in order, with their display labels: the ONE list the milestone page's
- * stage bar and the Milestones list's stage pips both read (t-28), so spec-591 grows
- * both to Sign off and Done here, in one place.
+ * The stages in order, with their display labels — Plan, In progress, Sign off, Done: the
+ * ONE list (spec-591 moved it to @memex/shared, std-50) that the milestone page's stage
+ * bar, the Milestones list's stage pips, the history words and the server's reads and
+ * schema CHECK all read. Re-exported, never copied.
  */
-export const MILESTONE_STAGES: ReadonlyArray<{ key: MilestoneStage; label: string }> = [
-  { key: 'plan', label: 'Plan' },
-  { key: 'in_progress', label: 'In progress' },
-];
+export { MILESTONE_STAGES, type MilestoneStage };
 
 export interface MilestoneReference {
   kind: MilestoneReferenceKind;
@@ -199,7 +197,14 @@ export type MilestoneEventKind =
   | 'target_changed'
   | 'owner_changed'
   | 'assignees_changed'
-  | 'archived';
+  | 'archived'
+  // spec-591 dec-8: acceptance, its withdrawal, a member Spec's archive / restore, and an
+  // issue settled at sign-off.
+  | 'ac_accepted'
+  | 'ac_acceptance_withdrawn'
+  | 'spec_archived'
+  | 'spec_restored'
+  | 'issue_settled';
 
 export interface MilestoneHistoryEvent {
   id: string;
