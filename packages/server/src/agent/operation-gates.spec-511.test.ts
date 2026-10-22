@@ -209,10 +209,20 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
   // changes this list, decide on purpose whether the creation agent should gain
   // (or lose) each verb, then update it.
   it("matches the pinned operation list", () => {
+    // spec-589 t-3: a tool on this surface may offer only SOME of its verbs (the
+    // verb enum in its definition is narrowed), so the operations are read from
+    // what the definition offers, not from every verb the tool declares.
     const operations = getCreationToolDefinitions()
-      .map((tool) => tool.name)
-      .filter((name) => !name.startsWith("render_"))
-      .flatMap((name) => operationsOf(name))
+      .filter((tool) => !tool.name.startsWith("render_"))
+      .flatMap((tool) => {
+        const offered = (tool.input_schema.properties as Record<string, { enum?: string[] }> | undefined)?.[
+          verbArgOf(tool.name)
+        ]?.enum;
+        const declared = operationsOf(tool.name);
+        return offered && declared.length > 1
+          ? declared.filter((op) => offered.includes(op.split(":")[1]!))
+          : declared;
+      })
       .sort();
     expect(operations).toEqual([
       // spec-511 t-13: create_ac / update_ac / link_ac_to_decision became ac(verb: …) and
@@ -259,6 +269,10 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // Admitted on purpose: it only re-orders the board of the creation agent's own
       // Memex, relative to another Spec, writes no content and deletes nothing, and the
       // same user can make the identical change by dragging a card.
+      // spec-589 t-3: pause / unpause / proceed are verbs on the same tool but are
+      // deliberately NOT here (CREATION_EXCLUDED_OPERATIONS in tools.ts): the creation
+      // agent authors one new Spec and has no business pausing an existing one or
+      // carrying on past someone else's pause. They are neither offered nor runnable.
       "spec:place",
       "spec:supersede",
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became

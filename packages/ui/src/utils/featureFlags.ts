@@ -2,7 +2,8 @@
 // list (dec-1 / Option B). `hiddenFeatures` rides on the session payload
 // (`HIDDEN_FEATURES` env → /api/auth/me → AuthContext); these predicates answer
 // "is feature X hidden?" for the nav filter (t-3) and the route gate (t-4), and
-// for the sibling specs (spec-147 hides pause, spec-148 hides Pulse).
+// for the sibling specs (spec-148 hides Pulse; spec-147's pause slug was retired when
+// spec-409 removed that pause, and spec-589's pause is not hideable).
 //
 // Pure + framework-free so it can be unit-tested without React and called from
 // non-hook contexts (e.g. App.tsx route registration). Fail-open by design: a

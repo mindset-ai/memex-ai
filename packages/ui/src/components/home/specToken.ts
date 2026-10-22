@@ -9,7 +9,7 @@ import type { DocSummary } from '../../api/types';
 export const SPEC_TOKEN_PLACEHOLDER = '<insert a spec number of one of your specs>';
 
 export function resolveSpecToken(docs: DocSummary[]): string {
-  // spec-409 removed the pause feature, so there is no `pausedAt` to exclude.
+  // Archived only: a paused Spec (spec-589) is still the user's spec, so it counts.
   const real = docs.filter((d) => !d.archivedAt);
   return real.length === 1 ? real[0].handle : SPEC_TOKEN_PLACEHOLDER;
 }

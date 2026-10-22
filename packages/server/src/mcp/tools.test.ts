@@ -70,6 +70,7 @@ const DOC_ROW = {
   placedByName: null,
   placedAt: null,
   placedChannel: null,
+  pausedAt: null,
   sensitive: false,
   sensitiveByUserId: null,
   sensitiveByName: null,
@@ -511,7 +512,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("create_doc resolves workspace then calls service", async () => {
     vi.mocked(createDocDraft).mockResolvedValue(testMutate({ ...makeDoc(), sections: [makeSection()], decisions: [] }));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     const response = await mcpCall("create_doc", {
       title: "My Spec",
@@ -554,7 +555,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("create_doc passes through memex argument", async () => {
     vi.mocked(createDocDraft).mockResolvedValue(testMutate({ ...makeDoc(), sections: [makeSection()], decisions: [] }));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     await mcpCall("create_doc", { memex: "mindset", title: "X", purpose: "Y" });
 
@@ -584,7 +585,7 @@ describe("MCP Tool handlers via HTTP", () => {
   });
 
   it("get_doc accepts a canonical ref and returns the doc state", async () => {
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     const response = await mcpCall("get_doc", { ref: TEST_DOC_REF });
     const text = response.result.content[0].text;
@@ -604,7 +605,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_doc({status}) updates and returns full state (replaces update_doc_status)", async () => {
     vi.mocked(updateDocStatus).mockResolvedValue(testMutate(makeDoc({ status: "review" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0,
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
       ...makeDoc({ status: "review" }),
       sections: [makeSection()],
     });
@@ -622,7 +623,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_doc({title}) updates and returns full state (replaces update_doc_title)", async () => {
     vi.mocked(updateDocTitle).mockResolvedValue(testMutate(makeDoc({ title: "Renamed" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0,
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
       ...makeDoc({ title: "Renamed" }),
       sections: [makeSection()],
     });
@@ -644,7 +645,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("add_section uses the doc ref", async () => {
     vi.mocked(addSection).mockResolvedValue(testMutate(makeSection()));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     await mcpCall("section", {
       verb: "add", ref: TEST_DOC_REF,
@@ -721,7 +722,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_section resolves the section via its ref", async () => {
     vi.mocked(updateSection).mockResolvedValue(testMutate(makeSection({ content: "Updated" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection({ content: "Updated" })], creator: null });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection({ content: "Updated" })], creator: null });
 
     const response = await mcpCall("section", {
       verb: "update", ref: TEST_SECTION_REF,
@@ -736,7 +737,7 @@ describe("MCP Tool handlers via HTTP", () => {
   });
 
   it("list(of: comments) with a doc ref returns the doc-scoped review (replaces list_doc_comments)", async () => {
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [], creator: null });
 
     const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF });
 
@@ -791,7 +792,7 @@ describe("MCP Tool handlers via HTTP", () => {
       decisions: [],
       tasks: [],
     });
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [], creator: null });
 
     const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF, mode: "review" });
     const text = response.result.content[0].text;

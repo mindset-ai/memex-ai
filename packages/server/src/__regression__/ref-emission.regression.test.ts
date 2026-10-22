@@ -37,6 +37,7 @@ import {
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import { createStandard, proposeStandardChange } from "../services/standards.js";
 import { createClause } from "../services/clauses.js";
 import { proposeAcSupersession } from "../services/ac-supersession.js";
@@ -259,6 +260,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  /** spec-589 t-3: one Spec per pause verb, so no probe depends on another's order. */
+  let pauseDocHandles: { pause: string; unpause: string; proceed: string };
   let supersedePredHandle: string;
   let supersedeSuccHandle: string;
   let rejectSupersessionRef: string;
@@ -436,6 +439,18 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const gateDoc = await createDocDraft(memexId, "RefEmit Gate Doc", "x", "spec");
     overrideGateDocHandle = gateDoc.handle;
     cleanup.docs.push(gateDoc.id);
+
+    // spec-589 t-3: `spec(verb: "pause" | "unpause" | "proceed")`, each on its own Spec.
+    // unpause and proceed act on a pause, so theirs start paused; proceed REFUSES on a
+    // Spec that is not.
+    const [pDoc, uDoc, prDoc] = await Promise.all(
+      ["RefEmit Pause", "RefEmit Unpause", "RefEmit Proceed"].map((t) => createDocDraft(memexId, t, "x", "spec")),
+    );
+    cleanup.docs.push(pDoc.id, uDoc.id, prDoc.id);
+    pauseDocHandles = { pause: pDoc.handle, unpause: uDoc.handle, proceed: prDoc.handle };
+    for (const d of [uDoc, prDoc]) {
+      await pauseSpec(memexId, d.id, "refemit fixture pause", { actorUserId: userId, channel: "mcp" });
+    }
     const [gateAc] = await db
       .insert(acs)
       .values({
@@ -947,6 +962,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // spec-455 t-5: spec(verb: place). The Spec goes in as a canonical spec-N ref and
       // the confirmation leads with `ref:` and names no key or UUID.
       ["spec:place", { input: () => ({ verb: "place", ref: refForDoc(slugs, docHandle), top: true }) }],
+      // spec-589 t-3: spec(verb: pause | unpause | proceed), each on its own Spec.
+      ...(["pause", "unpause", "proceed"] as const).map((
+        verb,
+      ): [string, ProbeCase] => [
+        `spec:${verb}`,
+        { input: () => ({ verb, ref: refForDoc(slugs, pauseDocHandles[verb]), reason: `refemit ${verb}` }) },
+      ]),
     ]);
   }
 

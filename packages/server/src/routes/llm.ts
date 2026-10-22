@@ -7,7 +7,7 @@ import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resource
 import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-client.js";
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
-import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
+import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
 import { verbArgOf } from "@memex/shared";
 import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
@@ -569,6 +569,18 @@ llmRouter.post("/tools/execute", async (c) => {
     const verb =
       typeof requested === "string" && isToolAllowedInMode(mode, toolName) ? ` (${verbArg}: "${requested}")` : "";
     const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
+  }
+
+  // spec-589 t-3 (review MEDIUM-1): no bound doc and no mode is the creation path
+  // (NewSpecModal). Its definitions never offer pause / unpause / proceed; this
+  // refuses them too, so a hand-crafted call cannot run one. The bound Spec agent
+  // (docId set) and the scoped modes are untouched. [per std-8] a blocked call never
+  // reaches mutate()/the bus.
+  if (!docId && !mode && !isOperationAllowedInCreation(toolName, input)) {
+    const verbArg = verbArgOf(toolName);
+    const message = `Tool "${toolName}" (${verbArg}: "${String(input[verbArg])}") is not available while creating a Spec. Pausing, unpausing and proceeding act on an existing Spec: do it from that Spec.`;
     logToolExecution(toolName, input, { error: message });
     return c.json({ error: message }, 403);
   }

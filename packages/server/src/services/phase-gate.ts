@@ -37,7 +37,7 @@ import {
   type ToolManifestEntry,
   type PhaseGateGroup,
 } from "@memex/shared";
-import { isSpecStatus } from "../types/roles.js";
+import { isSpecStatus, type SpecStatus } from "../types/roles.js";
 import {
   operationSet,
   type ToolCtx,
@@ -118,6 +118,81 @@ function groupOf(operation: string): PhaseGateGroup {
   return "planning";
 }
 
+/** What the gate says about one operation on a Spec in `current`: a hard refusal, an
+ *  advisory / nudge note to fold into the response, or nothing. The ONE place the
+ *  phase rules live — enforcePhaseGate acts on it, and wouldPhaseGateRefuse lets the
+ *  workable gate (spec-589 t-4) ask the same question without copying a rule. */
+type PhaseVerdict = { readonly refusal: string } | { readonly note: string } | null;
+
+function verdictFor(operation: GatedOperation, current: SpecStatus): PhaseVerdict {
+  const home = operation.homePhase;
+  const isSpecPrimitive = home !== null || NARRATIVE_SECTION_OPERATIONS.has(operation.key);
+
+  // dec-22: a done Spec is a deliberate closed placement (spec-464 dec-1 removed
+  // the old auto-reopen). Spec-primitive mutations are refused reopen-first;
+  // issues + cross-cutting tools (home null, not a section tool) still run.
+  if (current === "done") {
+    return isSpecPrimitive ? { refusal: PHASE_GATING_CATALOG.doneReopen } : null;
+  }
+
+  if (home === null) return null; // never ahead-gated
+  if (home === current) return null; // in-phase
+
+  if (isForwardTransition(current, home)) {
+    // AHEAD of home. Planning tools (decisions + scope AND implementation ACs,
+    // home 'specify') are allowed one step early in draft with a publish nudge
+    // (dec-3/5); draft and specify share the planning toolset. Only tasks and the
+    // QA report (home 'build') hard-refuse ahead.
+    const group = groupOf(operation.key);
+    if (group === "planning") return { note: PHASE_GATING_CATALOG.draftPlanningNudge };
+    const message =
+      PHASE_GATING_CATALOG.refusals[`${group}:${current}`] ??
+      PHASE_GATING_CATALOG.refusals[`${group}:specify`];
+    return { refusal: message };
+  }
+
+  // BEHIND home (home earlier than current) → allowed, never a refusal, no phase
+  // change. The QA report is in-phase from build onward (dec-16/17) and ac(verb: "create")
+  // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
+  // late scope tweaks), so neither gets a note. Tasks and the decision tools may
+  // get a soft advisory when revisited late (dec-21).
+  const group = groupOf(operation.key);
+  if (group === "qa_report" || operation.key === "ac:create") return null;
+  const advisory = PHASE_GATING_CATALOG.behindAdvisory[current];
+  return advisory === undefined ? null : { note: advisory };
+}
+
+/** The operation this call performs and the Spec phase it lands on, or null when the
+ *  gate has nothing to say (unknown / read-only tool, a phase that is not a Spec's). */
+function operationOn(
+  toolName: string,
+  input: Record<string, unknown>,
+  current: string,
+): { operation: GatedOperation; current: SpecStatus } | null {
+  const entry = manifestByName.get(toolName);
+  if (!entry) return null;
+  const operation = gatedOperationOf(entry, input);
+  if (!operation || !isSpecStatus(current)) return null;
+  return { operation, current };
+}
+
+/**
+ * spec-589 t-4 (review M1): would this call be HARD-refused by the phase gate on a
+ * Spec in `currentStatus`? The workable gate asks first, so a paused Spec never asks
+ * a person to unpause or proceed for a call that could not go through anyway. Pure:
+ * the caller has already resolved the Spec.
+ */
+export function wouldPhaseGateRefuse(
+  toolName: string,
+  input: Record<string, unknown>,
+  currentStatus: string,
+): boolean {
+  const call = operationOn(toolName, input, currentStatus);
+  if (!call) return false;
+  const verdict = verdictFor(call.operation, call.current);
+  return verdict !== null && "refusal" in verdict;
+}
+
 /**
  * Enforce the phase gate for an agent tool call, BEFORE its handler writes.
  * Returns a note to append to the response (nudge / advisory) or null; throws a
@@ -132,8 +207,7 @@ export async function enforcePhaseGate(
 ): Promise<string | null> {
   const entry = manifestByName.get(toolName);
   if (!entry) return null;
-  const operation = gatedOperationOf(entry, input);
-  if (!operation) return null;
+  if (!gatedOperationOf(entry, input)) return null;
   // dec-2/dec-23: only the agent channels (mcp / in_app_agent) route through
   // this seam, and they are gated IDENTICALLY. The human web UI (rest_ui) drives
   // its mutations through the REST handlers, not this seam, so it is
@@ -155,42 +229,10 @@ export async function enforcePhaseGate(
     return null; // unresolvable → let the handler raise its own clean error
   }
   if (resolved.doc.docType !== "spec") return null; // only Specs have a lifecycle
-  const current = resolved.doc.status;
-  if (!isSpecStatus(current)) return null;
-
-  const home = operation.homePhase;
-  const isSpecPrimitive = home !== null || NARRATIVE_SECTION_OPERATIONS.has(operation.key);
-
-  // dec-22: a done Spec is a deliberate closed placement (spec-464 dec-1 removed
-  // the old auto-reopen). Spec-primitive mutations are refused reopen-first;
-  // issues + cross-cutting tools (home null, not a section tool) still run.
-  if (current === "done") {
-    if (isSpecPrimitive) throw new ValidationError(PHASE_GATING_CATALOG.doneReopen);
-    return null;
-  }
-
-  if (home === null) return null; // never ahead-gated
-  if (home === current) return null; // in-phase
-
-  if (isForwardTransition(current, home)) {
-    // AHEAD of home. Planning tools (decisions + scope AND implementation ACs,
-    // home 'specify') are allowed one step early in draft with a publish nudge
-    // (dec-3/5); draft and specify share the planning toolset. Only tasks and the
-    // QA report (home 'build') hard-refuse ahead.
-    const group = groupOf(operation.key);
-    if (group === "planning") return PHASE_GATING_CATALOG.draftPlanningNudge;
-    const message =
-      PHASE_GATING_CATALOG.refusals[`${group}:${current}`] ??
-      PHASE_GATING_CATALOG.refusals[`${group}:specify`];
-    throw new ValidationError(message);
-  }
-
-  // BEHIND home (home earlier than current) → allowed, never a refusal, no phase
-  // change. The QA report is in-phase from build onward (dec-16/17) and ac(verb: "create")
-  // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
-  // late scope tweaks), so neither gets a note. Tasks and the decision tools may
-  // get a soft advisory when revisited late (dec-21).
-  const group = groupOf(operation.key);
-  if (group === "qa_report" || operation.key === "ac:create") return null;
-  return PHASE_GATING_CATALOG.behindAdvisory[current] ?? null;
+  const call = operationOn(toolName, input, resolved.doc.status);
+  if (!call) return null;
+  const verdict = verdictFor(call.operation, call.current);
+  if (verdict === null) return null;
+  if ("refusal" in verdict) throw new ValidationError(verdict.refusal);
+  return verdict.note;
 }

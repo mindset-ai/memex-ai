@@ -184,6 +184,12 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "spec:supersede",
   // spec-455 t-5: placeSpecs UPDATEs board_key + placed_* on Spec rows; it never deletes.
   "spec:place",
+  // spec-589 t-3: pause / unpause set or clear documents.paused_at and append a
+  // spec_lifecycle_events row; proceed only appends one. The journal is append-only
+  // and never swept, so none of the three removes a row.
+  "spec:pause",
+  "spec:unpause",
+  "spec:proceed",
   "task:create",
   "task:update",
   "write_qa_report:write-qa-report",

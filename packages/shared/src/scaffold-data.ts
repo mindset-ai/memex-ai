@@ -830,7 +830,7 @@ const PHASE_PLAN_SEARCH: PromptBlockNode = {
     '- **The user references prior work without a handle.** *"Didn\'t we decide something about retry policy last month?"* → `search_memex({ query: "retry policy", kind: "decision" })`. Cite the hits inline so the user can confirm you found the right one.\n' +
     '- **Before authoring substantive new section content.** If you\'re about to add or significantly rewrite a section, run `search_memex({ query })` (no `kind`) first to surface related Specs / Standards / Decisions you should reference or align with.\n' +
     '- **When the user mentions a Standard by topic.** `search_memex({ query, kind: "standard" })` — the standards-only filter keeps results focused on rules.\n\n' +
-    'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call (no UUID lookup needed). Archived and paused content is excluded by default.',
+    'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call (no UUID lookup needed). Archived content is excluded by default; paused Specs are included.',
   rationale:
     'Per-phase `search_memex` triggers — specify has a heavier search posture (mandatory before resolving load-bearing decisions). Formerly mirrored the "## Searching the Memex" block of `specify/system.md`, retired by b-68.',
 };
@@ -1422,6 +1422,37 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     order: 0,
     rationale:
       'The "what a Spec is" anchor — both agents need it on the floor of every Spec-touching tool call (b-68 dec-9). Renders as the leading global block in `toNudge`.',
+  },
+  // spec-589 dec-5 — the TEACHING half of a pause. The STATE half (who, when,
+  // why) is the header line `renderPausedHeaderLine` composes, which leads every
+  // response on a paused Spec; this block is static, so it carries no per-Spec
+  // data and the seat cadences it like any other block (`block:spec-paused`).
+  // `order: 0` and placed straight after about-spec, so on a paused Spec it is
+  // read before any phase prose tells the agent to get on with the work.
+  //
+  // WORDED CONDITIONALLY ON PURPOSE. The phase recovery topic projects every
+  // reachable block regardless of state (`toGuidanceRecovery`), so this text is
+  // also read on Specs that are not paused. "When a Spec is paused" is true in
+  // both places; "This Spec is paused" would be false in one.
+  //
+  // Portable [per std-22]: it names only Memex MCP calls, in the same call style
+  // as the workable gate's stop text below.
+  {
+    kind: 'guidance_block',
+    id: 'spec-paused',
+    source: 'base',
+    target: { paused: true },
+    text:
+      'When a Spec is paused, every response about it opens with a ⏸ PAUSED line naming who, when and why. ' +
+      'Before any call that does work on it (creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done), ' +
+      'stop and ask the person you are working with to choose: end the pause with spec({ verb: "unpause", ref, reason }), ' +
+      'or carry on with the pause in place with spec({ verb: "proceed", ref, reason }). Then retry. ' +
+      'Everything else needs no ask: reading, and writing sections, decisions, acceptance criteria and comments.',
+    maxChars: 600,
+    enabled: true,
+    order: 0,
+    rationale:
+      'spec-589 dec-1/dec-5: what a pause stops, what stays open, and the two choices to offer. Advisory, never a hard block: the agent asks, the person decides.',
   },
   {
     kind: 'guidance_block',
@@ -2851,6 +2882,296 @@ export const BUILD_AC_NAG_PROSE = {
   failingInstruction: '→ fix the code or the test, then re-run',
   /** Copy-pasteable emission call against a canonical AC ref. */
   tagAcCall: (canonicalRef: string): string => `tagAc('${canonicalRef}')`,
+} as const;
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-589 — the pause, as an agent reads it (dec-1, dec-5).
+//
+// Three pieces of text, each with one job, all here because agent-facing prose
+// has one home [per std-15] and the guidance seat may not author any:
+//   - the HEADER LINE: the state (who, when, why) leading every response on a
+//     paused Spec. Rendered by `renderPausedHeaderLine`, capped at 200 chars.
+//   - the STOP TEXT: what the workable gate returns when it holds a call back.
+//     Keyed by reason, because the gate returns a LIST of reasons a Spec cannot
+//     be worked on right now; a later reason (blocked-by) adds its own key here
+//     and needs no new seam.
+//   - the NEXT ACTION: the status line's step for a paused Spec.
+// The teaching (what stops, what stays open) is the `spec-paused` GuidanceBlock
+// above, which carries no per-Spec data.
+//
+// Portable [per std-22]: Memex MCP calls only. The pause reason is user text and
+// is rendered as plain text, on one line.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** What the latest `paused` journal row says about a pause. `by` is the
+ *  denormalised actor name, null when the act was unattributed. */
+export interface PausedFacts {
+  by: string | null;
+  at: Date;
+  reason: string;
+}
+
+/** dec-5: the header line never exceeds this. Module-private: callers rely on
+ *  `renderPausedHeaderLine` holding it, not on knowing the number. */
+const PAUSED_HEADER_MAX_CHARS = 200;
+
+/** The room a reason keeps when an absurdly long name has to give way first. */
+const PAUSED_HEADER_MIN_REASON_CHARS = 40;
+
+/** The write-time cap on a pause reason (dec-4); the stop text holds to it too. */
+const PAUSE_REASON_MAX_CHARS = 280;
+
+/** What stands in for a blank reason. Writes refuse one, but a renderer must
+ *  never print ": ." on the strength of a rule enforced somewhere else. */
+const NO_REASON_GIVEN = '(no reason given)';
+
+/** dec-5: the footer status line's Next step on a paused Spec. */
+export const PAUSED_NEXT_ACTION = 'paused — ask the user to unpause or proceed';
+
+/** The same date shape the supersession lead uses (`21 Oct 2026`, UTC), so two
+ *  header lines on one response read alike. Null for an invalid date, so the
+ *  caller drops the date rather than printing "Invalid Date". */
+function formatPauseDate(at: Date): string | null {
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
+  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** User text on one line: a header LINE that a reason's newline breaks in two
+ *  stops being the first line of the response. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** A blank name is no name: say so rather than render "by  on". */
+function nameOf(by: string | null): string | null {
+  const name = by === null ? '' : oneLine(by);
+  return name === '' ? null : name;
+}
+
+/** The reason as the templates splice it: one line, its own closing
+ *  punctuation dropped (the template supplies the full stop), never blank. */
+function reasonOf(reason: string): string {
+  const text = stripTrailingPunctuation(oneLine(reason)).trimEnd();
+  return text === '' ? NO_REASON_GIVEN : text;
+}
+
+const CLOSING_PUNCTUATION = new Set(['.', '!', '?', '…']);
+
+/** Drop the closing run of `.!?…`. A linear scan from the end, not an anchored
+ *  `[.!?…]+$` regex: the reason is user text, and that pattern backtracks
+ *  quadratically on a long run of punctuation followed by another character. */
+function stripTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && CLOSING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/** One segmenter for the process: constructing one per call is the costly part.
+ *  Null where the runtime lacks Intl.Segmenter. */
+const GRAPHEME_SEGMENTER: Intl.Segmenter | null =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+/** User-perceived characters, so a ZWJ emoji or a letter with a combining mark
+ *  is kept or dropped whole. Code points where the runtime lacks a segmenter. */
+function graphemes(text: string): string[] {
+  if (GRAPHEME_SEGMENTER === null) return Array.from(text);
+  return Array.from(GRAPHEME_SEGMENTER.segment(text), (s) => s.segment);
+}
+
+/** Shorten to at most `max` UTF-16 units, the "…" included, cutting only
+ *  between graphemes (an emoji in a reason must not become mojibake) and
+ *  trimming trailing whitespace before the ellipsis. Text that fits is returned
+ *  unchanged. Exported (spec-589 t-9) so the UI's pause summary — the card
+ *  tooltip and the banner — cuts a reason exactly as the agent header line
+ *  does: one rule, so the surfaces never disagree. */
+export function truncateGraphemes(text: string, max: number): string {
+  if (text.length <= max) return text;
+  if (max <= 0) return '';
+  let out = '';
+  for (const grapheme of graphemes(text)) {
+    if (out.length + grapheme.length + 1 > max) break;
+    out += grapheme;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/** The closing sentence for a caller who has not proceeded: the ask (dec-5). */
+const PAUSED_HEADER_ASK = 'Ask before working: unpause or proceed.';
+
+/** The closing sentence for a caller who HAS proceeded past this pause (dec-1):
+ *  the person already answered the ask, so the line says so instead of asking
+ *  again. The pause itself still leads, so it stays in front of the agent. */
+const PAUSED_HEADER_PROCEEDING = 'You chose to carry on with the pause in place.';
+
+/** dec-5's template: `⏸ PAUSED by {name} on {date}: {reason}. {closing}` */
+function pausedHeaderTemplate(by: string | null, date: string | null, reason: string, closing: string): string {
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `⏸ PAUSED${who}: ${reason}. ${closing}`;
+}
+
+/** Both header lines: at most 200 characters, the reason truncated with an
+ *  ellipsis to fit, the closing sentence never cut. A name so long that the
+ *  reason would be squeezed below a readable length is shortened too — only as
+ *  far as THIS reason needs — so the cap holds for any input. */
+function renderPausedLine(pause: PausedFacts, closing: string): string {
+  const date = formatPauseDate(pause.at);
+  const reason = reasonOf(pause.reason);
+  const reserve = Math.min(PAUSED_HEADER_MIN_REASON_CHARS, reason.length);
+  let by = nameOf(pause.by);
+  let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  if (by !== null && room < reserve) {
+    by = truncateGraphemes(by, Math.max(1, by.length - (reserve - room)));
+    room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  }
+  return pausedHeaderTemplate(by, date, truncateGraphemes(reason, room), closing);
+}
+
+/**
+ * The one line that leads every response on a paused Spec (dec-5), at most
+ * 200 characters. The reason is truncated with an ellipsis to fit; the closing
+ * ask never is, because it is the part the agent acts on.
+ */
+export function renderPausedHeaderLine(pause: PausedFacts): string {
+  return renderPausedLine(pause, PAUSED_HEADER_ASK);
+}
+
+/**
+ * The same line for a caller who has proceeded past THIS pause (dec-1: until the
+ * Spec is paused again). It still states who, when and why, so the pause stays
+ * in front of the agent on every response, but it closes by saying the person
+ * chose to carry on rather than asking a question they have already answered.
+ * Same cap and truncation as `renderPausedHeaderLine`.
+ */
+export function renderPausedProceedingHeaderLine(pause: PausedFacts): string {
+  return renderPausedLine(pause, PAUSED_HEADER_PROCEEDING);
+}
+
+/**
+ * spec-589 ac-18: a pause stated as a FACT — under a paused row in a verbose
+ * list_docs, and in assess_spec's fact sheet. Unlike the header line it keeps
+ * the whole reason (the write-time cap already bounds it), because a reader
+ * scanning a list or a fact sheet has no other line to find it on.
+ */
+export function renderPauseFact(pause: PausedFacts): string {
+  const by = nameOf(pause.by);
+  const date = formatPauseDate(pause.at);
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `Paused${who}: ${truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
+}
+
+/**
+ * spec-589 ac-18: assess_spec's nudge when a paused Spec is assessed for a move
+ * into build, verify or done — moves the workable gate holds back (dec-1). The
+ * who and why are already in the fact sheet, so this carries only the ask and
+ * the two calls, in the same call style as the `spec-paused` block.
+ */
+export function renderPausedAssessNudge(target: string): string {
+  return (
+    `This Spec is paused (see its pause under Spec facts), and moving it into ${target} is work a pause holds back. ` +
+    `Before you move it, ask the user whether to unpause it or carry on with the pause in place, ` +
+    `then call spec({ verb: "unpause", ref, reason }) or spec({ verb: "proceed", ref, reason }) with their reason. ` +
+    `A proceed covers only the person who gives it: their calls on this Spec go through until it is paused again.`
+  );
+}
+
+/**
+ * spec-589 dec-1 / ac-18: the same nudge for a caller who has already proceeded
+ * past THIS pause. The person answered the ask, so it is not put again (in step
+ * with `renderPausedProceedingHeaderLine`); the fact sheet still states the pause.
+ */
+export function renderPausedProceedingAssessNudge(target: string): string {
+  return (
+    `Paused, and you chose to carry on with the pause in place, so moving it into ${target} needs no further question. ` +
+    `That choice holds until it is paused again.`
+  );
+}
+
+/** How much of a pause reason a terse list_docs row carries (ac-6): enough to
+ *  say why, short enough that a long list stays a list. */
+const PAUSED_LIST_REASON_MAX_CHARS = 80;
+
+/** How many left-out paused handles an omission note names before it counts. */
+const PAUSED_OMITTED_MAX_HANDLES = 10;
+
+/**
+ * spec-589 ac-18 / ac-6: the list_docs pieces of a pause.
+ *   - `terseSegment`: the bracket segment on a terse row, with the reason (one
+ *     line, at most 80 characters, cut between graphemes).
+ *   - `verboseMarker`: the bracket segment on a verbose row; the who / when / why
+ *     line under it is `renderPauseFact`.
+ *   - `headerCount`: the header's paused count.
+ *   - `omittedPaused`: appended to the omission note when the response budget
+ *     cut paused rows, so a cut never hides a pause. Handles are data here.
+ */
+export const PAUSED_LIST_PROSE = {
+  terseSegment: (reason: string): string =>
+    ` · paused: ${truncateGraphemes(reasonOf(reason), PAUSED_LIST_REASON_MAX_CHARS)}`,
+  verboseMarker: ' · PAUSED',
+  headerCount: (count: number): string => `${count} paused`,
+  omittedPaused: (handles: readonly string[]): string => {
+    if (handles.length === 0) return '';
+    const named = handles.slice(0, PAUSED_OMITTED_MAX_HANDLES).join(', ');
+    const rest = handles.length - PAUSED_OMITTED_MAX_HANDLES;
+    return ` Paused among those not shown: ${named}${rest > 0 ? `, and ${rest} more` : ''}.`;
+  },
+} as const;
+
+/**
+ * dec-1: the text a stopped call returns, one entry per reason the workable gate
+ * can give. Modelled on the checkout takeover error: who and when, then the ask,
+ * then the exact calls, then the retry, then the reassurance that this is
+ * advisory. Nothing in code can check that the person agreed before an agent
+ * calls either verb, so the text asks for that explicitly.
+ */
+export const WORKABLE_STOP_PROSE = {
+  paused: (pause: PausedFacts & { ref: string }): string => {
+    const by = nameOf(pause.by);
+    const who = by === null ? 'Someone (no name recorded)' : by;
+    const date = formatPauseDate(pause.at);
+    const on = date === null ? '' : ` on ${date}`;
+    const reason = truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS);
+    return (
+      `${who} paused this Spec${on}: ${reason}. ` +
+      `Nothing was written. Ask the user whether to unpause it or to carry on with the pause in place. ` +
+      `With their choice and their reason, call spec({ verb: "unpause", ref: "${pause.ref}", reason }) ` +
+      `or spec({ verb: "proceed", ref: "${pause.ref}", reason }), then retry this call. ` +
+      `(A pause is advisory, never a hard block: after proceed, your calls on this Spec go through until it is paused again.)`
+    );
+  },
+} as const;
+
+/**
+ * spec-589 t-3: what `spec(verb: "pause" | "unpause" | "proceed")` answers with, one
+ * entry per outcome. The handler only fills in the ref [per std-15]. Portable
+ * [per std-22]: it names only the `spec` tool and the caller's own ref. The ask-
+ * before-unpause rule lives in the tool description and WORKABLE_STOP_PROSE; these
+ * confirm what was done and say what to do next.
+ */
+const PAUSE_ON_RECORD = 'Your reason is on the record with your name.';
+const unpauseCallFor = (ref: string): string => `To end the pause: spec({ verb: "unpause", ref: "${ref}", reason }).`;
+
+export const PAUSE_CONFIRMATION_PROSE = {
+  /** The Spec was not paused and now is. */
+  paused: (ref: string): string =>
+    `Spec ref: ${ref} is paused. ${PAUSE_ON_RECORD} ` +
+    `Agents now stop and ask before working on it; reading and planning stay open. ${unpauseCallFor(ref)}`,
+  /** The Spec was already paused: the new reason is the latest, the pause keeps its start. */
+  alreadyPaused: (ref: string): string =>
+    `Spec ref: ${ref} was already paused; your reason is now the latest on the record and the pause keeps its start. ${unpauseCallFor(ref)}`,
+  /** The pause ended. */
+  unpaused: (ref: string): string =>
+    `Spec ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD} Agents can work on it again: retry the call that stopped now.`,
+  /** unpause on a Spec that was not paused: the documented no-op. */
+  notPaused: (ref: string): string => `Spec ref: ${ref} is not paused, so nothing changed; nothing is blocked.`,
+  /** proceed: carry on with the pause in place. */
+  proceeding: (ref: string): string =>
+    `Proceeding on ref: ${ref} with the pause in place. ${PAUSE_ON_RECORD} ` +
+    'Your agent calls on this Spec now go through until it is paused again: retry the call now. ' +
+    'The pause stays on the Spec, so everyone still sees it.',
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────

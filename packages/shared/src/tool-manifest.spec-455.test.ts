@@ -16,7 +16,8 @@ describe('spec(verb: place) in the tool manifest (spec-455 ac-21)', () => {
     tagAc(AC_21);
     const entry = spec();
     expect(entry).toBeDefined();
-    expect(Object.keys(entry!.verbs).sort()).toEqual(['override', 'place', 'supersede', 'update']);
+    // spec-589 t-3 added pause, unpause and proceed (std-54: verbs, not tools).
+    expect(Object.keys(entry!.verbs).sort()).toEqual(['override', 'pause', 'place', 'proceed', 'supersede', 'unpause', 'update']);
     expect(entry!.verbs.place).toEqual({ homePhase: null, readOnly: false, destructive: false });
     expect(resolveOperation('spec', { verb: 'place' })?.key).toBe('spec:place');
   });
