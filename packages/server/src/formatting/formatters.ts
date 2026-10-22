@@ -45,6 +45,9 @@ import {
   type GuidanceChannel,
 } from "@memex/shared";
 import type { AcWithVerification } from "../services/acs.js";
+// spec-589 t-6 (ac-18): the pause marker and fact on a verbose list_docs row.
+import { PAUSED_LIST_PROSE, renderPauseFact } from "@memex/shared";
+import type { PauseInfo } from "../services/spec-pause.js";
 import type { CadencePrediction } from "../services/guidance-cadence.js";
 
 // b-33 / b-68 t-7: per-phase static prose (intent, allowance, footer,
@@ -2148,6 +2151,12 @@ export function formatSpecList(
   specs: DocSummary[],
   appBaseUrl?: string,
   slugs?: FormatterRefContext,
+  // spec-589 t-6 (ac-18, dec-5): the latest pause of each PAUSED row, from one
+  // batched `latestPauseByDoc` the caller makes only for rows whose pausedAt is
+  // set [std-39]. A row is marked from its own pausedAt either way; the map adds
+  // who, when and why. A paused row missing from it still gets a pause line, from
+  // the flag's own time with no name and no reason (the fallback assess uses).
+  pauses?: ReadonlyMap<string, PauseInfo>,
 ): string {
   const lines: string[] = [];
   lines.push(`# Specs (${specs.length})`);
@@ -2161,8 +2170,15 @@ export function formatSpecList(
   for (const s of specs) {
     const url = appBaseUrl ? `\n  URL: ${docUrl(appBaseUrl, s.docType, s.handle)}` : "";
     const lineage = s.parentDocId ? `, promoted from ${s.parentDocId}` : "";
+    const pausedSeg = s.pausedAt ? PAUSED_LIST_PROSE.verboseMarker : "";
+    const pause = s.pausedAt
+      ? (pauses?.get(s.id) ?? { byName: null, at: s.pausedAt, reason: "" })
+      : undefined;
+    const pauseLine = pause
+      ? `\n  ${renderPauseFact({ by: pause.byName, at: pause.at, reason: pause.reason })}`
+      : "";
     lines.push(
-      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
+      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}${pausedSeg}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}${pauseLine}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
     );
   }
 

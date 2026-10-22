@@ -598,6 +598,13 @@ export interface DocWithGraph extends Doc {
   pausedByName?: string | null;
   pauseReason?: string | null;
   pausedLatestAt?: string | null;
+  /**
+   * spec-589 t-9 — the archive column, which rides along on the row `getDoc` spreads.
+   * GET /docs/:id 404s an archived doc today, so a Spec page sees null in practice;
+   * declared so the page's Pause… gate (the server refuses to pause an archived Spec)
+   * holds if a page ever opts in to reading archived docs. Optional for fixtures.
+   */
+  archivedAt?: string | null;
 }
 
 // Mirrors PlanReadinessEntry from the server (services/execution_plans.ts).

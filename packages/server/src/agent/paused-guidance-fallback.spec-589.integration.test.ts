@@ -194,7 +194,7 @@ describe("M3 — the paused line renders from paused_at when the journal cannot 
 });
 
 describe("std-39 — an unpaused read pays for no pause lookup (ac-15)", () => {
-  it("get_doc on an unpaused Spec issues no latestPauseByDoc and no hasPauseOverride; a paused one issues one each", async () => {
+  it("get_doc on an unpaused Spec issues no latestPauseByDoc and no hasPauseOverride; a paused one issues a bounded few", async () => {
     tagAc(AC(15));
     const plain = await makeSpec("Never paused");
     control.latestPauseCalls = 0;
@@ -209,7 +209,11 @@ describe("std-39 — an unpaused read pays for no pause lookup (ac-15)", () => {
     control.latestPauseCalls = 0;
     control.overrideCalls = 0;
     await callMcp("get_doc", { ref: parked.ref });
-    expect(control.latestPauseCalls).toBe(1);
+    // Two latest-pause reads on a PAUSED Spec only: getDoc derives the doc's own
+    // pause fields (t-7, the same read the web pages use) and the guidance seat
+    // reads the pause for its header line (t-5). Each is one indexed query on
+    // the paused path; the unpaused path above pays for neither [per std-39].
+    expect(control.latestPauseCalls).toBe(2);
     expect(control.overrideCalls).toBe(1);
   });
 });
