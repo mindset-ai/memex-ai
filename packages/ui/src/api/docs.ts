@@ -16,7 +16,7 @@ import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
-import { fetchWithRetry } from './http';
+import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 
 export interface FetchDocsOptions {
@@ -745,6 +745,40 @@ export async function clearDocSensitive(docId: string): Promise<void> {
     const text = await res.text().catch(() => '');
     throw new Error(text || `Failed to clear the sensitive flag: ${res.status}`);
   }
+}
+
+/**
+ * spec-589 t-7 (dec-2, dec-4) — pause a Spec, with a reason (1–280 characters). The
+ * reason goes on the Spec's permanent record with the caller's name, and is public in
+ * a publicly readable Memex (std-31). Re-pausing a paused Spec keeps its pause and
+ * records the new reason. People are never stopped by a pause; agents stop and ask.
+ *
+ * Throws NotFoundError (404: missing, or not in this Memex — std-7) or ApiError
+ * (400: a bad reason or an archived Spec; 403: a read-only visitor), carrying the
+ * server's message so the reason dialog can show it inline.
+ */
+export async function pauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'pause', reason);
+}
+
+/**
+ * spec-589 t-7 — end a Spec's pause, with a reason. Unpausing a Spec that is not
+ * paused succeeds and records nothing. Throws as `pauseDoc` does.
+ */
+export async function unpauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'unpause', reason);
+}
+
+// Single-shot (fetchOnce), deliberately NOT fetchWithRetry. Each act appends a row to
+// the Spec's permanent pause record; a retry after a lost response (or a 502/503 that
+// the server had in fact committed) would append a second `paused` row with the same
+// reason. A failure surfaces in the dialog instead, and the person decides to retry.
+function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): Promise<unknown> {
+  return fetchJsonRaw<unknown>(fetchOnce, `${tBase()}/docs/${docId}/${act}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
 }
 
 /**
