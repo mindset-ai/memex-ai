@@ -66,10 +66,10 @@ export function ReferenceDialog({ existingCount, onClose, onSave }: ReferenceDia
       onClose={onClose}
       footer={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="milestone-reference-form" disabled={saving}>
+          <Button type="submit" form="milestone-reference-form" disabled={saving}>
             Add reference
           </Button>
         </>

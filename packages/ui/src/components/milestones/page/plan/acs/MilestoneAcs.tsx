@@ -156,10 +156,10 @@ function StatementForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
+        <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" disabled={saving}>
           {submitText}
         </Button>
       </div>

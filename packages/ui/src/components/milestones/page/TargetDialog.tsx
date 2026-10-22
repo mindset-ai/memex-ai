@@ -53,14 +53,14 @@ export function TargetDialog({ targetDate, canClear, onClose, onSave }: TargetDi
       footer={
         <>
           {canClear && targetDate && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => void write(null)} disabled={saving}>
+            <Button type="button" variant="ghost" onClick={() => void write(null)} disabled={saving}>
               Clear target date
             </Button>
           )}
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" form="milestone-target-form" disabled={saving}>
+          <Button type="submit" form="milestone-target-form" disabled={saving}>
             Save
           </Button>
         </>

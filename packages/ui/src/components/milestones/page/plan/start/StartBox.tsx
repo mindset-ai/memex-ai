@@ -71,7 +71,6 @@ export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
       {canWrite && (
         <Button
           type="button"
-          size="sm"
           onClick={() => void start()}
           disabled={!ready || starting}
           aria-describedby={ready ? undefined : 'milestone-start-blockers'}
