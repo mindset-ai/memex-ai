@@ -7,25 +7,22 @@
 //
 // Two layers:
 //   1. Source: no search lane, nor the assigned lane's listSpecsAssignedToUser, filters on
-//      the pause column. Visibility is decided by archived_at (and is_demo) alone. This is
-//      honest on any base, with or without the column.
-//   2. Behaviour: a Spec with documents.paused_at set comes back from the content lane,
-//      the handle short-circuit and the ⌘K title lane. The column is added by t-1
-//      (migration 0169); until that merges there is no paused state to seed, so the
-//      behaviour test SKIPS with that reason rather than passing without proving anything.
-//      The paused_at write is a direct UPDATE, as the archived-exclusion tests in
-//      memex-search.integration.test.ts set archived_at: this tier proves the read path,
-//      and the pause service's own tests prove the write path.
+//      the pause column. Visibility is decided by archived_at (and is_demo) alone.
+//   2. Behaviour: a Spec paused through the real service (pauseSpec, t-1) comes back from
+//      the content lane, the handle short-circuit and the ⌘K title lane; archiving it then
+//      hides it from all three, so the pause adds nothing to the exclusion.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { inArray, sql } from "drizzle-orm";
+import { inArray, sql, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
-import { searchMemex, resolveJumpTo } from "./memex-search.js";
+import { searchMemex, resolveJumpTo, type MemexSearchHit } from "./memex-search.js";
+import { pauseSpec, type PauseCtx } from "./spec-pause.js";
+import { upsertUserByEmail } from "./users.js";
 import { makeTestMemex } from "./test-helpers.js";
 
 const AC21 = "mindset-prod/memex-building-itself/specs/spec-589/acs/ac-21";
@@ -75,15 +72,14 @@ describe("spec-589 ac-21 — search filters on archived_at, never on pause (sour
 describe("spec-589 ac-21 — a paused Spec is returned by search_memex (behaviour)", () => {
   const createdDocIds: string[] = [];
   let memexId: string;
-  let hasPausedAt = false;
+  let ctx: PauseCtx;
 
   beforeAll(async () => {
     memexId = await makeTestMemex("s589p");
-    const cols = (await db.execute(sql`
-      SELECT 1 FROM information_schema.columns
-      WHERE table_name = 'documents' AND column_name = 'paused_at'
-    `)) as unknown as unknown[];
-    hasPausedAt = cols.length > 0;
+    const actor = await upsertUserByEmail(
+      `pause-search-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`,
+    );
+    ctx = { actorUserId: actor.id, channel: "mcp" };
   });
 
   afterAll(async () => {
@@ -92,34 +88,35 @@ describe("spec-589 ac-21 — a paused Spec is returned by search_memex (behaviou
     }
   });
 
-  it("returns a Spec with paused_at set from the content, handle and title lanes", async (ctx) => {
+  const has = (hits: MemexSearchHit[], docId: string) =>
+    hits.some((h) => h.id === docId || h.parentDocId === docId);
+
+  it("returns a paused Spec from the content, handle and title lanes; archive still hides it", async () => {
     tagAc(AC21);
-    if (!hasPausedAt) {
-      ctx.skip("documents.paused_at does not exist on this base yet (t-1 adds it in 0169)");
-      return;
-    }
     const token = "pausedsearchableuniqueq";
+    const title = "pausedtitlelane";
     const spec = await createDocDraft(
       memexId,
-      "Parked pausedtitlelane work",
+      `Parked ${title} work`,
       `This Spec is set aside. ${token} marks its overview.`,
       "spec",
     );
     createdDocIds.push(spec.id);
-    await db.execute(sql`UPDATE documents SET paused_at = now() WHERE id = ${spec.id}`);
+    await pauseSpec(memexId, spec.id, "Waiting on the hot fix", ctx);
+    const [row] = await db
+      .select({ pausedAt: documents.pausedAt })
+      .from(documents)
+      .where(eq(documents.id, spec.id));
+    expect(row?.pausedAt).toBeInstanceOf(Date);
 
-    const content = await searchMemex(memexId, token, { disableVector: true });
-    expect(content.find((h) => h.parentDocId === spec.id || h.id === spec.id)).toBeDefined();
+    expect(has(await searchMemex(memexId, token, { disableVector: true }), spec.id)).toBe(true);
+    expect(has(await searchMemex(memexId, spec.handle, { disableVector: true }), spec.id)).toBe(true);
+    expect(has(await resolveJumpTo(memexId, title), spec.id)).toBe(true);
 
-    const byHandle = await searchMemex(memexId, spec.handle, { disableVector: true });
-    expect(byHandle.find((h) => h.parentDocId === spec.id || h.id === spec.id)).toBeDefined();
-
-    const jump = await resolveJumpTo(memexId, "pausedtitlelane");
-    expect(jump.find((h) => h.id === spec.id)).toBeDefined();
-
-    // Archived still hides it: the pause adds nothing to the exclusion.
+    // Archived still hides it from every lane: the pause adds nothing to the exclusion.
     await db.execute(sql`UPDATE documents SET archived_at = now() WHERE id = ${spec.id}`);
-    const archived = await searchMemex(memexId, token, { disableVector: true });
-    expect(archived.find((h) => h.parentDocId === spec.id || h.id === spec.id)).toBeUndefined();
+    expect(has(await searchMemex(memexId, token, { disableVector: true }), spec.id)).toBe(false);
+    expect(has(await searchMemex(memexId, spec.handle, { disableVector: true }), spec.id)).toBe(false);
+    expect(has(await resolveJumpTo(memexId, title), spec.id)).toBe(false);
   });
 });

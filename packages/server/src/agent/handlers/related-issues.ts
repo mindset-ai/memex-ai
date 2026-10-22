@@ -11,8 +11,8 @@ import {
 // spec-112 (ac-25/ac-27): rank the best-suited Specs to home a homeless Issue.
 // Semantic search over the issue text (title + body) restricted to Specs
 // (kind:'spec'). searchMemex already excludes archived content (a paused Spec
-// stays searchable, spec-589); we additionally drop `done` so ONLY active-phase Specs are suggested. The vector
-// arm of searchMemex runs whenever a provider is supplied — so this ranks via
+// stays searchable, spec-589); we additionally drop `done` so ONLY active-phase
+// Specs are suggested. The vector arm of searchMemex runs whenever a provider is supplied — so this ranks via
 // the vector path when embeddings are configured, and falls back to FTS-only
 // otherwise (ac-27). Exported so the assist's ranking is unit-testable with an
 // injected provider without driving the whole issue(verb: "register") handler.

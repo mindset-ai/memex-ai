@@ -44,7 +44,7 @@ export interface SessionPayload {
   needsOnboarding: boolean;
   /** Server-driven feature-hide list (slugs the client should suppress). Sourced
    * from the HIDDEN_FEATURES env var via getHiddenFeatures(); fail-open ([]) when
-   * unset. Reusable foundation for spec-147/spec-148. */
+   * unset. Reusable foundation for per-feature hiding (e.g. spec-148's Pulse). */
   hiddenFeatures: string[];
   /** Server-issued JWT the client stores as `memex-auth-token`. Omitted when the
    * session is refreshed via /api/auth/me (the caller already has the token). */
@@ -65,7 +65,7 @@ export interface SessionPayload {
 
 // Parses the HIDDEN_FEATURES env var (comma-separated feature slugs) into a list.
 // Fail-open: an unset or empty var yields [] — never throws, never hides by default.
-// Kept here as the single reusable parse site for sibling specs (spec-147/spec-148).
+// Kept here as the single reusable parse site for every hideable feature.
 // To CHANGE what's hidden per environment, see docs/feature-hiding.md (the runbook):
 // the value that survives a deploy lives in the GCP Secret Manager secret
 // memex-<env>-deploy-env, NOT the live Cloud Run env var. (Until spec-518 t-6 this
