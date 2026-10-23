@@ -64,9 +64,17 @@ export function MilestonePage() {
   );
 }
 
-/** The page's own scroll container inside the doc-page chrome. */
+/**
+ * The page's own scroll container inside the doc-page chrome.
+ *
+ * spec-591 t-18 (issue-1): `relative` makes it the containing block of the page's
+ * `.sr-only` live regions (the order and scope announcers are `position:absolute`).
+ * Without it they resolve against the root, sit below the fold and make the DOCUMENT
+ * taller than the window, so a wheel outside this scroller slides the h-screen shell up
+ * and shows bare <html> in a band under the last Scope changes entry.
+ */
 function Scroll({ children }: { children: ReactNode }) {
-  return <div className="h-full overflow-y-auto">{children}</div>;
+  return <div className="relative h-full overflow-y-auto">{children}</div>;
 }
 
 function MilestoneNotFound() {
