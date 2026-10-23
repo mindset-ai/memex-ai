@@ -69,6 +69,11 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     planWarning: null,
     startBlockers: [],
     history: { events: [], total: 0, remaining: 0 },
+    // spec-591: the Done date and the Sign off / Done views, unset before Sign off.
+    doneAt: null,
+    time: null,
+    signOff: null,
+    done: null,
     ...overrides,
   };
 }
