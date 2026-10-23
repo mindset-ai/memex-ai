@@ -21,7 +21,7 @@
 //                  their own notes; null or omitted, no Remove.
 // spec-591 t-19 (dec-14): saving new words on an accepted AC withdraws its acceptance on
 // the server; a warning note (never danger) under that row says so, and the refetch
-// shows the pill as Open.
+// shows the pill as Open. The note stands only while the AC is open.
 //
 // Callers: Plan and In progress pass `stage={milestone.stage} specs={milestone.specs}
 // currentUserId={user?.id ?? null}`; Sign off (t-11) the same; Done (t-13) `stage="done"`.
@@ -74,8 +74,13 @@ export function MilestoneAcs({
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  // The AC whose last saved edit withdrew its acceptance (dec-14), for the note under it.
-  const [withdrawnBy, setWithdrawnBy] = useState<string | null>(null);
+  // The AC whose last saved edit withdrew its acceptance (dec-14), for the note under it,
+  // and the acceptance it withdrew (the row shows that one until the refetch lands).
+  const [withdrawn, setWithdrawn] = useState<{ handle: string; acceptedAt: string | null } | null>(null);
+  // The note stands while the AC is open, or still shows the withdrawn acceptance before
+  // the refetch. Accepted again (a new acceptedAt), it would be stale, so it goes.
+  const showWithdrawn = (ac: MilestoneAcView) =>
+    withdrawn?.handle === ac.handle && (ac.acceptedAt === null || ac.acceptedAt === withdrawn.acceptedAt);
   const done = stage === 'done';
   const editStatements = canWrite && !done;
   const evidence: AcRowEvidence | undefined =
@@ -122,7 +127,7 @@ export function MilestoneAcs({
                 onCancel={() => setEditing(null)}
                 onSubmit={async (statement) => {
                   const edited = await editMilestoneAc(handle, ac.handle, statement);
-                  setWithdrawnBy(edited.acceptanceWithdrawn ? ac.handle : null);
+                  setWithdrawn(edited.acceptanceWithdrawn ? { handle: ac.handle, acceptedAt: ac.acceptedAt } : null);
                   setEditing(null);
                   onChanged();
                 }}
@@ -137,7 +142,7 @@ export function MilestoneAcs({
                 onEdit={
                   editStatements
                     ? () => {
-                        setWithdrawnBy(null);
+                        setWithdrawn(null);
                         setEditing(ac.handle);
                       }
                     : undefined
@@ -146,7 +151,7 @@ export function MilestoneAcs({
                 evidence={evidence}
                 accept={accept}
               />
-              {withdrawnBy === ac.handle && (
+              {showWithdrawn(ac) && (
                 <li className="py-1.5">
                   <p
                     role="status"

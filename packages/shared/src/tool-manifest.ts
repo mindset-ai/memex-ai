@@ -398,10 +398,12 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-591 (dec-7): `ac` gains `covers` (replaces an AC's covering Specs) and
     // `evidence` (appends a note); still six verbs. Signing off, going back, accepting or
     // withdrawing, removing evidence, Mark done and reopen stay people-only: no verb or
-    // argument does them, so TOOL_CEILING stays 37.
+    // argument does them, so TOOL_CEILING stays 37. One withdrawal rides an edit
+    // (dec-14): `ac` with new words on an accepted AC withdraws its acceptance, recorded
+    // with channel mcp; accepting it again still needs a person on the page.
     name: 'milestone',
     summary:
-      "A milestone's writes by verb. create (memex, title, owner, tag). update: title, owner, assignees, target, references. ac: add/edit an AC; covers, evidence. order: its Specs' full list. rank: top/before/after. archive.",
+      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (add/edit; new words withdraw acceptance; covers, evidence); order (all Specs); rank; archive.",
     args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride

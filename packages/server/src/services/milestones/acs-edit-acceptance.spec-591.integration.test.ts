@@ -6,8 +6,9 @@
 //     writes ONE ac_acceptance_withdrawn row, the previous acceptance in from_value (the
 //     acceptance.ts shape, dec-8) and the reason "statement edited", attributed to the
 //     editor's actor and channel (std-32); the reply says so;
-//   - the same statement (after the edit's own trimming) keeps the acceptance and
-//     writes no row; an edit of an unaccepted AC writes no row either.
+//   - the same statement (after the edit's own trimming, with CRLF / CR line endings
+//     read as LF) keeps the acceptance and writes no row; an edit of an unaccepted AC
+//     writes no row either; after a withdrawing edit the AC reads as Open.
 // Each test seeds its own milestone (std-37).
 //
 // TAGGED with tagAc → emits to the PROD memex.
@@ -22,6 +23,7 @@ import { createMcpServer } from "../../mcp/tools.js";
 import { memexSlugsById } from "../../mcp/refs.js";
 import { editMilestoneAc } from "./acs.js";
 import { setMilestoneAcAcceptance } from "./acceptance.js";
+import { getMilestone } from "./reads.js";
 import { ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT, STATEMENT_EDITED_REASON } from "./text.js";
 import { cleanupMilestoneFixtures, seedMilestoneMemex, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
 import { seedAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
@@ -81,6 +83,10 @@ describe("editMilestoneAc on an accepted AC (dec-14)", () => {
     const after = await acRow(ms);
     expect(after).toMatchObject({ acceptedAt: null, acceptedBy: null, exception: null, note: null });
     expect(after.statement).toBe("Customers can pay by card or bank");
+    // The read surface every page and tool renders says Open.
+    const detail = await getMilestone(fx.memexId, ms.milestoneId);
+    const view = detail!.acs.find((a) => a.seq === ms.seq)!;
+    expect(view).toMatchObject({ acceptance: "open", acceptanceLabel: "Open", acceptedAt: null });
 
     const rows = await withdrawals(ms);
     expect(rows).toHaveLength(1);
@@ -118,6 +124,23 @@ describe("editMilestoneAc on an accepted AC (dec-14)", () => {
       exception: "Amex lands next quarter",
       note: "Checked with the finance team.",
     });
+    expect(await withdrawals(ms)).toHaveLength(0);
+  });
+
+  it("an edit that differs only in line endings (CRLF or CR) keeps the acceptance", async () => {
+    tagAc(AC38);
+    const ms = await seedAcceptanceMilestone(fx, "crlf");
+    await editMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, "Customers can pay by card\nReceipts are emailed");
+    await setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
+    const before = await acRow(ms);
+
+    for (const statement of ["Customers can pay by card\r\nReceipts are emailed\r\n", "Customers can pay by card\rReceipts are emailed"]) {
+      const edited = await editMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, statement);
+      expect(edited.acceptanceWithdrawn, JSON.stringify(statement)).toBe(false);
+      expect(edited.statement).toBe("Customers can pay by card\nReceipts are emailed");
+    }
+    const after = await acRow(ms);
+    expect(after.acceptedAt).toEqual(before.acceptedAt);
     expect(await withdrawals(ms)).toHaveLength(0);
   });
 

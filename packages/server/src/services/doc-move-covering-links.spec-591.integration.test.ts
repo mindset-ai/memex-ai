@@ -9,7 +9,9 @@
 // TAGGED with tagAc → emits to the PROD memex.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents, milestoneAcSpecs, milestoneAcs, orgMemberships } from "../db/schema.js";
@@ -18,7 +20,9 @@ import { moveDoc } from "./doc-move.js";
 import { editMilestoneAcEvidence, setMilestoneAcAcceptance } from "./milestones/index.js";
 import {
   cleanupMilestoneFixtures,
+  linkTag,
   seedMilestoneMemex,
+  seedSpec,
   type MilestoneFixtureMemex,
 } from "./milestones/__test__/fixtures.js";
 import { seedAcceptanceMilestone } from "./milestones/__test__/acceptance-fixtures.js";
@@ -73,9 +77,26 @@ describe("moving a covering Spec to another Memex (dec-13)", () => {
 
   it("leaves another Spec's covering link on the same AC alone", async () => {
     tagAc(AC37);
+    const ms = await seedAcceptanceMilestone(source, "move-same-ac");
+    // A second member Spec of the same milestone; both cover the one AC.
+    const sibling = await seedSpec(source.memexId, { status: "build" });
+    await linkTag(source.memexId, ms.tagId, [sibling.id]);
+    await editMilestoneAcEvidence(pageCtx, source.memexId, ms.handle, ms.seq, {
+      covers: [ms.member.handle, sibling.handle],
+    });
+
+    await moveDoc(source.memexId, ms.member.id, target.memexId, pageCtx);
+
+    const left = await db.select().from(milestoneAcSpecs).where(eq(milestoneAcSpecs.milestoneAcId, ms.acId));
+    expect(left.map((l) => ({ specId: l.specId, memexId: l.memexId }))).toEqual([
+      { specId: sibling.id, memexId: source.memexId },
+    ]);
+  });
+
+  it("leaves a covering link on another milestone's AC alone", async () => {
+    tagAc(AC37);
     const ms = await seedAcceptanceMilestone(source, "move-other");
     const second = await seedAcceptanceMilestone(source, "move-other-b");
-    // Cover ms's AC with its own member only; the second milestone's link is the bystander.
     await editMilestoneAcEvidence(pageCtx, source.memexId, ms.handle, ms.seq, { covers: [ms.member.handle] });
     await editMilestoneAcEvidence(pageCtx, source.memexId, second.handle, second.seq, { covers: [second.member.handle] });
 
@@ -84,5 +105,49 @@ describe("moving a covering Spec to another Memex (dec-13)", () => {
     const kept = await db.select().from(milestoneAcSpecs).where(eq(milestoneAcSpecs.specId, second.member.id));
     expect(kept).toHaveLength(1);
     expect(kept[0].memexId).toBe(source.memexId);
+  });
+});
+
+// The body that ships is pinned, so a later edit to 0173 (or its revert) cannot drift
+// from 0163's move_doc unnoticed: board-key-migration.spec-455's moveDocBlock pattern.
+describe("0173's move_doc body (dec-13)", () => {
+  const STANZA_START = "  -- spec-591 dec-13 (ac-37):";
+  const STANZA_END = "  DELETE FROM milestone_ac_specs WHERE spec_id = p_doc_id;\n\n";
+  const MIGRATION_0163 = "../../drizzle/0163_spec455_board_key.sql";
+  const MIGRATION_0173 = "../../drizzle/0173_spec591_move_doc_covering_links.sql";
+  const REVERT_0173 = "../../drizzle/reverts/0173_spec591_move_doc_covering_links.revert.sql";
+
+  const moveDocBlock = (path: string) => {
+    const text = readFileSync(resolve(__dirname, path), "utf8").replace(/\r\n/g, "\n");
+    const start = text.indexOf("CREATE OR REPLACE FUNCTION move_doc(");
+    const terminator = "\n$" + "$;"; // the dollar-quote close, spelled so no tool collapses "$$"
+    const end = text.indexOf(terminator, start);
+    expect(start, path).toBeGreaterThanOrEqual(0);
+    expect(end, path).toBeGreaterThan(start);
+    return text.slice(start, end + terminator.length);
+  };
+
+  it("the revert restores 0163's move_doc exactly", () => {
+    tagAc(AC37);
+    expect(moveDocBlock(REVERT_0173)).toBe(moveDocBlock(MIGRATION_0163));
+  });
+
+  it("0173's move_doc is 0163's plus the dec-13 stanza, before the documents UPDATE", () => {
+    tagAc(AC37);
+    const block = moveDocBlock(MIGRATION_0173);
+    const start = block.indexOf(STANZA_START);
+    const end = block.indexOf(STANZA_END);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    expect(block.slice(0, start) + block.slice(end + STANZA_END.length)).toBe(moveDocBlock(MIGRATION_0163));
+    expect(end).toBeLessThan(block.indexOf("UPDATE documents"));
+  });
+
+  it("the live move_doc carries the delete", async () => {
+    tagAc(AC37);
+    const [fn] = (await db.execute(sql`SELECT prosrc FROM pg_proc WHERE proname = 'move_doc'`)) as unknown as Array<{
+      prosrc: string;
+    }>;
+    expect(fn.prosrc).toContain("DELETE FROM milestone_ac_specs WHERE spec_id = p_doc_id");
   });
 });

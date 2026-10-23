@@ -14,6 +14,9 @@
 // and the reply says so (`acceptanceWithdrawn`). The withdrawal is a consequence of the
 // edit, not a people-only act: editing was already open to MCP, so it carries the
 // editor's actor and channel (std-32). The same words after trimming withdraw nothing.
+// On the bus it emits only `milestone_ac` `updated`, its payload carrying
+// `acceptanceWithdrawn`, never `acceptance_withdrawn`: that action is the deliberate
+// act (acceptance.ts), and this is a consequence of the edit.
 //
 // The seq is allocated under the milestone's row lock (lockMilestone), so two adds to
 // one milestone queue and never mint the same ac-N; milestone_acs_milestone_id_seq_unique
