@@ -15,7 +15,8 @@
 //     this barrel pulls in the write modules, and create.ts reaches services that a
 //     tags.ts → index.ts import would turn into a cycle.
 //   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
-//     shapes; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
+//     shapes; spec-591 t-6 adds getMilestoneList (the stage-filtered list with the Done
+//     count) and the Sign off / Done views on getMilestone; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
 //     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
 //   Membership (t-13, membership.ts): findMilestone, addSpecToMilestone ("Move here" needs
 //     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
@@ -80,8 +81,22 @@ export {
   MILESTONE_HISTORY_LATEST,
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   getMilestone,
+  getMilestoneList,
   listMilestoneHistory,
   listMilestones,
+  type CoveringVerification,
+  type MilestoneAcCoveringSpec,
+  type MilestoneAcEvidenceNote,
+  type MilestoneDoneSummary,
+  type MilestoneDoneView,
+  type MilestoneLeftoverSpec,
+  type MilestoneList,
+  type MilestoneListOptions,
+  type MilestoneOutOfScopeSpec,
+  type MilestoneSignOffIssue,
+  type MilestoneSignOffView,
+  type MilestoneSinceDone,
+  type MilestoneTimeView,
   type MilestoneAcView,
   type MilestoneDetail,
   type MilestoneHistoryEvent,
