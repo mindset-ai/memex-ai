@@ -5,8 +5,12 @@
 // <date>: <note>" per note; or "No evidence yet. The owner accepts it." Every line is
 // plain text with its http(s) links made clickable (LinkifiedText), never HTML.
 //
-// The notes are the tail of the lines, in `evidence` order (services/milestones/
-// ac-reads.ts builds them that way), which is how a line finds its note for Remove.
+// The notes are rendered from `ac.evidence`, each by its id, so Remove always names the
+// note it sits on. The other lines (covering Specs, "n earlier notes not shown", "No
+// evidence yet") are `evidenceLines` less the notes' own lines: the server writes each
+// note's line as its `text` (services/milestones/ac-reads.ts), and the lines carry no kind,
+// so the split is by that text, not by position. Covering-Spec lines come first, as the
+// server orders them.
 // Remove shows only on the signed-in person's own note (its author id equals theirs) and
 // only where the caller allows edits: the server enforces the same rule (dec-7), so this
 // only spares a refusal. A removed note leaves the page; its row stays in the audit trail.
@@ -28,11 +32,18 @@ export interface EvidenceLinesProps {
   onChanged: () => void;
 }
 
-/** The note each line shows, by line index; lines without one are absent. */
-function notesByLine(ac: MilestoneAcView): ReadonlyMap<number, MilestoneAcView['evidence'][number]> {
-  const offset = ac.evidenceLines.length - ac.evidence.length;
-  if (offset < 0) return new Map();
-  return new Map(ac.evidence.map((note, i) => [offset + i, note]));
+type Note = MilestoneAcView['evidence'][number];
+
+/** `evidenceLines` without the notes' own lines (each removed once, by its text). */
+function headLines(ac: MilestoneAcView): string[] {
+  const owed = new Map<string, number>();
+  for (const note of ac.evidence) owed.set(note.text, (owed.get(note.text) ?? 0) + 1);
+  return ac.evidenceLines.filter((line) => {
+    const left = owed.get(line) ?? 0;
+    if (left === 0) return true;
+    owed.set(line, left - 1);
+    return false;
+  });
 }
 
 export function EvidenceLines({ milestoneHandle, ac, removerUserId, onChanged }: EvidenceLinesProps) {
@@ -41,8 +52,8 @@ export function EvidenceLines({ milestoneHandle, ac, removerUserId, onChanged }:
   // A removal keeps Remove disabled until the reload brings a different set of notes.
   const noteKey = ac.evidence.map((n) => n.id).join(',');
   useEffect(() => setRemoving(false), [noteKey]);
-  if (ac.evidenceLines.length === 0) return null;
-  const notes = notesByLine(ac);
+  const heads = headLines(ac);
+  if (heads.length === 0 && ac.evidence.length === 0) return null;
   const canRemove = (authorUserId: string | null) =>
     removerUserId !== null && removerUserId.length > 0 && authorUserId === removerUserId;
 
@@ -66,30 +77,23 @@ export function EvidenceLines({ milestoneHandle, ac, removerUserId, onChanged }:
   return (
     <div className="mt-1 space-y-0.5">
       <ul className="space-y-0.5 text-xs text-secondary">
-        {ac.evidenceLines.map((line, i) => {
-          const note = notes.get(i);
-          return (
-            <li key={i} data-testid="milestone-ac-evidence-line" className="whitespace-pre-wrap break-words">
-              <span data-line-text>
-                <LinkifiedText text={line} />
-              </span>
-              {note && canRemove(note.authorUserId) && (
-                <>
-                  {' · '}
-                  <button
-                    type="button"
-                    onClick={() => void remove(note.id)}
-                    disabled={removing}
-                    aria-label={`Remove your note on ${ac.handle}`}
-                    className="text-muted hover:text-primary focus-visible:text-primary disabled:opacity-40"
-                  >
-                    Remove
-                  </button>
-                </>
-              )}
-            </li>
-          );
-        })}
+        {heads.map((line, i) => (
+          <li key={`line-${i}`} data-testid="milestone-ac-evidence-line" className="whitespace-pre-wrap break-words">
+            <span data-line-text>
+              <LinkifiedText text={line} />
+            </span>
+          </li>
+        ))}
+        {ac.evidence.map((note) => (
+          <NoteLine
+            key={note.id}
+            note={note}
+            acHandle={ac.handle}
+            removable={canRemove(note.authorUserId)}
+            removing={removing}
+            onRemove={() => void remove(note.id)}
+          />
+        ))}
       </ul>
       {error && (
         <p role="alert" className="text-xs text-status-danger-text">
@@ -97,5 +101,41 @@ export function EvidenceLines({ milestoneHandle, ac, removerUserId, onChanged }:
         </p>
       )}
     </div>
+  );
+}
+
+function NoteLine({
+  note,
+  acHandle,
+  removable,
+  removing,
+  onRemove,
+}: {
+  note: Note;
+  acHandle: string;
+  removable: boolean;
+  removing: boolean;
+  onRemove: () => void;
+}) {
+  return (
+    <li data-testid="milestone-ac-evidence-line" data-note-id={note.id} className="whitespace-pre-wrap break-words">
+      <span data-line-text>
+        <LinkifiedText text={note.text} />
+      </span>
+      {removable && (
+        <>
+          {' · '}
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={removing}
+            aria-label={`Remove your note on ${acHandle}`}
+            className="text-muted hover:text-primary focus-visible:text-primary disabled:opacity-40"
+          >
+            Remove
+          </button>
+        </>
+      )}
+    </li>
   );
 }

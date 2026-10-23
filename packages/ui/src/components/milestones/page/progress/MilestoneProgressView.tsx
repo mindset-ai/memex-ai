@@ -6,6 +6,10 @@
 // days-to-target / Overdue pill beside the title is the shell header's
 // (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
 //
+// spec-591 t-12: Milestone acceptance follows, below Order of work and Scope changes, so
+// covering Specs and evidence keep gathering while the work is built (s-2). s-2 and the
+// prototype name no place for it in this view; it sits after the work it is evidence of.
+//
 // Every fact and the original plan line are the server's text (t-7), shown as sent.
 // The view reads nothing on its own except the history's further pages; it re-reads the
 // milestone through `onChanged` after a write, and when Specs are reordered elsewhere
@@ -13,6 +17,8 @@
 // move is in flight. Member Specs' document changes are the shell's to refetch.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
+import { useAuth } from '../../../AuthContext';
+import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
 import { MoveToSignOffStrip } from './MoveToSignOffStrip';
@@ -35,6 +41,7 @@ export interface MilestoneProgressViewProps {
 
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
   const placement = usePlacementRefresh(onChanged, hold);
+  const { user } = useAuth();
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
       {milestone.stage === 'in_progress' && (
@@ -48,6 +55,15 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
         <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
         <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
       </div>
+      <MilestoneAcs
+        handle={milestone.handle}
+        acs={milestone.acs}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        stage={milestone.stage}
+        specs={milestone.specs}
+        currentUserId={user?.id ?? null}
+      />
     </div>
   );
 }

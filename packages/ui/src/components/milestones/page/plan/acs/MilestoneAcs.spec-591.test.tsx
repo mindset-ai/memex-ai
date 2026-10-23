@@ -212,6 +212,27 @@ describe('Milestone AC rows: Remove on your own note', () => {
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });
 
+  it('sends the id of the note Remove sits on, with two notes by different authors in any order (ac-34)', async () => {
+    tagAc(AC(34));
+    api.removeMilestoneAcEvidence.mockResolvedValue({ removed: { id: 'note-1' } });
+    const user = userEvent.setup();
+    // Theirs first, after a hidden-notes line the server puts before the notes: my note is
+    // neither first nor at a fixed offset.
+    const reordered = mac(1, {
+      evidence: [NOTE_THEIRS, NOTE_MINE],
+      evidenceHidden: 1,
+      evidenceLines: ['From Specs: spec-11 · Done · 14 of 14 ACs verified', '1 earlier note not shown', NOTE_THEIRS.text, NOTE_MINE.text],
+    });
+    renderAcs([reordered]);
+    const lines = within(rowOf('ac-1')).getAllByTestId('milestone-ac-evidence-line');
+    expect(lines.map((l) => l.querySelector('[data-line-text]')?.textContent)).toEqual(reordered.evidenceLines);
+    expect(within(lines[2]!).queryByRole('button')).toBeNull();
+    expect(lines[3]).toHaveAttribute('data-note-id', 'note-1');
+    await user.click(within(lines[3]!).getByRole('button', { name: 'Remove your note on ac-1' }));
+    await waitFor(() => expect(api.removeMilestoneAcEvidence).toHaveBeenCalledWith('ms-4', 'ac-1', 'note-1'));
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+  });
+
   it('removes the note through the client, and shows a refusal as the server said it (ac-34)', async () => {
     tagAc(AC(34));
     api.removeMilestoneAcEvidence
