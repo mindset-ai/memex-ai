@@ -14,6 +14,9 @@
 //      The SSE routes sit behind sessionMiddleware (JWT-only — mxt_ tokens are
 //      /mcp-only), so the e2e tier needs both credentials. Requires
 //      AUTH_JWT_SECRET to match the target env (Secret Manager: auth-jwt-secret).
+//   5. The spec-533 emission-probe Spec, AC and a permanent emission key.
+//   6. The spec-591 milestone fixture (seed-smoke-milestones.ts): Milestones on, a
+//      smoke milestone in Plan and a Done one, for milestones.spec-591.smoke.test.ts.
 //
 // Store the printed tokens as GitHub environment secrets (int / prod) so the
 // deploy-tail smoke runs the authed tier. The session token expires — re-run
@@ -34,6 +37,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { mintEmissionKey } from "../services/emission-keys.js";
 import { createDocDraft } from "../services/documents.js";
 import { createAc } from "../services/acs.js";
+import { seedSmokeMilestones } from "./seed-smoke-milestones.js";
 
 const SMOKE_EMAIL = "smoke-probe@memex.ai";
 const SMOKE_NAMESPACE_SLUG = "zzz-smoke";
@@ -170,6 +174,14 @@ async function main() {
   } else {
     console.log(`  Probe AC exists: ac-${probeAc.seq}`);
   }
+
+  // ── 6. Milestone fixture (spec-591 t-15) ────────────────────────────
+  // Milestones on, a smoke milestone in Plan with one AC and one member Spec, and one
+  // Done milestone, for milestones.spec-591.smoke.test.ts. Idempotent by title.
+  const seededMilestones = await seedSmokeMilestones(memex.id, user.id);
+  console.log(
+    `  Milestone fixture: ${seededMilestones.live.handle} (Plan), ${seededMilestones.done.handle} (Done)`,
+  );
 
   const emitKey = await mintEmissionKey(
     memex.id,

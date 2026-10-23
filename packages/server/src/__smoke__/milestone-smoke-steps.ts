@@ -10,11 +10,27 @@
 // pattern here goes red in the unit test first, not at the deploy tail (std-17 cl-56).
 
 /**
- * The milestone the smoke reads and writes, seeded ONCE in the smoke Memex by an operator
- * (see milestones.spec-591.smoke.test.ts for the steps). Found by its title, never by
- * handle, so a reseed after a reset needs no change here.
+ * The milestone the smoke reads and writes (left in Plan, one AC, one member Spec), and
+ * the Done milestone its Done list names. Both are provisioned in the smoke Memex by
+ * seed-smoke.ts (db/seed-smoke-milestones.ts), idempotent by these titles, and found by
+ * title, never by handle, so a reseed after a reset needs no change here.
  */
-export const SMOKE_MILESTONE_TITLE = process.env.SMOKE_MILESTONE_TITLE ?? "Smoke milestone (spec-591)";
+export const SMOKE_MILESTONE_TITLE = "Smoke milestone (spec-591)";
+export const SMOKE_DONE_MILESTONE_TITLE = "Smoke Done milestone (spec-591)";
+
+/** Why the smoke skips: the fixture is not provisioned in the target environment. */
+export const SMOKE_MILESTONE_SKIP =
+  "skips loudly: run seed-smoke.ts to provision the milestone fixture " +
+  `(Milestones on in the smoke Memex, "${SMOKE_MILESTONE_TITLE}" and "${SMOKE_DONE_MILESTONE_TITLE}")`;
+
+/**
+ * Whether the fixture is present, from the default milestone list's reply: Milestones is
+ * on (the list was not refused) and the live smoke milestone is listed. Anything short of
+ * that reads as absent, and the smoke skips loudly; once present, every check is strict.
+ */
+export function fixturePresent(listRefused: boolean, listText: string): boolean {
+  return !listRefused && findMilestoneRef(listText, SMOKE_MILESTONE_TITLE) !== null;
+}
 
 const REF = String.raw`[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*`;
 
@@ -81,9 +97,3 @@ export function coversReplyProblems(text: string, acRef: string, specRef: string
   }
   return problems;
 }
-
-/** The one-time setup the smoke needs, named in its failure so the fix is actionable. */
-export const SMOKE_MILESTONE_SETUP =
-  `The milestone smoke needs, once, in the smoke Memex: Milestones switched on (Memex settings), ` +
-  `and a milestone titled "${SMOKE_MILESTONE_TITLE}" that is not Done, with at least one milestone AC ` +
-  `and at least one member Spec (a Spec carrying its tag).`;
