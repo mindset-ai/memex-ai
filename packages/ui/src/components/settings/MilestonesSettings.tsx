@@ -7,7 +7,7 @@
 //     dialog, because a "Ready" dialog told the admin nothing. Only a check with
 //     clashes, or a 409 `milestone_settings_clash` on the apply (the server re-runs the
 //     check under the tag-scope lock), opens the check dialog, handed the check to show.
-//     The switch is busy and disabled until the check and the apply settle, and a
+//     The switch is busy (aria-disabled, keeping focus) until the check and apply settle, and a
 //     failure is shown in the section with the switch left off. Turning it OFF hides
 //     milestones and touches no tag, so it applies straight away (t-10: flag only, no lock).
 //   - The tag group, shown once on, with Change… (the same check, dec-12).
@@ -52,6 +52,13 @@ function stateLine(status: MilestonesSwitchStatus, enabled: boolean, turningOn: 
   return enabled ? ON_LINE : OFF_LINE;
 }
 
+/**
+ * The switch. `disabled` (the settings are not read yet) is native; `busy` (a toggle is
+ * running) is aria-disabled only, so the focused switch KEEPS focus: a natively disabled
+ * button drops it to <body>, the flip goes unannounced, and the check dialog's focus trap
+ * would store <body> as its opener (t-36 review M1). The section's in-flight guard
+ * ignores a press while busy.
+ */
 function MilestonesSwitchControl({
   on,
   busy,
@@ -69,12 +76,13 @@ function MilestonesSwitchControl({
       role="switch"
       aria-checked={on}
       aria-busy={busy}
+      aria-disabled={busy || undefined}
       aria-labelledby="milestones-switch-title"
       aria-describedby="milestones-settings-state"
       onClick={onToggle}
       disabled={disabled}
       data-testid="milestones-switch"
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:cursor-wait ${
         on ? 'bg-accent' : 'bg-muted'
       }`}
     >
@@ -111,7 +119,9 @@ function SwitchRow({
         <span id="milestones-switch-title" className="font-medium text-primary">
           Milestones
         </span>
-        <span id="milestones-settings-state" className="block text-secondary">
+        {/* Always mounted and polite, so "Turning on…" and then the result are heard
+            (t-36 review L4); only its text swaps. */}
+        <span id="milestones-settings-state" aria-live="polite" className="block text-secondary">
           {line}
         </span>
       </div>
@@ -155,11 +165,8 @@ function TagGroup({ group, onChange }: { group: string; onChange: () => void }) 
   );
 }
 
-/** The check dialog, as the section opens it: a mode, and for switch-on the check to show. */
-interface OpenDialog {
-  mode: MilestonesSettingsDialogMode;
-  initialCheck?: MilestoneSettingsCheck;
-}
+/** The check dialog, as the section opens it: switch-on always carries the check to show. */
+type OpenDialog = { mode: 'switch_on'; initialCheck: MilestoneSettingsCheck } | { mode: 'group_change' };
 
 /** Clean means nothing to show: the check passes and names no clash. */
 function isClean(check: MilestoneSettingsCheck): boolean {
@@ -180,13 +187,15 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
   const [error, setError] = useState<string | null>(null);
   const { status, enabled, tagGroup, update } = milestonesSwitch;
 
+  // `update` is bound to the tenant this render serves, so a reflect captured at press time
+  // compares that tenant with the provider's current one. It returns false when the admin
+  // has since moved to another Memex, and the toggle event is then not tracked (t-36 L3).
   const reflect = useCallback(
-    (applied: MilestoneSettingsApplied) => {
+    (applied: MilestoneSettingsApplied): boolean =>
       update({
         milestonesEnabled: applied.memex.milestonesEnabled,
         milestoneTagGroup: applied.memex.milestoneTagGroup,
-      });
-    },
+      }),
     [update],
   );
 
@@ -196,8 +205,8 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
     try {
       // reflect + track run even if the section unmounted mid-apply (the write committed);
       // only the local busy/error state below is moot then.
-      reflect(await applyMilestoneSettings(memexId, { milestonesEnabled: false }));
-      track('settings.milestones_toggled', { on: false });
+      const applied = await applyMilestoneSettings(memexId, { milestonesEnabled: false });
+      if (reflect(applied)) track('settings.milestones_toggled', { on: false });
     } catch (err) {
       setError(errorText(err, 'Could not turn Milestones off. Try again.'));
     } finally {
@@ -209,7 +218,8 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
   // t-36: check, then apply a clean Memex at once. The press is the admin's request, so a
   // clean check applies even if the section unmounts meanwhile, and reflect + track still
   // run once the write commits (as in switchOff). A dialog opened after an unmount is a
-  // no-op: nothing has changed, and the admin can press again.
+  // no-op: nothing has changed, and the admin can press again. If the admin has moved to
+  // another Memex by then, the provider drops the reflect and nothing is tracked.
   const switchOn = async () => {
     setPending('on');
     setError(null);
@@ -226,8 +236,8 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
         return;
       }
       try {
-        reflect(await applyMilestoneSettings(memexId, { milestonesEnabled: true }));
-        track('settings.milestones_toggled', { on: true });
+        const applied = await applyMilestoneSettings(memexId, { milestonesEnabled: true });
+        if (reflect(applied)) track('settings.milestones_toggled', { on: true });
       } catch (err) {
         // A clash appeared between the check and the apply: show the check that refused it.
         if (isMilestoneSettingsClash(err)) setDialog({ mode: 'switch_on', initialCheck: err.check });
@@ -249,8 +259,7 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
   // Runs even if this section has unmounted mid-apply (the dialog calls it regardless):
   // the provider update and the event must not be lost; setDialog is then a no-op.
   const onApplied = (applied: MilestoneSettingsApplied, mode: MilestonesSettingsDialogMode) => {
-    reflect(applied);
-    if (mode === 'switch_on') track('settings.milestones_toggled', { on: true });
+    if (reflect(applied) && mode === 'switch_on') track('settings.milestones_toggled', { on: true });
     setDialog(null);
   };
 
@@ -268,7 +277,7 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
         line={stateLine(status, enabled, pending === 'on')}
         on={enabled}
         busy={pending !== null}
-        disabled={status !== 'ready' || pending !== null}
+        disabled={status !== 'ready'}
         onToggle={onToggle}
       />
       {status === 'unavailable' && (
@@ -286,10 +295,9 @@ export function MilestonesSettings({ memexId }: { memexId: string }) {
       )}
       {dialog && (
         <MilestonesSettingsDialog
+          {...dialog}
           memexId={memexId}
-          mode={dialog.mode}
           currentGroup={tagGroup ?? ''}
-          initialCheck={dialog.initialCheck}
           onClose={closeDialog}
           onApplied={onApplied}
         />

@@ -245,7 +245,11 @@ describe('spec-590 t-36: switching on runs the check, and a clean Memex applies 
     expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
   });
 
-  it('the switch is busy and disabled while the check and the apply run', async () => {
+  // t-36 review M1: a natively disabled button drops focus to <body>, so the flip goes
+  // unannounced and the dialog's trap would store <body> as its opener. While a toggle
+  // runs the switch is aria-disabled instead: still focusable, and the in-flight guard
+  // ignores a second press.
+  it('the switch is busy and aria-disabled, but stays focused and enabled, while the check and the apply run', async () => {
     tagAc(AC(55));
     let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
     api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
@@ -254,28 +258,74 @@ describe('spec-590 t-36: switching on runs the check, and a clean Memex applies 
     const s = await section();
     const sw = await within(s).findByRole('switch', { name: 'Milestones' });
     await waitFor(() => expect(sw).toBeEnabled());
+    sw.focus();
     fireEvent.click(sw);
 
-    // Checking: busy, disabled, and the state line says what is happening.
-    await waitFor(() => expect(sw).toBeDisabled());
+    // Checking: busy and aria-disabled, never natively disabled, and still focused.
+    await waitFor(() => expect(sw.getAttribute('aria-disabled')).toBe('true'));
+    expect(sw).toBeEnabled();
+    expect(sw).toHaveFocus();
     expect(sw.getAttribute('aria-busy')).toBe('true');
     expect(within(s).getByText('Turning on…')).toBeInTheDocument();
     // A second press while busy runs nothing more.
     fireEvent.click(sw);
     expect(api.check).toHaveBeenCalledTimes(1);
 
-    // Applying: still busy.
+    // Applying: still busy, still focused.
     await act(async () => finishCheck(READY));
     await waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
-    expect(sw).toBeDisabled();
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    expect(sw).toBeEnabled();
+    expect(sw).toHaveFocus();
     expect(sw.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(sw);
+    expect(api.apply).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       finishApply({ memex: memex(true, 'milestone'), check: READY });
     });
-    expect(sw).toBeEnabled();
+    expect(sw).toHaveFocus();
+    expect(sw.getAttribute('aria-disabled')).not.toBe('true');
     expect(sw.getAttribute('aria-busy')).toBe('false');
     expect(within(s).queryByText('Turning on…')).not.toBeInTheDocument();
+  });
+
+  it('after a clash opens the dialog, Escape returns focus to the switch', async () => {
+    tagAc(AC(55));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    const s = await section();
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    sw.focus();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw.getAttribute('aria-busy')).toBe('true'));
+    expect(sw).toHaveFocus();
+
+    await act(async () => finishCheck(TWO_TAGS));
+    await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sw).toHaveFocus();
+  });
+
+  it('the state line is an always-mounted polite live region, so Turning on… and the result are heard', async () => {
+    tagAc(AC(55));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    api.apply.mockResolvedValue({ memex: memex(true, 'milestone'), check: READY });
+    const s = await section();
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    const line = s.querySelector('#milestones-settings-state') as HTMLElement;
+    expect(line.getAttribute('aria-live')).toBe('polite');
+
+    fireEvent.click(sw);
+    await waitFor(() => expect(line.textContent).toBe('Turning on…'));
+    await act(async () => finishCheck(READY));
+    await waitFor(() => expect(line.textContent).toBe('On · everyone in this Memex sees Milestones under Specs'));
+    // The same node throughout: a region that mounts with its text is often not announced.
+    expect(s.querySelector('#milestones-settings-state')).toBe(line);
   });
 
   it('a check with clashes opens the dialog with the list, Turn on disabled, and runs no second check', async () => {
@@ -478,16 +528,84 @@ describe('spec-590 t-14: an apply that finishes after the admin leaves still rea
     return <div data-testid="switch-probe" data-status={status} data-enabled={String(enabled)} />;
   }
 
-  function harness(showSettings: boolean) {
+  function harness(showSettings: boolean, tenantMemex = 'team') {
     return (
       <MemoryRouter initialEntries={['/acme/team/settings']}>
-        <MilestonesSwitchProvider namespace="acme" memex="team">
+        <MilestonesSwitchProvider namespace="acme" memex={tenantMemex}>
           {showSettings && <MemexSettings />}
           <SwitchProbe />
         </MilestonesSwitchProvider>
       </MemoryRouter>
     );
   }
+
+  // t-36 review L1: the press is the admin's request, so a clean check that lands after
+  // the section has gone still applies, once; a clash that lands then changes nothing.
+  it('a clean check resolving after the section unmounted still applies once and tracks once', async () => {
+    tagAc(AC(55));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    api.apply.mockResolvedValue({ memex: memex(true, 'milestone'), check: READY });
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.check).toHaveBeenCalledTimes(1));
+
+    rerender(harness(false));
+    await act(async () => finishCheck(READY));
+    await waitFor(() => expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('true'));
+    expect(api.apply).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
+  });
+
+  it('a clash resolving after the section unmounted opens no dialog, applies nothing and tracks nothing', async () => {
+    tagAc(AC(55));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.check).toHaveBeenCalledTimes(1));
+
+    rerender(harness(false));
+    await act(async () => finishCheck(TWO_TAGS));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('false');
+  });
+
+  // t-36 review L3: an apply that lands after the admin switched Memex is dropped by the
+  // provider (it is bound to the tenant it was pressed in), and is not tracked either.
+  it('a switch-on that lands after the tenant changed is neither reflected nor tracked', async () => {
+    tagAc(AC(55));
+    api.check.mockResolvedValue(READY);
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.apply).toHaveBeenCalled());
+
+    // The admin switches to another Memex mid-apply.
+    rerender(harness(false, 'other'));
+    await waitFor(() => expect(screen.getByTestId('switch-probe').dataset.status).toBe('ready'));
+    await act(async () => {
+      finishApply({ memex: memex(true, 'milestone'), check: READY });
+    });
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('false');
+    expect(track).not.toHaveBeenCalled();
+  });
 
   it('a clean switch-on resolving after the section unmounted still updates the provider', async () => {
     tagAc(AC(1));

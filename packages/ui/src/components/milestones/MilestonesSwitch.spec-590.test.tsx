@@ -79,14 +79,23 @@ describe('spec-590 t-14: MilestonesSwitchProvider never serves another Memex its
     await resolveRead('acme/b', false, 'release');
     expect(probe().dataset.status).toBe('ready');
 
-    // A's apply (switch off) finishes now, after the admin moved to B.
-    act(() => staleUpdate?.({ milestonesEnabled: false, milestoneTagGroup: 'milestone' }));
+    // A's apply (switch off) finishes now, after the admin moved to B. t-36 review L3:
+    // update says it was dropped, so the caller tracks nothing for it either.
+    let staleApplied: boolean | undefined;
+    act(() => {
+      staleApplied = staleUpdate?.({ milestonesEnabled: false, milestoneTagGroup: 'milestone' });
+    });
+    expect(staleApplied).toBe(false);
     expect(probe().dataset.status).toBe('ready');
     expect(probe().dataset.enabled).toBe('false');
     expect(probe().dataset.group).toBe('release');
 
-    // B's own update still lands.
-    act(() => captured.value?.update({ milestonesEnabled: true, milestoneTagGroup: 'release' }));
+    // B's own update still lands, and says so.
+    let applied: boolean | undefined;
+    act(() => {
+      applied = captured.value?.update({ milestonesEnabled: true, milestoneTagGroup: 'release' });
+    });
+    expect(applied).toBe(true);
     expect(probe().dataset.enabled).toBe('true');
   });
 
