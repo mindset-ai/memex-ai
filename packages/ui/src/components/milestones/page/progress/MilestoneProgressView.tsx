@@ -1,6 +1,8 @@
 // spec-590 t-17 — the milestone page's In progress view (Design & UX § In progress; S10,
 // S11, S12, S15): the fact tiles, the original plan line, Order of work and Scope
-// changes. The shell (MilestoneShell.tsx) renders it for any stage other than Plan. The
+// changes. The shell (MilestoneShell.tsx) renders it for In progress (spec-591 gives Sign
+// off and Done views of their own). spec-591 t-10 puts the advance strip, with Move to
+// Sign off, above the fact tiles (MoveToSignOffStrip). The
 // days-to-target / Overdue pill beside the title is the shell header's
 // (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
 //
@@ -13,6 +15,7 @@
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
+import { MoveToSignOffStrip } from './MoveToSignOffStrip';
 import { OrderOfWork } from './order/OrderOfWork';
 import { ScopeChanges } from './scope/ScopeChanges';
 import { usePlacementRefresh } from './usePlacementRefresh';
@@ -34,6 +37,9 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
   const placement = usePlacementRefresh(onChanged, hold);
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
+      {milestone.stage === 'in_progress' && (
+        <MoveToSignOffStrip handle={milestone.handle} canWrite={canWrite} onChanged={onChanged} />
+      )}
       <div className="space-y-2">
         <FactTiles facts={milestone.facts} />
         <OriginalPlanLine plan={milestone.originalPlan} />

@@ -1,6 +1,8 @@
-// spec-590 t-16 — the stage bar: Plan, In progress (spec-591 adds Sign off and Done, and
-// the guide beside the bar). It shows where the milestone is; it is not navigation —
-// a stage changes only by Start milestone. The current stage carries aria-current="step".
+// spec-590 t-16 — the stage bar: Plan, In progress, Sign off, Done (spec-591 t-10: the
+// four stages, and the guide beside the bar, in the shell). It shows where the milestone
+// is; it is not navigation — a stage changes only by its own act (Start milestone, Move to
+// Sign off, Mark milestone done, Back to In progress, Reopen milestone). The current stage
+// carries aria-current="step".
 
 // The stages come from MILESTONE_STAGES, the list the Milestones list's pips read too (t-28).
 //
