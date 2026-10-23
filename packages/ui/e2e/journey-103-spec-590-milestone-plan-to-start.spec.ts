@@ -19,8 +19,9 @@ import {
 // progress milestone (std-28; prototype story 1 up to sign-off). One continuous run,
 // every step through the UI:
 //
-//   1. An org admin switches Milestones on in Memex settings: the check says Ready,
-//      the tag group reads `milestone`, and Milestones appears directly under Specs.
+//   1. An org admin switches Milestones on in Memex settings: the Memex is clean, so it
+//      turns on at once with no check dialog (t-36), the tag group reads `milestone`,
+//      and Milestones appears directly under Specs.
 //   2. New milestone with an owner, an assignee and a new tag, no target: its page
 //      opens in Plan.
 //   3. "Problem space" from its chip, a reference link and a milestone AC.
@@ -35,8 +36,8 @@ import {
 //   8. A real drag in Order of work, then Open on board: the filtered board shows the
 //      same order, and only the milestone's Specs.
 //
-// Every server-worded string (check summary, warning, blockers, original plan, facts,
-// status) is read back through /api/__test__/milestone and must be exactly what the
+// Every server-worded string (warning, blockers, original plan, facts, status) is
+// read back through /api/__test__/milestone and must be exactly what the
 // page shows, so the browser computes none of them (ac-19's rule, seen end to end).
 // Every write waits for the server's answer and is re-read through the test surface,
 // so an optimistic render alone can never pass.
@@ -48,11 +49,13 @@ import {
 const AC42 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-42";
 // dec-17 (t-27): the page's Spec search finds each Spec by its title, whole or in part.
 const AC51 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-51";
+// t-36 (issue-4): switching on in a clean Memex applies at once, with no check dialog.
+const AC55 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-55";
 
 const T1 =
   "an org admin switches Milestones on, plans a milestone through its page, starts it, and a drag in Order of work matches the filtered board";
 
-const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC42, AC51] };
+const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC42, AC51, AC55] };
 
 // Hand-rolled as journeys 100 and 101 do: installAcEmission's structural test type does
 // not accept the fixture-extended `test` under --strict, and this file type-checks strict.
@@ -266,15 +269,11 @@ test(T1, async ({ page, resources }) => {
 
     const toggle = page.getByTestId("milestones-switch");
     await expect(toggle).toHaveAttribute("aria-checked", "false");
+    // t-36 (ac-55): the switch runs the server's check itself, and a clean Memex (this
+    // fresh tenant is one) turns on at once, with no check dialog to confirm.
     await toggle.click();
-    const dialog = page.getByRole("dialog", { name: "Turn on Milestones" });
-    await expect(dialog).toBeVisible();
-    // The server's check runs as the dialog opens; Turn on waits for a clean one.
-    await expect(dialog.getByTestId("milestones-check-summary")).toHaveText("Ready", { timeout: WRITE_MS });
-    await dialog.getByRole("button", { name: "Turn on", exact: true }).click();
-    await expect(dialog).toBeHidden({ timeout: WRITE_MS });
-
-    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: WRITE_MS });
+    await expect(page.getByRole("dialog", { name: "Turn on Milestones" })).toHaveCount(0);
     await expect(section).toContainText("On · everyone in this Memex sees Milestones under Specs");
     await expect(page.getByTestId("milestones-tag-group")).toHaveValue("milestone");
 
