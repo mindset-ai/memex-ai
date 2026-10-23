@@ -79,6 +79,15 @@ async function verificationStateForAc(
   }
 }
 
+/**
+ * spec-600 ac-1: a hand acceptance as an agent reads it — the same
+ * `accepted by <name> on <minute>Z` milestone criteria print. Both AC reads
+ * (list and get) render it here, so they cannot drift apart.
+ */
+function acceptanceLabel(ac: { acceptedBy: string | null; acceptedAt: Date | null }): string {
+  const at = ac.acceptedAt ? ` on ${new Date(ac.acceptedAt).toISOString().slice(0, 16)}Z` : "";
+  return `accepted by ${ac.acceptedBy ?? "someone"}${at}`;
+}
 
 type AcVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
 
@@ -687,10 +696,12 @@ export const acContentView: ReadView = {
       // Best-effort.
     }
 
+    // spec-600 ac-1: the hand acceptance the web card shows.
+    const accepted = ac.acceptedAt ? ` · ${acceptanceLabel(ac)}` : "";
     if (ctx.verbose) {
-      return `ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"${orphanHint}`;
+      return `ref: ${acRef} (seq=${ac.seq}, kind=${ac.kind}, status=${ac.status}): "${ac.statement}"${accepted}${orphanHint}`;
     }
-    return `ref: ${acRef} [${ac.kind}, ${ac.status}] "${ac.statement}"${orphanHint}`;
+    return `ref: ${acRef} [${ac.kind}, ${ac.status}] "${ac.statement}"${accepted}${orphanHint}`;
   },
 };
 
@@ -775,8 +786,11 @@ export const acsListView: ReadView = {
     // one line down as an UNTESTED gap, and the response contradicts itself
     // inside a single payload (ac-13).
     const live = rows.filter((r) => isLiveAcStatus(r.ac.status));
-    const covered = live.filter((r) => r.tests.length > 0).length;
-    const untested = live.length - covered;
+    // spec-600 ac-1 — "untested" is the derived state, not "no tagged tests": a
+    // test-less criterion a person accepted by hand reads `accepted`, and
+    // counting it here contradicted the headline, which already excluded it.
+    const untested = live.filter((r) => r.verificationState === "untested").length;
+    const accepted = live.filter((r) => r.verificationState === "accepted").length;
     const verified = live.filter((r) => r.verificationState === "verified").length;
     const failing = live.filter((r) => r.verificationState === "failing").length;
     const stale = live.filter((r) => r.verificationState === "stale").length;
@@ -793,6 +807,7 @@ export const acsListView: ReadView = {
     // Full state distribution stays below the headline as a breakdown.
     const breakdown: string[] = [];
     if (verified > 0) breakdown.push(`${verified} verified`);
+    if (accepted > 0) breakdown.push(`${accepted} accepted`);
     if (failing > 0) breakdown.push(`${failing} failing`);
     if (stale > 0) breakdown.push(`${stale} stale`);
     if (untested > 0) breakdown.push(`${untested} UNTESTED`);
@@ -830,13 +845,17 @@ export const acsListView: ReadView = {
 
     // Per-row line — surfaces the AC's tagged-test count so the gap is
     // visible per AC, not just in the aggregate. UNTESTED is uppercase
-    // so it pops in the agent's context.
+    // so it pops in the agent's context. spec-600 ac-1: an accepted criterion
+    // names who accepted it and when, as the web card does.
     const lines = rows.map((r) => {
       const acRef = buildChildRef(slugs, doc, { type: "acs", seq: r.ac.seq });
-      const testStatus =
-        r.tests.length === 0
-          ? "0 tests · UNTESTED"
-          : `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${r.verificationState}`;
+      const state =
+        r.verificationState === "accepted"
+          ? acceptanceLabel(r.ac)
+          : r.verificationState === "untested"
+            ? "UNTESTED"
+            : r.verificationState;
+      const testStatus = `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} · ${state}`;
       // spec-583 t-13 (ac-29): a criterion revised from another Spec names who did it.
       const cause = r.revision?.crossSpecCause;
       const revisedBy = cause ? ` · revised by ${cause.specHandle}/${cause.decisionHandle}` : "";
