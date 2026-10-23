@@ -12,10 +12,29 @@
 // makes them one answer); 400s are ApiErrors carrying the server's actionable message
 // and, where it sends one, its code (e.g. `move_needs_reason`).
 //
+// SIGN-OFF AND DONE (spec-591 t-8). One function per sign-off route, beside spec-590's.
+// Their refusals arrive as ApiErrors carrying the shared code (MILESTONE_DONE_CODE,
+// REOPEN_NEEDS_REASON_CODE, …), so a dialog maps them by code and shows the server's
+// words through messageOf. A reply's `warnings` (std-53: the act stands, a later step did
+// not) and `notes` are server words, shown as sent.
+//
 // REFERENCES come back as plain fields. Render label and note as text and the url as an
 // <a href> opened in a new tab with rel="noopener noreferrer" — never as markdown (c-30).
 
 import {
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  ARCHIVE_REASON_MAX_LENGTH,
+  COVERS_NOT_MEMBER_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  ISSUE_RESOLUTION_REASON_MAX,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_DONE_CODE,
+  MILESTONE_NOT_READY_CODE,
+  REOPEN_NEEDS_REASON_CODE,
+  SPEC_REOPEN_NEEDS_REASON_CODE,
   MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_OWN_SECTION_TYPE,
@@ -28,19 +47,57 @@ import {
   MILESTONES_DISABLED_CODE,
   MOVE_NEEDS_REASON_CODE,
   SCOPE_REASON_EXISTS_CODE,
+  type DoneRecord,
   type MilestoneReferenceKind,
   type MilestoneStage,
   type SpecPhase,
 } from '@memex/shared';
 import { ApiError, NotFoundError } from './errors';
 import { fetchJson } from './fetchJson';
-import { fetchWithRetry } from './http';
+import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 import type { MemexVisibilityDto } from './memex';
+import type {
+  LeftoverSpecAct,
+  LeftoverSpecSettled,
+  MarkDoneCheck,
+  MilestoneAcAcceptance,
+  MilestoneAcAcceptInput,
+  MilestoneAcAcceptanceKind,
+  MilestoneAcCoveringSpec,
+  MilestoneAcEvidenceEdited,
+  MilestoneAcEvidenceNote,
+  MilestoneDoneSummary,
+  MilestoneDoneView,
+  MilestoneIssueAct,
+  MilestoneIssueRef,
+  MilestoneIssueSettled,
+  MilestoneSignOffView,
+  MilestoneStageChanged,
+  MilestoneTimeView,
+} from './milestoneSignOff';
+
+// spec-591: the sign-off and Done shapes, one import with the calls below.
+export type * from './milestoneSignOff';
 
 // The caps the server enforces and the codes it refuses with come from @memex/shared,
 // the same values the server checks (std-50); re-exported so a page imports one client.
 export {
+  // spec-591: the sign-off caps and the codes its refusals carry.
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  ARCHIVE_REASON_MAX_LENGTH,
+  COVERS_NOT_MEMBER_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  ISSUE_RESOLUTION_REASON_MAX,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_DONE_CODE,
+  MILESTONE_NOT_READY_CODE,
+  REOPEN_NEEDS_REASON_CODE,
+  SPEC_REOPEN_NEEDS_REASON_CODE,
+  type DoneRecord,
   MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_OWN_SECTION_TYPE,
@@ -118,7 +175,21 @@ export interface MilestoneListItem {
   tag: MilestoneTagRef;
   specCounts: MilestonePhaseCounts;
   specsDone: MilestoneSpecsDone;
+  /** Done: "Done 24 Oct 2026". */
   statusText: string;
+  /** spec-591: the current completion while Done; null otherwise. */
+  doneAt: string | null;
+  /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
+  done: MilestoneDoneSummary | null;
+}
+
+/** A listing by stage (dec-10), with the count of Done milestones whatever the listing. */
+export interface MilestoneList {
+  /** The stage asked for; null for Priorities (every milestone not Done, ranked). */
+  stage: MilestoneStage | null;
+  /** Priority order; for `done`, newest first. */
+  items: MilestoneListItem[];
+  doneCount: number;
 }
 
 export interface MilestoneSection {
@@ -140,7 +211,23 @@ export interface MilestoneAcView {
   status: string;
   acceptedBy: string | null;
   acceptedAt: string | null;
+  /** The accepter's optional note. */
   note: string | null;
+  /** spec-591 dec-7: set only on an AC accepted with an exception. */
+  exception: string | null;
+  acceptance: MilestoneAcAcceptanceKind;
+  /** The status pill: "Open" / "Accepted" / "Accepted with exception". */
+  acceptanceLabel: string;
+  /** Covering Specs, by handle. Never decides the acceptance (dec-2). */
+  coveringSpecs: MilestoneAcCoveringSpec[];
+  /** The newest MILESTONE_AC_EVIDENCE_SHOWN_MAX live evidence notes, oldest first. */
+  evidence: MilestoneAcEvidenceNote[];
+  /** Live notes not in `evidence` (the older ones past the cap). */
+  evidenceHidden: number;
+  /** The evidence lines as shown, server-written: covering Specs, "n earlier notes not shown", then the notes. */
+  evidenceLines: string[];
+  /** "Exception: <text>", or null. */
+  exceptionText: string | null;
 }
 
 export interface MilestoneSpecView {
@@ -228,7 +315,7 @@ export interface MilestoneHistoryEvent {
   reasonAddedAt: string | null;
 }
 
-export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone'> {
+export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
   archivedAt: string | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
@@ -243,6 +330,12 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 's
   startBlockers: string[];
   /** The latest 10 events, with the count of the rest. */
   history: { events: MilestoneHistoryEvent[]; total: number; remaining: number };
+  /** spec-591 dec-9: elapsed and active time and reopens, in Sign off and Done; null before. */
+  time: MilestoneTimeView | null;
+  /** spec-591: the Sign off view, in Sign off only. */
+  signOff: MilestoneSignOffView | null;
+  /** spec-591 dec-10: the frozen record and its words, in Done only. */
+  done: MilestoneDoneView | null;
 }
 
 export interface MilestoneHistoryPage {
@@ -381,17 +474,41 @@ function milestoneError(status: number, body: unknown): Error {
 const base = () => `${tBase()}/milestones`;
 const one = (handle: string) => `${base()}/${encodeURIComponent(handle)}`;
 
-function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<T> {
-  const init: RequestInit =
-    body === undefined
-      ? { method }
-      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  return fetchJson<T>(fetchWithRetry, url, init, { errorFactory: milestoneError });
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+function requestInit(method: Method, body?: unknown): RequestInit {
+  return body === undefined
+    ? { method }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function send<T>(url: string, method: Method, body?: unknown): Promise<T> {
+  return fetchJson<T>(fetchWithRetry, url, requestInit(method, body), { errorFactory: milestoneError });
+}
+
+/**
+ * spec-591: single-shot (fetchOnce), deliberately NOT fetchWithRetry, for the sign-off
+ * writes. A retry after a 502/503 the server had in fact committed would add a second
+ * evidence note, or turn a committed move into a confusing 409. A failure surfaces in the
+ * dialog instead, and the person decides to try again (as docs.ts's pause acts do).
+ */
+function sendOnce<T>(url: string, method: Exclude<Method, 'GET'>, body?: unknown): Promise<T> {
+  return fetchJson<T>(fetchOnce, url, requestInit(method, body), { errorFactory: milestoneError });
 }
 
 // ── reads ───────────────────────────────────────────────────────────────────
 
-/** The Milestones page: every live milestone, in priority order. */
+/**
+ * spec-591 (dec-10): one stage of the Memex's live milestones, with the Done count —
+ * `done` for the Done tab (newest first), none for Priorities (every milestone not Done).
+ */
+export async function fetchMilestoneList(stage?: MilestoneStage): Promise<MilestoneList> {
+  const url = stage ? `${base()}?${new URLSearchParams({ stage })}` : base();
+  const out = await send<{ milestones: MilestoneListItem[]; stage: MilestoneStage | null; doneCount: number }>(url, 'GET');
+  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
+}
+
+/** The Milestones page: every live milestone not Done, in priority order. */
 export async function fetchMilestones(): Promise<MilestoneListItem[]> {
   const out = await send<{ milestones: MilestoneListItem[] }>(base(), 'GET');
   return out.milestones;
@@ -503,6 +620,77 @@ export interface ScopeChangeReasonAdded {
  */
 export function addScopeChangeReason(handle: string, eventId: string, reason: string): Promise<ScopeChangeReasonAdded> {
   return send<ScopeChangeReasonAdded>(`${one(handle)}/history/${encodeURIComponent(eventId)}/reason`, 'POST', { reason });
+}
+
+// ── sign-off and Done (spec-591 t-8) ───────────────────────────────────────
+//
+// People only: these routes are the acts' one path (no MCP verb). Any member with write
+// access takes every one of them (dec-5). The reply shapes mirror the services'
+// (services/milestones/stage.ts, acceptance.ts, evidence.ts, leftovers.ts,
+// settle-issue.ts); dates arrive as ISO strings.
+
+const acPath = (handle: string, acHandle: string) => `${one(handle)}/acs/${encodeURIComponent(acHandle)}`;
+
+/**
+ * Move milestone `handle` to `to`: Sign off (from In progress), Back to In progress and
+ * Reopen (each refused without a reason, code REOPEN_NEEDS_REASON_CODE), or Mark done
+ * (refused while held, MILESTONE_NOT_READY_CODE; already Done, MILESTONE_DONE_CODE).
+ */
+export function changeMilestoneStage(handle: string, to: MilestoneStage, reason?: string): Promise<MilestoneStageChanged> {
+  return sendOnce<MilestoneStageChanged>(`${one(handle)}/stage`, 'POST', reason === undefined ? { to } : { to, reason });
+}
+
+/** Mark done's confirm step: what holds it, and the open-issue and no-AC warnings. */
+export function fetchMarkDoneCheck(handle: string): Promise<MarkDoneCheck> {
+  return send<MarkDoneCheck>(`${one(handle)}/mark-done-check`, 'GET');
+}
+
+/** Accept milestone AC `acHandle` (`ac-N`), with an optional exception and note. */
+export function acceptMilestoneAc(
+  handle: string,
+  acHandle: string,
+  input: MilestoneAcAcceptInput = {},
+): Promise<MilestoneAcAcceptance> {
+  const body = {
+    ...(input.exception === undefined ? {} : { exception: input.exception }),
+    ...(input.note === undefined ? {} : { note: input.note }),
+  };
+  return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'POST', body);
+}
+
+/** Withdraw milestone AC `acHandle`'s acceptance (refused while Done, or when not accepted). */
+export function withdrawMilestoneAcAcceptance(handle: string, acHandle: string): Promise<MilestoneAcAcceptance> {
+  return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'DELETE');
+}
+
+/** Replace the AC's covering Specs (handles); each must carry the milestone's tag (COVERS_NOT_MEMBER_CODE). */
+export function setMilestoneAcCovers(handle: string, acHandle: string, specHandles: readonly string[]): Promise<MilestoneAcEvidenceEdited> {
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/covers`, 'PUT', { specs: specHandles });
+}
+
+/** Add one evidence note to the AC (plain text; links are linkified on the page). */
+export function addMilestoneAcEvidence(handle: string, acHandle: string, body: string): Promise<MilestoneAcEvidenceEdited> {
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence`, 'POST', { body });
+}
+
+/** Remove an evidence note by its id: its author only (403, EVIDENCE_NOT_AUTHOR_CODE). */
+export function removeMilestoneAcEvidence(handle: string, acHandle: string, noteId: string): Promise<MilestoneAcEvidenceEdited> {
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence/${encodeURIComponent(noteId)}`, 'DELETE');
+}
+
+/** Settle leftover Spec `specHandle` of milestone `handle`, in Sign off: won't do, or move. */
+export function settleLeftoverSpec(handle: string, specHandle: string, act: LeftoverSpecAct): Promise<LeftoverSpecSettled> {
+  return sendOnce<LeftoverSpecSettled>(`${one(handle)}/leftovers/${encodeURIComponent(specHandle)}`, 'POST', act);
+}
+
+/** Settle an open issue on a member Spec of milestone `handle`, in Sign off. */
+export function settleMilestoneIssue(
+  handle: string,
+  ref: MilestoneIssueRef,
+  act: MilestoneIssueAct,
+): Promise<MilestoneIssueSettled> {
+  const path = `${one(handle)}/issues/${encodeURIComponent(ref.spec)}/${encodeURIComponent(ref.issue)}`;
+  return sendOnce<MilestoneIssueSettled>(path, 'POST', act);
 }
 
 // ── Memex settings: the Milestones switch and tag group (t-10) ──────────────

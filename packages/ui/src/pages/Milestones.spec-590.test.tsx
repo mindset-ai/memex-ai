@@ -100,6 +100,9 @@ function item(n: number, overrides: Partial<MilestoneListItem> = {}): MilestoneL
     specCounts: { draft: 0, specify: 0, build: 0, verify: 0, done: 0, total: 0 },
     specsDone: { done: 0, total: 0, doneEarlier: 0 },
     statusText: 'No Specs yet',
+    // spec-591: not Done, so no completion and no Done tab summary.
+    doneAt: null,
+    done: null,
     ...overrides,
   };
 }

@@ -30,6 +30,15 @@ const ac = (seq: number, statement: string): MilestoneAcView => ({
   acceptedBy: null,
   acceptedAt: null,
   note: null,
+  // spec-591: an open AC with no exception, covering Specs or evidence yet.
+  exception: null,
+  acceptance: 'open',
+  acceptanceLabel: 'Open',
+  coveringSpecs: [],
+  evidence: [],
+  evidenceHidden: 0,
+  evidenceLines: [],
+  exceptionText: null,
 });
 
 function renderAcs(acs: MilestoneAcView[] = [], canWrite = true) {
