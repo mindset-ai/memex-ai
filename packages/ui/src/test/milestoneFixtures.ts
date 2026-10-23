@@ -105,6 +105,7 @@ export function milestoneDone(overrides: Partial<MilestoneDoneView> = {}): Miles
       doneBeforeStart: [],
       wontDo: [],
       moved: [],
+      removed: [],
       archivedElsewhere: [],
       issues: { settled: [], open: [] },
       acs: [],
