@@ -12,6 +12,8 @@ import { tagAc } from '@memex-ai-ac/vitest';
 //   - switching on and Change… run the SAME check first (ac-33): "Ready" / "Renames N
 //     tags (used on M Specs)", or the clash list with "Update these first" and apply
 //     disabled while anything clashes; a 409 on apply shows the check it carries;
+//   - t-36 (ac-55): a clean switch-on check applies at once with no dialog; only a
+//     clash (from the check or a 409 on apply) opens the switch-on dialog;
 //   - settings.milestones_toggled is tracked with the new state only (ac-40, std-35).
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs/ac-${n}`;
@@ -209,32 +211,75 @@ describe('spec-590 t-14: who sees the Milestones section', () => {
   });
 });
 
-describe('spec-590 t-14: switching on runs the check first (ac-33)', () => {
-  it('Ready → Turn on applies, tracks the new state and the section follows', async () => {
+// spec-590 t-36 (issue-4, ac-55): pressing the switch runs the switch-on check (ac-33)
+// itself. A clean Memex (ok, no clash) turns on at once, with no dialog; only a Memex
+// with something to show opens the check dialog, seeded with the answer it already has.
+describe('spec-590 t-36: switching on runs the check, and a clean Memex applies at once (ac-55, ac-33)', () => {
+  it('a clean check turns Milestones on with no dialog, and tracks on:true exactly once', async () => {
+    tagAc(AC(55));
     tagAc(AC(33));
     tagAc(AC(1));
     api.check.mockResolvedValue(READY);
-    api.apply.mockResolvedValue({ memex: memex(true, 'milestone'), check: READY });
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
     const s = await section();
-    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
-    expect(api.check).toHaveBeenCalledWith('mx-1', { milestonesEnabled: true });
-    expect(await within(dialog).findByText('Ready')).toBeInTheDocument();
-    // Nothing applied before the person confirms.
-    expect(api.apply).not.toHaveBeenCalled();
-
-    const apply = within(dialog).getByRole('button', { name: 'Turn on' });
-    expect(apply).toBeEnabled();
-    fireEvent.click(apply);
-
+    // The same check runs first, then the apply follows with no confirm step.
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith('mx-1', { milestonesEnabled: true }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.check).toHaveBeenCalledTimes(1);
+    expect(api.check).toHaveBeenCalledWith('mx-1', { milestonesEnabled: true });
+    // No dialog, even while the apply is still in flight.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await act(async () => {
+      finishApply({ memex: memex(true, 'milestone'), check: READY });
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(within(s).getByText('On · everyone in this Memex sees Milestones under Specs')).toBeInTheDocument();
+    expect(within(s).getByTestId('milestones-tag-group')).toHaveValue('milestone');
+    expect(track).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
-    expect(await within(s).findByText('On · everyone in this Memex sees Milestones under Specs')).toBeInTheDocument();
   });
 
-  it('clashes → the list with Update these first, and Turn on stays disabled', async () => {
+  it('the switch is busy and disabled while the check and the apply run', async () => {
+    tagAc(AC(55));
+    let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
+    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
+    const s = await section();
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+
+    // Checking: busy, disabled, and the state line says what is happening.
+    await waitFor(() => expect(sw).toBeDisabled());
+    expect(sw.getAttribute('aria-busy')).toBe('true');
+    expect(within(s).getByText('Turning on…')).toBeInTheDocument();
+    // A second press while busy runs nothing more.
+    fireEvent.click(sw);
+    expect(api.check).toHaveBeenCalledTimes(1);
+
+    // Applying: still busy.
+    await act(async () => finishCheck(READY));
+    await waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
+    expect(sw).toBeDisabled();
+    expect(sw.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => {
+      finishApply({ memex: memex(true, 'milestone'), check: READY });
+    });
+    expect(sw).toBeEnabled();
+    expect(sw.getAttribute('aria-busy')).toBe('false');
+    expect(within(s).queryByText('Turning on…')).not.toBeInTheDocument();
+  });
+
+  it('a check with clashes opens the dialog with the list, Turn on disabled, and runs no second check', async () => {
+    tagAc(AC(55));
     tagAc(AC(33));
     api.check.mockResolvedValue(TWO_TAGS);
     const s = await section();
@@ -251,29 +296,102 @@ describe('spec-590 t-14: switching on runs the check first (ac-33)', () => {
     expect(within(dialog).getByText('and 2 more clashes')).toBeInTheDocument();
 
     expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    // The dialog shows the answer the switch already has; it does not ask again.
+    expect(api.check).toHaveBeenCalledTimes(1);
     expect(api.apply).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalled();
+    expect(within(s).getByRole('switch', { name: 'Milestones' }).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('a 409 on apply shows the check it carries and leaves the switch off', async () => {
+  it('a check that says ok but still counts a clash is not clean: the dialog opens', async () => {
+    tagAc(AC(55));
+    api.check.mockResolvedValue({ ...READY, clashCount: 1 });
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    expect(await screen.findByRole('dialog', { name: 'Turn on Milestones' })).toBeInTheDocument();
+    expect(api.apply).not.toHaveBeenCalled();
+  });
+
+  it('a clean check followed by a 409 on apply opens the dialog showing the returned check', async () => {
+    tagAc(AC(55));
     tagAc(AC(33));
     api.check.mockResolvedValue(READY);
     api.apply.mockRejectedValue(new MilestoneSettingsClashError('Update these first', TWO_TAGS));
     const s = await section();
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Turn on' }));
 
-    expect(await within(dialog).findByTestId('milestones-clash-list')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    const clashes = within(dialog).getByTestId('milestones-clash-list');
+    expect(within(clashes).getByText('milestone::ga')).toBeInTheDocument();
     expect(within(dialog).getByText('Update these first')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeDisabled();
+    // The returned check is shown as is: no fresh check replaces it.
+    expect(api.check).toHaveBeenCalledTimes(1);
+    expect(api.apply).toHaveBeenCalledTimes(1);
     expect(track).not.toHaveBeenCalled();
     expect(within(s).getByRole('switch', { name: 'Milestones' }).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('a failed check shows its error in the section, opens no dialog, and leaves the switch off', async () => {
+    tagAc(AC(55));
+    api.check.mockRejectedValueOnce(new Error('The check could not run.')).mockResolvedValueOnce(READY);
+    api.apply.mockResolvedValue({ memex: memex(true, 'milestone'), check: READY });
+    const s = await section();
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+
+    const alert = await within(s).findByRole('alert');
+    expect(alert.textContent).toContain('The check could not run.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    await waitFor(() => expect(sw).toBeEnabled());
+
+    // Pressing again retries, and the error clears.
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    expect(within(s).queryByText('The check could not run.')).not.toBeInTheDocument();
+  });
+
+  it('a failed apply (not a clash) shows its error, opens no dialog, and leaves the switch off', async () => {
+    tagAc(AC(55));
+    api.check.mockResolvedValue(READY);
+    api.apply.mockRejectedValue(new Error('The server is busy. Try again.'));
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+
+    const alert = await within(s).findByRole('alert');
+    expect(alert.textContent).toContain('The server is busy. Try again.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(track).not.toHaveBeenCalled();
+    expect(within(s).getByRole('switch', { name: 'Milestones' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('from the dialog, Turn on applies once the check is clean, and tracks on:true once', async () => {
+    tagAc(AC(33));
+    tagAc(AC(1));
+    api.check.mockResolvedValueOnce(TWO_TAGS).mockResolvedValueOnce(READY);
+    api.apply.mockResolvedValue({ memex: memex(true, 'milestone'), check: READY });
+    const s = await section();
+    fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.apply).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
+    expect(await within(s).findByText('On · everyone in this Memex sees Milestones under Specs')).toBeInTheDocument();
+  });
+
   it('Escape closes the dialog without applying', async () => {
     tagAc(AC(33));
-    api.check.mockResolvedValue(READY);
+    api.check.mockResolvedValue(TWO_TAGS);
     const s = await section();
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
     await screen.findByRole('dialog', { name: 'Turn on Milestones' });
@@ -371,9 +489,35 @@ describe('spec-590 t-14: an apply that finishes after the admin leaves still rea
     );
   }
 
+  it('a clean switch-on resolving after the section unmounted still updates the provider', async () => {
+    tagAc(AC(1));
+    tagAc(AC(55));
+    api.check.mockResolvedValue(READY);
+    let finishApply: (v: unknown) => void = () => {};
+    api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
+
+    const { rerender } = render(harness(true));
+    const s = await screen.findByTestId('milestones-settings');
+    const sw = await within(s).findByRole('switch', { name: 'Milestones' });
+    await waitFor(() => expect(sw).toBeEnabled());
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.apply).toHaveBeenCalled());
+
+    // The admin navigates away mid-apply: the settings page unmounts.
+    rerender(harness(false));
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('false');
+
+    await act(async () => {
+      finishApply({ memex: memex(true, 'milestone'), check: READY });
+    });
+    expect(screen.getByTestId('switch-probe').dataset.enabled).toBe('true');
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('settings.milestones_toggled', { on: true });
+  });
+
   it('Turn on resolving after the dialog and section unmounted still updates the provider', async () => {
     tagAc(AC(1));
-    api.check.mockResolvedValue(READY);
+    api.check.mockResolvedValueOnce(TWO_TAGS).mockResolvedValueOnce(READY);
     let finishApply: (v: unknown) => void = () => {};
     api.apply.mockReturnValue(new Promise((resolve) => (finishApply = resolve)));
 
@@ -381,7 +525,9 @@ describe('spec-590 t-14: an apply that finishes after the admin leaves still rea
     const s = await screen.findByTestId('milestones-settings');
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
     const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Turn on' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    await within(dialog).findByText('Ready');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }));
     await waitFor(() => expect(api.apply).toHaveBeenCalled());
 
     // The admin navigates away mid-apply: settings page and dialog unmount.
@@ -465,12 +611,12 @@ describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
 
   it('Check again is offered after a 409 clash on apply', async () => {
     tagAc(AC(33));
+    tagAc(AC(55));
     api.check.mockResolvedValueOnce(READY).mockResolvedValueOnce(READY);
     api.apply.mockRejectedValueOnce(new MilestoneSettingsClashError('Update these first', TWO_TAGS));
     const s = await section();
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
     const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Turn on' }));
     await within(dialog).findByTestId('milestones-clash-list');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
@@ -478,12 +624,16 @@ describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Turn on' })).toBeEnabled();
   });
 
-  it('a failed check is announced as an alert, with Check again', async () => {
+  it('a failed Check again is announced as an alert in the dialog, with Check again', async () => {
     tagAc(AC(33));
-    api.check.mockRejectedValueOnce(new Error('The check could not run.')).mockResolvedValueOnce(READY);
+    api.check
+      .mockResolvedValueOnce(TWO_TAGS)
+      .mockRejectedValueOnce(new Error('The check could not run.'))
+      .mockResolvedValueOnce(READY);
     const s = await section();
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
     const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toContain('The check could not run.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
@@ -493,13 +643,17 @@ describe('spec-590 t-14: review follow-ups on the section and dialog', () => {
   it('one always-mounted polite live region carries Checking… and then the result', async () => {
     tagAc(AC(33));
     let finishCheck: (v: MilestoneSettingsCheck) => void = () => {};
-    api.check.mockReturnValue(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
+    api.check
+      .mockResolvedValueOnce(TWO_TAGS)
+      .mockReturnValueOnce(new Promise<MilestoneSettingsCheck>((resolve) => (finishCheck = resolve)));
     const s = await section();
     fireEvent.click(await within(s).findByRole('switch', { name: 'Milestones' }));
     const dialog = await screen.findByRole('dialog', { name: 'Turn on Milestones' });
 
     const live = within(dialog).getByTestId('milestones-check-status');
     expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toContain('Update these first');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
     expect(live.textContent).toContain('Checking…');
     await act(async () => finishCheck(READY));
     // The same node, now holding the result.
