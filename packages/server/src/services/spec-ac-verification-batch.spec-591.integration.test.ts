@@ -6,7 +6,7 @@
 // rows, and the statement count does not grow with the number of Specs (std-39).
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { boardSeedKey } from "@memex/shared";
@@ -127,6 +127,57 @@ describe("specAcVerificationForBriefs — one definition for the per-Spec donut 
     expect(six.result.size).toBe(6);
     expect(six.statements).toBe(two.statements);
     expect(six.statements).toBe(4);
+  });
+
+  it("never names a criterion that is not active, while its red event still counts as before (ac-10)", async () => {
+    tagAc(AC10);
+    seq += 1;
+    const handle = `spec-r${seq}`;
+    const [doc] = await db
+      .insert(documents)
+      .values({ memexId, handle, title: "rejected criterion", docType: "spec", status: "build", boardKey: boardSeedKey(seq) })
+      .returning({ id: documents.id });
+    await db.insert(acs).values([
+      { memexId, briefId: doc!.id, seq: 1, kind: "implementation", statement: "kept", status: "active" },
+      { memexId, briefId: doc!.id, seq: 2, kind: "implementation", statement: "dropped", status: "rejected" },
+    ]);
+    const at = new Date();
+    await db.insert(testEventLatest).values([
+      { memexId, subjectRef: `${prefixOf(handle)}ac-1`, testIdentifier: "t", latestStatus: "pass", latestRunAt: at, runCount: 1 },
+      { memexId, subjectRef: `${prefixOf(handle)}ac-2`, testIdentifier: "t", latestStatus: "fail", latestRunAt: at, runCount: 1 },
+    ]);
+    const batched = (await runWithMemexId(memexId, () => specAcVerificationForBriefs(memexId, [doc!.id]))).get(doc!.id);
+    const one = await runWithMemexId(memexId, () => specAcVerification(memexId, doc!.id));
+    expect(batched).toEqual({ total: 1, verified: 1, failing: 1, untested: 0, failingAcs: [] });
+    expect(one).toEqual({ total: 1, verified: 1, failing: 1, untested: 0 });
+  });
+
+  it("keeps spec-v1 and spec-v10 apart: neither's events reach the other's counts or names (ac-10)", async () => {
+    tagAc(AC10);
+    // spec-v1 is the first "mixed" Spec seeded above. spec-v10 shares its handle as a
+    // string prefix; the ref prefix ends in "/acs/", so no event of one is the other's.
+    const [v10] = await db
+      .insert(documents)
+      .values({ memexId, handle: "spec-v10", title: "spec v10", docType: "spec", status: "build", boardKey: boardSeedKey(900) })
+      .returning({ id: documents.id });
+    await db.insert(acs).values([
+      { memexId, briefId: v10!.id, seq: 1, kind: "implementation", statement: "one", status: "active" },
+      { memexId, briefId: v10!.id, seq: 2, kind: "implementation", statement: "two", status: "active" },
+    ]);
+    const at = new Date();
+    await db.insert(testEventLatest).values([
+      { memexId, subjectRef: `${prefixOf("spec-v10")}ac-1`, testIdentifier: "t", latestStatus: "fail", latestRunAt: at, runCount: 1 },
+      { memexId, subjectRef: `${prefixOf("spec-v10")}ac-2`, testIdentifier: "t", latestStatus: "pass", latestRunAt: at, runCount: 1 },
+    ]);
+    const [v1] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.memexId, memexId), eq(documents.handle, "spec-v1")));
+    expect(v1!.id).toBe(specIds[0]);
+    const both = await runWithMemexId(memexId, () => specAcVerificationForBriefs(memexId, [v1!.id, v10!.id]));
+    expect(both.get(v1!.id)).toEqual({ total: 4, verified: 1, failing: 1, untested: 2, failingAcs: ["ac-2"] });
+    expect(both.get(v10!.id)).toEqual({ total: 2, verified: 1, failing: 1, untested: 0, failingAcs: ["ac-1"] });
+    for (const id of [v1!.id, v10!.id]) {
+      const { failingAcs: _names, ...counts } = both.get(id)!;
+      expect(await runWithMemexId(memexId, () => specAcVerification(memexId, id))).toEqual(counts);
+    }
   });
 
   it("reads a Spec of another Memex, or none at all, as no ACs", async () => {

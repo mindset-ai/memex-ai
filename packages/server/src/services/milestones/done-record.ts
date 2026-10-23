@@ -237,6 +237,20 @@ function splitArchived(
 // was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
 const MOVED_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
 
+// A Spec moved FROM the plan only if it was in scope after Start: in the original plan, or
+// joined here after Start. A Spec that was Done before Start (so never in the plan) and is
+// reopened elsewhere after leaving no longer meets the Done-before-Start predicate on its
+// current status; this keeps it out of "moved" all the same (spec-590 dec-2).
+const inScopeSinceStart = (milestoneId: string) => sql`(
+         e.spec_id::text IN (
+           SELECT p->>'id' FROM milestones pm, jsonb_array_elements(pm.original_plan->'specs') p
+            WHERE pm.document_id = ${milestoneId}::uuid)
+         OR EXISTS (
+           SELECT 1 FROM milestone_events jn
+            WHERE jn.memex_id = e.memex_id AND jn.milestone_id = e.milestone_id
+              AND jn.kind = 'spec_joined' AND jn.spec_id = e.spec_id
+              AND jn.created_at >= ${startedAtOf(milestoneId)}))`;
+
 async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds: readonly string[]) {
   const notMember =
     memberIds.length === 0
@@ -265,6 +279,7 @@ async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds
        AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
        AND NOT ${specDoneBeforeStartSql(MOVED_SPEC, startedAtOf(milestoneId))}
+       AND ${inScopeSinceStart(milestoneId)}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;
     kind: string;

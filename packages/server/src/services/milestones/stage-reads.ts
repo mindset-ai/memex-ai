@@ -231,7 +231,7 @@ async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: st
        WHERE i.memex_id = ${memexId}::uuid AND i.retired_at_version IS NULL
          AND i.created_at > ${doneAt} AND i.doc_id IN ${members}
     ) x
-    ORDER BY x.at DESC, x.kind, x.spec
+    ORDER BY x.at DESC, x.kind DESC, x.spec DESC
     LIMIT ${SINCE_DONE_NAMED_MAX}`)) as unknown as SinceDoneRow[];
 }
 

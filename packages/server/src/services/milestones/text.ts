@@ -342,7 +342,7 @@ export function doneHeadline(title: string, doneAt: Date, targetDate: string): s
 /** The record's Specs that were not in the original plan (they joined after Start). */
 function addedSpecs(r: DoneRecord): string[] {
   // A Spec Done before Start is shown, never counted (spec-590 dec-2), so it was not added.
-  const planned = new Set([...r.originalPlan.specs, ...(r.doneBeforeStart ?? [])].map((s) => s.id));
+  const planned = new Set([...r.originalPlan.specs, ...r.doneBeforeStart].map((s) => s.id));
   const named = [...r.delivered, ...r.wontDo, ...r.moved, ...r.archivedElsewhere];
   return [...new Set(named.filter((s) => !planned.has(s.id)).map((s) => s.handle))].sort((a, b) =>
     a.localeCompare(b, "en", { numeric: true }),
@@ -419,7 +419,7 @@ function acceptanceRow(r: DoneRecord): string[] {
 
 /** spec-590 dec-2's words for the Specs Done before Start, named; nothing when there are none. */
 function doneEarlierLine(r: DoneRecord): string[] {
-  const earlier = (r.doneBeforeStart ?? []).map((s) => s.handle);
+  const earlier = r.doneBeforeStart.map((s) => s.handle);
   return earlier.length > 0 ? [`${DONE_BEFORE_START_TEXT}: ${namedList(earlier)}`] : [];
 }
 

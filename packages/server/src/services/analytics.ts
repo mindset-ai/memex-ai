@@ -878,14 +878,16 @@ export async function specAcVerificationForBriefs(
   if (ids.length === 0) return out;
   const idList = sql`${sql.param(ids)}::uuid[]`;
 
-  const totals = (await reader.execute(sql`
-    SELECT brief_id AS "briefId", count(*)::int AS total
+  // The active criteria themselves (a Spec has tens): their count is `total`, and only
+  // their handles may be named as failing.
+  const active = (await reader.execute(sql`
+    SELECT brief_id AS "briefId", seq
     FROM acs WHERE memex_id = ${memexId} AND brief_id = ANY(${idList}) AND status = 'active'
-    GROUP BY brief_id
-  `)) as unknown as Array<{ briefId: string; total: number }>;
-  const totalOf = new Map(totals.map((t) => [t.briefId, t.total]));
+  `)) as unknown as Array<{ briefId: string; seq: number }>;
+  const activeOf = new Map<string, Set<string>>(ids.map((id) => [id, new Set<string>()]));
+  for (const a of active) activeOf.get(a.briefId)?.add(`ac-${a.seq}`);
   for (const id of ids) {
-    const total = totalOf.get(id) ?? 0;
+    const total = activeOf.get(id)?.size ?? 0;
     out.set(id, { total, verified: 0, failing: 0, untested: total, failingAcs: [] });
   }
 
@@ -923,7 +925,7 @@ export async function specAcVerificationForBriefs(
   });
 
   const rows = await rollupByRef(reader, [...prefixOf.values()], retiredRefs, revised);
-  tallyRollup(out, prefixOf, rows);
+  tallyRollup(out, prefixOf, rows, activeOf);
   return out;
 }
 
@@ -975,11 +977,16 @@ async function rollupByRef(
   `)) as unknown as Array<{ ref: string; hasFail: boolean; hasPass: boolean }>;
 }
 
-/** Fold the per-ref verdicts into each Spec's counts and failing names (ac-N, by number). */
+/**
+ * Fold the per-ref verdicts into each Spec's counts and failing names (ac-N, by number). The
+ * counts are the per-Spec donut's, unchanged; a name is given only to an ACTIVE criterion, so
+ * a rejected or removed one with a red event still counts as before but is never named.
+ */
 function tallyRollup(
   out: Map<string, SpecAcVerification>,
   prefixOf: ReadonlyMap<string, string>,
   rows: ReadonlyArray<{ ref: string; hasFail: boolean; hasPass: boolean }>,
+  activeOf: ReadonlyMap<string, ReadonlySet<string>>,
 ): void {
   for (const [id, prefix] of prefixOf) {
     const mine = rows.filter((r) => r.ref.startsWith(prefix));
@@ -993,6 +1000,7 @@ function tallyRollup(
       untested: Math.max(0, prev.total - verified - failing.length),
       failingAcs: failing
         .map((r) => r.ref.slice(prefix.length))
+        .filter((handle) => activeOf.get(id)?.has(handle) ?? false)
         .sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
     });
   }

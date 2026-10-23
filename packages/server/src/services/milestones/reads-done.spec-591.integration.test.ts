@@ -22,8 +22,10 @@ import { ConflictError, ValidationError } from "../../types/errors.js";
 import {
   addMilestoneAc,
   changeMilestoneStage,
+  addSpecToMilestone,
   createMilestone,
   editMilestoneAcEvidence,
+  findMilestone,
   rankMilestone,
   settleIssue,
   settleLeftoverSpec,
@@ -218,6 +220,27 @@ describe("a Spec Done before Start (spec-590 dec-2)", () => {
     expect(m.acs[0]!.coveringSpecs).toEqual([
       expect.objectContaining({ handle: work.handle, verification: null, text: `From Specs: ${work.handle} · Done` }),
     ]);
+  });
+});
+
+describe("a Spec Done before Start that leaves after Start (spec-590 dec-2)", () => {
+  it("is not counted as moved, even once it is reopened elsewhere (ac-6)", async () => {
+    tagAc(AC(6));
+    const early = await seedSpec(fx.memexId, { status: "done", doneAt: new Date(Date.now() - 5 * DAY_MS) });
+    const work = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await newMilestone("leaver", [early, work]);
+    const other = await newMilestone("leaver-next", []);
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    // It leaves for the other milestone after Start (a spec_left / spec_joined pair) ...
+    await addSpecToMilestone(ctx, fx.memexId, await findMilestone(fx.memexId, other.handle), early.handle, "Tracked there", fx.actor.id);
+    // ... and is reopened there, so it no longer reads as Done before Start by its status.
+    await updateDocStatus(fx.memexId, early.id, "build", { ctx, reason: "More to do there" });
+    await finish(work);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "done");
+    const record = (await read(ms.id)).done!.record;
+    expect(record.moved).toEqual([]);
+    expect(record.delivered.map((x) => x.handle)).toEqual([work.handle]);
   });
 });
 
