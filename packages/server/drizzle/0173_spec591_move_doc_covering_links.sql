@@ -41,7 +41,7 @@
 -- GROWTH. None: the function deletes rows; it adds none.
 --
 -- Revert: drizzle/reverts/0173_spec591_move_doc_covering_links.revert.sql (restores 0163's
--- body; run it before 0172's and 0171's).
+-- body; run it after 0174's and before 0172's and 0171's).
 
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint

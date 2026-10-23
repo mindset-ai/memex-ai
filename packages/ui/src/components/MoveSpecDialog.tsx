@@ -207,6 +207,10 @@ export function MoveSpecDialog({
                   The Spec&apos;s handle changes in the destination, and public share links
                   are revoked.
                 </p>
+                {/* spec-591 dec-16: the move drops every tag (tags belong to one Memex). */}
+                <p className="text-xs text-muted">
+                  Its tags stay in this Memex, so it leaves any milestone it belongs to.
+                </p>
               </div>
             </>
           )}

@@ -378,6 +378,13 @@ export function acceptanceLabel(kind: MilestoneAcAcceptanceKind): string {
  */
 export const STATEMENT_EDITED_REASON = "statement edited";
 
+/**
+ * dec-16: the reason the `spec_left` row carries when a member Spec moves to another Memex
+ * (services/doc-move.ts). Sign off's Out of scope and the Done record read it as
+ * "Removed: moved to another Memex".
+ */
+export const MOVED_TO_ANOTHER_MEMEX_REASON = "moved to another Memex";
+
 /** dec-14: what an edit's reply says when it withdrew the AC's acceptance (MCP). */
 export const ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT =
   "The statement changed, so its acceptance was withdrawn: the AC is Open and needs accepting again on the milestone page.";

@@ -179,19 +179,35 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
   const leftMilestones = left.flatMap((id) => (bindings.has(id) ? [bindings.get(id) as BoundMilestone] : []));
   if (!joined && leftMilestones.length === 0) return { joined: null, left: [] };
 
-  const [spec] = await tx
-    .select({ id: documents.id, handle: documents.handle })
+  const [row] = await tx
+    .select({
+      id: documents.id,
+      handle: documents.handle,
+      title: documents.title,
+      status: documents.status,
+      statusChangedAt: documents.statusChangedAt,
+    })
     .from(documents)
     .where(and(eq(documents.id, change.specId), eq(documents.memexId, change.memexId), eq(documents.docType, "spec")))
     .limit(1);
-  if (!spec) return { joined: null, left: [] };
+  if (!row) return { joined: null, left: [] };
+  const spec = { id: row.id, handle: row.handle };
   if (joined) await refuseJoiningDone(tx, joined, spec.handle);
 
   const actor = await actorFor(tx, change.ctx);
   const reason = change.reason?.trim() ? change.reason.trim() : null;
   const asRef = (m: BoundMilestone) => ({ id: m.milestoneId, handle: m.handle });
   const rows = [
-    ...leftMilestones.map((m) => eventRow(change.memexId, asRef(m), actor, "spec_left", { spec, reason })),
+    // spec-591 dec-16: a spec_left row keeps the Spec as it was when it left (from_value), so
+    // the Done record can still name it, and tell whether it was Done before Start, once its
+    // documents row is out of reach: a Spec moved to another Memex (done-record.ts readLeft).
+    ...leftMilestones.map((m) =>
+      eventRow(change.memexId, asRef(m), actor, "spec_left", {
+        spec,
+        reason,
+        from: { title: row.title, status: row.status, statusChangedAt: row.statusChangedAt },
+      }),
+    ),
     ...(joined ? [eventRow(change.memexId, asRef(joined), actor, "spec_joined", { spec, reason })] : []),
   ];
   await tx.insert(milestoneEvents).values(rows);
