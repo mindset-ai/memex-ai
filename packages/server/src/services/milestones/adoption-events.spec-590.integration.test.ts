@@ -31,6 +31,7 @@ import {
 } from "./__test__/fixtures.js";
 
 const AC40 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-40";
+const AC57 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-57";
 
 // The milestone back-end names, read from the registry (never restated here).
 const REGISTERED_MILESTONE_OUTCOMES = BACKEND_EVENT_NAMES.filter((n) => n.startsWith("milestone."));
@@ -39,6 +40,9 @@ const TITLE = "Adoption events fixture";
 
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
+// ms-1 binds a tag one Spec already carries; ms-2 binds a new tag no Spec carries.
+let first: { handle: string };
+let second: { handle: string };
 const captured: ChangeEvent[] = [];
 let unsubscribe: () => void = () => {};
 
@@ -52,14 +56,14 @@ beforeAll(async () => {
   const tagId = await seedTag(fx.memexId, "adoption-first");
   const spec = await seedSpec(fx.memexId);
   await linkTag(fx.memexId, tagId, [spec.id]);
-  const first = await createMilestone(ctx, fx.memexId, {
+  first = await createMilestone(ctx, fx.memexId, {
     title: TITLE,
     ownerUserId: fx.actor.id,
     targetDate: "2026-12-01",
     tag: { kind: "existing", tagId },
   });
   await startMilestone(ctx, fx.memexId, first.handle);
-  const second = await createMilestone(ctx, fx.memexId, {
+  second = await createMilestone(ctx, fx.memexId, {
     title: `${TITLE} two`,
     ownerUserId: fx.actor.id,
     tag: { kind: "new", value: "adoption-second" },
@@ -76,7 +80,14 @@ afterAll(async () => {
   await cleanupMilestoneFixtures();
 });
 
-async function milestoneRows(timeoutMs = 3000) {
+type UsageRow = typeof usageEvents.$inferSelect;
+
+const createdHandle = (r: UsageRow) => ((r.props ?? {}) as Record<string, unknown>).handle;
+
+// The sink writes detached, so poll until every registered name has landed AND each
+// milestone created here has its own milestone.created row: one created row alone would
+// satisfy a name-only check while the other milestone's write is still in flight.
+async function milestoneRows(timeoutMs = 3000): Promise<UsageRow[]> {
   const start = Date.now();
   for (;;) {
     const rows = await db
@@ -84,10 +95,24 @@ async function milestoneRows(timeoutMs = 3000) {
       .from(usageEvents)
       .where(and(eq(usageEvents.memexId, fx.memexId), like(usageEvents.name, "milestone.%")));
     const landed = new Set(rows.map((r) => r.name));
-    const all = REGISTERED_MILESTONE_OUTCOMES.every((n) => landed.has(n));
+    const createdFor = new Set(rows.filter((r) => r.name === "milestone.created").map(createdHandle));
+    const all =
+      REGISTERED_MILESTONE_OUTCOMES.every((n) => landed.has(n)) &&
+      [first.handle, second.handle].every((h) => createdFor.has(h));
     if (all || Date.now() - start > timeoutMs) return rows;
     await new Promise((r) => setTimeout(r, 25));
   }
+}
+
+/**
+ * The milestone.created props for ONE milestone, picked by its handle (std-37: filter by
+ * the test's own ids). Two milestones are created above, and the rows come back in no
+ * guaranteed order, so "the first milestone.created row" may be either of them (t-38).
+ */
+function createdRowFor(rows: readonly UsageRow[], handle: string): Record<string, unknown> {
+  const row = rows.find((r) => r.name === "milestone.created" && createdHandle(r) === handle);
+  expect(row, `milestone.created for ${handle} never reached usage_events`).toBeDefined();
+  return (row!.props ?? {}) as Record<string, unknown>;
 }
 
 // An id (a UUID or an `ms-N` handle) or a count: what std-35 cl-5 lets a prop carry.
@@ -115,6 +140,7 @@ describe("spec-590 milestone adoption events: back-end names equal the bus emits
 
   it("the back-end sink mirrors each one into usage_events, with ids and counts only", async () => {
     tagAc(AC40);
+    tagAc(AC57);
     const rows = await milestoneRows();
     for (const name of REGISTERED_MILESTONE_OUTCOMES) {
       const row = rows.find((r) => r.name === name);
@@ -127,8 +153,24 @@ describe("spec-590 milestone adoption events: back-end names equal the bus emits
       }
       expect(JSON.stringify(props)).not.toContain(TITLE);
     }
-    const created = rows.find((r) => r.name === "milestone.created");
-    expect((created!.props as Record<string, unknown>).joinedSpecCount).toBe(1);
+    // Each milestone's own count: ms-1 joined the one Spec carrying its tag, ms-2 none.
+    expect(createdRowFor(rows, first.handle).joinedSpecCount).toBe(1);
+    expect(createdRowFor(rows, second.handle).joinedSpecCount).toBe(0);
+  });
+
+  // spec-590 t-38 (issue-9): two milestones are created here, so two milestone.created rows
+  // land, and a read with no ORDER BY may return them in either order (CI saw ms-2's first).
+  // So the lookup is checked against both orders of the same rows, without relying on any
+  // query plan or page layout: a lookup that takes the first milestone.created row reads
+  // ms-2's 0 for ms-1 in one of the two, the "expected +0 to be 1" CI saw.
+  it("reads each milestone's own milestone.created count, whatever order usage_events returns rows in", async () => {
+    tagAc(AC57);
+    tagAc(AC40);
+    const rows = await milestoneRows();
+    for (const ordered of [rows, [...rows].reverse()]) {
+      expect(createdRowFor(ordered, first.handle).joinedSpecCount).toBe(1);
+      expect(createdRowFor(ordered, second.handle).joinedSpecCount).toBe(0);
+    }
   });
 
   it("does not mirror a milestone action that is not on the whitelist (milestone.updated)", async () => {
