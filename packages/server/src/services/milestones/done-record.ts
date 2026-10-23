@@ -56,6 +56,10 @@ export interface StageMove {
   readonly from: string;
   readonly to: string;
   readonly at: Date;
+  /** The move's reason (always set on a backward move, dec-9); absent on a synthetic move. */
+  readonly reason?: string | null;
+  /** Who made it (the std-32 display snapshot). */
+  readonly by?: string | null;
 }
 
 /**
@@ -89,14 +93,23 @@ export function computeMilestoneTime(startedAt: Date, moves: readonly StageMove[
 
 type Reader = Pick<Tx, "select">;
 
-/** The milestone's stage moves, oldest first (a handful of rows; indexed by milestone). */
+/**
+ * The milestone's stage moves, oldest first, with each move's reason and who made it (a
+ * handful of rows; indexed by milestone). The reads (t-6) name a reopen's reason from them.
+ */
 export async function readStageMoves(reader: Reader, milestoneId: string): Promise<StageMove[]> {
   const rows = await reader
-    .select({ from: milestoneEvents.fromValue, to: milestoneEvents.toValue, at: milestoneEvents.createdAt })
+    .select({
+      from: milestoneEvents.fromValue,
+      to: milestoneEvents.toValue,
+      at: milestoneEvents.createdAt,
+      reason: milestoneEvents.reason,
+      by: milestoneEvents.actorName,
+    })
     .from(milestoneEvents)
     .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "stage_changed")))
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
-  return rows.map((r) => ({ from: stageOf(r.from), to: stageOf(r.to), at: r.at }));
+  return rows.map((r) => ({ from: stageOf(r.from), to: stageOf(r.to), at: r.at, reason: r.reason, by: r.by }));
 }
 
 function stageOf(value: unknown): string {
@@ -261,48 +274,96 @@ async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds
     .sort((a, b) => a.handle.localeCompare(b.handle, "en", { numeric: true }));
 }
 
+/** An issue on a member Spec, as the sign-off read lists it. */
+export interface IssueOnSpec {
+  readonly id: string;
+  readonly issue: string;
+  readonly onSpec: string;
+  readonly title: string;
+  readonly type: string;
+  readonly status: string;
+}
+
+/**
+ * The issues on the given Specs (retired ones excluded), in Spec then issue order: every
+ * open one, plus exactly the `settled` ones named (`issue-N` on a Spec handle), whatever
+ * their status now. ONE query; the settled pairs bound it, so no closed issue the
+ * milestone never settled is read (std-39).
+ */
+export async function readIssuesOnSpecs(
+  reader: Reader,
+  memexId: string,
+  specs: ReadonlyArray<{ id: string; handle: string }>,
+  settled: ReadonlyArray<{ issue: string; onSpec: string }> = [],
+): Promise<IssueOnSpec[]> {
+  if (specs.length === 0) return [];
+  const handleOf = new Map(specs.map((s) => [s.id, s.handle]));
+  const idOf = new Map(specs.map((s) => [s.handle, s.id]));
+  const pairs = settled.flatMap((p) => {
+    const docId = idOf.get(p.onSpec);
+    const seq = Number(p.issue.replace(/^issue-/, ""));
+    return docId && Number.isSafeInteger(seq) ? [sql`(${docId}::uuid, ${seq}::int)`] : [];
+  });
+  const named = pairs.length > 0 ? sql`(${issues.docId}, ${issues.seq}) IN (${sql.join(pairs, sql`, `)})` : sql`FALSE`;
+  const rows = await reader
+    .select({
+      id: issues.id,
+      seq: issues.seq,
+      docId: issues.docId,
+      title: issues.title,
+      type: issues.type,
+      status: issues.status,
+    })
+    .from(issues)
+    .where(
+      and(
+        eq(issues.memexId, memexId),
+        inArray(issues.docId, [...handleOf.keys()]),
+        sql`(${issues.status} = 'open' OR ${named})`,
+        isNull(issues.retiredAtVersion),
+      ),
+    )
+    .orderBy(asc(issues.docId), asc(issues.seq));
+  return rows
+    .map((r) => ({
+      id: r.id,
+      issue: `issue-${r.seq}`,
+      onSpec: handleOf.get(r.docId) as string,
+      title: r.title,
+      type: r.type,
+      status: r.status,
+    }))
+    .sort(
+      (a, b) =>
+        a.onSpec.localeCompare(b.onSpec, "en", { numeric: true }) || a.issue.localeCompare(b.issue, "en", { numeric: true }),
+    );
+}
+
 /** Open issues on the given Specs, as `issue-N on spec-M` (retired ones excluded). */
 export async function readOpenIssues(
   reader: Reader,
   memexId: string,
   specs: ReadonlyArray<{ id: string; handle: string }>,
 ): Promise<Array<{ issue: string; onSpec: string; title: string }>> {
-  if (specs.length === 0) return [];
-  const handleOf = new Map(specs.map((s) => [s.id, s.handle]));
-  const rows = await reader
-    .select({ seq: issues.seq, docId: issues.docId, title: issues.title })
-    .from(issues)
-    .where(
-      and(
-        eq(issues.memexId, memexId),
-        inArray(issues.docId, [...handleOf.keys()]),
-        eq(issues.status, "open"),
-        isNull(issues.retiredAtVersion),
-      ),
-    )
-    .orderBy(asc(issues.docId), asc(issues.seq));
-  return rows
-    .map((r) => ({ issue: `issue-${r.seq}`, onSpec: handleOf.get(r.docId) as string, title: r.title }))
-    .sort((a, b) => a.onSpec.localeCompare(b.onSpec, "en", { numeric: true }) || a.issue.localeCompare(b.issue, "en", { numeric: true }));
+  const rows = await readIssuesOnSpecs(reader, memexId, specs);
+  return rows.map(({ issue, onSpec, title }) => ({ issue, onSpec, title }));
 }
 
 type SettledIssue = DoneRecord["issues"]["settled"][number];
 
-/** t-4's issue_settled rows here, the latest per issue; an issue open again reads as open. */
-async function readSettledIssues(
-  tx: Tx,
-  milestoneId: string,
-  open: ReadonlyArray<{ issue: string; onSpec: string }>,
-): Promise<SettledIssue[]> {
-  const rows = await tx
+/** A settled issue as its history row records it, with a new Spec's destination milestone. */
+export type SettledIssueRow = SettledIssue & { readonly inMilestone: string | null };
+
+/** t-4's issue_settled rows here, the latest per issue (`onSpec/issue`), oldest first. */
+export async function readSettledRows(reader: Reader, milestoneId: string): Promise<SettledIssueRow[]> {
+  const rows = await reader
     .select({ spec: milestoneEvents.specHandle, to: milestoneEvents.toValue, reason: milestoneEvents.reason })
     .from(milestoneEvents)
     .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "issue_settled")))
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
-  const stillOpen = new Set(open.map((o) => `${o.onSpec}/${o.issue}`));
-  const latest = new Map<string, SettledIssue>();
+  const latest = new Map<string, SettledIssueRow>();
   for (const r of rows) {
-    const to = (r.to ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
+    const to = (r.to ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown };
     if (typeof to.issue !== "string" || !isSettleAction(to.action)) continue;
     const onSpec = r.spec ?? "";
     latest.set(`${onSpec}/${to.issue}`, {
@@ -312,9 +373,28 @@ async function readSettledIssues(
       reason: r.reason,
       task: typeof to.task === "string" ? to.task : null,
       spec: typeof to.spec === "string" ? to.spec : null,
+      inMilestone: to.action === "spec" && typeof to.milestone === "string" ? to.milestone : null,
     });
   }
-  return [...latest.entries()].filter(([key]) => !stillOpen.has(key)).map(([, v]) => v);
+  return [...latest.values()];
+}
+
+/** The settled rows whose issue is not open again (an issue open again reads as open). */
+export function stillSettled<T extends { issue: string; onSpec: string }>(
+  settled: readonly T[],
+  open: ReadonlyArray<{ issue: string; onSpec: string }>,
+): T[] {
+  const stillOpen = new Set(open.map((o) => `${o.onSpec}/${o.issue}`));
+  return settled.filter((s) => !stillOpen.has(`${s.onSpec}/${s.issue}`));
+}
+
+/** The record's settled issues: the latest row per issue, not open again, in the record's shape. */
+async function readSettledIssues(
+  tx: Tx,
+  milestoneId: string,
+  open: ReadonlyArray<{ issue: string; onSpec: string }>,
+): Promise<SettledIssue[]> {
+  return stillSettled(await readSettledRows(tx, milestoneId), open).map(({ inMilestone: _dest, ...row }) => row);
 }
 
 function isSettleAction(v: unknown): v is SettledIssue["action"] {
@@ -377,6 +457,35 @@ async function readPeopleAndPlan(tx: Tx, milestoneId: string) {
   };
 }
 
+/** What has left the milestone's scope since Start, and the live members it still has. */
+export interface Descoped extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved"> {
+  /** Every Spec carrying the tag and not archived, by handle. */
+  readonly live: ReadonlyArray<{ id: string; handle: string; title: string; status: string }>;
+}
+
+/**
+ * The Done record's scope buckets, read once for the record AND for sign-off's Out of
+ * scope list (t-6), so the two can never disagree: won't do and archived elsewhere (each
+ * member archived since Start, told apart by its latest spec_archived row), and moved (a
+ * spec_left paired with a spec_joined elsewhere). Up to three queries, none per Spec.
+ */
+export async function readDescoped(
+  tx: Tx,
+  memexId: string,
+  m: Pick<LockedMilestone, "id" | "tagId">,
+): Promise<Descoped> {
+  const members = await readMembers(tx, memexId, m);
+  const live = members.filter((s) => s.archivedAt === null);
+  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart);
+  const archiveEvents = await latestArchiveEvents(tx, m.id, archivedSinceStart.map((s) => s.id));
+  const archived = archivedSinceStart.filter((s) => archiveEvents.has(s.id));
+  return {
+    live,
+    ...splitArchived(archived, archiveEvents),
+    moved: await readMoved(tx, memexId, m.id, members.map((s) => s.id)),
+  };
+}
+
 /**
  * Build the Done record for `m` at `doneAt`, inside the Mark done transaction (after its
  * locks and its readiness check). Read-only; the caller writes it with done_at and the
@@ -389,11 +498,7 @@ export async function buildDoneRecord(
   doneAt: { readonly at: Date; readonly iso: string },
 ): Promise<DoneRecord> {
   const startedAt = m.startedAt as Date;
-  const members = await readMembers(tx, memexId, m);
-  const live = members.filter((s) => s.archivedAt === null);
-  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart);
-  const archiveEvents = await latestArchiveEvents(tx, m.id, archivedSinceStart.map((s) => s.id));
-  const archived = archivedSinceStart.filter((s) => archiveEvents.has(s.id));
+  const { live, wontDo, archivedElsewhere, moved } = await readDescoped(tx, memexId, m);
   const open = await readOpenIssues(tx, memexId, live);
   const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
   const moves = await readStageMoves(tx, m.id);
@@ -401,8 +506,9 @@ export async function buildDoneRecord(
     doneAt: doneAt.iso,
     originalPlan,
     delivered: live.map(specOf),
-    ...splitArchived(archived, archiveEvents),
-    moved: await readMoved(tx, memexId, m.id, members.map((s) => s.id)),
+    wontDo,
+    moved,
+    archivedElsewhere,
     issues: {
       settled: await readSettledIssues(tx, m.id, open),
       open: open.map(({ issue, onSpec }) => ({ issue, onSpec })),

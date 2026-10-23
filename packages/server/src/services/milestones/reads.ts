@@ -33,9 +33,29 @@
 // in one transaction on ONE pooled connection, so a page read never takes the pool; its
 // history is the latest 10 plus a count, and the rest pages through
 // listMilestoneHistory at a bounded page size and a capped page number.
+//
+// SPEC-591 (t-6). Sign off and Done read more, never per row:
+//   - every AC carries its covering Specs and live evidence notes (dec-7) from correlated
+//     subqueries inside the SAME AC statement, keyed by the AC (milestone_ac_specs'
+//     unique (milestone_ac_id, spec_id), milestone_ac_evidence's milestone_ac_id index),
+//     so Plan and In progress keep their six statements; soft-deleted notes are left out;
+//   - Sign off and Done add their stage reads (stage-reads.ts) in the same transaction,
+//     and, after it, the leftovers' pauses and the covering Specs' AC state (once per
+//     distinct covering Spec, never per AC; dec-2);
+//   - the Done record is the milestones row's done_record, read with the head (dec-10);
+//   - the listing takes a stage: Priorities (no stage) leaves Done out, `done` lists Done
+//     milestones newest first with their counts read from done_record in SQL, and every
+//     listing, an empty one included, is ONE statement carrying the count of Done
+//     milestones for the Done tab and the MCP pointer line.
 
 import { and, asc, desc, eq, isNull, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
+import {
+  compareBoardOrder,
+  MILESTONE_HISTORY_PAGE_SIZE_MAX,
+  MILESTONE_STAGES,
+  type DoneRecord,
+  type SpecPhase,
+} from "@memex/shared";
 import { db, runWithMemexId, type Db } from "../../db/connection.js";
 import {
   docSections,
@@ -53,10 +73,31 @@ import {
   type MilestoneStage,
 } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
+import { doneRecordColumn } from "./done-record.js";
+import {
+  doneView,
+  readCoveringVerification,
+  readLeftoverPauses,
+  readStageParts,
+  signOffView,
+  timeView,
+  type MilestoneDoneView,
+  type MilestoneSignOffView,
+  type MilestoneTimeView,
+  type StageMember,
+} from "./stage-reads.js";
 import {
   DONE_BEFORE_START_TEXT,
+  NO_EVIDENCE_TEXT,
+  acceptanceLabel,
+  coveringSpecText,
+  daysEarly,
   daysToTarget,
+  doneSummaryTexts,
+  evidenceNoteText,
+  exceptionText,
   formatDaysToTarget,
+  formatInstantDate,
   formatOriginalPlan,
   formatPlanWarning,
   formatScope,
@@ -64,7 +105,20 @@ import {
   formatTargetLabel,
   milestoneStartBlockers,
   milestoneStatusText,
+  type CoveringVerification,
+  type MilestoneAcAcceptanceKind,
 } from "./text.js";
+
+export type {
+  MilestoneDoneView,
+  MilestoneLeftoverSpec,
+  MilestoneOutOfScopeSpec,
+  MilestoneSignOffIssue,
+  MilestoneSignOffView,
+  MilestoneSinceDone,
+  MilestoneTimeView,
+} from "./stage-reads.js";
+export type { CoveringVerification, DoneRecordRows, MilestoneAcAcceptanceKind } from "./text.js";
 
 // ── constants ───────────────────────────────────────────────────────────────
 
@@ -142,11 +196,43 @@ export interface MilestoneSpecsDone {
   doneEarlier: number;
 }
 
+/**
+ * spec-591 (dec-10): a Done milestone's row on the Done tab, its counts read from its
+ * done_record in the listing's one statement, and the words the row shows.
+ */
+export interface MilestoneDoneSummary {
+  /** "24 Oct 2026". */
+  doneDateText: string;
+  planned: number;
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  archivedElsewhere: number;
+  /** Milestone ACs accepted with an exception. */
+  exceptions: number;
+  reopenCount: number;
+  elapsedDays: number;
+  activeDays: number;
+  /** Whole days from the done date to the target: positive early, negative late. */
+  daysEarly: number;
+  /** "3 days early" / "2 days late" / "On target". */
+  targetText: string;
+  /** "Planned n · delivered n · n won't do · n moved" (" · n archived elsewhere" when any). */
+  summaryText: string;
+  /** "2 exceptions", or null when there are none. */
+  exceptionsText: string | null;
+  /** "reopened once" / "reopened 2×", or null. */
+  reopenedText: string | null;
+}
+
 export interface MilestoneListItem {
   id: string;
   handle: string;
   title: string;
-  /** 1-based priority position in the ranked list. */
+  /**
+   * 1-based position in this listing: the priority position in Priorities (no stage) and
+   * within a stage filter's rank order; for `stage: 'done'`, newest first.
+   */
   position: number;
   rankKey: string;
   stage: MilestoneStage;
@@ -160,8 +246,30 @@ export interface MilestoneListItem {
   tag: MilestoneTagRef;
   specCounts: MilestonePhaseCounts;
   specsDone: MilestoneSpecsDone;
-  /** In progress: days to target / Due today / Overdue; Plan: Ready to start / No Specs yet / Needs a target date. */
+  /**
+   * In progress and Sign off: days to target / Due today / Overdue; Plan: Ready to start /
+   * No Specs yet / Needs a target date; Done: "Done 24 Oct 2026".
+   */
   statusText: string;
+  /** spec-591: the current completion while Done; null otherwise. */
+  doneAt: Date | null;
+  /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
+  done: MilestoneDoneSummary | null;
+}
+
+/** The listing options: a stage filter (dec-10) and the clock. */
+export interface MilestoneListOptions extends MilestoneReadOptions {
+  /** One of the four stages. Absent: Priorities, every milestone not Done, in rank order. */
+  stage?: MilestoneStage;
+}
+
+/** A listing, with the count of Done milestones the Done tab and the MCP pointer line show. */
+export interface MilestoneList {
+  /** The stage asked for; null for Priorities. */
+  stage: MilestoneStage | null;
+  items: MilestoneListItem[];
+  /** Live (not archived) Done milestones in the Memex, whatever the listing. */
+  doneCount: number;
 }
 
 export interface MilestoneSection {
@@ -174,6 +282,32 @@ export interface MilestoneSection {
   content: string;
 }
 
+/** spec-591 dec-2 / dec-7: a Spec linked as covering a milestone AC, with its AC state. */
+export interface MilestoneAcCoveringSpec {
+  id: string;
+  handle: string;
+  title: string;
+  phase: SpecPhase;
+  /** False once the Spec no longer carries the milestone's tag, or is archived: "left the milestone". */
+  member: boolean;
+  /** The Spec's AC state from the existing per-Spec verification; null once it has left. */
+  verification: CoveringVerification | null;
+  /** "From Specs: spec-395 · Done · 14 of 14 ACs verified" (failing named) / "… · left the milestone". */
+  text: string;
+}
+
+/** spec-591 dec-7: an evidence note that has not been removed (a removed one leaves the page). */
+export interface MilestoneAcEvidenceNote {
+  id: string;
+  body: string;
+  /** The author, the only person who may remove it (std-32 snapshot for the name). */
+  authorUserId: string | null;
+  authorName: string | null;
+  createdAt: Date;
+  /** "Added by <name>, <date>: <note>". */
+  text: string;
+}
+
 export interface MilestoneAcView {
   id: string;
   seq: number;
@@ -183,7 +317,22 @@ export interface MilestoneAcView {
   status: string;
   acceptedBy: string | null;
   acceptedAt: Date | null;
+  /** The accepter's optional note. */
   note: string | null;
+  /** spec-591 dec-7: set only on an AC accepted with an exception. */
+  exception: string | null;
+  /** spec-591: open, accepted, or accepted with an exception (from accepted_at and exception). */
+  acceptance: MilestoneAcAcceptanceKind;
+  /** The status pill: "Open" / "Accepted" / "Accepted with exception". */
+  acceptanceLabel: string;
+  /** spec-591: covering Specs, by handle. Never decides the acceptance (dec-2). */
+  coveringSpecs: MilestoneAcCoveringSpec[];
+  /** spec-591: live evidence notes, oldest first. */
+  evidence: MilestoneAcEvidenceNote[];
+  /** The evidence lines as shown: covering Specs, then notes, or "No evidence yet. The owner accepts it." */
+  evidenceLines: string[];
+  /** "Exception: <text>", or null. */
+  exceptionText: string | null;
 }
 
 export interface MilestoneSpecView {
@@ -251,7 +400,7 @@ export interface MilestoneHistoryEvent {
   reasonAddedAt: Date | null;
 }
 
-export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone"> {
+export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone" | "done"> {
   archivedAt: Date | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
@@ -265,6 +414,14 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "s
   /** What Start still needs, one line each, Spec first. Empty when ready (or started). */
   startBlockers: string[];
   history: { events: MilestoneHistoryEvent[]; total: number; remaining: number };
+  /** spec-591: the current completion while Done; null otherwise. */
+  doneAt: Date | null;
+  /** spec-591 dec-9: elapsed and active time and reopens, in Sign off and Done; null before. */
+  time: MilestoneTimeView | null;
+  /** spec-591: the Sign off view, in Sign off only. */
+  signOff: MilestoneSignOffView | null;
+  /** spec-591 dec-10: the frozen record and its words, in Done only. */
+  done: MilestoneDoneView | null;
 }
 
 export interface MilestoneHistoryPage {
@@ -287,14 +444,30 @@ function countSpecsDone(counts: MilestonePhaseCounts, doneEarlier: number): Mile
 
 // ── the ranked list ─────────────────────────────────────────────────────────
 
+interface DoneCounts {
+  planned: number;
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  archivedElsewhere: number;
+  exceptions: number;
+  reopenCount: number;
+  elapsedDays: number;
+  activeDays: number;
+  targetDate: string | null;
+}
+
 interface ListRow {
-  id: string;
+  done_count: number;
+  id: string | null;
   handle: string;
   title: string;
   rank_key: string;
   stage: MilestoneStage;
   target_date: string | null;
   started_at: Date | string | null;
+  done_at: Date | string | null;
+  done_counts: DoneCounts | null;
   tag_id: string;
   tag_scope: string | null;
   tag_value: string;
@@ -311,27 +484,74 @@ interface ListRow {
 
 const toDate = (v: Date | string | null): Date | null => (v === null ? null : new Date(v));
 
+/** A stage filter's value: one of the four stages, or a ValidationError naming them. */
+function cleanStage(stage: unknown): MilestoneStage | null {
+  if (stage === undefined || stage === null) return null;
+  if (typeof stage !== "string" || !MILESTONE_STAGES.some((s) => s.key === stage)) {
+    throw new ValidationError(`stage must be one of ${MILESTONE_STAGES.map((s) => s.key).join(", ")}`);
+  }
+  return stage as MilestoneStage;
+}
+
 /**
- * The Milestones page and list({ of: 'milestones' }): every milestone in the Memex that
- * is not archived, in priority order (rank_key by bytes, then id), with stage, target,
- * owner, assignees, Spec counts by phase and the status text. ONE statement, however
- * many milestones (ac-28).
+ * The Milestones page and list({ of: 'milestones' }): the milestones of the Memex that
+ * are not archived, by stage (dec-10), each with stage, target, owner, assignees, Spec
+ * counts by phase and the status text, and the count of Done milestones.
+ *   - No stage: Priorities, every milestone NOT Done, in priority order (rank_key by bytes,
+ *     then id).
+ *   - plan | in_progress | sign_off: that stage only, in priority order.
+ *   - done: Done milestones, newest first by done_at, each with its Done tab counts read
+ *     from its done_record.
+ * ONE statement, however many milestones, an empty listing included (ac-28, std-39). A
+ * stage outside the four is a ValidationError.
  */
-export async function listMilestones(
-  memexId: string,
-  opts: MilestoneReadOptions = {},
-): Promise<MilestoneListItem[]> {
+export async function getMilestoneList(memexId: string, opts: MilestoneListOptions = {}): Promise<MilestoneList> {
+  const stage = cleanStage(opts.stage);
   const now = opts.now ?? new Date();
   const rows = await runWithMemexId(
     memexId,
-    async () => (await db.execute(listStatement(memexId))) as unknown as ListRow[],
+    async () => (await db.execute(listStatement(memexId, stage))) as unknown as ListRow[],
   );
-  return rows.map((r, i) => toListItem(r, i + 1, now));
+  // The Done count comes on every row, and on a lone all-null row when the listing is empty.
+  const items = rows.filter((r) => r.id !== null).map((r, i) => toListItem(r, i + 1, now));
+  return { stage, items, doneCount: rows[0]?.done_count ?? 0 };
+}
+
+/** Priorities, or one stage (getMilestoneList's items): the list the spec-590 surfaces read. */
+export async function listMilestones(memexId: string, opts: MilestoneListOptions = {}): Promise<MilestoneListItem[]> {
+  return (await getMilestoneList(memexId, opts)).items;
 }
 
 // The list's aliases, for the shared done-before-start predicate.
 const LIST_SPEC = { status: sql.raw("s.status"), statusChangedAt: sql.raw("s.status_changed_at") };
 const LIST_STARTED_AT = sql.raw("m.started_at");
+
+// A Done milestone's Done tab counts, read from its done_record in SQL so the listing never
+// carries the record itself (a few KB each) or reads anything per row. A record missing a
+// key reads as zero.
+const DONE_COUNTS = sql.raw(`
+  CASE WHEN m.done_record IS NULL THEN NULL ELSE json_build_object(
+    'planned', coalesce(jsonb_array_length(m.done_record->'originalPlan'->'specs'), 0),
+    'delivered', coalesce(jsonb_array_length(m.done_record->'delivered'), 0),
+    'wontDo', coalesce(jsonb_array_length(m.done_record->'wontDo'), 0),
+    'moved', coalesce(jsonb_array_length(m.done_record->'moved'), 0),
+    'archivedElsewhere', coalesce(jsonb_array_length(m.done_record->'archivedElsewhere'), 0),
+    'exceptions', (SELECT count(*)::int FROM jsonb_array_elements(
+                      CASE WHEN jsonb_typeof(m.done_record->'acs') = 'array' THEN m.done_record->'acs' ELSE '[]'::jsonb END) a
+                    WHERE a->>'exception' IS NOT NULL),
+    'reopenCount', coalesce((m.done_record->'time'->>'reopenCount')::int, 0),
+    'elapsedDays', coalesce((m.done_record->'time'->>'elapsedDays')::int, 0),
+    'activeDays', coalesce((m.done_record->'time'->>'activeDays')::int, 0),
+    'targetDate', m.done_record->>'targetDate'
+  ) END`);
+
+function stageWhere(stage: MilestoneStage | null): SQL {
+  return stage === null ? sql`m.stage <> 'done'` : sql`m.stage = ${stage}`;
+}
+
+function stageOrder(stage: MilestoneStage | null): SQL {
+  return stage === "done" ? sql`l.done_at DESC, l.id` : sql`l.rank_key COLLATE "C", l.id`;
+}
 
 // One statement. Each milestone's Spec counts and assignees come from a LATERAL
 // aggregate keyed on that milestone's own tag and id, so the links are reached through
@@ -342,10 +562,21 @@ const LIST_STARTED_AT = sql.raw("m.started_at");
 // join repeats the memex_id equality, so no row of another Memex can be joined in even
 // if an id were ever shared (defence in depth behind RLS). rank_key is COLLATE "C";
 // the ORDER BY says so explicitly.
-function listStatement(memexId: string) {
+//
+// spec-591: the listing hangs off a one-row count of the Memex's Done milestones, LEFT
+// JOINed, so the count arrives on every row and, when the listing is empty, on one
+// all-null row: one statement either way.
+function listStatement(memexId: string, stage: MilestoneStage | null) {
   return sql`
+    SELECT c.done_count, l.*
+      FROM (SELECT count(*)::int AS done_count
+              FROM milestones dm
+              JOIN documents dd ON dd.id = dm.document_id AND dd.memex_id = dm.memex_id
+             WHERE dm.memex_id = ${memexId}::uuid AND dm.stage = 'done' AND dd.archived_at IS NULL) c
+      LEFT JOIN LATERAL (
     SELECT d.id, d.handle, d.title, m.rank_key, m.stage, m.target_date::text AS target_date,
-           m.started_at, t.id AS tag_id, t.scope AS tag_scope, t.value AS tag_value,
+           m.started_at, m.done_at, ${DONE_COUNTS} AS done_counts,
+           t.id AS tag_id, t.scope AS tag_scope, t.value AS tag_value,
            CASE WHEN o.id IS NULL THEN NULL ELSE
              json_build_object('userId', o.id, 'name', o.name,
                                'avatarLabel', o.avatar_label, 'avatarColor', o.avatar_color)
@@ -378,8 +609,21 @@ function listStatement(memexId: string) {
           JOIN users u ON u.id = a.user_id
          WHERE a.milestone_id = m.document_id AND a.memex_id = m.memex_id
       ) people
-     WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL
-     ORDER BY m.rank_key COLLATE "C", m.document_id`;
+     WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL AND ${stageWhere(stage)}
+      ) l ON TRUE
+     ORDER BY ${stageOrder(stage)}`;
+}
+
+function toDoneSummary(counts: DoneCounts | null, doneAt: Date | null): MilestoneDoneSummary | null {
+  if (!counts || !doneAt) return null;
+  const early = counts.targetDate ? daysEarly(counts.targetDate, doneAt) : 0;
+  const { targetDate: _target, ...n } = counts;
+  return {
+    doneDateText: formatInstantDate(doneAt),
+    ...n,
+    daysEarly: early,
+    ...doneSummaryTexts({ ...n, daysEarly: early }),
+  };
 }
 
 function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem {
@@ -392,8 +636,9 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     total: r.total,
   };
   const specsDone = countSpecsDone(specCounts, r.done_earlier);
+  const doneAt = toDate(r.done_at);
   return {
-    id: r.id,
+    id: r.id as string,
     handle: r.handle,
     title: r.title,
     position,
@@ -408,9 +653,11 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     specCounts,
     specsDone,
     statusText: milestoneStatusText(
-      { stage: r.stage, countedSpecs: specsDone.total, targetDate: r.target_date },
+      { stage: r.stage, countedSpecs: specsDone.total, targetDate: r.target_date, doneAt },
       now,
     ),
+    doneAt,
+    done: toDoneSummary(r.done_counts, doneAt),
   };
 }
 
@@ -418,15 +665,21 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
 
 /**
  * One milestone (the page, `get ms-N`): the need's sections and references, the
- * milestone ACs, the member Specs in board order, the original plan, the progress
- * facts, the Plan warning, what Start still needs, and the latest 10 history events
- * with the count of the rest. Null when the id is not a milestone of this Memex,
- * including an id that is not a UUID at all. Archived milestones are returned (with
- * archivedAt); the caller decides how to show them. The Milestones switch is the
- * caller's check (t-12 / t-13), not this module's.
+ * milestone ACs with their covering Specs and evidence, the member Specs in board order,
+ * the original plan, the progress facts, the Plan warning, what Start still needs, and
+ * the latest 10 history events with the count of the rest. In Sign off it adds the Sign
+ * off view (signOff) and the time; when Done, the frozen record and its words (done) and
+ * the time. Null when the id is not a milestone of this Memex, including an id that is
+ * not a UUID at all. Archived milestones are returned (with archivedAt); the caller
+ * decides how to show them. The Milestones switch is the caller's check (t-12 / t-13),
+ * not this module's.
  *
- * The six reads run one after another in ONE transaction, so a page read holds one
- * pooled connection (never the pool) and sees one consistent snapshot.
+ * The reads run one after another in ONE transaction, so a page read holds one pooled
+ * connection (never the pool) and sees one consistent snapshot: spec-590's six in Plan
+ * and In progress, plus the stage's own in Sign off and Done (stage-reads.ts). After it,
+ * still one statement at a time, come the paused leftovers' pauses and the covering
+ * Specs' AC state (once per distinct covering Spec, never per AC; dec-2), which no state
+ * of theirs lets decide an acceptance.
  */
 export async function getMilestone(
   memexId: string,
@@ -435,34 +688,47 @@ export async function getMilestone(
 ): Promise<MilestoneDetail | null> {
   if (!UUID.test(milestoneId)) return null;
   const now = opts.now ?? new Date();
-  return runWithMemexId(memexId, () =>
-    db.transaction(async (tx) => {
+  return runWithMemexId(memexId, async () => {
+    const read = await db.transaction(async (tx) => {
       const head = await readHead(tx, memexId, milestoneId);
       if (!head) return null;
       const sections = await readSections(tx, memexId, milestoneId);
-      const acs = await readAcs(tx, memexId, milestoneId);
+      const acs = await readAcs(tx, memexId, milestoneId, head.tag.id);
       const specRows = await readMemberSpecs(tx, memexId, milestoneId);
       const assignees = await readAssignees(tx, memexId, milestoneId);
       const history = await readLatestHistory(tx, memexId, milestoneId);
-      return toDetail(head, { sections, acs, specRows, assignees, history }, now);
-    }),
-  );
+      const stage = await readStageParts(tx, memexId, { id: head.id, tagId: head.tag.id, stage: head.stage }, specRows);
+      return { head, parts: { sections, acs, specRows, assignees, history, stage } };
+    });
+    if (!read) return null;
+    const pauses = await readLeftoverPauses(memexId, read.head.stage, read.parts.specRows);
+    const covering = read.parts.acs.flatMap((a) => (a.covers ?? []).filter((c) => c.member).map((c) => c.id));
+    const verification = await readCoveringVerification(memexId, covering);
+    return toDetail(read.head, { ...read.parts, pauses, verification }, now);
+  });
 }
 
-function toDetail(
-  head: Head,
-  parts: {
-    sections: MilestoneSection[];
-    acs: MilestoneAcView[];
-    specRows: MemberSpecRow[];
-    assignees: MilestonePerson[];
-    history: MilestoneDetail["history"];
-  },
-  now: Date,
-): MilestoneDetail {
+interface DetailParts {
+  sections: MilestoneSection[];
+  acs: AcRow[];
+  specRows: MemberSpecRow[];
+  assignees: MilestonePerson[];
+  history: MilestoneDetail["history"];
+  stage: Awaited<ReturnType<typeof readStageParts>>;
+  pauses: Awaited<ReturnType<typeof readLeftoverPauses>>;
+  verification: ReadonlyMap<string, CoveringVerification>;
+}
+
+function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
   const specs = inBoardOrder(parts.specRows.map(toSpecView));
-  const facts = computeFacts(head, specs, parts.acs, now);
+  const acs = parts.acs.map((a) => toAcView(a, parts.verification, now));
+  const facts = computeFacts(head, specs, acs, now);
   const counted = facts.specsDone.total;
+  const doneRecord = doneRecordColumn.read(head.doneRecord);
+  // Leftovers follow the board, as the Specs list does.
+  const members = [...parts.specRows].sort((a, b) =>
+    compareBoardOrder({ id: a.id, boardKey: a.boardKey ?? "" }, { id: b.id, boardKey: b.boardKey ?? "" }),
+  );
   return {
     id: head.id,
     handle: head.handle,
@@ -476,10 +742,13 @@ function toDetail(
     owner: head.owner,
     assignees: parts.assignees,
     tag: head.tag,
-    statusText: milestoneStatusText({ stage: head.stage, countedSpecs: counted, targetDate: head.targetDate }, now),
+    statusText: milestoneStatusText(
+      { stage: head.stage, countedSpecs: counted, targetDate: head.targetDate, doneAt: head.doneAt },
+      now,
+    ),
     sections: parts.sections,
     references: head.references,
-    acs: parts.acs,
+    acs,
     specs,
     originalPlan: toOriginalPlanView(head),
     facts,
@@ -487,11 +756,16 @@ function toDetail(
     startBlockers:
       head.stage === "plan" ? milestoneStartBlockers({ countedSpecs: counted, targetDate: head.targetDate }) : [],
     history: parts.history,
+    doneAt: head.doneAt,
+    time: timeView(head.startedAt, parts.stage.moves, now),
+    signOff: signOffView(parts.stage, members, acs, parts.pauses, now),
+    done: doneView({ ...head, doneRecord }, parts.stage),
   };
 }
 
 // The milestone row with its document, bound tag and owner. Drizzle returns the nested
-// owner as null when the left join finds no user.
+// owner as null when the left join finds no user. done_at and done_record are the current
+// completion (dec-10): the Done record is this one row.
 async function readHead(tx: Db, memexId: string, milestoneId: string) {
   const [row] = await tx
     .select({
@@ -505,6 +779,8 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       startedAt: milestones.startedAt,
       originalPlan: milestones.originalPlan,
       references: milestones.references,
+      doneAt: milestones.doneAt,
+      doneRecord: milestones.doneRecord,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
       owner: { userId: users.id, name: users.name, avatarLabel: users.avatarLabel, avatarColor: users.avatarColor },
     })
@@ -537,8 +813,67 @@ async function readSections(tx: Db, memexId: string, milestoneId: string): Promi
     .orderBy(asc(docSections.position), asc(docSections.seq));
 }
 
-async function readAcs(tx: Db, memexId: string, milestoneId: string): Promise<MilestoneAcView[]> {
-  const rows = await tx
+interface CoverRow {
+  id: string;
+  handle: string;
+  title: string;
+  phase: string;
+  member: boolean;
+}
+
+interface NoteRow {
+  id: string;
+  body: string;
+  authorUserId: string | null;
+  authorName: string | null;
+  createdAt: string;
+}
+
+interface AcRow {
+  id: string;
+  seq: number;
+  statement: string;
+  status: string;
+  acceptedBy: string | null;
+  acceptedAt: Date | null;
+  note: string | null;
+  exception: string | null;
+  covers: CoverRow[] | null;
+  notes: NoteRow[] | null;
+}
+
+// The milestone's ACs, each with its covering Specs and its live evidence notes (spec-591
+// dec-7), in ONE statement: two correlated subqueries per AC row, keyed by the AC through
+// milestone_ac_specs (milestone_ac_id, spec_id) and milestone_ac_evidence (milestone_ac_id),
+// each repeating the memex_id equality. A covering Spec is a member while it carries the
+// milestone's tag and is not archived; otherwise it has left the milestone, and keeps its
+// link (dec-7). A removed note (removed_at set) is left out: it leaves the page and stays
+// in the audit trail.
+// The outer row's columns, qualified: Drizzle writes a one-table select's columns bare, which
+// a correlated subquery joining tables of its own would read as ambiguous.
+const AC_ID = sql.raw(`"milestone_acs"."id"`);
+const AC_MEMEX = sql.raw(`"milestone_acs"."memex_id"`);
+
+async function readAcs(tx: Db, memexId: string, milestoneId: string, tagId: string): Promise<AcRow[]> {
+  const covers = sql<CoverRow[] | null>`(
+    SELECT json_agg(json_build_object(
+             'id', s.id, 'handle', s.handle, 'title', s.title, 'phase', s.status,
+             'member', s.archived_at IS NULL AND EXISTS (
+               SELECT 1 FROM document_tags dt
+                WHERE dt.memex_id = l.memex_id AND dt.document_id = s.id AND dt.tag_id = ${tagId}::uuid))
+           ORDER BY s.handle)
+      FROM milestone_ac_specs l
+      JOIN documents s ON s.id = l.spec_id AND s.memex_id = l.memex_id
+     WHERE l.milestone_ac_id = ${AC_ID} AND l.memex_id = ${AC_MEMEX})`;
+  const notes = sql<NoteRow[] | null>`(
+    SELECT json_agg(json_build_object(
+             'id', e.id, 'body', e.body, 'authorUserId', e.actor_user_id,
+             'authorName', e.actor_name, 'createdAt', e.created_at)
+           ORDER BY e.created_at, e.id)
+      FROM milestone_ac_evidence e
+     WHERE e.milestone_ac_id = ${AC_ID} AND e.memex_id = ${AC_MEMEX}
+       AND e.removed_at IS NULL)`;
+  return tx
     .select({
       id: milestoneAcs.id,
       seq: milestoneAcs.seq,
@@ -547,25 +882,50 @@ async function readAcs(tx: Db, memexId: string, milestoneId: string): Promise<Mi
       acceptedBy: milestoneAcs.acceptedBy,
       acceptedAt: milestoneAcs.acceptedAt,
       note: milestoneAcs.note,
+      exception: milestoneAcs.exception,
+      covers,
+      notes,
     })
     .from(milestoneAcs)
     .where(and(eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.milestoneId, milestoneId)))
     .orderBy(asc(milestoneAcs.seq));
-  return rows.map((r) => ({ ...r, handle: `ac-${r.seq}` }));
 }
 
-interface MemberSpecRow {
-  id: string;
-  handle: string;
-  title: string;
-  status: string;
-  boardKey: string | null;
-  doneBeforeStart: boolean;
+const byHandle = (a: { handle: string }, b: { handle: string }) =>
+  a.handle.localeCompare(b.handle, "en", { numeric: true });
+
+function toAcView(r: AcRow, verification: ReadonlyMap<string, CoveringVerification>, now: Date): MilestoneAcView {
+  const coveringSpecs = [...(r.covers ?? [])].sort(byHandle).map((c): MilestoneAcCoveringSpec => {
+    const v = c.member ? (verification.get(c.id) ?? null) : null;
+    const view = { ...c, phase: c.phase as SpecPhase, verification: v };
+    return { ...view, text: coveringSpecText(view) };
+  });
+  const evidence = (r.notes ?? []).map((n): MilestoneAcEvidenceNote => {
+    const note = { ...n, createdAt: new Date(n.createdAt) };
+    return { ...note, text: evidenceNoteText(note, now) };
+  });
+  const lines = [...coveringSpecs.map((c) => c.text), ...evidence.map((e) => e.text)];
+  const acceptance: MilestoneAcAcceptanceKind =
+    r.acceptedAt === null ? "open" : r.exception ? "accepted_with_exception" : "accepted";
+  const { covers: _covers, notes: _notes, ...ac } = r;
+  return {
+    ...ac,
+    handle: `ac-${r.seq}`,
+    acceptance,
+    acceptanceLabel: acceptanceLabel(acceptance),
+    coveringSpecs,
+    evidence,
+    evidenceLines: lines.length > 0 ? lines : [NO_EVIDENCE_TEXT],
+    exceptionText: exceptionText(r.exception),
+  };
 }
+
+type MemberSpecRow = StageMember & { doneBeforeStart: boolean };
 
 // The milestone's Specs: the documents carrying its bound tag (archived Specs and other
 // doc types excluded), through document_tags (memex_id, tag_id), with done-before-start
-// decided by the shared predicate against the milestone's own started_at.
+// decided by the shared predicate against the milestone's own started_at, and the pause
+// (spec-589) a Sign off leftover shows.
 async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Promise<MemberSpecRow[]> {
   return tx
     .select({
@@ -574,6 +934,7 @@ async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Pr
       title: documents.title,
       status: documents.status,
       boardKey: documents.boardKey,
+      pausedAt: documents.pausedAt,
       doneBeforeStart: specDoneBeforeStartSql(documents, milestones.startedAt),
     })
     .from(milestones)
