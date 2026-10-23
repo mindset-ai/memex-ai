@@ -235,6 +235,10 @@ function splitArchived(
  *   the removal is what took it out of this milestone, so a Spec removed and then
  *   archived (or archived, then removed) is listed here, never dropped. An archived Spec
  *   that keeps the tag is a member, so it is in won't do or archived elsewhere instead.
+ *   A Spec moved to another Memex is removed too (spec-591 dec-16): the move takes its tag
+ *   off through the tag service, with the reason "moved to another Memex". Its documents
+ *   row is now the other Memex's, so it is not joined here (nor visible, under RLS): it is
+ *   named by the handle the spec_left row recorded, which stands in for its title too.
  * Both are Specs in scope since Start (in the original plan, or added after Start).
  * The reason, and who removed it, are on the spec_left row. Only scope rows since Start
  * count: a Spec that left during Plan was never in the original plan, so it did not leave
@@ -270,10 +274,11 @@ async function readLeft(
       : sql`e.spec_id NOT IN (${sql.join(memberIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
   const rows = (await tx.execute(sql`
     SELECT DISTINCT ON (e.spec_id)
-           e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by", d.handle, d.title,
+           e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by",
+           COALESCE(d.handle, e.spec_handle) AS handle, COALESCE(d.title, e.spec_handle) AS title,
            j.milestone_handle AS "toMilestone"
       FROM milestone_events e
-      JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id
+      LEFT JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id
       LEFT JOIN LATERAL (
             SELECT o.milestone_handle
               FROM milestone_events o
@@ -291,7 +296,7 @@ async function readLeft(
        AND e.spec_id IS NOT NULL
        AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
-       AND NOT ${specDoneBeforeStartSql(LEFT_SPEC, startedAtOf(milestoneId))}
+       AND NOT COALESCE(${specDoneBeforeStartSql(LEFT_SPEC, startedAtOf(milestoneId))}, FALSE)
        AND ${inScopeSinceStart(milestoneId)}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;

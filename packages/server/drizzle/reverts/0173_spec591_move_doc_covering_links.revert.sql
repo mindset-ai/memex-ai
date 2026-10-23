@@ -4,7 +4,8 @@
 -- runs, moving a Spec that covers a milestone AC fails again with the FK error 0173 fixed
 -- (milestone_ac_specs_spec_memex_fk, a 500).
 --
--- ORDER: run this BEFORE 0172's and 0171's reverts. 0173's move_doc names
+-- ORDER: run this AFTER 0174's revert (which restores this file's starting point, 0173's
+-- body) and BEFORE 0172's and 0171's reverts. 0173's move_doc names
 -- milestone_ac_specs, which 0171's revert drops; PL/pgSQL resolves the table when the
 -- statement runs, so with 0171 reverted and 0173 still in place EVERY move would fail.
 --

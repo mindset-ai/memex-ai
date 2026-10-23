@@ -611,6 +611,69 @@ export async function removeTagFromDoc(
   });
 }
 
+/**
+ * spec-591 dec-16 (ac-39, ac-40): take EVERY tag off a Spec, then run `within` in the same
+ * transaction: the cross-Memex move (services/doc-move.ts), whose own writes must commit or
+ * roll back with the removal. A Spec leaves all its tags behind when it moves, because tags
+ * belong to one Memex. Removing them here, not in move_doc, keeps the milestone contract
+ * (std-55 cl-2, cl-4): a removed bound tag writes its spec_left row (recordScopeChange, with
+ * `opts.reason` and the ctx's actor and channel) in the move's transaction, and the same
+ * mutate() emits milestone/spec_left beside the caller's `keys`. If `within` throws (move_doc
+ * refuses the move), the removal and its history roll back with it.
+ *
+ * Every link goes, not only the bound ones: which tags are bound is the milestone module's
+ * to answer, and recordScopeChange answers it for exactly the links deleted, inside the
+ * transaction, so a milestone created since the keys were planned still gets its row.
+ *
+ * Locks: removeTagFromDoc's, in its order (the Spec's documents row FOR NO KEY UPDATE, then
+ * the Memex's tag-scope lock shared); `within` runs after both. move_doc then takes the
+ * same documents row FOR UPDATE: an upgrade of a row this transaction already holds, which
+ * waits only on KEY SHARE holders (FK checks of rows referencing the Spec). None of those
+ * waits on a lock held here: the writers that take the tag-scope lock exclusively
+ * (createMilestone, Start, Mark done, renameTag) take it before any row, so none holds a
+ * KEY SHARE on the Spec while this transaction holds the lock shared. No cycle (std-39).
+ * Runs whatever the Milestones switch says, as every tag write does. A document that is not
+ * in this Memex removes nothing and still runs `within` (move_doc answers it with MX001).
+ */
+export async function removeAllTagsWithin<T>(
+  ctx: RequestCtx,
+  memexId: string,
+  docId: string,
+  opts: TagWriteOpts & { readonly keys: readonly ChangeKey[] },
+  within: (tx: Tx) => Promise<T>,
+): Promise<Mutated<T>> {
+  const actorCtx = await withActorName(ctx);
+  return runWithMemexId(memexId, async () => {
+    const links = await linksOf(memexId, docId);
+    const linkedIds = links.map((l) => l.tagId);
+    const bound = await boundMilestoneFor(memexId, linkedIds);
+
+    const written = await mutate(
+      actorCtx,
+      [...opts.keys, ...scopeKeys<T>(memexId, docId, null, boundIn(bound, linkedIds))],
+      () =>
+        db.transaction(async (tx): Promise<LinkWrite<T>> => {
+          const spec = await lockSpecRow(tx, memexId, docId);
+          if (!spec) return { value: await within(tx), spec: null, recorded: NOTHING_RECORDED };
+          await shareTagScopeLock(tx, memexId);
+          const deleted = await tx
+            .delete(documentTags)
+            .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId)))
+            .returning({ tagId: documentTags.tagId });
+          const recorded = await recordScopeChange(tx, {
+            memexId,
+            specId: docId,
+            leftTagIds: deleted.map((d) => d.tagId),
+            ctx: actorCtx,
+            reason: opts.reason,
+          });
+          return { value: await within(tx), spec, recorded };
+        }),
+    );
+    return forwardBrand(written, written.value);
+  });
+}
+
 // ─── Join placement (spec-590 ac-35) ──────────────────────────────────────────
 
 /**
