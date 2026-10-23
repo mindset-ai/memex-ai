@@ -91,7 +91,7 @@ async function read(id: string): Promise<MilestoneDetail> {
 }
 
 /** A milestone taken through Start, Sign off and Mark done, with something in every bucket. */
-async function doneMilestone(label: string) {
+async function doneMilestone(label: string, opts: { promote?: boolean } = {}) {
   const s = {
     delivered: await seedSpec(fx.memexId, { status: "build" }),
     wontDo: await seedSpec(fx.memexId, { status: "build" }),
@@ -111,11 +111,26 @@ async function doneMilestone(label: string) {
   await settleLeftoverSpec(ctx, fx.memexId, ms.handle, s.moved.handle, { moveTo: { milestone: other.handle, reason: "Next release" } });
   const settled = await createIssue({ memexId: fx.memexId, docId: s.delivered.id, title: "Old layout", body: "x", type: "bug" });
   await settleIssue(ctx, fx.memexId, ms.handle, { spec: s.delivered.handle, issue: `issue-${settled.seq}` }, { wontFix: { reason: "Out of support" } });
+  // t-16: with `promote`, one issue becomes a new Spec in the next milestone. promoteToSpec
+  // takes the Memex's next spec-N, which the fixtures' handle counter would hand out again,
+  // so only a Memex nothing seeds into afterwards asks for it.
+  const promoted = opts.promote
+    ? await createIssue({ memexId: fx.memexId, docId: added.id, title: "Bulk refunds", body: "x", type: "todo" })
+    : null;
+  const asSpec = promoted
+    ? await settleIssue(
+        ctx,
+        fx.memexId,
+        ms.handle,
+        { spec: added.handle, issue: `issue-${promoted.seq}` },
+        { spec: { title: "Bulk refunds", milestone: other.handle } },
+      )
+    : null;
   const leftOpen = await createIssue({ memexId: fx.memexId, docId: added.id, title: "Slow first load", body: "x", type: "todo" });
   await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, { kind: "accept", exception: "Amex later" });
   await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 2, { kind: "accept" });
   await changeMilestoneStage(ctx, fx.memexId, ms.handle, "done");
-  return { ms, other, s: { ...s, added }, settled, leftOpen };
+  return { ms, other, s: { ...s, added }, settled, promoted, newSpec: asSpec?.spec ?? null, leftOpen };
 }
 
 describe("getMilestone on a Done milestone (dec-10)", () => {
@@ -146,6 +161,10 @@ describe("getMilestone on a Done milestone (dec-10)", () => {
     expect(done.rows.issues).toEqual([
       `issue-${fixture.settled.seq} on ${s.delivered.handle} · Won't fix: Out of support`,
       `Left open: issue-${fixture.leftOpen.seq} on ${s.added.handle}`,
+    ]);
+    // A won't fix has no destination milestone (t-16; a new Spec's is below).
+    expect(done.record.issues.settled).toEqual([
+      expect.objectContaining({ issue: `issue-${fixture.settled.seq}`, action: "wont_fix", milestone: null }),
     ]);
     expect(done.rows.acceptance).toEqual([
       expect.stringMatching(new RegExp(`^ac-1: Customers can pay by card · Accepted with exception by ${fx.actor.name}, \\d{1,2} [A-Z][a-z]{2} \\d{4}: Amex later$`)),
@@ -513,5 +532,28 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
     const refusal = await rankMilestone(c, own.memexId, first, { after: doneOne }).catch((e: unknown) => e);
     expect(refusal).toBeInstanceOf(ConflictError);
     expect((refusal as ConflictError).code).toBe(MILESTONE_DONE_CODE);
+  });
+});
+
+// t-16 — an issue settled as a new Spec keeps, in the record, the milestone that Spec went
+// to, and the Issues row reads "→ spec-M in ms-N" (s-2). Last in the file and in a Memex
+// of its own: nothing seeds a Spec after promoteToSpec took the next handle.
+describe("a settled issue's destination milestone in the Done record", () => {
+  it("names the new Spec and the milestone it went to (ac-6)", async () => {
+    tagAc(AC(6));
+    fx = await seedMilestoneMemex("s591rdpr");
+    ctx = { actorUserId: fx.actor.id, channel: "rest_ui" };
+    const { ms, other, s, settled, promoted, newSpec, leftOpen } = await doneMilestone("promoted", { promote: true });
+    const done = (await read(ms.id)).done!;
+    expect(newSpec).toMatch(/^spec-\d+$/);
+    expect(done.record.issues.settled).toEqual([
+      expect.objectContaining({ issue: `issue-${settled.seq}`, action: "wont_fix", milestone: null }),
+      expect.objectContaining({ issue: `issue-${promoted!.seq}`, onSpec: s.added.handle, action: "spec", spec: newSpec, milestone: other.handle }),
+    ]);
+    expect(done.rows.issues).toEqual([
+      `issue-${settled.seq} on ${s.delivered.handle} · Won't fix: Out of support`,
+      `issue-${promoted!.seq} on ${s.added.handle} · → ${newSpec} in ${other.handle}`,
+      `Left open: issue-${leftOpen.seq} on ${s.added.handle}`,
+    ]);
   });
 });

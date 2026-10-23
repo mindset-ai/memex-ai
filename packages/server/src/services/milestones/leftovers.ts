@@ -35,6 +35,7 @@ import type { RequestCtx } from "../mutate.js";
 import { archiveDoc } from "../documents.js";
 import { PLAIN_TEXT_CONTROL_CHARS } from "../issues.js";
 import { addSpecToMilestone, cleanMoveReason, findMilestone, type MilestoneHead } from "./membership.js";
+import { assertFromMilestonePage } from "./ac-write-context.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { resolveWriteActor } from "./write-context.js";
 
@@ -206,6 +207,9 @@ export async function settleLeftoverSpec(
     // std-32: a missing channel is refused here, before either write path runs; the name
     // resolved once is carried on, as settleIssue does.
     const actor = await resolveWriteActor(ctx);
+    // People only (s-3): no MCP path settles a leftover, and the service refuses any
+    // channel but the milestone page's too, before either write path runs.
+    assertFromMilestonePage(actor, "Settling a leftover Spec");
     const actorCtx: RequestCtx = actor.actorName !== null ? { ...ctx, actorName: actor.actorName } : ctx;
     const milestone = await signOffMilestone(memexId, handle);
     const spec = await memberSpec(memexId, milestone, specHandle);

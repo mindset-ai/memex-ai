@@ -513,7 +513,7 @@ function descopedRow(r: DoneRecord): string[] {
 
 function issuesRow(r: DoneRecord): string[] {
   const rows = [
-    ...r.issues.settled.map((i) => `${i.issue} on ${i.onSpec} · ${issueStateText({ ...i, state: i.action, toMilestone: null })}`),
+    ...r.issues.settled.map((i) => `${i.issue} on ${i.onSpec} · ${issueStateText({ ...i, state: i.action, toMilestone: i.milestone })}`),
     ...r.issues.open.map((i) => `Left open: ${i.issue} on ${i.onSpec}`),
   ];
   return rows.length > 0 ? rows : ["No issues"];

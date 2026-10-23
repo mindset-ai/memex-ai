@@ -63,7 +63,9 @@ export function assertAttributed(actor: WriteActor, what: string): void {
 
 /**
  * dec-7: accepting, withdrawing and removing an evidence note are people's acts, on the
- * milestone page; acceptance has no MCP path and there is no remove argument. The page
+ * milestone page; acceptance has no MCP path and there is no remove argument. So are the
+ * other sign-off acts (s-3, t-16): a stage move (stage.ts), settling a leftover
+ * (leftovers.ts) and settling an issue (settle-issue.ts) call this too. The page
  * writes through REST (`rest_ui`), so every other channel (mcp, in_app_agent, server) is
  * refused here, in the service, before the transaction opens (std-53) — a later surface
  * that reached this function would be refused too, not trusted.

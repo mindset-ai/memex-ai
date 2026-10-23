@@ -69,6 +69,8 @@ import {
   signOffMilestone,
   type MemberSpec,
 } from "./leftovers.js";
+import { assertFromMilestonePage } from "./ac-write-context.js";
+import { ISSUE_PHASES } from "./stage-reads.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { eventRow, lockMilestone, resolveWriteActor, type WriteActor } from "./write-context.js";
 import {
@@ -80,9 +82,6 @@ import {
   reopenedNotConvertedWarning,
   verifyNote,
 } from "./settle-issue-words.js";
-
-/** The phases whose issues sign-off settles. */
-const SETTLED_PHASES = ["build", "verify", "done"] as const;
 
 const ISSUE_STATUS_WORDS: Record<string, string> = {
   converted: "converted",
@@ -197,7 +196,8 @@ async function openIssueOn(memexId: string, spec: MemberSpec, handle: unknown): 
 }
 
 function assertSettledPhase(spec: MemberSpec): void {
-  if ((SETTLED_PHASES as readonly string[]).includes(spec.status)) return;
+  // The one phase list sign-off lists issues by (std-50), so what it lists is what it settles.
+  if (ISSUE_PHASES.includes(spec.status)) return;
   throw new ValidationError(
     `${spec.handle} is in ${spec.status}. Sign-off settles issues only on Specs in Build, Verify or Done; ` +
       "a Spec that hasn't started is moved or dropped as a leftover, and its issues go with it.",
@@ -457,6 +457,9 @@ export async function settleIssue(
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
     const actor = await resolveWriteActor(ctx);
+    // People only (s-3): no MCP path settles an issue at sign-off, and the service refuses
+    // any channel but the milestone page's too, before the first write (std-53 cl-9).
+    assertFromMilestonePage(actor, "Settling an issue at sign-off");
     // std-32: the display name resolved once, so every service this act calls stamps the
     // same WHO on its activity (the issue writes have no actor columns of their own).
     const actorCtx: RequestCtx = actor.actorName !== null ? { ...ctx, actorName: actor.actorName } : ctx;

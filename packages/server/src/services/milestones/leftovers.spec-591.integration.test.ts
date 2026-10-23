@@ -255,6 +255,23 @@ describe("what counts as a leftover", () => {
   });
 });
 
+describe("who settles a leftover", () => {
+  it("a person, on the milestone page: any channel but rest_ui is refused before anything is written", async () => {
+    tagAc(AC(32));
+    const spec = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await milestoneIn("sign_off", [spec]);
+    for (const channel of ["mcp", "in_app_agent"] as const) {
+      await expect(
+        settleLeftoverSpec({ actorUserId: fx.member.id, channel }, fx.memexId, ms.handle, spec.handle, {
+          wontDo: { reason: "Not needed" },
+        }),
+        channel,
+      ).rejects.toThrow(/on the milestone page/);
+    }
+    expect((await docRow(spec.id)).archivedAt).toBeNull();
+  });
+});
+
 describe("a paused Spec (ac-26)", () => {
   it("can be marked won't do, and keeps its pause", async () => {
     tagAc(AC(26));

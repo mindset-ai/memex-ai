@@ -29,7 +29,7 @@ import {
   stillSettled,
   type Descoped,
   type IssueOnSpec,
-  type SettledIssueRow,
+  type SettledIssue,
   type StageMove,
 } from "./done-record.js";
 import {
@@ -195,7 +195,7 @@ interface SinceDoneRow {
 /** What the stage adds to the read, read in its transaction. Null parts belong to other stages. */
 export interface StageParts {
   moves: StageMove[] | null;
-  signOff: { descoped: Descoped; settled: SettledIssueRow[]; issues: IssueOnSpec[] } | null;
+  signOff: { descoped: Descoped; settled: SettledIssue[]; issues: IssueOnSpec[] } | null;
   sinceDone: SinceDoneRow[] | null;
 }
 
@@ -318,7 +318,7 @@ function issueViews(
   return [
     ...open.map((i) => view(i, { state: "open", ...none })),
     ...stillSettled(parts.settled, open).map((s) =>
-      view(s, { state: s.action, reason: s.reason, task: s.task, spec: s.spec, toMilestone: s.inMilestone }),
+      view(s, { state: s.action, reason: s.reason, task: s.task, spec: s.spec, toMilestone: s.milestone }),
     ),
   ].sort(
     (a, b) =>

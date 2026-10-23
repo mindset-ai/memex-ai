@@ -20,8 +20,9 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-590/acs
 
 // ── mocks ───────────────────────────────────────────────────────────────────
 
+// The Priorities items each listing returns, stubbed per test (see fetchMilestoneList below).
+const listItems = vi.hoisted(() => vi.fn());
 const api = vi.hoisted(() => ({
-  fetchMilestones: vi.fn(),
   fetchMilestone: vi.fn(),
   rankMilestone: vi.fn(),
   createMilestone: vi.fn(),
@@ -29,12 +30,12 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/milestones', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/milestones')>();
   // spec-591 t-13: the page reads Priorities through fetchMilestoneList() (its reply also
-  // counts the Done milestones). These tests keep stubbing the items through
-  // `api.fetchMilestones`, so each listing is still one counted call.
+  // counts the Done milestones). These tests stub the items through `listItems`, so each
+  // listing is still one counted call.
   return {
     ...actual,
     ...api,
-    fetchMilestoneList: async () => ({ stage: null, items: await api.fetchMilestones(), doneCount: 0 }),
+    fetchMilestoneList: async () => ({ stage: null, items: await listItems(), doneCount: 0 }),
   };
 });
 
@@ -164,7 +165,7 @@ beforeEach(() => {
 describe('spec-590 t-15: the Milestones list', () => {
   it('shows the empty state with + New milestone when there are no milestones', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValueOnce([]);
+    listItems.mockResolvedValueOnce([]);
     renderPage();
     expect(await screen.findByText('No milestones yet')).toBeInTheDocument();
     expect(screen.getByTestId('milestones-empty')).toHaveTextContent(/milestone/i);
@@ -174,7 +175,7 @@ describe('spec-590 t-15: the Milestones list', () => {
 
   it('lists the milestones in rank order, numbered from 1, in one labelled list', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     renderPage();
     const list = await screen.findByRole('list', { name: 'Milestones in priority order' });
     expect(within(list).getAllByTestId('milestone-row')).toHaveLength(3);
@@ -185,7 +186,7 @@ describe('spec-590 t-15: the Milestones list', () => {
   it('shows every column: handle, name, avatars, stage, Specs bar with n/N done, target and status', async () => {
     tagAc(AC(7));
     tagAc(AC(2));
-    api.fetchMilestones.mockResolvedValueOnce([
+    listItems.mockResolvedValueOnce([
       item(4, {
         title: 'Northwind launch',
         position: 1,
@@ -218,7 +219,7 @@ describe('spec-590 t-15: the Milestones list', () => {
 
   it('a Plan milestone reads Plan, and No date when it has no target', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValueOnce([item(1, { statusText: 'Needs a target date' })]);
+    listItems.mockResolvedValueOnce([item(1, { statusText: 'Needs a target date' })]);
     renderPage();
     const row = (await screen.findAllByTestId('milestone-row'))[0]!;
     expect(within(row).getByTestId('milestone-row-stage')).toHaveTextContent('Plan');
@@ -231,7 +232,7 @@ describe('spec-590 t-15: the Milestones list', () => {
     // The target is long past, so a client-side computation would say "Overdue by …";
     // the server's words are what must show, verbatim.
     const statusText = 'Due today';
-    api.fetchMilestones.mockResolvedValueOnce([
+    listItems.mockResolvedValueOnce([
       item(1, { stage: 'in_progress', targetDate: '2001-02-03', targetLabel: 'Due 3 Feb', statusText }),
       item(2, { stage: 'in_progress', targetDate: '2001-02-03', targetLabel: 'Due 3 Feb', statusText: 'Overdue by 4 days' }),
     ]);
@@ -244,16 +245,16 @@ describe('spec-590 t-15: the Milestones list', () => {
 
   it('loads with one list request and never fetches a milestone per row (ac-28)', async () => {
     tagAc(AC(28));
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledTimes(1);
     expect(api.fetchMilestone).not.toHaveBeenCalled();
   });
 
   it('shows the switched-off page when the list call says Milestones is off', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockRejectedValueOnce(new MilestonesDisabledError(MILESTONES_DISABLED_MESSAGE));
+    listItems.mockRejectedValueOnce(new MilestonesDisabledError(MILESTONES_DISABLED_MESSAGE));
     renderPage();
     expect(await screen.findByTestId('milestones-switched-off')).toHaveTextContent(MILESTONES_DISABLED_MESSAGE);
     expect(screen.queryByTestId('milestones-list')).not.toBeInTheDocument();
@@ -262,7 +263,7 @@ describe('spec-590 t-15: the Milestones list', () => {
   it('a read-only visitor sees the list without drag, ⋯ menus or + New milestone', async () => {
     tagAc(AC(7));
     access.canWrite = false;
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
     expect(rows()[0]).not.toHaveAttribute('draggable', 'true');
@@ -288,7 +289,7 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     tagAc(AC(45));
     tagAc(AC(7));
     const user = userEvent.setup();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce({ id: 'id-2', handle: 'ms-2', rankKey: 'a0', from: 2, to: 1 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -308,7 +309,7 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
   it('Move to top calls rank top, and Move down calls rank after the row below', async () => {
     tagAc(AC(45));
     const user = userEvent.setup();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValue({ id: 'id-3', handle: 'ms-3', rankKey: 'a0', from: 3, to: 1 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -317,7 +318,7 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     await user.keyboard('{Enter}{Enter}');
     expect(api.rankMilestone).toHaveBeenLastCalledWith('ms-3', { top: true });
 
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(rowTitles()[0]).toBe('Northwind launch')); // the server's order again
     await focusMenuOf(user, 'Northwind launch');
     await user.keyboard('{Enter}');
@@ -330,7 +331,7 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     tagAc(AC(7));
     const user = userEvent.setup();
     let resolveRank!: (v: unknown) => void;
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     api.rankMilestone.mockReturnValueOnce(new Promise((r) => (resolveRank = r)));
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -340,19 +341,19 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     expect(rowTitles()).toEqual(['Quarry search', 'Northwind launch', 'Harbour billing']);
     expect(rows().map((r) => within(r).getByTestId('milestone-row-rank').textContent)).toEqual(['1', '2', '3']);
 
-    api.fetchMilestones.mockResolvedValueOnce([
+    listItems.mockResolvedValueOnce([
       item(3, { title: 'Quarry search', position: 1 }),
       item(1, { title: 'Northwind launch', position: 2 }),
       item(2, { title: 'Harbour billing', position: 3 }),
     ]);
     await act(async () => resolveRank({ id: 'id-3', handle: 'ms-3', rankKey: 'a0', from: 3, to: 1 }));
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
   });
 
   it('a refused move puts the row back and shows the server message', async () => {
     tagAc(AC(7));
     const user = userEvent.setup();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockRejectedValueOnce(new ApiError(400, 'ms-1 is archived and cannot be ranked against'));
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -400,7 +401,7 @@ function dragOnto(
 describe('spec-590 t-15: re-rank by drag', () => {
   it('dropping a row on the upper half of the first row ranks it before that row', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', rankKey: 'a0', from: 3, to: 1 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -416,7 +417,7 @@ describe('spec-590 t-15: re-rank by drag', () => {
 
   it('dropping on the lower half of a row ranks it after that row', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce({ id: 'id-1', handle: 'ms-1', rankKey: 'a9', from: 1, to: 2 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -427,7 +428,7 @@ describe('spec-590 t-15: re-rank by drag', () => {
 
   it('a drop where the row already sits writes nothing and tracks nothing', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
 
@@ -442,19 +443,19 @@ describe('spec-590 t-15: re-rank by drag', () => {
 describe('spec-590 t-15: live over the change stream', () => {
   it("subscribes to the Memex's stream and refetches the one list on a milestone event", async () => {
     tagAc(AC(28));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
     expect(stream.docIds.every((d) => d === null)).toBe(true);
 
     await act(async () => stream.onEvent?.([{ entity: 'comment', action: 'created' }]));
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledTimes(1);
 
     await act(async () => stream.onEvent?.([{ entity: 'milestone', action: 'created' }]));
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
 
     await act(async () => stream.onEvent?.(null)); // a reconnect: refetch everything
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(3));
     expect(api.fetchMilestone).not.toHaveBeenCalled();
   });
 });
@@ -465,7 +466,7 @@ describe('spec-590 t-15: + New milestone', () => {
   it('opens the dialog, and a created milestone opens its own page', async () => {
     tagAc(AC(2));
     const user = userEvent.setup();
-    api.fetchMilestones.mockResolvedValue([]);
+    listItems.mockResolvedValue([]);
     api.createMilestone.mockResolvedValueOnce({
       id: 'id-9',
       memexId: 'mx',
@@ -496,7 +497,7 @@ describe('spec-590 t-15: + New milestone', () => {
 describe('spec-590 t-28: the page aligns with the prototype', () => {
   it('+ New milestone uses the default md size, and the page aligns left with a max width', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
     const button = screen.getByTestId('new-milestone-button');
@@ -509,7 +510,7 @@ describe('spec-590 t-28: the page aligns with the prototype', () => {
 
   it('each milestone is its own card under one column header, with the drop line in the gap between cards', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
     for (const r of rows()) expect(r).toHaveClass('rounded-lg', 'border');
@@ -523,7 +524,7 @@ describe('spec-590 t-28: the page aligns with the prototype', () => {
 
   it('a drop in the gap between two cards, on the list itself, re-ranks where the line was drawn', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', rankKey: 'a1', from: 3, to: 2 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -544,7 +545,7 @@ describe('spec-590 t-28: the page aligns with the prototype', () => {
 
   it('a drop on a card is made once, not again by the list around it', async () => {
     tagAc(AC(7));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', rankKey: 'a0', from: 3, to: 1 });
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -574,7 +575,7 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
     tagAc(AC(45));
     const user = userEvent.setup();
     const rank = deferred();
-    api.fetchMilestones.mockResolvedValueOnce(three());
+    listItems.mockResolvedValueOnce(three());
     api.rankMilestone.mockReturnValueOnce(rank.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -586,13 +587,13 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
 
     dropFocus();
     expect(document.body).toHaveFocus();
-    api.fetchMilestones.mockResolvedValueOnce([
+    listItems.mockResolvedValueOnce([
       item(1, { title: 'Northwind launch', position: 1 }),
       item(3, { title: 'Quarry search', position: 2 }),
       item(2, { title: 'Harbour billing', position: 3 }),
     ]);
     await act(async () => rank.resolve(ranked('ms-2', 2, 3)));
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(menuButton('Harbour billing')).toHaveFocus());
   });
 
@@ -600,7 +601,7 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
     tagAc(AC(45));
     const user = userEvent.setup();
     const rank = deferred();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockReturnValueOnce(rank.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -618,7 +619,7 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
     tagAc(AC(45));
     const user = userEvent.setup();
     const rank = deferred();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockReturnValueOnce(rank.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -627,7 +628,7 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
     await user.keyboard('{Enter}{ArrowDown}{Enter}');
     await focusMenuOf(user, 'Quarry search');
     await act(async () => rank.resolve(ranked('ms-2', 2, 1)));
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
     expect(menuButton('Quarry search')).toHaveFocus();
   });
 });
@@ -636,13 +637,13 @@ describe('spec-590 t-15 review: what a move reports', () => {
   it('a rank that changed nothing shows no note and announces nothing', async () => {
     tagAc(AC(7));
     const user = userEvent.setup();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockResolvedValueOnce(ranked('ms-2', 2, 2));
     renderPage();
     await screen.findAllByTestId('milestone-row');
     await focusMenuOf(user, 'Harbour billing');
     await user.keyboard('{Enter}{ArrowDown}{Enter}');
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('milestones-rerank-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('milestones-announcer')).toBeEmptyDOMElement();
   });
@@ -653,7 +654,7 @@ describe('spec-590 t-15 review: what a move reports', () => {
     const user = userEvent.setup();
     const first = deferred();
     const second = deferred();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -668,11 +669,11 @@ describe('spec-590 t-15 review: what a move reports', () => {
 
     await act(async () => first.resolve(ranked('ms-3', 3, 1)));
     expect(screen.queryByTestId('milestones-rerank-note')).not.toBeInTheDocument();
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledTimes(1);
 
     await act(async () => second.resolve(ranked('ms-2', 3, 1)));
     expect(await screen.findByTestId('milestones-rerank-note')).toHaveTextContent('Only ms-2 moved.');
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
   });
 
   it('an overtaken move that is refused still shows its refusal, without undoing the later move', async () => {
@@ -680,7 +681,7 @@ describe('spec-590 t-15 review: what a move reports', () => {
     const user = userEvent.setup();
     const first = deferred();
     const second = deferred();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -698,7 +699,7 @@ describe('spec-590 t-15 review: what a move reports', () => {
     tagAc(AC(28));
     const user = userEvent.setup();
     const rank = deferred();
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     api.rankMilestone.mockReturnValueOnce(rank.promise);
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -706,18 +707,18 @@ describe('spec-590 t-15 review: what a move reports', () => {
     await focusMenuOf(user, 'Quarry search');
     await user.keyboard('{Enter}{Enter}');
     await act(async () => stream.onEvent?.([{ entity: 'milestone', action: 'ranked' }]));
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledTimes(1);
     expect(rowTitles()[0]).toBe('Quarry search');
 
     await act(async () => rank.resolve(ranked('ms-3', 3, 1)));
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2));
   });
 });
 
 describe('spec-590 t-15 review: document events refetch at most about once a second', () => {
   it('a burst of document changes makes one refetch, not one per change', async () => {
     tagAc(AC(28));
-    api.fetchMilestones.mockResolvedValue(three());
+    listItems.mockResolvedValue(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
 
@@ -726,9 +727,9 @@ describe('spec-590 t-15 review: document events refetch at most about once a sec
       stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
       stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
     });
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(1); // within a second of the first load
-    await waitFor(() => expect(api.fetchMilestones).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(listItems).toHaveBeenCalledTimes(1); // within a second of the first load
+    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2), { timeout: 2000 });
     await new Promise((r) => setTimeout(r, 1200));
-    expect(api.fetchMilestones).toHaveBeenCalledTimes(2);
+    expect(listItems).toHaveBeenCalledTimes(2);
   });
 });

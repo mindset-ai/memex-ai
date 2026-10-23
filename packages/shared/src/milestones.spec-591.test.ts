@@ -90,7 +90,7 @@ describe("spec-591 dec-10: the DoneRecord shape", () => {
       removed: [],
       archivedElsewhere: [{ id: "s4", handle: "spec-4", title: "Four", reason: null, by: null }],
       issues: {
-        settled: [{ issue: "issue-1", onSpec: "spec-1", action: "wont_fix", reason: "Edge case", task: null, spec: null }],
+        settled: [{ issue: "issue-1", onSpec: "spec-1", action: "wont_fix", reason: "Edge case", task: null, spec: null, milestone: null }],
         open: [{ issue: "issue-2", onSpec: "spec-1" }],
       },
       acs: [

@@ -13,7 +13,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { milestoneDetail, milestoneSignOff } from '../../../../test/milestoneFixtures';
 import type { MilestoneAcView, MilestoneDetail } from '../../../../api/milestones';
-import { leftover, signOffIssue } from './signOffFixtures';
+import { leftover, signOffIssue } from '../../../../test/signOffFixtures';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 
