@@ -395,6 +395,7 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
       delivered: 1,
       wontDo: 0,
       moved: 0,
+      removed: 0,
       archivedElsewhere: 0,
       exceptions: 0,
       reopenCount: 0,

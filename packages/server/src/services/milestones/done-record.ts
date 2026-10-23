@@ -224,18 +224,25 @@ function splitArchived(
 }
 
 /**
- * Specs that MOVED to another milestone: no longer carrying the tag, whose latest scope
- * row here is a spec_left made by the same tag write as a spec_joined on another
- * milestone. A move ("Move here", or re-tagging within the milestone group) is one
- * transaction in the tag service that writes both rows (recordScopeChange), and both take
- * created_at = now(), the transaction's start time; a plain tag removal writes a
- * spec_left alone. So the pair is matched on Spec and created_at, in SQL, at full
- * precision. The move's reason is on its spec_left row. Only scope rows since Start count:
- * a Spec that left during Plan was never in the original plan, so it did not move from it.
+ * Specs that LEFT the milestone's scope since Start, no longer carrying the tag, whose
+ * latest scope row here is a spec_left:
+ * - MOVED to another milestone when that spec_left was made by the same tag write as a
+ *   spec_joined on another milestone. A move ("Move here", or re-tagging within the
+ *   milestone group) is one transaction in the tag service that writes both rows
+ *   (recordScopeChange), and both take created_at = now(), the transaction's start time;
+ *   so the pair is matched on Spec and created_at, in SQL, at full precision.
+ * - REMOVED (dec-15) when it was a plain tag removal, a spec_left alone. Archived or not:
+ *   the removal is what took it out of this milestone, so a Spec removed and then
+ *   archived (or archived, then removed) is listed here, never dropped. An archived Spec
+ *   that keeps the tag is a member, so it is in won't do or archived elsewhere instead.
+ * Both are Specs in scope since Start (in the original plan, or added after Start).
+ * The reason, and who removed it, are on the spec_left row. Only scope rows since Start
+ * count: a Spec that left during Plan was never in the original plan, so it did not leave
+ * it. A Spec that left and was added back is a member again, so it is in neither.
  */
-// readMoved's aliases, for the shared done-before-start predicate: a Spec Done before Start
+// readLeft's aliases, for the shared done-before-start predicate: a Spec Done before Start
 // was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
-const MOVED_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
+const LEFT_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
 
 // A Spec moved FROM the plan only if it was in scope after Start: in the original plan, or
 // joined here after Start. A Spec that was Done before Start (so never in the plan) and is
@@ -251,14 +258,20 @@ const inScopeSinceStart = (milestoneId: string) => sql`(
               AND jn.kind = 'spec_joined' AND jn.spec_id = e.spec_id
               AND jn.created_at >= ${startedAtOf(milestoneId)}))`;
 
-async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds: readonly string[]) {
+async function readLeft(
+  tx: Tx,
+  memexId: string,
+  milestoneId: string,
+  memberIds: readonly string[],
+): Promise<Pick<DoneRecord, "moved" | "removed">> {
   const notMember =
     memberIds.length === 0
       ? sql`TRUE`
       : sql`e.spec_id NOT IN (${sql.join(memberIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
   const rows = (await tx.execute(sql`
     SELECT DISTINCT ON (e.spec_id)
-           e.spec_id AS "specId", e.kind, e.reason, d.handle, d.title, j.milestone_handle AS "toMilestone"
+           e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by", d.handle, d.title,
+           j.milestone_handle AS "toMilestone"
       FROM milestone_events e
       JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id
       LEFT JOIN LATERAL (
@@ -278,24 +291,29 @@ async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds
        AND e.spec_id IS NOT NULL
        AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
-       AND NOT ${specDoneBeforeStartSql(MOVED_SPEC, startedAtOf(milestoneId))}
+       AND NOT ${specDoneBeforeStartSql(LEFT_SPEC, startedAtOf(milestoneId))}
        AND ${inScopeSinceStart(milestoneId)}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;
     kind: string;
     reason: string | null;
+    by: string | null;
     handle: string;
     title: string;
     toMilestone: string | null;
   }>;
-  return rows
-    .filter((r) => r.kind === "spec_left" && r.toMilestone !== null)
-    .map((r) => ({
-      ...specOf({ id: r.specId, handle: r.handle, title: r.title }),
-      toMilestone: r.toMilestone as string,
-      reason: r.reason,
-    }))
+  const left = rows
+    .filter((r) => r.kind === "spec_left")
     .sort((a, b) => a.handle.localeCompare(b.handle, "en", { numeric: true }));
+  const spec = (r: (typeof left)[number]) => specOf({ id: r.specId, handle: r.handle, title: r.title });
+  return {
+    moved: left
+      .filter((r) => r.toMilestone !== null)
+      .map((r) => ({ ...spec(r), toMilestone: r.toMilestone as string, reason: r.reason })),
+    removed: left
+      .filter((r) => r.toMilestone === null)
+      .map((r) => ({ ...spec(r), reason: r.reason, by: r.by })),
+  };
 }
 
 /** An issue on a member Spec, as the sign-off read lists it. */
@@ -482,7 +500,8 @@ async function readPeopleAndPlan(tx: Tx, milestoneId: string) {
 }
 
 /** What has left the milestone's scope since Start, and the live members it still has. */
-export interface Descoped extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved" | "doneBeforeStart"> {
+export interface Descoped
+  extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved" | "removed" | "doneBeforeStart"> {
   /** Every Spec carrying the tag and not archived, by handle. */
   readonly live: ReadonlyArray<{ id: string; handle: string; title: string; status: string; doneBeforeStart: boolean }>;
 }
@@ -490,8 +509,9 @@ export interface Descoped extends Pick<DoneRecord, "wontDo" | "archivedElsewhere
 /**
  * The Done record's scope buckets, read once for the record AND for sign-off's Out of
  * scope list (t-6), so the two can never disagree: won't do and archived elsewhere (each
- * member archived since Start, told apart by its latest spec_archived row), and moved (a
- * spec_left paired with a spec_joined elsewhere). Up to three queries, none per Spec.
+ * member archived since Start, told apart by its latest spec_archived row), moved (a
+ * spec_left paired with a spec_joined elsewhere) and removed (a plain spec_left, dec-15;
+ * the same rows as moved). Up to three queries, none per Spec.
  */
 export async function readDescoped(
   tx: Tx,
@@ -509,7 +529,7 @@ export async function readDescoped(
     live,
     doneBeforeStart: live.filter((s) => s.doneBeforeStart).map(specOf),
     ...splitArchived(archived, archiveEvents),
-    moved: await readMoved(tx, memexId, m.id, members.map((s) => s.id)),
+    ...(await readLeft(tx, memexId, m.id, members.map((s) => s.id))),
   };
 }
 
@@ -525,7 +545,7 @@ export async function buildDoneRecord(
   doneAt: { readonly at: Date; readonly iso: string },
 ): Promise<DoneRecord> {
   const startedAt = m.startedAt as Date;
-  const { live, wontDo, archivedElsewhere, moved, doneBeforeStart } = await readDescoped(tx, memexId, m);
+  const { live, wontDo, archivedElsewhere, moved, removed, doneBeforeStart } = await readDescoped(tx, memexId, m);
   const open = await readOpenIssues(tx, memexId, live);
   const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
   const moves = await readStageMoves(tx, m.id);
@@ -537,6 +557,7 @@ export async function buildDoneRecord(
     doneBeforeStart,
     wontDo,
     moved,
+    removed,
     archivedElsewhere,
     issues: {
       settled: await readSettledIssues(tx, m.id, open),

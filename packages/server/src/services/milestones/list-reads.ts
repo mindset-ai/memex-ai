@@ -62,6 +62,8 @@ export interface MilestoneDoneSummary {
   delivered: number;
   wontDo: number;
   moved: number;
+  /** dec-15: planned Specs removed by a plain tag removal. */
+  removed: number;
   archivedElsewhere: number;
   /** Milestone ACs accepted with an exception. */
   exceptions: number;
@@ -72,7 +74,7 @@ export interface MilestoneDoneSummary {
   daysEarly: number;
   /** "3 days early" / "2 days late" / "On target". */
   targetText: string;
-  /** "Planned n · delivered n · n won't do · n moved" (" · n archived elsewhere" when any). */
+  /** "Planned n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
   summaryText: string;
   /** "2 exceptions", or null when there are none. */
   exceptionsText: string | null;
@@ -144,6 +146,7 @@ interface DoneCounts {
   delivered: number;
   wontDo: number;
   moved: number;
+  removed: number;
   archivedElsewhere: number;
   exceptions: number;
   reopenCount: number;
@@ -230,6 +233,7 @@ const DONE_COUNTS = sql.raw(`
     'delivered', coalesce(jsonb_array_length(m.done_record->'delivered'), 0),
     'wontDo', coalesce(jsonb_array_length(m.done_record->'wontDo'), 0),
     'moved', coalesce(jsonb_array_length(m.done_record->'moved'), 0),
+    'removed', coalesce(jsonb_array_length(m.done_record->'removed'), 0),
     'archivedElsewhere', coalesce(jsonb_array_length(m.done_record->'archivedElsewhere'), 0),
     'exceptions', (SELECT count(*)::int FROM jsonb_array_elements(
                       CASE WHEN jsonb_typeof(m.done_record->'acs') = 'array' THEN m.done_record->'acs' ELSE '[]'::jsonb END) a

@@ -165,6 +165,7 @@ const RECORD: DoneRecord = {
   doneBeforeStart: [],
   wontDo: [],
   moved: [],
+  removed: [],
   archivedElsewhere: [],
   issues: { settled: [], open: [] },
   acs: [],
