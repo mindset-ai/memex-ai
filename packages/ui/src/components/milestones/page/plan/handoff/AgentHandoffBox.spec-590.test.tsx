@@ -50,8 +50,8 @@ const ORG_BLOCK = {
   target: { button: MILESTONE_PROMPT_BUTTON_ID },
 } as unknown as GuidanceBlock;
 
-/** The button's name: PromptButton's own wording around the node's label (std-23). */
-const OPEN = "Show the Plan this milestone's Specs prompt to copy into a coding agent";
+/** The button's name: the node's label first (std-23, WCAG 2.5.3), then PromptButton's own wording. */
+const OPEN = "Plan this milestone's Specs: show the prompt to copy into a coding agent";
 
 const CONTEXT = {
   milestoneRef: 'acme/launchpad/milestones/ms-4',

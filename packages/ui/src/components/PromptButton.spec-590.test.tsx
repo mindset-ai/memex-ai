@@ -1,8 +1,13 @@
-// spec-590 t-35 (issue-3) — a pre-existing defect shared by every PromptButton surface
+// spec-590 fixes wave — two pre-existing defects shared by every PromptButton surface
 // (the milestone handoff box among them).
 //
-//   ac-54  the copy dialog traps focus: focus moves into it on open, Tab and Shift+Tab
-//          cycle inside it, Escape closes it, and focus returns to the opener.
+//   ac-54 (t-35, issue-3)  the copy dialog traps focus: focus moves into it on open, Tab
+//                          and Shift+Tab cycle inside it, Escape closes it, and focus
+//                          returns to the opener.
+//   ac-58 (t-39, issue-10) WCAG 2.5.3 Label in Name: each form's accessible name STARTS
+//                          with the words it shows, so a voice-control user who says the
+//                          visible label reaches the control. The label is still the
+//                          Scaffold node's (std-23 invariant 2).
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -110,5 +115,95 @@ describe('PromptButton copy dialog traps focus (spec-590 ac-54)', () => {
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(link);
+  });
+});
+
+describe('PromptButton accessible name starts with its visible label (spec-590 ac-58, WCAG 2.5.3)', () => {
+  it('the button form is named "<node label>: show the prompt to copy into a coding agent"', () => {
+    tagAc(AC(58));
+    render(<PromptButton buttonId="verify-spec" context={CTX} />);
+
+    const button = screen.getByRole('button', {
+      name: `${VERIFY_LABEL}: show the prompt to copy into a coding agent`,
+    });
+    // The visible words are the node's label (std-23 invariant 2), and the name leads with them.
+    expect(button).toHaveTextContent(VERIFY_LABEL);
+    expect(button.getAttribute('aria-label')!.startsWith(button.textContent!.trim())).toBe(true);
+  });
+
+  it('holds for every Scaffold PromptButton node, not only one', () => {
+    tagAc(AC(58));
+    for (const node of BASE_SCAFFOLD.promptButtons) {
+      const { unmount } = render(<PromptButton buttonId={node.id} context={CTX} />);
+      const button = screen.getByRole('button');
+      expect(button.textContent!.trim()).toBe(node.label);
+      expect(button.getAttribute('aria-label')!.startsWith(node.label)).toBe(true);
+      unmount();
+    }
+  });
+
+  it('the sentence form with custom link words and no sentenceLabel is named from those words', () => {
+    tagAc(AC(58));
+    // Standard.tsx's attribution handoff is exactly this shape.
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        linkText="Attribute this Standard to a repo"
+        sentence="by pasting this prompt into your coding agent."
+      />,
+    );
+    const link = screen.getByRole('button', {
+      name: 'Attribute this Standard to a repo by pasting this prompt into your coding agent.',
+    });
+    expect(link).toHaveTextContent('Attribute this Standard to a repo');
+  });
+
+  it('the sentence form keeps a sentenceLabel that already leads with the link words', () => {
+    tagAc(AC(58));
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        linkText="Wire the AC tests"
+        sentence="by copying this prompt."
+        sentenceLabel="Wire the AC tests — copy this prompt into your coding agent."
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Wire the AC tests — copy this prompt into your coding agent.' }),
+    ).toBeInTheDocument();
+  });
+
+  it('the sentence form leads a sentenceLabel that omits the link words with them', () => {
+    tagAc(AC(58));
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        linkText="Wire the AC tests"
+        sentence="by copying this prompt."
+        sentenceLabel="Copy this prompt into your coding agent."
+      />,
+    );
+    const link = screen.getByRole('button', { name: /^Wire the AC tests/ });
+    expect(link.getAttribute('aria-label')).toContain('Copy this prompt into your coding agent.');
+  });
+
+  it('a non-string sentence with no sentenceLabel is named from the link words, then the node label', () => {
+    tagAc(AC(58));
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        sentence={
+          <>
+            a prompt for <strong>this Spec</strong>.
+          </>
+        }
+      />,
+    );
+    const link = screen.getByRole('button', { name: /^Copy\b/ });
+    expect(link.getAttribute('aria-label')).toContain(VERIFY_LABEL);
   });
 });

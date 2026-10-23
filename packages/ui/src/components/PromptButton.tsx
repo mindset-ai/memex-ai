@@ -40,7 +40,9 @@ export interface PromptButtonProps {
   linkText?: string;
   /** Plain-text version of the FULL sentence for the accessible name. Required
    *  in spirit when `sentence` is a non-string node; falls back to
-   *  "Copy <sentence string>", then to the node label. */
+   *  "<linkText> <sentence string>", then to the node label. It should open with
+   *  `linkText`; when it does not, `linkText` is put in front of it (WCAG 2.5.3,
+   *  spec-590 t-39). */
   sentenceLabel?: string;
   /** Enabled Org appends for this button (delivered with the session; t-4). */
   orgBlocks?: readonly GuidanceBlock[];
@@ -107,6 +109,14 @@ function buildHandoffStub(context: Record<string, unknown>, buttonId: string): s
     `Use memex spec: ${str('url')}`,
     `Get the ${phase} prompt from memex and ask the user how they want to proceed.`,
   ].join('\n');
+}
+
+// spec-590 t-39 (ac-58), WCAG 2.5.3 Label in Name: an accessible name must contain
+// the words the control shows, and should START with them, so a voice-control user
+// who says what they can see reaches the control. Returns `name` when it already
+// opens with `visible`, otherwise `visible` followed by `name`.
+function nameLeadingWith(visible: string, name: string): string {
+  return name.toLowerCase().startsWith(visible.toLowerCase()) ? name : `${visible} — ${name}`;
 }
 
 function PromptDialog({
@@ -275,10 +285,12 @@ export function PromptButton({
   // sit mid-sentence: "Copy and paste *this prompt* into your coding agent…".
   // Clicking the link opens the same handoff dialog. The accessible name
   // carries the FULL sentence so the action is self-describing to assistive
-  // tech.
+  // tech, and it opens with the link's own words (WCAG 2.5.3, spec-590 t-39).
   if (sentence) {
-    const copyLabel =
-      sentenceLabel ?? (typeof sentence === 'string' ? `Copy ${sentence}` : node.label);
+    const copyLabel = nameLeadingWith(
+      linkText,
+      sentenceLabel ?? (typeof sentence === 'string' ? `${linkText} ${sentence}` : node.label),
+    );
     return (
       <>
         <p className="text-sm text-secondary">
@@ -315,8 +327,11 @@ export function PromptButton({
     );
   }
 
-  // Legacy labelled-button form (backward compatible).
-  const openLabel = `Show the ${node.label} prompt to copy into a coding agent`;
+  // Legacy labelled-button form (backward compatible). The accessible name opens
+  // with the visible label — the Scaffold node's, never a surface prop (std-23
+  // invariant 2) — so it satisfies WCAG 2.5.3 (spec-590 t-39, ac-58). It holds
+  // with showLabel=false too, where the label is the tooltip.
+  const openLabel = `${node.label}: show the prompt to copy into a coding agent`;
 
   return (
     <>
