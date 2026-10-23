@@ -114,9 +114,12 @@ function buildHandoffStub(context: Record<string, unknown>, buttonId: string): s
 // spec-590 t-39 (ac-58), WCAG 2.5.3 Label in Name: an accessible name must contain
 // the words the control shows, and should START with them, so a voice-control user
 // who says what they can see reaches the control. Returns `name` when it already
-// opens with `visible`, otherwise `visible` followed by `name`.
+// opens with the WORDS of `visible` (so "Copying…" does not count as opening with
+// "Copy"), otherwise "<visible>: <name>", the same separator as the button form.
 function nameLeadingWith(visible: string, name: string): string {
-  return name.toLowerCase().startsWith(visible.toLowerCase()) ? name : `${visible} — ${name}`;
+  const opens = name.toLowerCase().startsWith(visible.toLowerCase());
+  const atWordEnd = !/[\p{L}\p{N}_]/u.test(name.charAt(visible.length));
+  return opens && atWordEnd ? name : `${visible}: ${name}`;
 }
 
 function PromptDialog({
@@ -337,8 +340,9 @@ export function PromptButton({
 
   // Legacy labelled-button form (backward compatible). The accessible name opens
   // with the visible label — the Scaffold node's, never a surface prop (std-23
-  // invariant 2) — so it satisfies WCAG 2.5.3 (spec-590 t-39, ac-58). It holds
-  // with showLabel=false too, where the label is the tooltip.
+  // invariant 2) — so it satisfies WCAG 2.5.3 (spec-590 t-39, ac-58). The tooltip
+  // carries the name only when the label is hidden (showLabel=false); with the
+  // label showing, a tooltip would just repeat it.
   const openLabel = `${node.label}: show the prompt to copy into a coding agent`;
 
   return (
@@ -349,7 +353,7 @@ export function PromptButton({
         size="sm"
         disabled={disabled}
         aria-label={openLabel}
-        title={openLabel}
+        title={showLabel ? undefined : openLabel}
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5"
       >

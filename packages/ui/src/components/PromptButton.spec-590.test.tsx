@@ -240,3 +240,61 @@ describe('PromptButton accessible name starts with its visible label (spec-590 a
     expect(link.getAttribute('aria-label')).toContain(VERIFY_LABEL);
   });
 });
+
+describe('PromptButton names: tooltip and separator (spec-590 ac-58, review L6/L7)', () => {
+  it('sets a title only when the visible label is hidden', () => {
+    tagAc(AC(58));
+    const name = `${VERIFY_LABEL}: show the prompt to copy into a coding agent`;
+    const { rerender } = render(<PromptButton buttonId="verify-spec" context={CTX} />);
+    expect(screen.getByRole('button', { name })).not.toHaveAttribute('title');
+
+    rerender(<PromptButton buttonId="verify-spec" context={CTX} showLabel={false} />);
+    expect(screen.getByRole('button', { name })).toHaveAttribute('title', name);
+  });
+
+  it('puts missing link words in front with ": ", as the button form does', () => {
+    tagAc(AC(58));
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        linkText="Wire the AC tests"
+        sentence="by copying this prompt."
+        sentenceLabel="Copy this prompt into your coding agent."
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Wire the AC tests: Copy this prompt into your coding agent.' }),
+    ).toBeInTheDocument();
+  });
+
+  it('names a non-string sentence "<link words>: <node label>"', () => {
+    tagAc(AC(58));
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        sentence={
+          <>
+            a prompt for <strong>this Spec</strong>.
+          </>
+        }
+      />,
+    );
+    expect(screen.getByRole('button', { name: `Copy: ${VERIFY_LABEL}` })).toBeInTheDocument();
+  });
+
+  it('counts the link words as leading only at a word boundary', () => {
+    tagAc(AC(58));
+    // "Copying…" begins with the letters of "Copy" but not with the word.
+    render(
+      <PromptButton
+        buttonId="verify-spec"
+        context={CTX}
+        sentence="this prompt."
+        sentenceLabel="Copying this prompt is the handoff."
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Copy: Copying this prompt is the handoff.' })).toBeInTheDocument();
+  });
+});
