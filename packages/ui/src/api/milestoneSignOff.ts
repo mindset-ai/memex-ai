@@ -18,6 +18,8 @@ export interface MilestoneDoneSummary {
   delivered: number;
   wontDo: number;
   moved: number;
+  /** dec-15: planned Specs removed by a plain tag removal. */
+  removed: number;
   archivedElsewhere: number;
   /** Milestone ACs accepted with an exception. */
   exceptions: number;
@@ -28,7 +30,7 @@ export interface MilestoneDoneSummary {
   daysEarly: number;
   /** "3 days early" / "2 days late" / "On target". */
   targetText: string;
-  /** "Planned n · delivered n · n won't do · n moved" (" · n archived elsewhere" when any). */
+  /** "Planned n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
   summaryText: string;
   /** "2 exceptions", or null. */
   exceptionsText: string | null;
@@ -95,18 +97,18 @@ export interface MilestoneLeftoverSpec {
   detail: string | null;
 }
 
-/** A Spec under "Out of scope": won't do, archived elsewhere, or moved to another milestone. */
+/** A Spec under "Out of scope": won't do, archived elsewhere, moved, or removed by a plain tag removal (dec-15). */
 export interface MilestoneOutOfScopeSpec {
   id: string;
   handle: string;
   title: string;
-  kind: 'wont_do' | 'archived' | 'moved';
+  kind: 'wont_do' | 'archived' | 'moved' | 'removed';
   reason: string | null;
-  /** Who archived it; null for a move. */
+  /** Who archived or removed it; null for a move. */
   by: string | null;
   /** The milestone a moved Spec went to (`ms-N`); null otherwise. */
   toMilestone: string | null;
-  /** "Won't do: <reason>" / "Archived by <name>: <reason>" / "Moved to ms-N: <reason>". */
+  /** "Won't do: <reason>" / "Archived by <name>: <reason>" / "Moved to ms-N: <reason>" / "Removed: <reason>". */
   text: string;
 }
 
@@ -137,7 +139,7 @@ export interface MilestoneSignOffIssue {
 /** The Sign off stage's view. */
 export interface MilestoneSignOffView {
   leftovers: MilestoneLeftoverSpec[];
-  /** Won't do, then moved, then archived elsewhere. */
+  /** Won't do, then moved, then removed, then archived elsewhere. */
   outOfScope: MilestoneOutOfScopeSpec[];
   /** Spec then issue order; only Specs in Build, Verify or Done. */
   issues: MilestoneSignOffIssue[];
@@ -174,7 +176,7 @@ export interface MilestoneDoneView {
   record: DoneRecord;
   /** "<name> delivered <date>, N days before target". */
   headline: string;
-  /** "Original plan n · added n · delivered n · n won't do · n moved". */
+  /** "Original plan n · added n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
   subline: string;
   rows: DoneRecordRows;
   whatHappensNow: string;

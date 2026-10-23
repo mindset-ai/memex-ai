@@ -220,6 +220,13 @@ export interface DoneRecord {
   wontDo: Array<DoneRecordSpec & { reason: string; by: string | null }>;
   /** Specs moved to another milestone, with the move's reason. */
   moved: Array<DoneRecordSpec & { toMilestone: string; reason: string | null }>;
+  /**
+   * dec-15: planned Specs taken out by a plain tag removal after Start: their latest scope
+   * row here is a `spec_left` with no `spec_joined` elsewhere in the same write (so not a
+   * move), and they are not archived. `reason` and `by` are that `spec_left` row's. A Spec
+   * removed and then added back before Mark done is not here.
+   */
+  removed: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
   /** Member Specs archived by another route (dec-8), with the archive's reason. */
   archivedElsewhere: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
   /**

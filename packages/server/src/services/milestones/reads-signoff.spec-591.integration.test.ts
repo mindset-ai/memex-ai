@@ -198,8 +198,9 @@ describe("getMilestone in Sign off", () => {
     expect(so.nothingLeftText).toBeNull();
   });
 
-  it("lists won't do, moved and archived-elsewhere Specs under Out of scope, with reasons and who", async () => {
+  it("lists won't do, moved, removed and archived-elsewhere Specs under Out of scope, with reasons and who", async () => {
     tagAc(AC(1));
+    tagAc(AC(35));
     const so = (await read(ms.id)).signOff!;
     const byHandle = new Map(so.outOfScope.map((o) => [o.handle, o]));
     expect(byHandle.get(s.wontDo.handle)).toMatchObject({ kind: "wont_do", reason: "Not needed for launch", text: "Won't do: Not needed for launch" });
@@ -213,7 +214,10 @@ describe("getMilestone in Sign off", () => {
       by: fx.actor.name,
       text: `Archived by ${fx.actor.name}: Superseded by a rewrite`,
     });
-    expect(so.outOfScope).toHaveLength(3);
+    // dec-15: the leaver's tag was removed after Start by a plain removal, so it is listed
+    // as removed, as the Done record will list it.
+    expect(byHandle.get(s.leaver.handle)).toMatchObject({ kind: "removed", reason: null, by: fx.actor.name, text: "Removed" });
+    expect(so.outOfScope.map((o) => o.kind)).toEqual(["wont_do", "moved", "removed", "archived"]);
   });
 
   it("lists issues on Specs in Build, Verify or Done only, open and settled, never a Draft Spec's (ac-1)", async () => {
