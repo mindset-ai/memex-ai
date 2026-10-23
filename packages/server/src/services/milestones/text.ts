@@ -216,6 +216,103 @@ export function markDoneBlockers(specsNotDone: number, acsNotAccepted: number): 
   ];
 }
 
+// ── Mark done's confirm dialog (dec-6) ───────────────────────────────────────
+
+export interface MarkDoneSummaryCounts {
+  /** Counted member Specs that are Done (a Spec Done before Start is never counted). */
+  specsDone: number;
+  acs: number;
+  acsAccepted: number;
+  acsWithException: number;
+  wontDo: number;
+  moved: number;
+  /** dec-15: planned Specs removed by a plain tag removal. */
+  removed: number;
+  archivedElsewhere: number;
+  /** Each issue settled at this sign-off, as settledIssueLine writes it. */
+  settledIssues: readonly string[];
+}
+
+/**
+ * The summary Mark done's dialog lists: "n Specs Done"; "n milestone ACs accepted[, n with
+ * an exception]" when there are ACs; "n won't do"; "n moved"; "n removed" and "n archived
+ * elsewhere" when there are any; then each settled issue's line.
+ */
+export function markDoneSummaryLines(c: MarkDoneSummaryCounts): string[] {
+  const excepted = c.acsWithException > 0 ? `, ${c.acsWithException} with an exception` : "";
+  return [
+    `${plural(c.specsDone, "Spec", "Specs")} Done`,
+    ...(c.acs > 0 ? [`${plural(c.acsAccepted, "milestone AC", "milestone ACs")} accepted${excepted}`] : []),
+    `${c.wontDo} won't do`,
+    `${c.moved} moved`,
+    ...(c.removed > 0 ? [`${c.removed} removed`] : []),
+    ...(c.archivedElsewhere > 0 ? [`${c.archivedElsewhere} archived elsewhere`] : []),
+    ...c.settledIssues,
+  ];
+}
+
+/** A settled issue's summary line: "issue-K on spec-N · bug: <outcome>" (its row's detail and state). */
+export function settledIssueLine(i: { issue: string; detail: string; stateText: string }): string {
+  return `${i.issue} ${i.detail}: ${i.stateText}`;
+}
+
+export const NO_ACS_WARNING_TEXT = "This milestone has no ACs: nothing was accepted";
+
+/** The warning Alert at the top of Mark done's dialog. */
+export interface MarkDoneWarningText {
+  /** "n issues are still open and will be left open:", or null with none open. */
+  lead: string | null;
+  /** One per open issue: "issue-K on spec-N: <title>". */
+  items: string[];
+  /** "They stay open and are listed on the record.", or null with none open. */
+  tail: string | null;
+  /** NO_ACS_WARNING_TEXT, or null. */
+  noAcs: string | null;
+}
+
+/** dec-6's hard warning, naming each open issue and its Spec; null when there is nothing to warn about. */
+export function markDoneWarningLines(
+  openIssues: ReadonlyArray<{ issue: string; onSpec: string; title: string }>,
+  noAcs: boolean,
+): MarkDoneWarningText | null {
+  if (openIssues.length === 0 && !noAcs) return null;
+  const open = openIssues.length > 0;
+  return {
+    lead: open ? `${plural(openIssues.length, "issue is", "issues are")} still open and will be left open:` : null,
+    items: openIssues.map((i) => `${i.issue} on ${i.onSpec}: ${i.title}`),
+    tail: open ? "They stay open and are listed on the record." : null,
+    noAcs: noAcs ? NO_ACS_WARNING_TEXT : null,
+  };
+}
+
+/** What holds Mark done when its confirm read finds it held, one line each; empty when ready. */
+export function markDoneHeldLines(check: {
+  handle: string;
+  stage: MilestoneStage;
+  specsNotDone: ReadonlyArray<{ handle: string; title: string }>;
+  acsNotAccepted: ReadonlyArray<{ seq: number; statement: string }>;
+}): string[] {
+  return [
+    ...(check.stage !== "sign_off" ? [`${check.handle} is no longer in Sign off`] : []),
+    ...check.specsNotDone.map((s) => `${s.handle} ${s.title} is not Done`),
+    ...check.acsNotAccepted.map((a) => `ac-${a.seq} ${a.statement} is not accepted`),
+  ];
+}
+
+/**
+ * Sign off's "Delivered n · n won't do · n moved" (then "· n removed" and "· n archived
+ * elsewhere" when there are any): the Done record sub-line's counts, as they stand now.
+ */
+export function signOffDeliveredLine(c: {
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  removed: number;
+  archivedElsewhere: number;
+}): string {
+  return `Delivered ${c.delivered} · ${c.wontDo} won't do · ${c.moved} moved${optionalCounts(c.removed, c.archivedElsewhere)}`;
+}
+
 /** dec-11: a paused leftover's line, "paused by <name>, <date>: <reason>". */
 export function pauseLine(pause: { byName: string | null; at: Date; reason: string }, now: Date): string {
   const by = pause.byName ? ` by ${pause.byName},` : "";

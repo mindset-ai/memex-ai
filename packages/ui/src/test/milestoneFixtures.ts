@@ -88,6 +88,7 @@ export function milestoneSignOff(overrides: Partial<MilestoneSignOffView> = {}):
     issues: [],
     nothingLeftText: 'All Specs are Done.',
     markDone: { ready: true, specsNotDone: 0, acsNotAccepted: 0, openIssues: 0, blockers: [] },
+    deliveredText: "Delivered 0 · 0 won't do · 0 moved",
     callout: { title: 'Ready.', body: 'Every Spec is Done and every milestone AC is accepted.', advisory: null },
     ...overrides,
   };

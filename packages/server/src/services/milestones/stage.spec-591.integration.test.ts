@@ -288,6 +288,12 @@ describe("Mark done", () => {
     expect(check.ready).toBe(false);
     expect(check.specsNotDone.map((s) => s.handle)).toEqual([m.specs[1].handle]);
     expect(check.acsNotAccepted.map((a) => a.seq)).toEqual([2]);
+    // The dialog's held lines are the server's words, one per thing that holds it.
+    expect(check.heldLines).toEqual([
+      `${m.specs[1].handle} ${check.specsNotDone[0].title} is not Done`,
+      `ac-2 ${check.acsNotAccepted[0].statement} is not accepted`,
+    ]);
+    expect(check.summary[0]).toBe("1 Spec Done");
 
     expect((await rowOf(m.id)).stage).toBe("sign_off");
     expect((await rowOf(m.id)).doneAt).toBeNull();
@@ -385,6 +391,15 @@ describe("Mark done", () => {
       acsNotAccepted: [],
       warnings: { noAcs: true, openIssues: [{ issue: "issue-1", onSpec: m.specs[0].handle, title: "Totals round wrong" }] },
     });
+    // The warning Alert's and the summary's words come with the check, one snapshot (dec-6).
+    expect(check.warningText).toEqual({
+      lead: "1 issue is still open and will be left open:",
+      items: [`issue-1 on ${m.specs[0].handle}: Totals round wrong`],
+      tail: "They stay open and are listed on the record.",
+      noAcs: "This milestone has no ACs: nothing was accepted",
+    });
+    expect(check.summary).toEqual(["1 Spec Done", "0 won't do", "0 moved"]);
+    expect(check.heldLines).toEqual([]);
 
     const res = await changeMilestoneStage(ctx, fx.memexId, m.handle, "done");
     const record = res.doneRecord as DoneRecord;

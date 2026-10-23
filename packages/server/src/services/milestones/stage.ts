@@ -49,8 +49,15 @@ import type { ChangeAction } from "../bus.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { buildDoneRecord, doneRecordColumn, readOpenIssues } from "./done-record.js";
 import { cleanMoveReason } from "./membership.js";
-import { ISSUE_PHASES } from "./stage-reads.js";
+import { ISSUE_PHASES, readStageParts, signOffView } from "./stage-reads.js";
 import { assertMilestonesEnabled } from "./switch.js";
+import {
+  markDoneHeldLines,
+  markDoneSummaryLines,
+  markDoneWarningLines,
+  settledIssueLine,
+  type MarkDoneWarningText,
+} from "./text.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import { eventRow, lockMilestone, milestoneNotFound, resolveWriteActor, type LockedMilestone, type Tx } from "./write-context.js";
 
@@ -204,6 +211,45 @@ export interface MarkDoneCheck {
     readonly openIssues: ReadonlyArray<{ issue: string; onSpec: string; title: string }>;
     readonly noAcs: boolean;
   };
+  /** The dialog's summary lines (markDoneSummaryLines); empty outside Sign off. */
+  readonly summary: string[];
+  /** The warning Alert's words (markDoneWarningLines); null when there is nothing to warn about. */
+  readonly warningText: MarkDoneWarningText | null;
+  /** What holds Mark done, one line each (markDoneHeldLines); empty when ready. */
+  readonly heldLines: string[];
+}
+
+/**
+ * The confirm dialog's summary, from the Sign off view's own parts (stage-reads.ts), so it
+ * counts exactly what the page shows. Only the members' phases matter to the issue rows.
+ */
+async function readMarkDoneSummary(
+  tx: Tx,
+  memexId: string,
+  m: { id: string; tagId: string; stage: MilestoneStage },
+  liveSpecs: Readiness["liveSpecs"],
+): Promise<string[]> {
+  if (m.stage !== "sign_off") return [];
+  const members = liveSpecs.map((s) => ({ ...s, title: "", boardKey: null, pausedAt: null }));
+  const parts = await readStageParts(tx, memexId, m, members);
+  const acs = await tx
+    .select({ acceptedAt: milestoneAcs.acceptedAt, exception: milestoneAcs.exception })
+    .from(milestoneAcs)
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId)));
+  const view = signOffView(parts, members, acs, new Map(), new Date());
+  const d = parts.signOff?.descoped;
+  if (!view || !d) return [];
+  return markDoneSummaryLines({
+    specsDone: d.live.filter((s) => s.status === "done" && !s.doneBeforeStart).length,
+    acs: acs.length,
+    acsAccepted: acs.filter((a) => a.acceptedAt !== null).length,
+    acsWithException: acs.filter((a) => a.acceptedAt !== null && a.exception !== null).length,
+    wontDo: d.wontDo.length,
+    moved: d.moved.length,
+    removed: d.removed.length,
+    archivedElsewhere: d.archivedElsewhere.length,
+    settledIssues: view.issues.filter((i) => i.state !== "open").map(settledIssueLine),
+  });
 }
 
 /**
@@ -215,32 +261,38 @@ export interface MarkDoneCheck {
 export async function getMarkDoneCheck(memexId: string, handle: string): Promise<MarkDoneCheck> {
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
-    const [m] = await db
-      .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
-      .from(milestones)
-      .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-      .where(
-        and(
-          eq(milestones.memexId, memexId),
-          eq(documents.docType, "milestone"),
-          eq(documents.handle, handle),
-          isNull(documents.archivedAt),
-        ),
-      );
-    if (!m) throw milestoneNotFound(handle);
-    const r = await readReadiness(db, memexId, m);
-    // The issues the Sign off view lists: only on Specs in Build, Verify or Done (ac-1), so
-    // the confirm dialog's warning names exactly what the page's callout counts.
-    const issueSpecs = r.liveSpecs.filter((s) => ISSUE_PHASES.includes(s.status));
-    const openIssues = await readOpenIssues(db, memexId, issueSpecs);
-    return {
-      handle: m.handle,
-      stage: m.stage,
-      ready: m.stage === "sign_off" && r.specsNotDone.length === 0 && r.acsNotAccepted.length === 0,
-      specsNotDone: r.specsNotDone,
-      acsNotAccepted: r.acsNotAccepted,
-      warnings: { openIssues, noAcs: r.acCount === 0 },
-    };
+    // One read-only transaction, so the summary, the warning and what holds Mark done are
+    // one snapshot (and one pooled connection).
+    return db.transaction(async (tx) => {
+      const [m] = await tx
+        .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
+        .from(milestones)
+        .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
+        .where(
+          and(
+            eq(milestones.memexId, memexId),
+            eq(documents.docType, "milestone"),
+            eq(documents.handle, handle),
+            isNull(documents.archivedAt),
+          ),
+        );
+      if (!m) throw milestoneNotFound(handle);
+      const r = await readReadiness(tx, memexId, m);
+      // The issues the Sign off view lists: only on Specs in Build, Verify or Done (ac-1), so
+      // the confirm dialog's warning names exactly what the page's callout counts.
+      const issueSpecs = r.liveSpecs.filter((s) => ISSUE_PHASES.includes(s.status));
+      const openIssues = await readOpenIssues(tx, memexId, issueSpecs);
+      const noAcs = r.acCount === 0;
+      const check = { handle: m.handle, stage: m.stage, specsNotDone: r.specsNotDone, acsNotAccepted: r.acsNotAccepted };
+      return {
+        ...check,
+        ready: m.stage === "sign_off" && r.specsNotDone.length === 0 && r.acsNotAccepted.length === 0,
+        warnings: { openIssues, noAcs },
+        summary: await readMarkDoneSummary(tx, memexId, m, r.liveSpecs),
+        warningText: markDoneWarningLines(openIssues, noAcs),
+        heldLines: markDoneHeldLines(check),
+      };
+    });
   });
 }
 
