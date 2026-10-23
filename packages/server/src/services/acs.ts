@@ -946,6 +946,13 @@ export async function setAcAcceptance(
         .set({
           acceptedBy: actor.trim(),
           acceptedAt: new Date(),
+          // spec-600 dec-1: "I certify it holds" implies "it is part of the
+          // Spec" — a PROPOSED criterion is admitted (→ active) by this same
+          // statement, so it can never end accepted-but-proposed, and the
+          // promotion carries the ctx stamp below (std-32). Decided in SQL, not
+          // from the row read above, so a concurrent status change can't be
+          // overwritten. Every other status is left as it is.
+          status: sql`CASE WHEN ${acs.status} = 'proposed' THEN 'active' ELSE ${acs.status} END`,
           updatedAt: new Date(),
           ...(await resolveActorColumns(ctx)),
         })
@@ -958,7 +965,8 @@ export async function setAcAcceptance(
 
 /**
  * Revoke a manual acceptance — nulls accepted_by/accepted_at, restoring the
- * purely test-derived verification state. No-op-shaped if not accepted
+ * purely test-derived verification state. Never touches `status`: a criterion
+ * an acceptance admitted stays in the Spec (spec-600 dec-1). No-op-shaped if not accepted
  * (throws ConflictError so the UI can't silently un-accept nothing).
  */
 export async function clearAcAcceptance(
@@ -1008,9 +1016,9 @@ export async function clearAcAcceptance(
 // rationale — the gate and the audit can name it. Evidence still wins: a
 // failing test suppresses the accepted state in deriveVerificationState.
 //
-// Unlike setAcAcceptance (which passes {} to mutate), this threads the caller's
-// RequestCtx so actor_user_id/actor_name/channel are stamped per std-32 — a
-// sign-off is a load-bearing human attribution, not an anonymous overlay write.
+// Like setAcAcceptance, this threads the caller's RequestCtx so
+// actor_user_id/actor_name/channel are stamped per std-32 — a sign-off is a
+// load-bearing human attribution, not an anonymous overlay write.
 
 /**
  * Record a reviewed-verification sign-off on an AC: sets accepted_by +
