@@ -12,7 +12,7 @@
 // cannot tell which actions an entity really emits; this file closes that for milestone.*.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { BACKEND_EVENT_NAMES } from "@memex/shared";
 import { db } from "../../db/connection.js";
@@ -159,23 +159,18 @@ describe("spec-590 milestone adoption events: back-end names equal the bus emits
   });
 
   // spec-590 t-38 (issue-9): two milestones are created here, so two milestone.created rows
-  // land, and a read with no ORDER BY returns them in physical (heap) order, which is not
-  // insertion order once a page's free space is reused, as it is late in a CI shard. This
-  // puts ms-1's row physically after ms-2's (a non-HOT update writes a new tuple at the
-  // end of the heap, so the bitmap scan returns ms-2's row first) and asks for each
-  // milestone's own count. Before t-38 the lookup took the first milestone.created row and
-  // went red here exactly as CI did: "expected +0 to be 1".
+  // land, and a read with no ORDER BY may return them in either order (CI saw ms-2's first).
+  // So the lookup is checked against both orders of the same rows, without relying on any
+  // query plan or page layout: a lookup that takes the first milestone.created row reads
+  // ms-2's 0 for ms-1 in one of the two, the "expected +0 to be 1" CI saw.
   it("reads each milestone's own milestone.created count, whatever order usage_events returns rows in", async () => {
     tagAc(AC57);
     tagAc(AC40);
-    await milestoneRows();
-    await db.execute(
-      sql`UPDATE usage_events SET occurred_at = occurred_at + interval '1 microsecond'
-          WHERE memex_id = ${fx.memexId} AND name = 'milestone.created' AND props->>'handle' = ${first.handle}`,
-    );
     const rows = await milestoneRows();
-    expect(createdRowFor(rows, first.handle).joinedSpecCount).toBe(1);
-    expect(createdRowFor(rows, second.handle).joinedSpecCount).toBe(0);
+    for (const ordered of [rows, [...rows].reverse()]) {
+      expect(createdRowFor(ordered, first.handle).joinedSpecCount).toBe(1);
+      expect(createdRowFor(ordered, second.handle).joinedSpecCount).toBe(0);
+    }
   });
 
   it("does not mirror a milestone action that is not on the whitelist (milestone.updated)", async () => {
