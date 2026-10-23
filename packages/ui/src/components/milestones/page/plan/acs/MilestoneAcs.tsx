@@ -19,10 +19,14 @@
 //   specs          the milestone's Specs, which the covering-Spec picker offers.
 //   currentUserId  the signed-in person (useAuth().user.id), so Remove shows only on
 //                  their own notes; null or omitted, no Remove.
+// spec-591 t-19 (dec-14): saving new words on an accepted AC withdraws its acceptance on
+// the server; a warning note (never danger) under that row says so, and the refetch
+// shows the pill as Open. The note stands only while the AC is open.
+//
 // Callers: Plan and In progress pass `stage={milestone.stage} specs={milestone.specs}
 // currentUserId={user?.id ?? null}`; Sign off (t-11) the same; Done (t-13) `stage="done"`.
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   MILESTONE_AC_STATEMENT_MAX,
   addMilestoneAc,
@@ -31,7 +35,7 @@ import {
   type MilestoneStage,
 } from '../../../../../api/milestones';
 import { Button } from '../../../../ui/Button';
-import { SIGN_OFF_HELPER } from '../../acceptance/acceptanceText';
+import { SIGN_OFF_HELPER, acceptanceWithdrawnByEditText } from '../../acceptance/acceptanceText';
 import type { CoverableSpec } from '../../acceptance/CoversDialog';
 import { ReviewAllDialog } from '../../acceptance/ReviewAllDialog';
 import { messageOf } from '../../messageOf';
@@ -70,6 +74,13 @@ export function MilestoneAcs({
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  // The AC whose last saved edit withdrew its acceptance (dec-14), for the note under it,
+  // and the acceptance it withdrew (the row shows that one until the refetch lands).
+  const [withdrawn, setWithdrawn] = useState<{ handle: string; acceptedAt: string | null } | null>(null);
+  // The note stands while the AC is open, or still shows the withdrawn acceptance before
+  // the refetch. Accepted again (a new acceptedAt), it would be stale, so it goes.
+  const showWithdrawn = (ac: MilestoneAcView) =>
+    withdrawn?.handle === ac.handle && (ac.acceptedAt === null || ac.acceptedAt === withdrawn.acceptedAt);
   const done = stage === 'done';
   const editStatements = canWrite && !done;
   const evidence: AcRowEvidence | undefined =
@@ -115,23 +126,42 @@ export function MilestoneAcs({
                 submitText="Save"
                 onCancel={() => setEditing(null)}
                 onSubmit={async (statement) => {
-                  await editMilestoneAc(handle, ac.handle, statement);
+                  const edited = await editMilestoneAc(handle, ac.handle, statement);
+                  setWithdrawn(edited.acceptanceWithdrawn ? { handle: ac.handle, acceptedAt: ac.acceptedAt } : null);
                   setEditing(null);
                   onChanged();
                 }}
               />
             </li>
           ) : (
-            <AcRow
-              key={ac.id}
-              milestoneHandle={handle}
-              ac={ac}
-              onChanged={onChanged}
-              onEdit={editStatements ? () => setEditing(ac.handle) : undefined}
-              showEvidence={stage !== undefined}
-              evidence={evidence}
-              accept={accept}
-            />
+            <Fragment key={ac.id}>
+              <AcRow
+                milestoneHandle={handle}
+                ac={ac}
+                onChanged={onChanged}
+                onEdit={
+                  editStatements
+                    ? () => {
+                        setWithdrawn(null);
+                        setEditing(ac.handle);
+                      }
+                    : undefined
+                }
+                showEvidence={stage !== undefined}
+                evidence={evidence}
+                accept={accept}
+              />
+              {showWithdrawn(ac) && (
+                <li className="py-1.5">
+                  <p
+                    role="status"
+                    className="rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-status-warning-text"
+                  >
+                    {acceptanceWithdrawnByEditText(ac.handle)}
+                  </p>
+                </li>
+              )}
+            </Fragment>
           ),
         )}
       </ul>

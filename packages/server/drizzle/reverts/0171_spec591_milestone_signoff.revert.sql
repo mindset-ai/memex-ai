@@ -1,4 +1,7 @@
 -- spec-591 t-1: revert 0171 — milestone sign-off and Done. Run 0172's revert first.
+-- And before both, 0173's (reverts/0173_spec591_move_doc_covering_links.revert.sql):
+-- 0173's move_doc deletes from milestone_ac_specs, which this file drops, so with 0173
+-- still in place every Spec move would fail.
 --
 -- DEPLOY THE PREVIOUS RELEASE FIRST: the current code reads and writes every column and
 -- table this drops.

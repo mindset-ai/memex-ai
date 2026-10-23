@@ -551,9 +551,14 @@ export function addMilestoneAc(handle: string, statement: string): Promise<Miles
   return send<MilestoneAcWritten>(`${one(handle)}/acs`, 'POST', { statement });
 }
 
+/** An edited milestone AC: true when new words withdrew its acceptance (spec-591 dec-14). */
+export interface MilestoneAcEdited extends MilestoneAcWritten {
+  acceptanceWithdrawn: boolean;
+}
+
 /** Edit milestone AC `acHandle` (`ac-N`) of milestone `handle`. */
-export function editMilestoneAc(handle: string, acHandle: string, statement: string): Promise<MilestoneAcWritten> {
-  return send<MilestoneAcWritten>(`${one(handle)}/acs/${encodeURIComponent(acHandle)}`, 'PATCH', { statement });
+export function editMilestoneAc(handle: string, acHandle: string, statement: string): Promise<MilestoneAcEdited> {
+  return send<MilestoneAcEdited>(`${one(handle)}/acs/${encodeURIComponent(acHandle)}`, 'PATCH', { statement });
 }
 
 /** Start milestone (people only). Refused with each missing condition named. */

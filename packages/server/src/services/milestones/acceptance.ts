@@ -15,7 +15,10 @@
 // WHO (dec-5, dec-7). Anyone with write access to the Memex (the route's check); the
 // server never checks the owner. Accepting is an attestation, so it must name a person:
 // an unattributed ctx is refused. People only, on the milestone page: any channel but
-// `rest_ui` is refused here, so no agent surface can accept or withdraw.
+// `rest_ui` is refused here, so no agent surface can accept, or withdraw by that act.
+// One withdrawal is not this act (dec-14): editing an accepted AC's statement withdraws
+// its acceptance as a consequence of the edit (acs.ts), on any channel that may edit,
+// MCP included, recorded with that channel. Accepting again still needs a person here.
 //
 // REFUSED, before anything is written (std-53: validation hoisted): invalid input; the
 // switch off; a milestone that is absent, archived or another Memex's, or an AC it lacks
@@ -97,8 +100,11 @@ function cleanChange(raw: unknown): CleanChange {
   };
 }
 
-/** The history row's value: the AC and its acceptance (dec-8), times as ISO strings. */
-function acceptanceValue(ac: MilestoneAc) {
+/**
+ * The history row's value: the AC and its acceptance (dec-8), times as ISO strings. Also
+ * the from_value of the withdrawal an edit of an accepted AC writes (acs.ts, dec-14).
+ */
+export function acceptanceValue(ac: MilestoneAc) {
   return {
     ac: `ac-${ac.seq}`,
     seq: ac.seq,

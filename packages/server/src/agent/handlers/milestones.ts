@@ -41,6 +41,7 @@ import { MAX_PLACED } from "../../services/board-placement-plan.js";
 import { MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX } from "@memex/shared";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
 import {
+  ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT,
   MILESTONE_REFERENCE_KINDS,
   addMilestoneAc,
   archiveMilestone,
@@ -333,7 +334,11 @@ const acVerb: VerbHandler = async (input, ctx) => {
     ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
     : await addMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, statement);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
-  return `ref: ${acRef} ${ref.child ? "edited" : "added"} [${written.status}] "${written.statement}"`;
+  const line = `ref: ${acRef} ${ref.child ? "edited" : "added"} [${written.status}] "${written.statement}"`;
+  // dec-14: new words on an accepted AC withdrew its acceptance; the reply says so.
+  return "acceptanceWithdrawn" in written && written.acceptanceWithdrawn
+    ? `${line}\n${ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT}`
+    : line;
 };
 
 const orderVerb: VerbHandler = async (input, ctx) => {
