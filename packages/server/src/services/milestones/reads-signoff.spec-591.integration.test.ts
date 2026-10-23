@@ -23,7 +23,7 @@ import type postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_AC_EVIDENCE_SHOWN_MAX } from "@memex/shared";
 import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
-import { acs, documents, memexes, namespaces, testEventLatest } from "../../db/schema.js";
+import { acs, memexes, namespaces, testEventLatest } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 import { archiveDoc, updateDocStatus } from "../documents.js";
 import { createIssue } from "../issues.js";

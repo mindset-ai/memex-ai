@@ -11,7 +11,6 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_DONE_CODE, MILESTONE_NOT_READY_CODE, REOPEN_NEEDS_REASON_CODE, type DoneRecord } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import {
-  documentTags,
   documents,
   issues,
   milestoneAcEvidence,
