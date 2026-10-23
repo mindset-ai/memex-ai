@@ -29,6 +29,12 @@ interface TagDialogShellProps {
    * form such as New milestone (spec-590 t-28).
    */
   width?: 'md' | 'wide';
+  /**
+   * The id of the element that says why the action is unavailable, if one is shown — the
+   * dialog's accessible description (spec-590 t-37: a disabled confirm takes no focus, so
+   * the reason is announced with the dialog instead).
+   */
+  describedBy?: string;
 }
 
 const PANEL_WIDTH = { md: 'max-w-md', wide: 'max-w-2xl' } as const;
@@ -40,6 +46,7 @@ export function TagDialogShell({
   children,
   footer,
   width = 'md',
+  describedBy,
 }: TagDialogShellProps): React.ReactPortal {
   const panelRef = useRef<HTMLDivElement>(null);
   // Focus in on open, the Tab trap, Escape, and focus back to the trigger (ac-34) —
@@ -60,6 +67,7 @@ export function TagDialogShell({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedBy}
         data-testid={testId}
         tabIndex={-1}
         className={`w-full ${PANEL_WIDTH[width]} rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden`}

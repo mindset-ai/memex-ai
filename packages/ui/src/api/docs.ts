@@ -15,6 +15,7 @@ import type {
 import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
+import { TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
 import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
@@ -116,10 +117,21 @@ export async function fetchMemexTags(): Promise<Tag[]> {
   return fetchJsonRaw<Tag[]>(fetchWithRetry, `${tBase()}/docs/tags`);
 }
 
+/**
+ * The milestone a catalogue tag is bound to (spec-590 t-37). With Milestones on the
+ * server names it; with it off the tag is still bound and undeletable, and the server
+ * says only that (ac-38). Mirrors the server's TagMilestone.
+ */
+export type TagMilestone =
+  | { handle: string; title: string; archived: boolean }
+  | { bound: true };
+
 /** A catalogue tag plus how many Specs currently carry it (spec-418 t-5). Mirrors
- *  the server's TagWithCount — the extra field the Manage-tags surface needs. */
+ *  the server's TagWithCount — the extra fields the Manage-tags surface needs. */
 export interface TagWithCount extends Tag {
   assignedCount: number;
+  /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
+  milestone: TagMilestone | null;
 }
 
 /**
@@ -257,18 +269,37 @@ export interface DeletedTagResult {
 
 /**
  * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. The FK cascade
- * unlinks it from every Spec; the Specs themselves are untouched. Never blocks.
- * Returns the blast radius `{ removed, affectedDocIds }` so the caller can name
- * the post-delete confirmation ("Deleted '…' from N Specs", ac-36).
+ * unlinks it from every Spec; the Specs themselves are untouched. Blocks only a tag
+ * bound to a milestone (spec-590 ac-30). Returns the blast radius
+ * `{ removed, affectedDocIds }` so the caller can name the post-delete confirmation
+ * ("Deleted '…' from N Specs", ac-36).
+ *
+ * A non-2xx throws ApiError(status, the server's plain reason, its code) — spec-590
+ * t-37: the page tells a milestone binding (isTagMilestoneBound) from a failure worth
+ * retrying by the code, never by the wording.
  */
 export async function deleteCatalogueTag(tagId: string): Promise<DeletedTagResult> {
   const res = await fetchWithRetry(`${tBase()}/docs/tags/${tagId}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
-    throw new Error(await tagErrorMessage(res, `Failed to delete tag: ${res.status}`));
+    const text = await res.text().catch(() => '');
+    let body: { error?: string; message?: string; code?: string } = {};
+    try {
+      body = text ? (JSON.parse(text) as typeof body) : {};
+    } catch {
+      body = {};
+    }
+    const message = body.error || body.message || text || `Failed to delete tag: ${res.status}`;
+    throw new ApiError(res.status, message, typeof body.code === 'string' ? body.code : undefined);
   }
   return res.json();
+}
+
+/** True when a tag write was refused because a milestone is bound to the tag (spec-590
+ *  t-37). Any other failure — a network error, a 5xx — is worth retrying. */
+export function isTagMilestoneBound(err: unknown): boolean {
+  return err instanceof ApiError && err.code === TAG_MILESTONE_BOUND_CODE;
 }
 
 // ── spec-118: per-Spec roles + assignment ───────────────────────────────────

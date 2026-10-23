@@ -321,7 +321,7 @@ describe("listMemexTagsWithCounts [spec-418 t-2]", () => {
       await setTagOnDoc(ctx, memexId, docId, busy);
     }
 
-    const rows = await listMemexTagsWithCounts(memexId);
+    const rows = await listMemexTagsWithCounts(memexId, { milestonesVisible: true });
     const byId = new Map(rows.map((r) => [r.id, r]));
     expect(byId.get(busy.id)?.assignedCount).toBe(3);
     expect(byId.get(orphan.id)?.assignedCount).toBe(0);
