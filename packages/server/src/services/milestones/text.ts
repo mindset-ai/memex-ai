@@ -7,6 +7,7 @@
 // (callers pass `now`), and UTC only, so the same milestone at the same moment reads
 // identically in every time zone. A target is a calendar date fixed to GMT (dec-6).
 
+import type { DoneRecord } from "@memex/shared";
 import type { MilestoneStage } from "../../db/schema.js";
 
 /** dec-2: how a member Spec that was Done before the milestone started reads. */
@@ -55,6 +56,8 @@ export interface MilestoneStatusInput {
   /** Member Specs that count toward the milestone (Done-before-start excluded). */
   countedSpecs: number;
   targetDate: string | null;
+  /** spec-591: the current completion, set exactly while the milestone is Done. */
+  doneAt?: Date | null;
 }
 
 /** Start needs a counted Spec and a target: one line per missing condition, Spec first. */
@@ -72,6 +75,8 @@ export function milestoneStartBlockers(input: Omit<MilestoneStatusInput, "stage"
  * missing Spec is the first line the Start box shows.
  */
 export function milestoneStatusText(input: MilestoneStatusInput, now: Date): string {
+  // spec-591: a Done milestone reads its completion date, not days to a target it has met or missed.
+  if (input.stage === "done" && input.doneAt) return `Done ${formatInstantDate(input.doneAt)}`;
   if (input.stage !== "plan") {
     // A started milestone always has a target (milestones_target_date_once_started).
     return input.targetDate ? formatDaysToTarget(daysToTarget(input.targetDate, now)) : "No target date";
@@ -102,7 +107,8 @@ export function formatScope(joined: number, left: number): string {
   return `+${joined} / −${left} against the original plan`;
 }
 
-function formatInstantDate(at: Date): string {
+/** "24 Oct 2026": an instant's UTC calendar date, with the year. */
+export function formatInstantDate(at: Date): string {
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
@@ -125,4 +131,362 @@ export function formatOriginalPlan(plan: {
 export function formatPlanWarning(count: number): string {
   const subject = count === 1 ? "1 Spec is" : `${count} Specs are`;
   return `${subject} already in Build or Verify while this milestone is in Plan. Start milestone to record the plan.`;
+}
+
+// ── spec-591 t-6: sign-off and Done ──────────────────────────────────────────
+//
+// The words the Sign off view, the Done record page and the Done tab show as sent (s-2,
+// s-3 "Server words"). Handles and display snapshots only (std-31). Dates are UTC: a day
+// within the reader's year reads "22 Oct", another year "22 Oct 2025"; the record's dates
+// always carry the year, because a record is read long after it was made.
+
+/** dec-6: the line under "Specs left" when no member Spec is left. */
+export const ALL_SPECS_DONE_TEXT = "All Specs are Done.";
+/** A leftover in Verify: it is waiting on its own verification, not on sign-off. */
+export const WAITING_ON_VERIFY_TEXT = "Waiting on verify";
+/** dec-2: a milestone AC with no covering Spec and no note. */
+export const NO_EVIDENCE_TEXT = "No evidence yet. The owner accepts it.";
+/** The Done record page's "What happens now". */
+export const DONE_WHAT_HAPPENS_NOW_TEXT =
+  "This milestone is on the Done tab of the Milestones page. Its tag stays on its Specs, so the board filter and this record keep working.";
+
+/**
+ * A Spec phase as its pill reads it: the key capitalised (Draft, Specify, Build, Verify,
+ * Done). Derived, never a key-to-label table, which the spec-591 stage-list guard would
+ * read as a second copy of the milestone stages (Done is both a phase and a stage).
+ */
+function phaseLabel(phase: string): string {
+  return phase.length > 0 ? `${phase[0]!.toUpperCase()}${phase.slice(1)}` : phase;
+}
+
+/** "22 Oct", or "22 Oct 2025" when the instant is not in `now`'s UTC year. */
+function formatShortDate(at: Date, now: Date): string {
+  const day = `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}`;
+  return at.getUTCFullYear() === now.getUTCFullYear() ? day : `${day} ${at.getUTCFullYear()}`;
+}
+
+const reopenedPhrase = (n: number) => (n === 1 ? "reopened once" : `reopened ${n}×`);
+
+/** A list of handles, the first `max` named and the rest counted. */
+function namedList(handles: readonly string[], max = 20): string {
+  const shown = handles.slice(0, max).join(", ");
+  return handles.length > max ? `${shown} and ${handles.length - max} more` : shown;
+}
+
+// ── the Sign off view ─────────────────────────────────────────────────────────
+
+export interface SignOffCounts {
+  /** Live member Specs not Done; each holds Mark done. */
+  specsNotDone: number;
+  /** Milestone ACs not accepted; each holds Mark done. */
+  acsNotAccepted: number;
+  /** Open issues on members in Build, Verify or Done: advisory, never blocking (dec-6). */
+  openIssues: number;
+}
+
+/**
+ * The callout at the top of Sign off: what still holds Mark done, then (quieter, on its
+ * own line) the open issues, which never block. The blocking counts and the advisory count
+ * never share a line (dec-6). Zero counts are left out.
+ */
+export function signOffCallout(c: SignOffCounts): { title: string; body: string; advisory: string | null } {
+  const advisory =
+    c.openIssues > 0
+      ? `Also open: ${plural(c.openIssues, "issue", "issues")}. These don't block; you'll be warned at Mark done.`
+      : null;
+  if (c.specsNotDone === 0 && c.acsNotAccepted === 0) {
+    return { title: "Ready.", body: "Every Spec is Done and every milestone AC is accepted.", advisory };
+  }
+  const parts = [
+    c.specsNotDone > 0 ? `${plural(c.specsNotDone, "Spec", "Specs")} not Done` : null,
+    c.acsNotAccepted > 0 ? `${plural(c.acsNotAccepted, "milestone AC", "milestone ACs")} to accept` : null,
+  ].filter((p): p is string => p !== null);
+  return {
+    title: "Sign-off is the owner's check that the milestone is really finished.",
+    body: `Before Mark done: ${parts.join(" · ")}.`,
+    advisory,
+  };
+}
+
+/** The lines under a disabled Mark done: one per missing condition, never "and/or". */
+export function markDoneBlockers(specsNotDone: number, acsNotAccepted: number): string[] {
+  return [
+    ...(specsNotDone > 0 ? [`${plural(specsNotDone, "Spec is", "Specs are")} not Done`] : []),
+    ...(acsNotAccepted > 0 ? [`${plural(acsNotAccepted, "milestone AC is", "milestone ACs are")} not accepted`] : []),
+  ];
+}
+
+/** dec-11: a paused leftover's line, "paused by <name>, <date>: <reason>". */
+export function pauseLine(pause: { byName: string | null; at: Date; reason: string }, now: Date): string {
+  const by = pause.byName ? ` by ${pause.byName},` : "";
+  return `paused${by} ${formatShortDate(pause.at, now)}: ${pause.reason}`;
+}
+
+export type OutOfScopeKind = "wont_do" | "archived" | "moved";
+
+/** An Out of scope row's words: "Won't do: <reason>", "Archived by <name>: <reason>", "Moved to <ms>: <reason>". */
+export function outOfScopeText(o: {
+  kind: OutOfScopeKind;
+  reason: string | null;
+  by: string | null;
+  toMilestone: string | null;
+}): string {
+  const why = o.reason ? `: ${o.reason}` : "";
+  if (o.kind === "wont_do") return `Won't do${why}`;
+  if (o.kind === "moved") return `Moved to ${o.toMilestone ?? "another milestone"}${why}`;
+  return `${o.by ? `Archived by ${o.by}` : "Archived elsewhere"}${why}`;
+}
+
+/** An issue row's second line: "on spec-N · bug". */
+export function issueDetailText(onSpec: string, type: string | null): string {
+  return type ? `on ${onSpec} · ${type}` : `on ${onSpec}`;
+}
+
+export type SignOffIssueState = "open" | "wont_fix" | "task" | "spec";
+
+/** An issue row's state: "Open", or what it was settled as (dec-12). */
+export function issueStateText(i: {
+  state: SignOffIssueState;
+  onSpec: string;
+  reason: string | null;
+  task: string | null;
+  spec: string | null;
+  toMilestone: string | null;
+}): string {
+  if (i.state === "open") return "Open";
+  if (i.state === "wont_fix") return i.reason ? `Won't fix: ${i.reason}` : "Won't fix";
+  if (i.state === "task") return `→ ${i.task ?? "a task"} on ${i.onSpec}`;
+  const spec = i.spec ?? "a new Spec";
+  return i.toMilestone ? `→ ${spec} in ${i.toMilestone}` : `→ ${spec}`;
+}
+
+// ── a milestone AC's evidence (dec-2, dec-7) ──────────────────────────────────
+
+export type MilestoneAcAcceptanceKind = "open" | "accepted" | "accepted_with_exception";
+
+/** The text pill on a milestone AC's row; the glyph beside it is aria-hidden. */
+export function acceptanceLabel(kind: MilestoneAcAcceptanceKind): string {
+  if (kind === "accepted") return "Accepted";
+  if (kind === "accepted_with_exception") return "Accepted with exception";
+  return "Open";
+}
+
+/** A covering Spec's AC state, as the existing per-Spec verification computes it. */
+export interface CoveringVerification {
+  total: number;
+  verified: number;
+  failing: number;
+  untested: number;
+  /** The failing criteria, `ac-N`. */
+  failingAcs: string[];
+}
+
+/**
+ * dec-2: one evidence line per covering Spec, "From Specs: spec-395 · Done · 14 of 14 ACs
+ * verified", failing ones named; a Spec that has left the milestone reads so (dec-7). With
+ * no verification read (a Done milestone), the line is the Spec and its phase.
+ */
+export function coveringSpecText(c: {
+  handle: string;
+  phase: string;
+  member: boolean;
+  verification: CoveringVerification | null;
+}): string {
+  if (!c.member) return `From Specs: ${c.handle} · left the milestone`;
+  // Done: the record carries the covering Specs, and their AC state is not read again.
+  if (!c.verification) return `From Specs: ${c.handle} · ${phaseLabel(c.phase)}`;
+  const v = c.verification;
+  const counts = v.total === 0 ? "no ACs" : `${v.verified} of ${plural(v.total, "AC", "ACs")} verified`;
+  const names = v.failingAcs.length > 0 ? `: ${v.failingAcs.join(", ")}` : "";
+  const failing = v.failing > 0 ? ` · ${v.failing} failing${names}` : "";
+  return `From Specs: ${c.handle} · ${phaseLabel(c.phase)} · ${counts}${failing}`;
+}
+
+/** An evidence note's line, "Added by <name>, <date>: <note>". */
+export function evidenceNoteText(n: { authorName: string | null; createdAt: Date; body: string }, now: Date): string {
+  const by = n.authorName ? ` by ${n.authorName},` : "";
+  return `Added${by} ${formatShortDate(n.createdAt, now)}: ${n.body}`;
+}
+
+/** The line standing in for the older live notes a read leaves out (past the per-AC cap). */
+export function earlierEvidenceText(n: number): string {
+  return `${plural(n, "earlier note", "earlier notes")} not shown`;
+}
+
+/** The exception line on an AC accepted with one. */
+export function exceptionText(exception: string | null): string | null {
+  return exception ? `Exception: ${exception}` : null;
+}
+
+// ── time and the Done record (dec-9, dec-10) ──────────────────────────────────
+
+/** dec-9: "14 days, 11 active · reopened once". */
+export function milestoneTimeText(t: { elapsedDays: number; activeDays: number; reopenCount: number }): string {
+  const base = `${plural(t.elapsedDays, "day", "days")}, ${t.activeDays} active`;
+  return t.reopenCount > 0 ? `${base} · ${reopenedPhrase(t.reopenCount)}` : base;
+}
+
+/** Whole UTC calendar days from the done date to the target: positive early, negative late. */
+export function daysEarly(targetDate: string, doneAt: Date): number {
+  return daysToTarget(targetDate, doneAt);
+}
+
+/** "<name> delivered <date>, N days before target" (or after, or on its target date). */
+export function doneHeadline(title: string, doneAt: Date, targetDate: string): string {
+  const d = daysEarly(targetDate, doneAt);
+  const against =
+    d === 0 ? "on its target date" : `${plural(Math.abs(d), "day", "days")} ${d > 0 ? "before" : "after"} target`;
+  return `${title} delivered ${formatInstantDate(doneAt)}, ${against}`;
+}
+
+/** The record's Specs that were not in the original plan (they joined after Start). */
+function addedSpecs(r: DoneRecord): string[] {
+  // A Spec Done before Start is shown, never counted (spec-590 dec-2), so it was not added.
+  const planned = new Set([...r.originalPlan.specs, ...r.doneBeforeStart].map((s) => s.id));
+  const named = [...r.delivered, ...r.wontDo, ...r.moved, ...r.archivedElsewhere];
+  return [...new Set(named.filter((s) => !planned.has(s.id)).map((s) => s.handle))].sort((a, b) =>
+    a.localeCompare(b, "en", { numeric: true }),
+  );
+}
+
+const archivedSuffix = (n: number) => (n > 0 ? ` · ${n} archived elsewhere` : "");
+
+/** The record page's sub-line: "Original plan n · added n · delivered n · n won't do · n moved". */
+export function doneSubline(r: DoneRecord): string {
+  return (
+    `Original plan ${r.originalPlan.specs.length} · added ${addedSpecs(r).length} · delivered ${r.delivered.length} · ` +
+    `${r.wontDo.length} won't do · ${r.moved.length} moved${archivedSuffix(r.archivedElsewhere.length)}`
+  );
+}
+
+/** The record page's rows (s-2 "Record"), each a list of lines. */
+export interface DoneRecordRows {
+  timeline: string[];
+  scope: string[];
+  descoped: string[];
+  issues: string[];
+  acceptance: string[];
+  people: string[];
+}
+
+/** A stage move as the timeline reads it (done-record.ts's StageMove). */
+interface TimelineMove {
+  from: string;
+  to: string;
+  at: Date;
+  reason?: string | null;
+  by?: string | null;
+}
+
+function timelineRow(r: DoneRecord, startedAt: Date, moves: readonly TimelineMove[]): string[] {
+  const firstDone = moves.find((m) => m.to === "done");
+  const reopens = moves.filter((m) => m.from === "done" && m.to === "sign_off");
+  return [
+    `Started ${formatInstantDate(startedAt)} → done ${formatInstantDate(new Date(r.doneAt))}`,
+    milestoneTimeText(r.time),
+    ...(r.time.reopenCount > 0 && firstDone ? [`First marked done ${formatInstantDate(firstDone.at)}`] : []),
+    ...reopens.map((m) => `Reopened ${formatInstantDate(m.at)}${m.by ? ` by ${m.by}` : ""}: ${m.reason ?? "no reason recorded"}`),
+  ];
+}
+
+function descopedRow(r: DoneRecord): string[] {
+  const line = (handle: string, o: Parameters<typeof outOfScopeText>[0]) => `${handle} · ${outOfScopeText(o)}`;
+  const rows = [
+    ...r.wontDo.map((s) => line(s.handle, { kind: "wont_do", reason: s.reason, by: s.by, toMilestone: null })),
+    ...r.moved.map((s) => line(s.handle, { kind: "moved", reason: s.reason, by: null, toMilestone: s.toMilestone })),
+    ...r.archivedElsewhere.map((s) => line(s.handle, { kind: "archived", reason: s.reason, by: s.by, toMilestone: null })),
+  ];
+  return rows.length > 0 ? rows : ["Nothing descoped"];
+}
+
+function issuesRow(r: DoneRecord): string[] {
+  const rows = [
+    ...r.issues.settled.map((i) => `${i.issue} on ${i.onSpec} · ${issueStateText({ ...i, state: i.action, toMilestone: null })}`),
+    ...r.issues.open.map((i) => `Left open: ${i.issue} on ${i.onSpec}`),
+  ];
+  return rows.length > 0 ? rows : ["No issues"];
+}
+
+function acceptanceRow(r: DoneRecord): string[] {
+  if (r.acs.length === 0) return ["No milestone ACs"];
+  return r.acs.map((a) => {
+    const label = acceptanceLabel(a.exception ? "accepted_with_exception" : "accepted");
+    const by = a.acceptedBy ? ` by ${a.acceptedBy}` : "";
+    const exception = a.exception ? `: ${a.exception}` : "";
+    return `ac-${a.seq}: ${a.statement} · ${label}${by}, ${formatInstantDate(new Date(a.acceptedAt))}${exception}`;
+  });
+}
+
+/** spec-590 dec-2's words for the Specs Done before Start, named; nothing when there are none. */
+function doneEarlierLine(r: DoneRecord): string[] {
+  const earlier = r.doneBeforeStart.map((s) => s.handle);
+  return earlier.length > 0 ? [`${DONE_BEFORE_START_TEXT}: ${namedList(earlier)}`] : [];
+}
+
+/** The Done record's rows: Timeline, Scope, Descoped, Issues, Acceptance and People (s-2). */
+export function doneRecordRows(r: DoneRecord, ctx: { startedAt: Date; moves: readonly TimelineMove[] }): DoneRecordRows {
+  const added = addedSpecs(r);
+  const plan = r.originalPlan;
+  const planLine =
+    `Original plan: ${plural(plan.specs.length, "Spec", "Specs")} · ${plural(plan.acs.length, "AC", "ACs")} · ` +
+    `target ${formatCalendarDate(plan.targetDate, true)}`;
+  return {
+    timeline: timelineRow(r, ctx.startedAt, ctx.moves),
+    scope: [
+      planLine,
+      added.length > 0 ? `Added: ${namedList(added)}` : "Nothing added",
+      ...doneEarlierLine(r),
+    ],
+    descoped: descopedRow(r),
+    issues: issuesRow(r),
+    acceptance: acceptanceRow(r),
+    people: [`Owner: ${r.owner ?? "none"}`, ...(r.assignees.length > 0 ? [`Built by: ${r.assignees.join(", ")}`] : [])],
+  };
+}
+
+/** The counts a Done tab row reads from its record. */
+export interface DoneSummaryCounts {
+  planned: number;
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  archivedElsewhere: number;
+  exceptions: number;
+  reopenCount: number;
+  /** Positive early, negative late (daysEarly). */
+  daysEarly: number;
+}
+
+/** A Done tab row's words: "Planned n · delivered n · n won't do · n moved", exceptions, reopens, target. */
+export function doneSummaryTexts(c: DoneSummaryCounts): {
+  summaryText: string;
+  exceptionsText: string | null;
+  reopenedText: string | null;
+  targetText: string;
+} {
+  const d = c.daysEarly;
+  return {
+    summaryText:
+      `Planned ${c.planned} · delivered ${c.delivered} · ${c.wontDo} won't do · ${c.moved} moved` +
+      archivedSuffix(c.archivedElsewhere),
+    exceptionsText: c.exceptions > 0 ? plural(c.exceptions, "exception", "exceptions") : null,
+    reopenedText: c.reopenCount > 0 ? reopenedPhrase(c.reopenCount) : null,
+    targetText: d === 0 ? "On target" : `${plural(Math.abs(d), "day", "days")} ${d > 0 ? "early" : "late"}`,
+  };
+}
+
+/** One change since Done, as the flag names it. */
+export type SinceDoneItem = { kind: "reopened"; spec: string } | { kind: "raised"; spec: string; issue: string };
+
+/**
+ * dec-9: "Since Done: spec-436 reopened · issue-9 raised on spec-430", or null when nothing
+ * changed. `total` counts every change; those beyond `items` are counted, not named.
+ */
+export function sinceDoneText(items: readonly SinceDoneItem[], total: number): string | null {
+  if (total === 0) return null;
+  const phrases = [
+    ...new Set(items.map((i) => (i.kind === "reopened" ? `${i.spec} reopened` : `${i.issue} raised on ${i.spec}`))),
+  ];
+  const rest = total - items.length;
+  return `Since Done: ${[...phrases, ...(rest > 0 ? [`and ${rest} more`] : [])].join(" · ")}`;
 }

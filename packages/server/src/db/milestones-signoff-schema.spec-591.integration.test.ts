@@ -162,6 +162,7 @@ const RECORD: DoneRecord = {
   doneAt: "2026-11-20T10:00:00.000Z",
   originalPlan: PLAN,
   delivered: [],
+  doneBeforeStart: [],
   wontDo: [],
   moved: [],
   archivedElsewhere: [],
