@@ -15,8 +15,11 @@
 //       tag is bound, so this is caught client-side too: the binding message shows in
 //       place of a block reason and the confirm disables (issue-6). A rename within the
 //       group, in any case, is allowed — the milestone follows the stable tag id.
+//       A scoped name (it has `::`) is judged at once; a flat one only once the person
+//       pauses, so typing `milestone::…` from scratch never flashes the refusal at the
+//       `milestone` stage. Until then the confirm simply waits.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, Input } from './ui';
 import {
   TagDialogShell,
@@ -32,6 +35,9 @@ interface TagLike {
   scope: string | null;
   value: string;
 }
+
+/** How long a flat name must sit unchanged before it is judged as leaving the group. */
+const FLAT_NAME_SETTLE_MS = 400;
 
 interface TagRenameDialogProps {
   /** The tag being renamed, with the milestone bound to it, if any (spec-590 t-37). */
@@ -65,18 +71,30 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
 
   const milestone = tag.milestone ?? null;
   const group = tagGroup ?? tag.scope ?? '';
-  const leavesGroup =
+  const noticeId = useId();
+  const [settledRaw, setSettledRaw] = useState(raw);
+  useEffect(() => {
+    const id = setTimeout(() => setSettledRaw(raw), FLAT_NAME_SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [raw]);
+  const outsideGroup =
     milestone !== null &&
     parsed.value.length > 0 &&
     !unchanged &&
     (parsed.scope ?? '').trim().toLowerCase() !== group.trim().toLowerCase();
+  // Shown only once the name is judged: scoped now, flat after the pause.
+  const leavesGroup = outsideGroup && (raw.includes('::') || settledRaw === raw);
 
+  // The server's reason names the milestone even with the switch off (ac-38): when the
+  // binding notice is up, it speaks instead.
   const blockReason = duplicate
     ? `A tag named "${formatTagString(duplicate)}" already exists`
-    : serverError;
+    : leavesGroup
+      ? null
+      : serverError;
 
   const canConfirm =
-    parsed.value.length > 0 && !unchanged && !duplicate && !leavesGroup && !serverError && !submitting;
+    parsed.value.length > 0 && !unchanged && !duplicate && !outsideGroup && !serverError && !submitting;
 
   async function handleConfirm() {
     if (!canConfirm) return;
@@ -96,6 +114,7 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
       title="Rename tag"
       testId="tag-rename-dialog"
       onClose={onClose}
+      describedBy={leavesGroup ? noticeId : undefined}
       footer={
         <>
           <Button
@@ -141,11 +160,11 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
           }}
           maxLength={260}
           aria-invalid={blockReason || leavesGroup ? true : undefined}
-          aria-describedby={blockReason ? 'tag-rename-block' : leavesGroup ? 'tag-rename-binding' : undefined}
+          aria-describedby={blockReason ? 'tag-rename-block' : leavesGroup ? noticeId : undefined}
         />
         {leavesGroup && milestone && (
-          <div id="tag-rename-binding" role="alert">
-            <TagBindingNotice label={original} milestone={milestone} action="rename" tagGroup={group} />
+          <div role="alert">
+            <TagBindingNotice id={noticeId} label={original} milestone={milestone} action="rename" tagGroup={group} />
           </div>
         )}
         {blockReason && (

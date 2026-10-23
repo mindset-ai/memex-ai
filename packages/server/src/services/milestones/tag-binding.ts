@@ -51,6 +51,7 @@
 // (a test pins both sources to the same literal).
 
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { TAG_MILESTONE_BOUND_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
@@ -101,6 +102,10 @@ async function readBindings(
   tagIds: readonly string[],
 ): Promise<Map<string, BoundMilestone>> {
   if (tagIds.length === 0) return new Map();
+  // Growth (std-39): one bind parameter per distinct id. The tag writes pass a handful;
+  // listMemexTagsWithCounts passes the whole catalogue (t-37), which stays far below
+  // Postgres's 65,535-parameter limit for any realistic Memex. A catalogue that could
+  // approach it should move to a join on tags.memex_id instead of an id list.
   const rows = await reader
     .select({
       tagId: milestones.tagId,
@@ -213,6 +218,7 @@ async function tagChangeRefusal(
     return new ValidationError(
       `The tag ${label} cannot be deleted: milestone ${binding.handle} is bound to it, and its Specs are ` +
         "the Specs that carry it.",
+      TAG_MILESTONE_BOUND_CODE,
     );
   }
   const [memex] = await reader
@@ -225,6 +231,7 @@ async function tagChangeRefusal(
   return new ValidationError(
     `The tag ${label} cannot be renamed out of the milestone tag group "${group}": milestone ` +
       `${binding.handle} is bound to it. Rename it within "${group}" instead.`,
+    TAG_MILESTONE_BOUND_CODE,
   );
 }
 

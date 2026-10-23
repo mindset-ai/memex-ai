@@ -10,13 +10,14 @@
 // spec-590 t-37 — the one exception to "never blocks": a tag bound to a milestone
 // (ac-30). The catalogue says so up front, so the binding message replaces the
 // Spec-count line and the confirm is disabled before anyone presses it (issue-6). A
-// server refusal — a binding made after the page loaded — disables the confirm too, so
-// a refused request is never repeated by pressing again.
+// server refusal coded TAG_MILESTONE_BOUND — a binding made after the page loaded —
+// disables the confirm too, so a refused request is never repeated by pressing again;
+// any other failure (network, 5xx) leaves it live to retry (ac-34).
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from './ui';
 import { TagDialogShell, formatTagString } from './TagDialogShell';
-import type { TagMilestone } from '../api/docs';
+import { isTagMilestoneBound, type TagMilestone } from '../api/docs';
 import { TagBindingNotice } from './milestones/TagBindingNotice';
 
 interface TagLike {
@@ -34,8 +35,8 @@ interface TagDeleteDialogProps {
    *  open and surface the failure (ac-34). */
   onDelete: () => Promise<void>;
   onClose: () => void;
-  /** The server already refused deleting this tag (the surface remembers it across
-   *  reopening the dialog): the confirm stays disabled (spec-590 t-37). */
+  /** The server already refused deleting this tag as a milestone's (the surface
+   *  remembers it across reopening the dialog): the confirm stays disabled (t-37). */
   refused?: boolean;
 }
 
@@ -43,6 +44,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: Tag
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [refusedHere, setRefusedHere] = useState(false);
+  const noticeId = useId();
 
   const n = tag.assignedCount;
   const inUse = n > 0;
@@ -59,7 +61,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: Tag
       onClose();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : String(err));
-      setRefusedHere(true);
+      if (isTagMilestoneBound(err)) setRefusedHere(true);
       setSubmitting(false);
     }
   }
@@ -69,6 +71,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: Tag
       title="Delete tag"
       testId="tag-delete-dialog"
       onClose={onClose}
+      describedBy={milestone ? noticeId : undefined}
       footer={
         <>
           <Button
@@ -89,7 +92,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: Tag
             onClick={() => void handleDelete()}
             disabled={submitting || blocked}
           >
-            {submitting ? 'Deleting…' : inUse ? `Delete from ${n} Spec${n === 1 ? '' : 's'}` : 'Delete'}
+            {submitting ? 'Deleting…' : inUse && !blocked ? `Delete from ${n} Spec${n === 1 ? '' : 's'}` : 'Delete'}
           </Button>
         </>
       }
@@ -98,14 +101,22 @@ export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: Tag
         Delete <span className="font-medium text-heading">{label}</span>?
       </p>
       {milestone ? (
-        <TagBindingNotice label={label} milestone={milestone} action="delete" tagGroup={tag.scope ?? ''} />
+        <TagBindingNotice
+          id={noticeId}
+          label={label}
+          milestone={milestone}
+          action="delete"
+          tagGroup={tag.scope ?? ''}
+        />
       ) : inUse && (
         <p data-testid="tag-delete-blast" className="text-sm text-status-warning-text">
           Still in use on {n} Spec{n === 1 ? '' : 's'} — deleting removes it from{' '}
           {n === 1 ? 'that Spec' : 'those Specs'} (the Spec{n === 1 ? '' : 's'} stay).
         </p>
       )}
-      {serverError && (
+      {/* Once the binding is known the notice says it all; the server's own reason names
+          the milestone even with the switch off (ac-38), so it is not shown beside it. */}
+      {serverError && !milestone && (
         <p role="alert" data-testid="tag-dialog-block" className="text-sm text-status-danger-text">
           {serverError}
         </p>

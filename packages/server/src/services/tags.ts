@@ -76,7 +76,7 @@
 // gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
-import { compareBoardOrder, TAG_PART_MAX_LENGTH } from "@memex/shared";
+import { compareBoardOrder, TAG_MILESTONE_BOUND_CODE, TAG_PART_MAX_LENGTH } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
@@ -1009,8 +1009,15 @@ export async function deleteTag(
       } catch (err) {
         // A milestone bound the tag after the guard read: the RESTRICT FK refused the
         // DELETE. Re-run the guard so the caller gets the refusal naming the milestone,
-        // never a raw 23503.
-        if (isMilestoneBindingViolation(err)) await assertTagChangeAllowed(tag, { kind: "delete" });
+        // never a raw 23503. Should the re-read still miss the binding, refuse anyway with
+        // the same code (t-37), so the page treats it as the binding it is.
+        if (isMilestoneBindingViolation(err)) {
+          await assertTagChangeAllowed(tag, { kind: "delete" });
+          throw new ValidationError(
+            `The tag "${formatTag(tag)}" cannot be deleted: a milestone is bound to it.`,
+            TAG_MILESTONE_BOUND_CODE,
+          );
+        }
         throw err;
       }
     });

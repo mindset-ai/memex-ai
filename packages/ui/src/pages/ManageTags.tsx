@@ -17,9 +17,10 @@
 //
 // spec-590 t-37 (issue-6): each catalogue tag carries the milestone bound to it, so the
 // Delete and Rename dialogs refuse a milestone's tag up front instead of after the
-// click. A delete the server refuses anyway (a binding made after the page loaded) is
-// remembered per tag, so its confirm stays disabled, and the catalogue is re-read so
-// the binding shows.
+// click. A delete the server refuses anyway as a milestone's (code TAG_MILESTONE_BOUND:
+// a binding made after the page loaded) is remembered per tag, so its confirm stays
+// disabled, and the catalogue is re-read so the binding shows. Any other failure stays
+// retryable (ac-34).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -29,6 +30,7 @@ import {
   createCatalogueTag,
   renameCatalogueTag,
   deleteCatalogueTag,
+  isTagMilestoneBound,
   type TagWithCount,
 } from '../api/docs';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
@@ -196,8 +198,10 @@ export function ManageTags() {
         setToast(`Deleted '${formatTagString(tag)}' from ${n} Spec${n === 1 ? '' : 's'}`);
       } catch (err) {
         setTags(snapshot);
-        setRefusedDeletes((cur) => new Set([...cur, tag.id]));
-        load({ silent: true });
+        if (isTagMilestoneBound(err)) {
+          setRefusedDeletes((cur) => new Set([...cur, tag.id]));
+          load({ silent: true });
+        }
         throw err;
       }
     },

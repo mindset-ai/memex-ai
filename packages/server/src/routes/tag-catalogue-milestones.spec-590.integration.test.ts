@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { TAG_MILESTONE_BOUND_CODE } from "@memex/shared";
 
 // Force AUTH-mode session middleware so the Bearer token is honoured (else dev mode
 // resolves every request to the dev user). Mirrors tag-milestones.spec-590.
@@ -165,6 +166,37 @@ describe("GET /docs/tags/with-counts carries each tag's milestone (t-37)", () =>
     } finally {
       await setSwitch(true);
     }
+  });
+});
+
+describe("a binding refusal carries a code the page can act on (t-37 review M1)", () => {
+  async function send(method: string, path: string, body?: unknown) {
+    return app.request(`/api/${nsSlug}/${memexSlug}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${bearer}`, Host: "memex.ai", "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  it("DELETE of a bound tag and PATCH out of the group answer 400 with code TAG_MILESTONE_BOUND", async () => {
+    tagAc(AC(56));
+    tagAc(AC(30));
+    expect(TAG_MILESTONE_BOUND_CODE).toBe("TAG_MILESTONE_BOUND");
+    await setSwitch(true);
+    const ms = await milestone();
+    const del = await send("DELETE", `/docs/tags/${ms.tagId}`);
+    expect(del.status).toBe(400);
+    expect(await del.json()).toMatchObject({ code: TAG_MILESTONE_BOUND_CODE });
+    const out = await send("PATCH", `/docs/tags/${ms.tagId}`, { scope: "area", value: "moved" });
+    expect(out.status).toBe(400);
+    expect(await out.json()).toMatchObject({ code: TAG_MILESTONE_BOUND_CODE });
+  });
+
+  it("any other delete failure carries no such code", async () => {
+    tagAc(AC(56));
+    const missing = await send("DELETE", `/docs/tags/${crypto.randomUUID()}`);
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).code).not.toBe(TAG_MILESTONE_BOUND_CODE);
   });
 });
 
