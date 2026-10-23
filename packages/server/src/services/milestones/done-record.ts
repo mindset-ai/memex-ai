@@ -231,16 +231,18 @@ function splitArchived(
  *   milestone group) is one transaction in the tag service that writes both rows
  *   (recordScopeChange), and both take created_at = now(), the transaction's start time;
  *   so the pair is matched on Spec and created_at, in SQL, at full precision.
- * - REMOVED (dec-15) when it was a plain tag removal, a spec_left alone, and the Spec is
- *   not archived (an archived one is no longer live work, so it is not "taken out of this
- *   milestone while it lives on").
+ * - REMOVED (dec-15) when it was a plain tag removal, a spec_left alone. Archived or not:
+ *   the removal is what took it out of this milestone, so a Spec removed and then
+ *   archived (or archived, then removed) is listed here, never dropped. An archived Spec
+ *   that keeps the tag is a member, so it is in won't do or archived elsewhere instead.
+ * Both are Specs in scope since Start (in the original plan, or added after Start).
  * The reason, and who removed it, are on the spec_left row. Only scope rows since Start
  * count: a Spec that left during Plan was never in the original plan, so it did not leave
  * it. A Spec that left and was added back is a member again, so it is in neither.
  */
 // readLeft's aliases, for the shared done-before-start predicate: a Spec Done before Start
 // was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
-const MOVED_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
+const LEFT_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
 
 // A Spec moved FROM the plan only if it was in scope after Start: in the original plan, or
 // joined here after Start. A Spec that was Done before Start (so never in the plan) and is
@@ -269,7 +271,7 @@ async function readLeft(
   const rows = (await tx.execute(sql`
     SELECT DISTINCT ON (e.spec_id)
            e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by", d.handle, d.title,
-           (d.archived_at IS NOT NULL) AS archived, j.milestone_handle AS "toMilestone"
+           j.milestone_handle AS "toMilestone"
       FROM milestone_events e
       JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id
       LEFT JOIN LATERAL (
@@ -289,7 +291,7 @@ async function readLeft(
        AND e.spec_id IS NOT NULL
        AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
-       AND NOT ${specDoneBeforeStartSql(MOVED_SPEC, startedAtOf(milestoneId))}
+       AND NOT ${specDoneBeforeStartSql(LEFT_SPEC, startedAtOf(milestoneId))}
        AND ${inScopeSinceStart(milestoneId)}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;
@@ -298,7 +300,6 @@ async function readLeft(
     by: string | null;
     handle: string;
     title: string;
-    archived: boolean;
     toMilestone: string | null;
   }>;
   const left = rows
@@ -310,7 +311,7 @@ async function readLeft(
       .filter((r) => r.toMilestone !== null)
       .map((r) => ({ ...spec(r), toMilestone: r.toMilestone as string, reason: r.reason })),
     removed: left
-      .filter((r) => r.toMilestone === null && !r.archived)
+      .filter((r) => r.toMilestone === null)
       .map((r) => ({ ...spec(r), reason: r.reason, by: r.by })),
   };
 }

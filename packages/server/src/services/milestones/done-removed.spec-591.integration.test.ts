@@ -3,8 +3,9 @@
 // archiveDoc, won't do and move at sign-off), never raw SQL:
 // - a planned Spec whose milestone tag is removed after Start, by a plain removal, is in
 //   `removed` with the spec_left row's reason and who removed it, and in no other bucket;
-// - a move, an archive, a removal during Plan, a removal then re-adding, and a removal then
-//   an archive are not;
+// - a Spec removed and then archived is still removed (the removal took it out);
+// - a move, an archive (the tag kept), a removal during Plan and a removal then re-adding
+//   are not;
 // - the Sign off view's Out of scope lists it as kind `removed`, as the record does;
 // - the Done view's sub-line and Descoped row, and the Done tab row's counts, name it
 //   ("· n removed" only when n > 0).
@@ -131,14 +132,13 @@ describe("the Done record's removed bucket (dec-15)", () => {
     expect(row.done!.summaryText).toBe("Planned 3 · delivered 1 · 0 won't do · 0 moved · 2 removed");
   });
 
-  it("does not list a move, an archive, or a removal followed by an archive; the counts leave 'removed' out at zero", async () => {
+  it("does not list a move or an archive; the counts leave 'removed' out at zero", async () => {
     tagAc(AC_35);
     const s = {
       kept: await seedSpec(fx.memexId, { status: "build" }),
       movedOnPage: await seedSpec(fx.memexId, { status: "build" }),
       movedAtSignOff: await seedSpec(fx.memexId, { status: "build" }),
       archived: await seedSpec(fx.memexId, { status: "build" }),
-      removedThenArchived: await seedSpec(fx.memexId, { status: "build" }),
       wontDo: await seedSpec(fx.memexId, { status: "build" }),
     };
     const ms = await newMilestone("not", Object.values(s));
@@ -147,8 +147,6 @@ describe("the Done record's removed bucket (dec-15)", () => {
     // A move: "Move here" on the other milestone (spec_left here + spec_joined there, one write).
     await addSpecToMilestone(memberCtx, fx.memexId, await findMilestone(fx.memexId, next.handle), s.movedOnPage.handle, "Later", fx.member.id);
     await archiveDoc(fx.memexId, s.archived.id, memberCtx, "Duplicate");
-    await remove(s.removedThenArchived, ms, "Dropping it");
-    await archiveDoc(fx.memexId, s.removedThenArchived.id, memberCtx, "Gone");
     await toSignOff(ms, [s.kept]);
     await settleLeftoverSpec(ownerCtx, fx.memexId, ms.handle, s.movedAtSignOff.handle, { moveTo: { milestone: next.handle, reason: "Next one" } });
     await settleLeftoverSpec(ownerCtx, fx.memexId, ms.handle, s.wontDo.handle, { wontDo: { reason: "Not needed" } });
@@ -183,6 +181,39 @@ describe("the Done record's removed bucket (dec-15)", () => {
     expect(record.originalPlan.specs.map((p) => p.handle)).not.toContain(inPlan.handle);
     expect(otherBuckets(record)).not.toContain(inPlan.handle);
     expect(record.delivered.map((d) => d.handle).sort()).toEqual([kept.handle, back.handle].sort());
+  });
+
+  it("lists a Spec removed and then archived, or archived and then removed, with the removal's reason and actor", async () => {
+    tagAc(AC_35);
+    const kept = await seedSpec(fx.memexId, { status: "build" });
+    const removedThenArchived = await seedSpec(fx.memexId, { status: "build" });
+    const archivedThenRemoved = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await newMilestone("rmarch", [kept, removedThenArchived, archivedThenRemoved]);
+    await startMilestone(ownerCtx, fx.memexId, ms.handle);
+    await remove(removedThenArchived, ms, "Dropping it");
+    await archiveDoc(fx.memexId, removedThenArchived.id, ownerCtx, "Gone");
+    await archiveDoc(fx.memexId, archivedThenRemoved.id, ownerCtx, "Superseded");
+    await remove(archivedThenRemoved, ms, "Tidying the tag");
+    await toSignOff(ms, [kept]);
+    const record = await markDone(ms);
+
+    expect(record.removed).toEqual([
+      {
+        id: removedThenArchived.id,
+        handle: removedThenArchived.handle,
+        title: `fixture ${removedThenArchived.handle}`,
+        reason: "Dropping it",
+        by: fx.member.name,
+      },
+      {
+        id: archivedThenRemoved.id,
+        handle: archivedThenRemoved.handle,
+        title: `fixture ${archivedThenRemoved.handle}`,
+        reason: "Tidying the tag",
+        by: fx.member.name,
+      },
+    ]);
+    expect(otherBuckets(record)).toEqual([kept.handle]);
   });
 });
 
