@@ -433,7 +433,7 @@ test(T1, async ({ page, resources }) => {
 
     await page
       .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: "Show the Plan this milestone's Specs prompt to copy into a coding agent" })
+      .getByRole("button", { name: "Plan this milestone's Specs: show the prompt to copy into a coding agent" })
       .click();
     const dialog = page.getByRole("dialog", { name: "Plan this milestone's Specs prompt" });
     await expect(dialog).toBeVisible();
