@@ -238,7 +238,9 @@ function splitArchived(
  *   A Spec moved to another Memex is removed too (spec-591 dec-16): the move takes its tag
  *   off through the tag service, with the reason "moved to another Memex". Its documents
  *   row is now the other Memex's, so it is not joined here (nor visible, under RLS): it is
- *   named by the handle the spec_left row recorded, which stands in for its title too.
+ *   named by the handle the spec_left row recorded and the title (and judged Done before
+ *   Start by the status) its from_value kept; a row written before that falls back to the
+ *   handle for the title.
  * Both are Specs in scope since Start (in the original plan, or added after Start).
  * The reason, and who removed it, are on the spec_left row. Only scope rows since Start
  * count: a Spec that left during Plan was never in the original plan, so it did not leave
@@ -246,7 +248,12 @@ function splitArchived(
  */
 // readLeft's aliases, for the shared done-before-start predicate: a Spec Done before Start
 // was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
-const LEFT_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
+// A Spec moved to another Memex has no documents row here: its spec_left row's from_value
+// holds its status as it left (spec-591 dec-16), so Done before Start still excludes it.
+const LEFT_SPEC = {
+  status: sql.raw("COALESCE(d.status, e.from_value->>'status')"),
+  statusChangedAt: sql.raw("COALESCE(d.status_changed_at, (e.from_value->>'statusChangedAt')::timestamptz)"),
+};
 
 // A Spec moved FROM the plan only if it was in scope after Start: in the original plan, or
 // joined here after Start. A Spec that was Done before Start (so never in the plan) and is
@@ -275,7 +282,8 @@ async function readLeft(
   const rows = (await tx.execute(sql`
     SELECT DISTINCT ON (e.spec_id)
            e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by",
-           COALESCE(d.handle, e.spec_handle) AS handle, COALESCE(d.title, e.spec_handle) AS title,
+           COALESCE(d.handle, e.spec_handle) AS handle,
+           COALESCE(d.title, e.from_value->>'title', e.spec_handle) AS title,
            j.milestone_handle AS "toMilestone"
       FROM milestone_events e
       LEFT JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id

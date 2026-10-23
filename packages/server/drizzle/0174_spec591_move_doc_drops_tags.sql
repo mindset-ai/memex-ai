@@ -2,8 +2,8 @@
 -- untagged.
 --
 -- WHAT THIS FILE DOES: replaces `move_doc` (0094, last replaced by 0173). Its body is
--- byte-for-byte 0173's except one statement: `UPDATE document_tags SET memex_id = …` becomes
--- `DELETE FROM document_tags WHERE document_id = p_doc_id`. Tags are per-Memex, so the
+-- 0173's with one statement swapped, plus a comment stanza: `UPDATE document_tags SET
+-- memex_id = …` becomes `DELETE FROM document_tags WHERE document_id = p_doc_id`. Tags are per-Memex, so the
 -- UPDATE re-homed the Spec's links but kept tag_ids that belong to the source Memex: in the
 -- source the Spec silently left its milestone (no spec_left row, gone from Sign off's
 -- Specs left, in no bucket of the Done record), and in the target the links to the
@@ -24,12 +24,15 @@
 --
 -- ── WRITE-PATH COST (std-39) ──
 --   The UPDATE it replaces touched the same rows: a DELETE on document_tags by
---   document_id, served by document_tags' (document_id, tag_id) primary key, returning the
+--   document_id, served by the unique constraint document_tags_document_tag_unique
+--   (document_id, tag_id), whose index leads on document_id, returning the
 --   Spec's few links (none, on moveDoc's path). It takes ROW EXCLUSIVE on document_tags and
 --   row locks on those links only, as the UPDATE did. Lock order inside move_doc is
---   unchanged: the documents row (FOR UPDATE) first, then the child rows. A tag write on
---   the Spec locks that documents row first (services/tags.ts lockSpecRow), so it queues
---   behind the move and then finds the Spec gone from its Memex: no deadlock.
+--   unchanged: the documents row (FOR UPDATE) first, then the child rows. moveDoc has
+--   already taken that row FOR UPDATE (after the source Memex's tag-scope lock, shared;
+--   services/tags.ts removeAllTagsWithin), so here it is a re-lock, never an upgrade. A tag
+--   write on the Spec locks that documents row first (lockSpecRow), so it queues behind the
+--   move and then finds the Spec gone from its Memex: no deadlock.
 --
 -- RLS unchanged [std-36]: move_doc is SECURITY DEFINER and runs as the table owner, so the
 -- delete is not filtered by document_tags' policy (ENABLE, never FORCE); its writes are

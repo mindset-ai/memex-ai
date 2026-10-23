@@ -27,6 +27,8 @@ import { documentTags, documents, memexes, milestoneEvents, orgMemberships, tags
 import type { RequestCtx } from "./mutate.js";
 import { moveDoc } from "./doc-move.js";
 import { updateDocStatus } from "./documents.js";
+import { applyTagString } from "./tags.js";
+import { bus, type ChangeEvent } from "./bus.js";
 import {
   addMilestoneAc,
   changeMilestoneStage,
@@ -166,8 +168,8 @@ describe("moving a milestone's member Spec to another Memex records it leaving (
     expectMoveRow(await specLeftRows(ms.id, leaving.id), leaving, source.memexId);
     const signOff = (await read(source, ms.id)).signOff!;
     expect(signOff.leftovers).toEqual([]);
-    expect(signOff.outOfScope.map((o) => ({ handle: o.handle, kind: o.kind, reason: o.reason }))).toEqual([
-      { handle: leaving.handle, kind: "removed", reason: REASON },
+    expect(signOff.outOfScope.map((o) => ({ handle: o.handle, title: o.title, kind: o.kind, reason: o.reason }))).toEqual([
+      { handle: leaving.handle, title: `fixture ${leaving.handle}`, kind: "removed", reason: REASON },
     ]);
     const after = await getMarkDoneCheck(source.memexId, ms.handle);
     expect(after.specsNotDone).toEqual([]);
@@ -176,10 +178,53 @@ describe("moving a milestone's member Spec to another Memex records it leaving (
     const res = await changeMilestoneStage(ownerCtx, source.memexId, ms.handle, "done");
     const record = res.doneRecord as DoneRecord;
     expect(record.removed).toEqual([
-      // Its documents row is the target's now: named by the handle the spec_left row recorded.
-      { id: leaving.id, handle: leaving.handle, title: leaving.handle, reason: REASON, by: source.member.name },
+      // Its documents row is the target's now: named by what the spec_left row recorded.
+      { id: leaving.id, handle: leaving.handle, title: `fixture ${leaving.handle}`, reason: REASON, by: source.member.name },
     ]);
     expect(record.delivered.map((d) => d.handle)).toEqual([kept.handle]);
+  });
+
+  it("a Spec Done before Start that joined after Start and then moved away is in no bucket (spec-590 dec-2)", async () => {
+    tagAc(AC39);
+    const kept = await seedSpec(source.memexId, { status: "build" });
+    const ms = await newMilestone(source, "dbs", [kept]);
+    await startMilestone(ownerCtx, source.memexId, ms.handle);
+    // Done long before Start, joined after it: shown, never counted, never "removed".
+    const early = await seedSpec(source.memexId, { status: "done", doneAt: new Date("2020-01-01T00:00:00Z") });
+    await applyTagString(ownerCtx, source.memexId, early.id, `milestone::t20-dbs-${valueSeq}`);
+    await moveDoc(source.memexId, early.id, target.memexId, moverCtx);
+    await finish(source, kept);
+    await changeMilestoneStage(ownerCtx, source.memexId, ms.handle, "sign_off");
+
+    expect((await read(source, ms.id)).signOff!.outOfScope).toEqual([]);
+    await setMilestoneAcAcceptance(ownerCtx, source.memexId, ms.handle, 1, { kind: "accept" });
+    const record = (await changeMilestoneStage(ownerCtx, source.memexId, ms.handle, "done")).doneRecord as DoneRecord;
+    expect(record.removed).toEqual([]);
+    expect(record.delivered.map((d) => d.handle)).toEqual([kept.handle]);
+  });
+
+  it("emits milestone/spec_left on the SOURCE Memex, naming the Spec by its old handle (std-8)", async () => {
+    tagAc(AC39);
+    const leaving = await seedSpec(source.memexId, { status: "build" });
+    const ms = await newMilestone(source, "bus", [leaving]);
+    const seen: ChangeEvent[] = [];
+    const unsubscribe = bus.subscribe({}, (event) => {
+      if (event.entity === "milestone" && event.docId === ms.id) seen.push(event);
+    });
+    try {
+      await moveDoc(source.memexId, leaving.id, target.memexId, moverCtx);
+    } finally {
+      unsubscribe();
+    }
+    expect(seen).toEqual([
+      expect.objectContaining({
+        memexId: source.memexId,
+        action: "spec_left",
+        payload: { milestone: ms.handle, specId: leaving.id, spec: leaving.handle },
+        channel: "mcp",
+        actorUserId: source.member.id,
+      }),
+    ]);
   });
 
   it("writes the row with Milestones switched off, as archive does (dec-8)", async () => {
@@ -218,6 +263,68 @@ describe("moving a milestone's member Spec to another Memex records it leaving (
     ]);
     const [doc] = await db.select({ memexId: documents.memexId }).from(documents).where(eq(documents.id, leaving.id));
     expect(doc.memexId).toBe(source.memexId);
+  });
+});
+
+/**
+ * Backends waiting on a heavyweight lock that `self` holds (board-placement.lock.spec-590's
+ * pattern): the stats snapshot is cleared first, and pg_blocking_pids narrows the count to
+ * waits on THIS holder, so an unrelated test in the same database is never mistaken for it.
+ */
+async function waitersOn(self: Pick<typeof db, "execute">): Promise<number> {
+  await self.execute(sql`SELECT pg_stat_clear_snapshot()`);
+  const rows = (await self.execute(sql`
+    SELECT count(*)::int AS n FROM pg_stat_activity
+     WHERE datname = current_database()
+       AND wait_event_type = 'Lock'
+       AND pg_backend_pid() = ANY (pg_blocking_pids(pid))
+  `)) as unknown as Array<{ n: number }>;
+  return rows[0]?.n ?? 0;
+}
+
+/** Poll from `self` until a backend queues behind it; fail if `op` settles first or 10s pass. */
+async function untilQueuedBehind(self: Pick<typeof db, "execute">, op: Promise<unknown>): Promise<void> {
+  let settled = false;
+  op.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  for (let i = 0; i < 400; i += 1) {
+    if (settled) throw new Error("the move finished without queueing behind the KEY SHARE holder");
+    if ((await waitersOn(self)) > 0) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("the move did not queue on a lock within 10s");
+}
+
+describe("the move's row lock (std-39)", () => {
+  it("does not deadlock with cutVersion's shape: KEY SHARE on the Spec (an FK insert), then an UPDATE of its row", async () => {
+    tagAc(AC39);
+    const spec = await seedSpec(source.memexId, { status: "build" });
+    await newMilestone(source, "lock", [spec]);
+    // The other transaction takes what cutVersion takes, in its order: KEY SHARE on the Spec
+    // row (document_versions' FK check), then, once the move is queued behind it, an UPDATE
+    // of that row (documents.version). Had the move taken the row FOR NO KEY UPDATE and only
+    // then asked for FOR UPDATE (move_doc's lock), each would wait on the other: a deadlock
+    // Postgres breaks by aborting one of them.
+    let move: Promise<unknown> = Promise.resolve();
+    let moveError: unknown = null;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM documents WHERE id = ${spec.id}::uuid FOR KEY SHARE`);
+      move = moveDoc(source.memexId, spec.id, target.memexId, moverCtx).catch((err: unknown) => {
+        moveError = err;
+      });
+      await untilQueuedBehind(tx, move);
+      await tx.execute(sql`UPDATE documents SET version = version + 1 WHERE id = ${spec.id}::uuid`);
+    });
+    await move;
+    expect(moveError).toBeNull();
+    const [doc] = await db.select({ memexId: documents.memexId }).from(documents).where(eq(documents.id, spec.id));
+    expect(doc.memexId).toBe(target.memexId);
   });
 });
 
