@@ -8,10 +8,11 @@
 // `toButtonPrompt`. `label` is template metadata on the node, never a surface
 // prop (D-6). Read-only preview (D-1). No analytics (D-2).
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BASE_SCAFFOLD, toButtonPrompt, HANDOFF_BUTTON_BY_PHASE, type GuidanceBlock } from '@memex/shared';
 import { Button } from './ui';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 export interface PromptButtonProps {
   /** Resolves a `PromptButtonNode` in the Scaffold. */
@@ -121,6 +122,13 @@ function PromptDialog({
 }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  // spec-590 t-35 (ac-54): the same keyboard contract as every other modal here —
+  // focus moves in on open (to "Copy prompt", the dialog's one action), Tab and
+  // Shift+Tab stay inside, Escape closes from anywhere, and focus goes back to the
+  // button or link that opened it. Shared with TagDialogShell, whose chrome this
+  // wide, scrolling prompt dialog cannot wear.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(panelRef, onClose);
 
   async function handleCopy() {
     try {
@@ -145,15 +153,14 @@ function PromptDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-      }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={`${label} prompt`}
-        className="w-full sm:w-[900px] sm:max-w-[92vw] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl border border-edge bg-panel shadow-2xl"
+        tabIndex={-1}
+        className="w-full sm:w-[900px] sm:max-w-[92vw] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden"
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
           <h2 className="text-sm font-semibold text-heading">{label} prompt</h2>
@@ -214,7 +221,7 @@ function PromptDialog({
               <Button type="button" variant="secondary" size="sm" onClick={onClose}>
                 Close
               </Button>
-              <Button type="button" variant="agent" size="sm" onClick={handleCopy}>
+              <Button type="button" variant="agent" size="sm" onClick={handleCopy} data-autofocus>
                 Copy prompt
               </Button>
             </>
