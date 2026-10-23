@@ -147,6 +147,8 @@ export interface MilestoneSignOffView {
   nothingLeftText: string | null;
   /** dec-6: the two blocking counts, the advisory issue count, one line per missing condition. */
   markDone: { ready: boolean; specsNotDone: number; acsNotAccepted: number; openIssues: number; blockers: string[] };
+  /** "Delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
+  deliveredText: string;
   /** The callout: title (bold), body (the blocking counts), advisory (the issues, quieter). */
   callout: { title: string; body: string; advisory: string | null };
 }
@@ -212,6 +214,24 @@ export interface MarkDoneCheck {
     openIssues: Array<{ issue: string; onSpec: string; title: string }>;
     noAcs: boolean;
   };
+  /** The dialog's summary lines: Specs Done, ACs accepted, won't do, moved, …, settled issues. */
+  summary: string[];
+  /** The warning Alert's words; null when there is nothing to warn about. */
+  warningText: MarkDoneWarningText | null;
+  /** What holds Mark done, one line each; empty when ready. */
+  heldLines: string[];
+}
+
+/** Mark done's warning Alert (dec-6): the open issues, each with its Spec, and "no ACs". */
+export interface MarkDoneWarningText {
+  /** "n issues are still open and will be left open:", or null with none open. */
+  lead: string | null;
+  /** One per open issue: "issue-K on spec-N: <title>". */
+  items: string[];
+  /** "They stay open and are listed on the record.", or null with none open. */
+  tail: string | null;
+  /** "This milestone has no ACs: nothing was accepted", or null. */
+  noAcs: string | null;
 }
 
 /** A milestone AC's acceptance after an accept or a withdrawal (null once withdrawn). */

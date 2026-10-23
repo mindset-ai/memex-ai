@@ -6,9 +6,10 @@
 // verify" (the server's `detail`). Every row offers Won't do and Move to milestone, to a
 // writer only. With nothing left, the server's "All Specs are Done.".
 //
-// Out of scope lists, struck through below it, the Specs marked won't do, archived
-// elsewhere and moved out, each with the server's line ("Won't do: <reason>", "Archived by
-// <name>: <reason>", "Moved to <milestone>: <reason>"). Those rows are drawn in SpecRow's
+// Out of scope lists, struck through below it, the Specs marked won't do, moved out,
+// removed by a plain tag removal (dec-15) and archived elsewhere, each with the server's
+// line ("Won't do: <reason>", "Moved to <milestone>: <reason>", "Removed: <reason>",
+// "Archived by <name>: <reason>"). Those rows are drawn in SpecRow's
 // shape rather than by SpecRow: the read carries no phase for them (the Spec has left the
 // work), and SpecRow's pill is the phase. The kind takes the pill's place instead.
 
@@ -37,6 +38,7 @@ const OUT_KIND: Record<MilestoneOutOfScopeSpec['kind'], string> = {
   wont_do: "Won't do",
   archived: 'Archived',
   moved: 'Moved',
+  removed: 'Removed',
 };
 
 /** The row's muted note: the Paused pill and its line (dec-11), and "Waiting on verify". */

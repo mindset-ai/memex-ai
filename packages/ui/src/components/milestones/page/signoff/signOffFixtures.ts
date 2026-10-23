@@ -33,6 +33,7 @@ export function outOfScope(n: number, kind: MilestoneOutOfScopeSpec['kind'], ove
     wont_do: "Won't do: Not needed for launch",
     archived: 'Archived by Ada Quill: Folded into spec-3',
     moved: 'Moved to ms-7: Follows launch',
+    removed: 'Removed: Not this release',
   }[kind];
   return {
     id: `spec-id-${n}`,
@@ -40,7 +41,7 @@ export function outOfScope(n: number, kind: MilestoneOutOfScopeSpec['kind'], ove
     title: `Spec title ${n}`,
     kind,
     reason: 'a reason',
-    by: kind === 'archived' ? 'Ada Quill' : null,
+    by: kind === 'archived' || kind === 'removed' ? 'Ada Quill' : null,
     toMilestone: kind === 'moved' ? 'ms-7' : null,
     text,
     ...overrides,

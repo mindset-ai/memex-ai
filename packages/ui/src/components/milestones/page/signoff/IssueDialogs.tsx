@@ -48,7 +48,7 @@ export function WontFixDialog({ milestone, issue, onClose, onSettled }: IssueDia
       () => settleMilestoneIssue(milestone.handle, refOf(issue), { wontFix: { reason: why } }),
       `Could not close ${issue.issue} as won't fix.`,
     );
-    if (out) onSettled(settled('issues', `${issue.issue} is closed as won't fix.`, out));
+    if (out) onSettled(settled('wont_fix', `${issue.issue} is closed as won't fix.`, out));
   };
 
   return (
@@ -112,7 +112,7 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
       () => settleMilestoneIssue(milestone.handle, refOf(issue), { spec: { title: specTitle, milestone: chosen.handle } }),
       `Could not convert ${issue.issue} to a Spec.`,
     );
-    if (out) onSettled(settled('issues', `${issue.issue} is converted to ${out.spec ?? 'a new Spec'}.`, out));
+    if (out) onSettled(settled('spec', `${issue.issue} is converted to ${out.spec ?? 'a new Spec'}.`, out));
   };
 
   return (

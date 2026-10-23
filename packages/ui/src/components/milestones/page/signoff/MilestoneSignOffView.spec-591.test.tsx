@@ -7,7 +7,8 @@
 //          out Draft and Specify), under their helper line; no issues, no section.
 //   ac-2   each leftover offers Won't do and Move to milestone, each open issue Won't fix,
 //          Convert to task and Convert to Spec; a settled one shows its outcome instead;
-//          Out of scope rows are struck through, with their reason.
+//          Out of scope rows (won't do, moved, removed, archived elsewhere) are struck
+//          through, with the server's line.
 //   ac-5   Mark milestone done is disabled, with one line per missing condition, until every
 //          Spec is Done and every AC is accepted; open issues never disable it.
 //   ac-26  a paused leftover shows the Paused pill and its "paused by …" line, keeps both
@@ -51,7 +52,8 @@ const HELD: SignOffData['markDone'] = {
 const UNSETTLED = (): SignOffData =>
   milestoneSignOff({
     leftovers: [leftover(12, 'build'), leftover(11, 'verify')],
-    outOfScope: [outOfScope(14, 'wont_do'), outOfScope(15, 'moved'), outOfScope(16, 'archived')],
+    outOfScope: [outOfScope(14, 'wont_do'), outOfScope(15, 'moved'), outOfScope(17, 'removed'), outOfScope(16, 'archived')],
+    deliveredText: "Delivered 3 · 1 won't do · 1 moved · 1 removed · 1 archived elsewhere",
     issues: [
       signOffIssue(2, 'spec-11', 'verify'),
       signOffIssue(3, 'spec-11', 'verify', {
@@ -71,6 +73,8 @@ const UNSETTLED = (): SignOffData =>
 
 function renderView(signOff: SignOffData, canWrite = true) {
   const onChanged = vi.fn();
+  const release = vi.fn();
+  const hold = vi.fn(() => release);
   const milestone = milestoneDetail({ stage: 'sign_off', startedAt: '2026-10-10T09:00:00.000Z', signOff });
   render(
     <MemoryRouter>
@@ -79,11 +83,11 @@ function renderView(signOff: SignOffData, canWrite = true) {
         signOff={signOff}
         canWrite={canWrite}
         onChanged={onChanged}
-        hold={() => () => undefined}
+        hold={hold}
       />
     </MemoryRouter>,
   );
-  return { onChanged };
+  return { onChanged, hold, release };
 }
 
 const callout = () => screen.getByTestId('signoff-callout');
@@ -145,7 +149,8 @@ describe('spec-591 — the Sign off callout', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const summary = screen.getByTestId('signoff-scope-summary');
     expect(within(summary).getByRole('heading', { name: 'Scope changes since the original plan' })).toBeInTheDocument();
-    expect(summary).toHaveTextContent("1 won't do · 1 moved · 1 archived elsewhere");
+    // The server's line, as sent.
+    expect(summary).toHaveTextContent("Delivered 3 · 1 won't do · 1 moved · 1 removed · 1 archived elsewhere");
   });
 });
 
@@ -170,15 +175,16 @@ describe('spec-591 — Specs left and Out of scope', () => {
     }
   });
 
-  it('lists won\'t do, moved and archived-elsewhere Specs struck through under Out of scope, with their reasons (ac-2)', () => {
+  it('lists won\'t do, moved, removed and archived-elsewhere Specs struck through under Out of scope (ac-2)', () => {
     tagAc(AC(2));
     renderView(UNSETTLED());
     const out = screen.getByRole('list', { name: 'Out of scope' });
     const rows = within(out).getAllByRole('listitem');
-    expect(rows.map((r) => r.getAttribute('data-handle'))).toEqual(['spec-14', 'spec-15', 'spec-16']);
+    expect(rows.map((r) => r.getAttribute('data-handle'))).toEqual(['spec-14', 'spec-15', 'spec-17', 'spec-16']);
     expect(rows[0]).toHaveTextContent("Won't do: Not needed for launch");
     expect(rows[1]).toHaveTextContent('Moved to ms-7: Follows launch');
-    expect(rows[2]).toHaveTextContent('Archived by Ada Quill: Folded into spec-3');
+    expect(rows[2]).toHaveTextContent('Removed: Not this release');
+    expect(rows[3]).toHaveTextContent('Archived by Ada Quill: Folded into spec-3');
     for (const row of rows) {
       expect(within(row).getByTestId('signoff-out-title')).toHaveClass('line-through');
       expect(within(row).queryByRole('button')).not.toBeInTheDocument();
@@ -243,10 +249,23 @@ describe('spec-591 — Open issues on these Specs', () => {
     expect(within(settled).queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('has no issues section when the read lists none (ac-1)', () => {
-    tagAc(AC(1));
+  // The Draft / Specify exclusion itself is proved by the server read (reads-signoff.spec-591).
+  it('has no issues section when the read lists none', () => {
     renderView(milestoneSignOff({ leftovers: [leftover(12, 'draft')], nothingLeftText: null }));
     expect(screen.queryByRole('region', { name: 'Open issues on these Specs' })).not.toBeInTheDocument();
+  });
+});
+
+describe('spec-591 — live refetches while a dialog is open', () => {
+  it('holds them while a dialog is open, and releases them when it closes', async () => {
+    const user = userEvent.setup();
+    const { hold, release } = renderView(UNSETTLED());
+    expect(hold).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: "Won't do: spec-12" }));
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });
 

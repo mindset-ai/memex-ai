@@ -1,8 +1,8 @@
 // spec-591 t-11 — "Scope changes since the original plan", from the callout's Scope changes
 // button (Design & UX § Sign off). The original plan line and the scope line are the
-// server's (originalPlan.text, facts.scope.text); "Delivered n · n won't do · n moved · n
-// archived elsewhere" is phrased here from the read's counts (the Specs Done fact and the
-// Out of scope rows), as the read sends no such line in Sign off. Below them, the latest
+// server's (originalPlan.text, facts.scope.text), and so is "Delivered n · n won't do · n
+// moved" with "· n removed" and "· n archived elsewhere" when there are any
+// (signOff.deliveredText, the Done record sub-line's counts). Below them, the latest
 // history rows: spec-590's ruled Scope changes list, unchanged.
 //
 // SettleNotice is what the last settle said back, shown as sent: the server's std-53
@@ -21,16 +21,6 @@ export interface SignOffScopeProps {
   onChanged: () => void;
 }
 
-function deliveredLine(milestone: MilestoneDetail, signOff: MilestoneSignOffView): string {
-  const count = (kind: string) => signOff.outOfScope.filter((o) => o.kind === kind).length;
-  return [
-    `Delivered ${milestone.facts.specsDone.done}`,
-    `${count('wont_do')} won't do`,
-    `${count('moved')} moved`,
-    ...(count('archived') > 0 ? [`${count('archived')} archived elsewhere`] : []),
-  ].join(' · ');
-}
-
 export function SignOffScope({ milestone, signOff, canWrite, onChanged }: SignOffScopeProps) {
   return (
     <section
@@ -45,7 +35,7 @@ export function SignOffScope({ milestone, signOff, canWrite, onChanged }: SignOf
       <div className="space-y-0.5 text-sm text-secondary">
         {milestone.originalPlan && <p>{milestone.originalPlan.text}</p>}
         {milestone.facts.scope && <p>{milestone.facts.scope.text}</p>}
-        <p>{deliveredLine(milestone, signOff)}</p>
+        <p>{signOff.deliveredText}</p>
       </div>
       <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
     </section>

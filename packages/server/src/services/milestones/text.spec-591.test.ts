@@ -23,11 +23,16 @@ import {
   issueDetailText,
   issueStateText,
   markDoneBlockers,
+  markDoneHeldLines,
+  markDoneSummaryLines,
+  markDoneWarningLines,
   milestoneStatusText,
   milestoneTimeText,
   outOfScopeText,
   pauseLine,
+  settledIssueLine,
   signOffCallout,
+  signOffDeliveredLine,
   sinceDoneText,
 } from "./text.js";
 
@@ -312,6 +317,28 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
     expect(doneSummaryTexts({ ...counts, removed: 0 }).summaryText).toBe("Planned 4 · delivered 2 · 0 won't do · 1 moved");
   });
 
+  it("writes Sign off's delivered line with the same counts as the Done record's sub-line (dec-15)", () => {
+    tagAc(AC(6));
+    const removed: DoneRecord["removed"] = [{ id: "e", handle: "spec-5", title: "Five", reason: null, by: null }];
+    const archived: DoneRecord["archivedElsewhere"] = [{ id: "g", handle: "spec-7", title: "Seven", reason: null, by: null }];
+    for (const r of [record, { ...record, removed }, { ...record, removed, archivedElsewhere: archived }]) {
+      const line = signOffDeliveredLine({
+        delivered: r.delivered.length,
+        wontDo: r.wontDo.length,
+        moved: r.moved.length,
+        removed: r.removed.length,
+        archivedElsewhere: r.archivedElsewhere.length,
+      });
+      expect(doneSubline(r).endsWith(line.replace(/^Delivered/, "delivered"))).toBe(true);
+    }
+    expect(signOffDeliveredLine({ delivered: 2, wontDo: 1, moved: 1, removed: 0, archivedElsewhere: 0 })).toBe(
+      "Delivered 2 · 1 won't do · 1 moved",
+    );
+    expect(signOffDeliveredLine({ delivered: 2, wontDo: 0, moved: 0, removed: 1, archivedElsewhere: 2 })).toBe(
+      "Delivered 2 · 0 won't do · 0 moved · 1 removed · 2 archived elsewhere",
+    );
+  });
+
   it("flags what changed since Done, bounded (ac-23)", () => {
     tagAc(AC(23));
     expect(sinceDoneText([], 0)).toBeNull();
@@ -328,5 +355,89 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
     expect(sinceDoneText([{ kind: "raised", spec: "spec-1", issue: "issue-1" }], 4)).toBe(
       "Since Done: issue-1 raised on spec-1 · and 3 more",
     );
+  });
+});
+
+describe("Mark done's confirm dialog: summary, warning and held lines (dec-6)", () => {
+  const counts = {
+    specsDone: 12,
+    acs: 2,
+    acsAccepted: 2,
+    acsWithException: 1,
+    wontDo: 1,
+    moved: 1,
+    removed: 0,
+    archivedElsewhere: 0,
+    settledIssues: [] as string[],
+  };
+
+  it("summarises Specs Done, ACs accepted, won't do, moved, then the optional counts and each settled issue (ac-5)", () => {
+    tagAc(AC(5));
+    const settled = settledIssueLine({ issue: "issue-2", detail: "on spec-430 · bug", stateText: "Won't fix: Cosmetic" });
+    expect(settled).toBe("issue-2 on spec-430 · bug: Won't fix: Cosmetic");
+    expect(markDoneSummaryLines({ ...counts, settledIssues: [settled] })).toEqual([
+      "12 Specs Done",
+      "2 milestone ACs accepted, 1 with an exception",
+      "1 won't do",
+      "1 moved",
+      "issue-2 on spec-430 · bug: Won't fix: Cosmetic",
+    ]);
+    expect(markDoneSummaryLines({ ...counts, specsDone: 1, acsAccepted: 1, acs: 1, acsWithException: 0, removed: 2, archivedElsewhere: 1 })).toEqual([
+      "1 Spec Done",
+      "1 milestone AC accepted",
+      "1 won't do",
+      "1 moved",
+      "2 removed",
+      "1 archived elsewhere",
+    ]);
+    // No ACs: no accepted line (the warning says so instead).
+    expect(markDoneSummaryLines({ ...counts, acs: 0, acsAccepted: 0, acsWithException: 0 })).toEqual([
+      "12 Specs Done",
+      "1 won't do",
+      "1 moved",
+    ]);
+  });
+
+  it("names each open issue and its Spec, and the no-ACs line, as the hard warning (ac-14)", () => {
+    tagAc(AC(14));
+    const open = [
+      { issue: "issue-2", onSpec: "spec-11", title: "Retry banner flickers" },
+      { issue: "issue-1", onSpec: "spec-12", title: "Export is slow" },
+    ];
+    expect(markDoneWarningLines(open, false)).toEqual({
+      lead: "2 issues are still open and will be left open:",
+      items: ["issue-2 on spec-11: Retry banner flickers", "issue-1 on spec-12: Export is slow"],
+      tail: "They stay open and are listed on the record.",
+      noAcs: null,
+    });
+    expect(markDoneWarningLines(open.slice(0, 1), true)).toEqual({
+      lead: "1 issue is still open and will be left open:",
+      items: ["issue-2 on spec-11: Retry banner flickers"],
+      tail: "They stay open and are listed on the record.",
+      noAcs: "This milestone has no ACs: nothing was accepted",
+    });
+    expect(markDoneWarningLines([], true)).toEqual({
+      lead: null,
+      items: [],
+      tail: null,
+      noAcs: "This milestone has no ACs: nothing was accepted",
+    });
+    expect(markDoneWarningLines([], false)).toBeNull();
+  });
+
+  it("says what holds Mark done when the confirm read finds it held (ac-5)", () => {
+    tagAc(AC(5));
+    expect(
+      markDoneHeldLines({
+        handle: "ms-4",
+        stage: "sign_off",
+        specsNotDone: [{ handle: "spec-12", title: "Spec title 12" }],
+        acsNotAccepted: [{ seq: 2, statement: "Statement 2" }],
+      }),
+    ).toEqual(["spec-12 Spec title 12 is not Done", "ac-2 Statement 2 is not accepted"]);
+    expect(markDoneHeldLines({ handle: "ms-4", stage: "done", specsNotDone: [], acsNotAccepted: [] })).toEqual([
+      "ms-4 is no longer in Sign off",
+    ]);
+    expect(markDoneHeldLines({ handle: "ms-4", stage: "sign_off", specsNotDone: [], acsNotAccepted: [] })).toEqual([]);
   });
 });

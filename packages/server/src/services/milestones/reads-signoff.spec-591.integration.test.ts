@@ -218,6 +218,8 @@ describe("getMilestone in Sign off", () => {
     // as removed, as the Done record will list it.
     expect(byHandle.get(s.leaver.handle)).toMatchObject({ kind: "removed", reason: null, by: fx.actor.name, text: "Removed" });
     expect(so.outOfScope.map((o) => o.kind)).toEqual(["wont_do", "moved", "removed", "archived"]);
+    // The scope summary's line counts the same buckets, in the Done record's words.
+    expect(so.deliveredText).toMatch(/^Delivered \d+ · 1 won't do · 1 moved · 1 removed · 1 archived elsewhere$/);
   });
 
   it("lists issues on Specs in Build, Verify or Done only, open and settled, never a Draft Spec's (ac-1)", async () => {

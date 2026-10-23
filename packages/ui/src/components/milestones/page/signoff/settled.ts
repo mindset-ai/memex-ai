@@ -2,10 +2,14 @@
 // committed: where focus goes (the dialog's row may be gone after the reload), a line for
 // the polite announcer, and the server's notes and std-53 warnings, shown as sent.
 
-/** The section whose heading takes focus after a settle. */
+/** The section that takes focus after a settle. */
 export type SettleFocus = 'specs' | 'issues';
 
+/** Which act settled it: the kinds of std-35's `milestone.leftover_settled` (t-15). */
+export type SettleKind = 'wont_do' | 'move' | 'wont_fix' | 'task' | 'spec';
+
 export interface Settled {
+  kind: SettleKind;
   focus: SettleFocus;
   announce: string;
   notes: readonly string[];
@@ -13,6 +17,18 @@ export interface Settled {
   warnings: readonly string[];
 }
 
-export function settled(focus: SettleFocus, announce: string, reply: { notes?: readonly string[]; warnings?: readonly string[] }): Settled {
-  return { focus, announce, notes: reply.notes ?? [], warnings: reply.warnings ?? [] };
+const FOCUS: Record<SettleKind, SettleFocus> = {
+  wont_do: 'specs',
+  move: 'specs',
+  wont_fix: 'issues',
+  task: 'issues',
+  spec: 'issues',
+};
+
+export function settled(
+  kind: SettleKind,
+  announce: string,
+  reply: { notes?: readonly string[]; warnings?: readonly string[] },
+): Settled {
+  return { kind, focus: FOCUS[kind], announce, notes: reply.notes ?? [], warnings: reply.warnings ?? [] };
 }

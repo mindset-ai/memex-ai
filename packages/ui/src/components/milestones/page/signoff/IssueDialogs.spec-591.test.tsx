@@ -14,7 +14,7 @@
 //   ac-26  on a paused Spec it names the pause, which stays in place.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -136,7 +136,8 @@ describe("spec-591 — Won't fix", () => {
     await user.click(within(dialog()).getByRole('button', { name: "Won't fix" }));
     expect(api.settleMilestoneIssue).toHaveBeenCalledWith('ms-4', REF, { wontFix: { reason: 'Cosmetic only' } });
     expect(onChanged).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('region', { name: 'Open issues on these Specs' })).toHaveFocus();
+    // Focus moves in a passive effect after the dialog's own cleanup.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Open issues on these Specs' })).toHaveFocus());
   });
 });
 

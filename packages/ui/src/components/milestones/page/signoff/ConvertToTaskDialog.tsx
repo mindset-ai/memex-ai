@@ -99,7 +99,7 @@ export function ConvertToTaskDialog({
       `Could not convert ${issue.issue} to a task.`,
       refused,
     );
-    if (out) onSettled(settled('issues', announceOf(issue, out), out));
+    if (out) onSettled(settled('task', announceOf(issue, out), out));
   };
 
   return (

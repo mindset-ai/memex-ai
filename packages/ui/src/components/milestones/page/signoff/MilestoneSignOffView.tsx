@@ -18,7 +18,13 @@
 // which never retries a write (c-27). After a settle the dialog closes, the milestone is
 // read again (onChanged), the change is announced politely, and focus lands on the
 // section it happened in: its row may be gone, so the button that opened the dialog may
-// be too. Cancel and Esc return focus to that button (TagDialogShell).
+// be too. Cancel and Esc return focus to that button (TagDialogShell). Mark done closes
+// its dialog first, then hands off to the page (markDoneHandoff.ts): the Done view
+// replaces this one, so the announcement and focus must outlive it.
+//
+// While a dialog is open the page's live refetches are held (`hold`, as the In progress
+// view holds them during a drag), so a stream echo can't re-render the lists under
+// someone typing a reason; the release catches up once.
 
 import { useEffect, useRef, useState } from 'react';
 import type {
@@ -32,6 +38,7 @@ import { ConvertToTaskDialog } from './ConvertToTaskDialog';
 import { ConvertToSpecDialog, WontFixDialog } from './IssueDialogs';
 import { MoveSpecDialog, WontDoDialog } from './LeftoverDialogs';
 import { MarkDoneDialog } from './MarkDoneDialog';
+import { ensureMarkDoneAnnouncer, handOffMarkedDone } from './markDoneHandoff';
 import type { Destination } from './MilestonePicker';
 import { SignOffCallout } from './SignOffCallout';
 import { SignOffIssues, type IssueAct } from './SignOffIssues';
@@ -44,7 +51,7 @@ export interface MilestoneSignOffViewProps {
   signOff: SignOffData;
   canWrite: boolean;
   onChanged: () => void;
-  /** Pause the page's live refetches; returns the release. Nothing in Sign off drags. */
+  /** Pause the page's live refetches; returns the release. Held while a dialog is open. */
   hold: () => () => void;
 }
 
@@ -57,30 +64,45 @@ function destinationOf(m: MilestoneDetail): Destination {
   return { handle: m.handle, title: m.title, stage: m.stage, tag: m.tag };
 }
 
+type FocusTarget = SettleFocus | { markedDone: string };
+
 /**
- * After a settle, focus the section it happened in. The effect runs in the commit that
- * unmounts the dialog, after TagDialogShell's cleanup has handed focus back to its
- * trigger, so this lands last.
+ * After a settle, focus the section it happened in; after Mark done, hand off to the page.
+ * The effect runs in the commit that unmounts the dialog, after TagDialogShell's cleanup
+ * has handed focus back to its trigger, so this lands last.
  */
-function useFocusAfterSettle() {
+function useFocusAfterClose() {
+  const rootRef = useRef<HTMLDivElement>(null);
   const specsRef = useRef<HTMLElement>(null);
   const issuesRef = useRef<HTMLElement>(null);
-  const [target, setTarget] = useState<SettleFocus | null>(null);
+  const [target, setTarget] = useState<FocusTarget | null>(null);
+  // The page's Mark done announcer exists before anything is said in it.
+  useEffect(() => ensureMarkDoneAnnouncer(rootRef.current), []);
   useEffect(() => {
     if (!target) return;
-    const section = target === 'issues' ? (issuesRef.current ?? specsRef.current) : specsRef.current;
-    section?.focus();
+    if (typeof target === 'object') handOffMarkedDone(rootRef.current, target.markedDone);
+    else (target === 'issues' ? (issuesRef.current ?? specsRef.current) : specsRef.current)?.focus();
     setTarget(null);
   }, [target]);
-  return { specsRef, issuesRef, focus: setTarget };
+  return { rootRef, specsRef, issuesRef, focus: setTarget };
 }
 
-export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged }: MilestoneSignOffViewProps) {
+/** Hold the page's live refetches while a dialog is open (L4). */
+function useHoldWhile(open: boolean, hold: () => () => void) {
+  const holdRef = useRef(hold);
+  useEffect(() => {
+    holdRef.current = hold;
+  });
+  useEffect(() => (open ? holdRef.current() : undefined), [open]);
+}
+
+export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, hold }: MilestoneSignOffViewProps) {
   const [open, setOpen] = useState<OpenDialog | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [notice, setNotice] = useState<Settled | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const focusAfter = useFocusAfterSettle();
+  const focusAfter = useFocusAfterClose();
+  useHoldWhile(open !== null, hold);
   const here = destinationOf(milestone);
   const close = () => setOpen(null);
 
@@ -92,11 +114,17 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged }
     onChanged();
   };
 
+  const onMarkedDone = () => {
+    setOpen(null);
+    focusAfter.focus({ markedDone: milestone.handle });
+    onChanged();
+  };
+
   /** dec-11: the pause of an issue's Spec, while it is a paused leftover. */
   const pauseOf = (specHandle: string) => signOff.leftovers.find((l) => l.handle === specHandle)?.paused?.reason ?? null;
 
   return (
-    <div data-testid="milestone-signoff-view" className="space-y-6">
+    <div ref={focusAfter.rootRef} data-testid="milestone-signoff-view" className="space-y-6">
       <SignOffCallout
         milestone={milestone}
         signOff={signOff}
@@ -149,7 +177,7 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged }
         <ConvertToSpecDialog milestone={here} issue={open.issue} onClose={close} onSettled={onSettled} />
       )}
       {open?.kind === 'markDone' && (
-        <MarkDoneDialog milestone={milestone} signOff={signOff} onClose={close} onDone={onChanged} />
+        <MarkDoneDialog milestone={milestone} onClose={close} onDone={onMarkedDone} />
       )}
     </div>
   );

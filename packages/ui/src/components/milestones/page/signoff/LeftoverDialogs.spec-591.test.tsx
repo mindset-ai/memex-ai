@@ -10,7 +10,7 @@
 // Focus returns to the row's button on Cancel, and to the Specs left heading after a settle.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -130,7 +130,8 @@ describe("spec-591 — Won't do", () => {
     expect(api.settleLeftoverSpec).toHaveBeenCalledWith('ms-4', 'spec-12', { wontDo: { reason: 'Not needed for launch' } });
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Specs left' })).toHaveFocus();
+    // Focus moves in a passive effect after the dialog's own cleanup.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Specs left' })).toHaveFocus());
   });
 
   it("shows the server's refusal as it said it, announced, and keeps the dialog open (ac-2)", async () => {

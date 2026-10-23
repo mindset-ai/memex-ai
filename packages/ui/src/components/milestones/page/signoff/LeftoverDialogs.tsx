@@ -50,7 +50,7 @@ export function WontDoDialog({ milestone, spec, onClose, onSettled }: LeftoverDi
       () => settleLeftoverSpec(milestone.handle, spec.handle, { wontDo: { reason: why } }),
       `Could not mark ${spec.handle} won't do.`,
     );
-    if (out) onSettled(settled('specs', `${spec.handle} is marked won't do.`, out));
+    if (out) onSettled(settled('wont_do', `${spec.handle} is marked won't do.`, out));
   };
 
   return (
@@ -114,7 +114,7 @@ export function MoveSpecDialog({ milestone, spec, onClose, onSettled }: Leftover
       () => settleLeftoverSpec(milestone.handle, spec.handle, { moveTo: { milestone: chosen.handle, reason: why } }),
       `Could not move ${spec.handle}.`,
     );
-    if (out) onSettled(settled('specs', `${spec.handle} is moved to ${chosen.handle}.`, out));
+    if (out) onSettled(settled('move', `${spec.handle} is moved to ${chosen.handle}.`, out));
   };
 
   return (

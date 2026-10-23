@@ -46,6 +46,7 @@ import {
   outOfScopeText,
   pauseLine,
   signOffCallout,
+  signOffDeliveredLine,
   sinceDoneText,
   type DoneRecordRows,
   type OutOfScopeKind,
@@ -139,6 +140,8 @@ export interface MilestoneSignOffView {
   nothingLeftText: string | null;
   /** dec-6: the two blocking counts, the advisory issue count, one line per missing condition. */
   markDone: { ready: boolean; specsNotDone: number; acsNotAccepted: number; openIssues: number; blockers: string[] };
+  /** "Delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
+  deliveredText: string;
   /** The callout at the top: title (bold), body (the blocking counts), advisory (the issues, quieter). */
   callout: { title: string; body: string; advisory: string | null };
 }
@@ -334,6 +337,7 @@ export function signOffView(
   if (!parts.signOff) return null;
   const leftovers = members.filter((s) => s.status !== "done").map((s) => leftoverView(s, pauses.get(s.id), now));
   const issues = issueViews(parts.signOff, members);
+  const d = parts.signOff.descoped;
   const counts = {
     specsNotDone: leftovers.length,
     acsNotAccepted: acs.filter((a) => a.acceptedAt === null).length,
@@ -349,6 +353,15 @@ export function signOffView(
       ...counts,
       blockers: markDoneBlockers(counts.specsNotDone, counts.acsNotAccepted),
     },
+    // Delivered counts as the Done record will: live members Done, a Spec Done before
+    // Start never counted (spec-590 dec-2).
+    deliveredText: signOffDeliveredLine({
+      delivered: d.live.filter((s) => s.status === "done" && !s.doneBeforeStart).length,
+      wontDo: d.wontDo.length,
+      moved: d.moved.length,
+      removed: d.removed.length,
+      archivedElsewhere: d.archivedElsewhere.length,
+    }),
     callout: signOffCallout(counts),
   };
 }

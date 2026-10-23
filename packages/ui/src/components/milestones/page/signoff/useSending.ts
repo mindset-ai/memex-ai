@@ -27,8 +27,9 @@ export function useSending(): Sending {
       return await act();
     } catch (err) {
       if (!refused?.(err)) setServerError(messageOf(err, failed));
-      setSaving(false);
       return null;
+    } finally {
+      setSaving(false);
     }
   };
 

@@ -9,18 +9,17 @@
 // - If the check finds Mark done held after all (the page was stale), the confirm stays
 //   disabled and the dialog says what holds it.
 // Then the summary: Specs Done, milestone ACs accepted (and with an exception), won't do,
-// moved, archived elsewhere, and each settled issue's outcome (its server line).
-//
-// The summary's counts come from the page's read (facts, acs, outOfScope, issues); only
-// their phrasing is written here, because the read carries no summary line of its own.
+// moved, removed and archived elsewhere when there are any, and each settled issue's
+// outcome. Every line here (summary, warning, held) is the server's, from the check
+// itself, so the dialog shows one fresh snapshot rather than the page's older read.
 
 import { useEffect, useState } from 'react';
 import {
   changeMilestoneStage,
   fetchMarkDoneCheck,
   type MarkDoneCheck,
+  type MarkDoneWarningText,
   type MilestoneDetail,
-  type MilestoneSignOffView,
 } from '../../../../api/milestones';
 import { TagDialogShell } from '../../../TagDialogShell';
 import { Button } from '../../../ui/Button';
@@ -29,66 +28,40 @@ import { ServerError } from './SignOffBits';
 import { useSending } from './useSending';
 
 export interface MarkDoneDialogProps {
-  milestone: MilestoneDetail;
-  signOff: MilestoneSignOffView;
+  milestone: Pick<MilestoneDetail, 'handle' | 'title'>;
   onClose: () => void;
-  /** Marked done: the caller reloads the milestone (into its Done view). */
+  /** Marked done: the caller closes the dialog, then reloads the milestone into Done. */
   onDone: () => void;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-function summaryLines(milestone: MilestoneDetail, signOff: MilestoneSignOffView): string[] {
-  const accepted = milestone.acs.filter((a) => a.acceptance !== 'open').length;
-  const excepted = milestone.acs.filter((a) => a.acceptance === 'accepted_with_exception').length;
-  const out = (kind: string) => signOff.outOfScope.filter((o) => o.kind === kind).length;
-  return [
-    `${plural(milestone.facts.specsDone.done, 'Spec', 'Specs')} Done`,
-    ...(milestone.acs.length > 0
-      ? [`${plural(accepted, 'milestone AC', 'milestone ACs')} accepted${excepted > 0 ? `, ${excepted} with an exception` : ''}`]
-      : []),
-    `${out('wont_do')} won't do`,
-    `${out('moved')} moved`,
-    ...(out('archived') > 0 ? [`${out('archived')} archived elsewhere`] : []),
-    ...signOff.issues.filter((i) => i.state !== 'open').map((i) => `${i.issue} ${i.detail}: ${i.stateText}`),
-  ];
-}
-
-function MarkDoneWarning({ check }: { check: MarkDoneCheck }) {
-  const open = check.warnings.openIssues;
+function MarkDoneWarning({ text }: { text: MarkDoneWarningText }) {
   return (
     <div
       role="alert"
       data-testid="signoff-mark-done-warning"
       className="space-y-1 rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-status-warning-text"
     >
-      {open.length > 0 && (
-        <>
-          <p>{`${plural(open.length, 'issue is', 'issues are')} still open and will be left open:`}</p>
-          <ul className="list-disc pl-5">
-            {open.map((i) => (
-              <li key={`${i.onSpec}/${i.issue}`}>{`${i.issue} on ${i.onSpec}: ${i.title}`}</li>
-            ))}
-          </ul>
-          <p>They stay open and are listed on the record.</p>
-        </>
+      {text.lead && <p>{text.lead}</p>}
+      {text.items.length > 0 && (
+        <ul className="list-disc pl-5">
+          {text.items.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       )}
-      {check.warnings.noAcs && <p>This milestone has no ACs: nothing was accepted</p>}
+      {text.tail && <p>{text.tail}</p>}
+      {text.noAcs && <p>{text.noAcs}</p>}
     </div>
   );
 }
 
-function MarkDoneHeld({ check }: { check: MarkDoneCheck }) {
+function MarkDoneHeld({ lines }: { lines: readonly string[] }) {
   return (
     <div data-testid="signoff-mark-done-held" className="space-y-1 text-sm text-secondary">
       <p>Mark done is held:</p>
       <ul className="list-disc pl-5">
-        {check.stage !== 'sign_off' && <li>{`${check.handle} is no longer in Sign off`}</li>}
-        {check.specsNotDone.map((s) => (
-          <li key={s.handle}>{`${s.handle} ${s.title} is not Done`}</li>
-        ))}
-        {check.acsNotAccepted.map((a) => (
-          <li key={a.seq}>{`ac-${a.seq} ${a.statement} is not accepted`}</li>
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </div>
@@ -111,11 +84,11 @@ function useMarkDoneCheck(handle: string) {
   return { check, error };
 }
 
-export function MarkDoneDialog({ milestone, signOff, onClose, onDone }: MarkDoneDialogProps) {
+export function MarkDoneDialog({ milestone, onClose, onDone }: MarkDoneDialogProps) {
   const { check, error } = useMarkDoneCheck(milestone.handle);
   const sending = useSending();
   const openCount = check?.warnings.openIssues.length ?? 0;
-  const warns = check !== null && (openCount > 0 || check.warnings.noAcs);
+  const warns = Boolean(check?.warningText);
 
   const confirm = async () => {
     const out = await sending.send(
@@ -146,17 +119,17 @@ export function MarkDoneDialog({ milestone, signOff, onClose, onDone }: MarkDone
         </>
       }
     >
-      {check && warns && <MarkDoneWarning check={check} />}
+      {check?.warningText && <MarkDoneWarning text={check.warningText} />}
       <p className="text-sm text-secondary">This is the milestone's finish line.</p>
       {!check && !error && (
         <p role="status" className="text-sm text-muted">
           Checking what is left…
         </p>
       )}
-      {check && !check.ready && <MarkDoneHeld check={check} />}
+      {check && !check.ready && check.heldLines.length > 0 && <MarkDoneHeld lines={check.heldLines} />}
       {check && (
         <ul data-testid="signoff-mark-done-summary" className="list-disc space-y-0.5 pl-5 text-sm text-primary">
-          {summaryLines(milestone, signOff).map((line) => (
+          {check.summary.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
