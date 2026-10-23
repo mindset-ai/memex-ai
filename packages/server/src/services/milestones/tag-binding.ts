@@ -13,7 +13,9 @@
 //     answer sizes the mutate() key list — one `milestone/spec_joined` or
 //     `milestone/spec_left` key per affected milestone, docId = BoundMilestone.
 //     milestoneId — because mutate() emits a fixed list of keys. Archived milestones
-//     are included (their record still reads through the tag).
+//     are included (their record still reads through the tag). listMemexTagsWithCounts
+//     asks about the whole catalogue at once (t-37), so the Manage-tags page knows a
+//     bound tag before anyone presses Delete: any number of ids, one query (std-39).
 //
 //   recordScopeChange(tx, change)
 //     Inside the tag write's transaction, after lockSpecRow and the shared tag-scope
@@ -61,6 +63,8 @@ export interface BoundMilestone {
   /** The milestone's documents.id — the docId of its bus keys. */
   readonly milestoneId: string;
   readonly handle: string;
+  /** The milestone's title. Only a surface that has checked the switch may show it (ac-38). */
+  readonly title: string;
   readonly archived: boolean;
 }
 
@@ -102,6 +106,7 @@ async function readBindings(
       tagId: milestones.tagId,
       milestoneId: milestones.documentId,
       handle: documents.handle,
+      title: documents.title,
       archivedAt: documents.archivedAt,
     })
     .from(milestones)
@@ -110,7 +115,13 @@ async function readBindings(
   return new Map(
     rows.map((r) => [
       r.tagId,
-      { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, archived: r.archivedAt !== null },
+      {
+        tagId: r.tagId,
+        milestoneId: r.milestoneId,
+        handle: r.handle,
+        title: r.title,
+        archived: r.archivedAt !== null,
+      },
     ]),
   );
 }

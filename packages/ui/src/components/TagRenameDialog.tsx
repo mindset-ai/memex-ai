@@ -10,6 +10,11 @@
 //       one scope. This needs per-Spec data the client doesn't have, so it can only
 //       come back from the server: on a blocked submit we show the reason inline,
 //       keep the dialog open, and disable the confirm until the field changes.
+//   (c) MILESTONE (spec-590 t-37, ac-11/ac-30) — the tag is bound to a milestone and the
+//       new name would move it out of the milestone tag group. The catalogue says the
+//       tag is bound, so this is caught client-side too: the binding message shows in
+//       place of a block reason and the confirm disables (issue-6). A rename within the
+//       group, in any case, is allowed — the milestone follows the stable tag id.
 
 import { useMemo, useState } from 'react';
 import { Button, Input } from './ui';
@@ -19,6 +24,8 @@ import {
   formatTagString,
   findCiDuplicate,
 } from './TagDialogShell';
+import type { TagMilestone } from '../api/docs';
+import { TagBindingNotice } from './milestones/TagBindingNotice';
 
 interface TagLike {
   id: string;
@@ -27,8 +34,11 @@ interface TagLike {
 }
 
 interface TagRenameDialogProps {
-  /** The tag being renamed. */
-  tag: TagLike;
+  /** The tag being renamed, with the milestone bound to it, if any (spec-590 t-37). */
+  tag: TagLike & { milestone?: TagMilestone | null };
+  /** The Memex's milestone tag group, when known. A bound tag sits in it, so its own
+   *  scope stands in until the group has been read. */
+  tagGroup?: string | null;
   /** The full catalogue — drives the case-insensitive duplicate pre-check. */
   existingTags: readonly TagLike[];
   /** Apply the rename. Rejects (with the server's plain reason — duplicate OR
@@ -37,7 +47,7 @@ interface TagRenameDialogProps {
   onClose: () => void;
 }
 
-export function TagRenameDialog({ tag, existingTags, onRename, onClose }: TagRenameDialogProps) {
+export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose }: TagRenameDialogProps) {
   const original = formatTagString(tag);
   const [raw, setRaw] = useState(original);
   const [submitting, setSubmitting] = useState(false);
@@ -53,12 +63,20 @@ export function TagRenameDialog({ tag, existingTags, onRename, onClose }: TagRen
     [existingTags, parsed, tag.id, unchanged],
   );
 
+  const milestone = tag.milestone ?? null;
+  const group = tagGroup ?? tag.scope ?? '';
+  const leavesGroup =
+    milestone !== null &&
+    parsed.value.length > 0 &&
+    !unchanged &&
+    (parsed.scope ?? '').trim().toLowerCase() !== group.trim().toLowerCase();
+
   const blockReason = duplicate
     ? `A tag named "${formatTagString(duplicate)}" already exists`
     : serverError;
 
   const canConfirm =
-    parsed.value.length > 0 && !unchanged && !duplicate && !serverError && !submitting;
+    parsed.value.length > 0 && !unchanged && !duplicate && !leavesGroup && !serverError && !submitting;
 
   async function handleConfirm() {
     if (!canConfirm) return;
@@ -122,9 +140,14 @@ export function TagRenameDialog({ tag, existingTags, onRename, onClose }: TagRen
             setServerError(null);
           }}
           maxLength={260}
-          aria-invalid={blockReason ? true : undefined}
-          aria-describedby={blockReason ? 'tag-rename-block' : undefined}
+          aria-invalid={blockReason || leavesGroup ? true : undefined}
+          aria-describedby={blockReason ? 'tag-rename-block' : leavesGroup ? 'tag-rename-binding' : undefined}
         />
+        {leavesGroup && milestone && (
+          <div id="tag-rename-binding" role="alert">
+            <TagBindingNotice label={original} milestone={milestone} action="rename" tagGroup={group} />
+          </div>
+        )}
         {blockReason && (
           <p id="tag-rename-block" role="alert" data-testid="tag-dialog-block" className="text-sm text-status-danger-text">
             {blockReason}

@@ -14,6 +14,12 @@
 // Copy is minimal (dec-6 / ac-23/ac-24): NO standing description paragraph under
 // the title (guidance sits behind an ⓘ), and the dialogs carry no descriptive
 // sub-headers — only load-bearing text (block reasons, the delete blast radius).
+//
+// spec-590 t-37 (issue-6): each catalogue tag carries the milestone bound to it, so the
+// Delete and Rename dialogs refuse a milestone's tag up front instead of after the
+// click. A delete the server refuses anyway (a binding made after the page loaded) is
+// remembered per tag, so its confirm stays disabled, and the catalogue is re-read so
+// the binding shows.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -33,6 +39,7 @@ import { TagCreateDialog } from '../components/TagCreateDialog';
 import { TagRenameDialog } from '../components/TagRenameDialog';
 import { TagDeleteDialog } from '../components/TagDeleteDialog';
 import { formatTagString } from '../components/TagDialogShell';
+import { useMilestonesSwitch } from '../components/milestones/MilestonesSwitch';
 
 // A tag matches the query when its scope OR value contains the (lowercased) query
 // substring — so both "priority" (scope) and "high" (value) narrow the list.
@@ -94,6 +101,9 @@ export function ManageTags() {
   const [showInfo, setShowInfo] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Tags whose delete the server refused this visit (t-37): their confirm stays disabled.
+  const [refusedDeletes, setRefusedDeletes] = useState<ReadonlySet<string>>(() => new Set());
+  const { tagGroup } = useMilestonesSwitch();
 
   // load() drives the first render (skeleton → list); `silent` refetches WITHOUT
   // flipping back to the skeleton, so a live SSE-driven refresh updates the rows
@@ -145,12 +155,13 @@ export function ManageTags() {
         value: input.value,
         createdAt: new Date().toISOString(),
         assignedCount: 0,
+        milestone: null,
       };
       setTags([...snapshot, temp]);
       try {
         const created = await createCatalogueTag(input);
         // Swap the placeholder for the real row (real id, starts at 0 Specs).
-        setTags((cur) => cur.map((t) => (t.id === tempId ? { ...created, assignedCount: 0 } : t)));
+        setTags((cur) => cur.map((t) => (t.id === tempId ? { ...created, assignedCount: 0, milestone: null } : t)));
       } catch (err) {
         setTags(snapshot);
         throw err;
@@ -185,11 +196,19 @@ export function ManageTags() {
         setToast(`Deleted '${formatTagString(tag)}' from ${n} Spec${n === 1 ? '' : 's'}`);
       } catch (err) {
         setTags(snapshot);
+        setRefusedDeletes((cur) => new Set([...cur, tag.id]));
+        load({ silent: true });
         throw err;
       }
     },
-    [tags],
+    [tags, load],
   );
+
+  // The delete dialog reads the tag as the catalogue has it NOW, so the refetch after a
+  // refusal brings the binding message in; the opening snapshot stands in while the tag
+  // is absent (the optimistic removal). Rename keeps its snapshot: its own optimistic
+  // update renames the live row under the open field.
+  const liveTag = (snapshot: TagWithCount) => tags.find((t) => t.id === snapshot.id) ?? snapshot;
 
   const visible = useMemo(() => tags.filter((t) => matchesQuery(query, t)), [tags, query]);
   const groups = useMemo(() => groupByScope(visible), [visible]);
@@ -370,6 +389,7 @@ export function ManageTags() {
       {dialog?.mode === 'rename' && (
         <TagRenameDialog
           tag={dialog.tag}
+          tagGroup={tagGroup}
           existingTags={tags}
           onRename={(input) => handleRename(dialog.tag, input)}
           onClose={() => setDialog(null)}
@@ -377,7 +397,8 @@ export function ManageTags() {
       )}
       {dialog?.mode === 'delete' && (
         <TagDeleteDialog
-          tag={dialog.tag}
+          tag={liveTag(dialog.tag)}
+          refused={refusedDeletes.has(dialog.tag.id)}
           onDelete={() => handleDelete(dialog.tag)}
           onClose={() => setDialog(null)}
         />

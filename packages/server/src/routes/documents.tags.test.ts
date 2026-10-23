@@ -52,6 +52,10 @@ vi.mock("../services/tags.js", () => ({
   deleteTag: vi.fn(),
 }));
 
+// spec-590 t-37: the with-counts route reads the Milestones switch to decide how much a
+// bound tag's `milestone` says.
+vi.mock("../services/milestones/index.js", () => ({ milestonesEnabled: vi.fn() }));
+
 import { docs } from "./documents.js";
 import { listDocs, getDoc } from "../services/documents.js";
 import { ValidationError, NotFoundError } from "../types/errors.js";
@@ -66,6 +70,7 @@ import {
   renameTag,
   deleteTag,
 } from "../services/tags.js";
+import { milestonesEnabled } from "../services/milestones/index.js";
 
 const TEST_MEMEX_ID = "00000000-0000-0000-0000-000000000001";
 const TEST_USER_ID = "00000000-0000-0000-0000-000000000010";
@@ -220,6 +225,7 @@ describe("GET /api/docs/tags/with-counts", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns the catalogue with each tag's assignedCount via the single aggregate", async () => {
+    vi.mocked(milestonesEnabled).mockResolvedValue(true);
     vi.mocked(listMemexTagsWithCounts).mockResolvedValue([
       { ...tag("priority", "high"), assignedCount: 3 },
       { ...tag(null, "bug"), assignedCount: 0 },
@@ -231,9 +237,19 @@ describe("GET /api/docs/tags/with-counts", () => {
     expect(body).toHaveLength(2);
     expect(body[0].assignedCount).toBe(3);
     expect(body[1].assignedCount).toBe(0);
-    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID);
+    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID, { milestonesVisible: true });
     // The literal `/tags/with-counts` must NOT be swallowed by the `/:id` param route.
     expect(getDoc).not.toHaveBeenCalled();
+  });
+
+  it("asks for the bound marker only when the Memex's Milestones switch is off (spec-590 t-37)", async () => {
+    vi.mocked(milestonesEnabled).mockResolvedValue(false);
+    vi.mocked(listMemexTagsWithCounts).mockResolvedValue([] as never);
+
+    const res = await app.request("/api/docs/tags/with-counts");
+    expect(res.status).toBe(200);
+    expect(milestonesEnabled).toHaveBeenCalledWith(TEST_MEMEX_ID);
+    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID, { milestonesVisible: false });
   });
 });
 

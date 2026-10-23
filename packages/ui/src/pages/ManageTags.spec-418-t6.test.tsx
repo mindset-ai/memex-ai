@@ -69,6 +69,7 @@ function tag(overrides: Partial<TagWithCount> = {}): TagWithCount {
     value: 'x',
     createdAt: '2026-01-01T00:00:00Z',
     assignedCount: 0,
+    milestone: null,
     ...overrides,
   };
 }

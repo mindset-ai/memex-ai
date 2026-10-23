@@ -6,16 +6,26 @@
 // warning entirely and reads simply "Delete". Deleting unlinks the tag from those
 // Specs — the Specs themselves are untouched. The named post-delete confirmation
 // toast ("Deleted '…' from N Specs", ac-36) is raised by the surface, not here.
+//
+// spec-590 t-37 — the one exception to "never blocks": a tag bound to a milestone
+// (ac-30). The catalogue says so up front, so the binding message replaces the
+// Spec-count line and the confirm is disabled before anyone presses it (issue-6). A
+// server refusal — a binding made after the page loaded — disables the confirm too, so
+// a refused request is never repeated by pressing again.
 
 import { useState } from 'react';
 import { Button } from './ui';
 import { TagDialogShell, formatTagString } from './TagDialogShell';
+import type { TagMilestone } from '../api/docs';
+import { TagBindingNotice } from './milestones/TagBindingNotice';
 
 interface TagLike {
   id: string;
   scope: string | null;
   value: string;
   assignedCount: number;
+  /** The milestone bound to the tag, if any (spec-590 t-37). */
+  milestone?: TagMilestone | null;
 }
 
 interface TagDeleteDialogProps {
@@ -24,18 +34,24 @@ interface TagDeleteDialogProps {
    *  open and surface the failure (ac-34). */
   onDelete: () => Promise<void>;
   onClose: () => void;
+  /** The server already refused deleting this tag (the surface remembers it across
+   *  reopening the dialog): the confirm stays disabled (spec-590 t-37). */
+  refused?: boolean;
 }
 
-export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps) {
+export function TagDeleteDialog({ tag, onDelete, onClose, refused = false }: TagDeleteDialogProps) {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [refusedHere, setRefusedHere] = useState(false);
 
   const n = tag.assignedCount;
   const inUse = n > 0;
   const label = formatTagString(tag);
+  const milestone = tag.milestone ?? null;
+  const blocked = milestone !== null || refused || refusedHere;
 
   async function handleDelete() {
-    if (submitting) return;
+    if (submitting || blocked) return;
     setSubmitting(true);
     setServerError(null);
     try {
@@ -43,6 +59,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps
       onClose();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : String(err));
+      setRefusedHere(true);
       setSubmitting(false);
     }
   }
@@ -70,7 +87,7 @@ export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps
             size="sm"
             data-testid="tag-dialog-confirm"
             onClick={() => void handleDelete()}
-            disabled={submitting}
+            disabled={submitting || blocked}
           >
             {submitting ? 'Deleting…' : inUse ? `Delete from ${n} Spec${n === 1 ? '' : 's'}` : 'Delete'}
           </Button>
@@ -80,7 +97,9 @@ export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps
       <p data-testid="tag-delete-prompt" className="text-sm text-body">
         Delete <span className="font-medium text-heading">{label}</span>?
       </p>
-      {inUse && (
+      {milestone ? (
+        <TagBindingNotice label={label} milestone={milestone} action="delete" tagGroup={tag.scope ?? ''} />
+      ) : inUse && (
         <p data-testid="tag-delete-blast" className="text-sm text-status-warning-text">
           Still in use on {n} Spec{n === 1 ? '' : 's'} — deleting removes it from{' '}
           {n === 1 ? 'that Spec' : 'those Specs'} (the Spec{n === 1 ? '' : 's'} stay).

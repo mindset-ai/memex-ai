@@ -116,10 +116,21 @@ export async function fetchMemexTags(): Promise<Tag[]> {
   return fetchJsonRaw<Tag[]>(fetchWithRetry, `${tBase()}/docs/tags`);
 }
 
+/**
+ * The milestone a catalogue tag is bound to (spec-590 t-37). With Milestones on the
+ * server names it; with it off the tag is still bound and undeletable, and the server
+ * says only that (ac-38). Mirrors the server's TagMilestone.
+ */
+export type TagMilestone =
+  | { handle: string; title: string; archived: boolean }
+  | { bound: true };
+
 /** A catalogue tag plus how many Specs currently carry it (spec-418 t-5). Mirrors
- *  the server's TagWithCount — the extra field the Manage-tags surface needs. */
+ *  the server's TagWithCount — the extra fields the Manage-tags surface needs. */
 export interface TagWithCount extends Tag {
   assignedCount: number;
+  /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
+  milestone: TagMilestone | null;
 }
 
 /**
