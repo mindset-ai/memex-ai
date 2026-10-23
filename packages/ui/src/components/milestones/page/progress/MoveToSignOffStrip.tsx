@@ -35,7 +35,8 @@ export function MoveToSignOffStrip({ handle, canWrite, onChanged }: MoveToSignOf
       setMoving(false);
       return;
     }
-    setMoving(false);
+    // Moved: stay disabled until the page reloads into Sign off (and this strip goes), so
+    // a second click can't send a second POST — as StartBox does.
     onChanged();
   };
 

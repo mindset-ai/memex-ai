@@ -26,6 +26,7 @@ import {
 import { TagDialogShell } from '../../../TagDialogShell';
 import { Button } from '../../../ui/Button';
 import { messageOf } from '../messageOf';
+import { reasonProblem } from '../reasonProblem';
 
 /** The two backward moves: Sign off → In progress, and Done → Sign off. */
 export type StageReasonMove = 'back' | 'reopen';
@@ -64,14 +65,6 @@ const MOVES: Record<StageReasonMove, MoveCopy> = {
   },
 };
 
-function reasonProblem(reason: string): string | null {
-  if (reason.length === 0) return 'Give a reason.';
-  if (reason.length > MILESTONE_MOVE_REASON_MAX) {
-    return `A reason must be at most ${MILESTONE_MOVE_REASON_MAX} characters.`;
-  }
-  return null;
-}
-
 export interface StageReasonDialogProps {
   move: StageReasonMove;
   milestone: StageReasonMilestone;
@@ -95,7 +88,7 @@ export function StageReasonDialog({ move, milestone, onClose, onMoved }: StageRe
     e.preventDefault();
     if (saving) return;
     const trimmed = reason.trim();
-    const problem = reasonProblem(trimmed);
+    const problem = reasonProblem(trimmed, MILESTONE_MOVE_REASON_MAX);
     setServerError(null);
     setFieldError(problem);
     if (problem) {

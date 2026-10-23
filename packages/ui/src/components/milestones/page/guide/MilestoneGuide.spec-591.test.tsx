@@ -134,6 +134,21 @@ describe('spec-591 — the guide explains each stage and each move (ac-7)', () =
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('Back onto page 1 hands focus to the selected tab, so it never falls out of the dialog', async () => {
+    tagAc(AC(7));
+    const user = userEvent.setup();
+    render(<MilestoneGuideButton stage="in_progress" />);
+    await user.click(guideButton());
+    const d = dialog();
+    expect(within(d).getByText('2 of 4')).toBeInTheDocument();
+    await user.click(within(d).getByRole('button', { name: 'Back' }));
+    expect(within(d).getByText('1 of 4')).toBeInTheDocument();
+    expect(within(d).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(d.contains(document.activeElement)).toBe(true);
+    expect(within(d).getByRole('tab', { selected: true })).toHaveTextContent('Plan');
+    expect(within(d).getByRole('tab', { selected: true })).toHaveFocus();
+  });
+
   it('switches page from a tab, and with the arrow keys along the tabs', async () => {
     tagAc(AC(7));
     const user = userEvent.setup();

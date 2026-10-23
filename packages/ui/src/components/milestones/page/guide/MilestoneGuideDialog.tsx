@@ -63,6 +63,14 @@ export function MilestoneGuideDialog({ stage, onClose }: MilestoneGuideDialogPro
   const current = MILESTONE_STAGES[index];
   const next = MILESTONE_STAGES[index + 1];
 
+  // Back to page 1 disables Back while it holds focus; hand focus to the selected tab so
+  // it never falls to <body>, outside the dialog.
+  const back = () => {
+    const to = Math.max(0, index - 1);
+    setIndex(to);
+    if (to === 0) tabRefs.current[to]?.focus();
+  };
+
   // Arrow keys move along the tabs (wrapping), Home and End jump to the ends; the
   // selected tab takes focus, as a tablist's keyboard pattern has it.
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -85,7 +93,7 @@ export function MilestoneGuideDialog({ stage, onClose }: MilestoneGuideDialogPro
           <span className="mr-auto text-xs text-muted" data-testid="milestone-guide-position">
             {`${index + 1} of ${count}`}
           </span>
-          <Button type="button" variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+          <Button type="button" variant="secondary" disabled={index === 0} onClick={back}>
             Back
           </Button>
           <Button type="button" onClick={next ? () => setIndex(index + 1) : onClose}>

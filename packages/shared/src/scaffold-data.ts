@@ -3430,24 +3430,13 @@ export const MILESTONE_NEXT_STEP_PROSE: Readonly<Record<MilestoneStage, string>>
   done: 'Nothing more to do. Reopen it, with a reason, if something it delivered needs more work.',
 };
 
-/** One page of the guide. The page's title is the stage's label from MILESTONE_STAGES. */
-export interface MilestoneGuidePage {
-  /** One line under the stage name. */
-  lead: string;
-  /** "What happens here": a short list. */
-  whatHappens: readonly string[];
-  /** The callout's heading: "Moving on", or "Afterwards" on Done. */
-  movingOnHeading: 'Moving on' | 'Afterwards';
-  /** The callout, one paragraph per line; the first is the stage's next-step line. */
-  movingOn: readonly string[];
-}
-
-export const MILESTONE_GUIDE_PROSE: {
-  title: string;
-  intro: string;
-  whatHappensHeading: string;
-  pages: Readonly<Record<MilestoneStage, MilestoneGuidePage>>;
-} = {
+/**
+ * The guide: one page per stage, deeply readonly. Each page's title is the stage's label
+ * from MILESTONE_STAGES; `lead` is the line under it, `whatHappens` the short list,
+ * `movingOnHeading` the callout's heading ("Afterwards" on Done) and `movingOn` the
+ * callout, one paragraph per line, the first being the stage's next-step line.
+ */
+export const MILESTONE_GUIDE_PROSE = {
   title: 'How milestones work',
   intro: 'A milestone moves through four stages. Select a stage to see what happens in it.',
   whatHappensHeading: 'What happens here',
@@ -3509,4 +3498,19 @@ export const MILESTONE_GUIDE_PROSE: {
       ],
     },
   },
+} as const satisfies {
+  readonly title: string;
+  readonly intro: string;
+  readonly whatHappensHeading: string;
+  readonly pages: Readonly<
+    Record<
+      MilestoneStage,
+      {
+        readonly lead: string;
+        readonly whatHappens: readonly string[];
+        readonly movingOnHeading: 'Moving on' | 'Afterwards';
+        readonly movingOn: readonly string[];
+      }
+    >
+  >;
 };

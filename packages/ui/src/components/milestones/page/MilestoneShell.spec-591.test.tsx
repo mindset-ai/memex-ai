@@ -15,8 +15,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { milestoneDetail } from '../../../test/milestoneFixtures';
-import type { MilestoneDetail, MilestoneDoneView, MilestoneSignOffView, MilestoneStage } from '../../../api/milestones';
+import { milestoneDetail, milestoneDone, milestoneSignOff } from '../../../test/milestoneFixtures';
+import type { MilestoneDetail, MilestoneStage } from '../../../api/milestones';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 
@@ -41,20 +41,8 @@ vi.mock('./done/MilestoneDoneView', async () => ({ MilestoneDoneView: await stub
 
 import { MilestoneShell } from './MilestoneShell';
 
-const SIGN_OFF: MilestoneSignOffView = {
-  leftovers: [],
-  outOfScope: [],
-  issues: [],
-  nothingLeftText: 'All Specs are Done.',
-  markDone: { ready: true, specsNotDone: 0, acsNotAccepted: 0, openIssues: 0, blockers: [] },
-  callout: { title: 'Ready.', body: 'Every Spec is Done and every milestone AC is accepted.', advisory: null },
-};
-
-const DONE = {
-  doneAt: '2026-10-24T09:00:00.000Z',
-  headline: 'Spring launch delivered 24 Oct 2026, 6 days before target',
-  subline: 'Original plan 2 · added 0 · delivered 2 · 0 won’t do · 0 moved',
-} as unknown as MilestoneDoneView;
+const SIGN_OFF = milestoneSignOff();
+const DONE = milestoneDone();
 
 function at(stage: MilestoneStage): MilestoneDetail {
   const started = stage === 'plan' ? null : '2026-10-10T09:00:00.000Z';

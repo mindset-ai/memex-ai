@@ -19,7 +19,7 @@ const variantClasses: Record<Variant, string> = {
   'agent-outline': 'border border-dashed border-agent/55 text-agent bg-transparent hover:bg-agent/5',
   // spec-591 t-10: the confirm of a sign-off dialog that carries a warning (one severity rule,
   // never danger): the existing status-warning tokens only, no new colour.
-  warning: 'border border-status-warning-border bg-status-warning-bg hover:bg-status-warning-border/30 text-status-warning-text',
+  warning: 'border border-status-warning-border bg-status-warning-bg hover:bg-status-warning-border/50 text-status-warning-text',
 };
 
 const sizeClasses: Record<'sm' | 'md', string> = {
