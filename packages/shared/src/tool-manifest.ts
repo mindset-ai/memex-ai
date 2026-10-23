@@ -197,9 +197,11 @@ const TOOL_MANIFEST_ENTRIES = [
     name: 'list',
     // spec-590 (S14): `milestones` lists a Memex's milestones in rank order —
     // Memex-scoped like skills, a new `of` rather than a tool [per std-54].
+    // spec-591 (dec-10): `stage` filters milestones by stage; with none, Done is left
+    // out and counted. An argument on the existing tool, no new verb [per std-54].
     summary:
       "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true searches every Memex; ask if names collide), or milestones (rank order).",
-    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?)',
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?)',
     group: 'read',
     resource: 'list',
     verbArg: 'of',
@@ -393,10 +395,14 @@ const TOOL_MANIFEST_ENTRIES = [
     // stamps archived_at and keeps the row — so none is destructive. homePhase null: a
     // milestone has no phase. Starting, signing off, accepting an AC and marking done
     // are people-only and have no verb. Reads ride list(of: 'milestones') and get.
+    // spec-591 (dec-7): `ac` gains `covers` (replaces an AC's covering Specs) and
+    // `evidence` (appends a note); still six verbs. Signing off, going back, accepting or
+    // withdrawing, removing evidence, Mark done and reopen stay people-only: no verb or
+    // argument does them, so TOOL_CEILING stays 37.
     name: 'milestone',
     summary:
-      "A milestone's writes by verb. create (memex, title, owner, tag). update: title, owner, assignees, target, references. ac: add or edit a milestone AC. order: its Specs' full list. rank: top/before/after. archive.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, specs?, top?, before?, after?, reason?, stage?)',
+      "A milestone's writes by verb. create (memex, title, owner, tag). update: title, owner, assignees, target, references. ac: add/edit an AC; covers, evidence. order: its Specs' full list. rank: top/before/after. archive.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS

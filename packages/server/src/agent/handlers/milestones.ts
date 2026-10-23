@@ -10,6 +10,21 @@
 // (cl-2). No verb starts a milestone, signs it off, accepts an AC or marks it done:
 // those are people's acts, on the page. `update` refuses a stage change.
 //
+// spec-591 t-7 (dec-7): `ac` on a milestone AC ref also takes `covers` (Spec refs that
+// REPLACE the AC's covering set; the reply echoes the resulting set and the diff, and
+// names a linked Spec that has left the milestone) and `evidence` (one note, appended,
+// attributed to the agent's user with channel mcp). Both go through the service's
+// editMilestoneAcEvidence. There is no argument to accept, withdraw, set an exception or
+// remove evidence: those are people's acts, on the page (ac-32), and the service refuses
+// them off `rest_ui` anyway. No new verb, so TOOL_CEILING stays 37 (std-54).
+//
+// REFUSALS (spec-591). The milestone module throws a ConflictError (MILESTONE_DONE_CODE)
+// for a write a Done milestone must not take; the MCP error rendering knows only
+// NotFound and Validation, so it would read as an unexpected server error. Every verb's
+// refusal therefore passes through mcpRefusal, which turns a coded milestone refusal into
+// a ValidationError in words an agent can act on: what was refused, and that the act
+// that would unblock it (reopening) is a person's, on the milestone page (std-34).
+//
 // SWITCHED OFF (ac-38). Every verb resolves the Memex first and refuses with the one
 // fixed sentence (MILESTONES_DISABLED_MESSAGE) before it reads anything else, so the
 // refusal reveals no milestone data. The Memex is resolved through ctx.resolveMemex,
@@ -25,6 +40,14 @@ import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
 import { MAX_PLACED } from "../../services/board-placement-plan.js";
+import {
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_DONE_CODE,
+} from "@memex/shared";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
 import {
   MILESTONE_REFERENCE_KINDS,
@@ -33,17 +56,22 @@ import {
   assertMilestonesEnabled,
   createMilestone,
   editMilestoneAc,
+  editMilestoneAcEvidence,
   memberIdsByEmail,
   rankMilestone,
   reorderMilestoneSpecs,
   updateMilestone,
+  type CoversChange,
+  type EvidenceNoteAdded,
+  type MilestoneAcEvidenceEdit,
   type MilestoneTagChoice,
   type MilestoneUpdate,
   type RankTarget,
 } from "../../services/milestones/index.js";
 import type { MilestoneReference } from "../../db/schema.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { DomainError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+import { PEOPLE_ONLY } from "./milestone-reads.js";
 
 const VERBS = ["create", "update", "ac", "order", "rank", "archive"] as const;
 type Verb = (typeof VERBS)[number];
@@ -134,7 +162,7 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   create: ["memex", "title", "owner", "assignees", "target", "tag"],
   // `stage` rides through so the service can refuse it with the sentence that says why.
   update: ["ref", "title", "owner", "assignees", "target", "references", "stage"],
-  ac: ["ref", "statement"],
+  ac: ["ref", "statement", "covers", "evidence"],
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
   archive: ["ref", "reason"],
@@ -216,9 +244,82 @@ const updateVerb: VerbHandler = async (input, ctx) => {
   return `ref: ${msRef(ref, updated.handle)} ${what}.`;
 };
 
+const minute = (at: Date) => `${new Date(at).toISOString().slice(0, 16)}Z`;
+
+/** `+spec-12, −spec-9`, or null when the set did not change. */
+function coversDiff(c: CoversChange): string | null {
+  const parts = [...c.added.map((h) => `+${h}`), ...c.removed.map((h) => `−${h}`)];
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/** The reply to `covers`: the resulting set, what changed, and any linked Spec that has left. */
+function coversLines(acRef: string, slugs: Slugs, c: CoversChange): string[] {
+  const diff = coversDiff(c);
+  const head = diff
+    ? `ref: ${acRef} covering Specs set (${c.specs.length}): ${diff}`
+    : `ref: ${acRef} covering Specs unchanged (${c.specs.length}): already exactly these Specs.`;
+  const left = c.specs.filter((sp) => !sp.member).map((sp) => sp.handle);
+  const { kept, omitted } = boundRenderedList(
+    c.specs.map((sp) => `- ref: ${specRef(slugs, sp.handle)} "${sp.title}"${sp.member ? "" : " · left the milestone"}`),
+    { reservedChars: head.length + 400 },
+  );
+  return [
+    head,
+    ...(c.specs.length === 0 ? ["No covering Specs."] : kept),
+    ...(omitted > 0 ? [`… ${omitted} more not shown.`] : []),
+    ...(left.length > 0 ? [`Left the milestone, still linked: ${left.join(", ")}`] : []),
+  ];
+}
+
+function evidenceLine(acRef: string, n: EvidenceNoteAdded): string {
+  return `ref: ${acRef} evidence note added by ${n.by}, ${minute(n.at)}: "${n.body}"`;
+}
+
+/** covers / evidence on `…/milestones/ms-N/acs/ac-N`: one service call, one transaction. */
+async function acEvidenceVerb(
+  input: Record<string, unknown>,
+  ctx: ToolCtx,
+  ref: ParsedRef,
+  memexId: string,
+): Promise<string> {
+  if (!ref.child) {
+    throw new ValidationError(
+      "covers and evidence act on one milestone AC: pass its ref, `…/milestones/ms-N/acs/ac-N`, not the milestone's.",
+    );
+  }
+  if (input.statement !== undefined) {
+    throw new ValidationError(
+      "Send statement on its own, or covers and evidence on their own: one `ac` call edits either the AC's words or its evidence.",
+    );
+  }
+  if (input.covers !== undefined && !Array.isArray(input.covers)) {
+    throw new ValidationError("covers is a list of canonical Spec refs; [] clears the AC's covering Specs.");
+  }
+  const edit: MilestoneAcEvidenceEdit = {
+    ...(Array.isArray(input.covers)
+      ? { covers: input.covers.map((s, i) => handleInMemex(s, `covers[${i}]`, ref, "specs")) }
+      : {}),
+    ...(input.evidence !== undefined ? { add: input.evidence as string } : {}),
+  };
+  const seq = Number(ref.child.handle.slice("ac-".length));
+  const edited = await editMilestoneAcEvidence(reqCtx(ctx), memexId, ref.docHandle, seq, edit);
+  const acRef = formatRef({ ...ref, child: { type: "acs", handle: edited.handle } });
+  return [
+    ...(edited.covers ? coversLines(acRef, ref, edited.covers) : []),
+    ...(edited.added ? [evidenceLine(acRef, edited.added)] : []),
+  ].join("\n");
+}
+
 const acVerb: VerbHandler = async (input, ctx) => {
   const ref = parseMilestoneRef(input.ref, "ref", { acs: true });
+  // The switch first, before any other refusal (ac-38).
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  if (input.covers !== undefined || input.evidence !== undefined) return acEvidenceVerb(input, ctx, ref, memexId);
+  if (input.statement === undefined) {
+    throw new ValidationError(
+      "ac takes statement (adds an AC on a milestone ref, edits one on its AC ref), or covers and evidence (on an AC ref).",
+    );
+  }
   const statement = input.statement as string;
   const written = ref.child
     ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
@@ -281,6 +382,30 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   archive: archiveVerb,
 };
 
+// ── Refusals ────────────────────────────────────────────────────────────────
+
+/** The milestone codes a ConflictError / ForbiddenError carries that an agent may meet. */
+const READABLE_CODES: ReadonlySet<string> = new Set([
+  MILESTONE_DONE_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+]);
+
+/**
+ * A coded milestone refusal as an MCP refusal an agent can act on. The service's Done
+ * sentence ends "Reopen the milestone to change this.", which over MCP would read as an
+ * instruction the agent can follow; reopening is a person's act, so it says so. Anything
+ * else passes through unchanged.
+ */
+export function mcpRefusal(err: unknown): unknown {
+  if (!(err instanceof DomainError) || err instanceof ValidationError || err instanceof NotFoundError) return err;
+  if (!err.code || !READABLE_CODES.has(err.code)) return err;
+  if (err.code !== MILESTONE_DONE_CODE) return new ValidationError(err.message, err.code);
+  const what = err.message.replace(/\s*Reopen the milestone to change this\.\s*$/, "");
+  return new ValidationError(`${what} Reopening it: ${PEOPLE_ONLY}.`, err.code);
+}
+
 // ── The tool ────────────────────────────────────────────────────────────────
 
 const REFERENCE_SCHEMA = z.object({
@@ -298,11 +423,12 @@ export const milestonesTools: ToolSpec[] = [
       "A milestone's writes, by verb. A milestone is bound to one tag in the Memex's milestone tag group; a Spec is in the milestone when it carries that tag, so a Spec joins with the ordinary spec(verb: \"update\") tags call. Read with list({ of: \"milestones\" }) and get on its ref.\n" +
       "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value for the group or an existing tag of the group that no other milestone holds.\n" +
       "  - **update** (ref; any of title, owner, assignees, target, references): assignees and references replace the whole list; target null clears it (refused once started). A stage change is refused.\n" +
-      "  - **ac** (ref, statement): a milestone ref adds a milestone AC; a `…/milestones/ms-N/acs/ac-N` ref edits that one.\n" +
+      "  - **ac** (ref, statement): a milestone ref adds a milestone AC; a `…/milestones/ms-N/acs/ac-N` ref edits that one. " +
+      "On an AC ref, instead of statement: `covers` (Spec refs, each tagged to the milestone) REPLACES the Specs that cover it, and the reply shows the resulting set and what changed (+spec-N added, −spec-M dropped); `evidence` appends one plain-text note, attributed to you. Refused once the milestone is Done.\n" +
       "  - **order** (ref, specs): the milestone's FULL list of not-Done Spec refs in the new order; refused, with the current list, when it is not exactly those Specs.\n" +
       "  - **rank** (ref; exactly one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason?): the record is kept; nothing is hard-deleted.\n" +
-      "Starting a milestone, signing it off, accepting its ACs and marking it done are for people, on its page: no verb does them. " +
+      "Starting a milestone, signing it off or back to In progress, accepting or withdrawing its ACs, removing evidence, marking it done and reopening it are for people, on its page: no verb or argument does them. " +
       "If Milestones is not switched on for the Memex, every verb is refused and says so.",
     schema: {
       verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive."),
@@ -337,7 +463,23 @@ export const milestonesTools: ToolSpec[] = [
         .describe(
           `update: the whole list of references, each {kind, label, url, note?}. kind: ${MILESTONE_REFERENCE_KINDS.join(" | ")}; url http(s) only; label and note are plain text.`,
         ),
-      statement: z.string().optional().describe("ac (required): the milestone AC's statement."),
+      statement: z
+        .string()
+        .optional()
+        .describe("ac: the milestone AC's statement (adds on a milestone ref, edits on an AC ref). Not sent with covers or evidence."),
+      covers: z
+        .array(z.string())
+        .max(MILESTONE_AC_COVERS_MAX)
+        .optional()
+        .describe(
+          `ac, on a milestone AC ref: canonical Spec refs that cover the AC, at most ${MILESTONE_AC_COVERS_MAX}. REPLACES the current set ([] clears it); each Spec must carry the milestone's tag.`,
+        ),
+      evidence: z
+        .string()
+        .optional()
+        .describe(
+          `ac, on a milestone AC ref: one evidence note to append, plain text with http(s) links, at most ${MILESTONE_AC_EVIDENCE_MAX} characters. Attributed to you; never edited.`,
+        ),
       specs: z
         .array(z.string())
         .max(MAX_PLACED)
@@ -350,7 +492,9 @@ export const milestonesTools: ToolSpec[] = [
       stage: z
         .string()
         .optional()
-        .describe("Not accepted. update refuses a stage change: a person starts a milestone on its page."),
+        .describe(
+          "Not accepted. update refuses a stage change: a person starts, signs off, marks done and reopens a milestone, on its page.",
+        ),
       verbose: VERBOSE_FIELD,
     },
     // Dispatch on the verb explicitly, so no fall-through branch is a write.
@@ -363,7 +507,11 @@ export const milestonesTools: ToolSpec[] = [
         throw new ValidationError(`Unknown verb ${JSON.stringify(input.verb)} for \`milestone\`. Verbs: ${VERBS.join(", ")}.`);
       }
       assertArgsForVerb(verb, input);
-      return run(input, ctx);
+      try {
+        return await run(input, ctx);
+      } catch (err) {
+        throw mcpRefusal(err);
+      }
     },
   },
 ];
