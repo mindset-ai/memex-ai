@@ -372,6 +372,16 @@ export function acceptanceLabel(kind: MilestoneAcAcceptanceKind): string {
   return "Open";
 }
 
+/**
+ * dec-14: the reason an edit's `ac_acceptance_withdrawn` row carries. Acceptance attests
+ * to a statement, so new words need a fresh acceptance.
+ */
+export const STATEMENT_EDITED_REASON = "statement edited";
+
+/** dec-14: what an edit's reply says when it withdrew the AC's acceptance (MCP). */
+export const ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT =
+  "The statement changed, so its acceptance was withdrawn: the AC is Open and needs accepting again on the milestone page.";
+
 /** A covering Spec's AC state, as the existing per-Spec verification computes it. */
 export interface CoveringVerification {
   total: number;

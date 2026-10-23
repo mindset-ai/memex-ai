@@ -64,7 +64,7 @@ export {
   type MilestoneTagChoice,
 } from "./create.js";
 export { updateMilestone, type MilestoneField, type MilestoneUpdate, type MilestoneUpdated } from "./update.js";
-export { addMilestoneAc, editMilestoneAc, type MilestoneAcWritten } from "./acs.js";
+export { addMilestoneAc, editMilestoneAc, type MilestoneAcEdited, type MilestoneAcWritten } from "./acs.js";
 export {
   archiveMilestone,
   rankMilestone,
@@ -113,7 +113,7 @@ export {
   type MilestoneSpecsDoneFact,
   type MilestoneTagRef,
 } from "./reads.js";
-export { DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
+export { ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT, DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
 export {
   addSpecToMilestone,
   cleanMoveReason,

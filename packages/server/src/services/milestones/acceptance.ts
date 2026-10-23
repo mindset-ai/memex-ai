@@ -97,8 +97,11 @@ function cleanChange(raw: unknown): CleanChange {
   };
 }
 
-/** The history row's value: the AC and its acceptance (dec-8), times as ISO strings. */
-function acceptanceValue(ac: MilestoneAc) {
+/**
+ * The history row's value: the AC and its acceptance (dec-8), times as ISO strings. Also
+ * the from_value of the withdrawal an edit of an accepted AC writes (acs.ts, dec-14).
+ */
+export function acceptanceValue(ac: MilestoneAc) {
   return {
     ac: `ac-${ac.seq}`,
     seq: ac.seq,

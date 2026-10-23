@@ -22,6 +22,11 @@ export const ADD_EVIDENCE = '+ Add evidence: a note, links welcome';
 
 export const EXCEPTION_HINT = 'The exception is shown on the record and the milestone list';
 
+/** dec-14: the note where an edit is saved, when new words withdrew the AC's acceptance. */
+export function acceptanceWithdrawnByEditText(acHandle: string): string {
+  return `The statement changed, so ${acHandle}'s acceptance was withdrawn. It is Open and needs accepting again.`;
+}
+
 const count = (n: number) => n.toLocaleString('en-GB');
 
 /** "A note must be at most 2,000 characters." — null when the text fits. */
