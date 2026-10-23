@@ -22,7 +22,9 @@ import { recordUsageEvent } from "./usage-events.js";
 // the build itself fails (tsconfig.build.json skips test files, vitest does not type-check).
 // It pairs every ChangeEntity with every ChangeAction, so it catches a name no bus type can
 // produce, not a pair no emit produces: for milestone.* that per-entity pairing is closed by
-// the runtime emit test (services/milestones/adoption-events.spec-590.integration.test.ts).
+// the runtime emit tests (services/milestones/adoption-events.spec-590.integration.test.ts,
+// and services/milestones/adoption-events.spec-591.integration.test.ts for the sign-off
+// stage moves).
 type BusEventName = `${ChangeEntity}.${ChangeAction}`;
 type BusDeliveredBackendName = Exclude<
   Extract<(typeof USAGE_EVENT_REGISTRY)[number], { source: "backend" }>,

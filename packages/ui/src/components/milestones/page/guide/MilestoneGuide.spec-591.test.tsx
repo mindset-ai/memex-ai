@@ -17,6 +17,15 @@ import { MILESTONE_GUIDE_PROSE } from '@memex/shared/scaffold-data';
 import { MILESTONE_STAGES, type MilestoneStage } from '../../../../api/milestones';
 import { MilestoneGuideButton } from './MilestoneGuideButton';
 
+// spec-591 t-15 (std-35): opening the guide is tracked as milestone.guide_opened {stage}.
+// The telemetry hook is replaced here, so the ac-11 checks below keep asserting what the
+// GUIDE itself reads and writes (no seen flag, no storage, no request); the advisory
+// telemetry POST and its opt-out read are the shared hook's, tested in useTelemetry.test.ts.
+const { trackSpy } = vi.hoisted(() => ({ trackSpy: vi.fn() }));
+vi.mock('../../../../hooks/useTelemetry', () => ({
+  useTelemetry: () => ({ track: trackSpy, optedOut: false, setOptOut: vi.fn() }),
+}));
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 
 const STORAGE_METHODS = ['getItem', 'setItem', 'removeItem', 'clear', 'key'] as const;
@@ -25,7 +34,8 @@ let storageSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 let fetchSpy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  storageSpies = STORAGE_METHODS.map((m) => vi.spyOn(Storage.prototype, m));
+  trackSpy.mockClear();
+  storageSpies =STORAGE_METHODS.map((m) => vi.spyOn(Storage.prototype, m));
   fetchSpy = vi.fn(() => Promise.reject(new Error('the guide must send no request')));
   vi.stubGlobal('fetch', fetchSpy);
 });
@@ -77,6 +87,23 @@ describe('spec-591 — the guide opens only from its button (ac-11)', () => {
     await user.click(guideButton());
     expect(dialog()).toBeInTheDocument();
     expectNoStateTouched();
+  });
+});
+
+describe('spec-591 — opening the guide is tracked (std-35)', () => {
+  it('tracks milestone.guide_opened with the stage on each open, never on mount', async () => {
+    const user = userEvent.setup();
+    render(<MilestoneGuideButton stage="sign_off" />);
+    expect(trackSpy).not.toHaveBeenCalled();
+    await user.click(guideButton());
+    expect(trackSpy).toHaveBeenCalledTimes(1);
+    expect(trackSpy).toHaveBeenCalledWith('milestone.guide_opened', { stage: 'sign_off' });
+    // Paging and closing are not opens.
+    await user.click(within(dialog()).getByRole('button', { name: 'Next: Done' }));
+    await user.keyboard('{Escape}');
+    expect(trackSpy).toHaveBeenCalledTimes(1);
+    await user.click(guideButton());
+    expect(trackSpy).toHaveBeenCalledTimes(2);
   });
 });
 
