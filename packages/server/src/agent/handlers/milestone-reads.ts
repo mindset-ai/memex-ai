@@ -50,14 +50,19 @@ import {
   type MilestoneSignOffView,
 } from "../../services/milestones/index.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
-import { milestoneStageLabel as stageLabel, type MilestoneStage } from "@memex/shared";
+import {
+  DONE_RECORD_ROW_LABELS,
+  MILESTONE_PEOPLE_ONLY_TEXT,
+  milestoneStageLabel as stageLabel,
+  type MilestoneStage,
+} from "@memex/shared";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
 type Slugs = ResolvedRef["slugs"];
 
 /** The words for an act only a person may do, over MCP (std-34): the agent can't, a person can. */
-export const PEOPLE_ONLY = "a person does this on the milestone page";
+const PEOPLE_ONLY = MILESTONE_PEOPLE_ONLY_TEXT;
 
 // What the reserve around a bounded list must hold: its header and the marker.
 const MARKER_RESERVE = 240;
@@ -198,8 +203,7 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     case "issue_settled": {
       const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
       const on = e.specHandle ? ` on ${e.specHandle}` : "";
-      const outcome = v.action === "task" ? `→ ${describe(v.task)}` : v.action === "spec" ? `→ ${describe(v.spec)}` : "won't fix";
-      return `issue ${describe(v.issue)}${on} settled: ${outcome}`;
+      return `issue ${describe(v.issue)}${on} settled: ${settledOutcome(e.toValue)}`;
     }
     case "started":
       return "started; the original plan was recorded";
@@ -208,6 +212,16 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     default:
       return `${e.kind.replace(/_/g, " ")}: ${describe(e.fromValue)} → ${describe(e.toValue)}`;
   }
+}
+
+/** What an issue_settled row says the issue became, and what of it did not happen (dec-12, std-53). */
+function settledOutcome(value: unknown): string {
+  const v = (value ?? {}) as { action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown; tagged?: unknown; linked?: unknown };
+  if (v.action === "task") return `→ ${describe(v.task)}`;
+  if (v.action !== "spec") return "won't fix";
+  const untagged = v.tagged === false ? ` (not tagged to ${describe(v.milestone)})` : "";
+  const unlinked = v.linked === false ? " (issue not linked)" : "";
+  return `→ ${describe(v.spec)}${untagged}${unlinked}`;
 }
 
 /**
@@ -248,8 +262,8 @@ function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
   const parts = [
     ac.acceptanceLabel,
     ...(ac.acceptedAt ? [`accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}`] : []),
-    ...(ac.exception ? [`exception: ${ac.exception}`] : []),
-    ...(ac.note ? [`note: ${ac.note}`] : []),
+    ...(ac.exception ? [`exception: ${oneLine(ac.exception)}`] : []),
+    ...(ac.note ? [`note: ${oneLine(ac.note)}`] : []),
     ...(ac.coveringSpecs.length > 0 ? [`covering Specs: ${coveringHandles(ac).join(", ")}`] : []),
     ...(evidenceCount(ac) > 0 ? [`evidence: ${plural(evidenceCount(ac), "note", "notes")}`] : []),
   ];
@@ -327,15 +341,8 @@ function doneHeadLines(d: MilestoneDoneView): string[] {
 
 /** Done, the record's rows (s-2 "Record"), in t-6's words; they may be cut under the budget. */
 function doneBodyLines(d: MilestoneDoneView): string[] {
-  const rows: Array<[string, readonly string[]]> = [
-    ["Timeline", d.rows.timeline],
-    ["Scope", d.rows.scope],
-    ["Descoped", d.rows.descoped],
-    ["Issues", d.rows.issues],
-    ["Acceptance", d.rows.acceptance],
-    ["People", d.rows.people],
-  ];
-  return rows.flatMap(([label, lines]) => [`${label}:`, ...lines.map((l) => `- ${l}`)]);
+  // The labels are the shared list's, as the record page's (std-50).
+  return DONE_RECORD_ROW_LABELS.flatMap(({ key, label }) => [`${label}:`, ...d.rows[key].map((l) => `- ${l}`)]);
 }
 
 /** The stage's own guaranteed lines, ending with the act a person does next. */
@@ -454,8 +461,8 @@ export const milestoneHistoryView: ReadView = {
 function acDetailHead(ref: string, ac: MilestoneAcView): string[] {
   const accepted = ac.acceptedAt
     ? [
-        `Accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}${ac.note ? ` · note: ${ac.note}` : ""}`,
-        ...(ac.exceptionText ? [ac.exceptionText] : []),
+        `Accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}${ac.note ? ` · note: ${oneLine(ac.note)}` : ""}`,
+        ...(ac.exceptionText ? [oneLine(ac.exceptionText)] : []),
         peopleOnly("Withdrawing the acceptance"),
       ]
     : [peopleOnly("Accepting it")];

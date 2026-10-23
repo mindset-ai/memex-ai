@@ -18,12 +18,10 @@
 // remove evidence: those are people's acts, on the page (ac-32), and the service refuses
 // them off `rest_ui` anyway. No new verb, so TOOL_CEILING stays 37 (std-54).
 //
-// REFUSALS (spec-591). The milestone module throws a ConflictError (MILESTONE_DONE_CODE)
-// for a write a Done milestone must not take; the MCP error rendering knows only
-// NotFound and Validation, so it would read as an unexpected server error. Every verb's
-// refusal therefore passes through mcpRefusal, which turns a coded milestone refusal into
-// a ValidationError in words an agent can act on: what was refused, and that the act
-// that would unblock it (reopening) is a person's, on the milestone page (std-34).
+// REFUSALS (spec-591). The milestone module throws a coded ConflictError
+// (MILESTONE_DONE_CODE) for a write a Done milestone must not take; mcp/tools.ts
+// handleError shows every coded conflict as a refusal, and words the Done one so an
+// agent knows reopening is a person's act, on the milestone page (std-34).
 //
 // SWITCHED OFF (ac-38). Every verb resolves the Memex first and refuses with the one
 // fixed sentence (MILESTONES_DISABLED_MESSAGE) before it reads anything else, so the
@@ -40,14 +38,7 @@ import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
 import { MAX_PLACED } from "../../services/board-placement-plan.js";
-import {
-  AC_ALREADY_ACCEPTED_CODE,
-  AC_NOT_ACCEPTED_CODE,
-  EVIDENCE_NOT_AUTHOR_CODE,
-  MILESTONE_AC_COVERS_MAX,
-  MILESTONE_AC_EVIDENCE_MAX,
-  MILESTONE_DONE_CODE,
-} from "@memex/shared";
+import { MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX } from "@memex/shared";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
 import {
   MILESTONE_REFERENCE_KINDS,
@@ -69,9 +60,8 @@ import {
   type RankTarget,
 } from "../../services/milestones/index.js";
 import type { MilestoneReference } from "../../db/schema.js";
-import { DomainError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, type ToolCtx, type ToolSpec } from "./tool-contract.js";
-import { PEOPLE_ONLY } from "./milestone-reads.js";
 
 const VERBS = ["create", "update", "ac", "order", "rank", "archive"] as const;
 type Verb = (typeof VERBS)[number];
@@ -275,6 +265,24 @@ function evidenceLine(acRef: string, n: EvidenceNoteAdded): string {
   return `ref: ${acRef} evidence note added by ${n.by}, ${minute(n.at)}: "${n.body}"`;
 }
 
+/**
+ * A covering Spec's handle. A Spec of another Memex is the same not-found an absent or
+ * archived one gets from the service (s-3 Security, std-7): the reply never says whether
+ * a ref names something elsewhere.
+ */
+function coveringSpecHandle(raw: unknown, argName: string, slugs: Slugs): string {
+  if (typeof raw !== "string" || raw.length === 0) throw new ValidationError(`${argName} must be a canonical Spec ref.`);
+  assertRefNotUuid(raw, argName);
+  const parsed = parseRef(raw);
+  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} "${raw}": ${parsed.reason}`);
+  const { ref } = parsed;
+  if (ref.docType !== "specs" || ref.child) throw new ValidationError(`${argName} must be a Spec ref; got "${raw}".`);
+  if (ref.namespace !== slugs.namespace || ref.memex !== slugs.memex) {
+    throw new NotFoundError(`Spec ${ref.docHandle} not found`);
+  }
+  return ref.docHandle;
+}
+
 /** covers / evidence on `…/milestones/ms-N/acs/ac-N`: one service call, one transaction. */
 async function acEvidenceVerb(
   input: Record<string, unknown>,
@@ -297,7 +305,7 @@ async function acEvidenceVerb(
   }
   const edit: MilestoneAcEvidenceEdit = {
     ...(Array.isArray(input.covers)
-      ? { covers: input.covers.map((s, i) => handleInMemex(s, `covers[${i}]`, ref, "specs")) }
+      ? { covers: input.covers.map((s, i) => coveringSpecHandle(s, `covers[${i}]`, ref)) }
       : {}),
     ...(input.evidence !== undefined ? { add: input.evidence as string } : {}),
   };
@@ -381,30 +389,6 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   rank: rankVerb,
   archive: archiveVerb,
 };
-
-// ── Refusals ────────────────────────────────────────────────────────────────
-
-/** The milestone codes a ConflictError / ForbiddenError carries that an agent may meet. */
-const READABLE_CODES: ReadonlySet<string> = new Set([
-  MILESTONE_DONE_CODE,
-  EVIDENCE_NOT_AUTHOR_CODE,
-  AC_ALREADY_ACCEPTED_CODE,
-  AC_NOT_ACCEPTED_CODE,
-]);
-
-/**
- * A coded milestone refusal as an MCP refusal an agent can act on. The service's Done
- * sentence ends "Reopen the milestone to change this.", which over MCP would read as an
- * instruction the agent can follow; reopening is a person's act, so it says so. Anything
- * else passes through unchanged.
- */
-export function mcpRefusal(err: unknown): unknown {
-  if (!(err instanceof DomainError) || err instanceof ValidationError || err instanceof NotFoundError) return err;
-  if (!err.code || !READABLE_CODES.has(err.code)) return err;
-  if (err.code !== MILESTONE_DONE_CODE) return new ValidationError(err.message, err.code);
-  const what = err.message.replace(/\s*Reopen the milestone to change this\.\s*$/, "");
-  return new ValidationError(`${what} Reopening it: ${PEOPLE_ONLY}.`, err.code);
-}
 
 // ── The tool ────────────────────────────────────────────────────────────────
 
@@ -507,11 +491,7 @@ export const milestonesTools: ToolSpec[] = [
         throw new ValidationError(`Unknown verb ${JSON.stringify(input.verb)} for \`milestone\`. Verbs: ${VERBS.join(", ")}.`);
       }
       assertArgsForVerb(verb, input);
-      try {
-        return await run(input, ctx);
-      } catch (err) {
-        throw mcpRefusal(err);
-      }
+      return run(input, ctx);
     },
   },
 ];

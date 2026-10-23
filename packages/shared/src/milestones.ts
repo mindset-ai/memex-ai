@@ -156,6 +156,28 @@ export const COVERS_NOT_MEMBER_CODE = 'covers_not_member';
 /** dec-7: the code removing someone else's evidence note is refused with (a 403). */
 export const EVIDENCE_NOT_AUTHOR_CODE = 'evidence_not_author';
 
+/**
+ * std-34: how an agent surface (MCP) names an act only a person may do — starting, signing
+ * off, going back, settling leftovers, accepting or withdrawing, removing evidence, Mark
+ * done and reopening. One copy, so the reads and the refusals word it the same way.
+ */
+export const MILESTONE_PEOPLE_ONLY_TEXT = 'a person does this on the milestone page';
+
+/**
+ * dec-10: the Done record's rows, in order, with their labels (s-2 "Record"). The server's
+ * `doneRecordRows` keys its lines by `key`; the record page and MCP `get ms-N` label them
+ * from here, so a row is renamed once (std-50).
+ */
+export const DONE_RECORD_ROW_LABELS = [
+  { key: 'timeline', label: 'Timeline' },
+  { key: 'scope', label: 'Scope' },
+  { key: 'descoped', label: 'Descoped' },
+  { key: 'issues', label: 'Issues' },
+  { key: 'acceptance', label: 'Acceptance' },
+  { key: 'people', label: 'People' },
+] as const;
+export type DoneRecordRowKey = (typeof DONE_RECORD_ROW_LABELS)[number]['key'];
+
 /** dec-7: the code accepting an already-accepted milestone AC is refused with (a 409): withdraw it first. */
 export const AC_ALREADY_ACCEPTED_CODE = 'ac_already_accepted';
 

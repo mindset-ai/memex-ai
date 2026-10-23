@@ -200,7 +200,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-591 (dec-10): `stage` filters milestones by stage; with none, Done is left
     // out and counted. An argument on the existing tool, no new verb [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true searches every Memex; ask if names collide), or milestones (rank order).",
+      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true: every Memex; ask on a clash), or milestones (not Done; stage filters).",
     args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?)',
     group: 'read',
     resource: 'list',

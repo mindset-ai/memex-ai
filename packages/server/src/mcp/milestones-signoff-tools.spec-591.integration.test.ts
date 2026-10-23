@@ -1,35 +1,49 @@
 // spec-591 t-7 — the MCP surface for sign-off and Done, driven through createMcpServer's
 // registered handlers so the production resolver, the tool seam and the MCP error
-// rendering are the ones in play:
+// rendering (handleError) are the ones in play:
 //   - `milestone ac` gains `covers` (replaces the AC's covering Specs; the reply echoes
 //     the set and the diff, and names a Spec that has left) and `evidence` (appends one
 //     note, attributed, channel mcp) — ac-16, ac-30;
 //   - no verb or argument does a people-only act; `update` with a stage is refused with
-//     the widened message; a Done refusal reads clearly, naming the page — ac-32;
+//     the widened message; a coded refusal (a Done milestone) reads clearly, naming the
+//     page, by every tool — ac-32;
 //   - list({ of: 'milestones' }) leaves Done out and points at it; `stage` filters, Done
-//     newest first — ac-25;
-//   - get ms-N in Sign off (what is left, bounded) and in Done (the record, in t-6's
-//     words), each AC's acceptance, exception, covering Specs and evidence count.
-// Every response is checked for the absence of any UUID (std-10).
+//     newest first with the Done tab's words — ac-25;
+//   - get ms-N in Sign off (what is left, bounded; paused and out-of-scope detail) and in
+//     Done (the record in t-6's words, Since Done), each AC's acceptance, exception,
+//     covering Specs and evidence count; the history names every sign-off event kind.
+// Every response is checked for the absence of any UUID (std-10). Each test seeds its own
+// milestone (std-37), so none depends on another's order.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { MILESTONES_DISABLED_MESSAGE, MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX, toolManifest } from "@memex/shared";
+import {
+  MILESTONES_DISABLED_MESSAGE,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_PEOPLE_ONLY_TEXT,
+  toolManifest,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
-import { documentTags, milestoneAcEvidence, milestoneAcSpecs } from "../db/schema.js";
-import { createMcpServer } from "./tools.js";
+import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs, milestoneEvents } from "../db/schema.js";
+import { createMcpServer, handleError } from "./tools.js";
 import { memexSlugsById } from "./refs.js";
+import { RESPONSE_BUDGET_CHARS } from "./response-budget.js";
 import { toolSpecs } from "../agent/tool-specs.js";
 import { updateDocStatus } from "../services/documents.js";
 import { createIssue } from "../services/issues.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import type { RequestCtx } from "../services/mutate.js";
+import { ConflictError } from "../types/errors.js";
 import {
   addMilestoneAc,
   changeMilestoneStage,
   createMilestone,
   getMilestone,
   setMilestoneAcAcceptance,
+  settleIssue,
+  settleLeftoverSpec,
   startMilestone,
 } from "../services/milestones/index.js";
 import {
@@ -44,7 +58,8 @@ import {
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const TARGET = "2031-03-01";
-const PEOPLE = "a person does this on the milestone page";
+const PEOPLE = MILESTONE_PEOPLE_ONLY_TEXT;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DONE_POINTER = (n: number) =>
   `${n} Done milestone${n === 1 ? "" : "s"}: list({ of: 'milestones', stage: 'done' })`;
 
@@ -75,12 +90,20 @@ function expectRefused(r: ToolResult, ...needles: string[]): string {
   return t;
 }
 
+/** The history lines of a response with their minute stamp taken off, for exact matches. */
+const historyLines = (t: string) =>
+  t
+    .split("\n")
+    .filter((l) => /^- \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z /.test(l))
+    .map((l) => l.replace(/^- \S+ /, ""));
+
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
 let slugs: { namespace: string; memex: string };
 const memexArg = () => `${slugs.namespace}/${slugs.memex}`;
 const specRef = (handle: string) => `${memexArg()}/specs/${handle}`;
 const msRefOf = (handle: string) => `${memexArg()}/milestones/${handle}`;
+const shortDate = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 
 let valueSeq = 0;
 
@@ -88,14 +111,15 @@ let valueSeq = 0;
 async function newMilestone(label: string, specs: readonly FixtureSpec[], memexId = fx.memexId, actorId = fx.actor.id) {
   valueSeq += 1;
   const title = `Sign-off tools ${label} ${valueSeq}`;
+  const tagValue = `t7-${label}-${valueSeq}`;
   const made = await createMilestone({ actorUserId: actorId, channel: "rest_ui" }, memexId, {
     title,
     ownerUserId: actorId,
     targetDate: TARGET,
-    tag: { kind: "new", value: `t7-${label}-${valueSeq}` },
+    tag: { kind: "new", value: tagValue },
   });
   await linkTag(memexId, made.tag.id, specs.map((s) => s.id));
-  return { id: made.id, handle: made.handle, tagId: made.tag.id, title };
+  return { id: made.id, handle: made.handle, tagId: made.tag.id, tag: `milestone::${tagValue}`, title };
 }
 
 async function finish(memexId: string, spec: FixtureSpec, c: RequestCtx) {
@@ -104,7 +128,7 @@ async function finish(memexId: string, spec: FixtureSpec, c: RequestCtx) {
 }
 
 /** A milestone taken through Start, Sign off and Mark done by a person: one Spec, one AC. */
-async function doneMilestone(label: string, memexId = fx.memexId, actorId = fx.actor.id) {
+async function doneMilestone(label: string, memexId = fx.memexId, actorId = fx.actor.id, exception?: string) {
   const c: RequestCtx = { actorUserId: actorId, channel: "rest_ui" };
   const spec = await seedSpec(memexId, { status: "build" });
   const ms = await newMilestone(label, [spec], memexId, actorId);
@@ -112,10 +136,27 @@ async function doneMilestone(label: string, memexId = fx.memexId, actorId = fx.a
   await startMilestone(c, memexId, ms.handle);
   await finish(memexId, spec, c);
   await changeMilestoneStage(c, memexId, ms.handle, "sign_off");
-  await setMilestoneAcAcceptance(c, memexId, ms.handle, 1, { kind: "accept" });
+  await setMilestoneAcAcceptance(c, memexId, ms.handle, 1, exception ? { kind: "accept", exception } : { kind: "accept" });
   await changeMilestoneStage(c, memexId, ms.handle, "done");
   return { ...ms, spec };
 }
+
+/** A started milestone with three member Specs, an outside Spec and one AC: its own, per test (std-37). */
+async function coverFixture(label: string) {
+  const s = {
+    a: await seedSpec(fx.memexId),
+    b: await seedSpec(fx.memexId),
+    c: await seedSpec(fx.memexId),
+    outside: await seedSpec(fx.memexId),
+  };
+  const ms = await newMilestone(label, [s.a, s.b, s.c]);
+  await addMilestoneAc(ctx, fx.memexId, ms.handle, "Customers can pay by card");
+  await startMilestone(ctx, fx.memexId, ms.handle);
+  return { s, ms, acRef: `${msRefOf(ms.handle)}/acs/ac-1` };
+}
+
+const acCall = (acRef: string, args: Record<string, unknown>) =>
+  call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, ...args });
 
 beforeAll(async () => {
   fx = await seedMilestoneMemex("s591t7");
@@ -130,36 +171,16 @@ afterAll(async () => {
 // ── milestone ac: covers and evidence ──────────────────────────────────────
 
 describe("milestone ac covers and evidence (ac-16, ac-30)", () => {
-  let s: Record<"a" | "b" | "c" | "outside", FixtureSpec>;
-  let ms: Awaited<ReturnType<typeof newMilestone>>;
-  let acRef: string;
-
-  beforeAll(async () => {
-    s = {
-      a: await seedSpec(fx.memexId),
-      b: await seedSpec(fx.memexId),
-      c: await seedSpec(fx.memexId),
-      outside: await seedSpec(fx.memexId),
-    };
-    ms = await newMilestone("covers", [s.a, s.b, s.c]);
-    await addMilestoneAc(ctx, fx.memexId, ms.handle, "Customers can pay by card");
-    await startMilestone(ctx, fx.memexId, ms.handle);
-    acRef = `${msRefOf(ms.handle)}/acs/ac-1`;
-  });
-
   it("covers sets the AC's covering Specs and replies with the set and the diff, attributed to the agent over mcp", async () => {
     tagAc(AC(16));
     tagAc(AC(30));
-    const first = expectOk(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, covers: [specRef(s.a.handle), specRef(s.b.handle)] }),
-    );
+    const { s, ms, acRef } = await coverFixture("set");
+    const first = expectOk(await acCall(acRef, { covers: [specRef(s.a.handle), specRef(s.b.handle)] }));
     expect(first).toContain(`ref: ${acRef} covering Specs set (2): +${s.a.handle}, +${s.b.handle}`);
     expect(first).toContain(`- ref: ${specRef(s.a.handle)} "fixture ${s.a.handle}"`);
     expect(first).toContain(`- ref: ${specRef(s.b.handle)} "fixture ${s.b.handle}"`);
 
-    const second = expectOk(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, covers: [specRef(s.b.handle), specRef(s.c.handle)] }),
-    );
+    const second = expectOk(await acCall(acRef, { covers: [specRef(s.b.handle), specRef(s.c.handle)] }));
     // The replace dropped spec-a, and the reply says so (dec-7).
     expect(second).toContain(`ref: ${acRef} covering Specs set (2): +${s.c.handle}, −${s.a.handle}`);
     expect(second).not.toContain(`- ref: ${specRef(s.a.handle)} `);
@@ -167,69 +188,69 @@ describe("milestone ac covers and evidence (ac-16, ac-30)", () => {
     const detail = await getMilestone(fx.memexId, ms.id);
     expect(detail!.acs[0].coveringSpecs.map((c) => c.handle)).toEqual([s.b.handle, s.c.handle]);
     const rows = await runWithMemexId(fx.memexId, () =>
-      db.select().from(milestoneAcSpecs).where(eq(milestoneAcSpecs.memexId, fx.memexId)),
+      db.select().from(milestoneAcSpecs).where(eq(milestoneAcSpecs.specId, s.c.id)),
     );
-    const added = rows.find((r) => r.specId === s.c.id)!;
-    expect(added.actorUserId).toBe(fx.actor.id);
-    expect(added.actorName).toBe(fx.actor.name);
-    expect(added.channel).toBe("mcp");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actorUserId).toBe(fx.actor.id);
+    expect(rows[0].actorName).toBe(fx.actor.name);
+    expect(rows[0].channel).toBe("mcp");
   });
 
   it("re-sending the same set changes nothing, and says so", async () => {
     tagAc(AC(16));
-    const t = expectOk(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, covers: [specRef(s.c.handle), specRef(s.b.handle)] }),
-    );
-    expect(t).toContain(`ref: ${acRef} covering Specs unchanged (2)`);
+    const { s, acRef } = await coverFixture("same");
+    expectOk(await acCall(acRef, { covers: [specRef(s.b.handle), specRef(s.c.handle)] }));
+    const t = expectOk(await acCall(acRef, { covers: [specRef(s.c.handle), specRef(s.b.handle)] }));
+    expect(t).toContain(`ref: ${acRef} covering Specs unchanged (2): already exactly these Specs.`);
   });
 
   it("refuses a Spec not tagged to the milestone, naming it, and changes nothing", async () => {
     tagAc(AC(16));
-    const r = await call(fx.actor.id, "milestone", {
-      verb: "ac",
-      ref: acRef,
-      covers: [specRef(s.b.handle), specRef(s.outside.handle)],
-    });
-    expectRefused(r, s.outside.handle, `doesn't carry ${ms.handle}'s tag`);
+    const { s, ms, acRef } = await coverFixture("outside");
+    expectOk(await acCall(acRef, { covers: [specRef(s.b.handle)] }));
+    expectRefused(await acCall(acRef, { covers: [specRef(s.b.handle), specRef(s.outside.handle)] }), s.outside.handle, `doesn't carry ${ms.handle}'s tag`);
     const detail = await getMilestone(fx.memexId, ms.id);
-    expect(detail!.acs[0].coveringSpecs.map((c) => c.handle)).toEqual([s.b.handle, s.c.handle]);
+    expect(detail!.acs[0].coveringSpecs.map((c) => c.handle)).toEqual([s.b.handle]);
   });
 
-  it("refuses a covering Spec ref from another Memex", async () => {
+  it("a covering Spec of another Memex, an absent one and an archived one are the same not-found (std-7)", async () => {
     tagAc(AC(16));
-    const r = await call(fx.actor.id, "milestone", {
-      verb: "ac",
-      ref: acRef,
-      covers: [`${slugs.namespace}/elsewhere-memex/specs/spec-1`],
-    });
-    expectRefused(r, "another Memex");
+    const { s, acRef } = await coverFixture("notfound");
+    const other = expectRefused(await acCall(acRef, { covers: [`${slugs.namespace}/elsewhere-memex/specs/spec-1`] }));
+    expect(other).toBe("Not found: Spec spec-1 not found");
+    expect(text(await acCall(acRef, { covers: [specRef("spec-999999")] }))).toBe("Not found: Spec spec-999999 not found");
+    await runWithMemexId(fx.memexId, () =>
+      db.update(documents).set({ archivedAt: new Date() }).where(eq(documents.id, s.c.id)),
+    );
+    expect(text(await acCall(acRef, { covers: [specRef(s.c.handle)] }))).toBe(`Not found: Spec ${s.c.handle} not found`);
   });
 
   it("a Spec that has left the milestone keeps its link, and the reply names it", async () => {
     tagAc(AC(16));
+    const { s, ms, acRef } = await coverFixture("left");
+    expectOk(await acCall(acRef, { covers: [specRef(s.b.handle)] }));
     await runWithMemexId(fx.memexId, () =>
       db.delete(documentTags).where(and(eq(documentTags.docId, s.b.id), eq(documentTags.tagId, ms.tagId))),
     );
-    const t = expectOk(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, covers: [specRef(s.b.handle), specRef(s.c.handle)] }),
-    );
+    const t = expectOk(await acCall(acRef, { covers: [specRef(s.b.handle), specRef(s.c.handle)] }));
+    expect(t).toContain(`ref: ${acRef} covering Specs set (2): +${s.c.handle}`);
     expect(t).toContain(`- ref: ${specRef(s.b.handle)} "fixture ${s.b.handle}" · left the milestone`);
     expect(t).toContain(`Left the milestone, still linked: ${s.b.handle}`);
-    await linkTag(fx.memexId, ms.tagId, [s.b.id]);
   });
 
   it("evidence appends one note, attributed to the agent's user over mcp", async () => {
     tagAc(AC(16));
     tagAc(AC(30));
-    const first = expectOk(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, evidence: "Card payments pass in CI: https://example.com/run/1" }),
+    const { ms, acRef } = await coverFixture("evidence");
+    const first = expectOk(await acCall(acRef, { evidence: "Card payments pass in CI: https://example.com/run/1" }));
+    expect(first).toMatch(
+      new RegExp(`^ref: ${acRef} evidence note added by ${fx.actor.name}, \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}Z: "Card payments pass in CI: https://example\\.com/run/1"$`),
     );
-    expect(first).toContain(`ref: ${acRef} evidence note added by ${fx.actor.name}`);
-    expect(first).toContain('"Card payments pass in CI: https://example.com/run/1"');
-    expectOk(await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, evidence: "Amex is out of scope" }));
+    expectOk(await acCall(acRef, { evidence: "Amex is out of scope" }));
 
+    const acId = (await getMilestone(fx.memexId, ms.id))!.acs[0].id;
     const notes = await runWithMemexId(fx.memexId, () =>
-      db.select().from(milestoneAcEvidence).where(eq(milestoneAcEvidence.memexId, fx.memexId)),
+      db.select().from(milestoneAcEvidence).where(eq(milestoneAcEvidence.milestoneAcId, acId)),
     );
     expect(notes.map((n) => n.body).sort()).toEqual(["Amex is out of scope", "Card payments pass in CI: https://example.com/run/1"]);
     for (const n of notes) {
@@ -242,51 +263,65 @@ describe("milestone ac covers and evidence (ac-16, ac-30)", () => {
   it("covers and evidence go together in one call", async () => {
     tagAc(AC(16));
     tagAc(AC(30));
+    const { s, acRef } = await coverFixture("both");
     const t = expectOk(
-      await call(fx.actor.id, "milestone", {
-        verb: "ac",
-        ref: acRef,
+      await acCall(acRef, {
         covers: [specRef(s.a.handle), specRef(s.b.handle), specRef(s.c.handle)],
         evidence: "All three Specs are in",
       }),
     );
-    expect(t).toContain(`covering Specs set (3): +${s.a.handle}`);
-    expect(t).toContain("evidence note added by");
+    expect(t).toContain(`ref: ${acRef} covering Specs set (3): +${s.a.handle}, +${s.b.handle}, +${s.c.handle}`);
+    expect(t).toContain(`ref: ${acRef} evidence note added by ${fx.actor.name}, `);
   });
 
-  it("get ms-N shows each AC's acceptance, covering Specs and evidence count", async () => {
+  it("get ms-N and get on the AC ref show acceptance, covering Specs and evidence count, and who acts", async () => {
     tagAc(AC(16));
     tagAc(AC(30));
+    tagAc(AC(32));
+    const { s, ms, acRef } = await coverFixture("reads");
+    expectOk(await acCall(acRef, { covers: [specRef(s.a.handle), specRef(s.b.handle), specRef(s.c.handle)] }));
+    for (const note of ["one", "two", "three"]) expectOk(await acCall(acRef, { evidence: note }));
     const t = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(ms.handle) }));
     expect(t).toContain(
       `- ref: ${acRef} [active] "Customers can pay by card" · Open · covering Specs: ${s.a.handle}, ${s.b.handle}, ${s.c.handle} · evidence: 3 notes`,
     );
-    expect(t).toContain(`accepting or withdrawing one: ${PEOPLE}`);
+    expect(t).toContain(`Milestone ACs (1); accepting or withdrawing one: ${PEOPLE}.`);
+
+    const a = expectOk(await call(fx.actor.id, "get", { ref: acRef })).split("\n");
+    expect(a.slice(0, 5)).toEqual([
+      `ref: ${acRef} [active] "Customers can pay by card" · Open`,
+      `Accepting it: ${PEOPLE}.`,
+      `Covering Specs: ${s.a.handle}, ${s.b.handle}, ${s.c.handle}`,
+      "Evidence: 3 notes",
+      `Removing an evidence note (its author only): ${PEOPLE}.`,
+    ]);
+    expect(a).toContain(`- Added by ${fx.actor.name}, ${shortDate(new Date())}: three`);
   });
 
-  it("get on the AC ref shows its acceptance, covering Specs and evidence count, and that removing a note is a person's", async () => {
-    tagAc(AC(16));
-    tagAc(AC(32));
-    const t = expectOk(await call(fx.actor.id, "get", { ref: acRef }));
-    expect(t).toContain(`ref: ${acRef} [active] "Customers can pay by card" · Open`);
-    expect(t).toContain(`Covering Specs: ${s.a.handle}, ${s.b.handle}, ${s.c.handle}`);
-    expect(t).toContain("Evidence: 3 notes");
-    expect(t).toContain(`Accepting it: ${PEOPLE}.`);
-    expect(t).toContain(`Removing an evidence note (its author only): ${PEOPLE}.`);
+  it("an exception and a note with line breaks stay on one line", async () => {
+    tagAc(AC(30));
+    const { ms, acRef } = await coverFixture("oneline");
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, {
+      kind: "accept",
+      exception: "Amex\nlater",
+      note: "Checked\r\nby hand",
+    });
+    const t = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(ms.handle) }));
+    expect(t).toContain("· exception: Amex later · note: Checked by hand");
+    const a = expectOk(await call(fx.actor.id, "get", { ref: acRef }));
+    expect(a).toContain(" · note: Checked by hand\nException: Amex later\n");
   });
 
   it("covers and evidence need a milestone AC ref, and do not ride with statement", async () => {
     tagAc(AC(16));
+    const { s, ms, acRef } = await coverFixture("shape");
     expectRefused(
       await call(fx.actor.id, "milestone", { verb: "ac", ref: msRefOf(ms.handle), covers: [specRef(s.a.handle)] }),
       "…/milestones/ms-N/acs/ac-N",
     );
-    expectRefused(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, statement: "New words", evidence: "x" }),
-      "statement",
-      "covers",
-    );
-    expectRefused(await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef }), "statement", "covers", "evidence");
+    expectRefused(await acCall(acRef, { statement: "New words", evidence: "x" }), "statement", "covers");
+    expectRefused(await acCall(acRef, {}), "statement", "covers", "evidence");
   });
 
   it("with Milestones switched off, covers and evidence get the fixed refusal before anything else", async () => {
@@ -305,14 +340,12 @@ describe("milestone ac covers and evidence (ac-16, ac-30)", () => {
     const covers = spec.schema.covers as unknown as { safeParse: (v: unknown) => { success: boolean } };
     expect(covers.safeParse(Array.from({ length: MILESTONE_AC_COVERS_MAX }, () => "x")).success).toBe(true);
     expect(covers.safeParse(Array.from({ length: MILESTONE_AC_COVERS_MAX + 1 }, () => "x")).success).toBe(false);
-    expectRefused(
-      await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, evidence: "y".repeat(MILESTONE_AC_EVIDENCE_MAX + 1) }),
-      "at most 2,000 characters",
-    );
+    const { acRef } = await coverFixture("cap");
+    expectRefused(await acCall(acRef, { evidence: "y".repeat(MILESTONE_AC_EVIDENCE_MAX + 1) }), "at most 2,000 characters");
   });
 });
 
-// ── people-only acts and Done refusals ──────────────────────────────────────
+// ── people-only acts and coded refusals ─────────────────────────────────────
 
 describe("people-only acts have no MCP verb or argument (ac-32)", () => {
   it("the verb list stays exactly the six, and no people-only act is a verb", () => {
@@ -335,14 +368,11 @@ describe("people-only acts have no MCP verb or argument (ac-32)", () => {
       expect(args).not.toContain(people);
     }
     expect(args).toEqual(expect.arrayContaining(["covers", "evidence"]));
-    const manifest = toolManifest.find((t) => t.name === "milestone")!;
-    expect(manifest.args).toContain("statement?, covers?, evidence?");
+    expect(toolManifest.find((t) => t.name === "milestone")!.args).toContain("statement?, covers?, evidence?");
 
-    const ms = await newMilestone("noargs", [await seedSpec(fx.memexId)]);
-    await addMilestoneAc(ctx, fx.memexId, ms.handle, "An AC");
-    const acRef = `${msRefOf(ms.handle)}/acs/ac-1`;
+    const { acRef } = await coverFixture("noargs");
     for (const arg of ["accept", "remove", "exception"]) {
-      expectRefused(await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, [arg]: "x" }), `does not take \`${arg}\``);
+      expectRefused(await acCall(acRef, { [arg]: "x" }), `does not take \`${arg}\``);
     }
   });
 
@@ -362,18 +392,37 @@ describe("people-only acts have no MCP verb or argument (ac-32)", () => {
     tagAc(AC(32));
     const done = await doneMilestone("refusals");
     const acRef = `${msRefOf(done.handle)}/acs/ac-1`;
-    for (const args of [{ covers: [specRef(done.spec.handle)] }, { evidence: "Late note" }, { statement: "Edited after Done" }]) {
-      expectRefused(
-        await call(fx.actor.id, "milestone", { verb: "ac", ref: acRef, ...args }),
-        `${done.handle} is Done`,
-        `Reopening it: ${PEOPLE}.`,
-      );
+    expect(text(await acCall(acRef, { evidence: "Late note" }))).toBe(
+      `Refused: ${done.handle} is Done, so its ACs' evidence can't change. Reopening it: ${PEOPLE}.`,
+    );
+    for (const args of [{ covers: [specRef(done.spec.handle)] }, { statement: "Edited after Done" }]) {
+      expectRefused(await acCall(acRef, args), `${done.handle} is Done`, `Reopening it: ${PEOPLE}.`);
     }
     expectRefused(
       await call(fx.actor.id, "milestone", { verb: "ac", ref: msRefOf(done.handle), statement: "A new AC" }),
       `${done.handle} is Done`,
       PEOPLE,
     );
+  });
+
+  it("spec(update, tags) adding a Done milestone's tag is refused the same way, by the shared error rendering", async () => {
+    tagAc(AC(32));
+    const done = await doneMilestone("tagdone");
+    const spec = await seedSpec(fx.memexId);
+    const t = expectRefused(
+      await call(fx.actor.id, "spec", { verb: "update", ref: specRef(spec.handle), tags: [done.tag] }),
+      `${done.handle} is Done`,
+      `Reopening it: ${PEOPLE}.`,
+    );
+    expect(t.startsWith("Refused: ")).toBe(true);
+    expect(t).not.toContain("Reopen the milestone to change this.");
+  });
+
+  it("an UNCODED conflict stays on the unexpected path: its message may carry ids (std-10)", () => {
+    tagAc(AC(32));
+    const r = handleError(new ConflictError("AC 1b4e28ba-2fa1-11d2-883f-0016d3cca427 has no acceptance to revoke"));
+    expect(r.content[0].text).toContain("Unexpected server error");
+    expect(r.content[0].text).not.toContain("1b4e28ba-2fa1");
   });
 });
 
@@ -420,7 +469,12 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     const first = t.indexOf(`ref: ${refIn(ms.done1.handle)} `);
     expect(second).toBeGreaterThan(-1);
     expect(first).toBeGreaterThan(second);
-    expect(t).toMatch(new RegExp(`1\\. ref: ${refIn(ms.done2.handle)} "[^"]+" · Done \\d+ \\w+ \\d{4} · \\d+ days early · Planned 1 · delivered 1 · 0 won't do · 0 moved`));
+    expect(t).toMatch(
+      new RegExp(
+        `1\\. ref: ${refIn(ms.done2.handle)} "[^"]+" · Done \\d+ \\w+ \\d{4} · \\d+ days early · Planned 1 · delivered 1 · 0 won't do · 0 moved · owner: ${lx.actor.name}$`,
+        "m",
+      ),
+    );
     expect(t).not.toContain("list({ of: 'milestones', stage: 'done' })");
   });
 
@@ -429,9 +483,11 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     const t = expectOk(await call(lx.actor.id, "list", { of: "milestones", memex: lmemex, stage: "sign_off" }));
     expect(t).toMatch(/^Milestones in Sign off \(1\), in priority order:/);
     expect(t).toContain(`ref: ${refIn(ms.signoff.handle)} `);
-    expect(t).not.toContain(`ref: ${refIn(ms.plan.handle)} `);
-    const none = expectOk(await call(lx.actor.id, "list", { of: "milestones", memex: lmemex, stage: "plan" }));
-    expect(none).toContain(`ref: ${refIn(ms.plan.handle)} `);
+    for (const m of [ms.plan, ms.progress, ms.done1]) expect(t).not.toContain(`ref: ${refIn(m.handle)} `);
+    const plan = expectOk(await call(lx.actor.id, "list", { of: "milestones", memex: lmemex, stage: "plan" }));
+    expect(plan).toMatch(/^Milestones in Plan \(1\), in priority order:/);
+    expect(plan).toContain(`ref: ${refIn(ms.plan.handle)} `);
+    for (const m of [ms.progress, ms.signoff, ms.done1, ms.done2]) expect(plan).not.toContain(`ref: ${refIn(m.handle)} `);
   });
 
   it("refuses a stage outside the four, naming them, and stage on another of", async () => {
@@ -446,7 +502,25 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     );
     const spec = toolSpecs.find((t) => t.name === "list")!;
     expect(Object.keys(spec.schema)).toContain("stage");
-    expect(toolManifest.find((t) => t.name === "list")!.args).toContain("stage?");
+    const manifest = toolManifest.find((t) => t.name === "list")!;
+    expect(manifest.args).toContain("stage?");
+    expect(manifest.summary).toContain("milestones (not Done; stage filters)");
+  });
+
+  it("a reopened Done milestone with an exception reads 'reopened once' and its exception count", async () => {
+    tagAc(AC(25));
+    const c: RequestCtx = { actorUserId: lx.actor.id, channel: "rest_ui" };
+    const d = await doneMilestone("reopened", lx.memexId, lx.actor.id, "Amex later");
+    await changeMilestoneStage(c, lx.memexId, d.handle, "sign_off", "Missed a refund case");
+    await changeMilestoneStage(c, lx.memexId, d.handle, "done");
+    const t = expectOk(await call(lx.actor.id, "list", { of: "milestones", memex: lmemex, stage: "done" }));
+    expect(t).toMatch(
+      new RegExp(
+        `^1\\. ref: ${refIn(d.handle)} "${d.title}" · Done \\d+ \\w+ \\d{4} · \\d+ days early · ` +
+          `Planned 1 · delivered 1 · 0 won't do · 0 moved · 1 exception · reopened once · owner: ${lx.actor.name}$`,
+        "m",
+      ),
+    );
   });
 
   it("a Memex whose only milestones are Done points at them instead of saying it has none", async () => {
@@ -460,12 +534,11 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     );
     await doneMilestone("only", only.memexId, only.actor.id);
     const t = expectOk(await call(only.actor.id, "list", { of: "milestones", memex }));
-    expect(t).not.toContain("No milestones in this Memex yet.");
     expect(t).toBe(`No milestones in this Memex that aren't Done.\n${DONE_POINTER(1)}`);
   });
 });
 
-// ── get ms-N in Sign off and Done ───────────────────────────────────────────
+// ── get ms-N in Sign off and Done, and the history ──────────────────────────
 
 describe("get ms-N in Sign off and Done (ac-30, ac-32)", () => {
   it("in progress: the stage, and moving to Sign off is a person's", async () => {
@@ -495,31 +568,70 @@ describe("get ms-N in Sign off and Done (ac-30, ac-32)", () => {
     const issue = await createIssue({ memexId: fx.memexId, docId: s.done.id, title: "Slow receipt", body: "x", type: "bug" });
     await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, { kind: "accept", exception: "Amex later" });
     const ac2 = `${msRefOf(ms.handle)}/acs/ac-2`;
-    expectOk(await call(fx.actor.id, "milestone", { verb: "ac", ref: ac2, covers: [specRef(s.done.handle)], evidence: "Sent in staging" }));
+    expectOk(await acCall(ac2, { covers: [specRef(s.done.handle)], evidence: "Sent in staging" }));
 
     const t = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(ms.handle) }));
+    const lines = t.split("\n");
     const detail = (await getMilestone(fx.memexId, ms.id))!;
     const so = detail.signOff!;
     expect(t).toContain(`Milestone ${ms.handle} "${ms.title}" · Sign off · `);
-    expect(t).toContain(so.callout.title);
-    expect(t).toContain(so.callout.body);
-    expect(t).toContain(so.callout.advisory!);
-    expect(t).toContain("Left to settle: 2 Specs not Done · 1 milestone AC to accept · 1 open issue");
-    expect(t).toContain(`Specs left (2): ${s.build.handle} (Build), ${s.verify.handle} (Verify)`);
-    expect(t).toContain(`Open issues (1): issue-${issue.seq} on ${s.done.handle}`);
-    expect(t).toContain("Mark done needs:");
-    for (const b of so.markDone.blockers) expect(t).toContain(`- ${b}`);
-    expect(t).toContain(`Mark done, Back to In progress and settling what is left: ${PEOPLE}.`);
-    expect(t).toContain(`Time: ${detail.time!.text}`);
+    expect(lines).toEqual(expect.arrayContaining([so.callout.title, so.callout.body, so.callout.advisory!]));
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        `Time: ${detail.time!.text}`,
+        "Left to settle: 2 Specs not Done · 1 milestone AC to accept · 1 open issue",
+        `Specs left (2): ${s.build.handle} (Build), ${s.verify.handle} (Verify)`,
+        `Open issues (1): issue-${issue.seq} on ${s.done.handle}`,
+        "Mark done needs:",
+        ...so.markDone.blockers.map((b) => `- ${b}`),
+        `Mark done, Back to In progress and settling what is left: ${PEOPLE}.`,
+        "Specs left, in detail:",
+        `- ${s.verify.handle} · Waiting on verify`,
+        "Out of scope (0):",
+        "Issues (1):",
+        `- issue-${issue.seq} on ${s.done.handle} · bug · Open`,
+      ]),
+    );
     expect(t).toContain(
       `- ref: ${msRefOf(ms.handle)}/acs/ac-1 [active] "Card payments work" · Accepted with exception · accepted by ${fx.actor.name} on `,
     );
     expect(t).toContain("· exception: Amex later");
     expect(t).toContain(`- ref: ${ac2} [active] "Receipts are emailed" · Open · covering Specs: ${s.done.handle} · evidence: 1 note`);
-    // The history names the sign-off kinds rather than "— → —".
-    expect(t).toContain("stage In progress → Sign off · by ");
-    expect(t).toContain("milestone AC ac-1 accepted with exception: Amex later · by ");
+    expect(historyLines(t)).toEqual(
+      expect.arrayContaining([
+        `stage In progress → Sign off · by ${fx.actor.name} (rest_ui)`,
+        `milestone AC ac-1 accepted with exception: Amex later · by ${fx.actor.name} (rest_ui)`,
+      ]),
+    );
     expect(t).not.toContain("— → —");
+  });
+
+  it("in Sign off: a paused leftover's detail and the Out of scope lines (won't do, moved)", async () => {
+    tagAc(AC(30));
+    const s = {
+      paused: await seedSpec(fx.memexId, { status: "build" }),
+      wontDo: await seedSpec(fx.memexId, { status: "build" }),
+      moved: await seedSpec(fx.memexId, { status: "build" }),
+    };
+    const ms = await newMilestone("outofscope", Object.values(s));
+    const next = await newMilestone("outofscope-next", []);
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await pauseSpec(fx.memexId, s.paused.id, "Waiting for the vendor's API", { actorUserId: fx.actor.id, channel: "rest_ui" });
+    await settleLeftoverSpec(ctx, fx.memexId, ms.handle, s.wontDo.handle, { wontDo: { reason: "Dropped from launch" } });
+    await settleLeftoverSpec(ctx, fx.memexId, ms.handle, s.moved.handle, { moveTo: { milestone: next.handle, reason: "Next release" } });
+
+    const lines = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(ms.handle) })).split("\n");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        `Specs left (1): ${s.paused.handle} (Build, paused)`,
+        "Specs left, in detail:",
+        `- ${s.paused.handle} · paused by ${fx.actor.name}, ${shortDate(new Date())}: Waiting for the vendor's API`,
+        "Out of scope (2):",
+        `- ${s.wontDo.handle} · Won't do: Dropped from launch`,
+        `- ${s.moved.handle} · Moved to ${next.handle}: Next release`,
+      ]),
+    );
   });
 
   it("in Sign off, the leftover handles are bounded: the first 20 named, the rest counted", async () => {
@@ -533,18 +645,30 @@ describe("get ms-N in Sign off and Done (ac-30, ac-32)", () => {
     expect(line).toBeDefined();
     expect(line.endsWith(" and 5 more")).toBe(true);
     expect(line.match(/spec-\d+/g)).toHaveLength(20);
-    expect(t.length).toBeLessThan(58_000);
+    expect(t.length).toBeLessThan(RESPONSE_BUDGET_CHARS);
   });
 
-  it("when Done: the record in the record page's words, and reopening is a person's", async () => {
+  it("when Done: the record in the record page's words, Since Done after a later write, and reopening is a person's", async () => {
     tagAc(AC(32));
     const done = await doneMilestone("record");
+    const before = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(done.handle) }));
+    expect(before).not.toContain("Since Done:");
+    const raised = await createIssue({ memexId: fx.memexId, docId: done.spec.id, title: "Late bug", body: "x", type: "bug" });
+
     const t = expectOk(await call(fx.actor.id, "get", { ref: msRefOf(done.handle) }));
+    const lines = t.split("\n");
     const record = (await getMilestone(fx.memexId, done.id))!.done!;
     expect(t).toContain(`Milestone ${done.handle} "${done.title}" · Done · `);
-    expect(t).toContain(record.headline);
-    expect(t).toContain(record.subline);
-    for (const [label, lines] of [
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        record.headline,
+        record.subline,
+        `Since Done: issue-${raised.seq} raised on ${done.spec.handle}`,
+        record.whatHappensNow,
+        `Reopen: ${PEOPLE}.`,
+      ]),
+    );
+    for (const [label, rows] of [
       ["Timeline", record.rows.timeline],
       ["Scope", record.rows.scope],
       ["Descoped", record.rows.descoped],
@@ -552,12 +676,67 @@ describe("get ms-N in Sign off and Done (ac-30, ac-32)", () => {
       ["Acceptance", record.rows.acceptance],
       ["People", record.rows.people],
     ] as const) {
-      expect(t).toContain(`${label}:`);
-      for (const line of lines) expect(t).toContain(`- ${line}`);
+      const at = lines.indexOf(`${label}:`);
+      expect(at, label).toBeGreaterThan(-1);
+      expect(lines.slice(at + 1, at + 1 + rows.length)).toEqual(rows.map((l) => `- ${l}`));
     }
-    expect(t).toContain(record.whatHappensNow);
-    expect(t).toContain(`Reopen: ${PEOPLE}.`);
-    expect(t).not.toContain("Since Done:");
-    expect(t).toContain("stage Sign off → Done · by ");
+    expect(historyLines(t)).toContain(`stage Sign off → Done · by ${fx.actor.name} (rest_ui)`);
+  });
+
+  it("the history view names settled issues (won't fix, task, new Spec) and acceptance then withdrawal", async () => {
+    tagAc(AC(30));
+    const s = {
+      wontFix: await seedSpec(fx.memexId, { status: "build" }),
+      task: await seedSpec(fx.memexId, { status: "build" }),
+      spec: await seedSpec(fx.memexId, { status: "build" }),
+    };
+    const ms = await newMilestone("history", Object.values(s));
+    const next = await newMilestone("history-next", []);
+    await addMilestoneAc(ctx, fx.memexId, ms.handle, "Refunds work");
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    const issue = async (spec: FixtureSpec, title: string) =>
+      `issue-${(await createIssue({ memexId: fx.memexId, docId: spec.id, title, body: "x", type: "bug" })).seq}`;
+    const i1 = await issue(s.wontFix, "Old browser");
+    const i2 = await issue(s.task, "Button misaligned");
+    const i3 = await issue(s.spec, "Needs a redesign");
+    await settleIssue(ctx, fx.memexId, ms.handle, { spec: s.wontFix.handle, issue: i1 }, { wontFix: { reason: "Out of support" } });
+    const asTask = await settleIssue(ctx, fx.memexId, ms.handle, { spec: s.task.handle, issue: i2 }, { task: {} });
+    const asSpec = await settleIssue(
+      ctx,
+      fx.memexId,
+      ms.handle,
+      { spec: s.spec.handle, issue: i3 },
+      { spec: { title: "Checkout redesign", milestone: next.handle } },
+    );
+    await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, { kind: "accept", exception: "Partial refunds later" });
+    await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, { kind: "withdraw" });
+
+    const by = ` · by ${fx.actor.name} (rest_ui)`;
+    const read = async () =>
+      historyLines(expectOk(await call(fx.actor.id, "get", { ref: msRefOf(ms.handle), view: "history" })));
+    expect(await read()).toEqual(
+      expect.arrayContaining([
+        `issue ${i1} on ${s.wontFix.handle} settled: won't fix${by} · reason: "Out of support"`,
+        `issue ${i2} on ${s.task.handle} settled: → ${asTask.task}${by}`,
+        `issue ${i3} on ${s.spec.handle} settled: → ${asSpec.spec}${by}`,
+        `milestone AC ac-1 accepted with exception: Partial refunds later${by}`,
+        `milestone AC ac-1 acceptance withdrawn${by}`,
+        `stage In progress → Sign off${by}`,
+      ]),
+    );
+
+    // A new-Spec settlement whose later steps did not happen says which (std-53).
+    await runWithMemexId(fx.memexId, async () => {
+      const rows = await db.select().from(milestoneEvents).where(eq(milestoneEvents.kind, "issue_settled"));
+      const row = rows.find((r) => r.specId === s.spec.id)!;
+      await db
+        .update(milestoneEvents)
+        .set({ toValue: { ...(row.toValue as object), tagged: false, linked: false } })
+        .where(eq(milestoneEvents.id, row.id));
+    });
+    expect(await read()).toContain(
+      `issue ${i3} on ${s.spec.handle} settled: → ${asSpec.spec} (not tagged to ${next.handle}) (issue not linked)${by}`,
+    );
   });
 });
