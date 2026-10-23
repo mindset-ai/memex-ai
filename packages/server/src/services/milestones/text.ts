@@ -283,7 +283,8 @@ export interface CoveringVerification {
 
 /**
  * dec-2: one evidence line per covering Spec, "From Specs: spec-395 · Done · 14 of 14 ACs
- * verified", failing ones named; a Spec that has left the milestone reads so (dec-7).
+ * verified", failing ones named; a Spec that has left the milestone reads so (dec-7). With
+ * no verification read (a Done milestone), the line is the Spec and its phase.
  */
 export function coveringSpecText(c: {
   handle: string;
@@ -291,7 +292,9 @@ export function coveringSpecText(c: {
   member: boolean;
   verification: CoveringVerification | null;
 }): string {
-  if (!c.member || !c.verification) return `From Specs: ${c.handle} · left the milestone`;
+  if (!c.member) return `From Specs: ${c.handle} · left the milestone`;
+  // Done: the record carries the covering Specs, and their AC state is not read again.
+  if (!c.verification) return `From Specs: ${c.handle} · ${phaseLabel(c.phase)}`;
   const v = c.verification;
   const counts = v.total === 0 ? "no ACs" : `${v.verified} of ${plural(v.total, "AC", "ACs")} verified`;
   const names = v.failingAcs.length > 0 ? `: ${v.failingAcs.join(", ")}` : "";
@@ -303,6 +306,11 @@ export function coveringSpecText(c: {
 export function evidenceNoteText(n: { authorName: string | null; createdAt: Date; body: string }, now: Date): string {
   const by = n.authorName ? ` by ${n.authorName},` : "";
   return `Added${by} ${formatShortDate(n.createdAt, now)}: ${n.body}`;
+}
+
+/** The line standing in for the older live notes a read leaves out (past the per-AC cap). */
+export function earlierEvidenceText(n: number): string {
+  return `${plural(n, "earlier note", "earlier notes")} not shown`;
 }
 
 /** The exception line on an AC accepted with one. */
@@ -333,7 +341,8 @@ export function doneHeadline(title: string, doneAt: Date, targetDate: string): s
 
 /** The record's Specs that were not in the original plan (they joined after Start). */
 function addedSpecs(r: DoneRecord): string[] {
-  const planned = new Set(r.originalPlan.specs.map((s) => s.id));
+  // A Spec Done before Start is shown, never counted (spec-590 dec-2), so it was not added.
+  const planned = new Set([...r.originalPlan.specs, ...(r.doneBeforeStart ?? [])].map((s) => s.id));
   const named = [...r.delivered, ...r.wontDo, ...r.moved, ...r.archivedElsewhere];
   return [...new Set(named.filter((s) => !planned.has(s.id)).map((s) => s.handle))].sort((a, b) =>
     a.localeCompare(b, "en", { numeric: true }),
@@ -408,6 +417,12 @@ function acceptanceRow(r: DoneRecord): string[] {
   });
 }
 
+/** spec-590 dec-2's words for the Specs Done before Start, named; nothing when there are none. */
+function doneEarlierLine(r: DoneRecord): string[] {
+  const earlier = (r.doneBeforeStart ?? []).map((s) => s.handle);
+  return earlier.length > 0 ? [`${DONE_BEFORE_START_TEXT}: ${namedList(earlier)}`] : [];
+}
+
 /** The Done record's rows: Timeline, Scope, Descoped, Issues, Acceptance and People (s-2). */
 export function doneRecordRows(r: DoneRecord, ctx: { startedAt: Date; moves: readonly TimelineMove[] }): DoneRecordRows {
   const added = addedSpecs(r);
@@ -417,7 +432,11 @@ export function doneRecordRows(r: DoneRecord, ctx: { startedAt: Date; moves: rea
     `target ${formatCalendarDate(plan.targetDate, true)}`;
   return {
     timeline: timelineRow(r, ctx.startedAt, ctx.moves),
-    scope: [planLine, added.length > 0 ? `Added: ${namedList(added)}` : "Nothing added"],
+    scope: [
+      planLine,
+      added.length > 0 ? `Added: ${namedList(added)}` : "Nothing added",
+      ...doneEarlierLine(r),
+    ],
     descoped: descopedRow(r),
     issues: issuesRow(r),
     acceptance: acceptanceRow(r),

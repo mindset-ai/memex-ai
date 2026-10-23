@@ -11,24 +11,14 @@
 //   Done — the stage moves (time, the reopen reasons), and ONE "Since Done" query over
 //     member reopens and issues created strictly after done_at. The record itself is the
 //     milestones row (one row, dec-10), read with the head.
-// and, AFTER the transaction, on the same tenant context, one statement at a time:
-//   - the latest pause of each paused leftover (spec-589's latestPauseByDoc, one query,
-//     only when a leftover is paused; dec-11);
-//   - each covering Spec's AC state through the existing per-Spec verification
-//     (analytics.ts's specAcVerification), once per DISTINCT covering Spec that is still
-//     a member, never per AC (dec-2); a Spec with failing criteria also names them
-//     through the AC tab's own read (listAcsForBriefWithVerification), which is what
-//     every other surface names a failing AC by. specAcVerification has no batched form,
-//     and the batched aggregator (aggregateAcHealthForBriefs) reads the tenant's whole
-//     test_event_latest, so per covering Spec is the cheaper of the two existing reads for
-//     the handful of Specs a milestone has.
+// and, AFTER the transaction, the latest pause of each paused leftover (spec-589's
+// latestPauseByDoc, one query, only when a leftover is paused; dec-11). The ACs, their
+// covering Specs and those Specs' AC state are ac-reads.ts's.
 //
 // Read-only, like reads.ts: nothing here writes (std-8).
 
 import { sql } from "drizzle-orm";
 import type { DoneRecord, SpecPhase } from "@memex/shared";
-import { listAcsForBriefWithVerification } from "../acs.js";
-import { specAcVerification } from "../analytics.js";
 import { latestPauseByDoc, type PauseInfo } from "../spec-pause.js";
 import {
   computeMilestoneTime,
@@ -57,7 +47,6 @@ import {
   pauseLine,
   signOffCallout,
   sinceDoneText,
-  type CoveringVerification,
   type DoneRecordRows,
   type OutOfScopeKind,
   type SignOffIssueState,
@@ -152,7 +141,7 @@ export interface MilestoneSignOffView {
 export interface MilestoneSinceDone {
   reopened: Array<{ spec: string; at: Date; reason: string | null; byName: string | null }>;
   raised: Array<{ issue: string; onSpec: string; title: string; at: Date }>;
-  /** Every change since done_at; at most SINCE_DONE_NAMED_MAX are listed above. */
+  /** Every change since done_at; the newest SINCE_DONE_NAMED_MAX are listed above, oldest first. */
   total: number;
   /** "Since Done: spec-436 reopened · issue-9 raised on spec-430"; null when nothing changed. */
   text: string | null;
@@ -220,9 +209,10 @@ export async function readStageParts(
 
 // Member reopens and issues raised on member Specs, strictly after done_at (t-2 sets done_at
 // to the done row's created_at, so `>` leaves out everything Mark done itself saw). done_at
-// is compared in SQL, at full precision. Bounded (std-39 cl-4): the oldest
-// SINCE_DONE_NAMED_MAX changes are named, in the order they happened, and the window
-// counts every one, so the flag can say "and n more".
+// is compared in SQL, at full precision. Bounded (std-39 cl-4): the NEWEST
+// SINCE_DONE_NAMED_MAX changes are read (what a person deciding whether to reopen needs),
+// shown in the order they happened, and the window counts every one, so the flag can say
+// "and n more".
 async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: string }): Promise<SinceDoneRow[]> {
   const doneAt = sql`(SELECT ms.done_at FROM milestones ms WHERE ms.document_id = ${m.id}::uuid AND ms.memex_id = ${memexId}::uuid)`;
   const members = sql`(SELECT dt.document_id FROM document_tags dt WHERE dt.memex_id = ${memexId}::uuid AND dt.tag_id = ${m.tagId}::uuid)`;
@@ -241,7 +231,7 @@ async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: st
        WHERE i.memex_id = ${memexId}::uuid AND i.retired_at_version IS NULL
          AND i.created_at > ${doneAt} AND i.doc_id IN ${members}
     ) x
-    ORDER BY x.at, x.kind, x.spec
+    ORDER BY x.at DESC, x.kind, x.spec
     LIMIT ${SINCE_DONE_NAMED_MAX}`)) as unknown as SinceDoneRow[];
 }
 
@@ -256,28 +246,6 @@ export async function readLeftoverPauses(
   if (stage !== "sign_off") return new Map();
   const paused = members.filter((s) => s.status !== "done" && s.pausedAt !== null).map((s) => s.id);
   return paused.length > 0 ? latestPauseByDoc(memexId, paused) : new Map();
-}
-
-/**
- * dec-2: each covering Spec's AC state as Memex already computes it, once per distinct
- * Spec (never per AC), with any failing criteria named by the AC tab's own read.
- */
-export async function readCoveringVerification(
-  memexId: string,
-  specIds: readonly string[],
-): Promise<Map<string, CoveringVerification>> {
-  const out = new Map<string, CoveringVerification>();
-  for (const id of [...new Set(specIds)]) {
-    const v = await specAcVerification(memexId, id);
-    const failingAcs =
-      v.failing > 0
-        ? (await listAcsForBriefWithVerification(memexId, id))
-            .filter((r) => r.ac.status === "active" && r.verificationState === "failing")
-            .map((r) => `ac-${r.ac.seq}`)
-        : [];
-    out.set(id, { total: v.total, verified: v.verified, failing: v.failing, untested: v.untested, failingAcs });
-  }
-  return out;
 }
 
 // ── the views ───────────────────────────────────────────────────────────────
@@ -378,8 +346,9 @@ export function signOffView(
   };
 }
 
-function sinceDoneView(rows: readonly SinceDoneRow[]): MilestoneSinceDone {
+function sinceDoneView(newestFirst: readonly SinceDoneRow[]): MilestoneSinceDone {
   const at = (v: Date | string) => new Date(v);
+  const rows = [...newestFirst].reverse();
   const total = rows[0]?.total ?? 0;
   return {
     reopened: rows

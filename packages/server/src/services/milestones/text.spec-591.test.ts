@@ -157,6 +157,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
       { id: "a", handle: "spec-1", title: "One" },
       { id: "d", handle: "spec-4", title: "Four" },
     ],
+    doneBeforeStart: [],
     wontDo: [{ id: "b", handle: "spec-2", title: "Two", reason: "Dropped", by: "Pat Example" }],
     moved: [{ id: "c", handle: "spec-3", title: "Three", toMilestone: "ms-9", reason: "Later" }],
     archivedElsewhere: [],

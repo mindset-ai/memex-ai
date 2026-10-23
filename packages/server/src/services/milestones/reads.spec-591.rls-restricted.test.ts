@@ -12,7 +12,9 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { runWithMemexId } from "../../db/connection.js";
+import { eq } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { acs, memexes, namespaces, testEventLatest } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 import { updateDocStatus } from "../documents.js";
 import { createIssue } from "../issues.js";
@@ -66,6 +68,30 @@ beforeAll(async () => {
   finished = await seedSpec(a.memexId, { status: "build" });
   signOff = await milestoneWith("signoff", [leftover.id, finished.id]);
   await finish(finished.id);
+  // The covering Spec's own criteria and a passing emission, so its AC state is real.
+  const [slugs] = await db
+    .select({ ns: namespaces.slug, mx: memexes.slug })
+    .from(memexes)
+    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
+    .where(eq(memexes.id, a.memexId));
+  await inA(async () => {
+    await db.insert(acs).values([1, 2].map((seq) => ({
+      memexId: a.memexId,
+      briefId: finished.id,
+      seq,
+      kind: "implementation" as const,
+      statement: `rls criterion ${seq}`,
+      status: "active" as const,
+    })));
+    await db.insert(testEventLatest).values({
+      memexId: a.memexId,
+      subjectRef: `${slugs.ns}/${slugs.mx}/specs/${finished.handle}/acs/ac-1`,
+      testIdentifier: "t1",
+      latestStatus: "pass",
+      latestRunAt: new Date(),
+      runCount: 1,
+    });
+  });
   await pauseSpec(a.memexId, leftover.id, "Waiting on a vendor", { actorUserId: a.actor.id, channel: "rest_ui" });
   await inA(() => createIssue({ memexId: a.memexId, docId: leftover.id, title: "Open bug", body: "x", type: "bug" }));
   await addMilestoneAc(ctxA, a.memexId, signOff.handle, "Customers can pay");
@@ -79,6 +105,8 @@ beforeAll(async () => {
   await addMilestoneAc(ctxA, a.memexId, done.handle, "It is fast");
   await setMilestoneAcAcceptance(ctxA, a.memexId, done.handle, 1, { kind: "accept" });
   await changeMilestoneStage(ctxA, a.memexId, done.handle, "done");
+  // Raised after Mark done: "Since Done" reads it under the Memex's context.
+  await inA(() => createIssue({ memexId: a.memexId, docId: only.id, title: "Raised later", body: "x", type: "bug" }));
 });
 
 afterAll(async () => {
@@ -97,7 +125,10 @@ describe("the sign-off and Done reads under memex_app", () => {
     expect(so.leftovers[0]!.paused).toMatchObject({ reason: "Waiting on a vendor", byName: a.actor.name });
     expect(so.issues.map((i) => i.state)).toEqual(["open"]);
     expect(so.markDone).toMatchObject({ specsNotDone: 1, acsNotAccepted: 1, openIssues: 1 });
-    expect(m!.acs[0]!.coveringSpecs.map((c) => [c.handle, c.member, c.verification?.total])).toEqual([[finished.handle, true, 0]]);
+    const [covering] = m!.acs[0]!.coveringSpecs;
+    expect([covering!.handle, covering!.member]).toEqual([finished.handle, true]);
+    // Real counts: a read that saw no rows (no tenant context) would report 0 of 0.
+    expect(covering!.verification).toMatchObject({ total: 2, verified: 1, failing: 0, untested: 1 });
     expect(m!.acs[0]!.evidence.map((e) => e.body)).toEqual(["Seen on staging"]);
   });
 
@@ -106,7 +137,8 @@ describe("the sign-off and Done reads under memex_app", () => {
     tagAc(AC(25));
     const m = await runWithMemexId(b.memexId, () => getMilestone(a.memexId, done.id));
     expect(m!.done!.record.acs.map((x) => x.seq)).toEqual([1]);
-    expect(m!.done!.sinceDone.total).toBe(0);
+    expect(m!.done!.sinceDone.raised.map((r) => r.title)).toEqual(["Raised later"]);
+    expect(m!.done!.sinceDone.total).toBe(1);
     const list = await runWithMemexId(b.memexId, () => getMilestoneList(a.memexId, { stage: "done" }));
     expect(list.items.map((i) => i.handle)).toEqual([done.handle]);
     expect(list.items[0]!.done).toMatchObject({ planned: 1, delivered: 1 });

@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import type postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { MILESTONE_AC_EVIDENCE_SHOWN_MAX } from "@memex/shared";
 import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
 import { acs, documents, memexes, namespaces, testEventLatest } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
@@ -320,6 +321,27 @@ describe("getMilestone in Sign off", () => {
   });
 });
 
+describe("a much-annotated milestone AC (std-39 cl-4)", () => {
+  it("returns the newest MILESTONE_AC_EVIDENCE_SHOWN_MAX live notes and counts the rest (ac-10)", async () => {
+    tagAc(AC(10));
+    const spec = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await newMilestone("annotated", [spec]);
+    await addMilestoneAc(ctx, fx.memexId, ms.handle, "Reports export cleanly");
+    const total = MILESTONE_AC_EVIDENCE_SHOWN_MAX + 2;
+    for (let i = 1; i <= total; i++) {
+      await editMilestoneAcEvidence(ctx, fx.memexId, ms.handle, 1, { add: `Observation ${i}` });
+    }
+    const ac = (await read(ms.id)).acs[0]!;
+    expect(ac.evidence).toHaveLength(MILESTONE_AC_EVIDENCE_SHOWN_MAX);
+    expect(ac.evidenceHidden).toBe(2);
+    // The newest, shown oldest first.
+    expect(ac.evidence[0]!.body).toBe("Observation 3");
+    expect(ac.evidence.at(-1)!.body).toBe(`Observation ${total}`);
+    expect(ac.evidenceLines[0]).toBe("2 earlier notes not shown");
+    expect(ac.evidenceLines).toHaveLength(MILESTONE_AC_EVIDENCE_SHOWN_MAX + 1);
+  });
+});
+
 describe("getMilestone in Sign off with nothing left", () => {
   it("says every Spec is Done and every AC accepted, and Mark done is ready", async () => {
     tagAc(AC(1));
@@ -364,7 +386,8 @@ describe("Plan and In progress carry no sign-off view", () => {
 
 // Counts what reaches Postgres, at the driver, as reads.spec-590 does: statements inside
 // a db.transaction or the RLS seam's per-query micro-transaction run as txSql.unsafe; the
-// seam's own set_config and postgres-js's `begin` are plumbing and not counted.
+// seam's own set_config and postgres-js's `begin` are plumbing and not counted. `checkouts`
+// is pool connections taken.
 async function countStatements<T>(fn: () => Promise<T>) {
   let statements = 0;
   const plumbing = /^\s*(SELECT set_config\(|begin\b)/i;
@@ -372,22 +395,28 @@ async function countStatements<T>(fn: () => Promise<T>) {
   type Tx = postgres.TransactionSql;
   const originalBegin = sqlClient.begin.bind(sqlClient) as unknown as (cb: (tx: Tx) => unknown) => Promise<unknown>;
   const originalUnsafe = sqlClient.unsafe.bind(sqlClient) as Unsafe;
-  const begin = vi.spyOn(sqlClient, "begin").mockImplementation(((cb: (tx: Tx) => unknown) =>
-    originalBegin(async (tx) => {
+  let checkouts = 0;
+  const begin = vi.spyOn(sqlClient, "begin").mockImplementation(((cb: (tx: Tx) => unknown) => {
+    checkouts++;
+    return originalBegin(async (tx) => {
       const txUnsafe = tx.unsafe.bind(tx) as Unsafe;
       tx.unsafe = ((...args: unknown[]) => {
         if (!plumbing.test(String(args[0]))) statements++;
         return txUnsafe(...args);
       }) as never;
       return cb(tx);
-    })) as never);
+    });
+  }) as never);
   const unsafe = vi.spyOn(sqlClient, "unsafe").mockImplementation(((...args: unknown[]) => {
-    if (!plumbing.test(String(args[0]))) statements++;
+    if (!plumbing.test(String(args[0]))) {
+      statements++;
+      checkouts++;
+    }
     return originalUnsafe(...args);
   }) as never);
   try {
     const result = await fn();
-    return { result, statements };
+    return { result, statements, checkouts };
   } finally {
     begin.mockRestore();
     unsafe.mockRestore();
@@ -395,35 +424,73 @@ async function countStatements<T>(fn: () => Promise<T>) {
 }
 
 describe("the Sign off read's cost (std-39)", () => {
-  /** A milestone in Sign off with `acCount` ACs, every one covered by the same two Specs. */
-  async function signOffWith(acCount: number) {
-    const a = await seedSpec(fx.memexId, { status: "build" });
-    const b = await seedSpec(fx.memexId, { status: "verify" });
-    await seedSpecAcs(b);
-    const ms = await newMilestone(`cost-${acCount}`, [a, b]);
-    await startMilestone(ctx, fx.memexId, ms.handle);
-    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+  /**
+   * A milestone in `stage` with `acCount` ACs, every one covered by the same `specCount`
+   * Specs, each Spec with three criteria (one verified, one failing, one untested).
+   */
+  async function coveredMilestone(stage: "plan" | "sign_off", acCount: number, specCount: number) {
+    const specs: FixtureSpec[] = [];
+    for (let i = 0; i < specCount; i++) {
+      const spec = await seedSpec(fx.memexId, { status: i % 2 === 0 ? "build" : "verify" });
+      await seedSpecAcs(spec);
+      specs.push(spec);
+    }
+    const ms = await newMilestone(`cost-${stage}-${acCount}-${specCount}`, specs);
+    if (stage === "sign_off") {
+      await startMilestone(ctx, fx.memexId, ms.handle);
+      await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    }
+    const handles = specs.map((x) => x.handle);
     for (let seq = 1; seq <= acCount; seq++) {
       await addMilestoneAc(ctx, fx.memexId, ms.handle, `Outcome number ${seq}`);
-      await editMilestoneAcEvidence(ctx, fx.memexId, ms.handle, seq, { covers: [a.handle, b.handle], add: `Note ${seq}` });
+      await editMilestoneAcEvidence(ctx, fx.memexId, ms.handle, seq, { covers: handles, add: `Note ${seq}` });
     }
-    await createIssue({ memexId: fx.memexId, docId: a.id, title: "An open bug", body: "fixture", type: "bug" });
+    await createIssue({ memexId: fx.memexId, docId: specs[0]!.id, title: "An open bug", body: "fixture", type: "bug" });
     return ms;
   }
 
   it("runs a fixed number of statements whatever the number of ACs: none per AC (ac-1, ac-10)", async () => {
     tagAc(AC(1));
     tagAc(AC(10));
-    const one = await signOffWith(1);
-    const eight = await signOffWith(8);
+    const one = await coveredMilestone("sign_off", 1, 2);
+    const eight = await coveredMilestone("sign_off", 8, 2);
     const small = await countStatements(() => getMilestone(fx.memexId, one.id));
     const big = await countStatements(() => getMilestone(fx.memexId, eight.id));
     expect(small.result!.acs).toHaveLength(1);
     expect(big.result!.acs).toHaveLength(8);
     expect(big.result!.acs.every((ac) => ac.coveringSpecs.length === 2)).toBe(true);
     expect(big.statements).toBe(small.statements);
-    // The page's six reads, the sign-off reads, and the covering Specs' verification
-    // (once per distinct covering Spec, never per AC).
-    expect(big.statements).toBeLessThanOrEqual(30);
+    expect(big.checkouts).toBe(1);
+  });
+
+  it("runs a fixed number of statements whatever the number of covering Specs: none per Spec (ac-1, ac-10)", async () => {
+    tagAc(AC(1));
+    tagAc(AC(10));
+    const two = await coveredMilestone("sign_off", 2, 2);
+    const ten = await coveredMilestone("sign_off", 2, 10);
+    const small = await countStatements(() => getMilestone(fx.memexId, two.id));
+    const big = await countStatements(() => getMilestone(fx.memexId, ten.id));
+    const covering = big.result!.acs[0]!.coveringSpecs;
+    expect(covering).toHaveLength(10);
+    // Every covering Spec's real counts, failing named, from the one batched read.
+    expect(covering.every((c) => c.verification?.total === 3 && c.verification.failingAcs.join() === "ac-2")).toBe(true);
+    expect(big.statements).toBe(small.statements);
+    // Spec-590's six, the four of the batched verification, and the sign-off reads, on ONE
+    // pooled connection (no leftover is paused, so nothing runs after the transaction).
+    expect(big.checkouts).toBe(1);
+    expect(big.statements).toBeLessThanOrEqual(16);
+  });
+
+  it("reads a Plan milestone with covering links in a fixed bound, on one connection (ac-10)", async () => {
+    tagAc(AC(10));
+    const two = await coveredMilestone("plan", 2, 2);
+    const ten = await coveredMilestone("plan", 3, 10);
+    const small = await countStatements(() => getMilestone(fx.memexId, two.id));
+    const big = await countStatements(() => getMilestone(fx.memexId, ten.id));
+    expect(big.result!.acs[0]!.coveringSpecs).toHaveLength(10);
+    expect(big.statements).toBe(small.statements);
+    // Spec-590's six plus the batched verification's four.
+    expect(big.statements).toBeLessThanOrEqual(10);
+    expect(big.checkouts).toBe(1);
   });
 });

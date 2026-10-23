@@ -33,6 +33,7 @@ import {
   type MilestoneOriginalPlan,
 } from "../../db/schema.js";
 import { actorName } from "../actor.js";
+import { specDoneBeforeStartSql } from "./done-before-start.js";
 import type { LockedMilestone, Tx } from "./write-context.js";
 
 const DAY_MS = 86_400_000;
@@ -129,6 +130,8 @@ interface MemberRow {
   readonly archivedByName: string | null;
   /** Archived before Start: never in the original plan, so not a change to it. */
   readonly archivedBeforeStart: boolean;
+  /** spec-590 dec-2: Done before Start, so shown and never counted (the shared predicate). */
+  readonly doneBeforeStart: boolean;
 }
 
 /** The milestone's started_at, read in SQL so comparisons keep its full precision. */
@@ -147,6 +150,7 @@ async function readMembers(tx: Tx, memexId: string, m: Pick<LockedMilestone, "id
       archiveReason: documents.archiveReason,
       archivedByName: documents.archivedByName,
       archivedBeforeStart: sql<boolean>`coalesce(${documents.archivedAt} < ${startedAtOf(m.id)}, false)`,
+      doneBeforeStart: specDoneBeforeStartSql(documents, startedAtOf(m.id)),
     })
     .from(documentTags)
     .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
@@ -229,6 +233,10 @@ function splitArchived(
  * precision. The move's reason is on its spec_left row. Only scope rows since Start count:
  * a Spec that left during Plan was never in the original plan, so it did not move from it.
  */
+// readMoved's aliases, for the shared done-before-start predicate: a Spec Done before Start
+// was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
+const MOVED_SPEC = { status: sql.raw("d.status"), statusChangedAt: sql.raw("d.status_changed_at") };
+
 async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds: readonly string[]) {
   const notMember =
     memberIds.length === 0
@@ -256,6 +264,7 @@ async function readMoved(tx: Tx, memexId: string, milestoneId: string, memberIds
        AND e.spec_id IS NOT NULL
        AND e.created_at >= ${startedAtOf(milestoneId)}
        AND ${notMember}
+       AND NOT ${specDoneBeforeStartSql(MOVED_SPEC, startedAtOf(milestoneId))}
      ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
     specId: string;
     kind: string;
@@ -458,9 +467,9 @@ async function readPeopleAndPlan(tx: Tx, milestoneId: string) {
 }
 
 /** What has left the milestone's scope since Start, and the live members it still has. */
-export interface Descoped extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved"> {
+export interface Descoped extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved" | "doneBeforeStart"> {
   /** Every Spec carrying the tag and not archived, by handle. */
-  readonly live: ReadonlyArray<{ id: string; handle: string; title: string; status: string }>;
+  readonly live: ReadonlyArray<{ id: string; handle: string; title: string; status: string; doneBeforeStart: boolean }>;
 }
 
 /**
@@ -476,11 +485,14 @@ export async function readDescoped(
 ): Promise<Descoped> {
   const members = await readMembers(tx, memexId, m);
   const live = members.filter((s) => s.archivedAt === null);
-  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart);
+  // A Spec Done before Start was never counted (spec-590 dec-2): archiving it is not a
+  // change to the plan, so it is in no archived bucket.
+  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart && !s.doneBeforeStart);
   const archiveEvents = await latestArchiveEvents(tx, m.id, archivedSinceStart.map((s) => s.id));
   const archived = archivedSinceStart.filter((s) => archiveEvents.has(s.id));
   return {
     live,
+    doneBeforeStart: live.filter((s) => s.doneBeforeStart).map(specOf),
     ...splitArchived(archived, archiveEvents),
     moved: await readMoved(tx, memexId, m.id, members.map((s) => s.id)),
   };
@@ -498,14 +510,16 @@ export async function buildDoneRecord(
   doneAt: { readonly at: Date; readonly iso: string },
 ): Promise<DoneRecord> {
   const startedAt = m.startedAt as Date;
-  const { live, wontDo, archivedElsewhere, moved } = await readDescoped(tx, memexId, m);
+  const { live, wontDo, archivedElsewhere, moved, doneBeforeStart } = await readDescoped(tx, memexId, m);
   const open = await readOpenIssues(tx, memexId, live);
   const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
   const moves = await readStageMoves(tx, m.id);
   return {
     doneAt: doneAt.iso,
     originalPlan,
-    delivered: live.map(specOf),
+    // Counted live members only: a Spec Done before Start is shown in its own bucket.
+    delivered: live.filter((s) => !s.doneBeforeStart).map(specOf),
+    doneBeforeStart,
     wontDo,
     moved,
     archivedElsewhere,

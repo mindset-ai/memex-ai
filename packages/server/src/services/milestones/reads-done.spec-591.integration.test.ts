@@ -13,21 +13,25 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { MILESTONE_DONE_CODE } from "@memex/shared";
 import { sqlClient } from "../../db/connection.js";
 import type { RequestCtx } from "../mutate.js";
 import { updateDocStatus } from "../documents.js";
 import { createIssue } from "../issues.js";
-import { ValidationError } from "../../types/errors.js";
+import { ConflictError, ValidationError } from "../../types/errors.js";
 import {
   addMilestoneAc,
   changeMilestoneStage,
   createMilestone,
+  editMilestoneAcEvidence,
+  rankMilestone,
   settleIssue,
   settleLeftoverSpec,
   setMilestoneAcAcceptance,
   startMilestone,
 } from "./index.js";
 import { getMilestone, getMilestoneList, listMilestones, type MilestoneDetail } from "./reads.js";
+import { DONE_BEFORE_START_TEXT } from "./text.js";
 import {
   cleanupMilestoneFixtures,
   linkTag,
@@ -177,6 +181,67 @@ describe("getMilestone on a Done milestone (dec-10)", () => {
   });
 });
 
+describe("a Spec Done before Start (spec-590 dec-2)", () => {
+  it("is named in its own bucket, never delivered, added or counted; one reopened after Start and Done again counts (ac-6)", async () => {
+    tagAc(AC(6));
+    tagAc(AC(25));
+    const longAgo = new Date(Date.now() - 5 * DAY_MS);
+    const early = await seedSpec(fx.memexId, { status: "done", doneAt: longAgo });
+    const redone = await seedSpec(fx.memexId, { status: "done", doneAt: longAgo });
+    const work = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await newMilestone("early", [early, redone, work]);
+    await addMilestoneAc(ctx, fx.memexId, ms.handle, "Invoices are emailed");
+    await editMilestoneAcEvidence(ctx, fx.memexId, ms.handle, 1, { covers: [work.handle] });
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    // Reopened after Start, then Done again: it is now Done during the milestone (counted).
+    await updateDocStatus(fx.memexId, redone.id, "build", { ctx, reason: "One more fix" });
+    await finish(redone);
+    await finish(work);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, 1, { kind: "accept" });
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "done");
+
+    const m = await read(ms.id);
+    const done = m.done!;
+    expect(done.record.doneBeforeStart.map((x) => x.handle)).toEqual([early.handle]);
+    expect(done.record.delivered.map((x) => x.handle).sort()).toEqual([redone.handle, work.handle].sort());
+    // redone joined the plan as "Done before Start" (left out of it), so it reads as added.
+    expect(done.subline).toBe("Original plan 1 · added 1 · delivered 2 · 0 won't do · 0 moved");
+    expect(done.rows.scope).toEqual([
+      "Original plan: 1 Spec · 1 AC · target 15 Jan 2027",
+      `Added: ${redone.handle}`,
+      `${DONE_BEFORE_START_TEXT}: ${early.handle}`,
+    ]);
+    const row = (await getMilestoneList(fx.memexId, { stage: "done" })).items.find((i) => i.id === ms.id)!;
+    expect(row.done).toMatchObject({ planned: 1, delivered: 2 });
+    // While Done the covering Specs' AC state is not read: the record carries them.
+    expect(m.acs[0]!.coveringSpecs).toEqual([
+      expect.objectContaining({ handle: work.handle, verification: null, text: `From Specs: ${work.handle} · Done` }),
+    ]);
+  });
+});
+
+describe("Since Done, bounded (dec-9)", () => {
+  it("names the newest 20 changes, in order, and counts the rest (ac-23)", async () => {
+    tagAc(AC(23));
+    const spec = await seedSpec(fx.memexId, { status: "build" });
+    const ms = await newMilestone("busy", [spec]);
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    await finish(spec);
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "done");
+    const raised: number[] = [];
+    for (let i = 1; i <= 22; i++) {
+      const issue = await createIssue({ memexId: fx.memexId, docId: spec.id, title: `Report ${i}`, body: "x", type: "bug" });
+      raised.push(issue.seq);
+    }
+    const since = (await read(ms.id)).done!.sinceDone;
+    expect(since.total).toBe(22);
+    expect(since.raised.map((r) => r.title)).toEqual(Array.from({ length: 20 }, (_, i) => `Report ${i + 3}`));
+    expect(since.text).toMatch(new RegExp(`^Since Done: issue-${raised[2]} raised on ${spec.handle} · .* · and 2 more$`));
+  });
+});
+
 describe("a reopened and re-done milestone (dec-9)", () => {
   it("counts the reopen, names its reason in the timeline, and keeps time Done as dead time", async () => {
     tagAc(AC(6));
@@ -279,8 +344,8 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
     const list = await getMilestoneList(memexId);
     expect(list.stage).toBeNull();
     const handles = list.items.map((i) => i.handle);
-    expect(handles).toHaveLength(3);
-    expect(handles).toEqual(expect.arrayContaining([plan.handle, progress.handle, signOff.handle]));
+    // Rank order (creation order here), the Done ones left out.
+    expect(handles).toEqual([plan.handle, progress.handle, signOff.handle]);
     expect(list.items.map((i) => i.position)).toEqual([1, 2, 3]);
     expect(list.doneCount).toBe(2);
     expect(list.items.every((i) => i.done === null && i.doneAt === null)).toBe(true);
@@ -385,5 +450,43 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
     const after = await getMilestoneList(own.memexId);
     expect(after.items.map((i) => i.handle)).toEqual(ids);
     expect(after.doneCount).toBe(0);
+  });
+  it("ranks over the milestones Priorities lists: a Done one between holds no position and is no anchor (dec-9)", async () => {
+    tagAc(AC(25));
+    const own = await seedMilestoneMemex("s591rdrk");
+    const c: RequestCtx = { actorUserId: own.actor.id, channel: "rest_ui" };
+    const made: string[] = [];
+    for (const label of ["first", "done", "last"]) {
+      valueSeq += 1;
+      const ms = await createMilestone(c, own.memexId, {
+        title: `Ranked ${label}`,
+        ownerUserId: own.actor.id,
+        targetDate: TARGET,
+        tag: { kind: "new", value: `ranked-${label}-${valueSeq}` },
+      });
+      made.push(ms.handle);
+      if (label === "done") {
+        const spec = await seedSpec(own.memexId, { status: "build" });
+        await linkTag(own.memexId, ms.tag.id, [spec.id]);
+        await startMilestone(c, own.memexId, ms.handle);
+        await updateDocStatus(own.memexId, spec.id, "verify", { ctx: c });
+        await updateDocStatus(own.memexId, spec.id, "done", { ctx: c });
+        await changeMilestoneStage(c, own.memexId, ms.handle, "sign_off");
+        await changeMilestoneStage(c, own.memexId, ms.handle, "done");
+      }
+    }
+    const [first, doneOne, last] = made as [string, string, string];
+    // Priorities shows first (1) and last (2); the Done one between them holds no place.
+    const moved = await rankMilestone(c, own.memexId, last, { before: first });
+    expect({ from: moved.from, to: moved.to }).toEqual({ from: 2, to: 1 });
+    const list = await getMilestoneList(own.memexId);
+    expect(list.items.map((i) => [i.handle, i.position])).toEqual([
+      [last, 1],
+      [first, 2],
+    ]);
+    // The same positions the move reported, and a Done milestone is refused as an anchor.
+    const refusal = await rankMilestone(c, own.memexId, first, { after: doneOne }).catch((e: unknown) => e);
+    expect(refusal).toBeInstanceOf(ConflictError);
+    expect((refusal as ConflictError).code).toBe(MILESTONE_DONE_CODE);
   });
 });

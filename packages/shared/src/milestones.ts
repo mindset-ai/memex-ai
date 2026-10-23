@@ -107,6 +107,12 @@ export const MILESTONE_AC_EXCEPTION_MAX = 1000;
 export const MILESTONE_AC_EVIDENCE_MAX = 2000;
 
 /**
+ * spec-591 t-6: the most live evidence notes a milestone read returns per AC, the newest;
+ * the rest are counted ("n earlier notes not shown"), so one read stays bounded (std-39).
+ */
+export const MILESTONE_AC_EVIDENCE_SHOWN_MAX = 20;
+
+/**
  * dec-7: the most covering Specs one milestone AC's `covers` may list. A milestone has a
  * handful of Specs; the cap bounds one request's list (std-39), and the MCP schema states it.
  */
@@ -180,8 +186,14 @@ export interface DoneRecord {
     specs: Array<{ id: string; handle: string }>;
     acs: Array<{ id: string; statement: string }>;
   };
-  /** Member Specs Done at Mark done. */
+  /** Member Specs Done at Mark done, and counted: Done during the milestone (spec-590 dec-2). */
   delivered: DoneRecordSpec[];
+  /**
+   * Member Specs that were Done before the milestone started (spec-590 dec-2): shown, never
+   * counted. Never in `delivered`, the descoped buckets or "added"; the original plan already
+   * leaves them out.
+   */
+  doneBeforeStart: DoneRecordSpec[];
   /** Specs marked won't do at sign-off (archived there, with the reason it requires, dec-12). */
   wontDo: Array<DoneRecordSpec & { reason: string; by: string | null }>;
   /** Specs moved to another milestone, with the move's reason. */

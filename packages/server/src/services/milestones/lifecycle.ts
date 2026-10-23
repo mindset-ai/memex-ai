@@ -24,7 +24,7 @@
 // stays bound (dec-12: a deleted tag would erase an archived milestone's record).
 
 import { and, asc, eq, sql } from "drizzle-orm";
-import { keyBetween } from "@memex/shared";
+import { MILESTONE_DONE_CODE, keyBetween } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import {
   documentTags,
@@ -34,7 +34,7 @@ import {
   milestones,
   type MilestoneOriginalPlan,
 } from "../../db/schema.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "../archived-docs.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
@@ -182,7 +182,7 @@ export interface MilestoneRanked {
   readonly id: string;
   readonly handle: string;
   readonly rankKey: string;
-  /** 1-based positions among the Memex's live milestones, before and after. */
+  /** 1-based positions in Priorities (live milestones not Done), before and after. */
   readonly from: number;
   readonly to: number;
 }
@@ -210,12 +210,14 @@ type RankPlan =
   | { readonly moves: false; readonly rankKey: string; readonly from: number };
 
 /**
- * Where the move lands. Positions count live milestones only (what the page shows); the
- * key is computed against every milestone, archived ones included, so it never collides.
- * A move that leaves the milestone at the same live position does not move it.
+ * Where the move lands. Positions count the milestones Priorities lists (live and not Done,
+ * spec-591 dec-10: what the page shows); the key is computed against every milestone,
+ * archived and Done ones included, so it never collides and a reopened milestone returns
+ * to its place. A move that leaves the milestone at the same position does not move it. A
+ * Done milestone is not in the list, so it is refused as an anchor.
  */
 function planRank(order: readonly RankRow[], self: RankRow, anchor: Anchor): RankPlan {
-  const live = order.filter((r) => !r.archived);
+  const live = order.filter((r) => !r.archived && r.stage !== "done");
   const from = live.findIndex((r) => r.id === self.id) + 1;
   const liveRest = live.filter((r) => r.id !== self.id);
   const rest = order.filter((r) => r.id !== self.id);
@@ -223,7 +225,7 @@ function planRank(order: readonly RankRow[], self: RankRow, anchor: Anchor): Ran
   let at = 0;
   if (anchor.side !== "top") {
     const liveIdx = liveRest.findIndex((r) => r.handle === anchor.handle);
-    if (liveIdx < 0) throw milestoneNotFound(anchor.handle);
+    if (liveIdx < 0) throw anchorRefusal(order, anchor.handle);
     const idx = rest.findIndex((r) => r.id === liveRest[liveIdx].id);
     liveAt = anchor.side === "after" ? liveIdx + 1 : liveIdx;
     at = anchor.side === "after" ? idx + 1 : idx;
@@ -231,6 +233,16 @@ function planRank(order: readonly RankRow[], self: RankRow, anchor: Anchor): Ran
   const to = liveAt + 1;
   if (to === from) return { moves: false, rankKey: self.rankKey, from };
   return { moves: true, rankKey: keyBetween(rest[at - 1]?.rankKey ?? null, rest[at]?.rankKey ?? null), from, to };
+}
+
+/** A Done anchor is refused by name (dec-9); an absent or archived one is not found (std-7). */
+function anchorRefusal(order: readonly RankRow[], handle: string): Error {
+  const done = order.find((r) => r.handle === handle && !r.archived && r.stage === "done");
+  if (!done) return milestoneNotFound(handle);
+  return new ConflictError(
+    `${handle} is Done, so it is not in the ranked list to move beside. Reopen the milestone to change this.`,
+    MILESTONE_DONE_CODE,
+  );
 }
 
 function liveRow(order: readonly RankRow[], handle: string): RankRow {
