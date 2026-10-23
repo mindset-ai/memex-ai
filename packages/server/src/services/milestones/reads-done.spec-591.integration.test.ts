@@ -403,6 +403,7 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
       activeDays: 0,
       daysEarly: early,
       targetText: `${early} days early`,
+      targetLine: `Target 15 Jan 2027 · ${early} days early`,
       summaryText: "Planned 1 · delivered 1 · 0 won't do · 0 moved",
       exceptionsText: null,
       reopenedText: null,

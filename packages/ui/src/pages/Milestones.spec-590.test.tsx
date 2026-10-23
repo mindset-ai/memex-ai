@@ -28,16 +28,41 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../api/milestones', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/milestones')>();
-  return { ...actual, ...api };
+  // spec-591 t-13: the page reads Priorities through fetchMilestoneList() (its reply also
+  // counts the Done milestones). These tests keep stubbing the items through
+  // `api.fetchMilestones`, so each listing is still one counted call.
+  return {
+    ...actual,
+    ...api,
+    fetchMilestoneList: async () => ({ stage: null, items: await api.fetchMilestones(), doneCount: 0 }),
+  };
 });
 
-const stream = vi.hoisted(() => ({ onEvent: null as null | ((changes: unknown) => void), docIds: [] as unknown[] }));
-vi.mock('../hooks/useDocChangeStream', () => ({
-  useDocChangeStream: (docId: unknown, onEvent: (changes: unknown) => void) => {
-    stream.docIds.push(docId);
-    stream.onEvent = onEvent;
-  },
+// spec-591 t-13: the page has two subscribers (the Priorities list and the Done tab), so
+// `stream.onEvent` hands each event to every mounted one, as the shared stream does.
+const stream = vi.hoisted(() => ({
+  onEvent: null as null | ((changes: unknown) => void),
+  docIds: [] as unknown[],
+  subscribers: new Set<(changes: unknown) => void>(),
 }));
+vi.mock('../hooks/useDocChangeStream', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    useDocChangeStream: (docId: unknown, onEvent: (changes: unknown) => void) => {
+      stream.docIds.push(docId);
+      stream.onEvent = (changes) => stream.subscribers.forEach((s) => s(changes));
+      const latest = useRef(onEvent);
+      latest.current = onEvent;
+      useEffect(() => {
+        const subscriber = (changes: unknown) => latest.current(changes);
+        stream.subscribers.add(subscriber);
+        return () => {
+          stream.subscribers.delete(subscriber);
+        };
+      }, []);
+    },
+  };
+});
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
