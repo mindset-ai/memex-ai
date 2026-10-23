@@ -1,0 +1,89 @@
+// spec-591 t-15 — the pure half of the milestone sign-off smoke (std-17): how it finds the
+// seeded smoke milestone in a response, and what each reply must look like. Kept apart
+// from milestones.spec-591.smoke.test.ts so an offline test
+// (mcp/milestone-smoke-steps.spec-591.integration.test.ts) can replay the steps against the
+// real MCP rendering without a live host. It imports nothing that reaches db/connection
+// (smoke-import-safety).
+//
+// The texts these read are rendered by agent/handlers/milestone-reads.ts (list and get)
+// and agent/handlers/milestones.ts (`milestone ac`). A wording change there that breaks a
+// pattern here goes red in the unit test first, not at the deploy tail (std-17 cl-56).
+
+/**
+ * The milestone the smoke reads and writes, seeded ONCE in the smoke Memex by an operator
+ * (see milestones.spec-591.smoke.test.ts for the steps). Found by its title, never by
+ * handle, so a reseed after a reset needs no change here.
+ */
+export const SMOKE_MILESTONE_TITLE = process.env.SMOKE_MILESTONE_TITLE ?? "Smoke milestone (spec-591)";
+
+const REF = String.raw`[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*`;
+
+/** The milestone ref of the list line whose title is exactly `title`, or null. */
+export function findMilestoneRef(listText: string, title: string): string | null {
+  for (const line of listText.split("\n")) {
+    const m = new RegExp(String.raw`^\d+\. ref: (${REF}\/milestones\/ms-\d+) "(.*?)" · `).exec(line);
+    if (m && m[2] === title) return m[1];
+  }
+  return null;
+}
+
+/** The first milestone AC ref `get` lists under "Milestone ACs", or null. */
+export function firstAcRef(getText: string, milestoneRef: string): string | null {
+  const escaped = milestoneRef.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const m = new RegExp(String.raw`^- ref: (${escaped}\/acs\/ac-\d+) \[`, "m").exec(getText);
+  return m ? m[1] : null;
+}
+
+/** The first member Spec ref `get` lists under "Specs in order of work", or null. */
+export function firstMemberSpecRef(getText: string): string | null {
+  const start = getText.indexOf("\nSpecs in order of work (");
+  if (start < 0) return null;
+  const end = getText.indexOf("\nMilestone ACs (", start);
+  const block = getText.slice(start, end < 0 ? undefined : end);
+  const m = new RegExp(String.raw`^- ref: (${REF}\/specs\/spec-\d+) \[`, "m").exec(block);
+  return m ? m[1] : null;
+}
+
+/** Non-Done stage labels as a list line renders them (` · <stage> · `). */
+const NOT_DONE_STAGE = / · (Plan|In progress|Sign off) · /;
+
+/**
+ * What is wrong with a `list({ of: 'milestones', stage: 'done' })` reply, or [] when
+ * nothing is: it opens with the Done heading (or says there are none), and no line is a
+ * milestone that is not Done.
+ */
+export function doneListProblems(text: string): string[] {
+  const lines = text.split("\n");
+  const problems: string[] = [];
+  const head = lines[0] ?? "";
+  if (!/^Done milestones \(\d+\), newest first:$/.test(head) && head !== "No Done milestones in this Memex.") {
+    problems.push(`unexpected first line: ${JSON.stringify(head)}`);
+  }
+  const stray = lines.filter((l) => /^\d+\. ref: /.test(l) && NOT_DONE_STAGE.test(l));
+  if (stray.length > 0) problems.push(`lists milestones that are not Done: ${stray.join(" | ")}`);
+  return problems;
+}
+
+/**
+ * What is wrong with the reply to `milestone ac` with `covers: [specRef]` on `acRef`, or
+ * []: it names the AC, says the set was set or was already exactly that, and lists the
+ * one covering Spec. Re-sending the same set is the steady state, so "unchanged" is the
+ * usual reply after the first run.
+ */
+export function coversReplyProblems(text: string, acRef: string, specRef: string): string[] {
+  const problems: string[] = [];
+  const head = text.split("\n")[0] ?? "";
+  const set = head.startsWith(`ref: ${acRef} covering Specs set (1): `);
+  const unchanged = head === `ref: ${acRef} covering Specs unchanged (1): already exactly these Specs.`;
+  if (!set && !unchanged) problems.push(`unexpected first line: ${JSON.stringify(head)}`);
+  if (!text.split("\n").some((l) => l.startsWith(`- ref: ${specRef} "`))) {
+    problems.push(`the resulting set does not list ${specRef}`);
+  }
+  return problems;
+}
+
+/** The one-time setup the smoke needs, named in its failure so the fix is actionable. */
+export const SMOKE_MILESTONE_SETUP =
+  `The milestone smoke needs, once, in the smoke Memex: Milestones switched on (Memex settings), ` +
+  `and a milestone titled "${SMOKE_MILESTONE_TITLE}" that is not Done, with at least one milestone AC ` +
+  `and at least one member Spec (a Spec carrying its tag).`;
