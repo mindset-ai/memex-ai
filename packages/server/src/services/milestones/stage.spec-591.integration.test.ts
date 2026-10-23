@@ -392,10 +392,11 @@ describe("Mark done", () => {
     expect(record.issues.open).toEqual([{ issue: "issue-1", onSpec: m.specs[0].handle }]);
   });
 
-  it("the record holds the plan, delivered, won't do vs archived elsewhere, moved, ACs, people, target and time", async () => {
+  it("the record holds the plan, delivered, won't do vs archived elsewhere, moved, removed, ACs, people, target and time", async () => {
     tagAc(AC(24));
     tagAc(AC(14));
     tagAc(AC(22));
+    tagAc(AC(35));
     const m = await startedMilestone(5, 1);
     const [delivered, wontDo, elsewhere, moved, left] = m.specs;
     await changeMilestoneStage(ctx, fx.memexId, m.handle, "sign_off");
@@ -520,8 +521,11 @@ describe("Mark done", () => {
     expect(record.targetDate).toBe("2026-12-01");
     expect(record.issues).toEqual({ settled: [], open: [] });
     expect(record.time).toEqual({ elapsedDays: 0, activeDays: 0, reopenCount: 0 });
-    // A planned Spec removed by a plain tag removal (no join elsewhere) is in no bucket:
-    // pinned as it stands, pending the owner's call on whether the record names it.
+    // A planned Spec removed by a plain tag removal (no join elsewhere) is in `removed`
+    // alone (dec-15), with who removed it; it is in no other bucket.
+    expect(record.removed).toEqual([
+      { id: left.id, handle: left.handle, title: `fixture ${left.handle}`, reason: null, by: fx.member.name },
+    ]);
     const everyBucket = [...record.delivered, ...record.wontDo, ...record.moved, ...record.archivedElsewhere];
     expect(everyBucket.map((s) => s.handle)).not.toContain(left.handle);
     expect(record.originalPlan.specs.map((s) => s.handle)).toContain(left.handle);

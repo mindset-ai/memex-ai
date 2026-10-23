@@ -87,6 +87,7 @@ describe("spec-591 dec-10: the DoneRecord shape", () => {
       delivered: [{ id: "s1", handle: "spec-1", title: "One" }],
       wontDo: [{ id: "s2", handle: "spec-2", title: "Two", reason: "Not needed", by: "Fixture person" }],
       moved: [{ id: "s3", handle: "spec-3", title: "Three", toMilestone: "ms-2", reason: "Later" }],
+      removed: [],
       archivedElsewhere: [{ id: "s4", handle: "spec-4", title: "Four", reason: null, by: null }],
       issues: {
         settled: [{ issue: "issue-1", onSpec: "spec-1", action: "wont_fix", reason: "Edge case", task: null, spec: null }],
@@ -120,6 +121,7 @@ describe("spec-591 dec-10: the DoneRecord shape", () => {
         "moved",
         "originalPlan",
         "owner",
+        "removed",
         "targetDate",
         "time",
         "wontDo",

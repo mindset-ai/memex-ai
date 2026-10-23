@@ -4,7 +4,7 @@
 //
 // WHAT IT READS, beside spec-590's six statements, all in the same transaction:
 //   Sign off — the descoped Specs (done-record.ts's readDescoped: the SAME derivation the
-//     Done record's won't do / moved / archived-elsewhere buckets use, so the Out of scope
+//     Done record's won't do / moved / removed / archived-elsewhere buckets use, so the Out of scope
 //     list and the record can never disagree), the issue_settled rows, and ONE query for
 //     the issues on members in Build, Verify or Done (open ones, plus the ones this
 //     milestone settled); and the stage moves, for its time.
@@ -86,18 +86,21 @@ export interface MilestoneLeftoverSpec {
   detail: string | null;
 }
 
-/** A Spec under "Out of scope": won't do, archived elsewhere, or moved to another milestone. */
+/**
+ * A Spec under "Out of scope": won't do, archived elsewhere, moved to another milestone, or
+ * removed from this one by a plain tag removal (dec-15).
+ */
 export interface MilestoneOutOfScopeSpec {
   id: string;
   handle: string;
   title: string;
   kind: OutOfScopeKind;
   reason: string | null;
-  /** Who archived it (won't do, archived elsewhere); null for a move. */
+  /** Who archived it (won't do, archived elsewhere) or removed it; null for a move. */
   by: string | null;
   /** The milestone a moved Spec went to (`ms-N`); null otherwise. */
   toMilestone: string | null;
-  /** "Won't do: <reason>" / "Archived by <name>: <reason>" / "Moved to ms-N: <reason>". */
+  /** "Won't do: <reason>" / "Archived by <name>: <reason>" / "Moved to ms-N: <reason>" / "Removed: <reason>". */
   text: string;
 }
 
@@ -128,7 +131,7 @@ export interface MilestoneSignOffIssue {
 /** The Sign off stage's view (s-2 "Sign off"). */
 export interface MilestoneSignOffView {
   leftovers: MilestoneLeftoverSpec[];
-  /** Won't do, then moved, then archived elsewhere (the Done record's order). */
+  /** Won't do, then moved, then removed, then archived elsewhere (the Done record's order). */
   outOfScope: MilestoneOutOfScopeSpec[];
   /** Spec then issue order; only Specs in Build, Verify or Done (ac-1). */
   issues: MilestoneSignOffIssue[];
@@ -156,7 +159,7 @@ export interface MilestoneDoneView {
   record: DoneRecord;
   /** "<name> delivered <date>, N days before target". */
   headline: string;
-  /** "Original plan n · added n · delivered n · n won't do · n moved". */
+  /** "Original plan n · added n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
   subline: string;
   rows: DoneRecordRows;
   whatHappensNow: string;
@@ -281,6 +284,7 @@ function outOfScopeViews(d: Descoped): MilestoneOutOfScopeSpec[] {
   return [
     ...d.wontDo.map((s) => view(s, { kind: "wont_do", reason: s.reason, by: s.by, toMilestone: null })),
     ...d.moved.map((s) => view(s, { kind: "moved", reason: s.reason, by: null, toMilestone: s.toMilestone })),
+    ...d.removed.map((s) => view(s, { kind: "removed", reason: s.reason, by: s.by, toMilestone: null })),
     ...d.archivedElsewhere.map((s) => view(s, { kind: "archived", reason: s.reason, by: s.by, toMilestone: null })),
   ];
 }

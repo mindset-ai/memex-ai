@@ -160,6 +160,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
     doneBeforeStart: [],
     wontDo: [{ id: "b", handle: "spec-2", title: "Two", reason: "Dropped", by: "Pat Example" }],
     moved: [{ id: "c", handle: "spec-3", title: "Three", toMilestone: "ms-9", reason: "Later" }],
+    removed: [],
     archivedElsewhere: [],
     issues: {
       settled: [{ issue: "issue-2", onSpec: "spec-1", action: "task", reason: null, task: "t-4", spec: null }],
@@ -256,7 +257,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
   it("writes the Done tab row's words from its counts", () => {
     tagAc(AC(25));
     expect(
-      doneSummaryTexts({ planned: 4, delivered: 3, wontDo: 1, moved: 0, archivedElsewhere: 0, exceptions: 2, reopenCount: 1, daysEarly: -2 }),
+      doneSummaryTexts({ planned: 4, delivered: 3, wontDo: 1, moved: 0, removed: 0, archivedElsewhere: 0, exceptions: 2, reopenCount: 1, daysEarly: -2 }),
     ).toEqual({
       summaryText: "Planned 4 · delivered 3 · 1 won't do · 0 moved",
       exceptionsText: "2 exceptions",
@@ -264,7 +265,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
       targetText: "2 days late",
     });
     expect(
-      doneSummaryTexts({ planned: 1, delivered: 1, wontDo: 0, moved: 0, archivedElsewhere: 1, exceptions: 0, reopenCount: 0, daysEarly: 0 }),
+      doneSummaryTexts({ planned: 1, delivered: 1, wontDo: 0, moved: 0, removed: 0, archivedElsewhere: 1, exceptions: 0, reopenCount: 0, daysEarly: 0 }),
     ).toEqual({
       summaryText: "Planned 1 · delivered 1 · 0 won't do · 0 moved · 1 archived elsewhere",
       exceptionsText: null,
@@ -274,6 +275,41 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
     expect(milestoneStatusText({ stage: "done", countedSpecs: 1, targetDate: "2026-10-27", doneAt: new Date(record.doneAt) }, NOW)).toBe(
       "Done 24 Oct 2026",
     );
+  });
+
+  it("names planned Specs removed by a plain tag removal, counted only when there are any (dec-15, ac-35)", () => {
+    tagAc(AC(35));
+    const removed: DoneRecord["removed"] = [
+      { id: "e", handle: "spec-5", title: "Five", reason: "Not this release", by: "Sam Example" },
+      { id: "f", handle: "spec-6", title: "Six", reason: null, by: null },
+    ];
+    const withRemoved: DoneRecord = {
+      ...record,
+      originalPlan: { ...record.originalPlan, specs: [...record.originalPlan.specs, { id: "e", handle: "spec-5" }, { id: "f", handle: "spec-6" }] },
+      removed,
+    };
+    expect(outOfScopeText({ kind: "removed", reason: "Not this release", by: "Sam Example", toMilestone: null })).toBe(
+      "Removed: Not this release",
+    );
+    expect(outOfScopeText({ kind: "removed", reason: null, by: null, toMilestone: null })).toBe("Removed");
+    expect(doneSubline(withRemoved)).toBe("Original plan 5 · added 1 · delivered 2 · 1 won't do · 1 moved · 2 removed");
+    expect(doneSubline({ ...withRemoved, archivedElsewhere: [{ id: "g", handle: "spec-7", title: "Seven", reason: null, by: null }] })).toBe(
+      "Original plan 5 · added 2 · delivered 2 · 1 won't do · 1 moved · 2 removed · 1 archived elsewhere",
+    );
+    expect(doneSubline(record)).not.toContain("removed");
+    const rows = doneRecordRows(withRemoved, { startedAt: new Date("2026-10-10T09:00:00Z"), moves: [] });
+    expect(rows.descoped).toEqual([
+      "spec-2 · Won't do: Dropped",
+      "spec-3 · Moved to ms-9: Later",
+      "spec-5 · Removed: Not this release",
+      "spec-6 · Removed",
+    ]);
+    const counts = { planned: 4, delivered: 2, wontDo: 0, moved: 1, archivedElsewhere: 0, exceptions: 0, reopenCount: 0, daysEarly: 1 };
+    expect(doneSummaryTexts({ ...counts, removed: 1 }).summaryText).toBe("Planned 4 · delivered 2 · 0 won't do · 1 moved · 1 removed");
+    expect(doneSummaryTexts({ ...counts, removed: 1, archivedElsewhere: 2 }).summaryText).toBe(
+      "Planned 4 · delivered 2 · 0 won't do · 1 moved · 1 removed · 2 archived elsewhere",
+    );
+    expect(doneSummaryTexts({ ...counts, removed: 0 }).summaryText).toBe("Planned 4 · delivered 2 · 0 won't do · 1 moved");
   });
 
   it("flags what changed since Done, bounded (ac-23)", () => {

@@ -222,9 +222,12 @@ export function pauseLine(pause: { byName: string | null; at: Date; reason: stri
   return `paused${by} ${formatShortDate(pause.at, now)}: ${pause.reason}`;
 }
 
-export type OutOfScopeKind = "wont_do" | "archived" | "moved";
+export type OutOfScopeKind = "wont_do" | "archived" | "moved" | "removed";
 
-/** An Out of scope row's words: "Won't do: <reason>", "Archived by <name>: <reason>", "Moved to <ms>: <reason>". */
+/**
+ * An Out of scope row's words: "Won't do: <reason>", "Archived by <name>: <reason>",
+ * "Moved to <ms>: <reason>", "Removed: <reason>" (a plain tag removal, dec-15).
+ */
 export function outOfScopeText(o: {
   kind: OutOfScopeKind;
   reason: string | null;
@@ -234,6 +237,7 @@ export function outOfScopeText(o: {
   const why = o.reason ? `: ${o.reason}` : "";
   if (o.kind === "wont_do") return `Won't do${why}`;
   if (o.kind === "moved") return `Moved to ${o.toMilestone ?? "another milestone"}${why}`;
+  if (o.kind === "removed") return `Removed${why}`;
   return `${o.by ? `Archived by ${o.by}` : "Archived elsewhere"}${why}`;
 }
 
@@ -343,19 +347,24 @@ export function doneHeadline(title: string, doneAt: Date, targetDate: string): s
 function addedSpecs(r: DoneRecord): string[] {
   // A Spec Done before Start is shown, never counted (spec-590 dec-2), so it was not added.
   const planned = new Set([...r.originalPlan.specs, ...r.doneBeforeStart].map((s) => s.id));
-  const named = [...r.delivered, ...r.wontDo, ...r.moved, ...r.archivedElsewhere];
+  const named = [...r.delivered, ...r.wontDo, ...r.moved, ...r.removed, ...r.archivedElsewhere];
   return [...new Set(named.filter((s) => !planned.has(s.id)).map((s) => s.handle))].sort((a, b) =>
     a.localeCompare(b, "en", { numeric: true }),
   );
 }
 
-const archivedSuffix = (n: number) => (n > 0 ? ` · ${n} archived elsewhere` : "");
+// The counts named only when there are any: "· n removed" (dec-15), "· n archived elsewhere".
+const optionalCounts = (removed: number, archivedElsewhere: number) =>
+  (removed > 0 ? ` · ${removed} removed` : "") + (archivedElsewhere > 0 ? ` · ${archivedElsewhere} archived elsewhere` : "");
 
-/** The record page's sub-line: "Original plan n · added n · delivered n · n won't do · n moved". */
+/**
+ * The record page's sub-line: "Original plan n · added n · delivered n · n won't do · n moved"
+ * (then "· n removed" and "· n archived elsewhere" when there are any).
+ */
 export function doneSubline(r: DoneRecord): string {
   return (
     `Original plan ${r.originalPlan.specs.length} · added ${addedSpecs(r).length} · delivered ${r.delivered.length} · ` +
-    `${r.wontDo.length} won't do · ${r.moved.length} moved${archivedSuffix(r.archivedElsewhere.length)}`
+    `${r.wontDo.length} won't do · ${r.moved.length} moved${optionalCounts(r.removed.length, r.archivedElsewhere.length)}`
   );
 }
 
@@ -394,6 +403,7 @@ function descopedRow(r: DoneRecord): string[] {
   const rows = [
     ...r.wontDo.map((s) => line(s.handle, { kind: "wont_do", reason: s.reason, by: s.by, toMilestone: null })),
     ...r.moved.map((s) => line(s.handle, { kind: "moved", reason: s.reason, by: null, toMilestone: s.toMilestone })),
+    ...r.removed.map((s) => line(s.handle, { kind: "removed", reason: s.reason, by: s.by, toMilestone: null })),
     ...r.archivedElsewhere.map((s) => line(s.handle, { kind: "archived", reason: s.reason, by: s.by, toMilestone: null })),
   ];
   return rows.length > 0 ? rows : ["Nothing descoped"];
@@ -450,6 +460,8 @@ export interface DoneSummaryCounts {
   delivered: number;
   wontDo: number;
   moved: number;
+  /** dec-15: planned Specs removed by a plain tag removal. */
+  removed: number;
   archivedElsewhere: number;
   exceptions: number;
   reopenCount: number;
@@ -457,7 +469,10 @@ export interface DoneSummaryCounts {
   daysEarly: number;
 }
 
-/** A Done tab row's words: "Planned n · delivered n · n won't do · n moved", exceptions, reopens, target. */
+/**
+ * A Done tab row's words: "Planned n · delivered n · n won't do · n moved" (then "· n removed"
+ * and "· n archived elsewhere" when there are any), exceptions, reopens, target.
+ */
 export function doneSummaryTexts(c: DoneSummaryCounts): {
   summaryText: string;
   exceptionsText: string | null;
@@ -468,7 +483,7 @@ export function doneSummaryTexts(c: DoneSummaryCounts): {
   return {
     summaryText:
       `Planned ${c.planned} · delivered ${c.delivered} · ${c.wontDo} won't do · ${c.moved} moved` +
-      archivedSuffix(c.archivedElsewhere),
+      optionalCounts(c.removed, c.archivedElsewhere),
     exceptionsText: c.exceptions > 0 ? plural(c.exceptions, "exception", "exceptions") : null,
     reopenedText: c.reopenCount > 0 ? reopenedPhrase(c.reopenCount) : null,
     targetText: d === 0 ? "On target" : `${plural(Math.abs(d), "day", "days")} ${d > 0 ? "early" : "late"}`,
