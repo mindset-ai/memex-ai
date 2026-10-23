@@ -46,6 +46,9 @@ function item(overrides: Partial<MilestoneListItem> = {}): MilestoneListItem {
     specCounts: NO_SPECS,
     specsDone: { done: 0, total: 0, doneEarlier: 0 },
     statusText: 'No Specs yet',
+    // spec-591: not Done, so no completion and no Done tab summary.
+    doneAt: null,
+    done: null,
     ...overrides,
   };
 }

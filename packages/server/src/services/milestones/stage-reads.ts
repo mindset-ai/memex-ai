@@ -56,8 +56,11 @@ import type { Tx } from "./write-context.js";
 /** The most "Since Done" changes a read names; the rest are counted (std-39 cl-4). */
 const SINCE_DONE_NAMED_MAX = 20;
 
-/** Phases whose issues sign-off lists and settles (a Spec not started is moved or dropped). */
-const ISSUE_PHASES: readonly string[] = ["build", "verify", "done"];
+/**
+ * Phases whose issues sign-off lists and settles (a Spec not started is moved or dropped).
+ * Shared with Mark done's confirm read (stage.ts), so its warning matches the callout.
+ */
+export const ISSUE_PHASES: readonly string[] = ["build", "verify", "done"];
 
 // ── result shapes ───────────────────────────────────────────────────────────
 

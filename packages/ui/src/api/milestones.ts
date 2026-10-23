@@ -54,7 +54,7 @@ import {
 } from '@memex/shared';
 import { ApiError, NotFoundError } from './errors';
 import { fetchJson } from './fetchJson';
-import { fetchWithRetry } from './http';
+import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 import type { MemexVisibilityDto } from './memex';
 import type {
@@ -474,12 +474,26 @@ function milestoneError(status: number, body: unknown): Error {
 const base = () => `${tBase()}/milestones`;
 const one = (handle: string) => `${base()}/${encodeURIComponent(handle)}`;
 
-function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
-  const init: RequestInit =
-    body === undefined
-      ? { method }
-      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  return fetchJson<T>(fetchWithRetry, url, init, { errorFactory: milestoneError });
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+function requestInit(method: Method, body?: unknown): RequestInit {
+  return body === undefined
+    ? { method }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function send<T>(url: string, method: Method, body?: unknown): Promise<T> {
+  return fetchJson<T>(fetchWithRetry, url, requestInit(method, body), { errorFactory: milestoneError });
+}
+
+/**
+ * spec-591: single-shot (fetchOnce), deliberately NOT fetchWithRetry, for the sign-off
+ * writes. A retry after a 502/503 the server had in fact committed would add a second
+ * evidence note, or turn a committed move into a confusing 409. A failure surfaces in the
+ * dialog instead, and the person decides to try again (as docs.ts's pause acts do).
+ */
+function sendOnce<T>(url: string, method: Exclude<Method, 'GET'>, body?: unknown): Promise<T> {
+  return fetchJson<T>(fetchOnce, url, requestInit(method, body), { errorFactory: milestoneError });
 }
 
 // ── reads ───────────────────────────────────────────────────────────────────
@@ -623,7 +637,7 @@ const acPath = (handle: string, acHandle: string) => `${one(handle)}/acs/${encod
  * (refused while held, MILESTONE_NOT_READY_CODE; already Done, MILESTONE_DONE_CODE).
  */
 export function changeMilestoneStage(handle: string, to: MilestoneStage, reason?: string): Promise<MilestoneStageChanged> {
-  return send<MilestoneStageChanged>(`${one(handle)}/stage`, 'POST', reason === undefined ? { to } : { to, reason });
+  return sendOnce<MilestoneStageChanged>(`${one(handle)}/stage`, 'POST', reason === undefined ? { to } : { to, reason });
 }
 
 /** Mark done's confirm step: what holds it, and the open-issue and no-AC warnings. */
@@ -641,32 +655,32 @@ export function acceptMilestoneAc(
     ...(input.exception === undefined ? {} : { exception: input.exception }),
     ...(input.note === undefined ? {} : { note: input.note }),
   };
-  return send<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'POST', body);
+  return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'POST', body);
 }
 
 /** Withdraw milestone AC `acHandle`'s acceptance (refused while Done, or when not accepted). */
 export function withdrawMilestoneAcAcceptance(handle: string, acHandle: string): Promise<MilestoneAcAcceptance> {
-  return send<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'DELETE');
+  return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'DELETE');
 }
 
 /** Replace the AC's covering Specs (handles); each must carry the milestone's tag (COVERS_NOT_MEMBER_CODE). */
 export function setMilestoneAcCovers(handle: string, acHandle: string, specHandles: readonly string[]): Promise<MilestoneAcEvidenceEdited> {
-  return send<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/covers`, 'PUT', { specs: specHandles });
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/covers`, 'PUT', { specs: specHandles });
 }
 
 /** Add one evidence note to the AC (plain text; links are linkified on the page). */
 export function addMilestoneAcEvidence(handle: string, acHandle: string, body: string): Promise<MilestoneAcEvidenceEdited> {
-  return send<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence`, 'POST', { body });
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence`, 'POST', { body });
 }
 
 /** Remove an evidence note by its id: its author only (403, EVIDENCE_NOT_AUTHOR_CODE). */
 export function removeMilestoneAcEvidence(handle: string, acHandle: string, noteId: string): Promise<MilestoneAcEvidenceEdited> {
-  return send<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence/${encodeURIComponent(noteId)}`, 'DELETE');
+  return sendOnce<MilestoneAcEvidenceEdited>(`${acPath(handle, acHandle)}/evidence/${encodeURIComponent(noteId)}`, 'DELETE');
 }
 
 /** Settle leftover Spec `specHandle` of milestone `handle`, in Sign off: won't do, or move. */
 export function settleLeftoverSpec(handle: string, specHandle: string, act: LeftoverSpecAct): Promise<LeftoverSpecSettled> {
-  return send<LeftoverSpecSettled>(`${one(handle)}/leftovers/${encodeURIComponent(specHandle)}`, 'POST', act);
+  return sendOnce<LeftoverSpecSettled>(`${one(handle)}/leftovers/${encodeURIComponent(specHandle)}`, 'POST', act);
 }
 
 /** Settle an open issue on a member Spec of milestone `handle`, in Sign off. */
@@ -676,7 +690,7 @@ export function settleMilestoneIssue(
   act: MilestoneIssueAct,
 ): Promise<MilestoneIssueSettled> {
   const path = `${one(handle)}/issues/${encodeURIComponent(ref.spec)}/${encodeURIComponent(ref.issue)}`;
-  return send<MilestoneIssueSettled>(path, 'POST', act);
+  return sendOnce<MilestoneIssueSettled>(path, 'POST', act);
 }
 
 // ── Memex settings: the Milestones switch and tag group (t-10) ──────────────

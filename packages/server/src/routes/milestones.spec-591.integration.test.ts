@@ -98,6 +98,10 @@ let pub: Tenant; // org A, Milestones on, PUBLIC — the outsider reads, never w
 // org A, Milestones on: promoteToSpec takes the Memex's next spec-N, which the fixtures'
 // own handle counter would hand out again, so a new Spec is made in a Memex of its own.
 let promote: Tenant;
+// org A, Milestones on: a milestone's ms-N and a Spec's spec-N are per Memex, so the
+// cross-Memex cases name ones that exist in `other` and not in `cross`.
+let cross: Tenant;
+let other: Tenant;
 let ownerCtx: RequestCtx;
 let msSeq = 0;
 const createdUsers: string[] = [];
@@ -139,6 +143,8 @@ beforeAll(async () => {
   off = await memexIn(orgA.namespace.id, orgA.namespace.slug, "dark", true);
   pub = await memexIn(orgA.namespace.id, orgA.namespace.slug, "open", true, "public");
   promote = await memexIn(orgA.namespace.id, orgA.namespace.slug, "promote", true);
+  cross = await memexIn(orgA.namespace.id, orgA.namespace.slug, "cross", true);
+  other = await memexIn(orgA.namespace.id, orgA.namespace.slug, "other", true);
   ownerCtx = { actorUserId: owner.id, channel: "rest_ui" };
 });
 
@@ -238,6 +244,15 @@ async function eventsOf(milestoneId: string, kind: (typeof milestoneEvents.$infe
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
 }
 
+/** Every history row of a milestone, oldest first: nothing a refused write could add goes unseen. */
+async function allEvents(milestoneId: string) {
+  return db
+    .select({ id: milestoneEvents.id, kind: milestoneEvents.kind })
+    .from(milestoneEvents)
+    .where(eq(milestoneEvents.milestoneId, milestoneId))
+    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+}
+
 const byMember = { actorUserId: expect.any(String), actorName: MEMBER_NAME, channel: "rest_ui" };
 
 async function stageOf(id: string): Promise<string> {
@@ -319,7 +334,6 @@ describe("POST /:handle/stage", () => {
     tagAc(AC(13));
     tagAc(AC(21));
     tagAc(AC(29));
-    tagAc(AC(24));
     const ms = await milestoneIn(home, "sign_off");
 
     const early = await call(member, "POST", msPath(home, ms.handle, "stage"), { to: "done" });
@@ -379,6 +393,23 @@ describe("GET /:handle/mark-done-check", () => {
       acsNotAccepted: [],
       warnings: { openIssues: [expect.objectContaining({ issue: issue.handle, onSpec: bare.specs[0].handle })], noAcs: true },
     });
+  });
+
+  it("warns only of issues the Sign off view lists: an open issue on a Draft member is left out (ac-14, ac-1)", async () => {
+    tagAc(AC(14));
+    tagAc(AC(1));
+    const ms = await milestoneIn(home, "sign_off");
+    const draft = await seedSpec(home.memexId, { status: "draft" });
+    await linkTag(home.memexId, ms.tagId, [draft.id]);
+    const onBuild = await openIssueOn(home, ms.specs[0]);
+    const onDraft = await openIssueOn(home, draft, "Copy is unclear");
+
+    const res = await call(member, "GET", msPath(home, ms.handle, "mark-done-check"));
+    expect(res.status).toBe(200);
+    const openIssues = ((await json(res)).warnings as { openIssues: Array<{ issue: string; onSpec: string }> }).openIssues;
+    expect(openIssues).toContainEqual(expect.objectContaining({ issue: onBuild.handle, onSpec: ms.specs[0].handle }));
+    expect(openIssues.some((i) => i.onSpec === draft.handle)).toBe(false);
+    expect(onDraft.handle).toMatch(/^issue-/);
   });
 
   it("needs read access only: a visitor of a public Memex reads it, and is refused the move itself", async () => {
@@ -599,6 +630,11 @@ describe("POST /:handle/issues/:spec/:issue", () => {
       const res = await call(member, "POST", path, body);
       expect(res.status, JSON.stringify(body).slice(0, 60)).toBe(400);
     }
+    // An issue number past the integer column is no issue: the plain 404, not a 500.
+    const huge = await call(member, "POST", msPath(home, ms.handle, `issues/${ms.specs[0].handle}/issue-99999999999`), {
+      wontFix: { reason: "x" },
+    });
+    expect(huge.status).toBe(404);
 
     const res = await call(member, "POST", path, { wontFix: { reason: "Only affects a retired format" } });
     expect(res.status).toBe(200);
@@ -676,6 +712,7 @@ describe("GET /milestones?stage=", () => {
   it("lists only that stage with the Done count; Priorities leaves Done out (ac-25)", async () => {
     tagAc(AC(25));
     const done = await milestoneIn(home, "done");
+    const newer = await milestoneIn(home, "done");
     const live = await milestoneIn(home, "sign_off");
 
     const doneRes = await call(member, "GET", at(home, "/milestones?stage=done"));
@@ -687,6 +724,10 @@ describe("GET /milestones?stage=", () => {
     expect(doneItems.map((m) => m.handle)).toContain(done.handle);
     expect(doneItems.find((m) => m.handle === done.handle)).toMatchObject({ doneAt: expect.any(String), done: expect.any(Object) });
     expect(doneBody.doneCount).toBe(doneItems.length);
+    // Newest first by done_at: the milestone marked done later comes before the earlier one.
+    const order = doneItems.map((m) => m.handle);
+    expect(order.indexOf(newer.handle)).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(newer.handle)).toBeLessThan(order.indexOf(done.handle));
 
     const signOff = await json(await call(member, "GET", at(home, "/milestones?stage=sign_off")));
     expect((signOff.milestones as Array<{ handle: string; stage: string }>).every((m) => m.stage === "sign_off")).toBe(true);
@@ -718,8 +759,44 @@ describe("access and the switch", () => {
     expect(await stageOf(ms.id)).toBe("in_progress");
   });
 
-  it("with Milestones off, every new route is the switch's 404, before the body is read (s-3 § Switched off)", async () => {
+  it("a public-Memex visitor, who can read, gets the read-only 403 on every write route, and nothing is written (ac-13)", async () => {
     tagAc(AC(13));
+    await db.insert(userMemexAccess).values({ userId: outsider.id, memexId: pub.memexId, accessLevel: "read" }).onConflictDoNothing();
+    const ms = await milestoneIn(pub, "in_progress");
+    const before = await allEvents(ms.id);
+    for (const [method, path, body] of everyNewRoute(ms.handle).filter(([m]) => m !== "GET")) {
+      const res = await call(outsider, method, at(pub, path), body);
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(await stageOf(ms.id)).toBe("in_progress");
+    expect(await allEvents(ms.id)).toEqual(before);
+    const notes = await db.select({ id: milestoneAcEvidence.id }).from(milestoneAcEvidence).where(eq(milestoneAcEvidence.memexId, pub.memexId));
+    expect(notes).toHaveLength(0);
+  });
+
+  it("another Memex's milestone or Spec is a not-found: a move to its ms-N, a covering link to its spec-N (std-7)", async () => {
+    tagAc(AC(13));
+    tagAc(AC(27));
+    const source = await milestoneIn(cross, "sign_off");
+    // `other` gets two milestones and its own Specs, so its ms-2 and its Spec handles do
+    // not exist in `cross` (which holds only ms-1).
+    await milestoneIn(other, "in_progress");
+    const theirs = await milestoneIn(other, "in_progress");
+    expect(theirs.handle).not.toBe(source.handle);
+
+    const move = await call(member, "POST", msPath(cross, source.handle, `leftovers/${source.specs[0].handle}`), {
+      moveTo: { milestone: theirs.handle, reason: "Belongs elsewhere" },
+    });
+    expect(move.status).toBe(404);
+
+    const covers = await call(member, "PUT", msPath(cross, source.handle, "acs/ac-1/covers"), { specs: [theirs.specs[0].handle] });
+    expect(covers.status).toBe(404);
+    const [doc] = await db.select({ archivedAt: documents.archivedAt }).from(documents).where(eq(documents.id, source.specs[0].id));
+    expect(doc.archivedAt).toBeNull();
+  });
+
+  // Untagged: the switch is spec-590's (ac-38); no spec-591 AC states it.
+  it("with Milestones off, every new route is the switch's 404, before the body is read (s-3 § Switched off)", async () => {
     const hidden = await milestoneIn(off, "in_progress");
     await db.update(memexes).set({ milestonesEnabled: false }).where(eq(memexes.id, off.memexId));
     try {

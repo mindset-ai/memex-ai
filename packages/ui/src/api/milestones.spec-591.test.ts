@@ -3,10 +3,9 @@
 // back as an ApiError carrying the shared code, so a dialog maps it by code and shows the
 // server's words through messageOf.
 //
-// AC tags here claim only what the CLIENT makes true: ac-13 (every sign-off act has the
-// page's path to the server, for any member) and ac-25 (the Done tab's stage-filtered
-// read). The routes' behaviour is proven against the server in
-// routes/milestones.spec-591.integration.test.ts.
+// AC tags here claim only what the CLIENT makes true: ac-25 (the Done tab's stage-filtered
+// read). The acts' tests are untagged: who may take them (ac-13) is the server's rule,
+// proven against it in routes/milestones.spec-591.integration.test.ts.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
@@ -66,7 +65,6 @@ describe('the stage-filtered list', () => {
 
 describe('stage moves and the confirm read', () => {
   it('posts the move with its reason, and reads the confirm step', async () => {
-    tagAc(AC(13));
     let f = mockFetch(200, { handle: 'ms-2', from: 'done', to: 'sign_off', reason: 'A gap', doneAt: null, doneRecord: null });
     await changeMilestoneStage('ms-2', 'sign_off', 'A gap');
     expect(lastCall(f)).toMatchObject({ method: 'POST', body: { to: 'sign_off', reason: 'A gap' } });
@@ -82,7 +80,6 @@ describe('stage moves and the confirm read', () => {
   });
 
   it('a refusal is an ApiError with the shared code and the server words; the switch is MilestonesDisabledError', async () => {
-    tagAc(AC(13));
     mockFetch(400, { error: 'Reopening ms-2 needs a reason: say why.', code: REOPEN_NEEDS_REASON_CODE });
     const refused = await changeMilestoneStage('ms-2', 'sign_off').catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(ApiError);
@@ -100,7 +97,6 @@ describe('stage moves and the confirm read', () => {
 
 describe('acceptance, covering Specs and evidence', () => {
   it('accepts (exception and note only when given), withdraws, and maps the refusal codes', async () => {
-    tagAc(AC(13));
     let f = mockFetch(200, { handle: 'ac-1', acceptance: { by: 'Ada Quill' } });
     await acceptMilestoneAc('ms-2', 'ac-1', { exception: 'Invoices only', note: 'Checked' });
     expect(lastCall(f)).toMatchObject({ method: 'POST', body: { exception: 'Invoices only', note: 'Checked' } });
@@ -120,7 +116,6 @@ describe('acceptance, covering Specs and evidence', () => {
   });
 
   it('replaces the covering Specs, adds a note and removes one by id', async () => {
-    tagAc(AC(13));
     const f = mockFetch(200, { handle: 'ac-1', covers: { specs: [], added: [], removed: [] }, added: null, removed: null });
     await setMilestoneAcCovers('ms-2', 'ac-1', ['spec-4', 'spec-5']);
     expect(lastCall(f)).toMatchObject({ method: 'PUT', body: { specs: ['spec-4', 'spec-5'] } });
@@ -139,9 +134,28 @@ describe('acceptance, covering Specs and evidence', () => {
   });
 });
 
+describe('the sign-off writes are sent once', () => {
+  it('a 503 on any write is not retried: one request, and the failure surfaces to the dialog', async () => {
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ['stage', () => changeMilestoneStage('ms-2', 'sign_off')],
+      ['accept', () => acceptMilestoneAc('ms-2', 'ac-1')],
+      ['withdraw', () => withdrawMilestoneAcAcceptance('ms-2', 'ac-1')],
+      ['covers', () => setMilestoneAcCovers('ms-2', 'ac-1', ['spec-4'])],
+      ['add evidence', () => addMilestoneAcEvidence('ms-2', 'ac-1', 'A note')],
+      ['remove evidence', () => removeMilestoneAcEvidence('ms-2', 'ac-1', 'note-id')],
+      ['leftover', () => settleLeftoverSpec('ms-2', 'spec-4', { wontDo: { reason: 'Superseded' } })],
+      ['issue', () => settleMilestoneIssue('ms-2', { spec: 'spec-4', issue: 'issue-2' }, { wontFix: { reason: 'No' } })],
+    ];
+    for (const [name, write] of writes) {
+      const f = mockFetch(503, { error: 'Service unavailable' });
+      await expect(write(), name).rejects.toMatchObject({ status: 503 });
+      expect(f, name).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe('settling leftovers and issues', () => {
   it('posts a leftover act by the Spec, and an issue act by its Spec and handle, returning warnings and notes as sent', async () => {
-    tagAc(AC(13));
     let f = mockFetch(200, { outcome: 'move', movedTo: 'ms-3', warnings: ['spec-4 moved; placing it failed'] });
     const moved = await settleLeftoverSpec('ms-2', 'spec-4', { moveTo: { milestone: 'ms-3', reason: 'Next quarter' } });
     expect(moved.warnings).toEqual(['spec-4 moved; placing it failed']);

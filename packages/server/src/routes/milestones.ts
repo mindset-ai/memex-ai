@@ -437,6 +437,7 @@ function acSeqParam(c: Context<Env>): number {
   return Number(acHandle.slice("ac-".length));
 }
 
+const ISSUE_HANDLE = /^issue-[1-9][0-9]{0,8}$/;
 const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // dec-9: Sign off, Back to In progress (reason), Mark done (dec-6: every live Spec Done
@@ -519,8 +520,12 @@ milestonesRouter.post("/:handle/leftovers/:spec", async (c) => {
 milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
   const memexId = await writableMilestonesMemex(c);
   // The shape is checked; the service refuses a missing reason or title with its words.
+  const issue = c.req.param("issue");
+  // Bounded as acSeqParam is: issues.seq is an integer column, so a longer number is no
+  // issue (the plain 404), never a database range error.
+  if (!ISSUE_HANDLE.test(issue)) throw new NotFoundError("Issue not found");
   const act = issueAct(await rawBody(c)) as IssueAct;
-  const ref = { spec: c.req.param("spec"), issue: c.req.param("issue") };
+  const ref = { spec: c.req.param("spec"), issue };
   const settled = await settleIssue(restCtx(c), memexId, c.req.param("handle"), ref, act);
   return c.json(settled);
 });

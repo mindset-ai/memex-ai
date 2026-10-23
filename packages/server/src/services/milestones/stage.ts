@@ -49,6 +49,7 @@ import type { ChangeAction } from "../bus.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { buildDoneRecord, doneRecordColumn, readOpenIssues } from "./done-record.js";
 import { cleanMoveReason } from "./membership.js";
+import { ISSUE_PHASES } from "./stage-reads.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import { eventRow, lockMilestone, milestoneNotFound, resolveWriteActor, type LockedMilestone, type Tx } from "./write-context.js";
@@ -128,7 +129,7 @@ function named(handles: readonly string[]): string {
 interface Readiness {
   readonly specsNotDone: Array<{ handle: string; title: string; status: string }>;
   readonly acsNotAccepted: Array<{ seq: number; statement: string }>;
-  readonly liveSpecs: Array<{ id: string; handle: string }>;
+  readonly liveSpecs: Array<{ id: string; handle: string; status: string }>;
   readonly acCount: number;
 }
 
@@ -164,7 +165,7 @@ async function readReadiness(
       .map(({ handle, title, status }) => ({ handle, title, status }))
       .sort(byHandle),
     acsNotAccepted: acs.filter((a) => a.acceptedAt === null).map(({ seq, statement }) => ({ seq, statement })),
-    liveSpecs: live.map(({ id, handle }) => ({ id, handle })),
+    liveSpecs: live.map(({ id, handle, status }) => ({ id, handle, status })),
     acCount: acs.length,
   };
 }
@@ -228,7 +229,10 @@ export async function getMarkDoneCheck(memexId: string, handle: string): Promise
       );
     if (!m) throw milestoneNotFound(handle);
     const r = await readReadiness(db, memexId, m);
-    const openIssues = await readOpenIssues(db, memexId, r.liveSpecs);
+    // The issues the Sign off view lists: only on Specs in Build, Verify or Done (ac-1), so
+    // the confirm dialog's warning names exactly what the page's callout counts.
+    const issueSpecs = r.liveSpecs.filter((s) => ISSUE_PHASES.includes(s.status));
+    const openIssues = await readOpenIssues(db, memexId, issueSpecs);
     return {
       handle: m.handle,
       stage: m.stage,
