@@ -13,9 +13,13 @@
 // each section under a small uppercase label with its helper line; the Start box sits at
 // the top of the right column, above the search, so a long Spec list never pushes it
 // off screen (item 21).
+//
+// spec-591 t-12: Milestone acceptance gets the stage, the milestone's Specs and the
+// signed-in person, so covering Specs and evidence notes gather from Plan on (s-2).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { getCurrentTenant } from '../../../../utils/tenantUrl';
+import { useAuth } from '../../../AuthContext';
 import { memexRef, milestoneCanonicalRef, milestoneTagText } from '../milestoneLinks';
 import { SectionHeading } from '../SectionHeading';
 import { MilestoneAcs } from './acs/MilestoneAcs';
@@ -36,6 +40,7 @@ export interface MilestonePlanViewProps {
 
 export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection }: MilestonePlanViewProps) {
   const tenant = getCurrentTenant();
+  const { user } = useAuth();
   return (
     <div
       data-testid="milestone-plan-view"
@@ -57,7 +62,15 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
             onChanged={onChanged}
           />
         </section>
-        <MilestoneAcs handle={milestone.handle} acs={milestone.acs} canWrite={canWrite} onChanged={onChanged} />
+        <MilestoneAcs
+          handle={milestone.handle}
+          acs={milestone.acs}
+          canWrite={canWrite}
+          onChanged={onChanged}
+          stage={milestone.stage}
+          specs={milestone.specs}
+          currentUserId={user?.id ?? null}
+        />
       </div>
       <div className="min-w-0 space-y-6" data-testid="milestone-plan-right">
         <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />

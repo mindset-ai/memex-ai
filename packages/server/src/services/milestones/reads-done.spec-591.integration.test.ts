@@ -218,7 +218,7 @@ describe("a Spec Done before Start (spec-590 dec-2)", () => {
     expect(row.done).toMatchObject({ planned: 1, delivered: 2 });
     // While Done the covering Specs' AC state is not read: the record carries them.
     expect(m.acs[0]!.coveringSpecs).toEqual([
-      expect.objectContaining({ handle: work.handle, verification: null, text: `From Specs: ${work.handle} · Done` }),
+      expect.objectContaining({ handle: work.handle, verification: null, text: `From Specs: ${work.handle} fixture ${work.handle} · Done` }),
     ]);
   });
 });

@@ -383,24 +383,29 @@ export interface CoveringVerification {
 }
 
 /**
- * dec-2: one evidence line per covering Spec, "From Specs: spec-395 · Done · 14 of 14 ACs
- * verified", failing ones named; a Spec that has left the milestone reads so (dec-7). With
- * no verification read (a Done milestone), the line is the Spec and its phase.
+ * dec-2: one evidence line per covering Spec, its handle and title then its phase and AC
+ * state, "From Specs: spec-395 Invoice export · Done · 14 of 14 ACs verified", failing ones
+ * named; a Spec that has left the milestone reads so (dec-7). With no verification read (a
+ * Done milestone), the line is the Spec and its phase.
  */
 export function coveringSpecText(c: {
   handle: string;
+  title: string;
   phase: string;
   member: boolean;
   verification: CoveringVerification | null;
 }): string {
-  if (!c.member) return `From Specs: ${c.handle} · left the milestone`;
+  // dec-2 / ac-10: the handle and the title, then the phase and the AC state.
+  const title = c.title.trim();
+  const spec = title.length > 0 ? `${c.handle} ${title}` : c.handle;
+  if (!c.member) return `From Specs: ${spec} · left the milestone`;
   // Done: the record carries the covering Specs, and their AC state is not read again.
-  if (!c.verification) return `From Specs: ${c.handle} · ${phaseLabel(c.phase)}`;
+  if (!c.verification) return `From Specs: ${spec} · ${phaseLabel(c.phase)}`;
   const v = c.verification;
   const counts = v.total === 0 ? "no ACs" : `${v.verified} of ${plural(v.total, "AC", "ACs")} verified`;
   const names = v.failingAcs.length > 0 ? `: ${v.failingAcs.join(", ")}` : "";
   const failing = v.failing > 0 ? ` · ${v.failing} failing${names}` : "";
-  return `From Specs: ${c.handle} · ${phaseLabel(c.phase)} · ${counts}${failing}`;
+  return `From Specs: ${spec} · ${phaseLabel(c.phase)} · ${counts}${failing}`;
 }
 
 /** An evidence note's line, "Added by <name>, <date>: <note>". */

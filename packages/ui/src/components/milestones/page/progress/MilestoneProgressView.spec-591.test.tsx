@@ -19,6 +19,8 @@ const AC13 = 'mindset-prod/memex-building-itself/specs/spec-591/acs/ac-13';
 
 vi.mock('../../../../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => undefined }));
 vi.mock('../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
+// spec-591 t-12: the view's Milestone acceptance reads the signed-in person.
+vi.mock('../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-ada', name: 'Ada Quill' } }) }));
 
 const api = vi.hoisted(() => ({ changeMilestoneStage: vi.fn(), orderMilestoneSpecs: vi.fn() }));
 vi.mock('../../../../api/milestones', async (importOriginal) => {
@@ -119,5 +121,76 @@ describe('spec-591 — Move to Sign off', () => {
     renderView(false);
     expect(within(strip()).getByText(STRIP_TEXT)).toBeInTheDocument();
     expect(within(strip()).queryByRole('button')).toBeNull();
+  });
+});
+
+// spec-591 t-12 — Milestone acceptance in In progress: the AC rows show here too, so
+// covering Specs and evidence keep gathering while the work is built (s-2).
+//   ac-30  a writer gets Covered by · Edit and + Add evidence, and Remove on their own
+//          note (the signed-in person comes from useAuth); a read-only visitor gets the
+//          rows with no actions.
+describe('spec-591 — Milestone acceptance in In progress', () => {
+  const AC30 = 'mindset-prod/memex-building-itself/specs/spec-591/acs/ac-30';
+  const note = {
+    id: 'note-1',
+    body: 'Seen on staging',
+    authorUserId: 'u-ada',
+    authorName: 'Ada Quill',
+    createdAt: '2026-10-21T09:00:00.000Z',
+    text: 'Added by Ada Quill, 21 Oct: Seen on staging',
+  };
+  const withAc = (canWrite: boolean) =>
+    render(
+      <MemoryRouter>
+        <MilestoneProgressView
+          milestone={milestoneDetail({
+            stage: 'in_progress',
+            startedAt: '2026-10-10T09:00:00.000Z',
+            specs: [memberSpec(11, 'build')],
+            acs: [
+              {
+                id: 'mac-1',
+                seq: 1,
+                handle: 'ac-1',
+                statement: 'Depot leads see every lantern in one place.',
+                status: 'active',
+                acceptedBy: null,
+                acceptedAt: null,
+                note: null,
+                exception: null,
+                acceptance: 'open',
+                acceptanceLabel: 'Open',
+                coveringSpecs: [],
+                evidence: [note],
+                evidenceHidden: 0,
+                evidenceLines: [note.text],
+                exceptionText: null,
+              },
+            ],
+          })}
+          canWrite={canWrite}
+          onChanged={vi.fn()}
+          hold={() => () => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+  it('shows the AC rows with covering Specs, evidence and Remove on your own note (ac-30)', () => {
+    tagAc(AC30);
+    withAc(true);
+    const acs = screen.getByTestId('milestone-acs');
+    expect(within(acs).getByTestId('milestone-ac')).toHaveTextContent('Depot leads see every lantern in one place.');
+    expect(within(acs).getByRole('button', { name: 'Covered by · Edit (ac-1)' })).toBeInTheDocument();
+    expect(within(acs).getByRole('button', { name: '+ Add evidence: a note, links welcome (ac-1)' })).toBeInTheDocument();
+    expect(within(acs).getByRole('button', { name: 'Remove your note on ac-1' })).toBeInTheDocument();
+    // Accepting is Sign off's.
+    expect(within(acs).queryByRole('button', { name: /Review and accept/ })).toBeNull();
+  });
+
+  it('shows a read-only visitor the rows and no actions (ac-30)', () => {
+    tagAc(AC30);
+    withAc(false);
+    expect(within(screen.getByTestId('milestone-acs')).queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('milestone-ac-evidence-line')).toHaveTextContent('Added by Ada Quill, 21 Oct: Seen on staging');
   });
 });
