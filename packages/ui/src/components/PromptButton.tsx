@@ -8,7 +8,7 @@
 // `toButtonPrompt`. `label` is template metadata on the node, never a surface
 // prop (D-6). Read-only preview (D-1). No analytics (D-2).
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BASE_SCAFFOLD, toButtonPrompt, HANDOFF_BUTTON_BY_PHASE, type GuidanceBlock } from '@memex/shared';
 import { Button } from './ui';
@@ -139,6 +139,11 @@ function PromptDialog({
   // wide, scrolling prompt dialog cannot wear.
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocusTrap(panelRef, onClose);
+  // The dialog is named by its heading and described by the copy-and-paste guidance
+  // (std-23 invariant 3), so a screen reader hears that guidance when focus lands on
+  // "Copy prompt" (spec-590 t-35).
+  const titleId = useId();
+  const guidanceId = useId();
 
   async function handleCopy() {
     try {
@@ -168,12 +173,15 @@ function PromptDialog({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`${label} prompt`}
+        aria-labelledby={titleId}
+        aria-describedby={guidanceId}
         tabIndex={-1}
         className="w-full sm:w-[900px] sm:max-w-[92vw] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden"
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
-          <h2 className="text-sm font-semibold text-heading">{label} prompt</h2>
+          <h2 id={titleId} className="text-sm font-semibold text-heading">
+            {label} prompt
+          </h2>
           <button
             type="button"
             aria-label="Close"
@@ -189,7 +197,7 @@ function PromptDialog({
         {/* Guidance — plain prose, deliberately NOT boxed (spec-282 dec-5): the
             bordered "canvas" treatment is reserved for the prompt artifact
             below, so the thing you copy is the thing that looks liftable. */}
-        <p className="mx-5 mt-4 text-xs text-secondary">
+        <p id={guidanceId} className="mx-5 mt-4 text-xs text-secondary">
           <span className="font-medium text-heading">Copy this prompt and paste it into a coding-agent session</span>{' '}
           (e.g. Claude Code) to hand the work off. It's also a template — read it to learn the
           prompting pattern.

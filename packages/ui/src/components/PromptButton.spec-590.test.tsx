@@ -118,6 +118,39 @@ describe('PromptButton copy dialog traps focus (spec-590 ac-54)', () => {
   });
 });
 
+describe('PromptButton copy dialog keyboard edges (spec-590 ac-54, review L2/L5)', () => {
+  it('Tab with focus outside the dialog (on body) goes to its first control, Shift+Tab to its last', async () => {
+    tagAc(AC(54));
+    const user = userEvent.setup();
+    renderOnPage(<PromptButton buttonId="verify-spec" context={CTX} />);
+
+    await user.click(screen.getByRole('button', { name: OPENER }));
+    const dialog = screen.getByRole('dialog');
+    const controls = within(dialog).getAllByRole('button');
+
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    await user.tab();
+    expect(document.activeElement).toBe(controls[0]);
+
+    (document.activeElement as HTMLElement).blur();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(controls[controls.length - 1]);
+  });
+
+  it("describes the dialog with std-23's copy-and-paste guidance, and keeps its name", async () => {
+    tagAc(AC(54));
+    const user = userEvent.setup();
+    renderOnPage(<PromptButton buttonId="verify-spec" context={CTX} />);
+
+    await user.click(screen.getByRole('button', { name: OPENER }));
+    const dialog = screen.getByRole('dialog', { name: `${VERIFY_LABEL} prompt` });
+    expect(dialog).toHaveAccessibleDescription(
+      /Copy this prompt and paste it into a coding-agent session/,
+    );
+  });
+});
+
 describe('PromptButton accessible name starts with its visible label (spec-590 ac-58, WCAG 2.5.3)', () => {
   it('the button form is named "<node label>: show the prompt to copy into a coding agent"', () => {
     tagAc(AC(58));
