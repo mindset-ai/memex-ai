@@ -28,6 +28,7 @@ import {
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 
 const SPEC188 = "mindset-prod/memex-building-itself/specs/spec-188";
+const SPEC600 = "mindset-prod/memex-building-itself/specs/spec-600";
 
 // Per-test AC emission map — every test emits on pass AND fail (the
 // ac-emission discipline); ac-12 (e2e coverage of all new functionality)
@@ -47,6 +48,10 @@ const ACS_BY_TEST: Record<string, string[]> = {
     `${SPEC188}/acs/ac-11`,
     `${SPEC188}/acs/ac-12`,
     `${SPEC188}/acs/ac-13`,
+  ],
+  "AC acceptance admits a proposed criterion into the Spec; un-accept keeps it there": [
+    `${SPEC600}/acs/ac-2`,
+    `${SPEC600}/acs/ac-3`,
   ],
   "Task completion: Build-tab metric and Verify-tab echo": [
     `${SPEC188}/acs/ac-14`,
@@ -131,6 +136,55 @@ test("AC acceptance: mark accepted → provenance + metrics, evidence suppresses
     timeout: 10_000,
   });
   await expect(acRow.getByTestId("ac-accepted-provenance")).not.toBeVisible();
+});
+
+// spec-600 dec-1: the header counts the ACTIVE set only (isLiveAcStatus), so it
+// is where "admitted into the Spec" is visible: a proposed criterion is outside
+// it until the acceptance admits it, and un-accept does not take it back out.
+test("AC acceptance admits a proposed criterion into the Spec; un-accept keeps it there", async ({
+  page,
+  resources,
+}) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j20d") });
+  const spec = await seedSpec({
+    memexId: tenant.memexId,
+    title: "Proposed acceptance journey",
+    purpose: "Accepting a proposed criterion admits it.",
+  });
+  const ac = await seedAc({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    kind: "scope",
+    statement: "An agent proposed this criterion.",
+    status: "proposed",
+  });
+
+  await page.goto(
+    tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)
+  );
+  await page.locator('[data-tab="verify"]').click();
+  const acRow = page.locator(`[data-ac-id="${ac.acId}"]`);
+  await expect(acRow).toBeVisible({ timeout: 15_000 });
+  const header = page.getByTestId("ac-unified-header");
+  // Proposed: not yet part of the Spec, so nothing is committed.
+  await expect(header.getByText("0 committed · 0 covered")).toBeVisible();
+
+  // ── Mark as accepted admits it (ac-2) ──────────────────────────────────────
+  await acRow.getByTestId("ac-accept-button").click();
+  await expect(acRow).toHaveAttribute("data-ac-state", "accepted", {
+    timeout: 10_000,
+  });
+  await expect(header.getByTestId("bar-segment-accepted")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(header.getByText("100%")).toBeVisible();
+
+  // ── Un-accept keeps it in the Spec (ac-3) ─────────────────────────────────
+  await acRow.getByTestId("ac-unaccept-button").click();
+  await expect(acRow).toHaveAttribute("data-ac-state", "untested", {
+    timeout: 10_000,
+  });
+  await expect(header.getByText("1 committed · 0 covered")).toBeVisible();
 });
 
 test("Issue resolution: progress bar, Resolve + won't-fix menu, resolved vocabulary, muted tags", async ({

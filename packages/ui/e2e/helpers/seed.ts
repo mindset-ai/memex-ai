@@ -374,6 +374,8 @@ export async function seedAc(opts: {
   statement: string;
   /** spec-578 t-5: parent the AC on a decision (real createAc parent link). */
   parentDecisionId?: string;
+  /** spec-600: seed an agent-proposed criterion (default: active). */
+  status?: "proposed" | "active";
 }): Promise<{ acId: string; seq: number; subjectRef: string | null }> {
   return call("POST", "/seed-ac", opts);
 }

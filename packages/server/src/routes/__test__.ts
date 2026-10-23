@@ -1296,6 +1296,8 @@ const seedAcSchema = z.object({
   statement: z.string().min(1),
   // spec-578 t-5: hang the AC off a decision, through the real createAc parent link.
   parentDecisionId: z.string().uuid().optional(),
+  // spec-600: seed an agent-proposed criterion, as `ac` create with status 'proposed' does.
+  status: z.enum(["proposed", "active"]).optional(),
 });
 testOnlyRouter.post("/seed-ac", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -1303,12 +1305,13 @@ testOnlyRouter.post("/seed-ac", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { memexId, docId, kind, statement, parentDecisionId } = parsed.data;
+  const { memexId, docId, kind, statement, parentDecisionId, status } = parsed.data;
   const ac = await createAc({
     memexId,
     briefId: docId,
     kind,
     statement,
+    ...(status ? { status } : {}),
     ...(parentDecisionId ? { parent: { kind: "decision" as const, id: parentDecisionId } } : {}),
   });
   const [slugRow] = await db
