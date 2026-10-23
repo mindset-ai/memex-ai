@@ -74,6 +74,8 @@ export interface MilestoneDoneSummary {
   daysEarly: number;
   /** "3 days early" / "2 days late" / "On target". */
   targetText: string;
+  /** The row's target line, from the frozen record: "Target 30 Oct 2026 · 2 days late" / "No target date". */
+  targetLine: string;
   /** "Planned n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
   summaryText: string;
   /** "2 exceptions", or null when there are none. */
@@ -316,12 +318,12 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
 function toDoneSummary(counts: DoneCounts | null, doneAt: Date | null): MilestoneDoneSummary | null {
   if (!counts || !doneAt) return null;
   const early = counts.targetDate ? daysEarly(counts.targetDate, doneAt) : 0;
-  const { targetDate: _target, ...n } = counts;
+  const { targetDate, ...n } = counts;
   return {
     doneDateText: formatInstantDate(doneAt),
     ...n,
     daysEarly: early,
-    ...doneSummaryTexts({ ...n, daysEarly: early }),
+    ...doneSummaryTexts({ ...n, daysEarly: early, targetDate }),
   };
 }
 

@@ -4,8 +4,9 @@
 // The Done milestones in the order the server sent them: newest first by done_at. Each
 // row: name and ms-N · the done date · the target with "N days early / late" · "Planned n
 // · delivered n · n won't do · n moved" · "n exceptions" where any · "reopened n×" where
-// any. Every word is the server's (`statusText` "Done 24 Oct 2026", `targetLabel`, and the
-// row's `done` summary from its frozen record), shown unchanged — no date maths here.
+// any. Every word is the server's (`statusText` "Done 24 Oct 2026", and the row's `done`
+// summary from its frozen record, whose `targetLine` reads "Target 30 Oct 2026 · 2 days
+// late" or "No target date"), shown unchanged — no date maths and no joining here.
 //
 // No drag, no rank and no ⋯ menu: a Done milestone keeps its rank key but is not ranked
 // while Done (dec-9). The row is spec-590's card shape (MilestoneRow), without its grid.
@@ -57,7 +58,7 @@ function DoneRow({ item }: { item: MilestoneListItem }) {
           {item.statusText}
         </span>
         <span data-testid="done-milestone-target" className="text-muted">
-          {done ? `${item.targetLabel} · ${done.targetText}` : item.targetLabel}
+          {done ? done.targetLine : item.targetLabel}
         </span>
       </span>
     </li>

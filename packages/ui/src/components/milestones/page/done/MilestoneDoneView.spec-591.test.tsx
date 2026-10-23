@@ -5,7 +5,7 @@
 //          entry (Timeline, Scope, Descoped, Issues, Acceptance, People), each line exactly
 //          as the server wrote it, including the Scope row's "Done before this milestone
 //          started" line and the Descoped row's "Removed" lines (dec-15); then "What happens
-//          now". The milestone's ACs are shown read-only.
+//          now". No separate AC list: the record's Acceptance row covers the ACs.
 //   ac-23  the Since Done callout: the server's line whenever anything changed after
 //          done_at, nothing when nothing did. It blocks nothing.
 //   ac-29  Reopen milestone, for a visitor who may write: a reason is required, and the
@@ -20,11 +20,7 @@ import { DONE_RECORD_ROW_LABELS } from '@memex/shared';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 
-const api = vi.hoisted(() => ({
-  changeMilestoneStage: vi.fn(),
-  addMilestoneAc: vi.fn(),
-  editMilestoneAc: vi.fn(),
-}));
+const api = vi.hoisted(() => ({ changeMilestoneStage: vi.fn() }));
 vi.mock('../../../../api/milestones', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../api/milestones')>();
   return { ...actual, ...api };
@@ -138,13 +134,11 @@ describe('spec-591 t-13: the Done record', () => {
     );
   });
 
-  it('shows the milestone ACs read-only: no edit, no add (ac-6)', () => {
+  it('shows no separate AC list: the Acceptance row is the ACs on the record (ac-6)', () => {
     tagAc(AC(6));
     renderView({ canWrite: true });
-    const acs = screen.getByTestId('milestone-acs');
-    expect(within(acs).getByText('Refunds work end to end')).toBeInTheDocument();
-    expect(within(acs).queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
-    expect(within(acs).queryByRole('button', { name: /add/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('milestone-acs')).not.toBeInTheDocument();
+    expect(screen.getByText(ROWS.acceptance[0])).toBeInTheDocument();
   });
 });
 

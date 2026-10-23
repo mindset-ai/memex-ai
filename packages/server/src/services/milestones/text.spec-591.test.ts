@@ -257,24 +257,35 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
   it("writes the Done tab row's words from its counts", () => {
     tagAc(AC(25));
     expect(
-      doneSummaryTexts({ planned: 4, delivered: 3, wontDo: 1, moved: 0, removed: 0, archivedElsewhere: 0, exceptions: 2, reopenCount: 1, daysEarly: -2 }),
+      doneSummaryTexts({ planned: 4, delivered: 3, wontDo: 1, moved: 0, removed: 0, archivedElsewhere: 0, exceptions: 2, reopenCount: 1, daysEarly: -2, targetDate: "2026-10-22" }),
     ).toEqual({
       summaryText: "Planned 4 · delivered 3 · 1 won't do · 0 moved",
       exceptionsText: "2 exceptions",
       reopenedText: "reopened once",
       targetText: "2 days late",
+      targetLine: "Target 22 Oct 2026 · 2 days late",
     });
     expect(
-      doneSummaryTexts({ planned: 1, delivered: 1, wontDo: 0, moved: 0, removed: 0, archivedElsewhere: 1, exceptions: 0, reopenCount: 0, daysEarly: 0 }),
+      doneSummaryTexts({ planned: 1, delivered: 1, wontDo: 0, moved: 0, removed: 0, archivedElsewhere: 1, exceptions: 0, reopenCount: 0, daysEarly: 0, targetDate: "2026-10-24" }),
     ).toEqual({
       summaryText: "Planned 1 · delivered 1 · 0 won't do · 0 moved · 1 archived elsewhere",
       exceptionsText: null,
       reopenedText: null,
       targetText: "On target",
+      targetLine: "Target 24 Oct 2026 · On target",
     });
     expect(milestoneStatusText({ stage: "done", countedSpecs: 1, targetDate: "2026-10-27", doneAt: new Date(record.doneAt) }, NOW)).toBe(
       "Done 24 Oct 2026",
     );
+  });
+
+  it("writes the Done tab row's one target line from the record's target, or says there is none (t-13)", () => {
+    tagAc(AC(25));
+    const counts = { planned: 3, delivered: 3, wontDo: 0, moved: 0, removed: 0, archivedElsewhere: 0, exceptions: 0, reopenCount: 0 };
+    expect(doneSummaryTexts({ ...counts, daysEarly: -2, targetDate: "2026-10-30" }).targetLine).toBe("Target 30 Oct 2026 · 2 days late");
+    expect(doneSummaryTexts({ ...counts, daysEarly: 1, targetDate: "2027-01-05" }).targetLine).toBe("Target 5 Jan 2027 · 1 day early");
+    expect(doneSummaryTexts({ ...counts, daysEarly: 0, targetDate: "2026-10-24" }).targetLine).toBe("Target 24 Oct 2026 · On target");
+    expect(doneSummaryTexts({ ...counts, daysEarly: 0, targetDate: null }).targetLine).toBe("No target date");
   });
 
   it("names planned Specs removed by a plain tag removal, counted only when there are any (dec-15, ac-35)", () => {
@@ -304,7 +315,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
       "spec-5 · Removed: Not this release",
       "spec-6 · Removed",
     ]);
-    const counts = { planned: 4, delivered: 2, wontDo: 0, moved: 1, archivedElsewhere: 0, exceptions: 0, reopenCount: 0, daysEarly: 1 };
+    const counts = { planned: 4, delivered: 2, wontDo: 0, moved: 1, archivedElsewhere: 0, exceptions: 0, reopenCount: 0, daysEarly: 1, targetDate: "2026-10-25" };
     expect(doneSummaryTexts({ ...counts, removed: 1 }).summaryText).toBe("Planned 4 · delivered 2 · 0 won't do · 1 moved · 1 removed");
     expect(doneSummaryTexts({ ...counts, removed: 1, archivedElsewhere: 2 }).summaryText).toBe(
       "Planned 4 · delivered 2 · 0 won't do · 1 moved · 1 removed · 2 archived elsewhere",

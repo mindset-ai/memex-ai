@@ -18,8 +18,9 @@
 // spec-591 t-13 (dec-10; Design & UX § Milestones page: the Done tab; ac-25): two tabs,
 // Priorities and "Done · n". Priorities is spec-590's ranked list above, unchanged (the
 // server leaves Done milestones out of it). Done is DoneList, newest first, no drag; n is
-// the server's doneCount, from the Done listing's one request (useDoneMilestones, which
-// follows the Priorities list's membership rather than a second stream subscription).
+// the server's doneCount, carried on the Priorities reply (useMilestoneList), so the page
+// still loads with ONE request; the Done listing is fetched only once Done is opened
+// (useDoneMilestones), and kept live over the change stream while it is open.
 // The tabs are the ARIA tablist pattern, as the milestone guide's are: arrow keys move
 // along them (wrapping), Home and End jump to the ends, selection follows focus, and only
 // the selected tab is in the Tab order. The choice is in the URL (`?tab=done`, replacing
@@ -35,13 +36,8 @@ import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitch
 import { NewMilestoneDialog } from '../components/milestones/NewMilestoneDialog';
 import { DoneList } from '../components/milestones/list/DoneList';
 import { MilestoneList } from '../components/milestones/list/MilestoneList';
-import {
-  membershipKey,
-  useDoneMilestones,
-  type DoneMilestones,
-  type DoneMilestonesState,
-} from '../components/milestones/list/useDoneMilestones';
-import { useMilestoneList } from '../components/milestones/list/useMilestoneList';
+import { useDoneMilestones, type DoneMilestones } from '../components/milestones/list/useDoneMilestones';
+import { useMilestoneList, type MilestoneListState } from '../components/milestones/list/useMilestoneList';
 import { useMilestoneRanking } from '../components/milestones/list/useMilestoneRanking';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { tenantPath } from '../utils/tenantUrl';
@@ -52,9 +48,9 @@ const TABS: readonly MilestonesTab[] = ['priorities', 'done'];
 const tabId = (tab: MilestonesTab) => `milestones-tab-${tab}`;
 const panelId = (tab: MilestonesTab) => `milestones-panel-${tab}`;
 
-/** "Done · n" once the Done listing has answered; "Done" until then. */
-function doneTabLabel(done: DoneMilestonesState): string {
-  return done.status === 'ready' ? `Done · ${done.doneCount}` : 'Done';
+/** "Done · n" once the Priorities reply has counted them; "Done" until then. */
+function doneTabLabel(state: MilestoneListState): string {
+  return state.status === 'ready' ? `Done · ${state.doneCount}` : 'Done';
 }
 
 /** The tab in the URL (`?tab=done`); anything else is Priorities. */
@@ -157,10 +153,7 @@ export function Milestones() {
   const [creating, setCreating] = useState(false);
   const boundTagIds = useMemo(() => new Set(items.map((m) => m.tag.id)), [items]);
   const [tab, selectTab] = useMilestonesTab();
-  // The Done listing waits for the first Priorities answer, then follows its membership.
-  const doneFollowKey =
-    state.status === 'ready' ? membershipKey(state.items) : state.status === 'loading' ? null : state.status;
-  const done = useDoneMilestones(doneFollowKey);
+  const done = useDoneMilestones(tab === 'done');
 
   if (state.status === 'off' || done.state.status === 'off') return <MilestonesSwitchedOff />;
 
@@ -172,7 +165,8 @@ export function Milestones() {
 
   return (
     <div className="max-w-6xl px-6 py-6 space-y-4" data-testid="milestones-page">
-      <PageHeader title="Milestones" actions={items.length > 0 ? newButton : null} />
+      {/* In the header whenever the Priorities empty state (which carries its own) isn't showing. */}
+      <PageHeader title="Milestones" actions={items.length > 0 || tab === 'done' ? newButton : null} />
 
       {/* Announces each move to screen readers; always mounted so the first move is heard. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="milestones-announcer">
@@ -181,7 +175,7 @@ export function Milestones() {
 
       <MilestonesTabs
         tab={tab}
-        labels={{ priorities: 'Priorities', done: doneTabLabel(done.state) }}
+        labels={{ priorities: 'Priorities', done: doneTabLabel(state) }}
         onSelect={selectTab}
       />
 
@@ -190,6 +184,7 @@ export function Milestones() {
         id={panelId('priorities')}
         aria-labelledby={tabId('priorities')}
         hidden={tab !== 'priorities'}
+        tabIndex={0}
         className="space-y-4"
       >
         {ranking.error && (
@@ -236,7 +231,7 @@ export function Milestones() {
         )}
       </div>
 
-      <div role="tabpanel" id={panelId('done')} aria-labelledby={tabId('done')} hidden={tab !== 'done'}>
+      <div role="tabpanel" id={panelId('done')} aria-labelledby={tabId('done')} hidden={tab !== 'done'} tabIndex={0}>
         <DonePanel done={done} />
       </div>
 

@@ -12,9 +12,10 @@
 // The order is s-2's: the headline and sub-line (with Reopen milestone beside them), the
 // Record rows, "What happens now", then the Since Done callout whenever anything changed
 // after done_at (dec-9). The callout only informs: it has no action and blocks nothing; a
-// person decides whether to reopen. Then the milestone's ACs, read-only through spec-590's
-// MilestoneAcs (canWrite false): ACs and their acceptance are frozen while Done, and the
-// server refuses any edit with "Reopen the milestone to change this".
+// person decides whether to reopen. There is no separate AC list: the record's Acceptance
+// row names each AC, how it was accepted, any exception and by whom (s-2 lists nothing
+// else), and ACs are frozen while Done (the server refuses any edit with "Reopen the
+// milestone to change this").
 //
 // Reopen milestone (Done → Sign off) is t-10's StageReasonButton: a required reason and a
 // line saying what happens. Shown only to a visitor who may write (std-4); the milestone
@@ -22,7 +23,6 @@
 
 import { DONE_RECORD_ROW_LABELS } from '@memex/shared';
 import type { MilestoneDetail, MilestoneDoneView as DoneData } from '../../../../api/milestones';
-import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
 import { SectionHeading } from '../SectionHeading';
 import { StageReasonButton } from '../stage/StageReasonDialog';
 
@@ -102,8 +102,6 @@ export function MilestoneDoneView({ milestone, done, canWrite, onChanged }: Mile
           {done.sinceDone.text}
         </p>
       )}
-
-      <MilestoneAcs handle={milestone.handle} acs={milestone.acs} canWrite={false} onChanged={onChanged} />
     </div>
   );
 }

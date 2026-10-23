@@ -467,26 +467,33 @@ export interface DoneSummaryCounts {
   reopenCount: number;
   /** Positive early, negative late (daysEarly). */
   daysEarly: number;
+  /** The frozen record's target (`YYYY-MM-DD`), or null when the record has none. */
+  targetDate: string | null;
 }
 
 /**
  * A Done tab row's words: "Planned n · delivered n · n won't do · n moved" (then "· n removed"
- * and "· n archived elsewhere" when there are any), exceptions, reopens, target.
+ * and "· n archived elsewhere" when there are any), exceptions, reopens, target, and the
+ * row's one target line, "Target 30 Oct 2026 · 2 days late" or "No target date" (t-13: the
+ * client shows it as sent rather than joining a label and the days itself).
  */
 export function doneSummaryTexts(c: DoneSummaryCounts): {
   summaryText: string;
   exceptionsText: string | null;
   reopenedText: string | null;
   targetText: string;
+  targetLine: string;
 } {
   const d = c.daysEarly;
+  const targetText = d === 0 ? "On target" : `${plural(Math.abs(d), "day", "days")} ${d > 0 ? "early" : "late"}`;
   return {
     summaryText:
       `Planned ${c.planned} · delivered ${c.delivered} · ${c.wontDo} won't do · ${c.moved} moved` +
       optionalCounts(c.removed, c.archivedElsewhere),
     exceptionsText: c.exceptions > 0 ? plural(c.exceptions, "exception", "exceptions") : null,
     reopenedText: c.reopenCount > 0 ? reopenedPhrase(c.reopenCount) : null,
-    targetText: d === 0 ? "On target" : `${plural(Math.abs(d), "day", "days")} ${d > 0 ? "early" : "late"}`,
+    targetText,
+    targetLine: c.targetDate ? `Target ${formatCalendarDate(c.targetDate, true)} · ${targetText}` : "No target date",
   };
 }
 
