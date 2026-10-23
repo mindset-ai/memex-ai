@@ -82,7 +82,10 @@ async function verificationStateForAc(
 /**
  * spec-600 ac-1: a hand acceptance as an agent reads it — the same
  * `accepted by <name> on <minute>Z` milestone criteria print. Both AC reads
- * (list and get) render it here, so they cannot drift apart.
+ * (list and get) render the WORDING here, so it cannot drift. They differ on
+ * WHEN they show it: list follows the derived state, so failing evidence
+ * suppresses the acceptance there (spec-188 dec-2); get reports the recorded
+ * acceptance, and its own "reads failing" hint carries the suppression.
  */
 function acceptanceLabel(ac: { acceptedBy: string | null; acceptedAt: Date | null }): string {
   const at = ac.acceptedAt ? ` on ${new Date(ac.acceptedAt).toISOString().slice(0, 16)}Z` : "";

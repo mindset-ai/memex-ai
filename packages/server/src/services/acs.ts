@@ -941,24 +941,53 @@ export async function setAcAcceptance(
     ctx,
     { memexId, docId: ac.briefId, entity: "ac", action: "updated" },
     async () => {
-      const [row] = await db
-        .update(acs)
-        .set({
-          acceptedBy: actor.trim(),
-          acceptedAt: new Date(),
-          // spec-600 dec-1: "I certify it holds" implies "it is part of the
-          // Spec" — a PROPOSED criterion is admitted (→ active) by this same
-          // statement, so it can never end accepted-but-proposed, and the
-          // promotion carries the ctx stamp below (std-32). Decided in SQL, not
-          // from the row read above, so a concurrent status change can't be
-          // overwritten. Every other status is left as it is.
-          status: sql`CASE WHEN ${acs.status} = 'proposed' THEN 'active' ELSE ${acs.status} END`,
-          updatedAt: new Date(),
-          ...(await resolveActorColumns(ctx)),
-        })
-        .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
-        .returning();
-      return row;
+      const actorCols = await resolveActorColumns(ctx);
+      return db.transaction(async (tx) => {
+        // spec-600 dec-1: "I certify it holds" implies "it is part of the Spec" —
+        // a PROPOSED criterion is admitted (→ active) by this same act, so it can
+        // never end accepted-but-proposed. The row is locked and its status read
+        // inside the transaction, so a concurrent status change can't be
+        // overwritten. Every other status is left as it is.
+        const [current] = await tx
+          .select({ status: acs.status })
+          .from(acs)
+          .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+          .for("update");
+        const admits = current?.status === "proposed";
+        const [row] = await tx
+          .update(acs)
+          .set({
+            acceptedBy: actor.trim(),
+            acceptedAt: new Date(),
+            ...(admits ? { status: "active" } : {}),
+            updatedAt: new Date(),
+            ...actorCols,
+          })
+          .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+          .returning();
+        // The admission is a status change, so it is journalled in the same
+        // transaction — the alignment replay reads `from_status` from here, and
+        // without the row an admitted criterion reads as active since creation,
+        // rewriting the past (spec-566 t-6).
+        if (admits) {
+          await recordLifecycleEvent(
+            {
+              memexId,
+              briefId: ac.briefId,
+              acId,
+              kind: "ac_status_changed",
+              reason: "Admitted into the Spec by a hand acceptance (spec-600 dec-1).",
+              fromStatus: "proposed",
+              toStatus: "active",
+              actorUserId: actorCols.actorUserId,
+              actorName: actorCols.actorName,
+              channel: ctx.channel ?? "server",
+            },
+            tx,
+          );
+        }
+        return row;
+      });
     },
   );
 }

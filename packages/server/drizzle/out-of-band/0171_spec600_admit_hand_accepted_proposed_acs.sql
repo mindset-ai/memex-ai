@@ -18,6 +18,14 @@
 -- 'server': no person did this, and the activity feed says so instead of borrowing the
 -- original acceptor's name. updated_at moves, which is the row's own WHEN.
 --
+-- JOURNAL. Each admission also writes an `ac_status_changed` row (proposed → active) to
+-- spec_lifecycle_events, in the same statement. listAcAlignmentOverTime replays status
+-- from that journal and falls back to TODAY's status when a criterion has no row — so
+-- without it an admitted criterion would read active since its creation and rewrite every
+-- past day of the alignment curve (the spec-566 t-6 defect). The row is dated at the
+-- original accepted_at: the history then reads as if t-2 had existed when the person
+-- accepted, which is what dec-1 says the acceptance meant.
+--
 -- ⚠ SIDE EFFECT: updated_at moving on an AC marks its Spec's code-grounding stale
 -- (phase-assessment compares acs.updated_at to the grounding stamp). Acceptable for a
 -- one-off; the count below lists every affected Spec.
@@ -42,13 +50,23 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
-UPDATE acs
-SET status        = 'active',
-    updated_at    = now(),
-    actor_user_id = NULL,
-    actor_name    = 'spec-600 backfill',
-    channel       = 'server'
-WHERE status = 'proposed'
-  AND accepted_at IS NOT NULL;
+WITH admitted AS (
+  UPDATE acs
+  SET status        = 'active',
+      updated_at    = now(),
+      actor_user_id = NULL,
+      actor_name    = 'spec-600 backfill',
+      channel       = 'server'
+  WHERE status = 'proposed'
+    AND accepted_at IS NOT NULL
+  RETURNING id, memex_id, brief_id, accepted_at
+)
+INSERT INTO spec_lifecycle_events
+  (memex_id, brief_id, ac_id, kind, reason, from_status, to_status,
+   actor_user_id, actor_name, channel, created_at)
+SELECT memex_id, brief_id, id, 'ac_status_changed',
+       'Admitted into the Spec by a hand acceptance made before spec-600 (one-off backfill, dec-1).',
+       'proposed', 'active', NULL, 'spec-600 backfill', 'server', accepted_at
+FROM admitted;
 
 COMMIT;
