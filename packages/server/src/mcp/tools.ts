@@ -15,10 +15,10 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { resolveOperation } from "@memex/shared";
+import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } from "@memex/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
-import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
+import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
 import { formatArchivedDocStub } from "../services/archived-docs.js";
 import { formatMemexList } from "./formatters.js";
 import { DECLARED_CLIENT_RESULT_CEILING_CHARS } from "./response-budget.js";
@@ -95,6 +95,17 @@ function textResult(text: string) {
   };
 }
 
+/**
+ * spec-591 t-7: a coded refusal's message in words an agent can act on. A Done
+ * milestone's refusal ends "Reopen the milestone to change this.", which an agent would
+ * read as an instruction it can follow; reopening is a person's act (std-34), so it says so.
+ */
+function agentWords(err: ConflictError | ForbiddenError): string {
+  if (err.code !== MILESTONE_DONE_CODE) return err.message;
+  const what = err.message.replace(/\s*Reopen the milestone to change this\.\s*$/, "");
+  return `${what} Reopening it: ${MILESTONE_PEOPLE_ONLY_TEXT}.`;
+}
+
 // Last-resort handler — Anthropic Connectors Directory (b-31 W4) requires
 // unknown errors to surface a structured message with a request ID so users
 // can ask support to look up the underlying failure, instead of a generic
@@ -111,6 +122,12 @@ export function handleError(err: unknown) {
   if (err instanceof ArchivedDocError) return errorResult(err.message);
   if (err instanceof NotFoundError) return errorResult(`Not found: ${err.message}`);
   if (err instanceof ValidationError) return errorResult(`Validation error: ${err.message}`);
+  // spec-591 t-7: a CODED conflict or forbidden is a deliberate, worded refusal (a Done
+  // milestone, someone else's evidence note, …) and is shown. An UNCODED one stays on the
+  // unexpected path below: some carry ids in their message (services/acs.ts), std-10.
+  if ((err instanceof ConflictError || err instanceof ForbiddenError) && err.code) {
+    return errorResult(`Refused: ${agentWords(err)}`);
+  }
   const requestId = randomUUID();
   // Log to stderr so Cloud Run picks it up — the only place the real error
   // lives. Includes the request ID so a support request can correlate.

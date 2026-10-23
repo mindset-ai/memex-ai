@@ -327,7 +327,9 @@ export {
   EVIDENCE_NOT_AUTHOR_CODE,
   AC_ALREADY_ACCEPTED_CODE,
   AC_NOT_ACCEPTED_CODE,
+  MILESTONE_PEOPLE_ONLY_TEXT,
+  DONE_RECORD_ROW_LABELS,
 } from './milestones.js';
-export type { DoneRecord, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
+export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';

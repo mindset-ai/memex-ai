@@ -15,7 +15,13 @@
 // own (std-54): list(of: "milestones"), get on `…/milestones/ms-N` (its content and,
 // with view "history", its paged history) and get on `…/milestones/ms-N/acs/ac-N`.
 // The views live in milestone-reads.ts.
+//
+// spec-591 t-7 (dec-10): list(of: "milestones") takes an optional `stage`, one of the
+// four keys of the shared stage list (MILESTONE_STAGES, std-50). With no stage it lists
+// the milestones that are not Done and counts the Done ones; `stage: "done"` lists them,
+// newest first. An argument on the existing tool, never a tool or verb (std-54).
 import { z } from "zod";
+import { MILESTONE_STAGES } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
 import { assertRefNotUuid } from "../../mcp/refs.js";
 import { type ChildType, type DocType, formatRef, type ParsedRef, parseRef } from "../../services/refs.js";
@@ -128,7 +134,7 @@ const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
   issues: ["ref", "type", "status"],
   comments: ["ref", "types", "mode"],
   skills: ["memex", "all_memexes"],
-  milestones: ["memex"],
+  milestones: ["memex", "stage"],
 };
 
 /** The ofs that list a Memex's rows, not a document's: they take `memex`, never a ref. */
@@ -148,6 +154,7 @@ const LIST_VALUES: Readonly<Record<string, { label: string; of: Partial<Record<L
   type: { label: "Types", of: { issues: ["bug", "todo"] } },
   mode: { label: "Modes", of: { comments: ["default", "review", "task_notes"] } },
   types: { label: "Types", of: { comments: COMMENT_TYPES } },
+  stage: { label: "Stages", of: { milestones: MILESTONE_STAGES.map((s) => s.key) } },
 };
 
 /** The child refs that list their parent document's rows (dec-12). */
@@ -224,6 +231,12 @@ const LIST_SCHEMA = {
     .boolean()
     .optional()
     .describe("skills: true lists your Skills across EVERY Memex you can access, grouped by Memex — the way to locate a skill named without a Memex. Ignores `memex`. On a name in more than one Memex, ASK which to use."),
+  stage: z
+    .string()
+    .optional()
+    .describe(
+      `milestones: only the milestones in this stage — ${MILESTONE_STAGES.map((s) => s.key).join(" | ")}. Without it, every milestone not Done, in priority order, then a count of the Done ones; "done" lists those, newest first.`,
+    ),
   verbose: VERBOSE_FIELD,
 };
 
@@ -293,7 +306,7 @@ export const readsTools: ToolSpec[] = [
       "  - **issues** (Spec ref): the Issues, filtered by `type` or `status`, by `issue-N`.\n" +
       "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
       "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
-      "  - **milestones**: the milestones of `memex` in priority order, with stage, Specs done, target and status; read one with get on its ref.\n" +
+      "  - **milestones**: the milestones of `memex` that are not Done, in priority order, with stage, Specs done, target and status, then how many are Done; `stage` lists one stage only, and `stage: 'done'` the Done ones, newest first. Read one with get on its ref.\n" +
       "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
     schema: LIST_SCHEMA,
     async handler(input, ctx) {
