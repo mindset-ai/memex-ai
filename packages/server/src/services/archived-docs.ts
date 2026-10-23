@@ -22,8 +22,11 @@ import type { Doc } from "../db/schema.js";
  * the service layer (not by a DB constraint) so the caller gets a ValidationError
  * naming the limit. Shared with the supersession note, which is capped at the same
  * length for the same reason: a pointer, not a place to re-argue the Spec.
+ *
+ * spec-591 hoisted the value into @memex/shared, which the archive dialog reads too
+ * (std-50); it is re-exported here so the server's callers keep one import.
  */
-export const ARCHIVE_REASON_MAX_LENGTH = 280;
+export { ARCHIVE_REASON_MAX_LENGTH } from "@memex/shared";
 
 /**
  * Absolute, human-readable archive date — "30 Jul 2026".

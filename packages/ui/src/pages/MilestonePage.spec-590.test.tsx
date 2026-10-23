@@ -208,7 +208,7 @@ describe('the milestone page shell', () => {
     expect(screen.getByTestId('milestone-page').className).not.toMatch(/mx-auto|max-w-6xl/);
   });
 
-  it('has a stage bar with Plan and In progress, marking the current stage (ac-2)', async () => {
+  it('has a stage bar with Plan, In progress, Sign off and Done (spec-591), marking the current stage (ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
@@ -218,6 +218,8 @@ describe('the milestone page shell', () => {
     expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual([
       'Plan',
       'In progress',
+      'Sign off',
+      'Done',
     ]);
     expect(steps[0]).toHaveAttribute('aria-current', 'step');
     expect(steps[1]).not.toHaveAttribute('aria-current');

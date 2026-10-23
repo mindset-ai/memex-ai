@@ -94,4 +94,24 @@ describe('MoveSpecDialog whole-move shape (spec-293)', () => {
     // The read-only "what moves" summary is shown.
     expect(screen.getByText(/What moves/i)).toBeTruthy();
   });
+
+  // spec-591 dec-16 (ac-40): a moved Spec arrives untagged, so the dialog says so rather
+  // than letting "the whole Spec" imply its tags (and its milestone) come along.
+  it('ac-40: says its tags stay in this Memex, so it leaves any milestone it belongs to', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-591/acs/ac-40');
+    render(
+      <MoveSpecDialog
+        docId="doc-1"
+        title="Publish the DB schema"
+        decisionCount={1}
+        taskCount={4}
+        commentCount={2}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByText('Its tags stay in this Memex, so it leaves any milestone it belongs to.'),
+    ).toBeTruthy();
+  });
 });

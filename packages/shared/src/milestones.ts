@@ -85,3 +85,193 @@ export const MILESTONE_OWN_SECTION_TYPE = 'custom';
 
 /** The longest title a need section may carry (one line of plain text). */
 export const MILESTONE_SECTION_TITLE_MAX = 200;
+
+// ── spec-591: sign-off and Done ───────────────────────────────────────────────
+
+/**
+ * The milestone's stages, in order, with their display labels: the ONE stage list
+ * (spec-591; spec-590 t-28 had kept it in the UI client). The schema's stage CHECK, the
+ * server's MCP reads, the UI's stage bar, list pips and history words all derive from it,
+ * so a stage or a label changes here, once (std-50). No move ever returns to Plan (dec-9).
+ */
+export const MILESTONE_STAGES = [
+  { key: 'plan', label: 'Plan' },
+  { key: 'in_progress', label: 'In progress' },
+  { key: 'sign_off', label: 'Sign off' },
+  { key: 'done', label: 'Done' },
+] as const;
+export type MilestoneStage = (typeof MILESTONE_STAGES)[number]['key'];
+
+/** A stage's label from the list; an unknown key (an older or newer row) reads as itself. */
+export function milestoneStageLabel(stage: string): string {
+  return MILESTONE_STAGES.find((s) => s.key === stage)?.label ?? stage;
+}
+
+/** dec-7: the longest exception or acceptance note on an accepted milestone AC. */
+export const MILESTONE_AC_EXCEPTION_MAX = 1000;
+
+/** dec-7: the longest evidence note on a milestone AC (the database CHECKs the same cap). */
+export const MILESTONE_AC_EVIDENCE_MAX = 2000;
+
+/**
+ * spec-591 t-6: the most live evidence notes a milestone read returns per AC, the newest;
+ * the rest are counted ("n earlier notes not shown"), so one read stays bounded (std-39).
+ */
+export const MILESTONE_AC_EVIDENCE_SHOWN_MAX = 20;
+
+/**
+ * dec-7: the most covering Specs one milestone AC's `covers` may list. A milestone has a
+ * handful of Specs; the cap bounds one request's list (std-39), and the MCP schema states it.
+ */
+export const MILESTONE_AC_COVERS_MAX = 100;
+
+/**
+ * dec-12: the longest won't-fix reason (`issues.resolution_reason`). A one-line "why",
+ * the same kind of text as a stage-move or "Move here" reason, so the same size.
+ */
+export const ISSUE_RESOLUTION_REASON_MAX = MILESTONE_MOVE_REASON_MAX;
+
+/**
+ * The longest reason a Spec's archive may carry (spec-521; documents.archive_reason).
+ * Hoisted here by spec-591 from its server and UI copies, because won't-do at sign-off
+ * is an archive and its dialog states the same cap (std-50).
+ */
+export const ARCHIVE_REASON_MAX_LENGTH = 280;
+
+/** dec-9: the code a write a Done milestone must not take is refused with (a 409). */
+export const MILESTONE_DONE_CODE = 'milestone_done';
+
+/**
+ * dec-6: the code Mark done is refused with while a live member Spec is not Done or a
+ * milestone AC is not accepted (a 400; the refusal lists each). The confirm dialog maps it.
+ */
+export const MILESTONE_NOT_READY_CODE = 'milestone_not_ready';
+
+/** dec-9: the code a backward stage move (Back to In progress, Reopen) without a non-blank reason is refused with (a 400). */
+export const REOPEN_NEEDS_REASON_CODE = 'reopen_needs_reason';
+
+/**
+ * The platform's code for leaving a Done Spec without a non-blank reason (spec-566 dec-9,
+ * a 400; services/spec-reopen.ts throws it). Here so the UI can map sign-off's "Reopen and
+ * create task" refusal by code. Distinct from REOPEN_NEEDS_REASON_CODE, the milestone's.
+ */
+export const SPEC_REOPEN_NEEDS_REASON_CODE = 'REOPEN_NEEDS_REASON';
+
+/** dec-7: the code a covering Spec that doesn't carry the milestone's tag is refused with (a 400). */
+export const COVERS_NOT_MEMBER_CODE = 'covers_not_member';
+
+/** dec-7: the code removing someone else's evidence note is refused with (a 403). */
+export const EVIDENCE_NOT_AUTHOR_CODE = 'evidence_not_author';
+
+/**
+ * std-34: how an agent surface (MCP) names an act only a person may do — starting, signing
+ * off, going back, settling leftovers, accepting or withdrawing, removing evidence, Mark
+ * done and reopening. One copy, so the reads and the refusals word it the same way.
+ */
+export const MILESTONE_PEOPLE_ONLY_TEXT = 'a person does this on the milestone page';
+
+/**
+ * dec-10: the Done record's rows, in order, with their labels (s-2 "Record"). The server's
+ * `doneRecordRows` keys its lines by `key`; the record page and MCP `get ms-N` label them
+ * from here, so a row is renamed once (std-50).
+ */
+export const DONE_RECORD_ROW_LABELS = [
+  { key: 'timeline', label: 'Timeline' },
+  { key: 'scope', label: 'Scope' },
+  { key: 'descoped', label: 'Descoped' },
+  { key: 'issues', label: 'Issues' },
+  { key: 'acceptance', label: 'Acceptance' },
+  { key: 'people', label: 'People' },
+] as const;
+export type DoneRecordRowKey = (typeof DONE_RECORD_ROW_LABELS)[number]['key'];
+
+/** dec-7: the code accepting an already-accepted milestone AC is refused with (a 409): withdraw it first. */
+export const AC_ALREADY_ACCEPTED_CODE = 'ac_already_accepted';
+
+/** dec-9: the code withdrawing the acceptance of a milestone AC that isn't accepted is refused with (a 409). */
+export const AC_NOT_ACCEPTED_CODE = 'ac_not_accepted';
+
+/** A Spec as the Done record names it: id, handle and title, as they stood at Mark done. */
+export interface DoneRecordSpec {
+  id: string;
+  handle: string;
+  title: string;
+}
+
+/**
+ * dec-10: the snapshot Mark done writes to `milestones.done_record`, once, and reopen
+ * clears (earlier completions survive in their `stage_changed` history rows, dec-9). It
+ * holds exactly what dec-10 names, so the Done view, the Done tab and MCP `get ms-N` read
+ * one row. People are display snapshots (std-32), never ids; times are ISO strings and
+ * dates `YYYY-MM-DD` in GMT (dec-6). Every field is always present; one that has no value
+ * is `null`, never left out.
+ */
+export interface DoneRecord {
+  /** The completion this record is for (equals `milestones.done_at`). */
+  doneAt: string;
+  /** The original plan as Start wrote it (spec-590 dec-9). */
+  originalPlan: {
+    targetDate: string;
+    specs: Array<{ id: string; handle: string }>;
+    acs: Array<{ id: string; statement: string }>;
+  };
+  /** Member Specs Done at Mark done, and counted: Done during the milestone (spec-590 dec-2). */
+  delivered: DoneRecordSpec[];
+  /**
+   * Member Specs that were Done before the milestone started (spec-590 dec-2): shown, never
+   * counted. Never in `delivered`, the descoped buckets or "added"; the original plan already
+   * leaves them out.
+   */
+  doneBeforeStart: DoneRecordSpec[];
+  /** Specs marked won't do at sign-off (archived there, with the reason it requires, dec-12). */
+  wontDo: Array<DoneRecordSpec & { reason: string; by: string | null }>;
+  /** Specs moved to another milestone, with the move's reason. */
+  moved: Array<DoneRecordSpec & { toMilestone: string; reason: string | null }>;
+  /**
+   * dec-15: Specs in scope since Start (in the original plan, or added after Start) taken
+   * out by a plain tag removal after Start: their latest scope row here is a `spec_left`
+   * with no `spec_joined` elsewhere in the same write (so not a move). One archived as well
+   * (before or after the removal) is still here: the removal took it out. `reason` and
+   * `by` are that `spec_left` row's. A Spec removed and then added back before Mark done
+   * is not here.
+   */
+  removed: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
+  /** Member Specs archived by another route (dec-8), with the archive's reason. */
+  archivedElsewhere: Array<DoneRecordSpec & { reason: string | null; by: string | null }>;
+  /**
+   * Issue outcomes on member Specs (dec-12), and any left open (dec-6). Handles only. Named
+   * as dec-8's `issue_settled` row names them: `onSpec` is the Spec the issue is on, `task`
+   * the task it became, `spec` the new Spec it became and `milestone` the milestone that
+   * new Spec was put in (s-2: "→ spec-M in ms-N"; null for won't fix and a task); `reason`
+   * is the won't-fix reason.
+   */
+  issues: {
+    settled: Array<{
+      issue: string;
+      onSpec: string;
+      action: 'wont_fix' | 'task' | 'spec';
+      reason: string | null;
+      task: string | null;
+      spec: string | null;
+      milestone: string | null;
+    }>;
+    open: Array<{ issue: string; onSpec: string }>;
+  };
+  /** Each milestone AC: how it was accepted (with the accepter's note), any exception, who, and its evidence summary. */
+  acs: Array<{
+    seq: number;
+    statement: string;
+    acceptedBy: string | null;
+    acceptedAt: string;
+    note: string | null;
+    exception: string | null;
+    coveringSpecs: string[];
+    evidenceNotes: number;
+  }>;
+  owner: string | null;
+  assignees: string[];
+  /** The target at Mark done, read against `doneAt` for "N days early / late". */
+  targetDate: string;
+  /** dec-9: Start → this Done, less every Done → reopen interval, and how many reopens. */
+  time: { elapsedDays: number; activeDays: number; reopenCount: number };
+}

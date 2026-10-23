@@ -4,12 +4,13 @@
 // the MCP history line (agent/handlers/milestone-reads.ts eventDetail), so people and
 // agents read the same record: people by name, positions as #N, never an id.
 
+// Stage names come from the one shared stage list (spec-591, std-50), as the stage bar's do.
+import { milestoneStageLabel } from '@memex/shared';
 import type { MilestoneHistoryEvent } from '../../../../../api/milestones';
 import { formatDate } from '../../../../../utils/format';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const STAGE_LABEL: Record<string, string> = { plan: 'Plan', in_progress: 'In progress' };
 
 /** A `YYYY-MM-DD` target as "30 Oct 2026": a calendar date (GMT, dec-6), never shifted by a time zone. */
 function calendarDate(value: string): string {
@@ -29,18 +30,67 @@ function describe(value: unknown): string {
     const v = value as Record<string, unknown>;
     if (typeof v.name === 'string') return v.name;
     if (typeof v.position === 'number') return `#${v.position}`;
-    if (typeof v.stage === 'string') return STAGE_LABEL[v.stage] ?? v.stage;
+    if (typeof v.stage === 'string') return milestoneStageLabel(v.stage);
   }
   return '—';
 }
 
-const CHANGED: Partial<Record<MilestoneHistoryEvent['kind'], string>> = {
+type ChangedKind = 'stage_changed' | 'rank_changed' | 'target_changed' | 'owner_changed' | 'assignees_changed';
+
+const CHANGED: Record<ChangedKind, string> = {
   stage_changed: 'Stage',
   rank_changed: 'Rank',
   target_changed: 'Target',
   owner_changed: 'Owner',
   assignees_changed: 'Assignees',
 };
+
+/** "Target changed from 30 Oct 2026 to 14 Nov 2026". */
+function changedText(kind: ChangedKind, e: MilestoneHistoryEvent): string {
+  return `${CHANGED[kind]} changed from ${describe(e.fromValue)} to ${describe(e.toValue)}`;
+}
+
+/** The milestone AC an acceptance row names ("ac-3"), from the values it holds. */
+function acOf(value: unknown): string {
+  const ac = (value as { ac?: unknown } | null)?.ac;
+  return typeof ac === 'string' ? ac : 'a milestone AC';
+}
+
+/** An ac_accepted row: "Milestone AC ac-3 accepted", and its exception when it has one. */
+function acceptedText(e: MilestoneHistoryEvent): string {
+  const exception = (e.toValue as { exception?: unknown } | null)?.exception;
+  const withException = typeof exception === 'string' && exception.length > 0 ? ` with an exception: ${exception}` : '';
+  return `Milestone AC ${acOf(e.toValue)} accepted${withException}`;
+}
+
+/**
+ * What an issue_settled row says the issue became (settle-issue.ts's Settlement), and what
+ * of a new Spec did not happen (dec-12, std-53): "won't fix", "→ t-7", "→ spec-9 in ms-3".
+ * The won't-fix reason is the row's own `reason`, on the entry's Reason line.
+ */
+function settledOutcome(value: unknown): string {
+  const v = (value ?? {}) as { action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown; tagged?: unknown; linked?: unknown };
+  if (v.action === 'task') return `→ ${typeof v.task === 'string' ? v.task : 'a task'}`;
+  if (v.action !== 'spec') return "won't fix";
+  const spec = typeof v.spec === 'string' ? v.spec : 'a new Spec';
+  const milestone = typeof v.milestone === 'string' ? v.milestone : null;
+  const where = milestone === null ? '' : v.tagged === false ? ` (not tagged to ${milestone})` : ` in ${milestone}`;
+  const unlinked = v.linked === false ? ' (issue not linked)' : '';
+  return `→ ${spec}${where}${unlinked}`;
+}
+
+/** "issue-2 on spec-4 settled: → t-7". */
+function settledText(e: MilestoneHistoryEvent): string {
+  const issue = (e.toValue as { issue?: unknown } | null)?.issue;
+  const on = e.specHandle ? ` on ${e.specHandle}` : '';
+  return `${typeof issue === 'string' ? issue : 'An issue'}${on} settled: ${settledOutcome(e.toValue)}`;
+}
+
+/** How a spec_archived row's archive was made: 'wont_do' at sign-off, else the generic archive. */
+function archivedVia(e: MilestoneHistoryEvent): string | null {
+  const to = e.toValue as { via?: unknown } | null;
+  return typeof to?.via === 'string' ? to.via : null;
+}
 
 /** What happened: "spec-12 joined the milestone", "Target changed from 30 Oct 2026 to 14 Nov 2026", … */
 export function eventText(e: MilestoneHistoryEvent): string {
@@ -59,9 +109,31 @@ export function eventText(e: MilestoneHistoryEvent): string {
     case 'spec_joined':
     case 'spec_left':
       return `${e.specHandle ?? 'A deleted Spec'} ${e.kind === 'spec_joined' ? 'joined' : 'left'} the milestone`;
+    // spec-591 dec-8: a member Spec archived by any route (won't do at sign-off is an archive
+    // marked so), or restored, which makes it a member again. The reason shows beside it.
+    case 'spec_archived':
+      return `${e.specHandle ?? 'A deleted Spec'} archived${archivedVia(e) === 'wont_do' ? " (won't do)" : ''}`;
+    case 'spec_restored':
+      return `${e.specHandle ?? 'A deleted Spec'} restored, a member again`;
+    case 'stage_changed':
+    case 'rank_changed':
+    case 'target_changed':
+    case 'owner_changed':
+    case 'assignees_changed':
+      return changedText(e.kind, e);
+    // spec-591 dec-8: acceptance, its withdrawal (from_value keeps what it cleared), and an
+    // issue settled at sign-off, as the MCP history line words them.
+    case 'ac_accepted':
+      return acceptedText(e);
+    case 'ac_acceptance_withdrawn':
+      return `Milestone AC ${acOf(e.fromValue)} acceptance withdrawn`;
+    case 'issue_settled':
+      return settledText(e);
     default: {
-      const what = CHANGED[e.kind] ?? e.kind.replace(/_/g, ' ');
-      return `${what} changed from ${describe(e.fromValue)} to ${describe(e.toValue)}`;
+      // Every kind has a case above (tsc refuses a new one without); a kind the server adds
+      // before this client knows it reads as its own words, never as a change of nothing.
+      const unknown: never = e.kind;
+      return String(unknown).replace(/_/g, ' ');
     }
   }
 }

@@ -1,0 +1,187 @@
+// spec-591 t-15 — the milestone fixture the post-deploy smoke reads and writes
+// (__smoke__/milestones.spec-591.smoke.test.ts), provisioned by seed-smoke.ts in the
+// throwaway smoke Memex. Idempotent by title, as the spec-533 probe Spec is: re-running
+// creates nothing that already exists, and finishes a half-made fixture.
+//
+//   1. Milestones switched on for the Memex.
+//   2. SMOKE_MILESTONE_TITLE, left in Plan: one milestone AC and one member Spec. The
+//      smoke sets that Spec as the AC's covering Spec (`milestone ac` with `covers`).
+//   3. SMOKE_DONE_MILESTONE_TITLE, taken to Done through the real stage machine (Start,
+//      Sign off, accept its AC, its member Spec Done, Mark done), so the smoke's Done
+//      list has a line it can name.
+//
+// Every write goes through the services a person's acts use (std-8), as the smoke user.
+// Imported by seed-smoke.ts and its integration test only; never by the server.
+
+import { and, eq, isNull } from "drizzle-orm";
+import { db, runWithMemexId } from "./connection.js";
+import { documentTags, documents, memexes, milestoneAcs, milestones, tags } from "./schema.js";
+import { applyMilestoneSettings } from "../services/memexes.js";
+import { createDocDraft, updateDocStatus } from "../services/documents.js";
+import { applyTagString } from "../services/tags.js";
+import type { RequestCtx } from "../services/mutate.js";
+import {
+  addMilestoneAc,
+  changeMilestoneStage,
+  createMilestone,
+  setMilestoneAcAcceptance,
+  startMilestone,
+  updateMilestone,
+} from "../services/milestones/index.js";
+import { SMOKE_DONE_MILESTONE_TITLE, SMOKE_MILESTONE_TITLE } from "../__smoke__/milestone-smoke-steps.js";
+
+interface FixtureMilestone {
+  readonly id: string;
+  readonly handle: string;
+  readonly stage: string;
+  readonly tag: string;
+}
+
+export interface SmokeMilestonesSeeded {
+  readonly live: { readonly handle: string };
+  readonly done: { readonly handle: string };
+}
+
+/** The live (not archived) milestone with this title, or null. */
+async function milestoneByTitle(memexId: string, title: string): Promise<FixtureMilestone | null> {
+  const [row] = await db
+    .select({
+      id: documents.id,
+      handle: documents.handle,
+      stage: milestones.stage,
+      scope: tags.scope,
+      value: tags.value,
+    })
+    .from(documents)
+    .innerJoin(milestones, eq(milestones.documentId, documents.id))
+    .innerJoin(tags, eq(tags.id, milestones.tagId))
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        eq(documents.docType, "milestone"),
+        eq(documents.title, title),
+        isNull(documents.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  return { id: row.id, handle: row.handle, stage: row.stage, tag: row.scope ? `${row.scope}::${row.value}` : row.value };
+}
+
+/** Find the milestone by title, or create it bound to a tag named after `tagValue`. */
+async function ensureMilestone(
+  ctx: RequestCtx,
+  memexId: string,
+  ownerUserId: string,
+  title: string,
+  tagValue: string,
+): Promise<FixtureMilestone> {
+  const found = await milestoneByTitle(memexId, title);
+  if (found) return found;
+  // A tag left by an earlier, archived fixture is reused rather than refused as taken.
+  const [existing] = await db
+    .select({ id: tags.id })
+    .from(tags)
+    .where(and(eq(tags.memexId, memexId), eq(tags.value, tagValue)))
+    .limit(1);
+  await createMilestone(ctx, memexId, {
+    title,
+    ownerUserId,
+    tag: existing ? { kind: "existing", tagId: existing.id } : { kind: "new", value: tagValue },
+  });
+  return (await milestoneByTitle(memexId, title)) as FixtureMilestone;
+}
+
+/** One milestone AC, added when the milestone has none. */
+async function ensureAc(ctx: RequestCtx, memexId: string, m: FixtureMilestone, statement: string): Promise<void> {
+  const [ac] = await db.select({ seq: milestoneAcs.seq }).from(milestoneAcs).where(eq(milestoneAcs.milestoneId, m.id)).limit(1);
+  if (!ac) await addMilestoneAc(ctx, memexId, m.handle, statement);
+}
+
+/** One member Spec (found by title, else drafted), carrying the milestone's tag. Returns its id. */
+async function ensureMember(
+  ctx: RequestCtx,
+  memexId: string,
+  userId: string,
+  m: FixtureMilestone,
+  title: string,
+): Promise<string> {
+  const [found] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(eq(documents.memexId, memexId), eq(documents.docType, "spec"), eq(documents.title, title), isNull(documents.archivedAt)),
+    )
+    .limit(1);
+  const specId =
+    found?.id ??
+    (
+      await createDocDraft(
+        memexId,
+        title,
+        "A member Spec of a post-deploy smoke milestone (spec-591). Nothing here is real work.",
+        "spec",
+        undefined,
+        undefined,
+        userId,
+      )
+    ).id;
+  const [linked] = await db
+    .select({ docId: documentTags.docId })
+    .from(documentTags)
+    .innerJoin(milestones, eq(milestones.tagId, documentTags.tagId))
+    .where(and(eq(documentTags.docId, specId), eq(milestones.documentId, m.id)))
+    .limit(1);
+  if (!linked) await applyTagString(ctx, memexId, specId, m.tag, userId);
+  return specId;
+}
+
+/** Take the Done fixture from wherever it stands to Done, through the real moves. */
+async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone, memberId: string): Promise<void> {
+  let stage = m.stage;
+  if (stage === "plan") {
+    await updateMilestone(ctx, memexId, m.handle, { targetDate: "2030-12-31" });
+    await startMilestone(ctx, memexId, m.handle);
+    stage = "in_progress";
+  }
+  if (stage === "in_progress") {
+    await changeMilestoneStage(ctx, memexId, m.handle, "sign_off");
+    stage = "sign_off";
+  }
+  if (stage !== "sign_off") return; // already Done
+  const [spec] = await db.select({ status: documents.status }).from(documents).where(eq(documents.id, memberId));
+  if (spec?.status !== "done") await updateDocStatus(memexId, memberId, "done", { ctx });
+  const pending = await db
+    .select({ seq: milestoneAcs.seq })
+    .from(milestoneAcs)
+    .where(and(eq(milestoneAcs.milestoneId, m.id), isNull(milestoneAcs.acceptedAt)));
+  for (const { seq } of pending) {
+    await setMilestoneAcAcceptance(ctx, memexId, m.handle, seq, { kind: "accept" });
+  }
+  await changeMilestoneStage(ctx, memexId, m.handle, "done");
+}
+
+/**
+ * Provision the milestone smoke fixture in `memexId`, acting as `userId` (the Memex's
+ * owner, so the milestones' owner is a member). The acts are the page's, so the
+ * channel is rest_ui: acceptance is people-only (dec-5) and refused on any other.
+ */
+export async function seedSmokeMilestones(memexId: string, userId: string): Promise<SmokeMilestonesSeeded> {
+  const ctx: RequestCtx = { actorUserId: userId, channel: "rest_ui" };
+  return runWithMemexId(memexId, async () => {
+    const [memex] = await db.select({ on: memexes.milestonesEnabled }).from(memexes).where(eq(memexes.id, memexId));
+    if (!memex?.on) await applyMilestoneSettings(memexId, { milestonesEnabled: true }, ctx);
+
+    const live = await ensureMilestone(ctx, memexId, userId, SMOKE_MILESTONE_TITLE, "smoke-591-live");
+    await ensureAc(ctx, memexId, live, "The post-deploy smoke can set this AC's covering Spec");
+    await ensureMember(ctx, memexId, userId, live, "Smoke milestone member (spec-591)");
+
+    const done = await ensureMilestone(ctx, memexId, userId, SMOKE_DONE_MILESTONE_TITLE, "smoke-591-done");
+    if (done.stage !== "done") {
+      await ensureAc(ctx, memexId, done, "The post-deploy smoke finds this milestone in the Done list");
+      const memberId = await ensureMember(ctx, memexId, userId, done, "Smoke Done milestone member (spec-591)");
+      await driveToDone(ctx, memexId, done, memberId);
+    }
+    return { live: { handle: live.handle }, done: { handle: done.handle } };
+  });
+}

@@ -27,6 +27,11 @@
 //     the caller's boundMilestoneFor and its write is still recorded (see the lock note
 //     below). Returns what it wrote. Runs whatever the Milestones switch says: switching
 //     off hides milestones, it never stops recording their scope.
+//     spec-591 dec-9: a join into a DONE milestone is refused here (a 409 with
+//     MILESTONE_DONE_CODE, naming the Spec and the milestone), which rolls the tag write
+//     back: a Done milestone's Specs are its frozen record. Every join route (the tag
+//     picker, MCP, "Move here") reaches it. A Spec leaving a Done milestone is allowed
+//     and recorded as ever.
 //
 //   assertTagChangeAllowed(tag, change, reader?)
 //     Before deleteTag / renameTag write (renameTag: inside its transaction, after its
@@ -48,14 +53,18 @@
 // starts after waits for the create to commit and then records its own spec_joined,
 // because recordScopeChange re-reads the binding inside its transaction. Either way the
 // history has no gap. The advisory key MUST equal services/tags.ts's tagScopeLockKey
-// (a test pins both sources to the same literal).
+// (a test pins both sources to the same literal). tags.ts keeps its own copy because it
+// reaches this module through exactly three functions (spec-590 ac-44); every milestone
+// path that must queue with tag applies takes the lock through lockTagScopeShared /
+// lockTagScopeExclusive below, never a copied literal (spec-591).
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { TAG_MILESTONE_BOUND_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
-import { ValidationError } from "../../types/errors.js";
+import { documentTags, documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
+import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
+import { MILESTONE_DONE_CODE } from "@memex/shared";
 import { eventRow, type Tx, type WriteActor } from "./write-context.js";
 
 /** A milestone a tag is bound to, as the tag service needs it. */
@@ -131,6 +140,24 @@ async function readBindings(
   );
 }
 
+/**
+ * The milestones a Spec belongs to now: the bindings of the tags it carries (archived
+ * milestones included), as boundMilestoneFor reports them. Two small indexed reads through
+ * `reader`, so a caller inside a transaction reads what it will commit against
+ * (spec-591: the archive / restore history hook finds its milestone this way).
+ */
+export async function bindingsOfSpec(
+  reader: BindingReader,
+  memexId: string,
+  specId: string,
+): Promise<BoundMilestone[]> {
+  const links = await reader
+    .select({ tagId: documentTags.tagId })
+    .from(documentTags)
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
+  return [...(await readBindings(reader, memexId, links.map((l) => l.tagId))).values()];
+}
+
 /** Which of `tagIds` are bound to a milestone in this Memex, keyed by tag id. One query. */
 export async function boundMilestoneFor(
   memexId: string,
@@ -168,22 +195,59 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
   const leftMilestones = left.flatMap((id) => (bindings.has(id) ? [bindings.get(id) as BoundMilestone] : []));
   if (!joined && leftMilestones.length === 0) return { joined: null, left: [] };
 
-  const [spec] = await tx
-    .select({ id: documents.id, handle: documents.handle })
+  const [row] = await tx
+    .select({
+      id: documents.id,
+      handle: documents.handle,
+      title: documents.title,
+      status: documents.status,
+      statusChangedAt: documents.statusChangedAt,
+    })
     .from(documents)
     .where(and(eq(documents.id, change.specId), eq(documents.memexId, change.memexId), eq(documents.docType, "spec")))
     .limit(1);
-  if (!spec) return { joined: null, left: [] };
+  if (!row) return { joined: null, left: [] };
+  const spec = { id: row.id, handle: row.handle };
+  if (joined) await refuseJoiningDone(tx, joined, spec.handle);
 
   const actor = await actorFor(tx, change.ctx);
   const reason = change.reason?.trim() ? change.reason.trim() : null;
   const asRef = (m: BoundMilestone) => ({ id: m.milestoneId, handle: m.handle });
   const rows = [
-    ...leftMilestones.map((m) => eventRow(change.memexId, asRef(m), actor, "spec_left", { spec, reason })),
+    // spec-591 dec-16: a spec_left row keeps the Spec as it was when it left (from_value), so
+    // the Done record can still name it, and tell whether it was Done before Start, once its
+    // documents row is out of reach: a Spec moved to another Memex (done-record.ts readLeft).
+    ...leftMilestones.map((m) =>
+      eventRow(change.memexId, asRef(m), actor, "spec_left", {
+        spec,
+        reason,
+        from: { title: row.title, status: row.status, statusChangedAt: row.statusChangedAt },
+      }),
+    ),
     ...(joined ? [eventRow(change.memexId, asRef(joined), actor, "spec_joined", { spec, reason })] : []),
   ];
   await tx.insert(milestoneEvents).values(rows);
   return { joined, left: leftMilestones };
+}
+
+/**
+ * spec-591 dec-9: refuse a Spec joining a Done milestone, before anything is recorded.
+ * The stage is read through the tag write's transaction, under its shared tag-scope lock,
+ * which Mark done takes EXCLUSIVE: so a join and a Mark done never interleave, and the
+ * stage read here is the committed one.
+ */
+async function refuseJoiningDone(tx: Tx, milestone: BoundMilestone, specHandle: string): Promise<void> {
+  const [row] = await tx
+    .select({ stage: milestones.stage })
+    .from(milestones)
+    .where(eq(milestones.documentId, milestone.milestoneId))
+    .limit(1);
+  if (row?.stage !== "done") return;
+  throw new ConflictError(
+    `${specHandle} can't join ${milestone.handle}: ${milestone.handle} is Done, so no Spec can join it. ` +
+      "Reopen the milestone to change this.",
+    MILESTONE_DONE_CODE,
+  );
 }
 
 /**
@@ -236,9 +300,28 @@ async function tagChangeRefusal(
 }
 
 /**
- * The Memex's tag-scope advisory lock, EXCLUSIVE, for createMilestone (see LOCKS above).
- * The key is services/tags.ts's tagScopeLockKey, character for character.
+ * The Memex-wide tag-scope advisory lock's key: one per Memex, from a stable hash of a
+ * namespaced string, so it collides with no other advisory lock in the codebase. It is
+ * services/tags.ts's tagScopeLockKey, character for character (see LOCKS above); the
+ * milestone module's one copy, used by both helpers below.
+ */
+function tagScopeLockKey(memexId: string): SQL {
+  return sql`hashtextextended(${`memex-tag-scope:${memexId}`}, 0)`;
+}
+
+/**
+ * The Memex's tag-scope advisory lock, EXCLUSIVE (transaction-scoped): createMilestone,
+ * Start and Mark done (see LOCKS above). services/tags.ts's renameTag takes the same lock.
  */
 export async function lockTagScopeExclusive(tx: Tx, memexId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`memex-tag-scope:${memexId}`}, 0))`);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${tagScopeLockKey(memexId)})`);
+}
+
+/**
+ * The same lock SHARED (transaction-scoped), as every tag apply and removal in
+ * services/tags.ts takes it: for a milestone path that must queue behind an exclusive
+ * holder (the archive / restore history hook).
+ */
+export async function lockTagScopeShared(tx: Tx, memexId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${tagScopeLockKey(memexId)})`);
 }

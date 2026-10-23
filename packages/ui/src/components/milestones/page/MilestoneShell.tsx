@@ -1,7 +1,13 @@
 // spec-590 t-16 — the milestone page's shell: the header, the stage bar, and the stage's
-// view. Plan → the Plan view (t-16). Any other stage → the In progress view,
-// `progress/MilestoneProgressView` — the seam t-17 fills by replacing that one file, so
-// this shell never changes for it.
+// view. Plan → the Plan view (t-16). In progress → the In progress view,
+// `progress/MilestoneProgressView` — the seam t-17 filled by replacing that one file.
+//
+// spec-591 t-10: four stages. Sign off → `signoff/MilestoneSignOffView` (t-11), fed
+// `milestone.signOff`; Done → `done/MilestoneDoneView` (t-13), fed `milestone.done`. A
+// read that lacks the stage's view (it should never) gets a note with Try again, never
+// another stage's view. The "How
+// milestones work" button sits beside the stage bar and opens the guide only when pressed
+// (dec-3).
 //
 // No Assistant tab (dec-7, ac-20): the milestone assistant is a later Spec.
 //
@@ -19,10 +25,13 @@ import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useHeaderSlot } from '../../HeaderSlot';
 import { MilestoneHeader } from './MilestoneHeader';
 import { MilestoneStageBar } from './MilestoneStageBar';
+import { MilestoneDoneView } from './done/MilestoneDoneView';
+import { MilestoneGuideButton } from './guide/MilestoneGuideButton';
 import { boardUrlForTag } from './milestoneLinks';
 import { MilestonePlanView } from './plan/MilestonePlanView';
 import type { NewNeedSection } from './plan/need/NeedSections';
 import { MilestoneProgressView } from './progress/MilestoneProgressView';
+import { MilestoneSignOffView } from './signoff/MilestoneSignOffView';
 
 export interface MilestoneShellProps {
   milestone: MilestoneDetail;
@@ -59,6 +68,54 @@ function useOpenOnBoard(milestone: MilestoneDetail) {
   useHeaderSlot(action);
 }
 
+/** The stage's view did not come with the read: say so, and offer a fresh read. */
+function StageViewMissing({ onChanged }: { onChanged: () => void }) {
+  return (
+    <div
+      role="status"
+      data-testid="milestone-stage-view-missing"
+      className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-xs text-secondary"
+    >
+      <span>Couldn't load this stage of the milestone.</span>
+      <button type="button" onClick={onChanged} className="flex-none font-medium text-accent hover:underline">
+        Try again
+      </button>
+    </div>
+  );
+}
+
+type StageViewProps = Pick<MilestoneShellProps, 'milestone' | 'canWrite' | 'onChanged' | 'hold' | 'onAddSection'>;
+
+/** One view per stage. */
+function StageView({ milestone, canWrite, onChanged, hold, onAddSection }: StageViewProps) {
+  switch (milestone.stage) {
+    case 'plan':
+      return (
+        <MilestonePlanView milestone={milestone} canWrite={canWrite} onChanged={onChanged} onAddSection={onAddSection} />
+      );
+    case 'in_progress':
+      return <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />;
+    case 'sign_off':
+      return milestone.signOff ? (
+        <MilestoneSignOffView
+          milestone={milestone}
+          signOff={milestone.signOff}
+          canWrite={canWrite}
+          onChanged={onChanged}
+          hold={hold}
+        />
+      ) : (
+        <StageViewMissing onChanged={onChanged} />
+      );
+    case 'done':
+      return milestone.done ? (
+        <MilestoneDoneView milestone={milestone} done={milestone.done} canWrite={canWrite} onChanged={onChanged} />
+      ) : (
+        <StageViewMissing onChanged={onChanged} />
+      );
+  }
+}
+
 export function MilestoneShell({
   milestone,
   canWrite,
@@ -85,17 +142,17 @@ export function MilestoneShell({
         </div>
       )}
       <MilestoneHeader milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
-      <MilestoneStageBar stage={milestone.stage} />
-      {milestone.stage === 'plan' ? (
-        <MilestonePlanView
-          milestone={milestone}
-          canWrite={canWrite}
-          onChanged={onChanged}
-          onAddSection={onAddSection}
-        />
-      ) : (
-        <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />
-      )}
+      <div data-testid="milestone-stage-row" className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <MilestoneStageBar stage={milestone.stage} />
+        <MilestoneGuideButton stage={milestone.stage} />
+      </div>
+      <StageView
+        milestone={milestone}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        hold={hold}
+        onAddSection={onAddSection}
+      />
     </div>
   );
 }

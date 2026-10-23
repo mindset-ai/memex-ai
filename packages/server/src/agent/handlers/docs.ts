@@ -715,7 +715,8 @@ export const docsTools: ToolSpec[] = [
         );
         // Issue → converted, record promoted_doc_id so the child-done hook resolves
         // it later (ac-24). NOT resolved now — only when the child Spec reaches done.
-        await markIssuePromoted(resolved.memexId, resolved.entity.row.id, child.id);
+        // spec-591 dec-8 (std-32): the promotion is attributed like the Spec it created.
+        await markIssuePromoted(resolved.memexId, resolved.entity.row.id, child.id, reqCtx(ctx));
         await stampDocViewFromMcp(resolved.memexId, child.id, child.version, ctx);
         const childRef = buildDocRef(resolved.slugs, child);
         if (ctx.verbose) {

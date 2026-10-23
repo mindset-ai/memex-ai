@@ -3,7 +3,9 @@
 
 import type {
   MilestoneDetail,
+  MilestoneDoneView,
   MilestonePerson,
+  MilestoneSignOffView,
   MilestoneSpecView,
 } from '../api/milestones';
 
@@ -69,6 +71,56 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     planWarning: null,
     startBlockers: [],
     history: { events: [], total: 0, remaining: 0 },
+    // spec-591: the Done date and the Sign off / Done views, unset before Sign off.
+    doneAt: null,
+    time: null,
+    signOff: null,
+    done: null,
+    ...overrides,
+  };
+}
+
+/** spec-591: a Sign off view with everything settled, as the REST read returns it. */
+export function milestoneSignOff(overrides: Partial<MilestoneSignOffView> = {}): MilestoneSignOffView {
+  return {
+    leftovers: [],
+    outOfScope: [],
+    issues: [],
+    nothingLeftText: 'All Specs are Done.',
+    markDone: { ready: true, specsNotDone: 0, acsNotAccepted: 0, openIssues: 0, blockers: [] },
+    deliveredText: "Delivered 0 · 0 won't do · 0 moved",
+    callout: { title: 'Ready.', body: 'Every Spec is Done and every milestone AC is accepted.', advisory: null },
+    ...overrides,
+  };
+}
+
+/** spec-591: a Done view (the frozen record and its words), as the REST read returns it. */
+export function milestoneDone(overrides: Partial<MilestoneDoneView> = {}): MilestoneDoneView {
+  const doneAt = '2026-10-24T09:00:00.000Z';
+  return {
+    doneAt,
+    record: {
+      doneAt,
+      originalPlan: { targetDate: '2026-10-30', specs: [{ id: 'spec-id-11', handle: 'spec-11' }], acs: [] },
+      delivered: [],
+      doneBeforeStart: [],
+      wontDo: [],
+      moved: [],
+      removed: [],
+      archivedElsewhere: [],
+      issues: { settled: [], open: [] },
+      acs: [],
+      owner: 'Ada Quill',
+      assignees: ['Bo Tamsin'],
+      targetDate: '2026-10-30',
+      time: { elapsedDays: 14, activeDays: 14, reopenCount: 0 },
+    },
+    headline: 'Spring launch delivered 24 Oct 2026, 6 days before target',
+    subline: "Original plan 1 · added 0 · delivered 1 · 0 won't do · 0 moved",
+    rows: { timeline: [], scope: [], descoped: [], issues: [], acceptance: [], people: [] },
+    whatHappensNow:
+      'This milestone is on the Done tab of the Milestones page. Its tag stays on its Specs, so the board filter and this record keep working.',
+    sinceDone: { reopened: [], raised: [], total: 0, text: null },
     ...overrides,
   };
 }

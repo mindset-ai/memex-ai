@@ -13,6 +13,7 @@ import { MILESTONE_MOVE_REASON_MAX } from '../../../../../api/milestones';
 import { TagDialogShell } from '../../../../TagDialogShell';
 import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
+import { reasonProblem } from '../../reasonProblem';
 
 export interface AddReasonDialogProps {
   /** The change, as the list words it ("spec-12 joined the milestone"). */
@@ -20,14 +21,6 @@ export interface AddReasonDialogProps {
   onClose: () => void;
   /** Sends the trimmed reason; a throw is shown in the dialog. */
   onAdd: (reason: string) => Promise<void>;
-}
-
-function reasonProblem(reason: string): string | null {
-  if (reason.length === 0) return 'Give a reason.';
-  if (reason.length > MILESTONE_MOVE_REASON_MAX) {
-    return `A reason must be at most ${MILESTONE_MOVE_REASON_MAX} characters.`;
-  }
-  return null;
 }
 
 export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) {
@@ -41,7 +34,7 @@ export function AddReasonDialog({ what, onClose, onAdd }: AddReasonDialogProps) 
     e.preventDefault();
     if (saving) return;
     const trimmed = reason.trim();
-    const problem = reasonProblem(trimmed);
+    const problem = reasonProblem(trimmed, MILESTONE_MOVE_REASON_MAX);
     setServerError(null);
     setFieldError(problem);
     if (problem) {

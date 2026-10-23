@@ -37,6 +37,7 @@ import type {
 } from './scaffold-model.js';
 import { toolManifest, type ToolManifestEntry, type ToolName } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
+import type { MilestoneStage } from './milestones.js';
 
 // ──────────────────────────────────────────────────────────────────────────
 // PromptBlockNodes — base cross-phase blocks.
@@ -3404,4 +3405,112 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
     verify:
       "ℹ️ You're reopening earlier-phase work while in **verify**. If a check failed and you're fixing it, move the Spec back with `spec({verb:'update', status:'build'})` so the board reflects reality, then return to verify.",
   },
+};
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-591 t-10 — milestones: what to do next at each stage, and the "How
+// milestones work" guide (ac-7, dec-3, dec-9).
+//
+// Cross-boundary prose, so it lives here and nowhere else [per std-15]: the
+// milestone page's guide renders it, and spec-598's agent guidance reads the
+// same next-step lines. The stage names are not repeated here; they are the
+// labels of MILESTONE_STAGES (milestones.ts), the one stage list.
+//
+// Each guide page's callout starts with its stage's next-step line (the same
+// string), then says what the move does and, where there is one, the way back.
+// There is no way back to Plan (dec-9). Plain text only: no markup, no handles,
+// and no line asks anyone to message or remind a person.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** One plain line per stage: what to do next (the Spec's Overview words them). */
+export const MILESTONE_NEXT_STEP_PROSE: Readonly<Record<MilestoneStage, string>> = {
+  plan: 'Write the need and the milestone ACs, add the Specs that already exist, set a target date, then Start milestone.',
+  in_progress: 'Build and verify the Specs in the order of work, and move to Sign off when the work is nearly finished.',
+  sign_off: 'Settle each Spec and issue still open, accept each milestone AC with its evidence, then Mark milestone done.',
+  done: 'Nothing more to do. Reopen it, with a reason, if something it delivered needs more work.',
+};
+
+/**
+ * The guide: one page per stage, deeply readonly. Each page's title is the stage's label
+ * from MILESTONE_STAGES; `lead` is the line under it, `whatHappens` the short list,
+ * `movingOnHeading` the callout's heading ("Afterwards" on Done) and `movingOn` the
+ * callout, one paragraph per line, the first being the stage's next-step line.
+ */
+export const MILESTONE_GUIDE_PROSE = {
+  title: 'How milestones work',
+  intro: 'A milestone moves through four stages. Select a stage to see what happens in it.',
+  whatHappensHeading: 'What happens here',
+  pages: {
+    plan: {
+      lead: 'Say what the milestone is for, and line up the work.',
+      whatHappens: [
+        'Write the need: the problem, who it is for, the goals.',
+        "Add the milestone's acceptance criteria: how the business will know it worked.",
+        "Add the Specs that already exist, and hand the rest to a coding agent to find and draft. A Spec joins by carrying the milestone's tag.",
+        'Name the owner, who is responsible for the milestone, and who is building it.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.plan,
+        'Start milestone records the plan as it stands (the Specs, the ACs and the target date), so later changes show against it. The page lists anything Start still needs.',
+        'A started milestone never goes back to Plan.',
+      ],
+    },
+    in_progress: {
+      lead: 'The Specs get built and verified. Memex keeps the record.',
+      whatHappens: [
+        'Build and verify the Specs, in the order of work.',
+        'Progress updates on its own. Nobody types a status.',
+        'Specs that join, leave or move are recorded as scope changes, with a reason.',
+        'Evidence for the milestone ACs can gather from the start: link the Specs that cover each one, or add a note.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.in_progress,
+        'Move to Sign off needs no reason, and Specs can still be finishing.',
+      ],
+    },
+    sign_off: {
+      lead: 'The owner checks that the milestone is really finished.',
+      whatHappens: [
+        "Settle each Spec that isn't Done: mark it won't do, or move it to another milestone, with a reason.",
+        "Settle each open issue on a Spec in Build, Verify or Done: won't fix, a task on its Spec, or a new Spec.",
+        'Accept each milestone AC with its evidence, or accept it with an exception that stays on the record.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.sign_off,
+        "Mark milestone done unlocks when every Spec is Done and every milestone AC is accepted. Open issues don't block it: you are warned about them first.",
+        'If the work is not finished after all, move it Back to In progress, with a reason.',
+      ],
+    },
+    done: {
+      lead: 'The record of what happened.',
+      whatHappens: [
+        'What was planned, what changed, what was delivered, and who did it.',
+        'How long it took, and how much of that was active time.',
+        'It is listed on the Done tab of the Milestones page.',
+      ],
+      movingOnHeading: 'Afterwards',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.done,
+        "A Done milestone can be reopened, with a reason. It goes back to Sign off, its earlier completion stays in history, and the time it spent Done doesn't count as active time.",
+      ],
+    },
+  },
+} as const satisfies {
+  readonly title: string;
+  readonly intro: string;
+  readonly whatHappensHeading: string;
+  readonly pages: Readonly<
+    Record<
+      MilestoneStage,
+      {
+        readonly lead: string;
+        readonly whatHappens: readonly string[];
+        readonly movingOnHeading: 'Moving on' | 'Afterwards';
+        readonly movingOn: readonly string[];
+      }
+    >
+  >;
 };

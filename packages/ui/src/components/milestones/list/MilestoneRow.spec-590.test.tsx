@@ -46,6 +46,9 @@ function item(overrides: Partial<MilestoneListItem> = {}): MilestoneListItem {
     specCounts: NO_SPECS,
     specsDone: { done: 0, total: 0, doneEarlier: 0 },
     statusText: 'No Specs yet',
+    // spec-591: not Done, so no completion and no Done tab summary.
+    doneAt: null,
+    done: null,
     ...overrides,
   };
 }
@@ -94,7 +97,8 @@ describe('spec-590 t-28: stage pips', () => {
     const plan = renderRow({ stage: 'plan' });
     const pips = within(plan).getAllByTestId('milestone-stage-pip');
     expect(pips).toHaveLength(MILESTONE_STAGES.length);
-    expect(pips.map((p) => p.dataset.filled)).toEqual(['true', 'false']);
+    // spec-591 grew the shared list to Sign off and Done: Plan fills the first of four.
+    expect(pips.map((p) => p.dataset.filled)).toEqual(['true', 'false', 'false', 'false']);
     expect(within(plan).getByTestId('milestone-row-stage')).toHaveTextContent('Plan');
   });
 
@@ -102,7 +106,7 @@ describe('spec-590 t-28: stage pips', () => {
     tagAc(AC_7);
     const row = renderRow({ stage: 'in_progress', statusText: '9 days to target' });
     const pips = within(row).getAllByTestId('milestone-stage-pip');
-    expect(pips.map((p) => p.dataset.filled)).toEqual(['true', 'true']);
+    expect(pips.map((p) => p.dataset.filled)).toEqual(['true', 'true', 'false', 'false']);
     expect(within(row).getByTestId('milestone-row-stage')).toHaveTextContent('In progress');
   });
 

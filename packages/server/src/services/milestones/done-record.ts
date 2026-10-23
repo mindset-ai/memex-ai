@@ -1,0 +1,583 @@
+// spec-591 t-2 — the Done record (dec-10) and a milestone's time (dec-9).
+//
+// THE RECORD is a snapshot, built once in the Mark done transaction from the milestone's
+// history (milestone_events) and its current rows, and written to milestones.done_record
+// with done_at. It is never rewritten: a later Spec reopen, restore or leave changes
+// nothing in it (the "Since Done" read flags those). Reopen clears it; the copy in the
+// `stage_changed → done` history row is how an earlier completion stays readable.
+//
+// THE COLUMN is typed `object` at the db-schema boundary (schema.ts cannot import
+// @memex/shared). `doneRecordColumn` is the ONE typed accessor: every read and write of
+// done_record in this module goes through it, as a DoneRecord.
+//
+// TIME (dec-9) is worked out per read from the milestone's few stage_changed rows: elapsed
+// is Start → until (the current Done, or now for a live read); active is elapsed less every
+// interval spent Done before a reopen; the reopen count is the done → sign_off moves.
+//
+// Cost (std-39): a handful of small queries, each keyed by the milestone or its member
+// Specs (indexed), run once per Mark done. None is per row of anything.
+
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { DoneRecord, DoneRecordSpec } from "@memex/shared";
+import {
+  documentTags,
+  documents,
+  issues,
+  milestoneAcEvidence,
+  milestoneAcSpecs,
+  milestoneAcs,
+  milestoneAssignees,
+  milestoneEvents,
+  milestones,
+  users,
+  type MilestoneOriginalPlan,
+} from "../../db/schema.js";
+import { actorName } from "../actor.js";
+import { specDoneBeforeStartSql } from "./done-before-start.js";
+import type { LockedMilestone, Tx } from "./write-context.js";
+
+const DAY_MS = 86_400_000;
+
+// ── the typed accessor ──────────────────────────────────────────────────────
+
+/** The one way this module reads or writes milestones.done_record (typed `object` in schema.ts). */
+export const doneRecordColumn = {
+  read(value: object | null | undefined): DoneRecord | null {
+    return (value ?? null) as DoneRecord | null;
+  },
+  write(record: DoneRecord): object {
+    return record;
+  },
+} as const;
+
+// ── time ────────────────────────────────────────────────────────────────────
+
+/** One stage move as its stage_changed row records it. */
+export interface StageMove {
+  readonly from: string;
+  readonly to: string;
+  readonly at: Date;
+  /** The move's reason (always set on a backward move, dec-9); absent on a synthetic move. */
+  readonly reason?: string | null;
+  /** Who made it (the std-32 display snapshot). */
+  readonly by?: string | null;
+}
+
+/**
+ * dec-9: elapsed (Start → `until`), active (elapsed less every interval spent Done before
+ * a reopen) and the reopen count, in whole days. `until` is the current Done for the
+ * record, or now for a live read; a milestone that is Done now stops at its current Done
+ * ("Elapsed is Start → the current Done"), whatever `until` says. Moves may arrive in any
+ * order.
+ */
+export function computeMilestoneTime(startedAt: Date, moves: readonly StageMove[], asOf: Date): DoneRecord["time"] {
+  const ordered = [...moves].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const last = ordered[ordered.length - 1];
+  const until = last?.to === "done" && last.at.getTime() < asOf.getTime() ? last.at : asOf;
+  let deadMs = 0;
+  let doneSince: number | null = null;
+  let reopenCount = 0;
+  for (const m of ordered) {
+    const t = Math.min(m.at.getTime(), until.getTime());
+    if (m.to === "done") doneSince = t;
+    if (m.from === "done") {
+      if (doneSince !== null) deadMs += t - doneSince;
+      doneSince = null;
+      if (m.to === "sign_off") reopenCount += 1;
+    }
+  }
+  if (doneSince !== null) deadMs += until.getTime() - doneSince;
+  const elapsedMs = Math.max(0, until.getTime() - startedAt.getTime());
+  const activeMs = Math.max(0, elapsedMs - deadMs);
+  return { elapsedDays: Math.floor(elapsedMs / DAY_MS), activeDays: Math.floor(activeMs / DAY_MS), reopenCount };
+}
+
+type Reader = Pick<Tx, "select">;
+
+/**
+ * The milestone's stage moves, oldest first, with each move's reason and who made it (a
+ * handful of rows; indexed by milestone). The reads (t-6) name a reopen's reason from them.
+ */
+export async function readStageMoves(reader: Reader, milestoneId: string): Promise<StageMove[]> {
+  const rows = await reader
+    .select({
+      from: milestoneEvents.fromValue,
+      to: milestoneEvents.toValue,
+      at: milestoneEvents.createdAt,
+      reason: milestoneEvents.reason,
+      by: milestoneEvents.actorName,
+    })
+    .from(milestoneEvents)
+    .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "stage_changed")))
+    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+  return rows.map((r) => ({ from: stageOf(r.from), to: stageOf(r.to), at: r.at, reason: r.reason, by: r.by }));
+}
+
+function stageOf(value: unknown): string {
+  const stage = (value as { stage?: unknown } | null)?.stage;
+  return typeof stage === "string" ? stage : "";
+}
+
+// ── the record ──────────────────────────────────────────────────────────────
+
+interface MemberRow {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  readonly status: string;
+  readonly archivedAt: Date | null;
+  readonly archiveReason: string | null;
+  readonly archivedByName: string | null;
+  /** Archived before Start: never in the original plan, so not a change to it. */
+  readonly archivedBeforeStart: boolean;
+  /** spec-590 dec-2: Done before Start, so shown and never counted (the shared predicate). */
+  readonly doneBeforeStart: boolean;
+}
+
+/** The milestone's started_at, read in SQL so comparisons keep its full precision. */
+const startedAtOf = (milestoneId: string) =>
+  sql`(SELECT ms.started_at FROM milestones ms WHERE ms.document_id = ${milestoneId}::uuid)`;
+
+/** Every Spec carrying the milestone's tag now, archived ones included, by handle. */
+async function readMembers(tx: Tx, memexId: string, m: Pick<LockedMilestone, "id" | "tagId">): Promise<MemberRow[]> {
+  return tx
+    .select({
+      id: documents.id,
+      handle: documents.handle,
+      title: documents.title,
+      status: documents.status,
+      archivedAt: documents.archivedAt,
+      archiveReason: documents.archiveReason,
+      archivedByName: documents.archivedByName,
+      archivedBeforeStart: sql<boolean>`coalesce(${documents.archivedAt} < ${startedAtOf(m.id)}, false)`,
+      doneBeforeStart: specDoneBeforeStartSql(documents, startedAtOf(m.id)),
+    })
+    .from(documentTags)
+    .innerJoin(documents, and(eq(documents.id, documentTags.docId), eq(documents.memexId, documentTags.memexId)))
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.tagId, m.tagId), eq(documents.docType, "spec")))
+    .orderBy(asc(documents.handle));
+}
+
+const specOf = (r: { id: string; handle: string; title: string }): DoneRecordSpec => ({
+  id: r.id,
+  handle: r.handle,
+  title: r.title,
+});
+
+interface ArchiveEvent {
+  readonly via: unknown;
+  readonly reason: string | null;
+  readonly by: string | null;
+}
+
+/**
+ * Each archived member's latest `spec_archived` row here since Start (t-5's hook; its
+ * to_value carries `via: 'wont_do' | 'archive'`). Won't do at sign-off is the archive whose
+ * latest row says `via: 'wont_do'`; every other one was archived elsewhere. Only changes
+ * after Start count, because the original plan is taken at Start: a member with no
+ * spec_archived row since Start (every archive by any route writes one) is left out.
+ */
+async function latestArchiveEvents(
+  tx: Tx,
+  milestoneId: string,
+  specIds: readonly string[],
+): Promise<Map<string, ArchiveEvent>> {
+  if (specIds.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      specId: milestoneEvents.specId,
+      to: milestoneEvents.toValue,
+      reason: milestoneEvents.reason,
+      by: milestoneEvents.actorName,
+    })
+    .from(milestoneEvents)
+    .where(
+      and(
+        eq(milestoneEvents.milestoneId, milestoneId),
+        eq(milestoneEvents.kind, "spec_archived"),
+        inArray(milestoneEvents.specId, [...specIds]),
+        sql`${milestoneEvents.createdAt} >= ${startedAtOf(milestoneId)}`,
+      ),
+    )
+    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+  const out = new Map<string, ArchiveEvent>();
+  for (const r of rows) {
+    if (r.specId) out.set(r.specId, { via: (r.to as { via?: unknown } | null)?.via, reason: r.reason, by: r.by });
+  }
+  return out;
+}
+
+function splitArchived(
+  archived: readonly MemberRow[],
+  events: ReadonlyMap<string, ArchiveEvent>,
+): Pick<DoneRecord, "wontDo" | "archivedElsewhere"> {
+  const wontDo: DoneRecord["wontDo"] = [];
+  const archivedElsewhere: DoneRecord["archivedElsewhere"] = [];
+  for (const s of archived) {
+    const ev = events.get(s.id);
+    const reason = ev?.reason ?? s.archiveReason;
+    const by = ev?.by ?? s.archivedByName;
+    if (ev?.via === "wont_do") wontDo.push({ ...specOf(s), reason: reason ?? "", by });
+    else archivedElsewhere.push({ ...specOf(s), reason, by });
+  }
+  return { wontDo, archivedElsewhere };
+}
+
+/**
+ * Specs that LEFT the milestone's scope since Start, no longer carrying the tag, whose
+ * latest scope row here is a spec_left:
+ * - MOVED to another milestone when that spec_left was made by the same tag write as a
+ *   spec_joined on another milestone. A move ("Move here", or re-tagging within the
+ *   milestone group) is one transaction in the tag service that writes both rows
+ *   (recordScopeChange), and both take created_at = now(), the transaction's start time;
+ *   so the pair is matched on Spec and created_at, in SQL, at full precision.
+ * - REMOVED (dec-15) when it was a plain tag removal, a spec_left alone. Archived or not:
+ *   the removal is what took it out of this milestone, so a Spec removed and then
+ *   archived (or archived, then removed) is listed here, never dropped. An archived Spec
+ *   that keeps the tag is a member, so it is in won't do or archived elsewhere instead.
+ *   A Spec moved to another Memex is removed too (spec-591 dec-16): the move takes its tag
+ *   off through the tag service, with the reason "moved to another Memex". Its documents
+ *   row is now the other Memex's, so it is not joined here (nor visible, under RLS): it is
+ *   named by the handle the spec_left row recorded and the title (and judged Done before
+ *   Start by the status) its from_value kept; a row written before that falls back to the
+ *   handle for the title.
+ * Both are Specs in scope since Start (in the original plan, or added after Start).
+ * The reason, and who removed it, are on the spec_left row. Only scope rows since Start
+ * count: a Spec that left during Plan was never in the original plan, so it did not leave
+ * it. A Spec that left and was added back is a member again, so it is in neither.
+ */
+// readLeft's aliases, for the shared done-before-start predicate: a Spec Done before Start
+// was never counted, so leaving is not a move out of the plan (spec-590 dec-2).
+// A Spec moved to another Memex has no documents row here: its spec_left row's from_value
+// holds its status as it left (spec-591 dec-16), so Done before Start still excludes it.
+const LEFT_SPEC = {
+  status: sql.raw("COALESCE(d.status, e.from_value->>'status')"),
+  statusChangedAt: sql.raw("COALESCE(d.status_changed_at, (e.from_value->>'statusChangedAt')::timestamptz)"),
+};
+
+// A Spec moved FROM the plan only if it was in scope after Start: in the original plan, or
+// joined here after Start. A Spec that was Done before Start (so never in the plan) and is
+// reopened elsewhere after leaving no longer meets the Done-before-Start predicate on its
+// current status; this keeps it out of "moved" all the same (spec-590 dec-2).
+const inScopeSinceStart = (milestoneId: string) => sql`(
+         e.spec_id::text IN (
+           SELECT p->>'id' FROM milestones pm, jsonb_array_elements(pm.original_plan->'specs') p
+            WHERE pm.document_id = ${milestoneId}::uuid)
+         OR EXISTS (
+           SELECT 1 FROM milestone_events jn
+            WHERE jn.memex_id = e.memex_id AND jn.milestone_id = e.milestone_id
+              AND jn.kind = 'spec_joined' AND jn.spec_id = e.spec_id
+              AND jn.created_at >= ${startedAtOf(milestoneId)}))`;
+
+async function readLeft(
+  tx: Tx,
+  memexId: string,
+  milestoneId: string,
+  memberIds: readonly string[],
+): Promise<Pick<DoneRecord, "moved" | "removed">> {
+  const notMember =
+    memberIds.length === 0
+      ? sql`TRUE`
+      : sql`e.spec_id NOT IN (${sql.join(memberIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
+  const rows = (await tx.execute(sql`
+    SELECT DISTINCT ON (e.spec_id)
+           e.spec_id AS "specId", e.kind, e.reason, e.actor_name AS "by",
+           COALESCE(d.handle, e.spec_handle) AS handle,
+           COALESCE(d.title, e.from_value->>'title', e.spec_handle) AS title,
+           j.milestone_handle AS "toMilestone"
+      FROM milestone_events e
+      LEFT JOIN documents d ON d.id = e.spec_id AND d.memex_id = e.memex_id
+      LEFT JOIN LATERAL (
+            SELECT o.milestone_handle
+              FROM milestone_events o
+             WHERE o.memex_id = e.memex_id
+               AND o.kind = 'spec_joined'
+               AND o.spec_id = e.spec_id
+               AND o.created_at = e.created_at
+               AND o.milestone_id IS DISTINCT FROM e.milestone_id
+             ORDER BY o.id DESC
+             LIMIT 1
+           ) j ON TRUE
+     WHERE e.memex_id = ${memexId}::uuid
+       AND e.milestone_id = ${milestoneId}::uuid
+       AND e.kind IN ('spec_joined', 'spec_left')
+       AND e.spec_id IS NOT NULL
+       AND e.created_at >= ${startedAtOf(milestoneId)}
+       AND ${notMember}
+       AND NOT COALESCE(${specDoneBeforeStartSql(LEFT_SPEC, startedAtOf(milestoneId))}, FALSE)
+       AND ${inScopeSinceStart(milestoneId)}
+     ORDER BY e.spec_id, e.created_at DESC, e.id DESC`)) as unknown as Array<{
+    specId: string;
+    kind: string;
+    reason: string | null;
+    by: string | null;
+    handle: string;
+    title: string;
+    toMilestone: string | null;
+  }>;
+  const left = rows
+    .filter((r) => r.kind === "spec_left")
+    .sort((a, b) => a.handle.localeCompare(b.handle, "en", { numeric: true }));
+  const spec = (r: (typeof left)[number]) => specOf({ id: r.specId, handle: r.handle, title: r.title });
+  return {
+    moved: left
+      .filter((r) => r.toMilestone !== null)
+      .map((r) => ({ ...spec(r), toMilestone: r.toMilestone as string, reason: r.reason })),
+    removed: left
+      .filter((r) => r.toMilestone === null)
+      .map((r) => ({ ...spec(r), reason: r.reason, by: r.by })),
+  };
+}
+
+/** An issue on a member Spec, as the sign-off read lists it. */
+export interface IssueOnSpec {
+  readonly id: string;
+  readonly issue: string;
+  readonly onSpec: string;
+  readonly title: string;
+  readonly type: string;
+  readonly status: string;
+}
+
+/**
+ * The issues on the given Specs (retired ones excluded), in Spec then issue order: every
+ * open one, plus exactly the `settled` ones named (`issue-N` on a Spec handle), whatever
+ * their status now. ONE query; the settled pairs bound it, so no closed issue the
+ * milestone never settled is read (std-39).
+ */
+export async function readIssuesOnSpecs(
+  reader: Reader,
+  memexId: string,
+  specs: ReadonlyArray<{ id: string; handle: string }>,
+  settled: ReadonlyArray<{ issue: string; onSpec: string }> = [],
+): Promise<IssueOnSpec[]> {
+  if (specs.length === 0) return [];
+  const handleOf = new Map(specs.map((s) => [s.id, s.handle]));
+  const idOf = new Map(specs.map((s) => [s.handle, s.id]));
+  const pairs = settled.flatMap((p) => {
+    const docId = idOf.get(p.onSpec);
+    const seq = Number(p.issue.replace(/^issue-/, ""));
+    return docId && Number.isSafeInteger(seq) ? [sql`(${docId}::uuid, ${seq}::int)`] : [];
+  });
+  const named = pairs.length > 0 ? sql`(${issues.docId}, ${issues.seq}) IN (${sql.join(pairs, sql`, `)})` : sql`FALSE`;
+  const rows = await reader
+    .select({
+      id: issues.id,
+      seq: issues.seq,
+      docId: issues.docId,
+      title: issues.title,
+      type: issues.type,
+      status: issues.status,
+    })
+    .from(issues)
+    .where(
+      and(
+        eq(issues.memexId, memexId),
+        inArray(issues.docId, [...handleOf.keys()]),
+        sql`(${issues.status} = 'open' OR ${named})`,
+        isNull(issues.retiredAtVersion),
+      ),
+    )
+    .orderBy(asc(issues.docId), asc(issues.seq));
+  return rows
+    .map((r) => ({
+      id: r.id,
+      issue: `issue-${r.seq}`,
+      onSpec: handleOf.get(r.docId) as string,
+      title: r.title,
+      type: r.type,
+      status: r.status,
+    }))
+    .sort(
+      (a, b) =>
+        a.onSpec.localeCompare(b.onSpec, "en", { numeric: true }) || a.issue.localeCompare(b.issue, "en", { numeric: true }),
+    );
+}
+
+/** Open issues on the given Specs, as `issue-N on spec-M` (retired ones excluded). */
+export async function readOpenIssues(
+  reader: Reader,
+  memexId: string,
+  specs: ReadonlyArray<{ id: string; handle: string }>,
+): Promise<Array<{ issue: string; onSpec: string; title: string }>> {
+  const rows = await readIssuesOnSpecs(reader, memexId, specs);
+  return rows.map(({ issue, onSpec, title }) => ({ issue, onSpec, title }));
+}
+
+/** A settled issue as its history row records it, a new Spec's destination milestone included. */
+export type SettledIssue = DoneRecord["issues"]["settled"][number];
+
+/** t-4's issue_settled rows here, the latest per issue (`onSpec/issue`), oldest first. */
+export async function readSettledRows(reader: Reader, milestoneId: string): Promise<SettledIssue[]> {
+  const rows = await reader
+    .select({ spec: milestoneEvents.specHandle, to: milestoneEvents.toValue, reason: milestoneEvents.reason })
+    .from(milestoneEvents)
+    .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "issue_settled")))
+    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+  const latest = new Map<string, SettledIssue>();
+  for (const r of rows) {
+    const to = (r.to ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown };
+    if (typeof to.issue !== "string" || !isSettleAction(to.action)) continue;
+    const onSpec = r.spec ?? "";
+    latest.set(`${onSpec}/${to.issue}`, {
+      issue: to.issue,
+      onSpec,
+      action: to.action,
+      reason: r.reason,
+      task: typeof to.task === "string" ? to.task : null,
+      spec: typeof to.spec === "string" ? to.spec : null,
+      milestone: to.action === "spec" && typeof to.milestone === "string" ? to.milestone : null,
+    });
+  }
+  return [...latest.values()];
+}
+
+/** The settled rows whose issue is not open again (an issue open again reads as open). */
+export function stillSettled<T extends { issue: string; onSpec: string }>(
+  settled: readonly T[],
+  open: ReadonlyArray<{ issue: string; onSpec: string }>,
+): T[] {
+  const stillOpen = new Set(open.map((o) => `${o.onSpec}/${o.issue}`));
+  return settled.filter((s) => !stillOpen.has(`${s.onSpec}/${s.issue}`));
+}
+
+/** The record's settled issues: the latest row per issue, not open again, in the record's shape. */
+async function readSettledIssues(
+  tx: Tx,
+  milestoneId: string,
+  open: ReadonlyArray<{ issue: string; onSpec: string }>,
+): Promise<SettledIssue[]> {
+  return stillSettled(await readSettledRows(tx, milestoneId), open);
+}
+
+function isSettleAction(v: unknown): v is SettledIssue["action"] {
+  return v === "wont_fix" || v === "task" || v === "spec";
+}
+
+/** Each milestone AC with its acceptance, covering Specs and live evidence count. */
+async function readAcs(tx: Tx, memexId: string, milestoneId: string): Promise<DoneRecord["acs"]> {
+  const acs = await tx
+    .select()
+    .from(milestoneAcs)
+    .where(and(eq(milestoneAcs.milestoneId, milestoneId), eq(milestoneAcs.memexId, memexId)))
+    .orderBy(asc(milestoneAcs.seq));
+  if (acs.length === 0) return [];
+  const ids = acs.map((a) => a.id);
+  const covers = await tx
+    .select({ acId: milestoneAcSpecs.milestoneAcId, handle: documents.handle })
+    .from(milestoneAcSpecs)
+    .innerJoin(documents, and(eq(documents.id, milestoneAcSpecs.specId), eq(documents.memexId, milestoneAcSpecs.memexId)))
+    .where(inArray(milestoneAcSpecs.milestoneAcId, ids));
+  const notes = await tx
+    .select({ acId: milestoneAcEvidence.milestoneAcId, n: sql<number>`count(*)::int` })
+    .from(milestoneAcEvidence)
+    .where(and(inArray(milestoneAcEvidence.milestoneAcId, ids), isNull(milestoneAcEvidence.removedAt)))
+    .groupBy(milestoneAcEvidence.milestoneAcId);
+  const notesOf = new Map(notes.map((n) => [n.acId, n.n]));
+  return acs.map((a) => ({
+    seq: a.seq,
+    statement: a.statement,
+    acceptedBy: a.acceptedBy,
+    // Mark done refuses an unaccepted AC, so accepted_at is set for every AC here.
+    acceptedAt: (a.acceptedAt as Date).toISOString(),
+    note: a.note,
+    exception: a.exception,
+    coveringSpecs: covers
+      .filter((c) => c.acId === a.id)
+      .map((c) => c.handle)
+      .sort((x, y) => x.localeCompare(y, "en", { numeric: true })),
+    evidenceNotes: notesOf.get(a.id) ?? 0,
+  }));
+}
+
+/** The owner's and assignees' display names (std-32 snapshots), and the original plan. */
+async function readPeopleAndPlan(tx: Tx, milestoneId: string) {
+  const [row] = await tx
+    .select({ plan: milestones.originalPlan, name: users.name, email: users.email })
+    .from(milestones)
+    .leftJoin(users, eq(users.id, milestones.ownerUserId))
+    .where(eq(milestones.documentId, milestoneId));
+  const assignees = await tx
+    .select({ name: users.name, email: users.email })
+    .from(milestoneAssignees)
+    .innerJoin(users, eq(users.id, milestoneAssignees.userId))
+    .where(eq(milestoneAssignees.milestoneId, milestoneId))
+    .orderBy(asc(milestoneAssignees.addedAt), asc(milestoneAssignees.userId));
+  return {
+    originalPlan: row.plan as MilestoneOriginalPlan,
+    owner: row.email !== null ? actorName({ name: row.name, email: row.email }) : null,
+    assignees: assignees.map((a) => actorName(a)),
+  };
+}
+
+/** What has left the milestone's scope since Start, and the live members it still has. */
+export interface Descoped
+  extends Pick<DoneRecord, "wontDo" | "archivedElsewhere" | "moved" | "removed" | "doneBeforeStart"> {
+  /** Every Spec carrying the tag and not archived, by handle. */
+  readonly live: ReadonlyArray<{ id: string; handle: string; title: string; status: string; doneBeforeStart: boolean }>;
+}
+
+/**
+ * The Done record's scope buckets, read once for the record AND for sign-off's Out of
+ * scope list (t-6), so the two can never disagree: won't do and archived elsewhere (each
+ * member archived since Start, told apart by its latest spec_archived row), moved (a
+ * spec_left paired with a spec_joined elsewhere) and removed (a plain spec_left, dec-15;
+ * the same rows as moved). Up to three queries, none per Spec.
+ */
+export async function readDescoped(
+  tx: Tx,
+  memexId: string,
+  m: Pick<LockedMilestone, "id" | "tagId">,
+): Promise<Descoped> {
+  const members = await readMembers(tx, memexId, m);
+  const live = members.filter((s) => s.archivedAt === null);
+  // A Spec Done before Start was never counted (spec-590 dec-2): archiving it is not a
+  // change to the plan, so it is in no archived bucket.
+  const archivedSinceStart = members.filter((s) => s.archivedAt !== null && !s.archivedBeforeStart && !s.doneBeforeStart);
+  const archiveEvents = await latestArchiveEvents(tx, m.id, archivedSinceStart.map((s) => s.id));
+  const archived = archivedSinceStart.filter((s) => archiveEvents.has(s.id));
+  return {
+    live,
+    doneBeforeStart: live.filter((s) => s.doneBeforeStart).map(specOf),
+    ...splitArchived(archived, archiveEvents),
+    ...(await readLeft(tx, memexId, m.id, members.map((s) => s.id))),
+  };
+}
+
+/**
+ * Build the Done record for `m` at `doneAt`, inside the Mark done transaction (after its
+ * locks and its readiness check). Read-only; the caller writes it with done_at and the
+ * stage, and copies it into the stage_changed row.
+ */
+export async function buildDoneRecord(
+  tx: Tx,
+  memexId: string,
+  m: LockedMilestone,
+  doneAt: { readonly at: Date; readonly iso: string },
+): Promise<DoneRecord> {
+  const startedAt = m.startedAt as Date;
+  const { live, wontDo, archivedElsewhere, moved, removed, doneBeforeStart } = await readDescoped(tx, memexId, m);
+  const open = await readOpenIssues(tx, memexId, live);
+  const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
+  const moves = await readStageMoves(tx, m.id);
+  return {
+    doneAt: doneAt.iso,
+    originalPlan,
+    // Counted live members only: a Spec Done before Start is shown in its own bucket.
+    delivered: live.filter((s) => !s.doneBeforeStart).map(specOf),
+    doneBeforeStart,
+    wontDo,
+    moved,
+    removed,
+    archivedElsewhere,
+    issues: {
+      settled: await readSettledIssues(tx, m.id, open),
+      open: open.map(({ issue, onSpec }) => ({ issue, onSpec })),
+    },
+    acs: await readAcs(tx, memexId, m.id),
+    owner,
+    assignees,
+    targetDate: m.targetDate as string,
+    time: computeMilestoneTime(startedAt, [...moves, { from: "sign_off", to: "done", at: doneAt.at }], doneAt.at),
+  };
+}

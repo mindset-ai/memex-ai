@@ -92,7 +92,7 @@ import { documentTags, documents, milestones } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
-import { milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
+import { assertNotDone, lockMilestone, milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
 
 export interface MilestoneOrdered {
   /** The milestone's documents.id. */
@@ -131,7 +131,7 @@ function validateList(specHandles: readonly string[]): void {
 /** The live milestone and its not-Done members in board order, or not-found. */
 async function readOrder(reader: Reader, memexId: string, handle: string): Promise<OrderState> {
   const [milestone] = await reader
-    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId })
+    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
     .where(
@@ -143,6 +143,9 @@ async function readOrder(reader: Reader, memexId: string, handle: string): Promi
       ),
     );
   if (!milestone) throw milestoneNotFound(handle);
+  // spec-591 dec-9: a Done milestone's order of work is part of its record. Checked on
+  // both reads, the no-op preview and the one under the Spec locks.
+  assertNotDone(milestone, "the order of its Specs");
   const rows = await reader
     .select({ id: documents.id, handle: documents.handle, boardKey: documents.boardKey })
     .from(documentTags)
@@ -265,6 +268,12 @@ export async function reorderMilestoneSpecs(
     const actor = await resolveWriteActor(ctx);
     return mutate(ctx, key, () =>
       db.transaction(async (tx): Promise<MilestoneOrdered> => {
+        // The milestone row first (spec-591): Mark done holds it FOR NO KEY UPDATE while it
+        // checks and freezes the record, so an order can't land between that check and its
+        // commit; and a Done milestone is refused under the lock. Lock order: milestone row,
+        // then Spec rows; Mark done locks no Spec row, and the tag path takes only KEY SHARE
+        // on the milestone row (its history FK), which this lock doesn't conflict with.
+        assertNotDone(await lockMilestone(tx, memexId, handle), "the order of its Specs");
         // Lock the members as read, in id order, then re-read under the locks: the list
         // was checked against `seen`, so if membership has changed since, the re-check
         // below refuses with the list as it now stands.

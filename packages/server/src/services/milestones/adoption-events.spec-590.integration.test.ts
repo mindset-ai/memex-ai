@@ -33,8 +33,15 @@ import {
 const AC40 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-40";
 const AC57 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-57";
 
+// spec-591 t-15: the sign-off outcomes are driven through the stage machine, and pinned,
+// by adoption-events.spec-591.integration.test.ts. This file drives spec-590's writes only,
+// so it leaves those three out and stays exact about the rest.
+const SIGN_OFF_OUTCOMES = new Set(["milestone.signed_off", "milestone.done", "milestone.reopened"]);
+
 // The milestone back-end names, read from the registry (never restated here).
-const REGISTERED_MILESTONE_OUTCOMES = BACKEND_EVENT_NAMES.filter((n) => n.startsWith("milestone."));
+const REGISTERED_MILESTONE_OUTCOMES = BACKEND_EVENT_NAMES.filter(
+  (n) => n.startsWith("milestone.") && !SIGN_OFF_OUTCOMES.has(n),
+);
 
 const TITLE = "Adoption events fixture";
 

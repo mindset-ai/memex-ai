@@ -80,6 +80,9 @@ versa.
 - `milestone.spec_added` — A Spec was added to a milestone from the milestone page's Spec search (spec-590): Add for a Spec in no milestone, or Move here (with a reason) for a Spec in another milestone. props.via (search | move_here). Records the intent; the outcome is the tag write's milestone.spec_joined bus event. Never the Spec's handle, the search text or the reason.
 - `milestone.order_drag` — A Spec was moved in the milestone page's Order of work (spec-590): dragged, or moved with its menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is the off-timeline spec_placement bus event. No props — never a position, key or handle.
 - `milestones.rerank_drag` — A milestone was re-ranked on the Milestones page (spec-590): dragged, or moved with its row menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is milestone.ranked. No props — never a position, key or handle.
+- `milestone.guide_opened` — The 'How milestones work' guide was opened from its button beside the milestone page's stage bar (spec-591 dec-3; it opens only from that button). props.stage (plan | in_progress | sign_off | done), the milestone's stage when it was opened. Nothing else.
+- `milestone.ac_accepted` — A milestone AC was accepted on the milestone page at sign-off (spec-591 dec-7), people only. props.with_exception (bool — whether it was accepted with an exception). Records the intent; never the AC's statement, the exception or the note.
+- `milestone.leftover_settled` — A leftover was settled from the milestone's Sign off view (spec-591 dec-12): a Spec marked won't do or moved to another milestone, or an issue closed won't fix or converted to a task or a new Spec. props.kind (wont_do | move | wont_fix | task | spec). Records the intent; never a handle, a title, the destination or the reason.
 
 ## Back-end outcomes (whitelisted `mutate()` events, dec-8)
 
@@ -93,6 +96,9 @@ versa.
 - `milestone.started` — A milestone was started, Plan → In progress, recording its original plan (spec-590). People only — no MCP verb. props.handle (ms-N).
 - `milestone.ranked` — A milestone moved in the Memex's milestone ranking (spec-590): to the top, or before / after another, from the Milestones page or `milestone rank`. A rank that changes nothing emits nothing. props.handle (ms-N); props.from / props.to are its 1-based positions among live milestones before and after (counts, never a key).
 - `milestone.archived` — A milestone was archived (spec-590); milestones are archived, never hard-deleted. props.handle (ms-N).
+- `milestone.signed_off` — A milestone moved from In progress to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (in_progress → sign_off).
+- `milestone.done` — A milestone was marked done, Sign off → Done, freezing its Done record (spec-591 dec-6, dec-10). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (sign_off → done).
+- `milestone.reopened` — A Done milestone was reopened, with a reason, back to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (done → sign_off). Never the reason.
 
 ## Direct-path user-scoped funnel events (spec-297 dec-1)
 

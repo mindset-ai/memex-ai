@@ -35,6 +35,18 @@ const FRONTEND: readonly RegisteredEventName[] = [
   "milestones.rerank_drag",
 ];
 
+// spec-591 t-15 added the sign-off events; its own file
+// (usage-events-registry.spec-591.test.ts) pins them. They are listed here only so the
+// exact-set check below stays exact rather than becoming a subset check.
+const LATER_SPECS: readonly RegisteredEventName[] = [
+  "milestone.signed_off",
+  "milestone.done",
+  "milestone.reopened",
+  "milestone.guide_opened",
+  "milestone.ac_accepted",
+  "milestone.leftover_settled",
+];
+
 const markdown = readFileSync(fileURLToPath(new URL("../EVENT-STANDARD.md", import.meta.url)), "utf8");
 
 /** The bulleted event names under one `## ` heading of EVENT-STANDARD.md. */
@@ -71,7 +83,7 @@ describe("spec-590 milestone adoption events (std-35)", () => {
     const milestoneNames = USAGE_EVENT_REGISTRY.map((e) => e.name).filter((n) =>
       /^(milestones?\.|settings\.milestones_)/.test(n),
     );
-    expect(new Set(milestoneNames)).toEqual(new Set([...BACKEND, ...FRONTEND]));
+    expect(new Set(milestoneNames)).toEqual(new Set([...BACKEND, ...FRONTEND, ...LATER_SPECS]));
   });
 
   // Pins description wording only (a regex over prose), so it carries no AC tag.

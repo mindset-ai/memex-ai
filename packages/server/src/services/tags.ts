@@ -326,12 +326,18 @@ async function currentScope(tx: Tx, memexId: string, tagId: string): Promise<str
  * Returns what the post-commit placement needs to know about the row, or null when it
  * is not in this Memex (the caller decides whether that is a not-found or a no-op).
  */
-async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<LockedSpec | null> {
+async function lockSpecRow(
+  tx: Tx,
+  memexId: string,
+  docId: string,
+  // spec-591 dec-16: removeAllTagsWithin alone asks for "update" (the lock move_doc takes).
+  strength: "no key update" | "update" = "no key update",
+): Promise<LockedSpec | null> {
   const [row] = await tx
     .select({ id: documents.id, handle: documents.handle, archivedAt: documents.archivedAt })
     .from(documents)
     .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
-    .for("no key update");
+    .for(strength);
   return row ? { id: row.id, handle: row.handle, archived: row.archivedAt !== null } : null;
 }
 
@@ -605,6 +611,83 @@ export async function removeTagFromDoc(
             reason: opts.reason,
           });
           return { value: { removed: deleted.length }, spec, recorded };
+        }),
+    );
+    return forwardBrand(written, written.value);
+  });
+}
+
+/**
+ * spec-591 dec-16 (ac-39, ac-40): take EVERY tag off a Spec, then run `within` in the same
+ * transaction: the cross-Memex move (services/doc-move.ts), whose own writes must commit or
+ * roll back with the removal. A Spec leaves all its tags behind when it moves, because tags
+ * belong to one Memex. Removing them here, not in move_doc, keeps the milestone contract
+ * (std-55 cl-2, cl-4): a removed bound tag writes its spec_left row (recordScopeChange, with
+ * `opts.reason` and the ctx's actor and channel) in the move's transaction, and the same
+ * mutate() emits milestone/spec_left beside the caller's `keys`. If `within` throws (move_doc
+ * refuses the move), the removal and its history roll back with it.
+ *
+ * Every link goes, not only the bound ones: which tags are bound is the milestone module's
+ * to answer, and recordScopeChange answers it for exactly the links deleted, inside the
+ * transaction, so a milestone created since the keys were planned still gets its row.
+ *
+ * Locks (std-39), in this order, and NOT removeTagFromDoc's:
+ *   1. the Memex's tag-scope advisory lock, SHARED;
+ *   2. the Spec's documents row FOR UPDATE, the strength move_doc takes, so move_doc's own
+ *      SELECT … FOR UPDATE re-locks a row this transaction already holds and never upgrades.
+ * Why not the tag path's order (row FOR NO KEY UPDATE, then the advisory lock, then
+ * move_doc's FOR UPDATE): that upgrade waits on every KEY SHARE holder of the row, and a
+ * holder may then want the row itself. cutVersion / restoreVersion (versioning.ts) do
+ * exactly that: an insert into document_versions takes KEY SHARE through its FK, then an
+ * UPDATE of the documents row waits on our NO KEY UPDATE while our upgrade waits on its KEY
+ * SHARE, a deadlock (pinned by doc-move-milestone.spec-591's lock test). Taking FOR UPDATE
+ * outright means this transaction holds nothing on the row until every KEY SHARE holder has
+ * finished. Why the advisory lock FIRST: createMilestone and Start hold it EXCLUSIVE while
+ * they insert milestone_events rows, whose FK takes KEY SHARE on member Specs; had we taken
+ * FOR UPDATE first, we would hold the row it needs while waiting on the lock it holds.
+ * Taken first, we wait for it to commit and hold nothing it wants. A tag apply on this Spec
+ * holds its row FOR NO KEY UPDATE and then asks for the lock SHARED, which ours never
+ * refuses, so it finishes and we then take the row.
+ * Cost (L3): the source Memex's tag-scope lock is held shared for the whole move, including
+ * move_doc, so createMilestone, Start, Mark done, renameTag and the milestone settings
+ * write (all EXCLUSIVE holders) queue behind it. Accepted: moves are rare, deliberate acts,
+ * and move_doc is bounded by the one Spec's rows.
+ * Runs whatever the Milestones switch says, as every tag write does. A document that is not
+ * in this Memex removes nothing and still runs `within` (move_doc answers it with MX001).
+ */
+export async function removeAllTagsWithin<T>(
+  ctx: RequestCtx,
+  memexId: string,
+  docId: string,
+  opts: TagWriteOpts & { readonly keys: readonly ChangeKey[] },
+  within: (tx: Tx) => Promise<T>,
+): Promise<Mutated<T>> {
+  const actorCtx = await withActorName(ctx);
+  return runWithMemexId(memexId, async () => {
+    const links = await linksOf(memexId, docId);
+    const linkedIds = links.map((l) => l.tagId);
+    const bound = await boundMilestoneFor(memexId, linkedIds);
+
+    const written = await mutate(
+      actorCtx,
+      [...opts.keys, ...scopeKeys<T>(memexId, docId, null, boundIn(bound, linkedIds))],
+      () =>
+        db.transaction(async (tx): Promise<LinkWrite<T>> => {
+          await shareTagScopeLock(tx, memexId);
+          const spec = await lockSpecRow(tx, memexId, docId, "update");
+          if (!spec) return { value: await within(tx), spec: null, recorded: NOTHING_RECORDED };
+          const deleted = await tx
+            .delete(documentTags)
+            .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId)))
+            .returning({ tagId: documentTags.tagId });
+          const recorded = await recordScopeChange(tx, {
+            memexId,
+            specId: docId,
+            leftTagIds: deleted.map((d) => d.tagId),
+            ctx: actorCtx,
+            reason: opts.reason,
+          });
+          return { value: await within(tx), spec, recorded };
         }),
     );
     return forwardBrand(written, written.value);

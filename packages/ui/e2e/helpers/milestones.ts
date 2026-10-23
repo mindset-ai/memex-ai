@@ -10,6 +10,9 @@
 // Seeded content is made up (std-31). Emails a helper mints are per-test unique
 // (pass the fixture's `resources.uniq`), so parallel workers never collide (std-37).
 
+// spec-591: the stage keys come from the one shared stage list (std-50).
+import type { MilestoneStage } from "@memex/shared";
+
 const API_URL =
   process.env.E2E_API_URL ??
   `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
@@ -217,7 +220,7 @@ export interface MilestoneListEntry {
   title: string;
   /** 1-based rank. */
   position: number;
-  stage: "plan" | "in_progress";
+  stage: MilestoneStage;
   targetDate: string | null;
   targetLabel: string;
   owner: MilestonePersonView | null;
