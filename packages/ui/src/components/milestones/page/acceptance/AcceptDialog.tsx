@@ -13,8 +13,12 @@
 // is behind. The dialog carries no warning, so it confirms with the primary button.
 // On the focus-trapped TagDialogShell. The evidence callout sits outside the dialog's own
 // form, because "+ Add evidence" is a form of its own.
+//
+// std-35 (t-15): an accept that commits is tracked as milestone.ac_accepted with
+// with_exception (bool) only; a refusal, client-side or the server's, is not.
 
 import { useRef, useState, type FormEvent } from 'react';
+import { useTelemetry } from '../../../../hooks/useTelemetry';
 import {
   acceptMilestoneAc,
   MILESTONE_AC_EXCEPTION_MAX,
@@ -65,6 +69,7 @@ export function AcceptDialog({ milestoneHandle, ac, onClose, onChanged, onAccept
   const [problem, setProblem] = useState<Problem | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { track } = useTelemetry(true);
   const exceptionRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const base = `milestone-ac-accept-${ac.handle}`;
@@ -93,6 +98,7 @@ export function AcceptDialog({ milestoneHandle, ac, onClose, onChanged, onAccept
       if (refusal.stale) onChanged();
       return;
     }
+    track('milestone.ac_accepted', { with_exception: withException });
     onAccepted();
   };
 

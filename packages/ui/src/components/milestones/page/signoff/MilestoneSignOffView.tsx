@@ -9,8 +9,14 @@
 // - what the last settle said back, as sent (SettleNotice);
 // - Specs left, then Out of scope (SpecsLeft);
 // - Open issues on these Specs, when there are any (SignOffIssues);
-// - Milestone acceptance, spec-590's MilestoneAcs (t-12 owns its internals).
+// - Milestone acceptance, spec-590's MilestoneAcs (t-12 owns its internals), given
+//   stage="sign_off", the milestone's Specs and the signed-in person (t-15), so its rows
+//   offer Review and accept and the evidence actions.
 // Every count and line is the server's (signOff.*), shown as sent.
+//
+// std-35 (t-15): each committed settle is tracked as milestone.leftover_settled with its
+// kind (wont_do | move | wont_fix | task | spec) and nothing else. A dialog calls
+// onSettled only after its act commits, so a refusal is never counted.
 //
 // The five settle dialogs and Mark done open one at a time, from here, so a row that goes
 // away under a reload never takes its open dialog with it. Every act is for a visitor who
@@ -33,6 +39,8 @@ import type {
   MilestoneSignOffIssue,
   MilestoneSignOffView as SignOffData,
 } from '../../../../api/milestones';
+import { useTelemetry } from '../../../../hooks/useTelemetry';
+import { useAuth } from '../../../AuthContext';
 import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
 import { ConvertToTaskDialog } from './ConvertToTaskDialog';
 import { ConvertToSpecDialog, WontFixDialog } from './IssueDialogs';
@@ -102,11 +110,14 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
   const [notice, setNotice] = useState<Settled | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const focusAfter = useFocusAfterClose();
+  const { user } = useAuth();
+  const { track } = useTelemetry(true);
   useHoldWhile(open !== null, hold);
   const here = destinationOf(milestone);
   const close = () => setOpen(null);
 
   const onSettled = (s: Settled) => {
+    track('milestone.leftover_settled', { kind: s.kind });
     setOpen(null);
     setNotice(s);
     setAnnouncement(s.announce);
@@ -150,7 +161,15 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
         onAct={(act, issue) => setOpen({ kind: 'issue', act, issue })}
         sectionRef={focusAfter.issuesRef}
       />
-      <MilestoneAcs handle={milestone.handle} acs={milestone.acs} canWrite={canWrite} onChanged={onChanged} />
+      <MilestoneAcs
+        handle={milestone.handle}
+        acs={milestone.acs}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        stage="sign_off"
+        specs={milestone.specs}
+        currentUserId={user?.id ?? null}
+      />
       <p role="status" aria-live="polite" data-testid="signoff-announcer" className="sr-only">
         {announcement}
       </p>
