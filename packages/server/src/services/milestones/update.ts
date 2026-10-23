@@ -1,6 +1,8 @@
 // spec-590 — update a milestone: title, owner, assignees (the whole list), target and
-// references (the whole list). Never the stage: Start is a person's act on the page
-// (no update path reaches it), and nothing moves a milestone back to Plan.
+// references (the whole list). Never the stage: Start, Sign off, Mark done and Reopen are
+// a person's acts on the page (lifecycle.ts, stage.ts; no update path reaches them), and
+// nothing moves a milestone back to Plan. Every field here stays editable while the
+// milestone is Done: none of them changes its frozen record (spec-591 dec-9).
 //
 // Each changed field that history tracks writes its own milestone_events row with
 // from / to values — target_changed, owner_changed, assignees_changed (dec-9) — in the
@@ -72,7 +74,7 @@ function cleanPatch(raw: unknown): CleanPatch {
   const keys = Object.keys(raw).filter((k) => (raw as Record<string, unknown>)[k] !== undefined);
   if (keys.includes("stage")) {
     throw new ValidationError(
-      "A milestone's stage is not changed by update. Starting a milestone is done by a person, on its page.",
+      "A milestone's stage is not changed by update. Starting, signing off, marking done and reopening are done by a person, on its page.",
     );
   }
   const unknownKey = keys.find((k) => !UPDATE_KEYS.has(k));

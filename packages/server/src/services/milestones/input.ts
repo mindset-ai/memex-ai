@@ -53,8 +53,14 @@ export function validateTitle(raw: unknown): string {
   return plainText(raw, "Title", TITLE_MAX, { multiline: false });
 }
 
+/**
+ * spec-591 dec-14: line endings are read as LF (CRLF and a lone CR alike) before the
+ * trim, so a client that sends CRLF stores the same words, and an edit that only changes
+ * line endings is not a changed statement (it would withdraw an acceptance).
+ */
 export function validateStatement(raw: unknown): string {
-  return plainText(raw, "A milestone AC's statement", STATEMENT_MAX, { multiline: true });
+  const text = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n") : raw;
+  return plainText(text, "A milestone AC's statement", STATEMENT_MAX, { multiline: true });
 }
 
 /** A need section's title: one line of plain text (t-16's section route). */

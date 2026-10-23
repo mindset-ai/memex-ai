@@ -309,7 +309,27 @@ export {
   MILESTONE_SUGGESTED_SECTIONS,
   MILESTONE_OWN_SECTION_TYPE,
   MILESTONE_SECTION_TITLE_MAX,
+  // spec-591: the one stage list, the sign-off caps and refusal codes, and the archive
+  // cap hoisted from its server and UI copies.
+  MILESTONE_STAGES,
+  milestoneStageLabel,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_EVIDENCE_SHOWN_MAX,
+  MILESTONE_AC_COVERS_MAX,
+  ISSUE_RESOLUTION_REASON_MAX,
+  ARCHIVE_REASON_MAX_LENGTH,
+  MILESTONE_DONE_CODE,
+  MILESTONE_NOT_READY_CODE,
+  REOPEN_NEEDS_REASON_CODE,
+  SPEC_REOPEN_NEEDS_REASON_CODE,
+  COVERS_NOT_MEMBER_CODE,
+  EVIDENCE_NOT_AUTHOR_CODE,
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  MILESTONE_PEOPLE_ONLY_TEXT,
+  DONE_RECORD_ROW_LABELS,
 } from './milestones.js';
-export type { MilestoneReferenceKind } from './milestones.js';
+export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';

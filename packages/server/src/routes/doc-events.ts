@@ -21,6 +21,10 @@ export const docEventsRouter = new Hono<Env>();
 // (ranked / started / archived / spec_joined / spec_left; services/bus.ts) with no
 // companion "updated", so they are listed here: they are writes, and the milestone
 // pages update live from this default stream (dec-9, std-8). Reads stay out.
+//
+// spec-591: so are the sign-off acts (signed_off / done / reopened on a milestone,
+// accepted / acceptance_withdrawn on a milestone AC), so the page refreshes live when
+// someone else signs off, marks done, reopens or accepts.
 const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "created",
   "updated",
@@ -30,6 +34,11 @@ const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "archived",
   "spec_joined",
   "spec_left",
+  "signed_off",
+  "done",
+  "reopened",
+  "accepted",
+  "acceptance_withdrawn",
 ];
 
 /**

@@ -22,11 +22,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Input } from './ui';
+// ac-4/ac-12: the server's own cap (one shared constant since spec-591, std-50), so the
+// user is told before the request, not by a 400 afterwards. The server remains the enforcer.
+import { ARCHIVE_REASON_MAX_LENGTH } from '@memex/shared';
 import { archiveDoc } from '../api/client';
-
-/** ac-4/ac-12: mirrors the server-side cap so the user is told before the request,
- *  not by a 400 afterwards. The server remains the enforcer. */
-export const ARCHIVE_REASON_MAX_LENGTH = 280;
 
 interface ArchiveSpecDialogProps {
   docId: string;

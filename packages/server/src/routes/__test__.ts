@@ -113,7 +113,19 @@ import {
   startMilestone,
   updateMilestone,
   type MilestoneAcWritten,
+  // spec-591 t-9: sign-off and Done seeding (journeys C and D, the Done tab).
+  MILESTONES_DISABLED_CODE,
+  MILESTONES_DISABLED_MESSAGE,
+  changeMilestoneStage,
+  editMilestoneAcEvidence,
+  getMarkDoneCheck,
+  milestonesEnabled,
+  setMilestoneAcAcceptance,
+  settleIssue,
+  settleLeftoverSpec,
 } from "../services/milestones/index.js";
+import { pauseSpec } from "../services/spec-pause.js";
+import type { MilestoneStage } from "@memex/shared";
 // The milestone service's own field validators, run by /seed-milestone BEFORE its first
 // write (std-53: validation hoisted above the write, never wrapped).
 import {
@@ -2138,4 +2150,437 @@ testOnlyRouter.get("/milestones", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   return c.json({ milestones: await listMilestones(parsed.data.memexId) });
+});
+
+// ── spec-591 t-9: sign-off and Done seeding (journeys C and D, the Done tab) ─────
+//
+// Three scenario seeds and one read, for s-4's journeys:
+//   POST /seed-milestone-signoff-scenario  journey C: a milestone In progress (or, on
+//     request, already in Sign off) with Specs in Done, Verify, Build and Draft plus one
+//     paused in Specify; open issues, two on the Done Spec, two on the Verify Spec and one
+//     on the Draft Spec; ac-1 covered by the Done Spec and ac-2 with an evidence note; plus
+//     a second milestone in Plan to move into. s-4's re-sequenced journey settles every
+//     leftover, so it can reach Mark done with one Done-Spec issue still open.
+//   POST /seed-milestone-ready-for-done    journey D: a milestone in Sign off (or In
+//     progress) whose Specs are all Done, ac-1 covered and ac-2 with a note, neither
+//     accepted, so accepting both is all Mark done waits on. Another live milestone is
+//     ranked directly above it, so "back at its old rank" after a reopen is observable.
+//   POST /seed-done-milestone              the Done tab: a milestone taken through Sign
+//     off and Mark done, so its record holds delivered Specs, a won't do, a won't-fix
+//     issue, an issue left open and an AC accepted with an exception.
+//   GET  /milestone-mark-done-check        the confirm step's read (getMarkDoneCheck).
+//
+// Every state is reached through a service, never around one (std-28 cl-5): the Specs
+// through createDocDraft and the status service (updateDocStatus, one phase at a time so
+// the history reads like real work), the pause through pauseSpec, the issues through
+// createIssue, the milestones through createMilestone / addMilestoneAc / the tag service
+// / startMilestone / rankMilestone, and sign-off through changeMilestoneStage,
+// editMilestoneAcEvidence, setMilestoneAcAcceptance, settleLeftoverSpec and settleIssue.
+// The seeding ctx is `rest_ui` with a named user, which acceptance needs (it is a
+// person's act, dec-7).
+//
+// Each write commits on its own, so the checks a later step makes are made FIRST
+// (std-53: hoisted): the user, the Memex and the switch. Tag values and titles carry a
+// per-call suffix, so seeding twice into one Memex never collides and a journey's
+// locators stay unambiguous (std-37). All content is made up (std-31). A warning any
+// step returns (placement, settle) is passed back, never dropped; a journey asserts
+// `warnings` is empty.
+
+const SIGNOFF_SEED_STAGE = z.enum(["in_progress", "sign_off"]);
+
+const signOffSeedSchema = (defaultStage: "in_progress" | "sign_off") =>
+  z.object({
+    memexId: z.string().uuid(),
+    actorEmail: z.string().email().optional(),
+    stage: SIGNOFF_SEED_STAGE.default(defaultStage),
+  });
+const doneSeedSchema = z.object({
+  memexId: z.string().uuid(),
+  actorEmail: z.string().email().optional(),
+});
+
+/** The phases a Spec walks, in order; the seeds move a Spec one step at a time. */
+const SPEC_PHASE_PATH = ["draft", "specify", "build", "verify", "done"] as const;
+type SeedPhase = (typeof SPEC_PHASE_PATH)[number];
+
+/** One scenario seed's context: who, where, the ref prefix and the per-call suffix. */
+interface ScenarioScope {
+  readonly ctx: SeedActorCtx;
+  readonly memexId: string;
+  readonly prefix: string;
+  readonly suffix: string;
+}
+
+interface ScenarioSpec {
+  readonly docId: string;
+  readonly handle: string;
+  readonly title: string;
+  readonly phase: SeedPhase;
+  readonly paused: boolean;
+}
+
+interface ScenarioIssue {
+  readonly issueId: string;
+  /** `issue-N` on its Spec. */
+  readonly handle: string;
+  readonly title: string;
+  readonly specHandle: string;
+}
+
+interface ScenarioAc {
+  readonly id: string;
+  readonly seq: number;
+  readonly handle: string;
+  readonly ref: string;
+  readonly statement: string;
+  /** Covering Spec handles. */
+  readonly coveredBy: readonly string[];
+  readonly evidenceNotes: ReadonlyArray<{ id: string; body: string }>;
+}
+
+interface ScenarioMilestone {
+  readonly milestoneId: string;
+  readonly handle: string;
+  readonly ref: string;
+  readonly title: string;
+  readonly stage: MilestoneStage;
+  readonly tag: { id: string; scope: string; value: string; label: string };
+  readonly acs: readonly ScenarioAc[];
+}
+
+/** A step's result and the warnings it returned (concatenated by the caller, never dropped). */
+interface Warned<T> {
+  readonly value: T;
+  readonly warnings: readonly string[];
+}
+
+type ScenarioOpened = { scope: ScenarioScope } | { refusal: Record<string, unknown> };
+
+/**
+ * Resolve the seeding user and the Memex, and refuse while Milestones are off, before
+ * anything is written. Every refusal here is a 404 (an unknown user or Memex; the switch
+ * off reads as "milestones do not exist", as the service's own refusal does).
+ */
+async function openScenario(memexId: string, actorEmail: string | undefined): Promise<ScenarioOpened> {
+  const ctx = await seedActorCtx(actorEmail);
+  if (!ctx) return { refusal: seedingUserMissing(actorEmail) };
+  const prefix = await memexRefPrefix(memexId);
+  if (!prefix) return { refusal: { error: `Memex ${memexId} not found` } };
+  if (!(await milestonesEnabled(memexId))) {
+    return { refusal: { error: MILESTONES_DISABLED_MESSAGE, code: MILESTONES_DISABLED_CODE } };
+  }
+  return { scope: { ctx, memexId, prefix, suffix: crypto.randomUUID().slice(0, 8) } };
+}
+
+/** `YYYY-MM-DD` (GMT) a number of days from today: a target Start accepts. */
+function seedTargetDate(daysAhead: number): string {
+  return new Date(Date.now() + daysAhead * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A seeded title, made unique to this call so two seeds in one Memex never share a locator. */
+const scenarioTitle = (scope: ScenarioScope, words: string) => `${words} ${scope.suffix}`;
+
+/** A Draft Spec, created by the seeding user. */
+async function seedScenarioSpec(scope: ScenarioScope, words: string): Promise<ScenarioSpec> {
+  const title = scenarioTitle(scope, words);
+  const doc = await createDocDraft(
+    scope.memexId,
+    title,
+    `${words}: a made-up Spec seeded for a sign-off journey.`,
+    "spec",
+    undefined,
+    undefined,
+    scope.ctx.actorUserId,
+    scope.ctx,
+  );
+  return { docId: doc.id, handle: doc.handle as string, title, phase: "draft", paused: false };
+}
+
+/** Walk a Spec forward through the status service, one phase at a time, to `phase`. */
+async function walkSpecTo(scope: ScenarioScope, spec: ScenarioSpec, phase: SeedPhase): Promise<ScenarioSpec> {
+  const from = SPEC_PHASE_PATH.indexOf(spec.phase);
+  const to = SPEC_PHASE_PATH.indexOf(phase);
+  for (let i = from + 1; i <= to; i++) {
+    await updateDocStatus(scope.memexId, spec.docId, SPEC_PHASE_PATH[i], {
+      ctx: scope.ctx,
+      expectedStatus: SPEC_PHASE_PATH[i - 1],
+    });
+  }
+  return { ...spec, phase };
+}
+
+async function pauseScenarioSpec(scope: ScenarioScope, spec: ScenarioSpec, reason: string): Promise<ScenarioSpec> {
+  await pauseSpec(scope.memexId, spec.docId, reason, scope.ctx);
+  return { ...spec, paused: true };
+}
+
+async function seedScenarioIssue(scope: ScenarioScope, spec: ScenarioSpec, title: string): Promise<ScenarioIssue> {
+  const issue = await createIssue({
+    memexId: scope.memexId,
+    docId: spec.docId,
+    type: "bug",
+    title,
+    body: `${title}. Seeded for a sign-off journey.`,
+    source: "human",
+    createdByUserId: scope.ctx.actorUserId,
+  });
+  return { issueId: issue.id, handle: `issue-${issue.seq}`, title, specHandle: spec.handle };
+}
+
+/** Several open issues on one Spec, in order. */
+async function seedScenarioIssues(scope: ScenarioScope, spec: ScenarioSpec, titles: readonly string[]): Promise<ScenarioIssue[]> {
+  const out: ScenarioIssue[] = [];
+  for (const title of titles) out.push(await seedScenarioIssue(scope, spec, title));
+  return out;
+}
+
+/**
+ * Create a milestone (owned by the seeding user, with a target date and a new tag value
+ * carrying the call's suffix), add its ACs, tag its Specs in, then Start it when asked.
+ * The tag service's placement warnings come back with it.
+ */
+async function seedScenarioMilestone(
+  scope: ScenarioScope,
+  opts: { words: string; tagWord: string; acs: readonly string[]; specs: readonly ScenarioSpec[]; start: boolean },
+): Promise<Warned<ScenarioMilestone>> {
+  const title = scenarioTitle(scope, opts.words);
+  const created = await createMilestone(scope.ctx, scope.memexId, {
+    title,
+    ownerUserId: scope.ctx.actorUserId,
+    targetDate: seedTargetDate(60),
+    tag: { kind: "new", value: `${opts.tagWord}-${scope.suffix}` },
+  });
+  const ref = `${scope.prefix}/milestones/${created.handle}`;
+  const acs: ScenarioAc[] = [];
+  for (const statement of opts.acs) {
+    const ac = await addMilestoneAc(scope.ctx, scope.memexId, created.handle, statement);
+    acs.push({ id: ac.id, seq: ac.seq, handle: ac.handle, ref: `${ref}/acs/${ac.handle}`, statement, coveredBy: [], evidenceNotes: [] });
+  }
+  const label = `${created.tag.scope}::${created.tag.value}`;
+  const warnings = await tagSpecsInto(scope.ctx, scope.memexId, label, opts.specs.map((s) => s.docId));
+  if (opts.start) await startMilestone(scope.ctx, scope.memexId, created.handle);
+  const milestone: ScenarioMilestone = {
+    milestoneId: created.id,
+    handle: created.handle,
+    ref,
+    title,
+    stage: opts.start ? "in_progress" : "plan",
+    tag: { ...created.tag, label },
+    acs,
+  };
+  return { value: milestone, warnings };
+}
+
+/** The milestone with one AC replaced by `change(ac)`. */
+const withAc = (m: ScenarioMilestone, seq: number, change: (ac: ScenarioAc) => ScenarioAc): ScenarioMilestone => ({
+  ...m,
+  acs: m.acs.map((ac) => (ac.seq === seq ? change(ac) : ac)),
+});
+
+/** Link covering Specs (members of the milestone) to one of its ACs. */
+async function coverScenarioAc(
+  scope: ScenarioScope,
+  m: ScenarioMilestone,
+  seq: number,
+  specs: readonly ScenarioSpec[],
+): Promise<ScenarioMilestone> {
+  const edited = await editMilestoneAcEvidence(scope.ctx, scope.memexId, m.handle, seq, { covers: specs.map((s) => s.handle) });
+  const coveredBy = edited.covers?.specs.map((s) => s.handle) ?? [];
+  return withAc(m, seq, (ac) => ({ ...ac, coveredBy }));
+}
+
+/** Add one evidence note, by the seeding user, to one of the milestone's ACs. */
+async function noteScenarioAc(scope: ScenarioScope, m: ScenarioMilestone, seq: number, body: string): Promise<ScenarioMilestone> {
+  const edited = await editMilestoneAcEvidence(scope.ctx, scope.memexId, m.handle, seq, { add: body });
+  const added = edited.added ? [{ id: edited.added.id, body: edited.added.body }] : [];
+  return withAc(m, seq, (ac) => ({ ...ac, evidenceNotes: [...ac.evidenceNotes, ...added] }));
+}
+
+async function moveScenarioStage(scope: ScenarioScope, m: ScenarioMilestone, to: MilestoneStage): Promise<ScenarioMilestone> {
+  const moved = await changeMilestoneStage(scope.ctx, scope.memexId, m.handle, to);
+  return { ...m, stage: moved.to };
+}
+
+/** A milestone without its ACs: the milestones a journey only moves into or ranks against. */
+const milestoneHead = (m: ScenarioMilestone) => ({
+  milestoneId: m.milestoneId,
+  handle: m.handle,
+  ref: m.ref,
+  title: m.title,
+  stage: m.stage,
+  tag: m.tag,
+});
+
+// Journey C. The Specs are created, tagged in and the milestone started while all are
+// Draft (a Spec Done before Start is not counted); then each walks to its phase. The
+// paused Spec sits in Specify, so "the Build Spec" is never ambiguous.
+testOnlyRouter.post("/seed-milestone-signoff-scenario", async (c) => {
+  const parsed = signOffSeedSchema("in_progress").safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const opened = await openScenario(parsed.data.memexId, parsed.data.actorEmail);
+  if ("refusal" in opened) return c.json(opened.refusal, 404);
+  const { scope } = opened;
+
+  const drafts = {
+    done: await seedScenarioSpec(scope, "Ledger export"),
+    verify: await seedScenarioSpec(scope, "Search filters"),
+    build: await seedScenarioSpec(scope, "Offline drafts"),
+    draft: await seedScenarioSpec(scope, "Bulk import"),
+    paused: await seedScenarioSpec(scope, "Reminder digest"),
+  };
+  const seeded = await seedScenarioMilestone(scope, {
+    words: "Beacon beta",
+    tagWord: "beacon",
+    acs: ["A reader can export their ledger as a spreadsheet", "Search narrows by status and owner"],
+    specs: Object.values(drafts),
+    start: true,
+  });
+  const second = await seedScenarioMilestone(scope, {
+    words: "Meadow follow-on",
+    tagWord: "meadow",
+    acs: [],
+    specs: [],
+    start: false,
+  });
+  const specs = {
+    done: await walkSpecTo(scope, drafts.done, "done"),
+    verify: await walkSpecTo(scope, drafts.verify, "verify"),
+    build: await walkSpecTo(scope, drafts.build, "build"),
+    draft: drafts.draft,
+    paused: await pauseScenarioSpec(scope, await walkSpecTo(scope, drafts.paused, "specify"), "Waiting on a design review"),
+  };
+  const issues = {
+    onDone: await seedScenarioIssues(scope, specs.done, ["Export drops the last row", "Export ignores the date filter"]),
+    onVerify: await seedScenarioIssues(scope, specs.verify, ["Owner filter ignores archived people", "Status filter forgets its choice"]),
+    onDraft: await seedScenarioIssues(scope, specs.draft, ["Import needs a size limit"]),
+  };
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs.done]);
+  const noted = await noteScenarioAc(scope, covered, 2, "Checked by hand on the staging board: both filters narrow the list.");
+  const milestone = parsed.data.stage === "sign_off" ? await moveScenarioStage(scope, noted, "sign_off") : noted;
+  return c.json({
+    milestone,
+    second: milestoneHead(second.value),
+    specs,
+    issues,
+    warnings: [...seeded.warnings, ...second.warnings],
+  });
+});
+
+// Journey D. Another live milestone (In progress, one Spec) is ranked directly above
+// this one, so a reopen visibly returns it to second place, not trivially the first.
+// Both of its own Specs are Done, ac-1 is covered and ac-2 has a note, and nothing is
+// accepted: accepting both is all Mark done waits on.
+testOnlyRouter.post("/seed-milestone-ready-for-done", async (c) => {
+  const parsed = signOffSeedSchema("sign_off").safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const opened = await openScenario(parsed.data.memexId, parsed.data.actorEmail);
+  if ("refusal" in opened) return c.json(opened.refusal, 404);
+  const { scope } = opened;
+
+  const drafts = [await seedScenarioSpec(scope, "Calendar sync"), await seedScenarioSpec(scope, "Status badges")];
+  const seeded = await seedScenarioMilestone(scope, {
+    words: "Orchard pilot",
+    tagWord: "orchard",
+    acs: ["Events appear on the team calendar within a minute", "Every card shows its status at a glance"],
+    specs: drafts,
+    start: true,
+  });
+  const above = await seedScenarioMilestone(scope, {
+    words: "Juniper rollout",
+    tagWord: "juniper",
+    acs: [],
+    specs: [await seedScenarioSpec(scope, "Usage report")],
+    start: true,
+  });
+  await rankMilestone(scope.ctx, scope.memexId, above.value.handle, { before: seeded.value.handle });
+  const specs: ScenarioSpec[] = [];
+  for (const spec of drafts) specs.push(await walkSpecTo(scope, spec, "done"));
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs[0]]);
+  const noted = await noteScenarioAc(scope, covered, 2, "Reviewed with the pilot group: badges read clearly on every board.");
+  const milestone = parsed.data.stage === "sign_off" ? await moveScenarioStage(scope, noted, "sign_off") : noted;
+  return c.json({
+    milestone,
+    above: milestoneHead(above.value),
+    specs,
+    warnings: [...seeded.warnings, ...above.warnings],
+  });
+});
+
+// The Done tab. Two Specs delivered and one left in Draft; one issue on each delivered
+// Spec. At Sign off the Draft Spec is marked won't do and one issue won't fix, the other
+// left open; ac-1 (covered) is accepted plainly and ac-2 (with a note) with an exception;
+// then Mark done freezes the record, which the response returns as written.
+testOnlyRouter.post("/seed-done-milestone", async (c) => {
+  const parsed = doneSeedSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const opened = await openScenario(parsed.data.memexId, parsed.data.actorEmail);
+  if ("refusal" in opened) return c.json(opened.refusal, 404);
+  const { scope } = opened;
+
+  const drafts = {
+    delivered: await seedScenarioSpec(scope, "Archive viewer"),
+    deliveredToo: await seedScenarioSpec(scope, "Share links"),
+    wontDo: await seedScenarioSpec(scope, "Theme picker"),
+  };
+  const seeded = await seedScenarioMilestone(scope, {
+    words: "Compass launch",
+    tagWord: "compass",
+    acs: ["Readers can browse every archived page", "A shared link opens without signing in"],
+    specs: Object.values(drafts),
+    start: true,
+  });
+  const specs = {
+    delivered: await walkSpecTo(scope, drafts.delivered, "done"),
+    deliveredToo: await walkSpecTo(scope, drafts.deliveredToo, "done"),
+    wontDo: drafts.wontDo,
+  };
+  const issues = {
+    leftOpen: await seedScenarioIssue(scope, specs.delivered, "Viewer loses the scroll position"),
+    wontFix: await seedScenarioIssue(scope, specs.deliveredToo, "Links could carry a custom slug"),
+  };
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs.delivered]);
+  const noted = await noteScenarioAc(scope, covered, 2, "Opened in a private window: the page loads for a visitor.");
+  const signedOff = await moveScenarioStage(scope, noted, "sign_off");
+  const left = await settleLeftoverSpec(scope.ctx, scope.memexId, signedOff.handle, specs.wontDo.handle, {
+    wontDo: { reason: "Themes wait for the new design system" },
+  });
+  const settled = await settleIssue(
+    scope.ctx,
+    scope.memexId,
+    signedOff.handle,
+    { spec: issues.wontFix.specHandle, issue: issues.wontFix.handle },
+    { wontFix: { reason: "Slugs are out of scope for launch" } },
+  );
+  await setMilestoneAcAcceptance(scope.ctx, scope.memexId, signedOff.handle, 1, { kind: "accept" });
+  await setMilestoneAcAcceptance(scope.ctx, scope.memexId, signedOff.handle, 2, {
+    kind: "accept",
+    exception: "Links expire after a week, not a month",
+    note: "Agreed with the launch group",
+  });
+  // Mark done always sets done_at and the record together (stage.ts applyMarkDone).
+  const done = await changeMilestoneStage(scope.ctx, scope.memexId, signedOff.handle, "done");
+  const milestone = { ...signedOff, stage: done.to, doneAt: (done.doneAt as Date).toISOString() };
+  return c.json({
+    milestone,
+    specs,
+    issues,
+    record: done.doneRecord,
+    warnings: [...seeded.warnings, ...(left.warnings ?? []), ...(settled.warnings ?? [])],
+  });
+});
+
+// Mark done's confirm read (getMarkDoneCheck): what holds it, and the dec-6 warnings.
+// 404 when the handle names no live milestone in the Memex, or while Milestones are off.
+testOnlyRouter.get("/milestone-mark-done-check", async (c) => {
+  const parsed = milestoneQuerySchema.safeParse({ memexId: c.req.query("memexId"), handle: c.req.query("handle") });
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  return c.json({ check: await getMarkDoneCheck(parsed.data.memexId, parsed.data.handle) });
 });

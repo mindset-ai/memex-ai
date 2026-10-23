@@ -13,15 +13,20 @@
 // mid-write could put the old order back over the optimistic one. Nothing is lost — the
 // re-rank reads the list when it settles, and a release catches up on anything missed.
 //
+// spec-591 t-13: the one request is `fetchMilestoneList()` (Priorities: every live
+// milestone not Done), whose reply also carries `doneCount`, so the page's "Done · n" tab
+// costs no request of its own (std-39).
+//
 // Lives under components/milestones/, never hooks/ (the spec-582 vocabulary guard).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchMilestones, isMilestonesDisabled, type MilestoneListItem } from '../../../api/milestones';
+import { fetchMilestoneList, isMilestonesDisabled, type MilestoneListItem } from '../../../api/milestones';
 import { useDocChangeStream, type DocChange } from '../../../hooks/useDocChangeStream';
 
 export type MilestoneListState =
   | { status: 'loading' }
-  | { status: 'ready'; items: MilestoneListItem[] }
+  /** `doneCount`: the Done milestones the same reply counted (spec-591 dec-10), for the Done tab. */
+  | { status: 'ready'; items: MilestoneListItem[]; doneCount: number }
   /** The server says Milestones is off for this Memex (MilestonesDisabledError). */
   | { status: 'off' }
   | { status: 'error'; message: string };
@@ -60,9 +65,9 @@ export function useMilestoneList(): MilestoneList {
     missed.current = false;
     lastLoadAt.current = Date.now();
     const n = ++latest.current;
-    fetchMilestones()
-      .then((items) => {
-        if (n === latest.current) setState({ status: 'ready', items });
+    fetchMilestoneList()
+      .then((list) => {
+        if (n === latest.current) setState({ status: 'ready', items: list.items, doneCount: list.doneCount });
       })
       .catch((err: unknown) => {
         if (n !== latest.current) return;
@@ -94,7 +99,7 @@ export function useMilestoneList(): MilestoneList {
   const replaceItems = useCallback((items: MilestoneListItem[]) => {
     // A reply already in flight was read before this order; it must not overwrite it.
     latest.current += 1;
-    setState({ status: 'ready', items });
+    setState((prev) => ({ status: 'ready', items, doneCount: prev.status === 'ready' ? prev.doneCount : 0 }));
   }, []);
 
   const hold = useCallback(() => {

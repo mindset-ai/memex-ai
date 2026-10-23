@@ -1,6 +1,11 @@
 import { pgTable, text, uuid, timestamp, integer, bigint, unique, uniqueIndex, check, primaryKey, foreignKey, jsonb, boolean, index, customType, doublePrecision, date, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { relations, type InferSelectModel, type InferInsertModel, sql } from "drizzle-orm";
 import type { CommentAction, CommentAudience } from "../types/roles.js";
+// NOTE: do NOT import @memex/shared here (see types/roles.ts and
+// __regression__/db-schema-shared-boundary): this file is bundled into the standalone
+// @mindset-ai/db-schema package, which cannot resolve it. Values the shared package owns
+// (spec-591's milestone stages and evidence cap) are boundary-local duplicates here,
+// each pinned to its shared source by a test (std-50: declared, never silently copied).
 
 // Postgres types that aren't first-class in Drizzle:
 // - tsvector: full-text-search vector, generated from files.content
@@ -1070,6 +1075,9 @@ export const issues = pgTable(
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
     // same convention, applied to issues.
     retiredAtVersion: integer("retired_at_version"),
+    // spec-591 dec-12 (0172): why an issue is won't fix. Required by sign-off's Won't fix
+    // (capped at ISSUE_RESOLUTION_REASON_MAX by the service), optional everywhere else.
+    resolutionReason: text("resolution_reason"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1089,6 +1097,10 @@ export const issues = pgTable(
     check(
       "issues_source_valid",
       sql`${table.source} IN ('human', 'agent')`,
+    ),
+    check(
+      "issues_resolution_reason_not_blank",
+      sql`${table.resolutionReason} IS NULL OR length(btrim(${table.resolutionReason})) > 0`,
     ),
   ]
 );
@@ -4474,9 +4486,21 @@ export type SpecLifecycleEventInsert = InferInsertModel<typeof specLifecycleEven
 // spec-563 shape). The milestone FK has no ON UPDATE action, so move_doc on a milestone
 // fails at the database too; the service refuses it first.
 
-/** dec-11: the stages this Spec ships. spec-591 widens the CHECK for sign-off and done. */
-export const MILESTONE_STAGES = ["plan", "in_progress"] as const;
+/**
+ * dec-11 / spec-591: the stage keys. The ONE stage list (keys and labels, which the UI
+ * and the MCP reads read) is MILESTONE_STAGES in @memex/shared; this is its boundary-local
+ * duplicate (see the import NOTE above), kept identical to its keys in order —
+ * milestones-signoff-schema.spec-591 pins this list to the shared one AND the database
+ * CHECK to this list, value for value. Migration 0171 widened the CHECK to sign_off, done.
+ */
+export const MILESTONE_STAGES = ["plan", "in_progress", "sign_off", "done"] as const;
 export type MilestoneStage = (typeof MILESTONE_STAGES)[number];
+
+/**
+ * spec-591 dec-7: the longest evidence note (MILESTONE_AC_EVIDENCE_MAX in @memex/shared,
+ * duplicated here per the import NOTE; the spec-591 schema test pins the two together).
+ */
+const MILESTONE_AC_EVIDENCE_MAX = 2000;
 
 /** dec-9: the closed `milestone_events.kind` list. Sibling Specs widen the CHECK. */
 export const MILESTONE_EVENT_KINDS = [
@@ -4490,6 +4514,14 @@ export const MILESTONE_EVENT_KINDS = [
   "owner_changed",
   "assignees_changed",
   "archived",
+  // spec-591 dec-8 (migration 0171): acceptance, withdrawal (its from_value keeps what it
+  // cleared), a member Spec's archive or restore by any route, and an issue settled at
+  // sign-off. Stage moves, forward and back, stay stage_changed.
+  "ac_accepted",
+  "ac_acceptance_withdrawn",
+  "spec_archived",
+  "spec_restored",
+  "issue_settled",
 ] as const;
 export type MilestoneEventKind = (typeof MILESTONE_EVENT_KINDS)[number];
 
@@ -4562,6 +4594,13 @@ export const milestones = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
     originalPlan: jsonb("original_plan").$type<MilestoneOriginalPlan>(),
     references: jsonb("references").$type<MilestoneReference[]>().notNull().default([]),
+    // spec-591 dec-10 (0171): the current completion — when, and the frozen record. Set
+    // together by Mark done, only while stage = 'done'; cleared by reopen (dec-9). Earlier
+    // completions live in their stage_changed rows. The record's shape is @memex/shared's
+    // DoneRecord, which this file cannot import (the NOTE at the top), so the column is
+    // typed `object` here and the milestone module reads and writes it as a DoneRecord.
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    doneRecord: jsonb("done_record").$type<object>(),
   },
   (table) => [
     foreignKey({
@@ -4582,6 +4621,11 @@ export const milestones = pgTable(
     check(
       "milestones_target_date_once_started",
       sql`${table.startedAt} IS NULL OR ${table.targetDate} IS NOT NULL`,
+    ),
+    // spec-591 dec-10: done_at and done_record exist exactly while the stage is done.
+    check(
+      "milestones_done_iff_stage_done",
+      sql`(${table.doneAt} IS NOT NULL) = (${table.stage} = 'done') AND (${table.doneRecord} IS NOT NULL) = (${table.stage} = 'done')`,
     ),
     // The generator's grammar (documents_board_key_valid's twin): a malformed key would
     // make every keyBetween over this Memex's milestones throw.
@@ -4619,8 +4663,11 @@ export const milestoneAssignees = pgTable(
 
 // dec-10: milestone ACs — business acceptance, kept OUT of `acs` so every AC surface
 // keeps meaning "verified by tests". `ac-N` per milestone (seq). Acceptance follows the
-// `acs` conventions: accepted_by is a display snapshot, accepted_at the time, note the
-// evidence or exception (spec-591 writes them). Never verified or failed by test events.
+// `acs` conventions: accepted_by is a display snapshot, accepted_at the time. spec-591
+// (dec-7, 0171) writes them: an AC is accepted when accepted_at is set, and accepted with
+// an exception when `exception` is set too; note is the accepter's optional note; the
+// evidence lives in milestone_ac_specs and milestone_ac_evidence. Withdrawing clears all
+// four (its history row keeps them, dec-8). Never verified or failed by test events.
 export const milestoneAcs = pgTable(
   "milestone_acs",
   {
@@ -4635,6 +4682,7 @@ export const milestoneAcs = pgTable(
     acceptedBy: text("accepted_by"),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     note: text("note"),
+    exception: text("exception"),
     // std-32 — WHO + HOW, stamped at write; actor_name survives a rename.
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
@@ -4649,8 +4697,96 @@ export const milestoneAcs = pgTable(
       name: "milestone_acs_milestone_memex_fk",
     }).onDelete("cascade"),
     unique("milestone_acs_milestone_id_seq_unique").on(table.milestoneId, table.seq),
+    // spec-591: what the two evidence tables' composite FKs reference.
+    unique("milestone_acs_id_memex_id_key").on(table.id, table.memexId),
     check("milestone_acs_status_valid", sql`${table.status} IN (${inList(MILESTONE_AC_STATUSES)})`),
     check("milestone_acs_channel_valid", activityChannelCheck(table.channel)),
+    // spec-591 dec-7: an exception is non-blank, and only on an accepted AC.
+    check(
+      "milestone_acs_exception_accepted",
+      sql`${table.exception} IS NULL OR (length(btrim(${table.exception})) > 0 AND ${table.acceptedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+// spec-591 dec-7 (0171): a milestone AC's covering Specs, one row per Spec. Both FKs are
+// composite on memex_id (the spec-590 shape), so no link can cross Memexes even though FK
+// checks bypass RLS, and deleting the AC or the Spec deletes its links. A link may name
+// only a Spec carrying the milestone's tag: the service checks that; a Spec that later
+// leaves keeps its link. The UNIQUE's index leads with milestone_ac_id, so it serves an
+// AC's links; spec_id has its own index for the documents ON DELETE CASCADE (std-39).
+export const milestoneAcSpecs = pgTable(
+  "milestone_ac_specs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneAcId: uuid("milestone_ac_id").notNull(),
+    specId: uuid("spec_id").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    // std-32 — WHO + HOW, stamped at write.
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.milestoneAcId, table.memexId],
+      foreignColumns: [milestoneAcs.id, milestoneAcs.memexId],
+      name: "milestone_ac_specs_milestone_ac_memex_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.specId, table.memexId],
+      foreignColumns: [documents.id, documents.memexId],
+      name: "milestone_ac_specs_spec_memex_fk",
+    }).onDelete("cascade"),
+    unique("milestone_ac_specs_milestone_ac_id_spec_id_unique").on(table.milestoneAcId, table.specId),
+    index("milestone_ac_specs_spec_id_idx").on(table.specId),
+    check("milestone_ac_specs_channel_valid", activityChannelCheck(table.channel)),
+  ],
+);
+
+// spec-591 dec-7 (0171): a milestone AC's evidence notes, one row per note, never edited.
+// Plain text (http(s) links are linkified on render, never rendered as HTML), capped at
+// MILESTONE_AC_EVIDENCE_MAX (the CHECK below). Removal is author-only (the service) and a SOFT delete: the
+// removed_* columns are stamped and the row stays, so nothing leaves the audit trail.
+// Name and time are set together, and the remover's id never stands without them; the id
+// alone is cleared by a user delete, as actor_user_id is (the 0168 shape).
+export const milestoneAcEvidence = pgTable(
+  "milestone_ac_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneAcId: uuid("milestone_ac_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // std-32 — WHO + HOW of the note; the author is who may remove it.
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    removedByName: text("removed_by_name"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.milestoneAcId, table.memexId],
+      foreignColumns: [milestoneAcs.id, milestoneAcs.memexId],
+      name: "milestone_ac_evidence_milestone_ac_memex_fk",
+    }).onDelete("cascade"),
+    index("milestone_ac_evidence_milestone_ac_id_idx").on(table.milestoneAcId),
+    check(
+      "milestone_ac_evidence_body_valid",
+      sql`length(btrim(${table.body})) > 0 AND char_length(${table.body}) <= ${sql.raw(String(MILESTONE_AC_EVIDENCE_MAX))}`,
+    ),
+    check(
+      "milestone_ac_evidence_removed_together",
+      sql`(${table.removedAt} IS NULL) = (${table.removedByName} IS NULL) AND (${table.removedAt} IS NOT NULL OR ${table.removedByUserId} IS NULL)`,
+    ),
+    check("milestone_ac_evidence_channel_valid", activityChannelCheck(table.channel)),
   ],
 );
 
@@ -4738,3 +4874,7 @@ export type MilestoneAc = InferSelectModel<typeof milestoneAcs>;
 export type MilestoneAcInsert = InferInsertModel<typeof milestoneAcs>;
 export type MilestoneEvent = InferSelectModel<typeof milestoneEvents>;
 export type MilestoneEventInsert = InferInsertModel<typeof milestoneEvents>;
+export type MilestoneAcSpec = InferSelectModel<typeof milestoneAcSpecs>;
+export type MilestoneAcSpecInsert = InferInsertModel<typeof milestoneAcSpecs>;
+export type MilestoneAcEvidence = InferSelectModel<typeof milestoneAcEvidence>;
+export type MilestoneAcEvidenceInsert = InferInsertModel<typeof milestoneAcEvidence>;

@@ -397,6 +397,27 @@ export const USAGE_EVENT_REGISTRY = [
       "A milestone was re-ranked on the Milestones page (spec-590): dragged, or moved with its row menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is milestone.ranked. No props — never a position, key or handle.",
     source: "frontend",
   },
+  // spec-591: the sign-off intents. As above, each records the INTENT only; the stage
+  // moves' outcomes are the back-end milestone.signed_off / done / reopened events.
+  // Props are enums and bools: never a handle, a statement, a reason or an exception.
+  {
+    name: "milestone.guide_opened",
+    description:
+      "The 'How milestones work' guide was opened from its button beside the milestone page's stage bar (spec-591 dec-3; it opens only from that button). props.stage is plan | in_progress | sign_off | done, the milestone's stage when it was opened. Nothing else.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.ac_accepted",
+    description:
+      "A milestone AC was accepted on the milestone page at sign-off (spec-591 dec-7), people only. props.with_exception (bool) is whether it was accepted with an exception. Records the intent; never the AC's statement, the exception or the note.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.leftover_settled",
+    description:
+      "A leftover was settled from the milestone's Sign off view (spec-591 dec-12): a Spec marked won't do or moved to another milestone, or an issue closed won't fix or converted to a task or a new Spec. props.kind is wont_do | move | wont_fix | task | spec. Records the intent; never a handle, a title, the destination or the reason.",
+    source: "frontend",
+  },
   // ── Back-end outcomes (whitelisted mutate() events, dec-8) ───────────────────
   // Name is EXACTLY `${entity}.${action}` so the t-3 whitelist maps 1:1.
   {
@@ -461,6 +482,27 @@ export const USAGE_EVENT_REGISTRY = [
     name: "milestone.archived",
     description:
       "A milestone was archived (spec-590); milestones are archived, never hard-deleted. props.handle (ms-N).",
+    source: "backend",
+  },
+  // spec-591: the sign-off outcomes, emitted by the stage machine's mutate()
+  // (services/milestones/stage.ts, `changeMilestoneStage`) after its transaction commits.
+  // Back to In progress emits milestone.updated and is deliberately not whitelisted.
+  {
+    name: "milestone.signed_off",
+    description:
+      "A milestone moved from In progress to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (in_progress → sign_off).",
+    source: "backend",
+  },
+  {
+    name: "milestone.done",
+    description:
+      "A milestone was marked done, Sign off → Done, freezing its Done record (spec-591 dec-6, dec-10). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (sign_off → done).",
+    source: "backend",
+  },
+  {
+    name: "milestone.reopened",
+    description:
+      "A Done milestone was reopened, with a reason, back to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (done → sign_off). Never the reason.",
     source: "backend",
   },
   // ── Direct-path user-scoped funnel events (spec-297 dec-1) ───────────────────

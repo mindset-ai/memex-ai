@@ -1,0 +1,363 @@
+// spec-590 t-7, split out of reads.ts by spec-591 t-6 — the milestone listing: the
+// Milestones page's Priorities and Done tabs and list({ of: 'milestones' }), by stage
+// (dec-10). The shapes the listing and the one-milestone read share (people, the tag, the
+// read options) live here too, so reads.ts imports from this file and never the reverse.
+//
+// COST (std-39, spec-538). Every listing, an empty one included, is ONE statement whatever
+// the number of milestones (LATERAL aggregates through document_tags (memex_id, tag_id);
+// never a query per milestone, cl-5), carrying the count of Done milestones. A Done row's
+// counts are read from its done_record in SQL; the record itself never travels.
+//
+// Read-only: nothing here writes (std-8). It runs under the named Memex's tenant context
+// itself (std-36).
+
+import { sql, type SQL } from "drizzle-orm";
+import { MILESTONE_STAGES } from "@memex/shared";
+import { db, runWithMemexId } from "../../db/connection.js";
+import type { MilestoneStage } from "../../db/schema.js";
+import { ValidationError } from "../../types/errors.js";
+import { specDoneBeforeStartSql } from "./done-before-start.js";
+import { daysEarly, doneSummaryTexts, formatInstantDate, formatTargetLabel, milestoneStatusText } from "./text.js";
+
+// ── shared shapes ───────────────────────────────────────────────────────────
+
+export interface MilestonePerson {
+  userId: string;
+  name: string | null;
+  avatarLabel: string | null;
+  avatarColor: string | null;
+}
+
+export interface MilestoneTagRef {
+  id: string;
+  scope: string | null;
+  value: string;
+}
+
+/** Member Specs by phase (archived Specs and non-Spec documents excluded). */
+export interface MilestonePhaseCounts {
+  draft: number;
+  specify: number;
+  build: number;
+  verify: number;
+  done: number;
+  total: number;
+}
+
+/** The "n/N done" pair, with the Specs Done before Start taken out of both sides. */
+export interface MilestoneSpecsDone {
+  done: number;
+  total: number;
+  doneEarlier: number;
+}
+
+/**
+ * spec-591 (dec-10): a Done milestone's row on the Done tab, its counts read from its
+ * done_record in the listing's one statement, and the words the row shows.
+ */
+export interface MilestoneDoneSummary {
+  /** "24 Oct 2026". */
+  doneDateText: string;
+  planned: number;
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  /** dec-15: planned Specs removed by a plain tag removal. */
+  removed: number;
+  archivedElsewhere: number;
+  /** Milestone ACs accepted with an exception. */
+  exceptions: number;
+  reopenCount: number;
+  elapsedDays: number;
+  activeDays: number;
+  /** Whole days from the done date to the target: positive early, negative late. */
+  daysEarly: number;
+  /** "3 days early" / "2 days late" / "On target". */
+  targetText: string;
+  /** The row's target line, from the frozen record: "Target 30 Oct 2026 · 2 days late" / "No target date". */
+  targetLine: string;
+  /** "Planned n · delivered n · n won't do · n moved" (" · n removed", " · n archived elsewhere" when any). */
+  summaryText: string;
+  /** "2 exceptions", or null when there are none. */
+  exceptionsText: string | null;
+  /** "reopened once" / "reopened 2×", or null. */
+  reopenedText: string | null;
+}
+
+export interface MilestoneListItem {
+  id: string;
+  handle: string;
+  title: string;
+  /**
+   * 1-based position in this listing: the priority position in Priorities (no stage) and
+   * within a stage filter's rank order; for `stage: 'done'`, newest first.
+   */
+  position: number;
+  rankKey: string;
+  stage: MilestoneStage;
+  /** Calendar date, `YYYY-MM-DD`, read in GMT (dec-6). */
+  targetDate: string | null;
+  /** "Due 30 Oct" / "No date". */
+  targetLabel: string;
+  startedAt: Date | null;
+  owner: MilestonePerson | null;
+  assignees: MilestonePerson[];
+  tag: MilestoneTagRef;
+  specCounts: MilestonePhaseCounts;
+  specsDone: MilestoneSpecsDone;
+  /**
+   * In progress and Sign off: days to target / Due today / Overdue; Plan: Ready to start /
+   * No Specs yet / Needs a target date; Done: "Done 24 Oct 2026".
+   */
+  statusText: string;
+  /** spec-591: the current completion while Done; null otherwise. */
+  doneAt: Date | null;
+  /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
+  done: MilestoneDoneSummary | null;
+}
+
+/** The listing options: a stage filter (dec-10) and the clock. */
+export interface MilestoneListOptions extends MilestoneReadOptions {
+  /** One of the four stages. Absent: Priorities, every milestone not Done, in rank order. */
+  stage?: MilestoneStage;
+}
+
+/** A listing, with the count of Done milestones the Done tab and the MCP pointer line show. */
+export interface MilestoneList {
+  /** The stage asked for; null for Priorities. */
+  stage: MilestoneStage | null;
+  items: MilestoneListItem[];
+  /** Live (not archived) Done milestones in the Memex, whatever the listing. */
+  doneCount: number;
+}
+
+export interface MilestoneReadOptions {
+  /** The clock the facts are computed at; defaults to the current time. */
+  now?: Date;
+}
+
+
+function countSpecsDone(counts: MilestonePhaseCounts, doneEarlier: number): MilestoneSpecsDone {
+  return { done: counts.done - doneEarlier, total: counts.total - doneEarlier, doneEarlier };
+}
+
+// ── the ranked list ─────────────────────────────────────────────────────────
+
+interface DoneCounts {
+  planned: number;
+  delivered: number;
+  wontDo: number;
+  moved: number;
+  removed: number;
+  archivedElsewhere: number;
+  exceptions: number;
+  reopenCount: number;
+  elapsedDays: number;
+  activeDays: number;
+  targetDate: string | null;
+}
+
+interface ListRow {
+  done_count: number;
+  id: string | null;
+  handle: string;
+  title: string;
+  rank_key: string;
+  stage: MilestoneStage;
+  target_date: string | null;
+  started_at: Date | string | null;
+  done_at: Date | string | null;
+  done_counts: DoneCounts | null;
+  tag_id: string;
+  tag_scope: string | null;
+  tag_value: string;
+  owner: MilestonePerson | null;
+  assignees: MilestonePerson[] | null;
+  draft: number;
+  specify: number;
+  build: number;
+  verify: number;
+  done: number;
+  total: number;
+  done_earlier: number;
+}
+
+const toDate = (v: Date | string | null): Date | null => (v === null ? null : new Date(v));
+
+/** A stage filter's value: one of the four stages, or a ValidationError naming them. */
+function cleanStage(stage: unknown): MilestoneStage | null {
+  if (stage === undefined || stage === null) return null;
+  if (typeof stage !== "string" || !MILESTONE_STAGES.some((s) => s.key === stage)) {
+    throw new ValidationError(`stage must be one of ${MILESTONE_STAGES.map((s) => s.key).join(", ")}`);
+  }
+  return stage as MilestoneStage;
+}
+
+/**
+ * The Milestones page and list({ of: 'milestones' }): the milestones of the Memex that
+ * are not archived, by stage (dec-10), each with stage, target, owner, assignees, Spec
+ * counts by phase and the status text, and the count of Done milestones.
+ *   - No stage: Priorities, every milestone NOT Done, in priority order (rank_key by bytes,
+ *     then id).
+ *   - plan | in_progress | sign_off: that stage only, in priority order.
+ *   - done: Done milestones, newest first by done_at, each with its Done tab counts read
+ *     from its done_record.
+ * ONE statement, however many milestones, an empty listing included (ac-28, std-39). A
+ * stage outside the four is a ValidationError.
+ */
+export async function getMilestoneList(memexId: string, opts: MilestoneListOptions = {}): Promise<MilestoneList> {
+  const stage = cleanStage(opts.stage);
+  const now = opts.now ?? new Date();
+  const rows = await runWithMemexId(
+    memexId,
+    async () => (await db.execute(listStatement(memexId, stage))) as unknown as ListRow[],
+  );
+  // The Done count comes on every row, and on a lone all-null row when the listing is empty.
+  const items = rows.filter((r) => r.id !== null).map((r, i) => toListItem(r, i + 1, now));
+  return { stage, items, doneCount: rows[0]?.done_count ?? 0 };
+}
+
+/** Priorities, or one stage (getMilestoneList's items): the list the spec-590 surfaces read. */
+export async function listMilestones(memexId: string, opts: MilestoneListOptions = {}): Promise<MilestoneListItem[]> {
+  return (await getMilestoneList(memexId, opts)).items;
+}
+
+// The list's aliases, for the shared done-before-start predicate.
+const LIST_SPEC = { status: sql.raw("s.status"), statusChangedAt: sql.raw("s.status_changed_at") };
+const LIST_STARTED_AT = sql.raw("m.started_at");
+
+// A Done milestone's Done tab counts, read from its done_record in SQL so the listing never
+// carries the record itself (a few KB each) or reads anything per row. A record missing a
+// key reads as zero.
+const DONE_COUNTS = sql.raw(`
+  CASE WHEN m.done_record IS NULL THEN NULL ELSE json_build_object(
+    'planned', coalesce(jsonb_array_length(m.done_record->'originalPlan'->'specs'), 0),
+    'delivered', coalesce(jsonb_array_length(m.done_record->'delivered'), 0),
+    'wontDo', coalesce(jsonb_array_length(m.done_record->'wontDo'), 0),
+    'moved', coalesce(jsonb_array_length(m.done_record->'moved'), 0),
+    'removed', coalesce(jsonb_array_length(m.done_record->'removed'), 0),
+    'archivedElsewhere', coalesce(jsonb_array_length(m.done_record->'archivedElsewhere'), 0),
+    'exceptions', (SELECT count(*)::int FROM jsonb_array_elements(
+                      CASE WHEN jsonb_typeof(m.done_record->'acs') = 'array' THEN m.done_record->'acs' ELSE '[]'::jsonb END) a
+                    WHERE a->>'exception' IS NOT NULL),
+    'reopenCount', coalesce((m.done_record->'time'->>'reopenCount')::int, 0),
+    'elapsedDays', coalesce((m.done_record->'time'->>'elapsedDays')::int, 0),
+    'activeDays', coalesce((m.done_record->'time'->>'activeDays')::int, 0),
+    'targetDate', m.done_record->>'targetDate'
+  ) END`);
+
+function stageWhere(stage: MilestoneStage | null): SQL {
+  return stage === null ? sql`m.stage <> 'done'` : sql`m.stage = ${stage}`;
+}
+
+function stageOrder(stage: MilestoneStage | null): SQL {
+  return stage === "done" ? sql`l.done_at DESC, l.id` : sql`l.rank_key COLLATE "C", l.id`;
+}
+
+// One statement. Each milestone's Spec counts and assignees come from a LATERAL
+// aggregate keyed on that milestone's own tag and id, so the links are reached through
+// document_tags (memex_id, tag_id) and the assignees through milestone_assignees' PK
+// (milestone_id, …) — never a scan of either table across the Memex or across tenants.
+// A lateral aggregate is a parameterised index probe inside the same statement, not a
+// query per milestone (std-39 cl-5): the round-trip count is one at any size. Every
+// join repeats the memex_id equality, so no row of another Memex can be joined in even
+// if an id were ever shared (defence in depth behind RLS). rank_key is COLLATE "C";
+// the ORDER BY says so explicitly.
+//
+// spec-591: the listing hangs off a one-row count of the Memex's Done milestones, LEFT
+// JOINed, so the count arrives on every row and, when the listing is empty, on one
+// all-null row: one statement either way.
+function listStatement(memexId: string, stage: MilestoneStage | null) {
+  return sql`
+    SELECT c.done_count, l.*
+      FROM (SELECT count(*)::int AS done_count
+              FROM milestones dm
+              JOIN documents dd ON dd.id = dm.document_id AND dd.memex_id = dm.memex_id
+             WHERE dm.memex_id = ${memexId}::uuid AND dm.stage = 'done' AND dd.archived_at IS NULL) c
+      LEFT JOIN LATERAL (
+    SELECT d.id, d.handle, d.title, m.rank_key, m.stage, m.target_date::text AS target_date,
+           m.started_at, m.done_at, ${DONE_COUNTS} AS done_counts,
+           t.id AS tag_id, t.scope AS tag_scope, t.value AS tag_value,
+           CASE WHEN o.id IS NULL THEN NULL ELSE
+             json_build_object('userId', o.id, 'name', o.name,
+                               'avatarLabel', o.avatar_label, 'avatarColor', o.avatar_color)
+           END AS owner,
+           people.assignees,
+           specs.draft, specs.specify, specs.build, specs.verify, specs.done, specs.total,
+           specs.done_earlier
+      FROM milestones m
+      JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
+      JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
+      LEFT JOIN users o ON o.id = m.owner_user_id
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS total,
+               count(*) FILTER (WHERE s.status = 'draft')::int AS draft,
+               count(*) FILTER (WHERE s.status = 'specify')::int AS specify,
+               count(*) FILTER (WHERE s.status = 'build')::int AS build,
+               count(*) FILTER (WHERE s.status = 'verify')::int AS verify,
+               count(*) FILTER (WHERE s.status = 'done')::int AS done,
+               count(*) FILTER (WHERE ${specDoneBeforeStartSql(LIST_SPEC, LIST_STARTED_AT)})::int AS done_earlier
+          FROM document_tags dt
+          JOIN documents s ON s.id = dt.document_id AND s.memex_id = dt.memex_id
+         WHERE dt.memex_id = m.memex_id AND dt.tag_id = m.tag_id
+           AND s.doc_type = 'spec' AND s.archived_at IS NULL
+      ) specs
+      CROSS JOIN LATERAL (
+        SELECT json_agg(json_build_object('userId', u.id, 'name', u.name,
+                                          'avatarLabel', u.avatar_label, 'avatarColor', u.avatar_color)
+                        ORDER BY a.added_at, u.id) AS assignees
+          FROM milestone_assignees a
+          JOIN users u ON u.id = a.user_id
+         WHERE a.milestone_id = m.document_id AND a.memex_id = m.memex_id
+      ) people
+     WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL AND ${stageWhere(stage)}
+      ) l ON TRUE
+     ORDER BY ${stageOrder(stage)}`;
+}
+
+function toDoneSummary(counts: DoneCounts | null, doneAt: Date | null): MilestoneDoneSummary | null {
+  if (!counts || !doneAt) return null;
+  const early = counts.targetDate ? daysEarly(counts.targetDate, doneAt) : 0;
+  const { targetDate, ...n } = counts;
+  return {
+    doneDateText: formatInstantDate(doneAt),
+    ...n,
+    daysEarly: early,
+    ...doneSummaryTexts({ ...n, daysEarly: early, targetDate }),
+  };
+}
+
+function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem {
+  const specCounts: MilestonePhaseCounts = {
+    draft: r.draft,
+    specify: r.specify,
+    build: r.build,
+    verify: r.verify,
+    done: r.done,
+    total: r.total,
+  };
+  const specsDone = countSpecsDone(specCounts, r.done_earlier);
+  const doneAt = toDate(r.done_at);
+  return {
+    id: r.id as string,
+    handle: r.handle,
+    title: r.title,
+    position,
+    rankKey: r.rank_key,
+    stage: r.stage,
+    targetDate: r.target_date,
+    targetLabel: formatTargetLabel(r.target_date, now),
+    startedAt: toDate(r.started_at),
+    owner: r.owner,
+    assignees: r.assignees ?? [],
+    tag: { id: r.tag_id, scope: r.tag_scope, value: r.tag_value },
+    specCounts,
+    specsDone,
+    statusText: milestoneStatusText(
+      { stage: r.stage, countedSpecs: specsDone.total, targetDate: r.target_date, doneAt },
+      now,
+    ),
+    doneAt,
+    done: toDoneSummary(r.done_counts, doneAt),
+  };
+}

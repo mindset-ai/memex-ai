@@ -1,5 +1,5 @@
 // spec-590 t-12 (S14) — the milestone reads `get` and `list` delegate to:
-//   list({ of: 'milestones', memex })        → milestonesListView
+//   list({ of: 'milestones', memex, stage? }) → milestonesListView
 //   get on `…/milestones/ms-N`                → milestoneContentView (+ the latest 10 events)
 //   get(view: 'history') on `…/milestones/ms-N` → milestoneHistoryView (paged)
 //   get on `…/milestones/ms-N/acs/ac-N`       → milestoneAcContentView
@@ -18,6 +18,20 @@
 // milestone ref in a switched-off Memex with the not-found an absent ref gets; the list
 // refuses with MILESTONES_DISABLED_MESSAGE. Refs out are canonical; no UUID is ever
 // rendered (std-10) — people by name, Specs and ACs by ref.
+//
+// spec-591 t-7 (dec-7, dec-10) — sign-off and Done, rendering only:
+//   - the list leaves Done milestones out and ends with a counted pointer to
+//     `stage: 'done'`; a stage lists that stage only, Done newest first with the Done
+//     tab's words (getMilestoneList, t-6);
+//   - get ms-N shows the stage; in Sign off what is left to settle (counts, then the
+//     leftover and open-issue handles, the first SIGN_OFF_NAMED_MAX named); when Done the
+//     frozen record in t-6's words (text.ts, never re-worded here); each milestone AC its
+//     acceptance, exception, covering Specs and evidence count;
+//   - every act only a person may do (start, Sign off, Back to In progress, settling
+//     what is left, Mark done, reopen, accept or withdraw, removing evidence) reads
+//     PEOPLE_ONLY, so an agent knows it can't, and who can (std-34);
+//   - the history names the sign-off kinds (stage moves, acceptance, settled issues)
+//     instead of describing their objects as "— → —".
 
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
@@ -25,33 +39,56 @@ import {
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   assertMilestonesEnabled,
   getMilestone,
+  getMilestoneList,
   listMilestoneHistory,
-  listMilestones,
+  type MilestoneAcView,
   type MilestoneDetail,
+  type MilestoneDoneView,
   type MilestoneHistoryEvent,
   type MilestoneListItem,
   type MilestonePerson,
+  type MilestoneSignOffView,
 } from "../../services/milestones/index.js";
-import type { MilestoneStage } from "../../db/schema.js";
+// spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
+import {
+  DONE_RECORD_ROW_LABELS,
+  MILESTONE_PEOPLE_ONLY_TEXT,
+  milestoneStageLabel as stageLabel,
+  type MilestoneStage,
+} from "@memex/shared";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
 type Slugs = ResolvedRef["slugs"];
 
+/** The words for an act only a person may do, over MCP (std-34): the agent can't, a person can. */
+const PEOPLE_ONLY = MILESTONE_PEOPLE_ONLY_TEXT;
+
 // What the reserve around a bounded list must hold: its header and the marker.
 const MARKER_RESERVE = 240;
 
-const STAGE_LABEL: Readonly<Record<MilestoneStage, string>> = { plan: "Plan", in_progress: "In progress" };
-const stageLabel = (stage: MilestoneStage) => STAGE_LABEL[stage] ?? stage;
+/** How many leftover Specs and open issues get ms-N names in Sign off; the rest are counted. */
+const SIGN_OFF_NAMED_MAX = 20;
+
 const personName = (p: Pick<MilestonePerson, "name"> | null) => p?.name ?? "a former member";
 const msRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: "milestone", handle });
 const specRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: "spec", handle });
 const minute = (at: Date) => `${new Date(at).toISOString().slice(0, 16)}Z`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** A Spec phase as its pill reads it (draft → Draft), derived, never a second label table. */
+const phaseLabel = (phase: string) => (phase.length > 0 ? `${phase[0]!.toUpperCase()}${phase.slice(1)}` : phase);
+const peopleOnly = (act: string) => `${act}: ${PEOPLE_ONLY}.`;
 
 /** Keep whole lines under the response budget; say how many were dropped. */
 function bounded(head: string, lines: string[], more: (n: number) => string, alsoReserved = 0): string {
   const { kept, omitted } = boundRenderedList(lines, { reservedChars: head.length + MARKER_RESERVE + alsoReserved });
   return [head, ...kept, ...(omitted > 0 ? [more(omitted)] : [])].join("\n");
+}
+
+/** The first SIGN_OFF_NAMED_MAX entries, the rest counted. */
+function named(entries: readonly string[]): string {
+  const shown = entries.slice(0, SIGN_OFF_NAMED_MAX).join(", ");
+  return entries.length > SIGN_OFF_NAMED_MAX ? `${shown} and ${entries.length - SIGN_OFF_NAMED_MAX} more` : shown;
 }
 
 // ── list({ of: 'milestones' }) ──────────────────────────────────────────────
@@ -65,19 +102,57 @@ function listLine(slugs: Slugs, m: MilestoneListItem): string {
   );
 }
 
-/** list(of: "milestones") — a Memex's live milestones in priority order. */
+/** A Done milestone as the Done tab shows it: done date, against target, the record's counts. */
+function doneListLine(slugs: Slugs, m: MilestoneListItem): string {
+  const d = m.done;
+  if (!d) return listLine(slugs, m);
+  const extras = [d.exceptionsText, d.reopenedText].filter((x): x is string => x !== null);
+  // The target line as the Done tab prints it: "Target 30 Oct 2026 · 2 days late", or
+  // "No target date" (a bare "On target" against no date would claim one).
+  return (
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${m.statusText} · ${d.targetLine} · ` +
+    `${d.summaryText}${extras.map((x) => ` · ${x}`).join("")} · owner: ${personName(m.owner)}`
+  );
+}
+
+/** dec-10: the line the default list ends with, so an agent knows Done milestones exist. */
+function donePointer(n: number): string {
+  return `${plural(n, "Done milestone", "Done milestones")}: list({ of: 'milestones', stage: 'done' })`;
+}
+
+function listHead(stage: MilestoneStage | undefined, n: number): string {
+  if (stage === undefined) return `Milestones (${n}), in priority order:`;
+  if (stage === "done") return `Done milestones (${n}), newest first:`;
+  return `Milestones in ${stageLabel(stage)} (${n}), in priority order:`;
+}
+
+function emptyList(stage: MilestoneStage | undefined, pointer: string | null): string {
+  if (stage === "done") return "No Done milestones in this Memex.";
+  if (stage !== undefined) return `No milestones in ${stageLabel(stage)} in this Memex.`;
+  // Only Done milestones: say so and point at them, never "none yet" (dec-10).
+  return pointer ? `No milestones in this Memex that aren't Done.\n${pointer}` : "No milestones in this Memex yet.";
+}
+
+/** list(of: "milestones") — a Memex's milestones not Done, in priority order; or one stage. */
 export const milestonesListView: ReadView = {
   async handler(input, ctx) {
     const memexId = await ctx.resolveMemex(input.memex as string | undefined);
     await assertMilestonesEnabled(memexId);
-    const items = await listMilestones(memexId);
-    if (items.length === 0) return "No milestones in this Memex yet.";
+    // The vocabulary is checked by `list` (LIST_VALUES) before this runs.
+    const stage = input.stage as MilestoneStage | undefined;
+    const list = await getMilestoneList(memexId, stage ? { stage } : {});
+    const pointer = stage === undefined && list.doneCount > 0 ? donePointer(list.doneCount) : null;
+    if (list.items.length === 0) return emptyList(stage, pointer);
     const slugs = await memexSlugsById(memexId);
     if (!slugs) throw new NotFoundError("Memex not found");
-    const head = `Milestones (${items.length}), in priority order:`;
-    return bounded(head, items.map((m) => listLine(slugs, m)), (n) =>
-      `… ${n} more not shown — this Memex holds more milestones than one response can carry. Read one with get({ ref }).`,
+    const lines = list.items.map((m) => (m.stage === "done" ? doneListLine(slugs, m) : listLine(slugs, m)));
+    const body = bounded(
+      listHead(stage, list.items.length),
+      lines,
+      (n) => `… ${n} more not shown — this Memex holds more milestones than one response can carry. Read one with get({ ref }).`,
+      pointer ? pointer.length + 1 : 0,
     );
+    return pointer ? `${body}\n${pointer}` : body;
   },
 };
 
@@ -105,6 +180,33 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     case "spec_joined":
     case "spec_left":
       return `${e.kind === "spec_joined" ? "Spec joined" : "Spec left"} ${e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)"}`;
+    // spec-591 dec-8: a member Spec archived by any route (won't do at sign-off is an archive
+    // marked so), or restored, a member again. The reason rides the line's own `reason:`.
+    case "spec_archived": {
+      const via = (e.toValue as { via?: unknown } | null)?.via;
+      const ref = e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)";
+      return `Spec archived ${ref}${via === "wont_do" ? " (won't do)" : ""}`;
+    }
+    case "spec_restored":
+      return `Spec restored ${e.specHandle ? specRefOf(slugs, e.specHandle) : "(a deleted Spec)"}, a member again`;
+    // spec-591 t-7 (dec-8): the sign-off kinds name what they hold, never "— → —"; a
+    // backward move's reason and a won't-fix reason ride the line's own `reason:`.
+    case "stage_changed": {
+      const stageOf = (v: unknown) => stageLabel(String((v as { stage?: unknown } | null)?.stage ?? "?"));
+      return `stage ${stageOf(e.fromValue)} → ${stageOf(e.toValue)}`;
+    }
+    case "ac_accepted": {
+      const v = (e.toValue ?? {}) as { ac?: unknown; exception?: unknown };
+      const exception = typeof v.exception === "string" ? ` with exception: ${oneLine(v.exception)}` : "";
+      return `milestone AC ${describe(v.ac)} accepted${exception}`;
+    }
+    case "ac_acceptance_withdrawn":
+      return `milestone AC ${describe((e.fromValue as { ac?: unknown } | null)?.ac)} acceptance withdrawn`;
+    case "issue_settled": {
+      const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
+      const on = e.specHandle ? ` on ${e.specHandle}` : "";
+      return `issue ${describe(v.issue)}${on} settled: ${settledOutcome(e.toValue)}`;
+    }
     case "started":
       return "started; the original plan was recorded";
     case "archived":
@@ -112,6 +214,16 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     default:
       return `${e.kind.replace(/_/g, " ")}: ${describe(e.fromValue)} → ${describe(e.toValue)}`;
   }
+}
+
+/** What an issue_settled row says the issue became, and what of it did not happen (dec-12, std-53). */
+function settledOutcome(value: unknown): string {
+  const v = (value ?? {}) as { action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown; tagged?: unknown; linked?: unknown };
+  if (v.action === "task") return `→ ${describe(v.task)}`;
+  if (v.action !== "spec") return "won't fix";
+  const untagged = v.tagged === false ? ` (not tagged to ${describe(v.milestone)})` : "";
+  const unlinked = v.linked === false ? " (issue not linked)" : "";
+  return `→ ${describe(v.spec)}${untagged}${unlinked}`;
 }
 
 /**
@@ -139,12 +251,25 @@ function referenceLines(m: MilestoneDetail): string[] {
   );
 }
 
-function acLines(slugs: Slugs, m: MilestoneDetail): string[] {
-  const doc = { docType: "milestone", handle: m.handle };
-  return m.acs.map((ac) => {
-    const accepted = ac.acceptedAt ? ` · accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}` : "";
-    return `- ref: ${buildChildRef(slugs, doc, { type: "acs", seq: ac.seq })} [${ac.status}] "${ac.statement}"${accepted}`;
-  });
+/** A milestone AC's covering Specs, by handle; a Spec that has left reads so (dec-7). */
+function coveringHandles(ac: MilestoneAcView): string[] {
+  return ac.coveringSpecs.map((c) => (c.member ? c.handle : `${c.handle} (left the milestone)`));
+}
+
+const evidenceCount = (ac: MilestoneAcView) => ac.evidence.length + ac.evidenceHidden;
+
+/** One milestone AC on one line: acceptance, who and when, exception, covering Specs, evidence count. */
+function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
+  const ref = buildChildRef(slugs, { docType: "milestone", handle }, { type: "acs", seq: ac.seq });
+  const parts = [
+    ac.acceptanceLabel,
+    ...(ac.acceptedAt ? [`accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}`] : []),
+    ...(ac.exception ? [`exception: ${oneLine(ac.exception)}`] : []),
+    ...(ac.note ? [`note: ${oneLine(ac.note)}`] : []),
+    ...(ac.coveringSpecs.length > 0 ? [`covering Specs: ${coveringHandles(ac).join(", ")}`] : []),
+    ...(evidenceCount(ac) > 0 ? [`evidence: ${plural(evidenceCount(ac), "note", "notes")}`] : []),
+  ];
+  return `- ref: ${ref} [${ac.status}] "${ac.statement}" · ${parts.join(" · ")}`;
 }
 
 /** How much of one need section get on ms-N carries before pointing at the section's
@@ -173,6 +298,67 @@ function factLines(m: MilestoneDetail): string[] {
   ];
 }
 
+/** Sign off, guaranteed lines: the callout, what is left as counts and handles, Mark done, who acts. */
+function signOffHeadLines(so: MilestoneSignOffView): string[] {
+  const open = so.issues.filter((i) => i.state === "open");
+  const { markDone: md } = so;
+  const leftovers = so.leftovers.map((l) => `${l.handle} (${phaseLabel(l.phase)}${l.paused ? ", paused" : ""})`);
+  return [
+    so.callout.title,
+    so.callout.body,
+    ...(so.callout.advisory ? [so.callout.advisory] : []),
+    `Left to settle: ${plural(md.specsNotDone, "Spec", "Specs")} not Done · ` +
+      `${plural(md.acsNotAccepted, "milestone AC", "milestone ACs")} to accept · ${plural(md.openIssues, "open issue", "open issues")}`,
+    ...(so.nothingLeftText ? [so.nothingLeftText] : [`Specs left (${leftovers.length}): ${named(leftovers)}`]),
+    ...(open.length > 0 ? [`Open issues (${open.length}): ${named(open.map((i) => `${i.issue} on ${i.onSpec}`))}`] : []),
+    ...(md.ready ? ["Mark done: ready."] : ["Mark done needs:", ...md.blockers.map((b) => `- ${b}`)]),
+    peopleOnly("Mark done, Back to In progress and settling what is left"),
+  ];
+}
+
+/** Sign off, the lines that may be cut: each leftover's detail, Out of scope, every issue's state. */
+function signOffBodyLines(so: MilestoneSignOffView): string[] {
+  const leftover = so.leftovers
+    .filter((l) => l.paused || l.detail)
+    .map((l) => `- ${l.handle} · ${[l.detail, l.paused?.text].filter((x): x is string => !!x).join(" · ")}`);
+  return [
+    ...(leftover.length > 0 ? ["Specs left, in detail:", ...leftover] : []),
+    `Out of scope (${so.outOfScope.length}):`,
+    ...so.outOfScope.map((o) => `- ${o.handle} · ${o.text}`),
+    `Issues (${so.issues.length}):`,
+    ...so.issues.map((i) => `- ${i.issue} ${i.detail} · ${i.stateText}`),
+  ];
+}
+
+/** Done, guaranteed lines: the record page's headline and sub-line, Since Done, who reopens. */
+function doneHeadLines(d: MilestoneDoneView): string[] {
+  return [
+    d.headline,
+    d.subline,
+    ...(d.sinceDone.text ? [d.sinceDone.text] : []),
+    d.whatHappensNow,
+    peopleOnly("Reopen"),
+  ];
+}
+
+/** Done, the record's rows (s-2 "Record"), in t-6's words; they may be cut under the budget. */
+function doneBodyLines(d: MilestoneDoneView): string[] {
+  // The labels are the shared list's, as the record page's (std-50).
+  return DONE_RECORD_ROW_LABELS.flatMap(({ key, label }) => [`${label}:`, ...d.rows[key].map((l) => `- ${l}`)]);
+}
+
+/** The stage's own guaranteed lines, ending with the act a person does next. */
+function stageHeadLines(m: MilestoneDetail): string[] {
+  if (m.stage === "sign_off" && m.signOff) return signOffHeadLines(m.signOff);
+  if (m.stage === "done" && m.done) return doneHeadLines(m.done);
+  if (m.stage === "in_progress") return [peopleOnly("Move to Sign off")];
+  if (m.stage !== "plan") return [];
+  return [
+    ...(m.startBlockers.length > 0 ? ["Start milestone needs:", ...m.startBlockers.map((b) => `- ${b}`)] : []),
+    peopleOnly("Start milestone"),
+  ];
+}
+
 function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const assignees = m.assignees.length > 0 ? m.assignees.map(personName).join(", ") : "none";
   return [
@@ -180,8 +366,9 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     `Milestone ${m.handle} "${m.title}" · ${stageLabel(m.stage)} · tag ${m.tag.scope ? `${m.tag.scope}::` : ""}${m.tag.value}`,
     `Owner: ${personName(m.owner)} · Assignees: ${assignees}`,
     `Status: ${m.statusText} · ${m.targetLabel}`,
+    ...(m.time ? [`Time: ${m.time.text}`] : []),
     ...(m.planWarning ? [`Warning: ${m.planWarning.text}`] : []),
-    ...(m.startBlockers.length > 0 ? ["Start milestone needs:", ...m.startBlockers.map((b) => `- ${b}`)] : []),
+    ...stageHeadLines(m),
     ...(m.originalPlan ? [m.originalPlan.text] : []),
   ];
 }
@@ -198,17 +385,20 @@ function historyLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
-/** The parts that may be cut under the response budget, most useful first: the Specs
- *  and ACs, then the references, then the need's sections (each already capped). */
+/** The parts that may be cut under the response budget, most useful first: the Done
+ *  record or Sign off's detail, the Specs and ACs, then the references, then the need's
+ *  sections (each already capped). */
 function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const specs = m.specs.map(
     (s) => `- ref: ${specRefOf(slugs, s.handle)} [${s.phase}] "${s.title}"${s.note ? ` (${s.note})` : ""}`,
   );
   return [
+    ...(m.done ? doneBodyLines(m.done) : []),
+    ...(m.signOff ? signOffBodyLines(m.signOff) : []),
     `Specs in order of work (${m.specs.length}):`,
     ...specs,
-    `Milestone ACs (${m.acs.length}):`,
-    ...acLines(slugs, m),
+    `Milestone ACs (${m.acs.length}); accepting or withdrawing one: ${PEOPLE_ONLY}.`,
+    ...m.acs.map((ac) => acLine(slugs, m.handle, ac)),
     `References (${m.references.length}):`,
     ...referenceLines(m),
     `Need (${m.sections.length} sections):`,
@@ -216,7 +406,7 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
-/** The milestone a get on `…/milestones/ms-N` names, read through the service. */
+/** The milestone a get on `…/milestones/ms-N` (or one of its ACs) names, read through the service. */
 async function readMilestone(ctx: Parameters<ReadView["handler"]>[1], ref: string) {
   const resolved = await resolveRefArg(ctx, ref);
   const detail = await getMilestone(resolved.memexId, resolved.doc.id);
@@ -269,18 +459,41 @@ export const milestoneHistoryView: ReadView = {
   },
 };
 
-/** get on `…/milestones/ms-N/acs/ac-N`: one milestone AC. */
+/** One milestone AC in full: acceptance, exception, covering Specs, evidence and who acts. */
+function acDetailHead(ref: string, ac: MilestoneAcView): string[] {
+  const accepted = ac.acceptedAt
+    ? [
+        `Accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}${ac.note ? ` · note: ${oneLine(ac.note)}` : ""}`,
+        ...(ac.exceptionText ? [oneLine(ac.exceptionText)] : []),
+        peopleOnly("Withdrawing the acceptance"),
+      ]
+    : [peopleOnly("Accepting it")];
+  const covering = coveringHandles(ac);
+  return [
+    `ref: ${ref} [${ac.status}] "${ac.statement}" · ${ac.acceptanceLabel}`,
+    ...accepted,
+    `Covering Specs: ${covering.length > 0 ? covering.join(", ") : "none"}`,
+    `Evidence: ${plural(evidenceCount(ac), "note", "notes")}`,
+    peopleOnly("Removing an evidence note (its author only)"),
+  ];
+}
+
+/**
+ * get on `…/milestones/ms-N/acs/ac-N`: one milestone AC. Read through getMilestone, so the
+ * covering Specs and the evidence come in the same words the page shows (t-6) — a fixed
+ * handful of statements on one connection, whatever the milestone holds (std-39).
+ */
 export const milestoneAcContentView: ReadView = {
   async handler(input, ctx) {
     const ref = input.ref as string;
-    const resolved = await resolveRefArg(ctx, ref);
+    const { resolved, detail } = await readMilestone(ctx, ref);
     if (resolved.entity.kind !== "milestone_ac") {
       throw new ValidationError(`Expected a milestone AC ref; got ${resolved.entity.kind}.`);
     }
-    const ac = resolved.entity.row;
-    const accepted = ac.acceptedAt
-      ? `\nAccepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}${ac.note ? ` · note: ${ac.note}` : ""}`
-      : "\nNot accepted yet. Accepting a milestone AC is done by a person, on the milestone page.";
-    return `ref: ${ref} [${ac.status}] "${ac.statement}"${accepted}`;
+    const seq = resolved.entity.row.seq;
+    const ac = detail.acs.find((a) => a.seq === seq);
+    if (!ac) throw new NotFoundError(`Ref "${ref}" not found`);
+    const head = acDetailHead(ref, ac).join("\n");
+    return bounded(head, ac.evidenceLines.map((l) => `- ${l}`), (n) => `… ${n} more evidence lines not shown.`);
   },
 };

@@ -32,6 +32,8 @@ vi.mock('../../../../hooks/useDocChangeStream', () => ({
   },
 }));
 vi.mock('../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
+// spec-591 t-12: the view's Milestone acceptance reads the signed-in person.
+vi.mock('../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-ada', name: 'Ada Quill' } }) }));
 
 const api = vi.hoisted(() => ({ orderMilestoneSpecs: vi.fn() }));
 vi.mock('../../../../api/milestones', async (importOriginal) => {

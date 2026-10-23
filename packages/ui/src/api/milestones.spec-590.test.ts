@@ -27,7 +27,7 @@ import {
   editMilestoneAc,
   fetchMilestone,
   fetchMilestoneHistory,
-  fetchMilestones,
+  fetchMilestoneList,
   isMilestonesDisabled,
   moveSpecToMilestone,
   orderMilestoneSpecs,
@@ -62,8 +62,8 @@ afterEach(() => {
 
 describe('milestone reads', () => {
   it('lists, reads one, pages history and searches Specs on the milestone routes', async () => {
-    let f = mockFetch(200, { milestones: [{ handle: 'ms-1' }] });
-    expect(await fetchMilestones()).toEqual([{ handle: 'ms-1' }]);
+    let f = mockFetch(200, { milestones: [{ handle: 'ms-1' }], stage: null, doneCount: 0 });
+    expect(await fetchMilestoneList()).toEqual({ stage: null, items: [{ handle: 'ms-1' }], doneCount: 0 });
     expect(lastCall(f)).toMatchObject({ method: 'GET' });
     expect(lastCall(f).url).toMatch(/\/milestones$/);
 
@@ -134,7 +134,7 @@ describe('errors', () => {
   it('turns the switched-off 404 into MilestonesDisabledError carrying the sentence (ac-38)', async () => {
     tagAc(AC(38));
     mockFetch(404, { error: DISABLED, code: MILESTONES_DISABLED_CODE });
-    const err = await fetchMilestones().catch((e: unknown) => e);
+    const err = await fetchMilestoneList().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(MilestonesDisabledError);
     expect(err).toBeInstanceOf(NotFoundError);
     expect(isMilestonesDisabled(err)).toBe(true);

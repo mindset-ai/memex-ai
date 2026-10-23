@@ -15,7 +15,8 @@
 //     this barrel pulls in the write modules, and create.ts reaches services that a
 //     tags.ts → index.ts import would turn into a cycle.
 //   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
-//     shapes; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
+//     shapes; spec-591 t-6 adds getMilestoneList (the stage-filtered list with the Done
+//     count) and the Sign off / Done views on getMilestone; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
 //     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
 //   Membership (t-13, membership.ts): findMilestone, addSpecToMilestone ("Move here" needs
 //     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
@@ -25,6 +26,18 @@
 //     spec_joined / spec_left event its reason, attributed (dec-16); no new history row.
 //   Need sections (t-16, sections.ts): addMilestoneSection writes the page's chip / own
 //     section through the ordinary section service, with the suggested type keys.
+//   Sign-off's stage machine (spec-591 t-2, stage.ts): changeMilestoneStage (Sign off,
+//     Back to In progress, Mark done with its frozen Done record, Reopen; people only, so
+//     REST alone calls it) and getMarkDoneCheck, the confirm step's read (what holds Mark
+//     done, and the dec-6 warnings: open issues, no ACs).
+//   Acceptance and evidence (spec-591 t-3, acceptance.ts / evidence.ts):
+//     setMilestoneAcAcceptance (accept, accept with an exception, withdraw; a person on
+//     the page only) and editMilestoneAcEvidence (covering Specs, evidence notes; agents
+//     may link and add, only a note's author removes it). Both refuse while Done.
+//   Settling what is left at Sign off (spec-591 t-4, leftovers.ts / settle-issue.ts):
+//     settleLeftoverSpec (won't do, which archives; or move to another milestone) and
+//     settleIssue (won't fix with a reason, convert to a task, reopen-and-task on a Done
+//     Spec, or convert to a new Spec), each recorded in the milestone's history.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -51,7 +64,7 @@ export {
   type MilestoneTagChoice,
 } from "./create.js";
 export { updateMilestone, type MilestoneField, type MilestoneUpdate, type MilestoneUpdated } from "./update.js";
-export { addMilestoneAc, editMilestoneAc, type MilestoneAcWritten } from "./acs.js";
+export { addMilestoneAc, editMilestoneAc, type MilestoneAcEdited, type MilestoneAcWritten } from "./acs.js";
 export {
   archiveMilestone,
   rankMilestone,
@@ -68,8 +81,22 @@ export {
   MILESTONE_HISTORY_LATEST,
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   getMilestone,
+  getMilestoneList,
   listMilestoneHistory,
   listMilestones,
+  type CoveringVerification,
+  type MilestoneAcCoveringSpec,
+  type MilestoneAcEvidenceNote,
+  type MilestoneDoneSummary,
+  type MilestoneDoneView,
+  type MilestoneLeftoverSpec,
+  type MilestoneList,
+  type MilestoneListOptions,
+  type MilestoneOutOfScopeSpec,
+  type MilestoneSignOffIssue,
+  type MilestoneSignOffView,
+  type MilestoneSinceDone,
+  type MilestoneTimeView,
   type MilestoneAcView,
   type MilestoneDetail,
   type MilestoneHistoryEvent,
@@ -86,7 +113,7 @@ export {
   type MilestoneSpecsDoneFact,
   type MilestoneTagRef,
 } from "./reads.js";
-export { DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
+export { ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT, DONE_BEFORE_START_TEXT, milestoneStartBlockers } from "./text.js";
 export {
   addSpecToMilestone,
   cleanMoveReason,
@@ -98,3 +125,25 @@ export {
 } from "./membership.js";
 export { addScopeChangeReason, type ScopeChangeReasonAdded } from "./scope-reason.js";
 export { addMilestoneSection, type MilestoneSectionInput } from "./sections.js";
+export {
+  changeMilestoneStage,
+  getMarkDoneCheck,
+  type MarkDoneCheck,
+  type MilestoneStageChanged,
+} from "./stage.js";
+export {
+  setMilestoneAcAcceptance,
+  type AcceptanceChange,
+  type MilestoneAcAcceptance,
+  type MilestoneAcAcceptanceValue,
+} from "./acceptance.js";
+export {
+  editMilestoneAcEvidence,
+  type CoveringSpec,
+  type CoversChange,
+  type EvidenceNoteAdded,
+  type MilestoneAcEvidenceEdit,
+  type MilestoneAcEvidenceEdited,
+} from "./evidence.js";
+export { settleLeftoverSpec, type LeftoverSpecAct, type LeftoverSpecSettled } from "./leftovers.js";
+export { settleIssue, type IssueAct, type IssueRef, type IssueSettled } from "./settle-issue.js";

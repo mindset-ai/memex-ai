@@ -34,6 +34,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { specLifecycleEvents } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
+// spec-591: the code's one source, which the UI reads too (std-50).
+import { SPEC_REOPEN_NEEDS_REASON_CODE } from "@memex/shared";
 
 /**
  * The machine-readable discriminator, mirroring `DONE_GATE_BLOCKED`.
@@ -41,7 +43,7 @@ import { ValidationError } from "../types/errors.js";
  * The Done screen's Reopen button and the board's drag out of Done both switch
  * on this to ask for a reason, instead of surfacing a bare failure.
  */
-export const REOPEN_NEEDS_REASON = "REOPEN_NEEDS_REASON";
+export const REOPEN_NEEDS_REASON = SPEC_REOPEN_NEEDS_REASON_CODE;
 
 /** 400, and typed, so a surface can prompt rather than report a fault. */
 export class ReopenNeedsReasonError extends ValidationError {

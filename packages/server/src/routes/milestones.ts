@@ -20,6 +20,25 @@
 //   POST   /:handle/history/:eventId/reason   give a reason-less scope change its reason (t-25)
 //   POST   /:handle/sections        a need section from the page's chips (t-16, ac-15)
 //
+// spec-591 t-8 — sign-off and Done. People only: no MCP verb takes these acts (s-3 § MCP
+// surface), so REST is their one path. Any member with write access takes every one of
+// them; the server never checks the owner (dec-5). Each body is shape-checked with zod
+// (types, known keys, the shared caps, std-50) before the service runs; blank or missing
+// values are left to the service, whose refusals carry the codes the page maps.
+//   GET    /?stage=                 one stage only, with the Done count (dec-10, ac-25)
+//   POST   /:handle/stage           {to, reason?}: Sign off, Back to In progress, Mark done, Reopen
+//   GET    /:handle/mark-done-check what holds Mark done, and dec-6's warnings (read access)
+//   POST   /:handle/acs/:ac/acceptance        {exception?, note?}: accept
+//   DELETE /:handle/acs/:ac/acceptance        withdraw
+//   PUT    /:handle/acs/:ac/covers            {specs}: replace the covering Specs
+//   POST   /:handle/acs/:ac/evidence          {body}: add an evidence note (201)
+//   DELETE /:handle/acs/:ac/evidence/:id      remove a note (its author only)
+//   POST   /:handle/leftovers/:spec           {wontDo:{reason}} | {moveTo:{milestone, reason}}
+//   POST   /:handle/issues/:spec/:issue       {wontFix:{reason}} | {task:{title?, reopen?}} | {spec:{title, milestone}}
+//     An issue's handle is numbered per Spec (issue-N on spec-N), so the path names both.
+//   Replies are the services' as sent, `warnings` (std-53: the act stands, a later step
+//   did not) and `notes` included.
+//
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
 // resolveReadableMemexId (public Memex → anyone reads; private → member or 404), like
@@ -51,7 +70,19 @@ import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { parseJsonBodyOrNull, requireString } from "./validation.js";
-import { MILESTONE_ASSIGNEES_MAX, MILESTONE_ORDER_MAX } from "@memex/shared";
+import { z } from "zod";
+import {
+  ARCHIVE_REASON_MAX_LENGTH,
+  ISSUE_RESOLUTION_REASON_MAX,
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_ASSIGNEES_MAX,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_ORDER_MAX,
+  MILESTONE_STAGES,
+  type MilestoneStage,
+} from "@memex/shared";
 import {
   addMilestoneAc,
   addMilestoneSection,
@@ -59,18 +90,26 @@ import {
   addSpecToMilestone,
   archiveMilestone,
   assertMilestonesEnabled,
+  changeMilestoneStage,
   createMilestone,
   editMilestoneAc,
+  editMilestoneAcEvidence,
   findMilestone,
+  getMarkDoneCheck,
   getMilestone,
+  getMilestoneList,
   listMilestoneHistory,
-  listMilestones,
   rankMilestone,
   reorderMilestoneSpecs,
   searchSpecsForMilestone,
+  setMilestoneAcAcceptance,
+  settleIssue,
+  settleLeftoverSpec,
   startMilestone,
   updateMilestone,
   type CreateMilestoneInput,
+  type IssueAct,
+  type LeftoverSpecAct,
   type MilestoneUpdate,
   type RankTarget,
 } from "../services/milestones/index.js";
@@ -80,7 +119,9 @@ const milestonesRouter = new Hono<Env>();
 
 /** The most assignees one create / update may name (shared with the UI, std-50). */
 const ASSIGNEES_MAX = MILESTONE_ASSIGNEES_MAX;
-const MILESTONE_AC_HANDLE = /^ac-[1-9][0-9]*$/;
+// Bounded to nine digits, as positiveIntQuery is: seq is an integer column, so a longer
+// number is not an AC (a plain 404), never a database range error.
+const MILESTONE_AC_HANDLE = /^ac-[1-9][0-9]{0,8}$/;
 
 milestonesRouter.on("GET", "/*", publicSessionMiddleware);
 milestonesRouter.on(["POST", "PUT", "PATCH", "DELETE"], "/*", sessionMiddleware);
@@ -138,9 +179,14 @@ function positiveIntQuery(raw: string | undefined, field: string): number | unde
 
 // ── reads ───────────────────────────────────────────────────────────────────
 
+// spec-591 (dec-10, ac-25): no stage is Priorities (every milestone not Done, ranked);
+// `?stage=` is that stage only, Done newest first. The Done count comes with every
+// listing, for the Done tab's count. `milestones` keeps spec-590's key.
 milestonesRouter.get("/", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  return c.json({ milestones: await listMilestones(memexId) });
+  const stage = listStageQuery(c.req.query("stage"));
+  const list = await getMilestoneList(memexId, stage ? { stage } : {});
+  return c.json({ milestones: list.items, stage: list.stage, doneCount: list.doneCount });
 });
 
 milestonesRouter.get("/:handle", async (c) => {
@@ -215,10 +261,8 @@ milestonesRouter.post("/:handle/sections", async (c) => {
 
 milestonesRouter.patch("/:handle/acs/:ac", async (c) => {
   const memexId = await writableMilestonesMemex(c);
-  const acHandle = c.req.param("ac");
-  if (!MILESTONE_AC_HANDLE.test(acHandle)) throw new NotFoundError("Milestone AC not found");
+  const seq = acSeqParam(c);
   const body = await objectBody(c, ["statement"], "A milestone AC");
-  const seq = Number(acHandle.slice("ac-".length));
   const ac = await editMilestoneAc(restCtx(c), memexId, c.req.param("handle"), seq, body.statement as string);
   return c.json(ac);
 });
@@ -288,6 +332,202 @@ milestonesRouter.post("/:handle/history/:eventId/reason", async (c) => {
     body.reason,
   );
   return c.json(added);
+});
+
+// ── sign-off and Done (spec-591 t-8) ───────────────────────────────────────
+//
+// The gates run first, as on every write above: the Memex (404, std-7), then the switch
+// (404 with its sentence), then the body. So a switched-off Memex reveals no validation
+// detail, and an outsider learns nothing. dec-5: write access is the whole authorisation.
+//
+// BODIES. Each is a strict zod object: known keys only, each of its type, text trimmed
+// and held to the shared cap (std-50). A blank or missing reason, exception or note is
+// NOT refused here: the service refuses it, with the code the page maps (e.g.
+// REOPEN_NEEDS_REASON_CODE), so the route never words a refusal differently.
+
+const STAGE_KEYS = MILESTONE_STAGES.map((s) => s.key) as [MilestoneStage, ...MilestoneStage[]];
+const capped = (max: number) => z.string().trim().max(max, `must be ${max} characters or fewer`);
+const optionalText = (max: number) => capped(max).nullish();
+
+const STAGE_BODY = z.strictObject({ to: z.enum(STAGE_KEYS), reason: optionalText(MILESTONE_MOVE_REASON_MAX) });
+const ACCEPTANCE_BODY = z.strictObject({
+  exception: optionalText(MILESTONE_AC_EXCEPTION_MAX),
+  note: optionalText(MILESTONE_AC_EXCEPTION_MAX),
+});
+const COVERS_BODY = z.strictObject({
+  specs: z.array(z.string()).max(MILESTONE_AC_COVERS_MAX, `names at most ${MILESTONE_AC_COVERS_MAX} Specs`),
+});
+const EVIDENCE_BODY = z.strictObject({ body: capped(MILESTONE_AC_EVIDENCE_MAX) });
+
+/** One act per request: each key's own strict object. */
+// Absent and null alike reach the service, whose refusal carries the code (e.g. a
+// reopen without a reason is SPEC_REOPEN_NEEDS_REASON_CODE).
+const LEFTOVER_ACTS = {
+  wontDo: z.strictObject({ reason: optionalText(ARCHIVE_REASON_MAX_LENGTH) }),
+  moveTo: z.strictObject({ milestone: z.string().nullish(), reason: optionalText(MILESTONE_MOVE_REASON_MAX) }),
+} as const;
+const ISSUE_ACTS = {
+  wontFix: z.strictObject({ reason: optionalText(ISSUE_RESOLUTION_REASON_MAX) }),
+  // The reopen reason and the titles have no cap of their own (the Spec's Reopen and the
+  // task / Spec services set none), so none is invented here.
+  task: z.strictObject({
+    title: z.string().nullish(),
+    reopen: z.strictObject({ reason: z.string().nullish() }).nullish(),
+  }),
+  spec: z.strictObject({ title: z.string().nullish(), milestone: z.string().nullish() }),
+} as const;
+
+/** `body` parsed by `schema`, or a ValidationError naming each field that is wrong. */
+function parsed<T>(schema: z.ZodType<T>, body: unknown, what: string): T {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((issue) => {
+    const field = issue.path.length > 0 ? `'${issue.path.join(".")}' ` : "";
+    return `${field}${issue.message}`;
+  });
+  throw new ValidationError(`${what}: ${problems.join("; ")}`);
+}
+
+/** Exactly one of the acts, keyed by its name: `{wontDo: {...}}` or `{moveTo: {...}}`. */
+type OneOf<A extends Record<string, z.ZodType>> = { [K in keyof A]: { [P in K]: z.output<A[K]> } }[keyof A];
+
+/**
+ * A parser for a body that names exactly one of `acts`, each by its own strict schema.
+ * The per-act wrapper schemas are built once, here, not per request.
+ */
+function oneActParser<A extends Record<string, z.ZodType>>(acts: A, what: string): (body: unknown) => OneOf<A> {
+  const names = Object.keys(acts);
+  const wrappers = new Map(names.map((name) => [name, z.strictObject({ [name]: acts[name] })] as const));
+  return (body) => {
+    const keys = body !== null && typeof body === "object" && !Array.isArray(body) ? Object.keys(body) : [];
+    const wrapper = keys.length === 1 ? wrappers.get(keys[0]) : undefined;
+    if (!wrapper) throw new ValidationError(`${what} takes exactly one of ${names.map((n) => `'${n}'`).join(", ")}`);
+    return parsed(wrapper, body, what) as OneOf<A>;
+  };
+}
+
+const leftoverAct = oneActParser(LEFTOVER_ACTS, "Settling a leftover Spec");
+const issueAct = oneActParser(ISSUE_ACTS, "Settling an issue");
+
+/** `?stage=`: one of the four stages, or absent (Priorities). */
+function listStageQuery(raw: string | undefined): MilestoneStage | undefined {
+  if (raw === undefined || raw.length === 0) return undefined;
+  return parsed(z.enum(STAGE_KEYS), raw, "'stage'");
+}
+
+/**
+ * The JSON body as sent, or {} when there is none (a DELETE, a bare POST). A body that is
+ * not JSON is refused, never read as {}: an Accept whose garbled body dropped its
+ * exception must not record a clean acceptance.
+ */
+async function rawBody(c: Context<Env>): Promise<unknown> {
+  const text = await c.req.text();
+  if (text.trim().length === 0) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ValidationError("The request body must be JSON");
+  }
+}
+
+/** `ac-N` from the path as its seq, or the plain not-found a missing AC gets. */
+function acSeqParam(c: Context<Env>): number {
+  const acHandle = c.req.param("ac") ?? "";
+  if (!MILESTONE_AC_HANDLE.test(acHandle)) throw new NotFoundError("Milestone AC not found");
+  return Number(acHandle.slice("ac-".length));
+}
+
+const ISSUE_HANDLE = /^issue-[1-9][0-9]{0,8}$/;
+const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// dec-9: Sign off, Back to In progress (reason), Mark done (dec-6: every live Spec Done
+// and every AC accepted), Reopen (reason). People only: there is no MCP verb.
+milestonesRouter.post("/:handle/stage", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(STAGE_BODY, await rawBody(c), "A stage move");
+  const moved = await changeMilestoneStage(restCtx(c), memexId, c.req.param("handle"), body.to, body.reason ?? undefined);
+  return c.json(moved);
+});
+
+// dec-6: the confirm dialog's read. Open issues and no ACs never block; they are returned
+// so the dialog warns before anything is written. A read: read access is enough.
+milestonesRouter.get("/:handle/mark-done-check", async (c) => {
+  const memexId = await readableMilestonesMemex(c);
+  return c.json(await getMarkDoneCheck(memexId, c.req.param("handle")));
+});
+
+// dec-7: accept (with an optional exception and note) and withdraw. The service refuses
+// any channel but rest_ui, so these routes are the acts' only path.
+milestonesRouter.post("/:handle/acs/:ac/acceptance", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const body = parsed(ACCEPTANCE_BODY, await rawBody(c), "Accepting a milestone AC");
+  const accepted = await setMilestoneAcAcceptance(restCtx(c), memexId, c.req.param("handle"), seq, {
+    kind: "accept",
+    exception: body.exception,
+    note: body.note,
+  });
+  return c.json(accepted);
+});
+
+milestonesRouter.delete("/:handle/acs/:ac/acceptance", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const withdrawn = await setMilestoneAcAcceptance(restCtx(c), memexId, c.req.param("handle"), seq, { kind: "withdraw" });
+  return c.json(withdrawn);
+});
+
+// dec-7: `specs` replaces the AC's covering set; each must carry the milestone's tag.
+milestonesRouter.put("/:handle/acs/:ac/covers", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const body = parsed(COVERS_BODY, await rawBody(c), "Covering Specs");
+  const edited = await editMilestoneAcEvidence(restCtx(c), memexId, c.req.param("handle"), seq, { covers: body.specs });
+  return c.json(edited);
+});
+
+milestonesRouter.post("/:handle/acs/:ac/evidence", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const body = parsed(EVIDENCE_BODY, await rawBody(c), "An evidence note");
+  const edited = await editMilestoneAcEvidence(restCtx(c), memexId, c.req.param("handle"), seq, { add: body.body });
+  return c.json(edited, 201);
+});
+
+// Only the note's author removes it (the service checks, 403 EVIDENCE_NOT_AUTHOR_CODE);
+// an id that is not a note's is the plain not-found.
+milestonesRouter.delete("/:handle/acs/:ac/evidence/:id", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const id = c.req.param("id");
+  if (!EVIDENCE_ID.test(id)) throw new NotFoundError("Evidence note not found");
+  const edited = await editMilestoneAcEvidence(restCtx(c), memexId, c.req.param("handle"), seq, { remove: id });
+  return c.json(edited);
+});
+
+// dec-12: won't do (archived, with its reason) or a move to a milestone not Done or archived.
+milestonesRouter.post("/:handle/leftovers/:spec", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  // The shape is checked; the service refuses a missing reason or destination with its words.
+  const act = leftoverAct(await rawBody(c)) as LeftoverSpecAct;
+  const settled = await settleLeftoverSpec(restCtx(c), memexId, c.req.param("handle"), c.req.param("spec"), act);
+  return c.json(settled);
+});
+
+// dec-12 / dec-1: won't fix (reason), a task on its Spec (a Done Spec only with
+// `reopen: {reason}`), or a new Draft Spec in a milestone. The issue is named by its Spec
+// and its per-Spec handle, as the service's IssueRef is.
+milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  // The shape is checked; the service refuses a missing reason or title with its words.
+  const issue = c.req.param("issue");
+  // Bounded as acSeqParam is: issues.seq is an integer column, so a longer number is no
+  // issue (the plain 404), never a database range error.
+  if (!ISSUE_HANDLE.test(issue)) throw new NotFoundError("Issue not found");
+  const act = issueAct(await rawBody(c)) as IssueAct;
+  const ref = { spec: c.req.param("spec"), issue };
+  const settled = await settleIssue(restCtx(c), memexId, c.req.param("handle"), ref, act);
+  return c.json(settled);
 });
 
 export { milestonesRouter };

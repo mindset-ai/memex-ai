@@ -1,8 +1,14 @@
 // spec-590 t-17 — the milestone page's In progress view (Design & UX § In progress; S10,
 // S11, S12, S15): the fact tiles, the original plan line, Order of work and Scope
-// changes. The shell (MilestoneShell.tsx) renders it for any stage other than Plan. The
+// changes. The shell (MilestoneShell.tsx) renders it for In progress (spec-591 gives Sign
+// off and Done views of their own). spec-591 t-10 puts the advance strip, with Move to
+// Sign off, above the fact tiles (MoveToSignOffStrip). The
 // days-to-target / Overdue pill beside the title is the shell header's
 // (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
+//
+// spec-591 t-12: Milestone acceptance follows, below Order of work and Scope changes, so
+// covering Specs and evidence keep gathering while the work is built (s-2). s-2 and the
+// prototype name no place for it in this view; it sits after the work it is evidence of.
 //
 // Every fact and the original plan line are the server's text (t-7), shown as sent.
 // The view reads nothing on its own except the history's further pages; it re-reads the
@@ -11,8 +17,11 @@
 // move is in flight. Member Specs' document changes are the shell's to refetch.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
+import { useAuth } from '../../../AuthContext';
+import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
+import { MoveToSignOffStrip } from './MoveToSignOffStrip';
 import { OrderOfWork } from './order/OrderOfWork';
 import { ScopeChanges } from './scope/ScopeChanges';
 import { usePlacementRefresh } from './usePlacementRefresh';
@@ -32,8 +41,12 @@ export interface MilestoneProgressViewProps {
 
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
   const placement = usePlacementRefresh(onChanged, hold);
+  const { user } = useAuth();
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
+      {milestone.stage === 'in_progress' && (
+        <MoveToSignOffStrip handle={milestone.handle} canWrite={canWrite} onChanged={onChanged} />
+      )}
       <div className="space-y-2">
         <FactTiles facts={milestone.facts} />
         <OriginalPlanLine plan={milestone.originalPlan} />
@@ -42,6 +55,15 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
         <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
         <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
       </div>
+      <MilestoneAcs
+        handle={milestone.handle}
+        acs={milestone.acs}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        stage={milestone.stage}
+        specs={milestone.specs}
+        currentUserId={user?.id ?? null}
+      />
     </div>
   );
 }

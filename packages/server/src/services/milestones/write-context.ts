@@ -14,7 +14,8 @@ import {
   type MilestoneEventKind,
   type MilestoneStage,
 } from "../../db/schema.js";
-import { NotFoundError } from "../../types/errors.js";
+import { MILESTONE_DONE_CODE } from "@memex/shared";
+import { ConflictError, NotFoundError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { resolveActorColumns } from "../actor.js";
 
@@ -95,6 +96,24 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
     .for("no key update", { of: milestones });
   if (!row) throw milestoneNotFound(handle);
   return row;
+}
+
+/**
+ * spec-591 dec-9: refuse a write that would make a Done milestone's frozen record untrue
+ * (its ACs and acceptance, evidence, Specs joining, stage, rank, order). Called on the
+ * milestone as read under its row lock, before the first write (std-53: hoisted). `what`
+ * names what can't change, e.g. "its ACs". A 409 with MILESTONE_DONE_CODE, so every
+ * surface maps it by code; the title, need, people and target stay editable (dec-9).
+ */
+export function assertNotDone(
+  milestone: Pick<LockedMilestone, "handle" | "stage">,
+  what: string,
+): void {
+  if (milestone.stage !== "done") return;
+  throw new ConflictError(
+    `${milestone.handle} is Done, so ${what} can't change. Reopen the milestone to change this.`,
+    MILESTONE_DONE_CODE,
+  );
 }
 
 /** A milestone_events row (dec-9) for `milestone`, attributed to `actor`. */
