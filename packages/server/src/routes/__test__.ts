@@ -2154,11 +2154,14 @@ testOnlyRouter.get("/milestones", async (c) => {
 // Three scenario seeds and one read, for s-4's journeys:
 //   POST /seed-milestone-signoff-scenario  journey C: a milestone In progress (or, on
 //     request, already in Sign off) with Specs in Done, Verify, Build and Draft plus one
-//     paused, open issues on the Done, Verify and Draft Specs, ac-1 covered by the Done
-//     Spec and ac-2 with an evidence note; plus a second milestone in Plan to move into.
+//     paused in Specify; open issues, two on the Done Spec, two on the Verify Spec and one
+//     on the Draft Spec; ac-1 covered by the Done Spec and ac-2 with an evidence note; plus
+//     a second milestone in Plan to move into. s-4's re-sequenced journey settles every
+//     leftover, so it can reach Mark done with one Done-Spec issue still open.
 //   POST /seed-milestone-ready-for-done    journey D: a milestone in Sign off (or In
 //     progress) whose Specs are all Done, ac-1 covered and ac-2 with a note, neither
-//     accepted, so accepting both is all Mark done waits on.
+//     accepted, so accepting both is all Mark done waits on. Another live milestone is
+//     ranked directly above it, so "back at its old rank" after a reopen is observable.
 //   POST /seed-done-milestone              the Done tab: a milestone taken through Sign
 //     off and Mark done, so its record holds delivered Specs, a won't do, a won't-fix
 //     issue, an issue left open and an AC accepted with an exception.
@@ -2168,15 +2171,17 @@ testOnlyRouter.get("/milestones", async (c) => {
 // through createDocDraft and the status service (updateDocStatus, one phase at a time so
 // the history reads like real work), the pause through pauseSpec, the issues through
 // createIssue, the milestones through createMilestone / addMilestoneAc / the tag service
-// / startMilestone, and sign-off through changeMilestoneStage, editMilestoneAcEvidence,
-// setMilestoneAcAcceptance, settleLeftoverSpec and settleIssue. The seeding ctx is
-// `rest_ui` with a named user, which acceptance needs (it is a person's act, dec-7).
+// / startMilestone / rankMilestone, and sign-off through changeMilestoneStage,
+// editMilestoneAcEvidence, setMilestoneAcAcceptance, settleLeftoverSpec and settleIssue.
+// The seeding ctx is `rest_ui` with a named user, which acceptance needs (it is a
+// person's act, dec-7).
 //
 // Each write commits on its own, so the checks a later step makes are made FIRST
-// (std-53: hoisted): the user, the Memex and the switch. Tag values carry a per-call
-// suffix, so seeding twice into one Memex never collides (std-37). All content is made
-// up (std-31). A warning any step returns (placement, settle) is passed back, never
-// dropped; a journey asserts `warnings` is empty.
+// (std-53: hoisted): the user, the Memex and the switch. Tag values and titles carry a
+// per-call suffix, so seeding twice into one Memex never collides and a journey's
+// locators stay unambiguous (std-37). All content is made up (std-31). A warning any
+// step returns (placement, settle) is passed back, never dropped; a journey asserts
+// `warnings` is empty.
 
 const SIGNOFF_SEED_STAGE = z.enum(["in_progress", "sign_off"]);
 
@@ -2195,13 +2200,12 @@ const doneSeedSchema = z.object({
 const SPEC_PHASE_PATH = ["draft", "specify", "build", "verify", "done"] as const;
 type SeedPhase = (typeof SPEC_PHASE_PATH)[number];
 
-/** One scenario seed's context: who, where, the ref prefix, the per-call suffix, the warnings. */
+/** One scenario seed's context: who, where, the ref prefix and the per-call suffix. */
 interface ScenarioScope {
   readonly ctx: SeedActorCtx;
   readonly memexId: string;
   readonly prefix: string;
   readonly suffix: string;
-  readonly warnings: string[];
 }
 
 interface ScenarioSpec {
@@ -2241,6 +2245,12 @@ interface ScenarioMilestone {
   readonly acs: readonly ScenarioAc[];
 }
 
+/** A step's result and the warnings it returned (concatenated by the caller, never dropped). */
+interface Warned<T> {
+  readonly value: T;
+  readonly warnings: readonly string[];
+}
+
 type ScenarioOpened = { scope: ScenarioScope } | { refusal: Record<string, unknown> };
 
 /**
@@ -2256,7 +2266,7 @@ async function openScenario(memexId: string, actorEmail: string | undefined): Pr
   if (!(await milestonesEnabled(memexId))) {
     return { refusal: { error: MILESTONES_DISABLED_MESSAGE, code: MILESTONES_DISABLED_CODE } };
   }
-  return { scope: { ctx, memexId, prefix, suffix: crypto.randomUUID().slice(0, 8), warnings: [] } };
+  return { scope: { ctx, memexId, prefix, suffix: crypto.randomUUID().slice(0, 8) } };
 }
 
 /** `YYYY-MM-DD` (GMT) a number of days from today: a target Start accepts. */
@@ -2264,12 +2274,16 @@ function seedTargetDate(daysAhead: number): string {
   return new Date(Date.now() + daysAhead * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** A seeded title, made unique to this call so two seeds in one Memex never share a locator. */
+const scenarioTitle = (scope: ScenarioScope, words: string) => `${words} ${scope.suffix}`;
+
 /** A Draft Spec, created by the seeding user. */
-async function seedScenarioSpec(scope: ScenarioScope, title: string): Promise<ScenarioSpec> {
+async function seedScenarioSpec(scope: ScenarioScope, words: string): Promise<ScenarioSpec> {
+  const title = scenarioTitle(scope, words);
   const doc = await createDocDraft(
     scope.memexId,
     title,
-    `${title}: a made-up Spec seeded for a sign-off journey.`,
+    `${words}: a made-up Spec seeded for a sign-off journey.`,
     "spec",
     undefined,
     undefined,
@@ -2310,16 +2324,25 @@ async function seedScenarioIssue(scope: ScenarioScope, spec: ScenarioSpec, title
   return { issueId: issue.id, handle: `issue-${issue.seq}`, title, specHandle: spec.handle };
 }
 
+/** Several open issues on one Spec, in order. */
+async function seedScenarioIssues(scope: ScenarioScope, spec: ScenarioSpec, titles: readonly string[]): Promise<ScenarioIssue[]> {
+  const out: ScenarioIssue[] = [];
+  for (const title of titles) out.push(await seedScenarioIssue(scope, spec, title));
+  return out;
+}
+
 /**
  * Create a milestone (owned by the seeding user, with a target date and a new tag value
  * carrying the call's suffix), add its ACs, tag its Specs in, then Start it when asked.
+ * The tag service's placement warnings come back with it.
  */
 async function seedScenarioMilestone(
   scope: ScenarioScope,
-  opts: { title: string; tagWord: string; acs: readonly string[]; specs: readonly ScenarioSpec[]; start: boolean },
-): Promise<ScenarioMilestone> {
+  opts: { words: string; tagWord: string; acs: readonly string[]; specs: readonly ScenarioSpec[]; start: boolean },
+): Promise<Warned<ScenarioMilestone>> {
+  const title = scenarioTitle(scope, opts.words);
   const created = await createMilestone(scope.ctx, scope.memexId, {
-    title: opts.title,
+    title,
     ownerUserId: scope.ctx.actorUserId,
     targetDate: seedTargetDate(60),
     tag: { kind: "new", value: `${opts.tagWord}-${scope.suffix}` },
@@ -2331,17 +2354,18 @@ async function seedScenarioMilestone(
     acs.push({ id: ac.id, seq: ac.seq, handle: ac.handle, ref: `${ref}/acs/${ac.handle}`, statement, coveredBy: [], evidenceNotes: [] });
   }
   const label = `${created.tag.scope}::${created.tag.value}`;
-  scope.warnings.push(...(await tagSpecsInto(scope.ctx, scope.memexId, label, opts.specs.map((s) => s.docId))));
+  const warnings = await tagSpecsInto(scope.ctx, scope.memexId, label, opts.specs.map((s) => s.docId));
   if (opts.start) await startMilestone(scope.ctx, scope.memexId, created.handle);
-  return {
+  const milestone: ScenarioMilestone = {
     milestoneId: created.id,
     handle: created.handle,
     ref,
-    title: opts.title,
+    title,
     stage: opts.start ? "in_progress" : "plan",
     tag: { ...created.tag, label },
     acs,
   };
+  return { value: milestone, warnings };
 }
 
 /** The milestone with one AC replaced by `change(ac)`. */
@@ -2374,7 +2398,7 @@ async function moveScenarioStage(scope: ScenarioScope, m: ScenarioMilestone, to:
   return { ...m, stage: moved.to };
 }
 
-/** A milestone without its ACs: the second milestone of journey C has none. */
+/** A milestone without its ACs: the milestones a journey only moves into or ranks against. */
 const milestoneHead = (m: ScenarioMilestone) => ({
   milestoneId: m.milestoneId,
   handle: m.handle,
@@ -2383,9 +2407,6 @@ const milestoneHead = (m: ScenarioMilestone) => ({
   stage: m.stage,
   tag: m.tag,
 });
-
-/** A scenario's response: what it seeded, plus every warning a step returned. */
-const scenarioBody = <T extends object>(scope: ScenarioScope, seeded: T) => ({ ...seeded, warnings: scope.warnings });
 
 // Journey C. The Specs are created, tagged in and the milestone started while all are
 // Draft (a Spec Done before Start is not counted); then each walks to its phase. The
@@ -2407,15 +2428,19 @@ testOnlyRouter.post("/seed-milestone-signoff-scenario", async (c) => {
     paused: await seedScenarioSpec(scope, "Reminder digest"),
   };
   const seeded = await seedScenarioMilestone(scope, {
-    title: "Lantern beta",
-    tagWord: "lantern",
+    words: "Beacon beta",
+    tagWord: "beacon",
     acs: ["A reader can export their ledger as a spreadsheet", "Search narrows by status and owner"],
     specs: Object.values(drafts),
     start: true,
   });
-  const second = milestoneHead(
-    await seedScenarioMilestone(scope, { title: "Harbor follow-on", tagWord: "harbor", acs: [], specs: [], start: false }),
-  );
+  const second = await seedScenarioMilestone(scope, {
+    words: "Meadow follow-on",
+    tagWord: "meadow",
+    acs: [],
+    specs: [],
+    start: false,
+  });
   const specs = {
     done: await walkSpecTo(scope, drafts.done, "done"),
     verify: await walkSpecTo(scope, drafts.verify, "verify"),
@@ -2424,17 +2449,25 @@ testOnlyRouter.post("/seed-milestone-signoff-scenario", async (c) => {
     paused: await pauseScenarioSpec(scope, await walkSpecTo(scope, drafts.paused, "specify"), "Waiting on a design review"),
   };
   const issues = {
-    onDone: await seedScenarioIssue(scope, specs.done, "Export drops the last row"),
-    onVerify: await seedScenarioIssue(scope, specs.verify, "Owner filter ignores archived people"),
-    onDraft: await seedScenarioIssue(scope, specs.draft, "Import needs a size limit"),
+    onDone: await seedScenarioIssues(scope, specs.done, ["Export drops the last row", "Export ignores the date filter"]),
+    onVerify: await seedScenarioIssues(scope, specs.verify, ["Owner filter ignores archived people", "Status filter forgets its choice"]),
+    onDraft: await seedScenarioIssues(scope, specs.draft, ["Import needs a size limit"]),
   };
-  const covered = await coverScenarioAc(scope, seeded, 1, [specs.done]);
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs.done]);
   const noted = await noteScenarioAc(scope, covered, 2, "Checked by hand on the staging board: both filters narrow the list.");
   const milestone = parsed.data.stage === "sign_off" ? await moveScenarioStage(scope, noted, "sign_off") : noted;
-  return c.json(scenarioBody(scope, { milestone, second, specs, issues }));
+  return c.json({
+    milestone,
+    second: milestoneHead(second.value),
+    specs,
+    issues,
+    warnings: [...seeded.warnings, ...second.warnings],
+  });
 });
 
-// Journey D. Both Specs are Done, ac-1 is covered and ac-2 has a note, and nothing is
+// Journey D. Another live milestone (In progress, one Spec) is ranked directly above
+// this one, so a reopen visibly returns it to second place, not trivially the first.
+// Both of its own Specs are Done, ac-1 is covered and ac-2 has a note, and nothing is
 // accepted: accepting both is all Mark done waits on.
 testOnlyRouter.post("/seed-milestone-ready-for-done", async (c) => {
   const parsed = signOffSeedSchema("sign_off").safeParse(await c.req.json().catch(() => null));
@@ -2447,18 +2480,31 @@ testOnlyRouter.post("/seed-milestone-ready-for-done", async (c) => {
 
   const drafts = [await seedScenarioSpec(scope, "Calendar sync"), await seedScenarioSpec(scope, "Status badges")];
   const seeded = await seedScenarioMilestone(scope, {
-    title: "Orchard pilot",
+    words: "Orchard pilot",
     tagWord: "orchard",
     acs: ["Events appear on the team calendar within a minute", "Every card shows its status at a glance"],
     specs: drafts,
     start: true,
   });
+  const above = await seedScenarioMilestone(scope, {
+    words: "Juniper rollout",
+    tagWord: "juniper",
+    acs: [],
+    specs: [await seedScenarioSpec(scope, "Usage report")],
+    start: true,
+  });
+  await rankMilestone(scope.ctx, scope.memexId, above.value.handle, { before: seeded.value.handle });
   const specs: ScenarioSpec[] = [];
   for (const spec of drafts) specs.push(await walkSpecTo(scope, spec, "done"));
-  const covered = await coverScenarioAc(scope, seeded, 1, [specs[0]]);
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs[0]]);
   const noted = await noteScenarioAc(scope, covered, 2, "Reviewed with the pilot group: badges read clearly on every board.");
   const milestone = parsed.data.stage === "sign_off" ? await moveScenarioStage(scope, noted, "sign_off") : noted;
-  return c.json(scenarioBody(scope, { milestone, specs }));
+  return c.json({
+    milestone,
+    above: milestoneHead(above.value),
+    specs,
+    warnings: [...seeded.warnings, ...above.warnings],
+  });
 });
 
 // The Done tab. Two Specs delivered and one left in Draft; one issue on each delivered
@@ -2480,8 +2526,8 @@ testOnlyRouter.post("/seed-done-milestone", async (c) => {
     wontDo: await seedScenarioSpec(scope, "Theme picker"),
   };
   const seeded = await seedScenarioMilestone(scope, {
-    title: "Quill launch",
-    tagWord: "quill",
+    words: "Compass launch",
+    tagWord: "compass",
     acs: ["Readers can browse every archived page", "A shared link opens without signing in"],
     specs: Object.values(drafts),
     start: true,
@@ -2495,13 +2541,12 @@ testOnlyRouter.post("/seed-done-milestone", async (c) => {
     leftOpen: await seedScenarioIssue(scope, specs.delivered, "Viewer loses the scroll position"),
     wontFix: await seedScenarioIssue(scope, specs.deliveredToo, "Links could carry a custom slug"),
   };
-  const covered = await coverScenarioAc(scope, seeded, 1, [specs.delivered]);
+  const covered = await coverScenarioAc(scope, seeded.value, 1, [specs.delivered]);
   const noted = await noteScenarioAc(scope, covered, 2, "Opened in a private window: the page loads for a visitor.");
   const signedOff = await moveScenarioStage(scope, noted, "sign_off");
   const left = await settleLeftoverSpec(scope.ctx, scope.memexId, signedOff.handle, specs.wontDo.handle, {
     wontDo: { reason: "Themes wait for the new design system" },
   });
-  scope.warnings.push(...(left.warnings ?? []));
   const settled = await settleIssue(
     scope.ctx,
     scope.memexId,
@@ -2509,16 +2554,22 @@ testOnlyRouter.post("/seed-done-milestone", async (c) => {
     { spec: issues.wontFix.specHandle, issue: issues.wontFix.handle },
     { wontFix: { reason: "Slugs are out of scope for launch" } },
   );
-  scope.warnings.push(...(settled.warnings ?? []));
   await setMilestoneAcAcceptance(scope.ctx, scope.memexId, signedOff.handle, 1, { kind: "accept" });
   await setMilestoneAcAcceptance(scope.ctx, scope.memexId, signedOff.handle, 2, {
     kind: "accept",
     exception: "Links expire after a week, not a month",
     note: "Agreed with the launch group",
   });
+  // Mark done always sets done_at and the record together (stage.ts applyMarkDone).
   const done = await changeMilestoneStage(scope.ctx, scope.memexId, signedOff.handle, "done");
-  const milestone = { ...signedOff, stage: done.to, doneAt: done.doneAt?.toISOString() ?? null };
-  return c.json(scenarioBody(scope, { milestone, specs, issues, record: done.doneRecord }));
+  const milestone = { ...signedOff, stage: done.to, doneAt: (done.doneAt as Date).toISOString() };
+  return c.json({
+    milestone,
+    specs,
+    issues,
+    record: done.doneRecord,
+    warnings: [...seeded.warnings, ...(left.warnings ?? []), ...(settled.warnings ?? [])],
+  });
 });
 
 // Mark done's confirm read (getMarkDoneCheck): what holds it, and the dec-6 warnings.

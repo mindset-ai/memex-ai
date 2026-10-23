@@ -7,12 +7,15 @@
 // milestone_ac_evidence, milestone_events, issues, documents), proving each state was
 // really reached through changeMilestoneStage, setMilestoneAcAcceptance,
 // editMilestoneAcEvidence, settleIssue, settleLeftoverSpec, the status service, the
-// pause service and the issue service rather than around them.
+// pause service and the issue service rather than around them, and attributed to the
+// seeding person on the `rest_ui` channel (std-32).
 //
 // The three seeds serve s-4's journeys: C ("Sign-off with descoping") opens an In
 // progress milestone and moves it itself; D ("story 1 from sign-off, plus reopen") opens
-// a milestone in Sign off whose Specs are all Done; and the Done tab needs a milestone
-// that is already Done, with its record.
+// a milestone in Sign off whose Specs are all Done, ranked below another; and the Done
+// tab needs a milestone that is already Done, with its record. Journey C's re-sequenced
+// path (s-4, 2026-10-23) is driven end to end through the services here, so the seed is
+// proven to reach Mark done.
 //
 // The env gate itself is pinned in __test__-milestone-signoff-gate.spec-591.regression.test.ts
 // (it needs a module reset, so it lives in its own file).
@@ -24,6 +27,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Hono } from "hono";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import type { DoneRecord } from "@memex/shared";
 import { testOnlyRouter } from "./__test__.js";
 import { errorHandler } from "../middleware/error-handler.js";
 import { db } from "../db/connection.js";
@@ -40,6 +44,7 @@ import {
 import {
   MILESTONES_DISABLED_CODE,
   changeMilestoneStage,
+  getMarkDoneCheck,
   setMilestoneAcAcceptance,
   settleIssue,
   settleLeftoverSpec,
@@ -51,6 +56,7 @@ app.route("/api/__test__", testOnlyRouter);
 
 const runId = `${process.env.VITEST_POOL_ID ?? "0"}-${crypto.randomUUID().slice(0, 8)}`;
 const actorEmail = `s591-t9-actor-${runId}@example.com`;
+const ACTOR_NAME = "Robin Fixture";
 const createdSlugs: string[] = [];
 
 async function post<T>(path: string, body: unknown): Promise<{ status: number; body: T }> {
@@ -66,6 +72,11 @@ async function postOk<T>(path: string, body: unknown): Promise<T> {
   const res = await post<T>(path, body);
   expect(res.status, `${path} → ${JSON.stringify(res.body)}`).toBe(200);
   return res.body;
+}
+
+async function get<T>(path: string): Promise<{ status: number; body: T }> {
+  const res = await app.request(`/api/__test__${path}`);
+  return { status: res.status, body: (await res.json()) as T };
 }
 
 interface Tenant {
@@ -123,12 +134,13 @@ interface SignOffScenario {
   milestone: SeededMilestoneHead & { acs: SeededAc[] };
   second: SeededMilestoneHead;
   specs: Record<"done" | "verify" | "build" | "draft" | "paused", SeededSpec>;
-  issues: Record<"onDone" | "onVerify" | "onDraft", SeededIssue>;
+  issues: Record<"onDone" | "onVerify" | "onDraft", SeededIssue[]>;
   warnings: string[];
 }
 
 interface ReadyScenario {
   milestone: SeededMilestoneHead & { acs: SeededAc[] };
+  above: SeededMilestoneHead;
   specs: SeededSpec[];
   warnings: string[];
 }
@@ -137,12 +149,7 @@ interface DoneScenario {
   milestone: SeededMilestoneHead & { acs: SeededAc[]; doneAt: string };
   specs: Record<"delivered" | "deliveredToo" | "wontDo", SeededSpec>;
   issues: Record<"leftOpen" | "wontFix", SeededIssue>;
-  record: {
-    delivered: Array<{ handle: string }>;
-    wontDo: Array<{ handle: string; reason: string }>;
-    issues: { settled: Array<{ issue: string; action: string }>; open: Array<{ issue: string; onSpec: string }> };
-    acs: Array<{ seq: number; exception: string | null }>;
-  };
+  record: DoneRecord;
   warnings: string[];
 }
 
@@ -156,13 +163,28 @@ async function milestoneRow(memexId: string, id: string) {
   return row;
 }
 
+/** The milestone's stage moves, oldest first, as `from>to`, with each row's attribution. */
 async function stageMoves(memexId: string, id: string) {
   const rows = await db
     .select({ from: milestoneEvents.fromValue, to: milestoneEvents.toValue, channel: milestoneEvents.channel, actorUserId: milestoneEvents.actorUserId })
     .from(milestoneEvents)
     .where(and(eq(milestoneEvents.memexId, memexId), eq(milestoneEvents.milestoneId, id), eq(milestoneEvents.kind, "stage_changed")))
     .orderBy(asc(milestoneEvents.createdAt));
-  return rows.map((r) => `${(r.from as { stage: string }).stage}>${(r.to as { stage: string }).stage}`);
+  return rows.map((r) => ({
+    move: `${(r.from as { stage: string }).stage}>${(r.to as { stage: string }).stage}`,
+    channel: r.channel,
+    actorUserId: r.actorUserId,
+  }));
+}
+
+/** std-32: every stage move is the seeding person's, on the `rest_ui` channel. */
+async function expectStageMoves(memexId: string, id: string, moves: string[]): Promise<void> {
+  const rows = await stageMoves(memexId, id);
+  expect(rows.map((r) => r.move)).toEqual(moves);
+  for (const r of rows) {
+    expect(r.channel, r.move).toBe("rest_ui");
+    expect(r.actorUserId, r.move).toBe(actorId);
+  }
 }
 
 async function specRows(memexId: string, ids: string[]) {
@@ -174,7 +196,13 @@ async function specRows(memexId: string, ids: string[]) {
 
 async function acRows(memexId: string, milestoneId: string) {
   return db
-    .select({ id: milestoneAcs.id, seq: milestoneAcs.seq, acceptedAt: milestoneAcs.acceptedAt, exception: milestoneAcs.exception })
+    .select({
+      id: milestoneAcs.id,
+      seq: milestoneAcs.seq,
+      acceptedAt: milestoneAcs.acceptedAt,
+      acceptedBy: milestoneAcs.acceptedBy,
+      exception: milestoneAcs.exception,
+    })
     .from(milestoneAcs)
     .where(and(eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.milestoneId, milestoneId)))
     .orderBy(asc(milestoneAcs.seq));
@@ -207,7 +235,7 @@ let actorId: string;
 
 beforeAll(async () => {
   actorId = (await postOk<{ userId: string }>("/ensure-user", { email: actorEmail })).userId;
-  await postOk("/user-name", { email: actorEmail, name: "Robin Fixture" });
+  await postOk("/user-name", { email: actorEmail, name: ACTOR_NAME });
 });
 
 afterAll(async () => {
@@ -228,39 +256,39 @@ describe("spec-591 t-9: POST /seed-milestone-signoff-scenario", () => {
     const m = await milestoneRow(t.memexId, s.milestone.milestoneId);
     expect(m.stage).toBe("in_progress");
     expect(m.startedAt).not.toBeNull();
-    expect(await stageMoves(t.memexId, s.milestone.milestoneId)).toEqual([]);
+    await expectStageMoves(t.memexId, s.milestone.milestoneId, []);
 
-    // The Specs, in the phases the journey settles, and one paused (beside its phase).
+    // The Specs, in the phases the journey settles, and one paused in Specify.
     const roles = ["done", "verify", "build", "draft", "paused"] as const;
     const rows = await specRows(t.memexId, roles.map((r) => s.specs[r].docId));
     const byId = new Map(rows.map((r) => [r.id, r]));
-    expect(byId.get(s.specs.done.docId)?.status).toBe("done");
-    expect(byId.get(s.specs.verify.docId)?.status).toBe("verify");
-    expect(byId.get(s.specs.build.docId)?.status).toBe("build");
-    expect(byId.get(s.specs.draft.docId)?.status).toBe("draft");
-    expect(byId.get(s.specs.paused.docId)?.status).toBe(s.specs.paused.phase);
-    expect(byId.get(s.specs.paused.docId)?.pausedAt).not.toBeNull();
-    for (const role of roles.filter((r) => r !== "paused")) {
+    for (const role of ["done", "verify", "build", "draft"] as const) {
+      expect(byId.get(s.specs[role].docId)?.status, role).toBe(role);
       expect(byId.get(s.specs[role].docId)?.pausedAt, role).toBeNull();
       expect(s.specs[role].phase).toBe(role);
     }
-    expect(s.specs.paused.paused).toBe(true);
+    expect(byId.get(s.specs.paused.docId)?.status).toBe("specify");
+    expect(byId.get(s.specs.paused.docId)?.pausedAt).not.toBeNull();
+    expect(s.specs.paused).toMatchObject({ phase: "specify", paused: true });
     expect(rows.every((r) => r.archivedAt === null)).toBe(true);
 
     // Every Spec carries the milestone's tag (the read the board uses).
-    const read = await app.request(`/api/__test__/milestone?memexId=${t.memexId}&handle=${s.milestone.handle}`);
-    const body = (await read.json()) as { milestone: { specs: Array<{ handle: string }> } };
-    expect(body.milestone.specs.map((x) => x.handle).sort()).toEqual(roles.map((r) => s.specs[r].handle).sort());
+    const read = await get<{ milestone: { specs: Array<{ handle: string }> } }>(
+      `/milestone?memexId=${t.memexId}&handle=${s.milestone.handle}`,
+    );
+    expect(read.body.milestone.specs.map((x) => x.handle).sort()).toEqual(roles.map((r) => s.specs[r].handle).sort());
 
-    // Open issues on the Done, the Verify and the Draft Spec.
-    const expectedOn = { onDone: "done", onVerify: "verify", onDraft: "draft" } as const;
-    for (const [key, role] of Object.entries(expectedOn) as Array<[keyof typeof expectedOn, (typeof roles)[number]]>) {
-      const issue = s.issues[key];
-      expect(issue.handle).toMatch(/^issue-[1-9][0-9]*$/);
-      expect(issue.specHandle).toBe(s.specs[role].handle);
-      const row = await issueRow(t.memexId, issue.issueId);
-      expect(row.status).toBe("open");
-      expect(row.docId).toBe(s.specs[role].docId);
+    // Open issues: two on the Done Spec, two on the Verify Spec, one on the Draft Spec.
+    const expectedOn = { onDone: ["done", 2], onVerify: ["verify", 2], onDraft: ["draft", 1] } as const;
+    for (const [key, [role, count]] of Object.entries(expectedOn) as Array<[keyof typeof expectedOn, readonly [(typeof roles)[number], number]]>) {
+      expect(s.issues[key], key).toHaveLength(count);
+      for (const issue of s.issues[key]) {
+        expect(issue.handle).toMatch(/^issue-[1-9][0-9]*$/);
+        expect(issue.specHandle).toBe(s.specs[role].handle);
+        const row = await issueRow(t.memexId, issue.issueId);
+        expect(row.status).toBe("open");
+        expect(row.docId).toBe(s.specs[role].docId);
+      }
     }
 
     // Two ACs: ac-1 covered by the Done Spec, ac-2 with one evidence note by the actor.
@@ -278,7 +306,7 @@ describe("spec-591 t-9: POST /seed-milestone-signoff-scenario", () => {
     // Nothing is accepted: the journey does that.
     expect((await acRows(t.memexId, s.milestone.milestoneId)).every((a) => a.acceptedAt === null)).toBe(true);
 
-    // The second milestone, in Plan, with no Specs, ranked after the first.
+    // The second milestone, in Plan, with no Specs.
     expect(s.second.stage).toBe("plan");
     expect(s.second.handle).not.toBe(s.milestone.handle);
     expect((await milestoneRow(t.memexId, s.second.milestoneId)).stage).toBe("plan");
@@ -294,32 +322,79 @@ describe("spec-591 t-9: POST /seed-milestone-signoff-scenario", () => {
     });
     expect(s.milestone.stage).toBe("sign_off");
     expect((await milestoneRow(t.memexId, s.milestone.milestoneId)).stage).toBe("sign_off");
-    expect(await stageMoves(t.memexId, s.milestone.milestoneId)).toEqual(["in_progress>sign_off"]);
-
-    // The journey's acts are open from this state: the Build Spec moves to the second
-    // milestone, and the Done Spec's issue becomes a new Spec there.
-    const ctx = { actorUserId: actorId, channel: "rest_ui" as const };
-    const moved = await settleLeftoverSpec(ctx, t.memexId, s.milestone.handle, s.specs.build.handle, {
-      moveTo: { milestone: s.second.handle, reason: "Offline work waits for the follow-on" },
-    });
-    expect(moved.movedTo).toBe(s.second.handle);
-    const converted = await settleIssue(
-      ctx,
-      t.memexId,
-      s.milestone.handle,
-      { spec: s.issues.onDone.specHandle, issue: s.issues.onDone.handle },
-      { spec: { title: "Export keeps every row", milestone: s.second.handle } },
-    );
-    expect(converted.outcome).toBe("spec");
-    expect(converted.warnings ?? []).toEqual([]);
+    await expectStageMoves(t.memexId, s.milestone.milestoneId, ["in_progress>sign_off"]);
   });
 
-  it("seeds twice into one Memex without colliding (unique tag values per call, std-37)", async () => {
+  it("reaches Mark done along s-4's re-sequenced journey C, with exactly one Done-Spec issue left open", async () => {
+    const t = await seedTenant("journey-c");
+    const s = await postOk<SignOffScenario>("/seed-milestone-signoff-scenario", { memexId: t.memexId, actorEmail });
+    const ctx = { actorUserId: actorId, channel: "rest_ui" as const };
+    const { memexId } = t;
+    const ms = s.milestone.handle;
+    const issueRef = (i: SeededIssue) => ({ spec: i.specHandle, issue: i.handle });
+
+    // 1. Move to Sign off.
+    await changeMilestoneStage(ctx, memexId, ms, "sign_off");
+    // 2. Won't do on the Draft Spec.
+    await settleLeftoverSpec(ctx, memexId, ms, s.specs.draft.handle, { wontDo: { reason: "Import waits for the new file store" } });
+    // 3. Move the Build Spec to the second milestone.
+    const movedBuild = await settleLeftoverSpec(ctx, memexId, ms, s.specs.build.handle, {
+      moveTo: { milestone: s.second.handle, reason: "Offline work waits for the follow-on" },
+    });
+    expect(movedBuild.movedTo).toBe(s.second.handle);
+    // 4. Won't fix one of the Verify Spec's issues.
+    const wontFix = await settleIssue(ctx, memexId, ms, issueRef(s.issues.onVerify[0]), {
+      wontFix: { reason: "Archived people are hidden by design" },
+    });
+    expect(wontFix.outcome).toBe("wont_fix");
+    // 5. Convert the other to a task (the Spec stays in Verify), then move the Verify Spec.
+    const task = await settleIssue(ctx, memexId, ms, issueRef(s.issues.onVerify[1]), { task: {} });
+    expect(task.outcome).toBe("task");
+    expect(task.onSpec.phase).toBe("verify");
+    await settleLeftoverSpec(ctx, memexId, ms, s.specs.verify.handle, {
+      moveTo: { milestone: s.second.handle, reason: "The filter fix lands with the follow-on" },
+    });
+    // 6. Won't do on the paused Spec.
+    await settleLeftoverSpec(ctx, memexId, ms, s.specs.paused.handle, { wontDo: { reason: "The digest is dropped for now" } });
+    // 7. Convert one Done-Spec issue to a new Spec in the second milestone.
+    const converted = await settleIssue(ctx, memexId, ms, issueRef(s.issues.onDone[0]), {
+      spec: { title: "Export keeps every row", milestone: s.second.handle },
+    });
+    expect(converted.outcome).toBe("spec");
+    expect(converted.warnings ?? []).toEqual([]);
+    // 8. Accept ac-1, and ac-2 with an exception.
+    await setMilestoneAcAcceptance(ctx, memexId, ms, 1, { kind: "accept" });
+    await setMilestoneAcAcceptance(ctx, memexId, ms, 2, { kind: "accept", exception: "Owner search waits for the follow-on" });
+
+    // 9. The confirm step: ready, and warns about exactly the Done Spec's other issue.
+    const left = s.issues.onDone[1];
+    const check = await getMarkDoneCheck(memexId, ms);
+    expect(check.ready).toBe(true);
+    expect(check.warnings.openIssues.map((i) => ({ issue: i.issue, onSpec: i.onSpec }))).toEqual([
+      { issue: left.handle, onSpec: left.specHandle },
+    ]);
+    const done = await changeMilestoneStage(ctx, memexId, ms, "done");
+    expect(done.to).toBe("done");
+
+    // 10. The record: the descopes, the exception and "Left open".
+    const record = done.doneRecord as DoneRecord;
+    expect(record.issues.open).toEqual([{ issue: left.handle, onSpec: left.specHandle }]);
+    expect(record.wontDo.map((d) => d.handle).sort()).toEqual([s.specs.draft.handle, s.specs.paused.handle].sort());
+    expect(record.moved.map((d) => d.handle).sort()).toEqual([s.specs.build.handle, s.specs.verify.handle].sort());
+    expect(record.delivered.map((d) => d.handle)).toEqual([s.specs.done.handle]);
+    expect(record.acs.map((a) => a.exception === null)).toEqual([true, false]);
+    await expectStageMoves(memexId, s.milestone.milestoneId, ["in_progress>sign_off", "sign_off>done"]);
+  });
+
+  it("seeds twice into one Memex without colliding: unique tag values and titles per call (std-37)", async () => {
     const t = await seedTenant("scenario-twice");
     const a = await postOk<SignOffScenario>("/seed-milestone-signoff-scenario", { memexId: t.memexId, actorEmail });
     const b = await postOk<SignOffScenario>("/seed-milestone-signoff-scenario", { memexId: t.memexId, actorEmail });
     const labels = [a.milestone.tag.label, a.second.tag.label, b.milestone.tag.label, b.second.tag.label];
     expect(new Set(labels).size).toBe(4);
+    expect(a.milestone.title).not.toBe(b.milestone.title);
+    expect(a.second.title).not.toBe(b.second.title);
+    expect(a.specs.done.title).not.toBe(b.specs.done.title);
   });
 
   it("refuses, writing nothing, while Milestones are off", async () => {
@@ -354,13 +429,13 @@ describe("spec-591 t-9: POST /seed-milestone-signoff-scenario", () => {
 // ── Journey D: a milestone in Sign off that is ready but for acceptance ──────
 
 describe("spec-591 t-9: POST /seed-milestone-ready-for-done", () => {
-  it("seeds a Sign off milestone whose Specs are all Done, with two unaccepted ACs: one covered, one with a note", async () => {
+  it("seeds a Sign off milestone whose Specs are all Done, with two unaccepted ACs (one covered, one with a note), ranked directly below another live milestone", async () => {
     const t = await seedTenant("ready");
     const s = await postOk<ReadyScenario>("/seed-milestone-ready-for-done", { memexId: t.memexId, actorEmail });
 
     expect(s.milestone.stage).toBe("sign_off");
     expect((await milestoneRow(t.memexId, s.milestone.milestoneId)).stage).toBe("sign_off");
-    expect(await stageMoves(t.memexId, s.milestone.milestoneId)).toEqual(["in_progress>sign_off"]);
+    await expectStageMoves(t.memexId, s.milestone.milestoneId, ["in_progress>sign_off"]);
 
     expect(s.specs.length).toBe(2);
     const rows = await specRows(t.memexId, s.specs.map((x) => x.docId));
@@ -373,16 +448,23 @@ describe("spec-591 t-9: POST /seed-milestone-ready-for-done", () => {
     expect(await evidenceNotes(t.memexId, ac2.id)).toHaveLength(1);
     expect((await acRows(t.memexId, s.milestone.milestoneId)).every((a) => a.acceptedAt === null)).toBe(true);
 
+    // Another live milestone sits directly above it, so "its old rank" is not first place.
+    expect(s.above.stage).toBe("in_progress");
+    const ranked = await get<{ milestones: Array<{ handle: string; position: number }> }>(`/milestones?memexId=${t.memexId}`);
+    const position = (handle: string) => ranked.body.milestones.find((x) => x.handle === handle)?.position;
+    expect(position(s.milestone.handle)).toBe((position(s.above.handle) as number) + 1);
+    expect(position(s.milestone.handle)).toBeGreaterThan(1);
+
     // Ready but for acceptance: the Mark done check names only the two ACs.
-    const check = await app.request(`/api/__test__/milestone-mark-done-check?memexId=${t.memexId}&handle=${s.milestone.handle}`);
-    expect(check.status).toBe(200);
-    const body = (await check.json()) as {
+    const check = await get<{
       check: { ready: boolean; specsNotDone: unknown[]; acsNotAccepted: Array<{ seq: number }>; warnings: { openIssues: unknown[]; noAcs: boolean } };
-    };
-    expect(body.check.ready).toBe(false);
-    expect(body.check.specsNotDone).toEqual([]);
-    expect(body.check.acsNotAccepted.map((a) => a.seq)).toEqual([1, 2]);
-    expect(body.check.warnings).toEqual({ openIssues: [], noAcs: false });
+    }>(`/milestone-mark-done-check?memexId=${t.memexId}&handle=${s.milestone.handle}`);
+    expect(check.status).toBe(200);
+    expect(check.body.check.ready).toBe(false);
+    expect(check.body.check.specsNotDone).toEqual([]);
+    expect(check.body.check.acsNotAccepted.map((a) => a.seq)).toEqual([1, 2]);
+    expect(check.body.check.warnings).toEqual({ openIssues: [], noAcs: false });
+    expect(s.warnings).toEqual([]);
 
     // Accepting both ACs is all Mark done waits on.
     const ctx = { actorUserId: actorId, channel: "rest_ui" as const };
@@ -396,6 +478,7 @@ describe("spec-591 t-9: POST /seed-milestone-ready-for-done", () => {
     const t = await seedTenant("ready-ip");
     const s = await postOk<ReadyScenario>("/seed-milestone-ready-for-done", { memexId: t.memexId, actorEmail, stage: "in_progress" });
     expect((await milestoneRow(t.memexId, s.milestone.milestoneId)).stage).toBe("in_progress");
+    await expectStageMoves(t.memexId, s.milestone.milestoneId, []);
   });
 });
 
@@ -412,7 +495,7 @@ describe("spec-591 t-9: POST /seed-done-milestone", () => {
     expect(m.doneRecord).not.toBeNull();
     expect(s.milestone.stage).toBe("done");
     expect(new Date(s.milestone.doneAt).getTime()).toBe(m.doneAt!.getTime());
-    expect(await stageMoves(t.memexId, s.milestone.milestoneId)).toEqual(["in_progress>sign_off", "sign_off>done"]);
+    await expectStageMoves(t.memexId, s.milestone.milestoneId, ["in_progress>sign_off", "sign_off>done"]);
 
     // Specs: two delivered, one won't do (archived by the leftover service, with its reason).
     const rows = await specRows(t.memexId, [s.specs.delivered.docId, s.specs.deliveredToo.docId, s.specs.wontDo.docId]);
@@ -427,13 +510,14 @@ describe("spec-591 t-9: POST /seed-done-milestone", () => {
     expect(wontFix.resolutionReason).toBeTruthy();
     expect((await issueRow(t.memexId, s.issues.leftOpen.issueId)).status).toBe("open");
 
-    // ACs: both accepted, ac-2 with an exception.
+    // ACs: both accepted by the seeding person (std-32 display snapshot), ac-2 with an exception.
     const acs = await acRows(t.memexId, s.milestone.milestoneId);
     expect(acs.every((a) => a.acceptedAt !== null)).toBe(true);
+    expect(acs.map((a) => a.acceptedBy)).toEqual([ACTOR_NAME, ACTOR_NAME]);
     expect(acs.map((a) => a.exception === null)).toEqual([true, false]);
 
     // The record, as Mark done froze it, and as the response returns it.
-    const record = m.doneRecord as unknown as DoneScenario["record"];
+    const record = m.doneRecord as DoneRecord;
     expect(record.delivered.map((d) => d.handle).sort()).toEqual([s.specs.delivered.handle, s.specs.deliveredToo.handle].sort());
     expect(record.wontDo.map((d) => d.handle)).toEqual([s.specs.wontDo.handle]);
     expect(record.wontDo[0].reason).toBeTruthy();
@@ -442,5 +526,23 @@ describe("spec-591 t-9: POST /seed-done-milestone", () => {
     expect(record.acs.map((a) => a.exception === null)).toEqual([true, false]);
     expect(s.record).toEqual(record);
     expect(s.warnings).toEqual([]);
+  });
+});
+
+// ── The confirm read's refusals ──────────────────────────────────────────────
+
+describe("spec-591 t-9: GET /milestone-mark-done-check", () => {
+  it("is 404 for an unknown ms-N, 404 with the switch's code while Milestones are off, and 400 for a malformed memexId", async () => {
+    const on = await seedTenant("check-on");
+    const unknown = await get<{ error: string }>(`/milestone-mark-done-check?memexId=${on.memexId}&handle=ms-999`);
+    expect(unknown.status).toBe(404);
+
+    const off = await seedTenant("check-off", { milestones: false });
+    const switchedOff = await get<{ error: string; code: string }>(`/milestone-mark-done-check?memexId=${off.memexId}&handle=ms-1`);
+    expect(switchedOff.status).toBe(404);
+    expect(switchedOff.body.code).toBe(MILESTONES_DISABLED_CODE);
+
+    const malformed = await get<{ error: string }>(`/milestone-mark-done-check?memexId=not-a-uuid&handle=ms-1`);
+    expect(malformed.status).toBe(400);
   });
 });

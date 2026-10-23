@@ -8,9 +8,11 @@
 // milestone's history and emitted on the bus exactly as a real one is. No SQL here.
 //
 // Every seed needs Milestones switched on first (setMilestonesEnabled in milestones.ts);
-// while they are off it is refused and writes nothing. Tag values carry a per-call
-// suffix, so a journey may seed more than once into one Memex (std-37). Seeded content
-// is made up (std-31). Each response carries `warnings`: assert it is empty.
+// while they are off it is refused and writes nothing. Tag values and every seeded title
+// (milestones and Specs) carry a per-call suffix, so a journey may seed more than once
+// into one Memex without ambiguous locators (std-37): locate by the returned `title` or
+// `handle`, never by the bare words. Seeded content is made up (std-31). Each response
+// carries `warnings`: assert it is empty.
 
 import type { DoneRecord, MilestoneStage } from "@memex/shared";
 
@@ -88,22 +90,25 @@ interface SeedOptions {
 // ── Journey C ───────────────────────────────────────────────────────────────
 
 export interface SignOffScenario {
-  /** "Lantern beta": In progress (or Sign off), every Spec below a member. */
+  /** "Beacon beta <suffix>": In progress (or Sign off), every Spec below a member. */
   milestone: SignOffSeedMilestone;
-  /** "Harbor follow-on": in Plan, no Specs and no ACs, to move Specs into. */
+  /** "Meadow follow-on <suffix>": in Plan, no Specs and no ACs, to move Specs into. */
   second: SignOffSeedMilestoneHead;
   /** One Spec per role; `paused` is in Specify, paused with a reason. */
   specs: Record<"done" | "verify" | "build" | "draft" | "paused", SignOffSeedSpec>;
-  /** Open issues on the Done, the Verify and the Draft Spec. */
-  issues: Record<"onDone" | "onVerify" | "onDraft", SignOffSeedIssue>;
+  /** Open issues: two on the Done Spec, two on the Verify Spec, one on the Draft Spec. */
+  issues: Record<"onDone" | "onVerify" | "onDraft", SignOffSeedIssue[]>;
   warnings: string[];
 }
 
 /**
- * Journey C: a milestone with Specs in Done, Verify, Build and Draft plus one paused,
- * open issues on the Done, Verify and Draft Specs, ac-1 covered by the Done Spec and ac-2
- * with an evidence note (neither accepted), and a second milestone in Plan. `stage`
- * defaults to "in_progress" (the journey moves it to Sign off); "sign_off" seeds it there.
+ * Journey C: a milestone with Specs in Done, Verify, Build and Draft plus one paused in
+ * Specify, open issues (two on the Done Spec, two on the Verify Spec, one on the Draft
+ * Spec), ac-1 covered by the Done Spec and ac-2 with an evidence note (neither accepted),
+ * and a second milestone in Plan. s-4's re-sequenced journey settles every leftover and
+ * reaches Mark done with one Done-Spec issue still open (the server's integration test
+ * drives that path). `stage` defaults to "in_progress" (the journey moves it to Sign
+ * off); "sign_off" seeds it there.
  */
 export async function seedSignOffScenario(
   opts: SeedOptions & { stage?: "in_progress" | "sign_off" },
@@ -114,8 +119,10 @@ export async function seedSignOffScenario(
 // ── Journey D ───────────────────────────────────────────────────────────────
 
 export interface ReadyForDoneScenario {
-  /** "Orchard pilot": Sign off (or In progress), both Specs Done. */
+  /** "Orchard pilot <suffix>": Sign off (or In progress), both Specs Done. */
   milestone: SignOffSeedMilestone;
+  /** "Juniper rollout <suffix>": In progress, ranked directly above `milestone`. */
+  above: SignOffSeedMilestoneHead;
   /** Both Done; `specs[0]` covers ac-1. */
   specs: SignOffSeedSpec[];
   warnings: string[];
@@ -124,6 +131,8 @@ export interface ReadyForDoneScenario {
 /**
  * Journey D: a milestone whose two Specs are Done, with ac-1 covered by the first and ac-2
  * carrying an evidence note, neither accepted: accepting both is all Mark done waits on.
+ * Another live milestone (`above`) is ranked directly above it, so after a reopen "back at
+ * its old rank" means second place, observably.
  * `stage` defaults to "sign_off"; "in_progress" seeds it one step earlier.
  */
 export async function seedReadyForDoneMilestone(
@@ -135,7 +144,7 @@ export async function seedReadyForDoneMilestone(
 // ── The Done tab ────────────────────────────────────────────────────────────
 
 export interface DoneMilestoneScenario {
-  /** "Quill launch": Done, with `doneAt` (ISO) as Mark done set it. */
+  /** "Compass launch <suffix>": Done, with `doneAt` (ISO) as Mark done set it. */
   milestone: SignOffSeedMilestone & { doneAt: string };
   /** `wontDo` was archived at sign-off with a reason. */
   specs: Record<"delivered" | "deliveredToo" | "wontDo", SignOffSeedSpec>;
@@ -157,6 +166,7 @@ export async function seedDoneMilestone(opts: SeedOptions): Promise<DoneMileston
 
 // ── Reading back ────────────────────────────────────────────────────────────
 
+/** Mirrors `MarkDoneCheck` in packages/server/src/services/milestones/stage.ts, as the wire carries it. */
 export interface MarkDoneCheckView {
   handle: string;
   stage: MilestoneStage;
