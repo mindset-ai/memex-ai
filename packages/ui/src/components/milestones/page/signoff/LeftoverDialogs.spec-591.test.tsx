@@ -31,6 +31,10 @@ vi.mock('../../../../api/milestones', async (importOriginal) => {
 
 import { ARCHIVE_REASON_MAX_LENGTH, MILESTONE_MOVE_REASON_MAX } from '../../../../api/milestones';
 import { ApiError } from '../../../../api/errors';
+// t-15: the view reads the signed-in person (MilestoneAcs' evidence actions) and tracks
+// settles; both hooks are replaced so the view renders outside the app's providers.
+vi.mock('../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-pat', name: 'Pat Example' } }) }));
+vi.mock('../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
 import { MilestoneSignOffView } from './MilestoneSignOffView';
 
 function listItem(n: number, stage: MilestoneListItem['stage'], title: string): MilestoneListItem {

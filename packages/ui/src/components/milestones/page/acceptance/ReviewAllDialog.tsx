@@ -15,8 +15,12 @@
 // still reloads if anything went through.
 // A plain accept only: an exception is the single AC's Accept dialog. No warning, so a
 // primary confirm. On the focus-trapped TagDialogShell.
+//
+// std-35 (t-15): each AC this run accepts is tracked as milestone.ac_accepted with
+// with_exception: false (a plain accept); a skipped ("already accepted") or failed AC is not.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useTelemetry } from '../../../../hooks/useTelemetry';
 import { acceptMilestoneAc, type MilestoneAcView } from '../../../../api/milestones';
 import { TagDialogShell } from '../../../TagDialogShell';
 import { Button } from '../../../ui/Button';
@@ -71,6 +75,7 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(open.map((ac) => ac.handle)));
   const [results, setResults] = useState<Results>({});
   const [running, setRunning] = useState(false);
+  const { track } = useTelemetry(true);
   const pending = open.filter((ac) => ticked.has(ac.handle) && !settled(results[ac.handle]));
   // Set once the dialog closes, so a run in progress sends nothing more.
   const closed = useRef(false);
@@ -101,6 +106,7 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
     for (const ac of pending) {
       if (closed.current) break;
       const result = await acceptOne(milestoneHandle, ac.handle);
+      if (result.kind === 'accepted') track('milestone.ac_accepted', { with_exception: false });
       changed = changed || result.kind !== 'failed' || result.stale;
       setResults((prev) => ({ ...prev, [ac.handle]: result }));
       // The page is behind (e.g. the milestone went Done): the rest would be refused too.
