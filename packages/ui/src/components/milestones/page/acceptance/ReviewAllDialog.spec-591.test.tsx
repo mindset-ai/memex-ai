@@ -39,7 +39,7 @@ function mac(seq: number, overrides: Partial<MilestoneAcView> = {}): MilestoneAc
     coveringSpecs: [],
     evidence: [],
     evidenceHidden: 0,
-    evidenceLines: [`From Specs: spec-${10 + seq} · Done · 3 of 3 ACs verified`],
+    evidenceLines: [`From Specs: spec-${10 + seq} Spec title ${10 + seq} · Done · 3 of 3 ACs verified`],
     exceptionText: null,
     ...overrides,
   };
@@ -71,7 +71,7 @@ describe('Review and accept n ACs', () => {
     expect(within(dialog).getByRole('heading', { name: 'Review and accept 3 ACs' })).toBeInTheDocument();
     expect(screen.getAllByTestId('milestone-ac-review-item').map((i) => i.getAttribute('data-ac'))).toEqual(['ac-1', 'ac-3', 'ac-4']);
     expect(itemOf('ac-3')).toHaveTextContent('Statement 3');
-    expect(itemOf('ac-3')).toHaveTextContent('From Specs: spec-13 · Done · 3 of 3 ACs verified');
+    expect(itemOf('ac-3')).toHaveTextContent('From Specs: spec-13 Spec title 13 · Done · 3 of 3 ACs verified');
     expect(dialog).toHaveTextContent("Acceptance is the owner's call");
     expect(within(dialog).getByRole('button', { name: 'Accept 3 ACs' }).className).toContain('bg-btn-primary');
   });
@@ -105,8 +105,9 @@ describe('Review and accept n ACs', () => {
     const summary = await screen.findByTestId('milestone-ac-review-summary');
     expect(summary).toHaveTextContent('Accepted 1. Already accepted 1. Could not accept 1.');
     expect(within(itemOf('ac-1')).getByTestId('milestone-ac-review-result')).toHaveTextContent('Accepted');
-    expect(within(itemOf('ac-3')).getByTestId('milestone-ac-review-result')).toHaveTextContent(
-      'Already accepted: ac-3 on ms-4 is already accepted by Robin Sample.',
+    // A skipped AC shows the server's words on their own.
+    expect(within(itemOf('ac-3')).getByTestId('milestone-ac-review-result').textContent).toBe(
+      'ac-3 on ms-4 is already accepted by Robin Sample.',
     );
     expect(within(itemOf('ac-4')).getByRole('alert')).toHaveTextContent('The server could not save this.');
     expect(props.onChanged).toHaveBeenCalledTimes(1);
@@ -120,14 +121,17 @@ describe('Review and accept n ACs', () => {
     expect(await screen.findByTestId('milestone-ac-review-summary')).toHaveTextContent('Accepted 2. Already accepted 1.');
   });
 
-  it('reloads the page when a refusal says it is behind, even with nothing accepted (ac-4)', async () => {
+  it('stops at a refusal saying the page is behind, and reloads it, even with nothing accepted (ac-4)', async () => {
     tagAc(AC4);
     const done = new ApiError(409, 'ms-4 is Done. Reopen the milestone to change this.', MILESTONE_DONE_CODE);
-    api.acceptMilestoneAc.mockRejectedValueOnce(done).mockRejectedValueOnce(done);
+    api.acceptMilestoneAc.mockRejectedValueOnce(done);
     const user = userEvent.setup();
     const props = renderDialog([mac(1), mac(3)]);
     await user.click(screen.getByRole('button', { name: 'Accept 2 ACs' }));
-    expect(await screen.findByTestId('milestone-ac-review-summary')).toHaveTextContent('Accepted 0. Could not accept 2.');
+    expect(await screen.findByTestId('milestone-ac-review-summary')).toHaveTextContent('Accepted 0. Could not accept 1.');
+    // The rest would be refused too: nothing more is sent.
+    expect(api.acceptMilestoneAc).toHaveBeenCalledTimes(1);
+    expect(within(itemOf('ac-3')).queryByTestId('milestone-ac-review-result')).toBeNull();
     expect(props.onChanged).toHaveBeenCalledTimes(1);
   });
 

@@ -4,8 +4,9 @@
 // http(s)-only guard references use (`safeHref`). A link opens in a new tab with
 // rel="noopener noreferrer". Any other scheme (javascript:, data:, mailto:) stays text.
 // So does a URL with userinfo ("https://bank.test@evil.test" shows one host and opens
-// another). Invisible format characters (e.g. a right-to-left override) are dropped from a
-// link, so its visible text is what it opens.
+// another). Invisible format and control characters (e.g. a right-to-left override) are
+// dropped from a link, and the link is laid out dir="ltr", so a bidi override before it
+// cannot reverse its text: what it shows is what it opens.
 
 import { Fragment } from 'react';
 import { safeHref } from '../plan/references/referenceLink';
@@ -18,7 +19,7 @@ const CANDIDATE = /https?:\/\/[^\s<>"'`]+/gi;
 // Sentence punctuation after a link ("see https://x.test." / "(https://x.test)") is text;
 // a closing parenthesis stays when it closes one opened inside the link (".../Foo_(bar)").
 const TRAILING = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}']);
-const FORMAT_CHARS = /\p{Cf}/gu;
+const FORMAT_CHARS = /[\p{Cf}\p{Cc}]/gu;
 
 const count = (text: string, ch: string) => text.split(ch).length - 1;
 
@@ -72,6 +73,7 @@ export function LinkifiedText({ text }: { text: string }) {
           <a
             key={i}
             href={part.href}
+            dir="ltr"
             target="_blank"
             rel="noopener noreferrer"
             className="break-all text-accent underline underline-offset-2 hover:text-primary"

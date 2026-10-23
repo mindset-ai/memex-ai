@@ -71,4 +71,20 @@ describe('LinkifiedText', () => {
     render(<LinkifiedText text="See https://w.test/wiki/Foo_(bar) and (https://w.test/x)" />);
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['https://w.test/wiki/Foo_(bar)', 'https://w.test/x']);
   });
+
+  it('lays a link out left to right, so a bidi override before it cannot reverse it (ac-30)', () => {
+    tagAc(AC30);
+    const rlo = String.fromCharCode(0x202e);
+    render(<LinkifiedText text={`See ${rlo}https://x.test/report.pdf`} />);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('dir', 'ltr');
+    expect(link.textContent).toBe('https://x.test/report.pdf');
+  });
+
+  it('drops control characters from a link too (ac-30)', () => {
+    tagAc(AC30);
+    const bell = String.fromCharCode(0x07);
+    render(<LinkifiedText text={`https://x.test/a${bell}b`} />);
+    expect(screen.getByRole('link').textContent).toBe('https://x.test/ab');
+  });
 });

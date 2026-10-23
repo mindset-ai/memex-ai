@@ -7,10 +7,8 @@
 //
 // The notes are rendered from `ac.evidence`, each by its id, so Remove always names the
 // note it sits on. The other lines (covering Specs, "n earlier notes not shown", "No
-// evidence yet") are `evidenceLines` less the notes' own lines: the server writes each
-// note's line as its `text` (services/milestones/ac-reads.ts), and the lines carry no kind,
-// so the split is by that text, not by position. Covering-Spec lines come first, as the
-// server orders them.
+// evidence yet") are the head of `evidenceLines`: the server puts the notes' lines last,
+// one per note (services/milestones/ac-reads.ts), so the head is everything before them.
 // Remove shows only on the signed-in person's own note (its author id equals theirs) and
 // only where the caller allows edits: the server enforces the same rule (dec-7), so this
 // only spares a refusal. A removed note leaves the page; its row stays in the audit trail.
@@ -34,24 +32,17 @@ export interface EvidenceLinesProps {
 
 type Note = MilestoneAcView['evidence'][number];
 
-/** `evidenceLines` without the notes' own lines (each removed once, by its text). */
+/** The lines before the notes' (the server puts one line per note last). */
 function headLines(ac: MilestoneAcView): string[] {
-  const owed = new Map<string, number>();
-  for (const note of ac.evidence) owed.set(note.text, (owed.get(note.text) ?? 0) + 1);
-  return ac.evidenceLines.filter((line) => {
-    const left = owed.get(line) ?? 0;
-    if (left === 0) return true;
-    owed.set(line, left - 1);
-    return false;
-  });
+  return ac.evidenceLines.slice(0, Math.max(0, ac.evidenceLines.length - ac.evidence.length));
 }
 
 export function EvidenceLines({ milestoneHandle, ac, removerUserId, onChanged }: EvidenceLinesProps) {
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A removal keeps Remove disabled until the reload brings a different set of notes.
+  // A removal keeps Remove disabled until the reload brings a different AC read or set of notes.
   const noteKey = ac.evidence.map((n) => n.id).join(',');
-  useEffect(() => setRemoving(false), [noteKey]);
+  useEffect(() => setRemoving(false), [ac, noteKey]);
   const heads = headLines(ac);
   if (heads.length === 0 && ac.evidence.length === 0) return null;
   const canRemove = (authorUserId: string | null) =>

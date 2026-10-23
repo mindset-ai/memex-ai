@@ -3,7 +3,8 @@
 // accepted. Each is accepted as its own write (`acceptMilestoneAc`), one after another,
 // never a batch: one refusal can never undo or hide the others. ACs already accepted when
 // the dialog opens are left out; one accepted meanwhile by someone else comes back as
-// "already accepted" and counts as skipped, not failed.
+// "already accepted" and counts as skipped, not failed, shown in the server's words. A
+// refusal saying the page is behind (the milestone went Done) stops the run there.
 //
 // After a run every AC shows its result, and a summary line says what went through. An
 // accepted or skipped AC is done with; a failed one stays ticked, so pressing the button
@@ -102,6 +103,8 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
       const result = await acceptOne(milestoneHandle, ac.handle);
       changed = changed || result.kind !== 'failed' || result.stale;
       setResults((prev) => ({ ...prev, [ac.handle]: result }));
+      // The page is behind (e.g. the milestone went Done): the rest would be refused too.
+      if (result.kind === 'failed' && result.stale) break;
     }
     if (!closed.current) setRunning(false);
     if (changed) onChanged();
@@ -207,7 +210,7 @@ function ItemResult({ result }: { result: Result | undefined }) {
   }
   return (
     <p data-testid="milestone-ac-review-result" className="text-xs text-status-success-text">
-      {result.kind === 'accepted' ? 'Accepted' : `Already accepted: ${result.message}`}
+      {result.kind === 'accepted' ? 'Accepted' : result.message}
     </p>
   );
 }

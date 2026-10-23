@@ -40,7 +40,7 @@ const ac: MilestoneAcView = {
   coveringSpecs: [],
   evidence: [],
   evidenceHidden: 0,
-  evidenceLines: ['From Specs: spec-11 · Done · 14 of 14 ACs verified'],
+  evidenceLines: ['From Specs: spec-11 Spec title 11 · Done · 14 of 14 ACs verified'],
   exceptionText: null,
 };
 
@@ -58,7 +58,7 @@ describe('Accept milestone AC', () => {
     renderDialog();
     const dialog = screen.getByTestId('milestone-ac-accept-dialog');
     expect(dialog).toHaveTextContent('Invoices total to the cent.');
-    expect(dialog).toHaveTextContent('From Specs: spec-11 · Done · 14 of 14 ACs verified');
+    expect(dialog).toHaveTextContent('From Specs: spec-11 Spec title 11 · Done · 14 of 14 ACs verified');
     expect(dialog).toHaveTextContent("Acceptance is the owner's call");
     expect(within(dialog).getByRole('button', { name: /^\+ Add evidence: a note, links welcome \(ac-\d+\)$/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: 'Accept' })).toBeChecked();

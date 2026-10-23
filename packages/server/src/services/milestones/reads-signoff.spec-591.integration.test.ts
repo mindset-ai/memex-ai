@@ -266,11 +266,11 @@ describe("getMilestone in Sign off", () => {
       phase: "done",
       member: true,
       verification: { total: 3, verified: 1, failing: 1, untested: 1, failingAcs: ["ac-2"] },
-      text: `From Specs: ${s.done.handle} · Done · 1 of 3 ACs verified · 1 failing: ac-2`,
+      text: `From Specs: ${s.done.handle} fixture ${s.done.handle} · Done · 1 of 3 ACs verified · 1 failing: ac-2`,
     });
     expect(done.title).toBe(`fixture ${s.done.handle}`);
     const leaver = ac1!.coveringSpecs.find((c) => c.handle === s.leaver.handle)!;
-    expect(leaver).toMatchObject({ member: false, verification: null, text: `From Specs: ${s.leaver.handle} · left the milestone` });
+    expect(leaver).toMatchObject({ member: false, verification: null, text: `From Specs: ${s.leaver.handle} fixture ${s.leaver.handle} · left the milestone` });
     // The removed note is gone from the page (dec-7: the row stays in the audit trail).
     expect(ac1!.evidence.map((e) => e.body)).toEqual(["Seen on staging: https://example.test/run/1"]);
     expect(ac1!.evidence[0]!.text).toMatch(
@@ -299,7 +299,7 @@ describe("getMilestone in Sign off", () => {
     await editMilestoneAcEvidence(ctx, fx.memexId, own.handle, 1, { covers: [local.handle] });
     await setMilestoneAcAcceptance(ctx, fx.memexId, own.handle, 1, { kind: "accept" });
     const before = (await read(own.id)).acs[0]!;
-    expect(before.coveringSpecs[0]).toMatchObject({ phase: "build", text: `From Specs: ${local.handle} · Build · no ACs` });
+    expect(before.coveringSpecs[0]).toMatchObject({ phase: "build", text: `From Specs: ${local.handle} fixture ${local.handle} · Build · no ACs` });
 
     await updateDocStatus(fx.memexId, local.id, "verify", { ctx });
     await seedSpecAcs(local);

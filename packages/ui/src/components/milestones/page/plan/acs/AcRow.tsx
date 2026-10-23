@@ -97,7 +97,8 @@ export function AcRow({
         </p>
         <p data-testid="milestone-ac-sub" className="mt-0.5 text-xs text-muted">
           <span className="font-mono">{ac.handle}</span>
-          {open && ' · The owner accepts it at sign-off'}
+          {/* The evidence lines say who accepts ("No evidence yet. The owner accepts it."). */}
+          {open && !showEvidence && ' · The owner accepts it at sign-off'}
         </p>
         {ac.exceptionText && (
           <p data-testid="milestone-ac-exception" className="mt-0.5 whitespace-pre-wrap text-xs text-secondary">

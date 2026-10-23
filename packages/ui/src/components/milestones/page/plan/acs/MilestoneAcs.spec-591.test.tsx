@@ -85,7 +85,7 @@ const covered = mac(1, {
       phase: 'done',
       member: true,
       verification: { total: 14, verified: 14, failing: 0, untested: 0, failingAcs: [] },
-      text: 'From Specs: spec-11 · Done · 14 of 14 ACs verified',
+      text: 'From Specs: spec-11 Spec title 11 · Done · 14 of 14 ACs verified',
     },
     {
       id: 'spec-id-9',
@@ -94,13 +94,13 @@ const covered = mac(1, {
       phase: 'build',
       member: false,
       verification: null,
-      text: 'From Specs: spec-9 · left the milestone',
+      text: 'From Specs: spec-9 Spec title 9 · left the milestone',
     },
   ],
   evidence: [NOTE_MINE, NOTE_THEIRS],
   evidenceLines: [
-    'From Specs: spec-11 · Done · 14 of 14 ACs verified',
-    'From Specs: spec-9 · left the milestone',
+    'From Specs: spec-11 Spec title 11 · Done · 14 of 14 ACs verified',
+    'From Specs: spec-9 Spec title 9 · left the milestone',
     NOTE_MINE.text,
     NOTE_THEIRS.text,
   ],
@@ -170,16 +170,17 @@ describe('Milestone AC rows: evidence lines', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('says there is no evidence yet when the server says so (ac-10)', () => {
+  it('says there is no evidence yet when the server says so, and does not say who accepts twice (ac-10)', () => {
     tagAc(AC(10));
     renderAcs([mac(3)], 'plan');
     expect(within(rowOf('ac-3')).getByTestId('milestone-ac-evidence-line')).toHaveTextContent('No evidence yet. The owner accepts it.');
+    expect(within(rowOf('ac-3')).getByTestId('milestone-ac-sub').textContent).toBe('ac-3');
   });
 });
 
 describe('Milestone AC rows: spec-590 rows stay as they were', () => {
-  it('shows no evidence lines and no new actions when the page passes no stage (ac-10)', () => {
-    tagAc(AC(10));
+  // Untagged: it pins that spec-590's stage-less rows are unchanged, not an ac-10 claim.
+  it('shows no evidence lines and no new actions when the page passes no stage', () => {
     render(<MilestoneAcs handle="ms-4" acs={[covered, mac(3)]} canWrite onChanged={vi.fn()} />);
     expect(screen.queryAllByTestId('milestone-ac-evidence-line')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /Covered by|Add evidence|Review and accept|Withdraw/ })).toBeNull();
@@ -221,7 +222,7 @@ describe('Milestone AC rows: Remove on your own note', () => {
     const reordered = mac(1, {
       evidence: [NOTE_THEIRS, NOTE_MINE],
       evidenceHidden: 1,
-      evidenceLines: ['From Specs: spec-11 · Done · 14 of 14 ACs verified', '1 earlier note not shown', NOTE_THEIRS.text, NOTE_MINE.text],
+      evidenceLines: ['From Specs: spec-11 Spec title 11 · Done · 14 of 14 ACs verified', '1 earlier note not shown', NOTE_THEIRS.text, NOTE_MINE.text],
     });
     renderAcs([reordered]);
     const lines = within(rowOf('ac-1')).getAllByTestId('milestone-ac-evidence-line');

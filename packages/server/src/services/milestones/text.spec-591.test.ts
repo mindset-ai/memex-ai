@@ -102,7 +102,7 @@ describe("leftover, Out of scope and issue rows", () => {
 });
 
 describe("a milestone AC's evidence lines (dec-2, ac-10)", () => {
-  it("writes each covering Spec with its phase and real AC counts, failing ones named", () => {
+  it("writes each covering Spec with its handle, title, phase and real AC counts, failing ones named (a blank title is left out)", () => {
     tagAc(AC(10));
     const v = (total: number, verified: number, failing: number, failingAcs: string[] = []) => ({
       total,
@@ -111,20 +111,20 @@ describe("a milestone AC's evidence lines (dec-2, ac-10)", () => {
       untested: total - verified - failing,
       failingAcs,
     });
-    expect(coveringSpecText({ handle: "spec-395", phase: "done", member: true, verification: v(14, 14, 0) })).toBe(
-      "From Specs: spec-395 · Done · 14 of 14 ACs verified",
+    expect(coveringSpecText({ handle: "spec-395", title: "Invoice export", phase: "done", member: true, verification: v(14, 14, 0) })).toBe(
+      "From Specs: spec-395 Invoice export · Done · 14 of 14 ACs verified",
     );
     expect(
-      coveringSpecText({ handle: "spec-12", phase: "verify", member: true, verification: v(5, 3, 2, ["ac-2", "ac-4"]) }),
-    ).toBe("From Specs: spec-12 · Verify · 3 of 5 ACs verified · 2 failing: ac-2, ac-4");
-    expect(coveringSpecText({ handle: "spec-7", phase: "build", member: true, verification: v(1, 0, 0) })).toBe(
-      "From Specs: spec-7 · Build · 0 of 1 AC verified",
+      coveringSpecText({ handle: "spec-12", title: "Ledger sync", phase: "verify", member: true, verification: v(5, 3, 2, ["ac-2", "ac-4"]) }),
+    ).toBe("From Specs: spec-12 Ledger sync · Verify · 3 of 5 ACs verified · 2 failing: ac-2, ac-4");
+    expect(coveringSpecText({ handle: "spec-7", title: "Depot map", phase: "build", member: true, verification: v(1, 0, 0) })).toBe(
+      "From Specs: spec-7 Depot map · Build · 0 of 1 AC verified",
     );
-    expect(coveringSpecText({ handle: "spec-8", phase: "build", member: true, verification: v(0, 0, 0) })).toBe(
+    expect(coveringSpecText({ handle: "spec-8", title: "  ", phase: "build", member: true, verification: v(0, 0, 0) })).toBe(
       "From Specs: spec-8 · Build · no ACs",
     );
-    expect(coveringSpecText({ handle: "spec-9", phase: "build", member: false, verification: null })).toBe(
-      "From Specs: spec-9 · left the milestone",
+    expect(coveringSpecText({ handle: "spec-9", title: "Old intake form", phase: "build", member: false, verification: null })).toBe(
+      "From Specs: spec-9 Old intake form · left the milestone",
     );
   });
 
