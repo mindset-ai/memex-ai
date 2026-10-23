@@ -113,7 +113,7 @@ export function MilestoneGuideDialog({ stage, onClose }: MilestoneGuideDialogPro
               data-autofocus={selected ? true : undefined}
               onClick={() => setIndex(i)}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                selected ? 'bg-accent text-on-accent' : 'bg-overlay text-secondary hover:text-primary'
+                selected ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/40' : 'bg-overlay text-secondary hover:text-primary'
               }`}
             >
               {s.label}
