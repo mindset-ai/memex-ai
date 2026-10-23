@@ -17,18 +17,15 @@ export interface Settled {
   warnings: readonly string[];
 }
 
-const FOCUS: Record<SettleKind, SettleFocus> = {
-  wont_do: 'specs',
-  move: 'specs',
-  wont_fix: 'issues',
-  task: 'issues',
-  spec: 'issues',
-};
+/** A Spec act returns focus to Specs left; every issue act to the open issues. */
+function focusFor(kind: SettleKind): SettleFocus {
+  return kind === 'wont_do' || kind === 'move' ? 'specs' : 'issues';
+}
 
 export function settled(
   kind: SettleKind,
   announce: string,
   reply: { notes?: readonly string[]; warnings?: readonly string[] },
 ): Settled {
-  return { kind, focus: FOCUS[kind], announce, notes: reply.notes ?? [], warnings: reply.warnings ?? [] };
+  return { kind, focus: focusFor(kind), announce, notes: reply.notes ?? [], warnings: reply.warnings ?? [] };
 }

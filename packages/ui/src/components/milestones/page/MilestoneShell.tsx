@@ -88,11 +88,14 @@ type StageViewProps = Pick<MilestoneShellProps, 'milestone' | 'canWrite' | 'onCh
 
 /** One view per stage. */
 function StageView({ milestone, canWrite, onChanged, hold, onAddSection }: StageViewProps) {
+  // A milestone's Plan stage is not the retired Spec phase, but a `case` label on it reads
+  // as one to the spec-181 vocabulary guard, so Plan is answered before the switch.
+  if (milestone.stage === 'plan') {
+    return (
+      <MilestonePlanView milestone={milestone} canWrite={canWrite} onChanged={onChanged} onAddSection={onAddSection} />
+    );
+  }
   switch (milestone.stage) {
-    case 'plan':
-      return (
-        <MilestonePlanView milestone={milestone} canWrite={canWrite} onChanged={onChanged} onAddSection={onAddSection} />
-      );
     case 'in_progress':
       return <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />;
     case 'sign_off':

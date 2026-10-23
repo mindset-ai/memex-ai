@@ -44,7 +44,7 @@ type Result =
 type Results = Readonly<Record<string, Result>>;
 
 const FORM_ID = 'milestone-ac-review-form';
-const acCount = (n: number) => `${n} AC${n === 1 ? '' : 's'}`;
+const countOfAcs = (n: number) => `${n} AC${n === 1 ? '' : 's'}`;
 
 function summaryOf(results: Results): string {
   const all = Object.values(results);
@@ -120,7 +120,7 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
 
   return (
     <TagDialogShell
-      title={`Review and accept ${acCount(open.length)}`}
+      title={`Review and accept ${countOfAcs(open.length)}`}
       testId="milestone-ac-review-dialog"
       onClose={close}
       width="wide"
@@ -130,7 +130,7 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
             {ran ? 'Close' : 'Cancel'}
           </Button>
           <Button type="submit" form={FORM_ID} disabled={running || pending.length === 0}>
-            {`Accept ${acCount(pending.length)}`}
+            {`Accept ${countOfAcs(pending.length)}`}
           </Button>
         </>
       }
