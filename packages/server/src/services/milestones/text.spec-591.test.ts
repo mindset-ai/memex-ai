@@ -168,7 +168,10 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
     removed: [],
     archivedElsewhere: [],
     issues: {
-      settled: [{ issue: "issue-2", onSpec: "spec-1", action: "task", reason: null, task: "t-4", spec: null }],
+      settled: [
+        { issue: "issue-2", onSpec: "spec-1", action: "task", reason: null, task: "t-4", spec: null, milestone: null },
+        { issue: "issue-3", onSpec: "spec-1", action: "spec", reason: null, task: null, spec: "spec-8", milestone: "ms-9" },
+      ],
       open: [{ issue: "issue-5", onSpec: "spec-4" }],
     },
     acs: [
@@ -229,7 +232,7 @@ describe("time, the Done record's words and the Done tab row (dec-9, dec-10)", (
       ],
       scope: ["Original plan: 3 Specs · 1 AC · target 27 Oct 2026", "Added: spec-4"],
       descoped: ["spec-2 · Won't do: Dropped", "spec-3 · Moved to ms-9: Later"],
-      issues: ["issue-2 on spec-1 · → t-4 on spec-1", "Left open: issue-5 on spec-4"],
+      issues: ["issue-2 on spec-1 · → t-4 on spec-1", "issue-3 on spec-1 · → spec-8 in ms-9", "Left open: issue-5 on spec-4"],
       acceptance: ["ac-1: Pay by card · Accepted with exception by Pat Example, 23 Oct 2026: Amex later"],
       people: ["Owner: Pat Example", "Built by: Sam Example, Lee Example"],
     });

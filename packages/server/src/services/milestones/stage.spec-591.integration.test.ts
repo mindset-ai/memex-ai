@@ -245,6 +245,18 @@ describe("moves", () => {
     expect((await rowOf(m.id)).stage).toBe("in_progress");
   });
 
+  it("is a person's act on the milestone page: any channel but rest_ui is refused before anything is written", async () => {
+    tagAc(AC(32));
+    const m = await startedMilestone();
+    for (const channel of ["mcp", "in_app_agent"] as const) {
+      const err = await refusal(changeMilestoneStage({ actorUserId: fx.member.id, channel }, fx.memexId, m.handle, "sign_off"));
+      expect(err, channel).toBeInstanceOf(ValidationError);
+      expect(err.message, channel).toMatch(/on the milestone page/);
+    }
+    expect((await rowOf(m.id)).stage).toBe("in_progress");
+    expect(await stageEvents(m.id)).toHaveLength(0);
+  });
+
   it("the stage is still never changed by update, and the refusal names every person-only move", async () => {
     tagAc(AC(21));
     const m = await startedMilestone();

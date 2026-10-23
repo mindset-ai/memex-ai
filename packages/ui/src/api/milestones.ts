@@ -508,12 +508,6 @@ export async function fetchMilestoneList(stage?: MilestoneStage): Promise<Milest
   return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
 }
 
-/** The Milestones page: every live milestone not Done, in priority order. */
-export async function fetchMilestones(): Promise<MilestoneListItem[]> {
-  const out = await send<{ milestones: MilestoneListItem[] }>(base(), 'GET');
-  return out.milestones;
-}
-
 /** One milestone by handle (`ms-N`), archived ones included (with archivedAt). */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');

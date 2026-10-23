@@ -6,7 +6,7 @@ import type {
   MilestoneLeftoverSpec,
   MilestoneOutOfScopeSpec,
   MilestoneSignOffIssue,
-} from '../../../../api/milestones';
+} from '../api/milestones';
 
 export function leftover(n: number, phase: MilestoneLeftoverSpec['phase'], overrides: Partial<MilestoneLeftoverSpec> = {}): MilestoneLeftoverSpec {
   return {

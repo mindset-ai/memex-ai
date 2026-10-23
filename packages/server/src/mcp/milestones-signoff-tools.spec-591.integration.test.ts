@@ -471,7 +471,7 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     expect(first).toBeGreaterThan(second);
     expect(t).toMatch(
       new RegExp(
-        `1\\. ref: ${refIn(ms.done2.handle)} "[^"]+" · Done \\d+ \\w+ \\d{4} · \\d+ days early · Planned 1 · delivered 1 · 0 won't do · 0 moved · owner: ${lx.actor.name}$`,
+        `1\\. ref: ${refIn(ms.done2.handle)} "[^"]+" · Done \\d+ \\w+ \\d{4} · Target 1 Mar 2031 · \\d+ days early · Planned 1 · delivered 1 · 0 won't do · 0 moved · owner: ${lx.actor.name}$`,
         "m",
       ),
     );
@@ -516,7 +516,7 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     const t = expectOk(await call(lx.actor.id, "list", { of: "milestones", memex: lmemex, stage: "done" }));
     expect(t).toMatch(
       new RegExp(
-        `^1\\. ref: ${refIn(d.handle)} "${d.title}" · Done \\d+ \\w+ \\d{4} · \\d+ days early · ` +
+        `^1\\. ref: ${refIn(d.handle)} "${d.title}" · Done \\d+ \\w+ \\d{4} · Target 1 Mar 2031 · \\d+ days early · ` +
           `Planned 1 · delivered 1 · 0 won't do · 0 moved · 1 exception · reopened once · owner: ${lx.actor.name}$`,
         "m",
       ),

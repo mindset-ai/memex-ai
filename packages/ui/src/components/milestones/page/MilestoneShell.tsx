@@ -2,10 +2,10 @@
 // view. Plan → the Plan view (t-16). In progress → the In progress view,
 // `progress/MilestoneProgressView` — the seam t-17 filled by replacing that one file.
 //
-// spec-591 t-10: four stages. Sign off → `signoff/MilestoneSignOffView`, fed
-// `milestone.signOff`; Done → `done/MilestoneDoneView`, fed `milestone.done` — the seams
-// t-11 and t-13 fill by replacing one file each. A read that lacks the stage's view (it
-// should never) gets a note with Try again, never another stage's view. The "How
+// spec-591 t-10: four stages. Sign off → `signoff/MilestoneSignOffView` (t-11), fed
+// `milestone.signOff`; Done → `done/MilestoneDoneView` (t-13), fed `milestone.done`. A
+// read that lacks the stage's view (it should never) gets a note with Try again, never
+// another stage's view. The "How
 // milestones work" button sits beside the stage bar and opens the guide only when pressed
 // (dec-3).
 //

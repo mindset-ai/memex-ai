@@ -107,8 +107,10 @@ function doneListLine(slugs: Slugs, m: MilestoneListItem): string {
   const d = m.done;
   if (!d) return listLine(slugs, m);
   const extras = [d.exceptionsText, d.reopenedText].filter((x): x is string => x !== null);
+  // The target line as the Done tab prints it: "Target 30 Oct 2026 · 2 days late", or
+  // "No target date" (a bare "On target" against no date would claim one).
   return (
-    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${m.statusText} · ${d.targetText} · ` +
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${m.statusText} · ${d.targetLine} · ` +
     `${d.summaryText}${extras.map((x) => ` · ${x}`).join("")} · owner: ${personName(m.owner)}`
   );
 }

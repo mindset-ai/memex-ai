@@ -91,7 +91,7 @@ export function AcRow({
           ref={statementRef}
           tabIndex={-1}
           data-testid="milestone-ac-statement"
-          className="whitespace-pre-wrap text-primary focus:outline-none"
+          className="whitespace-pre-wrap text-primary focus:outline-hidden"
         >
           {ac.statement}
         </p>

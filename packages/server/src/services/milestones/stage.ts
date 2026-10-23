@@ -50,6 +50,7 @@ import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { buildDoneRecord, doneRecordColumn, readOpenIssues } from "./done-record.js";
 import { cleanMoveReason } from "./membership.js";
 import { ISSUE_PHASES, readStageParts, signOffView } from "./stage-reads.js";
+import { assertFromMilestonePage } from "./ac-write-context.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import {
   markDoneHeldLines,
@@ -343,6 +344,9 @@ export async function changeMilestoneStage(
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
     const actor = await resolveWriteActor(ctx);
+    // People only (dec-7, s-3): stage moves have no MCP path, and the service refuses any
+    // channel but the milestone page's as well, before the transaction opens (std-53).
+    assertFromMilestonePage(actor, "Moving a milestone between stages");
     return mutate(
       ctx,
       (r: MilestoneStageChanged) => ({

@@ -391,19 +391,17 @@ export async function readOpenIssues(
   return rows.map(({ issue, onSpec, title }) => ({ issue, onSpec, title }));
 }
 
-type SettledIssue = DoneRecord["issues"]["settled"][number];
-
-/** A settled issue as its history row records it, with a new Spec's destination milestone. */
-export type SettledIssueRow = SettledIssue & { readonly inMilestone: string | null };
+/** A settled issue as its history row records it, a new Spec's destination milestone included. */
+export type SettledIssue = DoneRecord["issues"]["settled"][number];
 
 /** t-4's issue_settled rows here, the latest per issue (`onSpec/issue`), oldest first. */
-export async function readSettledRows(reader: Reader, milestoneId: string): Promise<SettledIssueRow[]> {
+export async function readSettledRows(reader: Reader, milestoneId: string): Promise<SettledIssue[]> {
   const rows = await reader
     .select({ spec: milestoneEvents.specHandle, to: milestoneEvents.toValue, reason: milestoneEvents.reason })
     .from(milestoneEvents)
     .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "issue_settled")))
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
-  const latest = new Map<string, SettledIssueRow>();
+  const latest = new Map<string, SettledIssue>();
   for (const r of rows) {
     const to = (r.to ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown; milestone?: unknown };
     if (typeof to.issue !== "string" || !isSettleAction(to.action)) continue;
@@ -415,7 +413,7 @@ export async function readSettledRows(reader: Reader, milestoneId: string): Prom
       reason: r.reason,
       task: typeof to.task === "string" ? to.task : null,
       spec: typeof to.spec === "string" ? to.spec : null,
-      inMilestone: to.action === "spec" && typeof to.milestone === "string" ? to.milestone : null,
+      milestone: to.action === "spec" && typeof to.milestone === "string" ? to.milestone : null,
     });
   }
   return [...latest.values()];
@@ -436,7 +434,7 @@ async function readSettledIssues(
   milestoneId: string,
   open: ReadonlyArray<{ issue: string; onSpec: string }>,
 ): Promise<SettledIssue[]> {
-  return stillSettled(await readSettledRows(tx, milestoneId), open).map(({ inMilestone: _dest, ...row }) => row);
+  return stillSettled(await readSettledRows(tx, milestoneId), open);
 }
 
 function isSettleAction(v: unknown): v is SettledIssue["action"] {

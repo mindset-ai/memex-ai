@@ -92,7 +92,7 @@ export function MilestoneAcs({
     <section
       ref={sectionRef}
       tabIndex={-1}
-      className="space-y-2 focus:outline-none"
+      className="space-y-2 focus:outline-hidden"
       aria-labelledby="milestone-acs-heading"
       data-testid="milestone-acs"
     >

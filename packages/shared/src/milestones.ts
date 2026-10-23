@@ -234,7 +234,9 @@ export interface DoneRecord {
   /**
    * Issue outcomes on member Specs (dec-12), and any left open (dec-6). Handles only. Named
    * as dec-8's `issue_settled` row names them: `onSpec` is the Spec the issue is on, `task`
-   * the task it became, `spec` the new Spec it became; `reason` is the won't-fix reason.
+   * the task it became, `spec` the new Spec it became and `milestone` the milestone that
+   * new Spec was put in (s-2: "→ spec-M in ms-N"; null for won't fix and a task); `reason`
+   * is the won't-fix reason.
    */
   issues: {
     settled: Array<{
@@ -244,6 +246,7 @@ export interface DoneRecord {
       reason: string | null;
       task: string | null;
       spec: string | null;
+      milestone: string | null;
     }>;
     open: Array<{ issue: string; onSpec: string }>;
   };

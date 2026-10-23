@@ -677,6 +677,18 @@ describe("two people settling one issue at once (dec-5, ac-27)", () => {
 describe("tenancy, attribution and the won't-fix reason elsewhere (std-7, std-32, ac-27)", () => {
   beforeEach(useFreshMemex);
 
+  it("settling is a person's act on the milestone page: any channel but rest_ui is refused before any write", async () => {
+    tagAc(AC(32));
+    const { ms, issue, ref } = await leftoverIssue("build");
+    for (const channel of ["mcp", "in_app_agent"] as const) {
+      await expect(
+        settleIssue({ actorUserId: fx.member.id, channel }, fx.memexId, ms.handle, ref, { wontFix: { reason: "No" } }),
+        channel,
+      ).rejects.toThrow(/on the milestone page/);
+    }
+    expect((await issueRow(issue.id)).status).toBe("open");
+  });
+
   it("another Memex's milestone is not found, and a ctx without a channel is refused, before any write", async () => {
     tagAc(AC(27));
     tagAc(AC(20));
