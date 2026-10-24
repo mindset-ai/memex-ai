@@ -319,6 +319,18 @@ export function pauseLine(pause: { byName: string | null; at: Date; reason: stri
   return `paused${by} ${formatShortDate(pause.at, now)}: ${pause.reason}`;
 }
 
+/**
+ * spec-592 dec-3: a paused milestone's line, "Paused 14 Oct by <name>: <reason>" (the year
+ * only outside `now`'s UTC year; "by <name>" only when a name is recorded, ": <reason>" only
+ * when a reason is). It always starts "Paused ": the list row's pill already says Paused,
+ * so the row shows the rest beside it and the whole line as its accessible name.
+ */
+export function milestonePauseText(pause: { at: Date; byName: string | null; reason: string | null }, now: Date): string {
+  const by = pause.byName ? ` by ${pause.byName}` : "";
+  const why = pause.reason ? `: ${pause.reason}` : "";
+  return `Paused ${formatShortDate(pause.at, now)}${by}${why}`;
+}
+
 export type OutOfScopeKind = "wont_do" | "archived" | "moved" | "removed";
 
 /**
