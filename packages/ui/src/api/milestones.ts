@@ -157,6 +157,20 @@ export interface MilestoneSpecsDone {
   doneEarlier: number;
 }
 
+/**
+ * spec-592 dec-3: a paused milestone's pause (services/milestones/list-reads.ts
+ * MilestonePause). `at` is when it began; byName and reason are its latest `paused` event's.
+ */
+export interface MilestonePause {
+  at: string;
+  byName: string | null;
+  reason: string | null;
+  /** "Paused 14 Oct by <name>: <reason>", server-written; always starts "Paused ". */
+  text: string;
+  /** Specs paused with it that are still paused: the unpause dialog's offer. */
+  specs: string[];
+}
+
 export interface MilestoneListItem {
   id: string;
   handle: string;
@@ -181,6 +195,12 @@ export interface MilestoneListItem {
   doneAt: string | null;
   /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
   done: MilestoneDoneSummary | null;
+  /** spec-592 dec-3: the pause while paused; null otherwise. */
+  paused: MilestonePause | null;
+  /** spec-592 dec-6: while paused, member Specs not Done and not paused, in board order; [] otherwise. */
+  unpausedSpecs: string[];
+  /** spec-593 dec-4: scope changes still needing a reason (0 until spec-593 t-1 fills it). */
+  pendingReasonCount: number;
 }
 
 /** A listing by stage (dec-10), with the count of Done milestones whatever the listing. */
@@ -239,6 +259,8 @@ export interface MilestoneSpecView {
   doneBeforeStart: boolean;
   /** "Done before this milestone started, not counted", or null. */
   note: string | null;
+  /** spec-589: when the Spec's own pause began; null when not paused. */
+  pausedAt: string | null;
 }
 
 export interface MilestoneOriginalPlan {
@@ -291,7 +313,12 @@ export type MilestoneEventKind =
   | 'ac_acceptance_withdrawn'
   | 'spec_archived'
   | 'spec_restored'
-  | 'issue_settled';
+  | 'issue_settled'
+  // spec-592 dec-3, dec-4: a milestone paused / unpaused (always with a reason), and a member
+  // Spec's phase change (read by the burn-up only; the history reads leave it out, spec-592 t-6).
+  | 'paused'
+  | 'unpaused'
+  | 'spec_phase_changed';
 
 export interface MilestoneHistoryEvent {
   id: string;
@@ -313,6 +340,12 @@ export interface MilestoneHistoryEvent {
    */
   reasonAddedByName: string | null;
   reasonAddedAt: string | null;
+  /** spec-593 dec-5: how that reason was added ('rest_ui' page, 'mcp' coding agent); null before 0176 or none. */
+  reasonAddedChannel: string | null;
+  /** spec-593 dec-4: this change still needs a reason (false until spec-593 t-3). */
+  pending: boolean;
+  /** spec-593: the Spec is still in this Memex, so the entry may link to it (false until spec-593 t-3). */
+  specLinkable: boolean;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
