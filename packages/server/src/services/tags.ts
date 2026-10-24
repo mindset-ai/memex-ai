@@ -76,7 +76,7 @@
 // gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
-import { compareBoardOrder, TAG_PART_MAX_LENGTH } from "@memex/shared";
+import { compareBoardOrder, TAG_MILESTONE_BOUND_CODE, TAG_PART_MAX_LENGTH } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
@@ -807,9 +807,32 @@ export async function listMemexTags(memexId: string): Promise<Tag[]> {
 // Spec. Every write goes through mutate() with the caller's RequestCtx so channel
 // attribution is correct (std-8/std-32, ac-19).
 
+/**
+ * The milestone a catalogue tag is bound to, as the Manage-tags page may see it
+ * (spec-590 t-37). With Milestones on it names the milestone; with it off the tag is
+ * still bound and still undeletable (ac-30), so the page is told THAT it is bound and
+ * nothing that identifies the milestone (ac-38).
+ */
+export type TagMilestone =
+  | { readonly handle: string; readonly title: string; readonly archived: boolean }
+  | { readonly bound: true };
+
 /** A catalogue tag plus how many Specs currently carry it. Feeds the admin list (t-5). */
 export interface TagWithCount extends Tag {
   assignedCount: number;
+  /** The milestone bound to the tag, or null when none is (t-37). */
+  milestone: TagMilestone | null;
+}
+
+export interface TagCatalogueOpts {
+  /** Whether Milestones is switched on for the Memex — the caller reads the switch, which
+   *  this file cannot (ac-44). Off: a bound tag carries only `{ bound: true }`. */
+  readonly milestonesVisible: boolean;
+}
+
+function catalogueMilestone(bound: BoundMilestone | undefined, visible: boolean): TagMilestone | null {
+  if (!bound) return null;
+  return visible ? { handle: bound.handle, title: bound.title, archived: bound.archived } : { bound: true };
 }
 
 /** The plain-reason DUPLICATE block, shared by createTag, renameTag's pre-check, and
@@ -1069,8 +1092,15 @@ export async function deleteTag(
       } catch (err) {
         // A milestone bound the tag after the guard read: the RESTRICT FK refused the
         // DELETE. Re-run the guard so the caller gets the refusal naming the milestone,
-        // never a raw 23503.
-        if (isMilestoneBindingViolation(err)) await assertTagChangeAllowed(tag, { kind: "delete" });
+        // never a raw 23503. Should the re-read still miss the binding, refuse anyway with
+        // the same code (t-37), so the page treats it as the binding it is.
+        if (isMilestoneBindingViolation(err)) {
+          await assertTagChangeAllowed(tag, { kind: "delete" });
+          throw new ValidationError(
+            `The tag "${formatTag(tag)}" cannot be deleted: a milestone is bound to it.`,
+            TAG_MILESTONE_BOUND_CODE,
+          );
+        }
         throw err;
       }
     });
@@ -1091,9 +1121,16 @@ function isMilestoneBindingViolation(err: unknown): boolean {
  * SINGLE aggregate query (LEFT JOIN document_tags GROUP BY tag) — never N per-tag
  * counts (ac-18/std-39). Orphan tags (on no Spec) report assignedCount 0. Ordered
  * scope-then-value for stable rendering. Feeds the admin catalogue view (t-5).
+ *
+ * spec-590 t-37: each tag also carries its milestone binding, so the page can refuse a
+ * bound tag's Delete before it is pressed. One more read, boundMilestoneFor over every
+ * tag id at once — two queries however large the catalogue (std-39).
  */
-export async function listMemexTagsWithCounts(memexId: string): Promise<TagWithCount[]> {
-  return db
+export async function listMemexTagsWithCounts(
+  memexId: string,
+  opts: TagCatalogueOpts,
+): Promise<TagWithCount[]> {
+  const rows = await db
     .select({
       id: tags.id,
       memexId: tags.memexId,
@@ -1107,6 +1144,8 @@ export async function listMemexTagsWithCounts(memexId: string): Promise<TagWithC
     .where(eq(tags.memexId, memexId))
     .groupBy(tags.id)
     .orderBy(tags.scope, tags.value);
+  const bound = await boundMilestoneFor(memexId, rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, milestone: catalogueMilestone(bound.get(r.id), opts.milestonesVisible) }));
 }
 
 /** The tags currently on a Spec, ordered scope-then-value for stable rendering. */

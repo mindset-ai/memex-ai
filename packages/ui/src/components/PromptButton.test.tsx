@@ -25,7 +25,7 @@ const CTX = {
   url: 'https://memex.ai/mindset-prod/memex-building-itself/specs/spec-103',
 };
 
-const OPEN_LABEL = 'Show the Verify handoff prompt to copy into a coding agent';
+const OPEN_LABEL = 'Verify handoff: show the prompt to copy into a coding agent';
 
 let writeText: ReturnType<typeof vi.fn>;
 
@@ -207,7 +207,7 @@ describe('PromptButton stub mode + copy feedback (spec-282 dec-5, ac-12)', () =>
     // The stub's phase word comes from HANDOFF_BUTTON_BY_PHASE (id→phase), not the
     // node label, so it is the canonical "specify" regardless of the display label
     // ("Specify handoff") — and never the legacy "plan".
-    const OPEN_PLAN = 'Show the Specify handoff prompt to copy into a coding agent';
+    const OPEN_PLAN = 'Specify handoff: show the prompt to copy into a coding agent';
     render(<PromptButton buttonId="plan-handoff" context={CTX} stub />);
 
     fireEvent.click(screen.getByRole('button', { name: OPEN_PLAN }));

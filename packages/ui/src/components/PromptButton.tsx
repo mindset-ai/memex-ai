@@ -8,10 +8,11 @@
 // `toButtonPrompt`. `label` is template metadata on the node, never a surface
 // prop (D-6). Read-only preview (D-1). No analytics (D-2).
 
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BASE_SCAFFOLD, toButtonPrompt, HANDOFF_BUTTON_BY_PHASE, type GuidanceBlock } from '@memex/shared';
 import { Button } from './ui';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 export interface PromptButtonProps {
   /** Resolves a `PromptButtonNode` in the Scaffold. */
@@ -39,7 +40,9 @@ export interface PromptButtonProps {
   linkText?: string;
   /** Plain-text version of the FULL sentence for the accessible name. Required
    *  in spirit when `sentence` is a non-string node; falls back to
-   *  "Copy <sentence string>", then to the node label. */
+   *  "<linkText> <sentence string>", then to the node label. It should open with
+   *  `linkText`; when it does not, `linkText` is put in front of it (WCAG 2.5.3,
+   *  spec-590 t-39). */
   sentenceLabel?: string;
   /** Enabled Org appends for this button (delivered with the session; t-4). */
   orgBlocks?: readonly GuidanceBlock[];
@@ -108,6 +111,17 @@ function buildHandoffStub(context: Record<string, unknown>, buttonId: string): s
   ].join('\n');
 }
 
+// spec-590 t-39 (ac-58), WCAG 2.5.3 Label in Name: an accessible name must contain
+// the words the control shows, and should START with them, so a voice-control user
+// who says what they can see reaches the control. Returns `name` when it already
+// opens with the WORDS of `visible` (so "Copying…" does not count as opening with
+// "Copy"), otherwise "<visible>: <name>", the same separator as the button form.
+function nameLeadingWith(visible: string, name: string): string {
+  const opens = name.toLowerCase().startsWith(visible.toLowerCase());
+  const atWordEnd = !/[\p{L}\p{N}_]/u.test(name.charAt(visible.length));
+  return opens && atWordEnd ? name : `${visible}: ${name}`;
+}
+
 function PromptDialog({
   label,
   prompt,
@@ -121,6 +135,18 @@ function PromptDialog({
 }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  // spec-590 t-35 (ac-54): the same keyboard contract as every other modal here —
+  // focus moves in on open (to "Copy prompt", the dialog's one action), Tab and
+  // Shift+Tab stay inside, Escape closes from anywhere, and focus goes back to the
+  // button or link that opened it. Shared with TagDialogShell, whose chrome this
+  // wide, scrolling prompt dialog cannot wear.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(panelRef, onClose);
+  // The dialog is named by its heading and described by the copy-and-paste guidance
+  // (std-23 invariant 3), so a screen reader hears that guidance when focus lands on
+  // "Copy prompt" (spec-590 t-35).
+  const titleId = useId();
+  const guidanceId = useId();
 
   async function handleCopy() {
     try {
@@ -145,18 +171,20 @@ function PromptDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-      }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`${label} prompt`}
-        className="w-full sm:w-[900px] sm:max-w-[92vw] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl border border-edge bg-panel shadow-2xl"
+        aria-labelledby={titleId}
+        aria-describedby={guidanceId}
+        tabIndex={-1}
+        className="w-full sm:w-[900px] sm:max-w-[92vw] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden"
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
-          <h2 className="text-sm font-semibold text-heading">{label} prompt</h2>
+          <h2 id={titleId} className="text-sm font-semibold text-heading">
+            {label} prompt
+          </h2>
           <button
             type="button"
             aria-label="Close"
@@ -172,7 +200,7 @@ function PromptDialog({
         {/* Guidance — plain prose, deliberately NOT boxed (spec-282 dec-5): the
             bordered "canvas" treatment is reserved for the prompt artifact
             below, so the thing you copy is the thing that looks liftable. */}
-        <p className="mx-5 mt-4 text-xs text-secondary">
+        <p id={guidanceId} className="mx-5 mt-4 text-xs text-secondary">
           <span className="font-medium text-heading">Copy this prompt and paste it into a coding-agent session</span>{' '}
           (e.g. Claude Code) to hand the work off. It's also a template — read it to learn the
           prompting pattern.
@@ -214,7 +242,7 @@ function PromptDialog({
               <Button type="button" variant="secondary" size="sm" onClick={onClose}>
                 Close
               </Button>
-              <Button type="button" variant="agent" size="sm" onClick={handleCopy}>
+              <Button type="button" variant="agent" size="sm" onClick={handleCopy} data-autofocus>
                 Copy prompt
               </Button>
             </>
@@ -268,10 +296,12 @@ export function PromptButton({
   // sit mid-sentence: "Copy and paste *this prompt* into your coding agent…".
   // Clicking the link opens the same handoff dialog. The accessible name
   // carries the FULL sentence so the action is self-describing to assistive
-  // tech.
+  // tech, and it opens with the link's own words (WCAG 2.5.3, spec-590 t-39).
   if (sentence) {
-    const copyLabel =
-      sentenceLabel ?? (typeof sentence === 'string' ? `Copy ${sentence}` : node.label);
+    const copyLabel = nameLeadingWith(
+      linkText,
+      sentenceLabel ?? (typeof sentence === 'string' ? `${linkText} ${sentence}` : node.label),
+    );
     return (
       <>
         <p className="text-sm text-secondary">
@@ -308,8 +338,12 @@ export function PromptButton({
     );
   }
 
-  // Legacy labelled-button form (backward compatible).
-  const openLabel = `Show the ${node.label} prompt to copy into a coding agent`;
+  // Legacy labelled-button form (backward compatible). The accessible name opens
+  // with the visible label — the Scaffold node's, never a surface prop (std-23
+  // invariant 2) — so it satisfies WCAG 2.5.3 (spec-590 t-39, ac-58). The tooltip
+  // carries the name only when the label is hidden (showLabel=false); with the
+  // label showing, a tooltip would just repeat it.
+  const openLabel = `${node.label}: show the prompt to copy into a coding agent`;
 
   return (
     <>
@@ -319,7 +353,7 @@ export function PromptButton({
         size="sm"
         disabled={disabled}
         aria-label={openLabel}
-        title={openLabel}
+        title={showLabel ? undefined : openLabel}
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5"
       >

@@ -13,7 +13,9 @@
 //     answer sizes the mutate() key list — one `milestone/spec_joined` or
 //     `milestone/spec_left` key per affected milestone, docId = BoundMilestone.
 //     milestoneId — because mutate() emits a fixed list of keys. Archived milestones
-//     are included (their record still reads through the tag).
+//     are included (their record still reads through the tag). listMemexTagsWithCounts
+//     asks about the whole catalogue at once (t-37), so the Manage-tags page knows a
+//     bound tag before anyone presses Delete: any number of ids, one query (std-39).
 //
 //   recordScopeChange(tx, change)
 //     Inside the tag write's transaction, after lockSpecRow and the shared tag-scope
@@ -57,6 +59,7 @@
 // lockTagScopeExclusive below, never a copied literal (spec-591).
 
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { TAG_MILESTONE_BOUND_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documentTags, documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
@@ -70,6 +73,8 @@ export interface BoundMilestone {
   /** The milestone's documents.id — the docId of its bus keys. */
   readonly milestoneId: string;
   readonly handle: string;
+  /** The milestone's title. Only a surface that has checked the switch may show it (ac-38). */
+  readonly title: string;
   readonly archived: boolean;
 }
 
@@ -106,11 +111,16 @@ async function readBindings(
   tagIds: readonly string[],
 ): Promise<Map<string, BoundMilestone>> {
   if (tagIds.length === 0) return new Map();
+  // Growth (std-39): one bind parameter per distinct id. The tag writes pass a handful;
+  // listMemexTagsWithCounts passes the whole catalogue (t-37), which stays far below
+  // Postgres's 65,535-parameter limit for any realistic Memex. A catalogue that could
+  // approach it should move to a join on tags.memex_id instead of an id list.
   const rows = await reader
     .select({
       tagId: milestones.tagId,
       milestoneId: milestones.documentId,
       handle: documents.handle,
+      title: documents.title,
       archivedAt: documents.archivedAt,
     })
     .from(milestones)
@@ -119,7 +129,13 @@ async function readBindings(
   return new Map(
     rows.map((r) => [
       r.tagId,
-      { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, archived: r.archivedAt !== null },
+      {
+        tagId: r.tagId,
+        milestoneId: r.milestoneId,
+        handle: r.handle,
+        title: r.title,
+        archived: r.archivedAt !== null,
+      },
     ]),
   );
 }
@@ -266,6 +282,7 @@ async function tagChangeRefusal(
     return new ValidationError(
       `The tag ${label} cannot be deleted: milestone ${binding.handle} is bound to it, and its Specs are ` +
         "the Specs that carry it.",
+      TAG_MILESTONE_BOUND_CODE,
     );
   }
   const [memex] = await reader
@@ -278,6 +295,7 @@ async function tagChangeRefusal(
   return new ValidationError(
     `The tag ${label} cannot be renamed out of the milestone tag group "${group}": milestone ` +
       `${binding.handle} is bound to it. Rename it within "${group}" instead.`,
+    TAG_MILESTONE_BOUND_CODE,
   );
 }
 

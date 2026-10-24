@@ -42,16 +42,18 @@ export interface MilestonesSwitchValue {
   /**
    * Reflect settings an admin just applied, so every reader follows without a refetch.
    * Bound to the tenant it was handed out for: an apply that lands after a Memex switch
-   * is ignored, never written over the new Memex's state.
+   * is ignored, never written over the new Memex's state. Returns whether it landed,
+   * so a caller can skip what belongs to the change alone, such as its adoption event
+   * (spec-590 t-36 review L3).
    */
-  update: (settings: MilestonesSwitchUpdate) => void;
+  update: (settings: MilestonesSwitchUpdate) => boolean;
 }
 
 const UNAVAILABLE: MilestonesSwitchValue = {
   status: 'unavailable',
   enabled: false,
   tagGroup: null,
-  update: () => {},
+  update: () => false,
 };
 
 const MilestonesSwitchContext = createContext<MilestonesSwitchValue>(UNAVAILABLE);
@@ -102,14 +104,16 @@ export function MilestonesSwitchProvider({
 
   const update = useCallback(
     (settings: MilestonesSwitchUpdate) => {
-      if (!tenant) return;
+      if (!tenant || tenantRef.current !== tenant) return false;
       const next: SwitchState = {
         tenant,
         status: 'ready',
         enabled: settings.milestonesEnabled,
         tagGroup: settings.milestoneTagGroup,
       };
+      // Checked again as the state applies, in case the tenant moves before it does.
       setState((prev) => (tenantRef.current === tenant ? next : prev));
+      return true;
     },
     [tenant],
   );

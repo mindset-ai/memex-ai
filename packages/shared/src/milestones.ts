@@ -32,6 +32,13 @@ export const MILESTONE_HISTORY_PAGE_SIZE_MAX = 50;
 /** The longest reason a scope change ("Move here") may carry. */
 export const MILESTONE_MOVE_REASON_MAX = 500;
 
+/**
+ * The code on the tag service's refusal to delete a tag a milestone is bound to, or to
+ * rename it out of the milestone tag group (spec-590 t-37). The Manage-tags page stops
+ * offering the action on this code only; any other failure stays retryable.
+ */
+export const TAG_MILESTONE_BOUND_CODE = 'TAG_MILESTONE_BOUND';
+
 /** The code on every milestone surface's refusal while the switch is off (a 404). */
 export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
 

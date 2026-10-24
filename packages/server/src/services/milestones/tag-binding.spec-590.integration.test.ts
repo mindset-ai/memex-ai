@@ -87,7 +87,13 @@ describe("boundMilestoneFor", () => {
     const loose = await seedTag(fx.memexId, `loose-${++valueSeq}`);
 
     const map = await boundMilestoneFor(fx.memexId, [a.tag.id, b.tag.id, loose]);
-    expect(map.get(a.tag.id)).toEqual({ tagId: a.tag.id, milestoneId: a.ms.id, handle: a.ms.handle, archived: false });
+    expect(map.get(a.tag.id)).toEqual({
+      tagId: a.tag.id,
+      milestoneId: a.ms.id,
+      handle: a.ms.handle,
+      title: a.ms.title,
+      archived: false,
+    });
     expect(map.get(b.tag.id)).toMatchObject({ milestoneId: b.ms.id, archived: true });
     expect(map.has(loose)).toBe(false);
     expect((await boundMilestoneFor(fx.memexId, [])).size).toBe(0);

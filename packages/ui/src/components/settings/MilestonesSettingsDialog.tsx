@@ -1,6 +1,11 @@
 // spec-590 t-14 — the one check-then-apply dialog behind "switch on" and "Change…"
 // (dec-12, dec-13, ac-33). Both run the SAME server check before anything changes:
-//   - switching on checks as soon as the dialog opens;
+//   - switching on: the section runs the check when the switch is pressed and applies a
+//     clean one at once, with no dialog (t-36, ac-55). It opens this dialog only when
+//     there is something to show, handing over the check it already has (`initialCheck`:
+//     the clash list, or the one a 409 on apply carried), so the dialog never asks twice.
+//     The props union makes that check required for switch_on (t-36 review L5); the
+//     admin's own "Check again" re-runs it;
 //   - Change… checks the typed group when the admin presses Check.
 // The result is "Ready" / "Renames N tags (used on M Specs)", or the clash list under
 // "Update these first". Apply stays disabled until a clean check matches exactly what
@@ -30,9 +35,8 @@ import { MilestonesCheckResult } from './MilestonesCheckResult';
 
 export type MilestonesSettingsDialogMode = 'switch_on' | 'group_change';
 
-interface Props {
+interface CommonProps {
   memexId: string;
-  mode: MilestonesSettingsDialogMode;
   /** The current milestone tag group (prefills Change…). */
   currentGroup: string;
   onClose: () => void;
@@ -42,6 +46,10 @@ interface Props {
    */
   onApplied: (applied: MilestoneSettingsApplied, mode: MilestonesSettingsDialogMode) => void;
 }
+
+/** switch_on always opens on the check the section already ran, shown as is. */
+type Props = CommonProps &
+  ({ mode: 'switch_on'; initialCheck: MilestoneSettingsCheck } | { mode: 'group_change'; initialCheck?: never });
 
 const COPY: Record<MilestonesSettingsDialogMode, { title: string; apply: string; testId: string }> = {
   switch_on: { title: 'Turn on Milestones', apply: 'Turn on', testId: 'milestones-switch-on-dialog' },
@@ -57,10 +65,13 @@ function errorText(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Something went wrong. Try again.';
 }
 
-export function MilestonesSettingsDialog({ memexId, mode, currentGroup, onClose, onApplied }: Props) {
+export function MilestonesSettingsDialog({ memexId, mode, currentGroup, initialCheck, onClose, onApplied }: Props) {
   const copy = COPY[mode];
   const [groupInput, setGroupInput] = useState(currentGroup);
-  const [checked, setChecked] = useState<{ key: string; check: MilestoneSettingsCheck } | null>(null);
+  // Read once, at mount: the handed-over check stands for the switch-on change it ran on.
+  const [checked, setChecked] = useState<{ key: string; check: MilestoneSettingsCheck } | null>(() =>
+    initialCheck ? { key: changeKey({ milestonesEnabled: true }), check: initialCheck } : null,
+  );
   const [busy, setBusy] = useState<'checking' | 'applying' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -96,11 +107,6 @@ export function MilestonesSettingsDialog({ memexId, mode, currentGroup, onClose,
     },
     [memexId],
   );
-
-  // Switching on checks straight away: there is nothing to type first.
-  useEffect(() => {
-    if (mode === 'switch_on') void runCheck({ milestonesEnabled: true });
-  }, [mode, runCheck]);
 
   const apply = async () => {
     if (!change || !canApply) return;

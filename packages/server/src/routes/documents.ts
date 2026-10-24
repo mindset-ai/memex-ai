@@ -47,6 +47,7 @@ import {
   deleteTag,
   type ParsedTag,
 } from "../services/tags.js";
+import { milestonesEnabled } from "../services/milestones/index.js";
 import {
   parseJsonBodyOrNull,
   requireString,
@@ -313,9 +314,14 @@ docs.get("/tags", async (c) => {
 // {assignedCount}> from ONE aggregate query [per std-39 / ac-18] — never N per-tag
 // counts. Reads use the permissive path (resolveReadableMemexId); org membership
 // alone grants access [per std-4], with no administrator gate on the surface.
+// spec-590 t-37: each tag also carries `milestone` — the milestone bound to it, so the
+// page can refuse Delete (and Rename out of the tag group) before it is pressed. The
+// switch decides how much it says: on, { handle, title, archived }; off, only
+// { bound: true }, naming nothing (ac-38). The switch is read here because tags.ts
+// reaches the milestone module through its three tag calls only (ac-44).
 docs.get("/tags/with-counts", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const all = await listMemexTagsWithCounts(memexId);
+  const all = await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId) });
   return c.json(all);
 });
 

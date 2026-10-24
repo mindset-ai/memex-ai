@@ -12,11 +12,9 @@
 // a dialog renders is its title, its load-bearing fields, the inline block reason,
 // and its buttons. Anything longer than a phrase does not belong here.
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 interface TagDialogShellProps {
   /** The dialog's accessible name — rendered as the only heading. */
@@ -31,6 +29,12 @@ interface TagDialogShellProps {
    * form such as New milestone (spec-590 t-28).
    */
   width?: 'md' | 'wide';
+  /**
+   * The id of the element that says why the action is unavailable, if one is shown — the
+   * dialog's accessible description (spec-590 t-37: a disabled confirm takes no focus, so
+   * the reason is announced with the dialog instead).
+   */
+  describedBy?: string;
 }
 
 const PANEL_WIDTH = { md: 'max-w-md', wide: 'max-w-2xl' } as const;
@@ -42,59 +46,12 @@ export function TagDialogShell({
   children,
   footer,
   width = 'md',
+  describedBy,
 }: TagDialogShellProps): React.ReactPortal {
   const panelRef = useRef<HTMLDivElement>(null);
-  // The element focused when the dialog opened — restored on close so focus
-  // returns to the trigger (ac-34). Captured once, before we move focus inward.
-  const triggerRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    triggerRef.current = document.activeElement as HTMLElement | null;
-    // Move focus into the dialog: an explicit [data-autofocus] target (the primary
-    // input) if the dialog marks one, else the first focusable control, else the panel.
-    const panel = panelRef.current;
-    const preferred =
-      panel?.querySelector<HTMLElement>('[data-autofocus]') ??
-      panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (preferred ?? panel)?.focus();
-    return () => {
-      // Return focus to whatever opened us (guard against a detached node).
-      const trigger = triggerRef.current;
-      if (trigger && document.contains(trigger)) trigger.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      // Focus trap: keep Tab cycling inside the panel.
-      const panel = panelRef.current;
-      if (!panel) return;
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
-      if (nodes.length === 0) {
-        e.preventDefault();
-        panel.focus();
-        return;
-      }
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && (active === first || active === panel)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  // Focus in on open, the Tab trap, Escape, and focus back to the trigger (ac-34) —
+  // shared with PromptButton's copy dialog (spec-590 t-35).
+  useDialogFocusTrap(panelRef, onClose);
 
   const titleId = `${testId}-title`;
 
@@ -110,6 +67,7 @@ export function TagDialogShell({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedBy}
         data-testid={testId}
         tabIndex={-1}
         className={`w-full ${PANEL_WIDTH[width]} rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden`}
