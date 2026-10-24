@@ -4522,6 +4522,12 @@ export const MILESTONE_EVENT_KINDS = [
   "spec_archived",
   "spec_restored",
   "issue_settled",
+  // spec-592 (migration 0175): a milestone paused or unpaused, always with a reason (dec-3;
+  // a `paused` row's to_value is { specs: [handles] }, the Specs paused with it), and a
+  // member Spec's phase change, { from: {phase}, to: {phase} }, naming its Spec (dec-4).
+  "paused",
+  "unpaused",
+  "spec_phase_changed",
 ] as const;
 export type MilestoneEventKind = (typeof MILESTONE_EVENT_KINDS)[number];
 
@@ -4826,6 +4832,11 @@ export const milestoneEvents = pgTable(
     reasonAddedByUserId: uuid("reason_added_by_user_id").references(() => users.id, { onDelete: "set null" }),
     reasonAddedByName: text("reason_added_by_name"),
     reasonAddedAt: timestamp("reason_added_at", { withTimezone: true }),
+    // spec-593 dec-5 (migration 0176): HOW the reason was added later (rest_ui from the
+    // page's Add reason, mcp from `milestone reason`), beside its who and when [std-32].
+    // Nullable with no default: rows from before 0176 carry none. Set only with
+    // reason_added_at; the row's own `channel` stays the scope change's.
+    reasonAddedChannel: text("reason_added_channel"),
   },
   (table) => [
     // The migration declares this `ON DELETE SET NULL (milestone_id)` (Postgres 15+):
@@ -4859,9 +4870,25 @@ export const milestoneEvents = pgTable(
       "milestone_events_reason_added_together",
       sql`(${table.reasonAddedAt} IS NULL) = (${table.reasonAddedByName} IS NULL) AND (${table.reasonAddedAt} IS NOT NULL OR ${table.reasonAddedByUserId} IS NULL)`,
     ),
+    // spec-593 (0176) admits spec_archived: an archive recorded without a reason can be given one.
     check(
       "milestone_events_reason_added_on_scope_change",
-      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left') AND ${table.reason} IS NOT NULL)`,
+      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left', 'spec_archived') AND ${table.reason} IS NOT NULL)`,
+    ),
+    // spec-593 (0176): the reason's channel is an activity channel, and only beside reason_added_at.
+    check("milestone_events_reason_added_channel_valid", activityChannelCheck(table.reasonAddedChannel)),
+    check(
+      "milestone_events_reason_added_channel_with_reason",
+      sql`${table.reasonAddedChannel} IS NULL OR ${table.reasonAddedAt} IS NOT NULL`,
+    ),
+    // spec-592 (0175): a pause is never silent (dec-3), and a phase change names its Spec (dec-4).
+    check(
+      "milestone_events_pause_has_reason",
+      sql`${table.kind} NOT IN ('paused', 'unpaused') OR ${table.reason} IS NOT NULL`,
+    ),
+    check(
+      "milestone_events_phase_change_names_its_spec",
+      sql`${table.kind} <> 'spec_phase_changed' OR ${table.specHandle} IS NOT NULL`,
     ),
   ],
 );
