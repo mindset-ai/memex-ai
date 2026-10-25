@@ -7,8 +7,7 @@
 // (ac-28). If the server says Milestones is off (the switch flipped while the page was
 // open, or the route gate could not read it), the page is the switched-off page (std-34).
 //
-// Not here: stage filters (spec-592) and the Archived tab (spec-599), which sit beside
-// these tabs later.
+// Not here: the Archived tab (spec-599), which sits beside these tabs later.
 //
 // App.tsx routes `milestones` here behind MilestonesRouteGate (t-14).
 //
@@ -27,6 +26,12 @@
 // the history entry), so a link or a reload opens on it; nothing is stored. Both panels
 // stay mounted and the other is `hidden`, so switching back keeps the Priorities list's
 // state and each tab's aria-controls names a panel that exists.
+//
+// spec-592 t-8 (Design & UX § Stage filters; ac-2, ac-24): the Priorities tab filters by
+// stage with StageFilterChips, over the list already loaded (`?stage=`, beside `?tab=`).
+// The re-rank still reads the WHOLE list (its optimistic order is placed over every row);
+// only MilestoneList is handed the visible rows, so a move ranks against the visible
+// neighbour.
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -36,6 +41,7 @@ import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitch
 import { NewMilestoneDialog } from '../components/milestones/NewMilestoneDialog';
 import { DoneList } from '../components/milestones/list/DoneList';
 import { MilestoneList } from '../components/milestones/list/MilestoneList';
+import { StageFilterChips, useStageFilter } from '../components/milestones/list/StageFilterChips';
 import { useDoneMilestones, type DoneMilestones } from '../components/milestones/list/useDoneMilestones';
 import { useMilestoneList, type MilestoneListState } from '../components/milestones/list/useMilestoneList';
 import { useMilestoneRanking } from '../components/milestones/list/useMilestoneRanking';
@@ -150,6 +156,7 @@ export function Milestones() {
   const { state, reload, replaceItems, hold } = useMilestoneList();
   const items = useMemo(() => (state.status === 'ready' ? state.items : []), [state]);
   const ranking = useMilestoneRanking({ items, replaceItems, reload, hold });
+  const filter = useStageFilter(items);
   const [creating, setCreating] = useState(false);
   const boundTagIds = useMemo(() => new Set(items.map((m) => m.tag.id)), [items]);
   const [tab, selectTab] = useMilestonesTab();
@@ -227,7 +234,26 @@ export function Milestones() {
           </div>
         )}
         {state.status === 'ready' && items.length > 0 && (
-          <MilestoneList items={items} canWrite={canWrite} onMove={(item, target) => void ranking.move(item, target)} />
+          <>
+            <StageFilterChips items={items} stage={filter.stage} onSelect={filter.select} />
+            {filter.emptyText ? (
+              <p data-testid="milestones-stage-empty" className="text-sm text-muted">
+                {filter.emptyText}
+              </p>
+            ) : (
+              <MilestoneList
+                items={filter.visible}
+                canWrite={canWrite}
+                // While filtered, Move to top means the top of the visible list, as every other move is relative to the visible rows.
+                onMove={(item, target) =>
+                  void ranking.move(
+                    item,
+                    filter.stage && 'top' in target && filter.visible[0] ? { before: filter.visible[0].handle } : target,
+                  )
+                }
+              />
+            )}
+          </>
         )}
       </div>
 
