@@ -117,21 +117,63 @@ describe('spec-591 t-21 — the destination picker is a search field', () => {
     expect(within(move).getByText('No milestones found.')).toBeInTheDocument();
   });
 
-  it('chooses by keyboard: arrows move through the matches and Enter picks one (ac-41)', async () => {
+  it('chooses by keyboard: arrows move through the matches and Enter picks one without submitting (ac-41)', async () => {
     tagAc(AC41);
     const user = userEvent.setup();
     const move = renderMove();
+    // A filled Reason, so an Enter that leaked to the form would send the move.
+    await user.type(within(move).getByLabelText('Reason'), 'Follows launch');
     const field = within(move).getByRole('combobox', { name: 'Destination' });
     await user.click(field);
     await within(move).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' });
-    await user.keyboard('{ArrowDown}');
+    // Opening highlights nothing; the first arrow lands on the first match.
+    expect(field).not.toHaveAttribute('aria-activedescendant');
+    await user.keyboard('{ArrowDown}{ArrowDown}');
     expect(field.getAttribute('aria-activedescendant')).toBe(
       within(move).getByRole('option', { name: 'ms-8 · Autumn · In progress' }).id,
     );
     await user.keyboard('{Enter}');
     expect(field).toHaveValue('ms-8 · Autumn · In progress');
     expect(within(move).queryAllByRole('option')).toHaveLength(0);
+    expect(within(move).queryByRole('alert')).not.toBeInTheDocument();
     expect(api.settleLeftoverSpec).not.toHaveBeenCalled();
+  });
+
+  it('keeps the choice when the field is focused again and Enter is pressed (ac-41)', async () => {
+    tagAc(AC41);
+    const user = userEvent.setup();
+    const convert = renderConvert();
+    const field = within(convert).getByRole('combobox', { name: 'Milestone' });
+    await user.clear(field);
+    await user.type(field, 'ms-7');
+    await user.click(await within(convert).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' }));
+    await user.click(within(convert).getByLabelText('Spec title'));
+    await user.click(field);
+    await user.keyboard('{Enter}');
+    // No highlight, so Enter is left to the form (in a browser it submits through the footer's
+    // form-linked button; jsdom's implicit submission does not follow `form=`).
+    expect(field).toHaveValue('ms-7 · Follow-ups · Plan');
+    await user.click(within(convert).getByRole('button', { name: 'Create Spec' }));
+    expect(api.settleMilestoneIssue).toHaveBeenCalledWith(
+      'ms-4',
+      { spec: 'spec-11', issue: 'issue-2' },
+      { spec: { title: 'Issue title 2', milestone: 'ms-7' } },
+    );
+  });
+
+  it('opens the matches as a popover over the dialog, not in its flow, and names it only while open (ac-41)', async () => {
+    tagAc(AC41);
+    const user = userEvent.setup();
+    const move = renderMove();
+    const field = within(move).getByRole('combobox', { name: 'Destination' });
+    await user.click(within(move).getByLabelText('Reason'));
+    expect(field).not.toHaveAttribute('aria-controls');
+    await user.click(field);
+    const list = await within(move).findByRole('listbox', { name: 'Destination' });
+    expect(field).toHaveAttribute('aria-controls', list.id);
+    expect(list.className).toContain('absolute');
+    expect(list.parentElement?.className).toContain('relative');
+    expect(list.parentElement).toContainElement(field);
   });
 
   it('Move needs a choice before its confirm goes through, and choosing one lets it (ac-41)', async () => {
