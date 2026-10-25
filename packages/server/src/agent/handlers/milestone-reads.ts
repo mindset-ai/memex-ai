@@ -61,8 +61,9 @@ import {
   type MilestoneListItem,
   type MilestonePerson,
   type MilestoneSignOffView,
+  type PendingChange,
+  type PendingChangeKind,
 } from "../../services/milestones/index.js";
-import type { PendingChange, PendingChangeKind } from "../../services/milestones/pending-reasons.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
   DONE_RECORD_ROW_LABELS,

@@ -79,6 +79,7 @@ import {
   memberIdsByEmail,
   pauseMilestone,
   rankMilestone,
+  readPendingReasons,
   reorderMilestoneSpecs,
   unpauseMilestone,
   updateMilestone,
@@ -88,10 +89,9 @@ import {
   type MilestonePauseAct,
   type MilestoneTagChoice,
   type MilestoneUpdate,
+  type PendingChange,
   type RankTarget,
 } from "../../services/milestones/index.js";
-// Straight from its module, not the barrel (spec-593 t-3 adds the barrel export).
-import { readPendingReasons, type PendingChange } from "../../services/milestones/pending-reasons.js";
 import type { MilestoneReference } from "../../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";

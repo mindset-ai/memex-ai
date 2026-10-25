@@ -5,8 +5,8 @@
 
 import { afterCommit } from "../../services/after-commit.js";
 import { assertMilestonesEnabled } from "../../services/milestones/switch.js";
-// spec-593 t-4: straight from its module, not the barrel (spec-593 t-3 adds the export).
-import { readPendingForSpec, type PendingForSpec } from "../../services/milestones/pending-reasons.js";
+// spec-593 t-4: the spec update hint reaches pending-reasons through the barrel (s-3 §4).
+import { readPendingForSpec, type PendingForSpec } from "../../services/milestones/index.js";
 import {
   z,
 } from "zod";
