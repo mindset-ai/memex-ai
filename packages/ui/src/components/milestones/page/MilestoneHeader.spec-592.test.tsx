@@ -3,8 +3,9 @@
 //          (the server's `paused.text`), keeping its stage.
 //   ac-21  while paused, the page names the member Specs not Done and not paused, and
 //          "Pause them" opens the pause dialog with exactly those ticked (dec-6).
-//   ac-3   Pause milestone / Unpause in the header's actions; hidden on Done (and
-//          archived) milestones and for read-only visitors.
+//   ac-3   Pause milestone / Unpause in the header's actions, none for read-only visitors;
+//          Pause milestone hidden on Done and archived milestones, Unpause shown whenever
+//          paused, Done and archived included (ac-19: unpausing is never refused).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -184,13 +185,35 @@ describe('spec-592 t-9: Pause milestone and Unpause in the header (ac-3)', () =>
     expect(screen.queryByRole('button', { name: 'Unpause' })).toBeNull();
   });
 
-  it('is hidden on a Done milestone and an archived one', () => {
+  it('an unpaused Done or archived milestone offers neither Pause milestone nor Unpause', () => {
     tagAc(AC(3));
     renderHeader(milestoneDetail({ stage: 'done', startedAt: '2026-10-10T09:00:00.000Z' }));
-    renderHeader(paused({ stage: 'done' }));
     renderHeader(milestoneDetail({ archivedAt: '2026-10-20T09:00:00.000Z' }));
     expect(screen.queryByRole('button', { name: 'Pause milestone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Unpause' })).toBeNull();
+  });
+
+  it('a paused Done milestone still offers Unpause (dec-5 §3), but not Pause milestone or Pause them', async () => {
+    tagAc(AC(3));
+    tagAc(AC(19));
+    const user = userEvent.setup();
+    unpauseMilestone.mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', pausedAt: null, event: null, specs: [], skipped: [], unpausedSpecs: [] });
+    const { onChanged } = renderHeader(paused({ stage: 'done' }));
+    expect(screen.queryByRole('button', { name: 'Pause milestone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pause them' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Unpause' }));
+    await user.type(screen.getByLabelText('Reason'), 'Shipped');
+    await user.click(screen.getByRole('button', { name: 'Unpause milestone' }));
+    expect(unpauseMilestone).toHaveBeenCalledWith('ms-4', { reason: 'Shipped', specs: ['spec-11'] });
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('a paused archived milestone still offers Unpause, but not Pause them', () => {
+    tagAc(AC(3));
+    tagAc(AC(19));
+    renderHeader(paused({ archivedAt: '2026-10-20T09:00:00.000Z' }));
+    expect(screen.getByRole('button', { name: 'Unpause' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause milestone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pause them' })).toBeNull();
   });
 });

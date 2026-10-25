@@ -22,13 +22,13 @@
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
 //
 // spec-592 t-9 (Design & UX § Pausing a milestone; ac-3): each writer's ⋯ menu also offers
-// Pause milestone (Unpause while paused) after the move items. The dialog is held here, not
+// Pause milestone (Unpause while paused, whatever its stage) after the move items. The dialog is held here, not
 // on the page: it fetches the milestone's detail for its Spec offer (RowPauseDialog), and the
 // list refreshes itself on the bus's milestone/paused | unpaused event (useMilestoneList).
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { MilestoneListItem, MilestonePauseMode, MilestoneRankTarget } from '../../../api/milestones';
-import { offersPauseActions } from '../page/pause/pauseOffer';
+import { offersPause, offersUnpause } from '../page/pause/pauseOffer';
 import { RowPauseDialog } from '../page/pause/RowPauseDialog';
 import { HEADER_GRID, MilestoneRow, type MilestoneRowDrag } from './MilestoneRow';
 import { RowMoveMenu, type RowMenuAction } from './RowMoveMenu';
@@ -134,9 +134,10 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
   });
 
   const pauseActionsFor = (item: MilestoneListItem): RowMenuAction[] => {
-    if (!offersPauseActions(item)) return [];
-    const mode: MilestonePauseMode = item.paused ? 'unpause' : 'pause';
-    return [{ id: mode, text: item.paused ? 'Unpause' : 'Pause milestone', onPick: () => setPausing({ mode, item }) }];
+    // Unpause whenever paused (dec-5 §3: never refused); Pause only where the server allows it.
+    if (offersUnpause(item)) return [{ id: 'unpause', text: 'Unpause', onPick: () => setPausing({ mode: 'unpause', item }) }];
+    if (offersPause(item)) return [{ id: 'pause', text: 'Pause milestone', onPick: () => setPausing({ mode: 'pause', item }) }];
+    return [];
   };
 
   const menuFor = (item: MilestoneListItem, i: number) => (

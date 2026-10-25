@@ -170,6 +170,18 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Pause milestone' })).toBeDisabled();
   });
 
+  it('a paused Done row still offers Unpause; an unpaused Done row offers no Pause (dec-5 §3)', async () => {
+    tagAc(AC(3));
+    tagAc(AC(19));
+    const user = userEvent.setup();
+    renderList([item(1, { stage: 'done', paused: PAUSE }), item(2, { stage: 'done' })]);
+    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 1' }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Unpause']);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 2' }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move to top', 'Move up']);
+  });
+
   it('a read-only visitor gets no menu at all', () => {
     tagAc(AC(3));
     renderList([item(1), item(2)], false);

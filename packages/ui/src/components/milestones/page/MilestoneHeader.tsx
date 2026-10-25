@@ -15,8 +15,9 @@
 //
 // spec-592 t-9 (Design & UX § Pausing a milestone; ac-3, ac-20, ac-21): the title row carries
 // the Paused pill with the server's who/when/why while paused, and a writer's Pause milestone
-// (Unpause while paused), hidden on Done and archived milestones. Under it, the member Specs
-// not Done and not paused, with Pause them (dec-6). The dialogs live in ./pause.
+// hidden on Done and archived milestones; Unpause whenever paused, Done and archived included
+// (dec-5 §3: unpause is never refused). Under it, the member Specs not Done and not paused,
+// with Pause them where a pause is offered (dec-6). The dialogs live in ./pause.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
@@ -34,7 +35,7 @@ import { TagChip } from '../../TagChip';
 import { Button } from '../../ui/Button';
 import { messageOf } from './messageOf';
 import { NotPausedLine, PausedTitlePill } from './pause/MilestonePausedLine';
-import { offersPauseActions } from './pause/pauseOffer';
+import { offersPause, offersUnpause } from './pause/pauseOffer';
 import { usePauseDialog } from './pause/usePauseDialog';
 import { TargetDialog } from './TargetDialog';
 
@@ -171,7 +172,8 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
   const { owner, assignees } = people;
   const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
   const pause = usePauseDialog(milestone, onChanged);
-  const pauseActions = canWrite && offersPauseActions(milestone);
+  const canPause = canWrite && offersPause(milestone);
+  const canUnpause = canWrite && offersUnpause(milestone);
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
@@ -261,9 +263,9 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
         <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
         {started && <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />}
         {milestone.paused && <PausedTitlePill paused={milestone.paused} />}
-        {pauseActions && (
+        {(canUnpause || (canPause && !milestone.paused)) && (
           <span className="ml-auto">
-            {milestone.paused ? (
+            {canUnpause ? (
               <Button type="button" variant="secondary" size="sm" onClick={() => pause.open({ mode: 'unpause' })} data-testid="milestone-unpause-button">
                 Unpause
               </Button>
@@ -279,7 +281,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       {milestone.paused && (
         <NotPausedLine
           handles={milestone.unpausedSpecs}
-          onPauseThem={pauseActions ? () => pause.open({ mode: 'pause', ticked: milestone.unpausedSpecs }) : null}
+          onPauseThem={canPause ? () => pause.open({ mode: 'pause', ticked: milestone.unpausedSpecs }) : null}
         />
       )}
 

@@ -38,11 +38,22 @@ export function notPausedText(handles: readonly string[]): string {
   return `${lead}: ${handles.join(', ')}`;
 }
 
+type PauseState = { stage: MilestoneDetail['stage']; archivedAt?: string | null; paused: MilestoneDetail['paused'] };
+
 /**
- * Whether a writer is offered Pause milestone / Unpause on this milestone (Design & UX §
- * Pausing a milestone, "Where"): hidden on Done and archived milestones. Read-only visitors
- * are the caller's check (canWrite).
+ * Whether a writer is offered Pause milestone (and Pause them) on this milestone: not on a
+ * Done or archived one, which the server refuses (dec-5 §3). Read-only visitors are the
+ * caller's check (canWrite).
  */
-export function offersPauseActions(milestone: { stage: MilestoneDetail['stage']; archivedAt?: string | null }): boolean {
+export function offersPause(milestone: PauseState): boolean {
   return milestone.stage !== 'done' && !milestone.archivedAt;
+}
+
+/**
+ * Whether a writer is offered Unpause: whenever the milestone is paused, Done and archived
+ * included. A pause open at Mark done stays until someone ends it, and unpause is never
+ * refused (dec-5 §3), so the page must always let a writer end it.
+ */
+export function offersUnpause(milestone: PauseState): boolean {
+  return Boolean(milestone.paused);
 }

@@ -26,7 +26,7 @@ vi.mock('../../../../api/milestones', async (importOriginal) => ({
 }));
 
 import { MilestonePauseDialog, type SpecOffer } from './MilestonePauseDialog';
-import { pauseOffer, unpauseOffer, type OfferedSpec } from './pauseOffer';
+import { offersPause, offersUnpause, pauseOffer, unpauseOffer, type OfferedSpec } from './pauseOffer';
 
 const MILESTONE = { handle: 'ms-7', title: 'Northwind launch' };
 
@@ -175,6 +175,27 @@ describe('spec-592 t-9: what each dialog offers (ac-18)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load its Specs.');
     expect(screen.getByRole('button', { name: 'Pause milestone' })).toBeDisabled();
     expect(pauseMilestone).not.toHaveBeenCalled();
+  });
+});
+
+describe('spec-592 t-9: where Pause milestone and Unpause are offered (ac-3, ac-19)', () => {
+  const PAUSED = { at: '2026-10-14T09:30:00.000Z', byName: null, reason: 'Waiting', text: 'Paused 14 Oct: Waiting', specs: [] };
+
+  it('Pause milestone: Plan, In progress and Sign off; never Done or archived', () => {
+    tagAc(AC(3));
+    tagAc(AC(19));
+    expect(['plan', 'in_progress', 'sign_off'].map((stage) => offersPause({ stage: stage as 'plan', paused: null }))).toEqual([true, true, true]);
+    expect(offersPause({ stage: 'done', paused: null })).toBe(false);
+    expect(offersPause({ stage: 'plan', archivedAt: '2026-10-20T09:00:00.000Z', paused: null })).toBe(false);
+  });
+
+  it('Unpause: whenever paused, Done and archived included; never when not paused', () => {
+    tagAc(AC(3));
+    tagAc(AC(19));
+    expect(offersUnpause({ stage: 'done', paused: PAUSED })).toBe(true);
+    expect(offersUnpause({ stage: 'plan', archivedAt: '2026-10-20T09:00:00.000Z', paused: PAUSED })).toBe(true);
+    expect(offersUnpause({ stage: 'in_progress', paused: PAUSED })).toBe(true);
+    expect(offersUnpause({ stage: 'done', paused: null })).toBe(false);
   });
 });
 
