@@ -170,3 +170,53 @@ export function burnupHeaderProblems(text: string, msRef: string): string[] {
   }
   return problems;
 }
+
+// ── spec-593 t-7: a change after Start needs a reason, and giving one clears it ──
+
+/** The reasons the smoke gives: the member Spec's leave, then its rejoin. Plain text, the same every run. */
+export const SMOKE_LEAVE_REASON = "Post-deploy smoke (spec-593): the Spec left to prove a reason can be given";
+export const SMOKE_REJOIN_REASON = "Post-deploy smoke (spec-593): the Spec put back after the reason round trip";
+
+/** The milestone's tag as `get` names it (`Milestone ms-N "…" · <stage> · tag <tag>`), or null. */
+export function milestoneTagOf(getText: string): string | null {
+  const m = /^Milestone ms-\d+ ".*" · [^·]+ · tag (\S+)$/m.exec(getText);
+  return m ? m[1] : null;
+}
+
+/** How many changes `get` says need a reason: its "Needs a reason (N):" block, 0 without one. */
+export function pendingCountOf(getText: string): number {
+  const m = /^Needs a reason \((\d+)\):$/m.exec(getText);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * What is wrong with `get` while exactly one change needs a reason, or []: the block says
+ * "Needs a reason (1):" and lists `specRef` with what happened ("left the milestone" /
+ * "joined the milestone").
+ */
+export function needsReasonProblems(getText: string, specRef: string, what: string): string[] {
+  const problems: string[] = [];
+  if (pendingCountOf(getText) !== 1) problems.push(`expected "Needs a reason (1):", read ${pendingCountOf(getText)}`);
+  if (!getText.split("\n").some((l) => l.startsWith(`- ref: ${specRef} ${what} · by `))) {
+    problems.push(`the block does not list ${specRef} ${what}`);
+  }
+  return problems;
+}
+
+/**
+ * What is wrong with the reply to `milestone(verb: 'reason', ref, spec, reason)`, or []: it
+ * leads with `ref: <ms> reason given: <spec> <what> · reason: "<reason>"` and, the count
+ * back to zero, ends "Nothing else on ms-N needs a reason."
+ */
+export function reasonReplyProblems(text: string, msRef: string, specRef: string, what: string, reason: string): string[] {
+  const lines = text.split("\n");
+  const handle = msRef.split("/").at(-1) ?? "";
+  const problems: string[] = [];
+  if (!(lines[0] ?? "").startsWith(`ref: ${msRef} reason given: ${specRef} ${what} · reason: "${reason}"`)) {
+    problems.push(`unexpected first line: ${JSON.stringify(lines[0] ?? "")}`);
+  }
+  if (lines.at(-1) !== `Nothing else on ${handle} needs a reason.`) {
+    problems.push(`unexpected last line: ${JSON.stringify(lines.at(-1) ?? "")}`);
+  }
+  return problems;
+}
