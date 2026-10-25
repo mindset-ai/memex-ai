@@ -6,13 +6,14 @@
 // itself: the list's count, the milestone read's entries, the batch read (t-3's history
 // filter) and the one-Spec read (t-4's `spec update` hint, which runs after the tag write
 // has committed, outside its transaction) each see their own Memex's changes, and none of
-// them reaches another Memex's milestone or Spec.
+// them reaches another Memex's milestone or Spec. A move's pairing reads the milestone the
+// Spec left (did it start?) inside the same statement, so it is pinned here too.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { runWithMemexId } from "../../db/connection.js";
 import type { RequestCtx } from "../mutate.js";
-import { removeTagFromDoc } from "../tags.js";
+import { applyTagString, removeTagFromDoc } from "../tags.js";
 import { createMilestone, getMilestone, getMilestoneList, startMilestone } from "./index.js";
 import { readPendingForSpec, readPendingReasons } from "./pending-reasons.js";
 import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type FixtureSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
@@ -72,6 +73,27 @@ describe("spec-593 t-1 under memex_app", () => {
     // Whatever tenant context the caller holds, the read sets the named Memex's own (std-36).
     const inside = await runWithMemexId(b.memexId, () => readPendingReasons(a.memexId, [own.id]));
     expect(inside.get(own.id)).toHaveLength(1);
+  });
+
+  it("a move's pairing reads the milestone it left under the same tenant context: it asks on A only", async () => {
+    tagAc(AC(10));
+    const ctx: RequestCtx = { actorUserId: a.actor.id, channel: "rest_ui" };
+    const started = async (value: string, members: FixtureSpec[]) => {
+      const ms = await createMilestone(ctx, a.memexId, { title: value, ownerUserId: a.actor.id, targetDate: "2027-03-01", tag: { kind: "new", value } });
+      await linkTag(a.memexId, ms.tag.id, members.map((s) => s.id));
+      await startMilestone(ctx, a.memexId, ms.handle);
+      return ms;
+    };
+    const mover = await seedSpec(a.memexId);
+    const from = await started(`rls-from-${Date.now().toString(36)}`, [mover, await seedSpec(a.memexId)]);
+    const to = await started(`rls-to-${Date.now().toString(36)}`, [await seedSpec(a.memexId)]);
+    // The tag write runs under the tenant context its caller (the route) sets.
+    await runWithMemexId(a.memexId, () => applyTagString(ctx, a.memexId, mover.id, `${to.tag.scope}::${to.tag.value}`, a.actor.id));
+    const read = await readPendingReasons(a.memexId, [from.id, to.id]);
+    expect(read.get(from.id)!.map((p) => [p.kind, p.specHandle])).toEqual([["spec_left", mover.handle]]);
+    // Were the milestone it left unreadable here, the join would read as a plain join and ask too.
+    expect(read.get(to.id)).toEqual([]);
+    expect((await getMilestone(a.memexId, to.id))!.pendingReasonCount).toBe(0);
   });
 
   it("the one-Spec read (the spec update hint's entry point) runs under its own tenant context", async () => {

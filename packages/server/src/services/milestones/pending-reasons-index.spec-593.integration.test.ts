@@ -7,6 +7,11 @@
 // exactly its parameters. A change to pending-reasons.ts's SQL is therefore pinned here
 // without exporting anything for the test (std-51).
 //
+// PER ALIAS. Each scan node is asserted by its own alias (scanOf): pr_e must be the
+// (milestone_id, created_at) range probe with BOTH columns in its Index Cond, and pr_o the
+// spec_id probe on pr_e.spec_id. pauseEventSql's own probe rides the same range index, so
+// a match on index names anywhere in the plan would pass however pr_e were read.
+//
 // TINY TABLES. On a near-empty test table the planner's choice between equally cheap
 // paths is noise, so, as spec-578's probe does, the question is sharpened: inside a
 // transaction that is rolled back, with enable_seqscan off, any OTHER milestone_events index
@@ -28,6 +33,8 @@ import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type F
 const AC27 = "mindset-prod/memex-building-itself/specs/spec-593/acs/ac-27";
 const RANGE_IDX = "milestone_events_milestone_id_created_at_idx";
 const SPEC_IDX = "milestone_events_spec_id_idx";
+/** The milestones probe a move's pairing makes ("had the other milestone started"). */
+const MILESTONE_KEYS = ["milestones_pkey", "milestones_document_id_memex_id_key"];
 
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
@@ -160,10 +167,55 @@ async function probe(stmt: Captured, targets: readonly string[]): Promise<Probe>
   return out;
 }
 
-async function expectIndexed(stmt: Captured, targets: readonly string[]) {
-  const p = await probe(stmt, targets);
-  expect(p.seqScan, p.plan).toBe(false);
-  for (const t of targets) expect([...p.used], p.plan).toContain(t);
+interface Scan {
+  /** The index the alias's scan node uses (null: no such node, or not an index scan). */
+  index: string | null;
+  /** That node's own `Index Cond:` line ("" when it has none). */
+  cond: string;
+}
+
+/**
+ * The scan node for `<table> <alias>` in an EXPLAIN plan. Asserting PER ALIAS matters:
+ * pauseEventSql's own probe (alias `e`) rides the same (milestone_id, created_at) index, so
+ * matching index names anywhere in the plan would pass however pr_e were read.
+ */
+function scanOf(plan: string, table: string, alias: string): Scan {
+  const lines = plan.split("\n");
+  const at = lines.findIndex((l) => l.includes(` on ${table} ${alias} `));
+  if (at < 0) return { index: null, cond: "" };
+  // A bitmap scan names its index, and carries its Index Cond, on its child node.
+  const node = lines[at].includes("Bitmap Heap Scan") ? lines.findIndex((l, i) => i > at && l.includes("Bitmap Index Scan on ")) : at;
+  if (node < 0) return { index: null, cond: "" };
+  const name = /Index (?:Only )?Scan using (\S+)|Bitmap Index Scan on (\S+)/.exec(lines[node]);
+  const next = lines.findIndex((l, i) => i > node && l.includes("->"));
+  const own = lines.slice(node + 1, next < 0 ? undefined : next);
+  return { index: name ? (name[1] ?? name[2]) : null, cond: own.find((l) => l.includes("Index Cond:"))?.trim() ?? "" };
+}
+
+/**
+ * What every statement carrying scopeRowsSql must do, alias by alias: pr_e is the range probe
+ * of (milestone_id, created_at) on BOTH columns; pr_o (the move pairing) probes spec_id; pr_om
+ * (did the milestone it left start?) is a milestones key probe; pr_h (the pairing once a
+ * hard delete has nulled spec_id) is an index probe on the exact instant. And no Seq Scan on
+ * milestone_events anywhere.
+ */
+async function expectScopeRowsIndexed(stmt: Captured, targets: readonly string[] = [RANGE_IDX, SPEC_IDX]) {
+  const { plan, seqScan } = await probe(stmt, targets);
+  expect(seqScan, plan).toBe(false);
+  const e = scanOf(plan, "milestone_events", "pr_e");
+  expect(e.index, plan).toBe(RANGE_IDX);
+  expect(e.cond, plan).toMatch(/\(milestone_id = [\w.]+document_id\)/);
+  expect(e.cond, plan).toMatch(/\(created_at > [\w.]+started_at\)/);
+  const o = scanOf(plan, "milestone_events", "pr_o");
+  expect(o.index, plan).toBe(SPEC_IDX);
+  expect(o.cond, plan).toBe("Index Cond: (spec_id = pr_e.spec_id)");
+  const om = scanOf(plan, "milestones", "pr_om");
+  expect(MILESTONE_KEYS, plan).toContain(om.index);
+  expect(om.cond, plan).toMatch(/document_id = pr_o\.milestone_id/);
+  const h = scanOf(plan, "milestone_events", "pr_h");
+  expect(h.index, plan).not.toBeNull();
+  expect(h.cond, plan).toContain("created_at = pr_e.created_at");
+  return plan;
 }
 
 describe("spec-593 ac-27: counting what needs a reason is batched, never one read per milestone", () => {
@@ -189,6 +241,19 @@ describe("spec-593 ac-27: counting what needs a reason is batched, never one rea
     expect(forSpec.result.map((p) => p.milestoneHandle)).toEqual([a.handle]);
   });
 
+  it("the list ships only what its count needs; the milestone read carries who and how", async () => {
+    tagAc(AC27);
+    const [list] = pendingStatements((await capture(() => getMilestoneList(fx.memexId, {}))).statements);
+    const [head] = pendingStatements((await capture(() => getMilestone(fx.memexId, a.id))).statements);
+    for (const field of ["'id'", "'kind'", "'specId'", "'specHandle'", "'hasReason'", "'moveJoin'", "'createdAt'"]) {
+      expect(list.query).toContain(field);
+    }
+    expect(list.query).not.toContain("'actorName'");
+    expect(list.query).not.toContain("'channel'");
+    expect(head.query).toContain("'actorName'");
+    expect(head.query).toContain("'channel'");
+  });
+
   it("a milestone read with pending changes costs the statements one without does", async () => {
     tagAc(AC27);
     const pending = await capture(() => getMilestone(fx.memexId, a.id));
@@ -206,24 +271,27 @@ describe("spec-593 ac-27: EXPLAIN on the real statements", () => {
     const { statements } = await capture(() => getMilestoneList(fx.memexId, {}));
     const [stmt] = pendingStatements(statements);
     expect(stmt).toBeDefined();
-    await expectIndexed(stmt, [RANGE_IDX, SPEC_IDX]);
+    await expectScopeRowsIndexed(stmt);
   });
 
   it("the batch read's statement rides both indexes too", async () => {
     tagAc(AC27);
     const { statements } = await capture(() => readPendingReasons(fx.memexId, [a.id, b.id, c.id]));
-    await expectIndexed(pendingStatements(statements)[0], [RANGE_IDX, SPEC_IDX]);
+    await expectScopeRowsIndexed(pendingStatements(statements)[0]);
   });
 
   it("the milestone read's head statement rides both indexes too", async () => {
     tagAc(AC27);
     const { statements } = await capture(() => getMilestone(fx.memexId, b.id));
-    await expectIndexed(pendingStatements(statements)[0], [RANGE_IDX, SPEC_IDX]);
+    await expectScopeRowsIndexed(pendingStatements(statements)[0]);
   });
 
-  it("the one-Spec read finds its milestones through spec_id, with no Seq Scan on milestone_events", async () => {
+  it("the one-Spec read finds its milestones through spec_id, and reads each like the others", async () => {
     tagAc(AC27);
     const { statements } = await capture(() => readPendingForSpec(fx.memexId, mover.id));
-    await expectIndexed(pendingStatements(statements)[0], [SPEC_IDX]);
+    const plan = await expectScopeRowsIndexed(pendingStatements(statements)[0]);
+    const ps = scanOf(plan, "milestone_events", "ps");
+    expect(ps.index, plan).toBe(SPEC_IDX);
+    expect(ps.cond, plan).toMatch(/^Index Cond: \(spec_id = /);
   });
 });

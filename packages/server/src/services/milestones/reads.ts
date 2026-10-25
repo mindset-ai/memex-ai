@@ -424,6 +424,7 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
         milestoneId: sql`${milestones.documentId}`,
         stage: sql`${milestones.stage}`,
         startedAt: sql`${milestones.startedAt}`,
+        archivedAt: sql`${documents.archivedAt}`,
       })})`,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
       owner: { userId: users.id, name: users.name, avatarLabel: users.avatarLabel, avatarColor: users.avatarColor },

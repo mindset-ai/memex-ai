@@ -1,6 +1,7 @@
 // spec-592 t-1 — the paused milestone on the list item and the milestone read (dec-3, dec-6),
-// and the superset fields the joint build's later tasks fill (spec-593's pendingReasonCount,
-// the history event's reasonAddedChannel / pending / specLinkable).
+// and the superset fields beside it (spec-593's pendingReasonCount, 0 here because these
+// fixtures record no scope change after Start; the history event's reasonAddedChannel /
+// pending / specLinkable).
 //
 // The pause service is spec-592 t-3's, so the pause here is written directly in the shape
 // that service writes (the milestone's documents.paused_at and its `paused` event; the
@@ -262,8 +263,9 @@ describe("spec-592: a paused milestone on the Milestones list", () => {
     expect(row.unpausedSpecs).toEqual([specs.unpausedSince.handle, specs.neverPaused.handle, specs.joinedLater.handle]);
   });
 
-  // The superset field's placeholder, not an AC of spec-592's: untagged on purpose.
-  it("carries spec-593's pendingReasonCount, 0 until spec-593 t-1 fills it", async () => {
+  // The superset field, not an AC of spec-592's: untagged on purpose. 0 because these
+  // fixtures link their Specs with the fixture helper and record no scope change after Start.
+  it("carries spec-593's pendingReasonCount, 0 with no scope change after Start", async () => {
     const list = await getMilestoneList(a.memexId, { now: NOW });
     const known = list.items.filter((i) => [paused.id, running.id].includes(i.id));
     expect(known.map((i) => i.pendingReasonCount)).toEqual([0, 0]);
@@ -296,6 +298,7 @@ describe("spec-592: a paused milestone's own read", () => {
     const row = (await getMilestoneList(a.memexId, { now: NOW })).items.find((i) => i.id === paused.id)!;
     expect(m.paused).toEqual(row.paused);
     expect(m.unpausedSpecs).toEqual(row.unpausedSpecs);
+    // 0: these fixtures record no scope change after Start (spec-593 counts real ones).
     expect(m.pendingReasonCount).toBe(0);
     const byHandle = new Map(m.specs.map((s) => [s.handle, s]));
     expect(byHandle.get(specs.pausedWith.handle)!.pausedAt?.toISOString()).toBe(PAUSED_AT.toISOString());

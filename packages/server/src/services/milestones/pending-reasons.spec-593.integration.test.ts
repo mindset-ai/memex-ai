@@ -19,7 +19,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import type { DoneRecord } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { docComments, memexes, milestoneEvents, milestones, orgMemberships } from "../../db/schema.js";
+import { docComments, documents, memexes, milestoneEvents, milestones, orgMemberships } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 import { archiveDoc, restoreDoc } from "../documents.js";
 import { moveDoc } from "../doc-move.js";
@@ -28,6 +28,7 @@ import { applyMilestoneSettings } from "../memexes.js";
 import { applyTagString, applyTagStrings, removeTagFromDoc, removeTagString, setTagOnDoc } from "../tags.js";
 import {
   addSpecToMilestone,
+  archiveMilestone,
   changeMilestoneStage,
   createMilestone,
   findMilestone,
@@ -136,6 +137,28 @@ async function expectPending(ms: Ms, expected: Array<[PendingChange["kind"], Fix
   return r;
 }
 
+/** Puts `ms` in Done. Mark done's conditions are spec-591's; only the stage matters here (fixture write). */
+async function markDoneDirectly(ms: Ms) {
+  const doneAt = new Date();
+  const record: DoneRecord = {
+    doneAt: doneAt.toISOString(),
+    originalPlan: { targetDate: TARGET, specs: [], acs: [] },
+    delivered: [],
+    doneBeforeStart: [],
+    wontDo: [],
+    moved: [],
+    removed: [],
+    archivedElsewhere: [],
+    issues: { settled: [], open: [] },
+    acs: [],
+    owner: fx.actor.name,
+    assignees: [],
+    targetDate: TARGET,
+    time: { elapsedDays: 1, activeDays: 1, reopenCount: 0 },
+  };
+  await db.update(milestones).set({ stage: "done", doneAt, doneRecord: record }).where(eq(milestones.documentId, ms.id));
+}
+
 async function eventIdOf(ms: Ms, spec: FixtureSpec, kind: string): Promise<string> {
   const rows = await db
     .select({ id: milestoneEvents.id })
@@ -192,25 +215,7 @@ describe("spec-593 ac-8: a reason-less scope change after Start is pending while
     await changeMilestoneStage(board, fx.memexId, ms.handle, "sign_off");
     await expectPending(ms, [["spec_left", c]]);
 
-    const doneAt = new Date();
-    const record: DoneRecord = {
-      doneAt: doneAt.toISOString(),
-      originalPlan: { targetDate: TARGET, specs: [], acs: [] },
-      delivered: [],
-      doneBeforeStart: [],
-      wontDo: [],
-      moved: [],
-      removed: [],
-      archivedElsewhere: [],
-      issues: { settled: [], open: [] },
-      acs: [],
-      owner: fx.actor.name,
-      assignees: [],
-      targetDate: TARGET,
-      time: { elapsedDays: 1, activeDays: 1, reopenCount: 0 },
-    };
-    // Mark done's conditions are spec-591's; only the stage matters here (fixture write).
-    await db.update(milestones).set({ stage: "done", doneAt, doneRecord: record }).where(eq(milestones.documentId, ms.id));
+    await markDoneDirectly(ms);
     expect((await readPendingReasons(fx.memexId, [ms.id])).get(ms.id)).toEqual([]);
     const detail = (await getMilestone(fx.memexId, ms.id))!;
     expect(detail.pendingReasonCount).toBe(0);
@@ -235,6 +240,23 @@ describe("spec-593 ac-8: a reason-less scope change after Start is pending while
     expect(left.reason).toBe("moved to another Memex");
     await expectPending(ms, []);
     await expectPending(from, []);
+  });
+
+  it("an archived milestone asks nothing, and every read agrees", async () => {
+    tagAc(AC(8));
+    const [leaver, kept] = await specs(2);
+    const ms = await milestone([leaver, kept]);
+    await untag(board, ms, leaver);
+    await expectPending(ms, [["spec_left", leaver]]);
+    await archiveMilestone(board, fx.memexId, ms.handle);
+    // Present (a milestone of this Memex), with nothing pending, as in Plan and Done.
+    expect((await readPendingReasons(fx.memexId, [ms.id])).get(ms.id)).toEqual([]);
+    const detail = (await getMilestone(fx.memexId, ms.id))!;
+    expect(detail.archivedAt).not.toBeNull();
+    expect(detail.pendingReasonCount).toBe(0);
+    expect(detail.pendingReasons).toEqual([]);
+    expect(await readPendingForSpec(fx.memexId, leaver.id)).toEqual([]);
+    expect((await getMilestoneList(fx.memexId, {})).items.some((i) => i.id === ms.id)).toBe(false);
   });
 
   it("the standalone reads say nothing while Milestones is switched off (std-55 cl-11)", async () => {
@@ -359,6 +381,58 @@ describe("spec-593 ac-10: a re-tag move between two started milestones asks on t
     await expectPending(b, []);
     const forSpec = await readPendingForSpec(fx.memexId, mover.id);
     expect(forSpec.map((p) => p.milestoneHandle)).toEqual([a.handle]);
+  });
+
+  it("a move out of a milestone still in Plan asks once, as the join on the started milestone it went to", async () => {
+    tagAc(AC(10));
+    tagAc(AC(1));
+    const [mover, a1, b1] = await specs(3);
+    const plan = await milestone([mover, a1], { start: false });
+    const b = await milestone([b1]);
+    await applyTagString(agent, fx.memexId, mover.id, b.tagString, fx.actor.id);
+    const [left] = await db.select().from(milestoneEvents).where(and(eq(milestoneEvents.milestoneId, plan.id), eq(milestoneEvents.specId, mover.id), eq(milestoneEvents.kind, "spec_left")));
+    const [joined] = await db.select().from(milestoneEvents).where(and(eq(milestoneEvents.milestoneId, b.id), eq(milestoneEvents.specId, mover.id), eq(milestoneEvents.kind, "spec_joined")));
+    // It is a move (one tag write), but its leave is planning, so it asks nowhere on A.
+    expect(joined.createdAt.getTime()).toBe(left.createdAt.getTime());
+    await expectPending(plan, []);
+    await expectPending(b, [["spec_joined", mover]]);
+    expect((await readPendingForSpec(fx.memexId, mover.id)).map((p) => [p.milestoneHandle, p.change.kind])).toEqual([[b.handle, "spec_joined"]]);
+  });
+
+  it("a move out of a started milestone stays its ask, not B's, after A reaches Done", async () => {
+    tagAc(AC(10));
+    const [mover, a1, b1] = await specs(3);
+    const a = await milestone([mover, a1]);
+    const b = await milestone([b1]);
+    await applyTagString(board, fx.memexId, mover.id, b.tagString, fx.actor.id);
+    await expectPending(a, [["spec_left", mover]]);
+    await markDoneDirectly(a);
+    expect((await readPendingReasons(fx.memexId, [a.id])).get(a.id)).toEqual([]);
+    await expectPending(b, []);
+  });
+
+  it("still asks once, on A, after the moved Spec is hard-deleted (spec_id SET NULL on both rows)", async () => {
+    tagAc(AC(10));
+    // Its own Memex: a hard-deleted Spec's handle can be handed out again (nextSpecHandle is max + 1).
+    const del = await seedMilestoneMemex("s593pr-del");
+    const delCtx: RequestCtx = { actorUserId: del.actor.id, channel: "rest_ui" };
+    const [mover, a1, b1] = await Promise.all([seedSpec(del.memexId), seedSpec(del.memexId), seedSpec(del.memexId)]);
+    const a = await milestone([mover, a1], { memex: del });
+    const b = await milestone([b1], { memex: del });
+    await applyTagString(delCtx, del.memexId, mover.id, b.tagString, del.actor.id);
+    await expectPending(a, [["spec_left", mover]], del);
+    await expectPending(b, [], del);
+
+    // A hard delete (the purge paths' raw delete; nothing else in the product deletes a Spec).
+    await db.delete(documents).where(eq(documents.id, mover.id));
+    const rows = await db
+      .select({ specId: milestoneEvents.specId })
+      .from(milestoneEvents)
+      .where(and(eq(milestoneEvents.memexId, del.memexId), eq(milestoneEvents.specHandle, mover.handle)));
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(rows.every((r) => r.specId === null)).toBe(true);
+    await expectPending(a, [["spec_left", mover]], del);
+    await expectPending(b, [], del);
   });
 
   it("a move there and back again cancels on both milestones", async () => {

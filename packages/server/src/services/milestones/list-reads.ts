@@ -27,7 +27,7 @@ import { db, runWithMemexId } from "../../db/connection.js";
 import type { MilestoneStage } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
-import { pendingFromScopeRows, scopeRowsSql, type ScopeRow } from "./pending-reasons.js";
+import { pendingCountFromScopeRows, scopeRowsSql, type ScopeRuleRow } from "./pending-reasons.js";
 import {
   daysEarly,
   doneSummaryTexts,
@@ -239,7 +239,7 @@ interface ListRow {
   paused_at: Date | string | null;
   pause_event: PauseEvent | null;
   unpaused_specs: string[] | null;
-  scope_rows: ScopeRow[] | null;
+  scope_rows: ScopeRuleRow[] | null;
 }
 
 /** The current pause's `paused` rows, as pauseEventSql folds them (who and why: the opening row). */
@@ -384,13 +384,19 @@ const LIST_PAUSE = pauseEventSql({
   pausedAt: sql.raw("d.paused_at"),
 });
 
-// spec-593 dec-4: the milestone's scope rows since Start, the rule's input (pending-reasons.ts).
-const LIST_SCOPE_ROWS = scopeRowsSql({
-  memexId: sql.raw("m.memex_id"),
-  milestoneId: sql.raw("m.document_id"),
-  stage: sql.raw("m.stage"),
-  startedAt: sql.raw("m.started_at"),
-});
+// spec-593 dec-4: the milestone's scope rows since Start, the rule's input (pending-reasons.ts),
+// in the slim "count" projection: the list only counts, so it never ships each row's who
+// and how (std-39).
+const LIST_SCOPE_ROWS = scopeRowsSql(
+  {
+    memexId: sql.raw("m.memex_id"),
+    milestoneId: sql.raw("m.document_id"),
+    stage: sql.raw("m.stage"),
+    startedAt: sql.raw("m.started_at"),
+    archivedAt: sql.raw("d.archived_at"),
+  },
+  "count",
+);
 
 function stageWhere(stage: MilestoneStage | null): SQL {
   return stage === null ? sql`m.stage <> 'done'` : sql`m.stage = ${stage}`;
@@ -514,6 +520,6 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     done: toDoneSummary(r.done_counts, doneAt),
     paused,
     unpausedSpecs: paused ? (r.unpaused_specs ?? []) : [],
-    pendingReasonCount: pendingFromScopeRows(r.id as string, r.scope_rows).length,
+    pendingReasonCount: pendingCountFromScopeRows(r.scope_rows),
   };
 }

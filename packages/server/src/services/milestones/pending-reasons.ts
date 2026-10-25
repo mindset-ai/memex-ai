@@ -17,17 +17,21 @@
 //   - The join side of a move (a spec_joined with a spec_left for the same Spec at the
 //     same created_at on another milestone: done-record.ts's pairing, one tag write) takes
 //     part in the rule but is never reported: a move asks once, on the milestone it left.
+//     Only when that leave itself asks, though (the milestone it left had started, and the
+//     leave came after): a move out of a milestone still in Plan asks as a join here.
 //   - Only spec_left, spec_joined and spec_archived are ever reported, the kinds a reason
 //     can be added to (0176). A spec_restored takes part in the rule but never asks.
 //   - A row with a reason never asks: "Move here" always carries one, and a move to
 //     another Memex keeps spec-591's fixed "moved to another Memex" (dec-4, option a).
 // Before Start nothing asks (that is planning; Start records the original plan), and at
-// Done it stops. Owner and assignee changes are not scope rows, so they never ask (dec-7).
+// Done it stops; an archived milestone asks nothing, on every read alike. Owner and
+// assignee changes are not scope rows, so they never ask (dec-7).
 //
 // ONE SQL, THREE USES. scopeRowsSql is the per-milestone input, a json array the rule runs
 // over in application code. It is the column the Milestones list carries in its ONE
-// statement (list-reads.ts) and getMilestone's head read carries (reads.ts), the way
-// pauseEventSql is: so the list and the page agree, and neither costs another statement.
+// statement (list-reads.ts, in the slim "count" projection: std-39, the list only counts)
+// and getMilestone's head read carries (reads.ts), the way pauseEventSql is: so the list
+// and the page agree, and neither costs another statement.
 // readPendingReasons (a batch of milestones: t-3's needsReason history filter and
 // per-event `pending`) and readPendingForSpec (one Spec: t-4's `spec update` hint) run it
 // standalone, one statement each.
@@ -36,8 +40,10 @@
 // milestone_events_milestone_id_created_at_idx (milestone_id = m AND created_at >
 // started_at, the scope kinds filtered), gated off entirely in Plan and Done by an
 // outer-only qual; per JOIN row only, the move pairing probes milestone_events_spec_id_idx
-// (spec_id, then created_at filtered). It reads one milestone's rows since Start: tens to
-// hundreds a year, never the table or the Memex. The EXPLAIN pin is
+// (spec_id, then created_at filtered) and the left milestone's key (did it start?), or,
+// for a hard-deleted Spec's rows only, an index probe at the row's exact created_at. It
+// reads one milestone's rows since Start: tens to hundreds a year, never the table or the
+// Memex. The EXPLAIN pin is
 // pending-reasons-index.spec-593.integration.test.ts. The set is small and must be derived
 // whole to be right (a cancelled pair can straddle any page), so a needsReason page is an
 // in-memory slice of it.
@@ -78,54 +84,101 @@ export interface PendingForSpec {
   change: PendingChange;
 }
 
-/** One scope row as scopeRowsSql aggregates it, oldest first. */
-export interface ScopeRow {
+/**
+ * One scope row as the rule needs it: the slim projection the Milestones list counts over
+ * (std-39: the list ships only what the count needs, never each row's who and how).
+ */
+export interface ScopeRuleRow {
   id: string;
   kind: "spec_joined" | "spec_restored" | "spec_left" | "spec_archived";
   specId: string | null;
   specHandle: string | null;
   hasReason: boolean;
-  /** The join side of a move: a spec_left at the same instant on another milestone. */
+  /** The join side of a move whose leave asks (see MOVE_JOIN). */
   moveJoin: boolean;
-  actorName: string | null;
-  channel: string;
   /** json's ISO timestamp (microsecond precision). */
   createdAt: string;
 }
 
+/** One scope row as scopeRowsSql's full projection aggregates it, oldest first. */
+export interface ScopeRow extends ScopeRuleRow {
+  actorName: string | null;
+  channel: string;
+}
+
+/** Which projection scopeRowsSql builds: the full one, or the list's slim one for counting. */
+export type ScopeRowsShape = "full" | "count";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// The join side of a move: a spec_left for the same Spec at the same instant on another
+// milestone (done-record.ts's pairing, one tag write), but ONLY a leave that asks, i.e. one
+// recorded after that milestone had started. A move out of a milestone still in Plan is
+// planning there, so its join is a plain join here and asks here: a move asks exactly once,
+// on the milestone it left when that one asks (dec-4). Keyed on "had started", never on
+// the other milestone's current stage, so its reaching Done does not flip this one.
+//
+// Paired by spec_id through milestone_events_spec_id_idx. Once the Spec's documents row is
+// hard-deleted, spec_id is SET NULL on both rows, so the pair is matched on the spec_handle
+// snapshot instead, among rows whose spec_id is also gone, through (memex_id, created_at):
+// an equality on both columns. A live Spec that reuses the handle (nextSpecHandle is max +
+// 1) has a spec_id, so it can never pair with a deleted one's rows.
+const MOVE_JOIN = sql`
+  CASE
+    WHEN pr_e.kind <> 'spec_joined' THEN FALSE
+    WHEN pr_e.spec_id IS NOT NULL THEN EXISTS (
+      SELECT 1 FROM milestone_events pr_o
+        JOIN milestones pr_om ON pr_om.document_id = pr_o.milestone_id AND pr_om.memex_id = pr_o.memex_id
+       WHERE pr_o.spec_id = pr_e.spec_id
+         AND pr_o.memex_id = pr_e.memex_id
+         AND pr_o.created_at = pr_e.created_at
+         AND pr_o.kind = 'spec_left'
+         AND pr_o.milestone_id <> pr_e.milestone_id
+         AND pr_om.started_at IS NOT NULL AND pr_o.created_at > pr_om.started_at)
+    ELSE EXISTS (
+      SELECT 1 FROM milestone_events pr_h
+        JOIN milestones pr_hm ON pr_hm.document_id = pr_h.milestone_id AND pr_hm.memex_id = pr_h.memex_id
+       WHERE pr_h.memex_id = pr_e.memex_id
+         AND pr_h.created_at = pr_e.created_at
+         AND pr_h.spec_id IS NULL
+         AND pr_h.spec_handle = pr_e.spec_handle
+         AND pr_h.kind = 'spec_left'
+         AND pr_h.milestone_id <> pr_e.milestone_id
+         AND pr_hm.started_at IS NOT NULL AND pr_h.created_at > pr_hm.started_at)
+  END`;
+
+const COUNT_FIELDS = sql`
+  'id', pr_e.id,
+  'kind', pr_e.kind,
+  'specId', pr_e.spec_id,
+  'specHandle', pr_e.spec_handle,
+  'hasReason', pr_e.reason IS NOT NULL,
+  'moveJoin', ${MOVE_JOIN},
+  'createdAt', pr_e.created_at`;
+
+const FULL_FIELDS = sql`${COUNT_FIELDS},
+  'actorName', pr_e.actor_name,
+  'channel', pr_e.channel`;
 
 /**
  * The input to the rule for ONE milestone: its scope rows since Start, as one json array
- * (oldest first; `[]` when there are none, or the milestone is not In progress or at Sign
- * off, or not started). A scalar subquery over the caller's milestone columns, so a
- * listing runs it as a LATERAL per row and a single read as a column (see the header).
- * `specId` narrows it to one Spec's rows. Aliases are prefixed so they never shadow the
- * caller's.
+ * (oldest first; `[]` when there are none, or the milestone is archived, not In progress
+ * or at Sign off, or not started). A scalar subquery over the caller's milestone columns,
+ * so a listing runs it as a LATERAL per row and a single read as a column (see the
+ * header). `specId` narrows it to one Spec's rows. `shape` "count" is the slim projection
+ * (ScopeRuleRow) the list counts over; "full" (ScopeRow) adds who and how for the entries.
+ * Aliases are prefixed so they never shadow the caller's.
  */
-export function scopeRowsSql(m: { memexId: SQL; milestoneId: SQL; stage: SQL; startedAt: SQL; specId?: SQL }): SQL {
+export function scopeRowsSql(
+  m: { memexId: SQL; milestoneId: SQL; stage: SQL; startedAt: SQL; archivedAt: SQL; specId?: SQL },
+  shape: ScopeRowsShape = "full",
+): SQL {
   const forSpec = m.specId ? sql`AND pr_e.spec_id = ${m.specId}` : sql``;
+  const fields = shape === "count" ? COUNT_FIELDS : FULL_FIELDS;
   return sql`
-    SELECT coalesce(json_agg(json_build_object(
-             'id', pr_e.id,
-             'kind', pr_e.kind,
-             'specId', pr_e.spec_id,
-             'specHandle', pr_e.spec_handle,
-             'hasReason', pr_e.reason IS NOT NULL,
-             'moveJoin', CASE WHEN pr_e.kind = 'spec_joined' AND pr_e.spec_id IS NOT NULL THEN EXISTS (
-                           SELECT 1 FROM milestone_events pr_o
-                            WHERE pr_o.spec_id = pr_e.spec_id
-                              AND pr_o.memex_id = pr_e.memex_id
-                              AND pr_o.created_at = pr_e.created_at
-                              AND pr_o.kind = 'spec_left'
-                              AND pr_o.milestone_id IS DISTINCT FROM pr_e.milestone_id)
-                         ELSE FALSE END,
-             'actorName', pr_e.actor_name,
-             'channel', pr_e.channel,
-             'createdAt', pr_e.created_at
-           ) ORDER BY pr_e.created_at, pr_e.id), '[]'::json) AS scope_rows
+    SELECT coalesce(json_agg(json_build_object(${fields}) ORDER BY pr_e.created_at, pr_e.id), '[]'::json) AS scope_rows
       FROM milestone_events pr_e
-     WHERE ${m.stage} IN ('in_progress', 'sign_off') AND ${m.startedAt} IS NOT NULL
+     WHERE ${m.stage} IN ('in_progress', 'sign_off') AND ${m.startedAt} IS NOT NULL AND ${m.archivedAt} IS NULL
        AND pr_e.memex_id = ${m.memexId} AND pr_e.milestone_id = ${m.milestoneId}
        AND pr_e.created_at > ${m.startedAt}
        AND pr_e.kind IN ('spec_joined', 'spec_restored', 'spec_left', 'spec_archived')
@@ -136,19 +189,19 @@ export function scopeRowsSql(m: { memexId: SQL; milestoneId: SQL; stage: SQL; st
 
 type Direction = "in" | "out";
 
-const DIRECTION: Record<ScopeRow["kind"], Direction> = {
+const DIRECTION: Record<ScopeRuleRow["kind"], Direction> = {
   spec_joined: "in",
   spec_restored: "in",
   spec_left: "out",
   spec_archived: "out",
 };
 
-const ASKS: ReadonlySet<ScopeRow["kind"]> = new Set(["spec_joined", "spec_left", "spec_archived"]);
+const ASKS: ReadonlySet<ScopeRuleRow["kind"]> = new Set(["spec_joined", "spec_left", "spec_archived"]);
 
 const opposite = (d: Direction): Direction => (d === "in" ? "out" : "in");
 
 /** One Spec's rows on one milestone, oldest first: its one pending row, or null. */
-function pendingOfSpec(rows: readonly ScopeRow[]): ScopeRow | null {
+function pendingOfSpec<R extends ScopeRuleRow>(rows: readonly R[]): R | null {
   const lastReasoned = rows.map((r) => r.hasReason).lastIndexOf(true);
   const run = rows.slice(lastReasoned + 1);
   const latest = run.at(-1);
@@ -159,10 +212,10 @@ function pendingOfSpec(rows: readonly ScopeRow[]): ScopeRow | null {
   return latest;
 }
 
-const specKey = (r: ScopeRow): string => r.specId ?? `handle:${r.specHandle ?? ""}`;
+const specKey = (r: ScopeRuleRow): string => r.specId ?? `handle:${r.specHandle ?? ""}`;
 
-function groupBySpec(rows: readonly ScopeRow[]): ScopeRow[][] {
-  const groups = new Map<string, ScopeRow[]>();
+function groupBySpec<R extends ScopeRuleRow>(rows: readonly R[]): R[][] {
+  const groups = new Map<string, R[]>();
   for (const r of rows) groups.set(specKey(r), [...(groups.get(specKey(r)) ?? []), r]);
   return [...groups.values()];
 }
@@ -183,17 +236,28 @@ function toPendingChange(milestoneId: string, r: ScopeRow): PendingChange {
 const newestFirst = (a: PendingChange, b: PendingChange): number =>
   b.createdAt.getTime() - a.createdAt.getTime() || (a.eventId < b.eventId ? 1 : a.eventId > b.eventId ? -1 : 0);
 
-/**
- * The rule over one milestone's scopeRowsSql value: its pending changes, newest first, at
- * most one per Spec. A null or empty input (Plan, Done, not started) is none.
- */
-export function pendingFromScopeRows(milestoneId: string, rows: readonly ScopeRow[] | null): PendingChange[] {
+/** The rule over one milestone's rows: each Spec's one pending row, in no order. */
+function pendingRows<R extends ScopeRuleRow>(rows: readonly R[] | null): R[] {
   if (!rows || rows.length === 0) return [];
   return groupBySpec(rows)
     .map(pendingOfSpec)
-    .filter((r): r is ScopeRow => r !== null)
+    .filter((r): r is R => r !== null);
+}
+
+/**
+ * The rule over one milestone's scopeRowsSql value (the "full" shape): its pending
+ * changes, newest first, at most one per Spec. A null or empty input (Plan, Done, not
+ * started, archived) is none.
+ */
+export function pendingFromScopeRows(milestoneId: string, rows: readonly ScopeRow[] | null): PendingChange[] {
+  return pendingRows(rows)
     .map((r) => toPendingChange(milestoneId, r))
     .sort(newestFirst);
+}
+
+/** How many changes are pending over one milestone's scopeRowsSql value (either shape). */
+export function pendingCountFromScopeRows(rows: readonly ScopeRuleRow[] | null): number {
+  return pendingRows(rows).length;
 }
 
 // ── standalone reads ────────────────────────────────────────────────────────
@@ -203,14 +267,15 @@ const OWN = {
   milestoneId: sql.raw("m.document_id"),
   stage: sql.raw("m.stage"),
   startedAt: sql.raw("m.started_at"),
+  archivedAt: sql.raw("d.archived_at"),
 };
 
 /**
  * The pending changes of each of `milestoneIds` in this Memex, in ONE statement however
  * many are asked about: never call it once per milestone (std-39 cl-5). Keyed by milestone
  * id; a milestone of this Memex is present (with [] when nothing is pending, or it is not
- * In progress or at Sign off), an id that is not one, or not a UUID, is absent. Empty
- * while Milestones is switched off (std-55 cl-11). Each list newest first.
+ * In progress or at Sign off, or it is archived), an id that is not one, or not a UUID, is
+ * absent. Empty while Milestones is switched off (std-55 cl-11). Each list newest first.
  */
 export async function readPendingReasons(
   memexId: string,
@@ -224,6 +289,7 @@ export async function readPendingReasons(
       (await db.execute(sql`
         SELECT m.document_id AS milestone_id, sr.scope_rows
           FROM milestones m
+          JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
           JOIN memexes mx ON mx.id = m.memex_id AND mx.milestones_enabled
           CROSS JOIN LATERAL (${scopeRowsSql(OWN)}) sr
          WHERE m.memex_id = ${memexId}::uuid
@@ -253,7 +319,7 @@ export async function readPendingForSpec(memexId: string, specId: string): Promi
           JOIN memexes mx ON mx.id = m.memex_id AND mx.milestones_enabled
           CROSS JOIN LATERAL (${scopeRowsSql({ ...OWN, specId: sql`${specId}::uuid` })}) sr
          WHERE m.memex_id = ${memexId}::uuid
-           AND m.stage IN ('in_progress', 'sign_off') AND d.archived_at IS NULL
+           AND m.stage IN ('in_progress', 'sign_off')
            AND m.document_id IN (
                  SELECT ps.milestone_id FROM milestone_events ps
                   WHERE ps.spec_id = ${specId}::uuid AND ps.memex_id = ${memexId}::uuid)`)) as unknown as Array<{
