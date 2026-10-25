@@ -17,7 +17,7 @@ const move = (from: string, to: string, days: number) => ({ from, to, at: at(day
 describe("computeMilestoneTime", () => {
   it("with no reopen, active equals elapsed", () => {
     tagAc(AC_22);
-    const t = computeMilestoneTime(at(0), [move("in_progress", "sign_off", 10), move("sign_off", "done", 14)], at(14));
+    const t = computeMilestoneTime(at(0), [move("in_progress", "sign_off", 10), move("sign_off", "done", 14)], at(14), []);
     expect(t).toEqual({ elapsedDays: 14, activeDays: 14, reopenCount: 0 });
   });
 
@@ -34,18 +34,18 @@ describe("computeMilestoneTime", () => {
       move("done", "sign_off", 20), // 2 more days Done
       move("sign_off", "done", 25),
     ];
-    expect(computeMilestoneTime(at(0), moves, at(25))).toEqual({ elapsedDays: 25, activeDays: 20, reopenCount: 2 });
+    expect(computeMilestoneTime(at(0), moves, at(25), [])).toEqual({ elapsedDays: 25, activeDays: 20, reopenCount: 2 });
   });
 
   it("a live read while Done stops at the current Done: elapsed is Start → the current Done", () => {
     tagAc(AC_22);
     const moves = [move("in_progress", "sign_off", 4), move("sign_off", "done", 6)];
-    expect(computeMilestoneTime(at(0), moves, at(9))).toEqual({ elapsedDays: 6, activeDays: 6, reopenCount: 0 });
+    expect(computeMilestoneTime(at(0), moves, at(9), [])).toEqual({ elapsedDays: 6, activeDays: 6, reopenCount: 0 });
   });
 
   it("counts whole days, and the moves need not arrive in order", () => {
     tagAc(AC_22);
     const moves = [move("done", "sign_off", 3.5), move("sign_off", "done", 2.25)];
-    expect(computeMilestoneTime(at(0), moves, at(4.9))).toEqual({ elapsedDays: 4, activeDays: 3, reopenCount: 1 });
+    expect(computeMilestoneTime(at(0), moves, at(4.9), [])).toEqual({ elapsedDays: 4, activeDays: 3, reopenCount: 1 });
   });
 });

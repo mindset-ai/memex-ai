@@ -292,6 +292,11 @@ export interface DoneRecord {
   assignees: string[];
   /** The target at Mark done, read against `doneAt` for "N days early / late". */
   targetDate: string;
-  /** dec-9: Start → this Done, less every Done → reopen interval, and how many reopens. */
-  time: { elapsedDays: number; activeDays: number; reopenCount: number };
+  /**
+   * dec-9: Start → this Done, less every Done → reopen interval, and how many reopens.
+   * spec-592 dec-3: active also leaves out paused time (the union of the two, an overlap
+   * once), and `pausedDays` is the whole days paused. Absent when there were none, so a
+   * record frozen before spec-592 (which has no such key) reads as never paused.
+   */
+  time: { elapsedDays: number; activeDays: number; reopenCount: number; pausedDays?: number };
 }

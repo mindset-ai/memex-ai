@@ -420,6 +420,8 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
       reopenCount: 0,
       elapsedDays: 0,
       activeDays: 0,
+      // spec-592 dec-3: the Done tab reads the record's paused days; 0 for one never paused.
+      pausedDays: 0,
       daysEarly: early,
       targetText: `${early} days early`,
       targetLine: `Target 15 Jan 2027 · ${early} days early`,
