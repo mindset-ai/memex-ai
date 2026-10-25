@@ -407,10 +407,13 @@ const TOOL_MANIFEST_ENTRIES = [
     // TOOL_CEILING stays 37 (std-54 cl-1). A pause is reversible in one act, so neither
     // is destructive (destructiveHint is per tool, cl-3); homePhase null as the rest.
     // The summary sits at the 220-character cap: it was shortened to make room.
+    // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
+    // reason for that Spec on a started milestone, through the page's own write, stamped
+    // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
     name: 'milestone',
     summary:
-      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS
@@ -427,6 +430,7 @@ const TOOL_MANIFEST_ENTRIES = [
       archive: { homePhase: null, readOnly: false, destructive: false },
       pause: { homePhase: null, readOnly: false, destructive: false },
       unpause: { homePhase: null, readOnly: false, destructive: false },
+      reason: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

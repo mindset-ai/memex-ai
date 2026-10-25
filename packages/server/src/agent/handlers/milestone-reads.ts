@@ -39,6 +39,12 @@
 //     Specs not Done and not paused with the ask and the call that pauses them (ac-21),
 //     then the read as before; the list line says "paused";
 //   - the history names each pause and unpause and the Specs that went with it (ac-26).
+// spec-593 t-4 (dec-5; ac-20, ac-7) — what still needs a reason, rendering only:
+//   - get ms-N carries a "Needs a reason" block (each pending change's Spec ref, what
+//     happened, who and when, then how to answer) only when there is one, and ends with
+//     the Overview's footer line; the list shows each milestone's pending count;
+//   - a reason given over MCP reads "added later by X, from a coding agent", from the
+//     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
 
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
@@ -55,6 +61,8 @@ import {
   type MilestoneListItem,
   type MilestonePerson,
   type MilestoneSignOffView,
+  type PendingChange,
+  type PendingChangeKind,
 } from "../../services/milestones/index.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
@@ -105,13 +113,16 @@ function named(entries: readonly string[]): string {
 
 /** spec-592 (ac-20): a paused milestone keeps its place and stage; the line says it is paused. */
 const pausedMark = (m: MilestoneListItem) => (m.paused ? " · paused" : "");
+/** "1 change needs a reason" / "N changes need a reason" (spec-593: the row pill's words). */
+const needReason = (n: number) => `${n} ${n === 1 ? "change needs" : "changes need"} a reason`;
 
 function listLine(slugs: Slugs, m: MilestoneListItem): string {
   const assignees = m.assignees.length > 0 ? ` · assignees: ${m.assignees.map(personName).join(", ")}` : "";
+  const reasons = m.pendingReasonCount > 0 ? ` · ${needReason(m.pendingReasonCount)}` : "";
   return (
     `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)}${pausedMark(m)} · ` +
     `Specs ${m.specsDone.done}/${m.specsDone.total} done · ${m.targetLabel} · ${m.statusText} · ` +
-    `owner: ${personName(m.owner)}${assignees}`
+    `owner: ${personName(m.owner)}${assignees}${reasons}`
   );
 }
 
@@ -264,8 +275,10 @@ function quoted(text: string): string {
 }
 
 function eventLine(slugs: Slugs, e: MilestoneHistoryEvent): string {
-  // t-25 (dec-16): a reason added after the scope change names who added it, by name only.
-  const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)})` : "";
+  // t-25 (dec-16): a reason added after the scope change names who added it, by name only;
+  // spec-593 (dec-5): and that a coding agent gave it, from the reason's own channel.
+  const fromAgent = e.reasonAddedChannel === "mcp" ? ", from a coding agent" : "";
+  const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)}${fromAgent})` : "";
   const reason = e.reason ? ` · reason: ${quoted(e.reason)}${addedLater}` : "";
   return `- ${minute(e.createdAt)} ${eventDetail(slugs, e)} · by ${e.actorName ?? "someone"} (${e.channel})${reason}`;
 }
@@ -421,7 +434,49 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...(m.originalPlan ? [m.originalPlan.text] : []),
     // spec-592 t-6 (dec-4, ac-14): one pointer to the burn-up view, from what this read holds.
     ...(m.startedAt ? [`Burn-up: get({ ref: "${msRefOf(slugs, m.handle)}", view: "burnup" })`] : []),
+    ...needsReasonLines(slugs, m),
   ];
+}
+
+// ── what still needs a reason (spec-593 t-4) ────────────────────────────────
+
+/** How many pending changes get a line of their own on get ms-N; the rest are counted. */
+const PENDING_NAMED_MAX = 20;
+
+const PENDING_WHAT: Readonly<Record<PendingChangeKind, string>> = {
+  spec_left: "left the milestone",
+  spec_joined: "joined the milestone",
+  spec_archived: "was archived",
+};
+
+/** What a pending change did, in the words the block and the `reason` verb's reply share. */
+export const pendingWhat = (kind: PendingChangeKind): string => PENDING_WHAT[kind];
+
+/** One pending change: its Spec (by ref; by handle once deleted), what happened, who, how and when. */
+function pendingLine(slugs: Slugs, p: PendingChange): string {
+  const spec = p.specId ? `ref: ${specRefOf(slugs, p.specHandle)}` : `${p.specHandle} (a deleted Spec)`;
+  return `- ${spec} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
+}
+
+/** The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id (std-10). */
+function needsReasonLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  const pending = m.pendingReasons;
+  if (pending.length === 0) return [];
+  const more = pending.length - PENDING_NAMED_MAX;
+  return [
+    `Needs a reason (${pending.length}):`,
+    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, p)),
+    ...(more > 0 ? [`… ${more} more not shown; they show here as these are answered.`] : []),
+    `Give one with milestone(verb: 'reason', ref: "${msRefOf(slugs, m.handle)}", spec: "spec-N", reason: "…") when you know why; ` +
+      `to undo a change instead, put the tag back with spec(verb: "update").`,
+  ];
+}
+
+/** The line get ms-N ends with while something needs a reason (the Overview's footer wording). */
+function needsReasonFooter(m: MilestoneDetail): string | null {
+  return m.pendingReasonCount > 0
+    ? `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each, or put a Spec back with \`spec update\` tags.`
+    : null;
 }
 
 /** The latest history and the pointer to the rest: always carried, whatever else the
@@ -476,14 +531,17 @@ export const milestoneContentView: ReadView = {
     // its pointer out of the response).
     const head = [...headLines(resolved.slugs, detail), ...factLines(detail)].join("\n");
     const history = historyLines(resolved.slugs, detail).join("\n");
+    // spec-593: the footer line rides last, guaranteed like the history.
+    const footer = needsReasonFooter(detail);
+    const tail = footer ? `${history}\n${footer}` : history;
     const body = bounded(
       head,
       bodyLines(resolved.slugs, detail),
       (n) =>
         `… ${n} more lines not shown — this milestone holds more than one response can carry. Read a section with get({ ref }) on its ref.`,
-      history.length + 1,
+      tail.length + 1,
     );
-    return `${body}\n${history}`;
+    return `${body}\n${tail}`;
   },
 };
 

@@ -206,7 +206,8 @@ describe("milestone update (ac-9, ac-39)", () => {
     expect(spec.annotations).toEqual({ title: "Milestone", readOnlyHint: false, destructiveHint: false });
     const verbs = (spec.schema.verb as unknown as { options: string[] }).options;
     // spec-592 dec-5: pause and unpause are agents' acts too; starting and the rest are not.
-    expect([...verbs].sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "unpause", "update"]);
+    // spec-593 dec-5: so is giving a scope change its reason.
+    expect([...verbs].sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "reason", "unpause", "update"]);
     // spec-591 t-7: reopening a Done milestone is a person's act too (ac-32).
     for (const people of ["start", "sign-off", "signoff", "accept", "done", "reopen"]) expect(verbs).not.toContain(people);
   });
