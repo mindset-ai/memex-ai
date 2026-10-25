@@ -5,8 +5,8 @@
 // What it pins:
 // - a paused member's `pause` is its latest `paused` row (byName, at, reason); an unpaused
 //   member's, and one paused then unpaused, is null — in Plan and in In progress;
-// - the cost (std-39): the pauses are ONE batched read (`latestPauseByDoc`) whatever the
-//   number of paused members, and none at all when no member is paused.
+// - the cost (std-39, spec-592 ac-20): the pauses ride the members statement the read already
+//   makes, so nothing paused, one paused and four paused members cost the same statements.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
@@ -142,7 +142,7 @@ async function countStatements<T>(fn: () => Promise<T>) {
 }
 
 describe("the member pauses' cost (std-39)", () => {
-  it("reads every paused member's pause in one statement, and none when nothing is paused (ac-42)", async () => {
+  it("reads every member's pause in the statements the read already makes, paused or not (ac-42)", async () => {
     tagAc(AC42);
     const specsOf = async (n: number) => Promise.all(Array.from({ length: n }, () => seedSpec(fx.memexId, { status: "build" })));
     const [none, one, four] = [await specsOf(2), await specsOf(2), await specsOf(5)];
@@ -158,8 +158,9 @@ describe("the member pauses' cost (std-39)", () => {
 
     expect(big.result!.specs.filter((sp) => sp.pause !== null)).toHaveLength(4);
     expect(small.result!.specs.filter((sp) => sp.pause !== null)).toHaveLength(1);
-    // One batched read for any number of paused members; nothing extra when none is.
-    expect(big.statements).toBe(small.statements);
-    expect(small.statements).toBe(idle.statements + 1);
+    // No statement of its own: a paused member costs what an unpaused one does.
+    expect(small.statements).toBe(idle.statements);
+    expect(big.statements).toBe(idle.statements);
+    expect(big.checkouts).toBe(idle.checkouts);
   });
 });
