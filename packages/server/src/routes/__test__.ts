@@ -615,7 +615,11 @@ testOnlyRouter.post("/seed-facet-scenario", async (c) => {
   const ballot = { verdict, none: false };
 
   const spec = await createDocDraft(memexId, "Facet Pills Spec", "Seeded for the pills journey.", "spec", undefined, undefined);
-  await updateDocStatus(memexId, spec.id, "build", { source: "rest" });
+  await updateDocStatus(memexId, spec.id, "build", {
+    source: "rest",
+    // std-32: a seeded write is still an attributed write.
+    ctx: { channel: "server", actorName: "e2e-seed" },
+  });
   const task = await createTask(memexId, spec.id, "Harden the auth guard", "Seeded balloted task.", undefined, undefined, {});
   await castTaskBallot(memexId, spec.id, task.id, ballot, {});
   const decision = await createDecision(memexId, spec.id, "A balloted decision", undefined, "human");
@@ -975,7 +979,9 @@ testOnlyRouter.post("/set-doc-status", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   const { memexId, docId, status } = parsed.data;
-  const result = await updateDocStatus(memexId, docId, status);
+  // std-32: a seeded write is still an attributed write (a member Spec's move writes
+  // milestone history, which refuses a missing channel, spec-592 dec-4).
+  const result = await updateDocStatus(memexId, docId, status, { ctx: { channel: "server", actorName: "e2e-seed" } });
   return c.json({ docId: result.id, status: result.status });
 });
 

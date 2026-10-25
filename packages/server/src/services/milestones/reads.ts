@@ -520,8 +520,14 @@ export function toHistoryEvent(row: HistoryRow): MilestoneHistoryEvent {
 
 type HistoryRow = Omit<MilestoneHistoryEvent, "pending">;
 
+// spec-592 dec-4 (ac-15): spec_phase_changed rows are burn-up data, not deliberate acts,
+// so the history and its counts leave them out; the burn-up view is their one reader.
 const historyWhere = (memexId: string, milestoneId: string) =>
-  and(eq(milestoneEvents.memexId, memexId), eq(milestoneEvents.milestoneId, milestoneId));
+  and(
+    eq(milestoneEvents.memexId, memexId),
+    eq(milestoneEvents.milestoneId, milestoneId),
+    ne(milestoneEvents.kind, "spec_phase_changed"),
+  );
 
 // The latest 10, with the full count from the same statement (the window runs before
 // LIMIT), through milestone_events (milestone_id, created_at).
