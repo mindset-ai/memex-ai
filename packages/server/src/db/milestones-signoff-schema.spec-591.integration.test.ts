@@ -228,10 +228,14 @@ describe("spec-591: the stage CHECK is the shared stage list", () => {
     // …) is a copy of the list; only packages/shared may hold one.
     const pairs = SHARED_STAGES.map(({ key, label }) => `\\b${key}['"]?\\s*[:,]\\s*(label:\\s*)?['"]${label}['"]`);
     const copy = new RegExp(pairs.join("|"));
-    // The one exemption: the build map's TASK status words, where in_progress is a task's
-    // status ("In progress"), not a milestone stage.
-    const TASK_STATUS_WORDS = "packages/ui/src/spec-map/buildMapLayout.ts";
-    expect(sourceFilesMatching(copy).filter((f) => f !== TASK_STATUS_WORDS)).toEqual([]);
+    // The exemptions, each a word that only looks like a stage: the build map's TASK status
+    // words (in_progress is a task's status, "In progress"), and the burn-up's Done series
+    // (spec-592 t-7: the Specs whose PHASE is Done, beside Reached Verify — not a stage).
+    const NOT_STAGE_WORDS = new Set([
+      "packages/ui/src/spec-map/buildMapLayout.ts",
+      "packages/ui/src/components/milestones/page/progress/burnup/BurnupChart.tsx",
+    ]);
+    expect(sourceFilesMatching(copy).filter((f) => !NOT_STAGE_WORDS.has(f))).toEqual([]);
   });
 
   it("the archive reason cap is defined once, in packages/shared (std-50)", () => {

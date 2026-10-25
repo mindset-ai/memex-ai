@@ -108,15 +108,17 @@ export type BindingReader = Pick<Tx, "select">;
 // THE BINDING RULE, stated once: a tag is bound to the milestone whose `milestones.tag_id`
 // it is (UNIQUE), in the same Memex, named by that milestone's documents row (archived
 // milestones included). Every read below selects these columns over this join and maps
-// them through toBound; none spells the rule a second way.
-const bindingColumns = {
+// them through toBound; none spells the rule a second way. Built per call, never at import:
+// the tag service imports this module, and suites that mock the schema without `milestones`
+// (the llm streaming routes) must still load it.
+const bindingColumns = () => ({
   tagId: milestones.tagId,
   milestoneId: milestones.documentId,
   handle: documents.handle,
   title: documents.title,
   archivedAt: documents.archivedAt,
-};
-const milestoneDocJoin = and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
+});
+const milestoneDocJoin = () => and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
 
 function toBound(r: { tagId: string; milestoneId: string; handle: string; title: string; archivedAt: Date | null }): BoundMilestone {
   return { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, title: r.title, archived: r.archivedAt !== null };
@@ -133,9 +135,9 @@ async function readBindings(
   // Postgres's 65,535-parameter limit for any realistic Memex. A catalogue that could
   // approach it should move to a join on tags.memex_id instead of an id list.
   const rows = await reader
-    .select(bindingColumns)
+    .select(bindingColumns())
     .from(milestones)
-    .innerJoin(documents, milestoneDocJoin)
+    .innerJoin(documents, milestoneDocJoin())
     .where(and(eq(milestones.memexId, memexId), inArray(milestones.tagId, [...new Set(tagIds)])));
   return new Map(rows.map((r) => [r.tagId, toBound(r)]));
 }
@@ -152,10 +154,10 @@ async function readSpecBindings(
   enabledOnly: boolean,
 ): Promise<BoundMilestone[]> {
   const base = reader
-    .select(bindingColumns)
+    .select(bindingColumns())
     .from(documentTags)
     .innerJoin(milestones, and(eq(milestones.memexId, documentTags.memexId), eq(milestones.tagId, documentTags.tagId)))
-    .innerJoin(documents, milestoneDocJoin)
+    .innerJoin(documents, milestoneDocJoin())
     .$dynamic();
   const scoped = enabledOnly
     ? base.innerJoin(memexes, and(eq(memexes.id, documentTags.memexId), eq(memexes.milestonesEnabled, true)))
