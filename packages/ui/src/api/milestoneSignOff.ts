@@ -26,6 +26,8 @@ export interface MilestoneDoneSummary {
   reopenCount: number;
   elapsedDays: number;
   activeDays: number;
+  /** spec-592 dec-3: whole days paused, from the frozen record; 0 for a record without them. */
+  pausedDays: number;
   /** Whole days from the done date to the target: positive early, negative late. */
   daysEarly: number;
   /** "3 days early" / "2 days late" / "On target". */
@@ -77,12 +79,17 @@ export interface MilestoneAcEvidenceNote {
   text: string;
 }
 
-/** dec-9: elapsed (Start → now, or the current Done), active (less time spent Done) and reopens. */
+/**
+ * dec-9: elapsed (Start → now, or the current Done), active (less time spent Done and,
+ * spec-592 dec-3, time paused; an overlap once), the paused days and reopens.
+ */
 export interface MilestoneTimeView {
   elapsedDays: number;
   activeDays: number;
   reopenCount: number;
-  /** "14 days, 11 active · reopened once". */
+  /** spec-592 dec-3: whole days paused (also left out of active); absent when none. */
+  pausedDays?: number;
+  /** "14 days, 11 active · reopened once" ("· paused 3 days" before the reopens when paused). */
   text: string;
 }
 

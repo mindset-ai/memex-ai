@@ -1,7 +1,7 @@
 // spec-592 t-4 — paused time is dead time, against a real database (dec-3 (i)):
-// - readPauseIntervals folds a milestone's `paused` / `unpaused` rows into pauses: a
-//   `paused` row inside an open pause (a re-pause) opens nothing new, and a pause still
-//   open has no end;
+// - readStageMovesAndPauses reads a milestone's stage moves and its pauses in ONE query
+//   (std-39): a `paused` row inside an open pause (a re-pause) opens nothing new, and a
+//   pause still open has no end;
 // - a milestone paused and then Marked done records pausedDays in its done_record, its
 //   active time leaves the pause out, and its Done read, record rows and Done tab row all
 //   say so; a pause still open at Mark done runs to that Done;
@@ -9,10 +9,12 @@
 // - a milestone never paused records no pausedDays (spec-591's record, unchanged), and its
 //   Done tab row reads 0.
 //
-// The pause service is spec-592 t-3's, so the pause here is written directly in the shape
-// that service writes (the milestone's documents.paused_at and its `paused` / `unpaused`
-// rows, created_at = the act's time). The clock is the database's: every backdate is
-// `now() - interval`, and Mark done stamps now(). std-37: a per-file Memex, unique tags.
+// The time cases pause and unpause through the real writer (t-3's pauseMilestone /
+// unpauseMilestone), then backdate the row each act just wrote (and, for the act that
+// opened the pause, documents.paused_at with it), so the reads are tied to what the writer
+// writes. The reader's own test writes its rows directly, to pin the folding rule on an
+// exact sequence. The clock is the database's: every backdate is `now() - interval`, and
+// Mark done stamps now(). std-37: a per-file Memex, unique tags.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -20,9 +22,9 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DoneRecord } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents, milestoneEvents } from "../../db/schema.js";
-import type { RequestCtx } from "../mutate.js";
-import { changeMilestoneStage, createMilestone, startMilestone } from "./index.js";
-import { readPauseIntervals } from "./done-record.js";
+import type { PauseCtx } from "../spec-pause.js";
+import { changeMilestoneStage, createMilestone, pauseMilestone, startMilestone, unpauseMilestone } from "./index.js";
+import { readStageMovesAndPauses } from "./done-record.js";
 import { getMilestone, getMilestoneList, type MilestoneDetail } from "./reads.js";
 import {
   cleanupMilestoneFixtures,
@@ -37,7 +39,7 @@ const AC_11 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-11";
 const AC_23 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-23";
 
 let fx: MilestoneFixtureMemex;
-let ctx: RequestCtx;
+let ctx: PauseCtx;
 
 beforeAll(async () => {
   fx = await seedMilestoneMemex("s592dtp");
@@ -101,6 +103,31 @@ async function pauseRow(m: Ms, kind: "paused" | "unpaused", hoursAgo: number): P
   });
 }
 
+/**
+ * Pause (or unpause) through the real writer, then move the row that act just wrote
+ * `hoursAgo` back; `opens` also moves documents.paused_at to it (the act that opened the
+ * pause wrote both with one timestamp, dec-3).
+ */
+async function act(m: Ms, kind: "paused" | "unpaused", hoursAgo: number, opens = false): Promise<void> {
+  const write = kind === "paused" ? pauseMilestone : unpauseMilestone;
+  await write(fx.memexId, m.handle, { reason: kind === "paused" ? "Waiting on the payments partner" : "Partner is back" }, ctx);
+  await runWithMemexId(fx.memexId, async () => {
+    const [row] = (await db.execute(sql`
+      UPDATE milestone_events SET created_at = now() - make_interval(hours => ${hoursAgo})
+       WHERE id = (SELECT e.id FROM milestone_events e
+                    WHERE e.milestone_id = ${m.id}::uuid AND e.kind = ${kind}
+                    ORDER BY e.created_at DESC, e.id DESC LIMIT 1)
+      RETURNING created_at`)) as unknown as Array<{ created_at: Date | string }>;
+    expect(row).toBeDefined();
+    if (opens) {
+      await db
+        .update(documents)
+        .set({ pausedAt: new Date(row.created_at) })
+        .where(and(eq(documents.id, m.id), eq(documents.memexId, fx.memexId)));
+    }
+  });
+}
+
 /** The Spec Done (directly: fixture setup), then Sign off and Mark done through the stage machine. */
 async function markDone(m: Ms): Promise<DoneRecord> {
   await runWithMemexId(fx.memexId, () =>
@@ -129,7 +156,7 @@ const H = 24;
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
-describe("readPauseIntervals (dec-3)", () => {
+describe("readStageMovesAndPauses (dec-3, std-39)", () => {
   it("opens a pause at the first `paused` row, ignores a re-pause inside it, and leaves the last one open", async () => {
     tagAc(AC_11);
     const m = await startedMilestone("intervals", 20);
@@ -137,7 +164,9 @@ describe("readPauseIntervals (dec-3)", () => {
     await pauseRow(m, "paused", 9 * H); // a re-pause ("Pause them"): no new interval
     await pauseRow(m, "unpaused", 7 * H);
     await pauseRow(m, "paused", 2 * H);
-    const intervals = await runWithMemexId(fx.memexId, () => readPauseIntervals(db, m.id));
+    const { moves, pauses: intervals } = await runWithMemexId(fx.memexId, () => readStageMovesAndPauses(db, m.id));
+    // Start writes no stage_changed row, so the moves are empty; the pause rows are not moves.
+    expect(moves).toEqual([]);
     expect(intervals).toHaveLength(2);
     const [first, open] = intervals;
     // -10 days → -7 days; each row's now() is its own statement's, so allow the seconds between.
@@ -155,9 +184,9 @@ describe("a paused milestone's time (dec-3 (i), ac-11, ac-23)", () => {
     tagAc(AC_23);
     // Started 10.5 days ago, paused from -6.25 to -3.25 days (with a re-pause inside it).
     const m = await startedMilestone("done", 10.5);
-    await pauseRow(m, "paused", 150);
-    await pauseRow(m, "paused", 140);
-    await pauseRow(m, "unpaused", 78);
+    await act(m, "paused", 150, true);
+    await act(m, "paused", 140); // a re-pause: a new row, paused_at kept
+    await act(m, "unpaused", 78);
     const record = await markDone(m);
     expect(record.time).toEqual({ elapsedDays: 10, activeDays: 7, reopenCount: 0, pausedDays: 3 });
 
@@ -174,7 +203,7 @@ describe("a paused milestone's time (dec-3 (i), ac-11, ac-23)", () => {
     tagAc(AC_11);
     tagAc(AC_23);
     const m = await startedMilestone("open-at-done", 10.5);
-    await pauseRow(m, "paused", 4 * H + 6); // 4.25 days ago, never unpaused
+    await act(m, "paused", 4 * H + 6, true); // 4.25 days ago, never unpaused
     const record = await markDone(m);
     expect(record.time).toEqual({ elapsedDays: 10, activeDays: 6, reopenCount: 0, pausedDays: 4 });
     expect(await doneRow(m.handle)).toMatchObject({ pausedDays: 4, activeDays: 6 });
@@ -184,7 +213,7 @@ describe("a paused milestone's time (dec-3 (i), ac-11, ac-23)", () => {
     tagAc(AC_11);
     const m = await startedMilestone("signoff", 8.5);
     await changeMilestoneStage(ctx, fx.memexId, m.handle, "sign_off");
-    await pauseRow(m, "paused", 2 * H + 6);
+    await act(m, "paused", 2 * H + 6, true);
     const detail = await read(m.id);
     expect(detail.time).toEqual({
       elapsedDays: 8,

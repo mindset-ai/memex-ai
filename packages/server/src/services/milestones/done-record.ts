@@ -83,7 +83,8 @@ type Span = readonly [start: number, end: number];
  * dec-9: elapsed (Start → `until`), active and the reopen count, in whole days. `until` is
  * the current Done for the record, or now for a live read; a milestone that is Done now
  * stops at its current Done ("Elapsed is Start → the current Done"), whatever `until` says.
- * Moves and pauses may arrive in any order.
+ * Moves and pauses may arrive in any order. `pauses` is required, so no caller can leave
+ * paused time out by omission (pass `[]` only where there truly are none).
  *
  * spec-592 dec-3 (i): active is elapsed less the UNION of every interval spent Done before
  * a reopen and every pause (an open pause runs to `until`; time paused before Start is
@@ -95,7 +96,7 @@ export function computeMilestoneTime(
   startedAt: Date,
   moves: readonly StageMove[],
   asOf: Date,
-  pauses: readonly PauseInterval[] = [],
+  pauses: readonly PauseInterval[],
 ): DoneRecord["time"] {
   const ordered = [...moves].sort((a, b) => a.at.getTime() - b.at.getTime());
   const last = ordered[ordered.length - 1];
@@ -151,20 +152,22 @@ function unionMs(spans: readonly Span[]): number {
 
 type Reader = Pick<Tx, "select">;
 
+/** spec-592 dec-3: a `paused` / `unpaused` row as pauseIntervalsOf folds it. */
+export interface PauseRow {
+  readonly kind: string;
+  readonly at: Date;
+}
+
 /**
- * spec-592 dec-3: the milestone's pauses, oldest first, from its `paused` / `unpaused` rows
- * (a handful; the same indexed shape as readStageMoves). A pause opens at the first
- * `paused` row while none is open (its created_at is documents.paused_at, which a re-pause
- * keeps) and ends at the next `unpaused` row. A `paused` row inside an open pause (a
- * re-pause, or dec-6's "Pause them") opens nothing new; an `unpaused` row with no open
- * pause ends nothing. The last pause has `end: null` while the milestone is still paused.
+ * spec-592 dec-3: a milestone's pauses, oldest first, folded from its `paused` / `unpaused`
+ * rows in time order. A pause opens at the first `paused` row while none is open (its
+ * created_at is documents.paused_at, which a re-pause keeps) and ends at the next
+ * `unpaused` row. A `paused` row inside an open pause (a re-pause, or dec-6's "Pause them")
+ * opens nothing new; an `unpaused` row with no open pause ends nothing; any other kind is
+ * skipped. The last pause has `end: null` while the milestone is still paused. Pure: the
+ * time reader here and the burn-up (t-6) fold the rows their own query read.
  */
-export async function readPauseIntervals(reader: Reader, milestoneId: string): Promise<PauseInterval[]> {
-  const rows = await reader
-    .select({ kind: milestoneEvents.kind, at: milestoneEvents.createdAt })
-    .from(milestoneEvents)
-    .where(and(eq(milestoneEvents.milestoneId, milestoneId), inArray(milestoneEvents.kind, ["paused", "unpaused"])))
-    .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
+export function pauseIntervalsOf(rows: readonly PauseRow[]): PauseInterval[] {
   const intervals: PauseInterval[] = [];
   let open: Date | null = null;
   for (const r of rows) {
@@ -177,13 +180,24 @@ export async function readPauseIntervals(reader: Reader, milestoneId: string): P
   return open !== null ? [...intervals, { start: open, end: null }] : intervals;
 }
 
+/** What a milestone's time is worked out from: its stage moves and (spec-592 dec-3) its pauses. */
+export interface MilestoneTimeRows {
+  readonly moves: StageMove[];
+  readonly pauses: PauseInterval[];
+}
+
+const TIME_KINDS = ["stage_changed", "paused", "unpaused"] as const;
+
 /**
- * The milestone's stage moves, oldest first, with each move's reason and who made it (a
- * handful of rows; indexed by milestone). The reads (t-6) name a reopen's reason from them.
+ * The milestone's stage moves, oldest first, with each move's reason and who made it, and
+ * its pauses (pauseIntervalsOf), from ONE query over its stage_changed, paused and unpaused
+ * rows (a handful; indexed by milestone), split in memory [per std-39]. The reads (t-6) name
+ * a reopen's reason from the moves.
  */
-export async function readStageMoves(reader: Reader, milestoneId: string): Promise<StageMove[]> {
+export async function readStageMovesAndPauses(reader: Reader, milestoneId: string): Promise<MilestoneTimeRows> {
   const rows = await reader
     .select({
+      kind: milestoneEvents.kind,
       from: milestoneEvents.fromValue,
       to: milestoneEvents.toValue,
       at: milestoneEvents.createdAt,
@@ -191,9 +205,14 @@ export async function readStageMoves(reader: Reader, milestoneId: string): Promi
       by: milestoneEvents.actorName,
     })
     .from(milestoneEvents)
-    .where(and(eq(milestoneEvents.milestoneId, milestoneId), eq(milestoneEvents.kind, "stage_changed")))
+    .where(and(eq(milestoneEvents.milestoneId, milestoneId), inArray(milestoneEvents.kind, [...TIME_KINDS])))
     .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id));
-  return rows.map((r) => ({ from: stageOf(r.from), to: stageOf(r.to), at: r.at, reason: r.reason, by: r.by }));
+  return {
+    moves: rows
+      .filter((r) => r.kind === "stage_changed")
+      .map((r) => ({ from: stageOf(r.from), to: stageOf(r.to), at: r.at, reason: r.reason, by: r.by })),
+    pauses: pauseIntervalsOf(rows),
+  };
 }
 
 function stageOf(value: unknown): string {
@@ -642,9 +661,8 @@ export async function buildDoneRecord(
   const { live, wontDo, archivedElsewhere, moved, removed, doneBeforeStart } = await readDescoped(tx, memexId, m);
   const open = await readOpenIssues(tx, memexId, live);
   const { originalPlan, owner, assignees } = await readPeopleAndPlan(tx, m.id);
-  const moves = await readStageMoves(tx, m.id);
   // spec-592 dec-3: a pause still open at Mark done runs to this Done.
-  const pauses = await readPauseIntervals(tx, m.id);
+  const { moves, pauses } = await readStageMovesAndPauses(tx, m.id);
   return {
     doneAt: doneAt.iso,
     originalPlan,

@@ -24,9 +24,8 @@ import {
   computeMilestoneTime,
   readDescoped,
   readIssuesOnSpecs,
-  readPauseIntervals,
   readSettledRows,
-  readStageMoves,
+  readStageMovesAndPauses,
   stillSettled,
   type Descoped,
   type IssueOnSpec,
@@ -67,7 +66,10 @@ export const ISSUE_PHASES: readonly string[] = ["build", "verify", "done"];
 
 // ── result shapes ───────────────────────────────────────────────────────────
 
-/** dec-9: elapsed (Start → now, or the current Done), active (less time spent Done) and reopens. */
+/**
+ * dec-9: elapsed (Start → now, or the current Done), active (less time spent Done and,
+ * spec-592 dec-3, time paused; an overlap once), the paused days and reopens.
+ */
 export interface MilestoneTimeView {
   elapsedDays: number;
   activeDays: number;
@@ -199,7 +201,7 @@ interface SinceDoneRow {
 /** What the stage adds to the read, read in its transaction. Null parts belong to other stages. */
 export interface StageParts {
   moves: StageMove[] | null;
-  /** spec-592 dec-3: the milestone's pauses, for its time; read beside the moves. */
+  /** spec-592 dec-3: the milestone's pauses, for its time; read with the moves, in the same one query. */
   pauses: PauseInterval[] | null;
   signOff: { descoped: Descoped; settled: SettledIssue[]; issues: IssueOnSpec[] } | null;
   sinceDone: SinceDoneRow[] | null;
@@ -213,8 +215,7 @@ export async function readStageParts(
   members: readonly StageMember[],
 ): Promise<StageParts> {
   if (m.stage !== "sign_off" && m.stage !== "done") return { moves: null, pauses: null, signOff: null, sinceDone: null };
-  const moves = await readStageMoves(tx, m.id);
-  const pauses = await readPauseIntervals(tx, m.id);
+  const { moves, pauses } = await readStageMovesAndPauses(tx, m.id);
   if (m.stage === "done") return { moves, pauses, signOff: null, sinceDone: await readSinceDone(tx, memexId, m) };
   const descoped = await readDescoped(tx, memexId, m);
   const settled = await readSettledRows(tx, m.id);
@@ -271,7 +272,7 @@ export function timeView(
   startedAt: Date | null,
   moves: StageMove[] | null,
   now: Date,
-  pauses: readonly PauseInterval[] | null = null,
+  pauses: readonly PauseInterval[] | null,
 ): MilestoneTimeView | null {
   if (!moves || !startedAt) return null;
   const t = computeMilestoneTime(startedAt, moves, now, pauses ?? []);

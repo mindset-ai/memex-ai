@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { computeMilestoneTime, type PauseInterval, type StageMove } from "./done-record.js";
+import { computeMilestoneTime, pauseIntervalsOf, type PauseInterval, type StageMove } from "./done-record.js";
 
 const AC_11 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-11";
 const AC_23 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-23";
@@ -112,8 +112,13 @@ describe("computeMilestoneTime with pause intervals (dec-3 (i))", () => {
 });
 
 describe("an unpaused milestone's time is unchanged (spec-591's result, byte-identical)", () => {
-  const unpaused: ReadonlyArray<{ moves: readonly StageMove[]; asOf: number }> = [
-    { moves: [move("in_progress", "sign_off", 10), move("sign_off", "done", 14)], asOf: 14 },
+  // spec-591's four cases (done-time.spec-591.test.ts) and the exact objects it pins.
+  const unpaused: ReadonlyArray<{ moves: readonly StageMove[]; asOf: number; spec591: object }> = [
+    {
+      moves: [move("in_progress", "sign_off", 10), move("sign_off", "done", 14)],
+      asOf: 14,
+      spec591: { elapsedDays: 14, activeDays: 14, reopenCount: 0 },
+    },
     {
       moves: [
         move("in_progress", "sign_off", 5),
@@ -126,17 +131,25 @@ describe("an unpaused milestone's time is unchanged (spec-591's result, byte-ide
         move("sign_off", "done", 25),
       ],
       asOf: 25,
+      spec591: { elapsedDays: 25, activeDays: 20, reopenCount: 2 },
     },
-    { moves: [move("in_progress", "sign_off", 4), move("sign_off", "done", 6)], asOf: 9 },
-    { moves: [move("done", "sign_off", 3.5), move("sign_off", "done", 2.25)], asOf: 4.9 },
+    {
+      moves: [move("in_progress", "sign_off", 4), move("sign_off", "done", 6)],
+      asOf: 9,
+      spec591: { elapsedDays: 6, activeDays: 6, reopenCount: 0 },
+    },
+    {
+      moves: [move("done", "sign_off", 3.5), move("sign_off", "done", 2.25)],
+      asOf: 4.9,
+      spec591: { elapsedDays: 4, activeDays: 3, reopenCount: 1 },
+    },
   ];
 
-  it.each(unpaused)("no pauses gives the same object as no pause argument, with no pausedDays key", ({ moves, asOf }) => {
+  it.each(unpaused)("no pauses gives spec-591's exact object, key for key, with no pausedDays key", ({ moves, asOf, spec591 }) => {
     tagAc(AC_11);
-    const before = computeMilestoneTime(at(0), moves, at(asOf));
-    const after = computeMilestoneTime(at(0), moves, at(asOf), []);
-    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
-    expect(after).not.toHaveProperty("pausedDays");
+    const t = computeMilestoneTime(at(0), moves, at(asOf), []);
+    expect(JSON.stringify(t)).toBe(JSON.stringify(spec591));
+    expect(t).not.toHaveProperty("pausedDays");
   });
 
   it("a pause shorter than a day reports no paused days, but its hours still leave active time", () => {
@@ -144,5 +157,27 @@ describe("an unpaused milestone's time is unchanged (spec-591's result, byte-ide
     const t = computeMilestoneTime(at(0), [], at(10.25), [pause(2, 2.5)]);
     expect(t).toEqual({ elapsedDays: 10, activeDays: 9, reopenCount: 0 });
     expect(t).not.toHaveProperty("pausedDays");
+  });
+});
+
+describe("pauseIntervalsOf (dec-3)", () => {
+  const row = (kind: string, days: number) => ({ kind, at: at(days) });
+
+  it("opens at the first `paused` row, ignores a re-pause inside it and a stray unpause, and leaves the last pause open", () => {
+    tagAc(AC_11);
+    const rows = [
+      row("unpaused", 1), // nothing open: ends nothing
+      row("paused", 2),
+      row("stage_changed", 3), // other kinds are skipped
+      row("paused", 4), // a re-pause ("Pause them"): no new interval
+      row("unpaused", 6),
+      row("paused", 9),
+    ];
+    expect(pauseIntervalsOf(rows)).toEqual([pause(2, 6), pause(9, null)]);
+  });
+
+  it("no rows, no pauses", () => {
+    tagAc(AC_11);
+    expect(pauseIntervalsOf([])).toEqual([]);
   });
 });
