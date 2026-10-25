@@ -731,7 +731,7 @@ jobs:
           echo "key=$prefix${ImageVersion}-${{ hashFiles('pnpm-lock.yaml') }}" >> "$GITHUB_OUTPUT"
       - name: Restore cached Playwright OS-dep packages
         id: apt-debs-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-debs-key.outputs.key }}
@@ -797,7 +797,7 @@ jobs:
       - name: Save OS-dep packages to the cache
         if: steps.apt-debs-collect.outputs.found == 'true'
         # Three shards race for one key; the losers log "Unable to reserve cache" and pass.
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-debs-key.outputs.key }}
