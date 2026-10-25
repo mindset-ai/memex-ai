@@ -7,8 +7,17 @@
 // t-31 item 29: a ruled row as in the prototype's ledger: the date in a narrow left
 // column, the sentence beside it with who, the reason and Add reason under it. A joining
 // or leaving Spec's handle is set in mono; the words are still eventText's, unchanged.
+//
+// spec-593 (dec-6, Design & UX § Scope changes list): the Spec handle links to the Spec's
+// page (std-10 path) while the Spec is still a document in this Memex (`specLinkable`, the
+// server's word), so a person can open it and undo the change by hand; plain text once it
+// moved away or was deleted. "Reason needed" and Add reason show only on a change the
+// server marks pending (`needsReason`). A reason given over MCP says it came from a coding
+// agent, read from the reason's own channel (std-34 cl-6) — never an MCP instruction.
 
+import { Link } from 'react-router-dom';
 import type { MilestoneHistoryEvent } from '../../../../../api/milestones';
+import { tenantPath } from '../../../../../utils/tenantUrl';
 import { eventText, needsReason, speaksForItself, whenText } from './historyText';
 
 export interface ScopeChangeEntryProps {
@@ -17,16 +26,39 @@ export interface ScopeChangeEntryProps {
   onAddReason: (event: MilestoneHistoryEvent, what: string) => void;
 }
 
-/** eventText's words, with a joining or leaving Spec's handle (which leads them) in mono. */
+/** The kinds whose words lead with the Spec that changed. */
+const LEADS_WITH_SPEC: ReadonlySet<MilestoneHistoryEvent['kind']> = new Set([
+  'spec_joined',
+  'spec_left',
+  'spec_archived',
+  'spec_restored',
+]);
+
+/** The Spec's handle in mono: a link to its page while it is in this Memex, else plain text. */
+function SpecHandle({ handle, linkable }: { handle: string; linkable: boolean }) {
+  if (!linkable) return <span className="font-mono">{handle}</span>;
+  return (
+    <Link to={tenantPath(`/specs/${handle}`)} className="font-mono text-accent hover:underline">
+      {handle}
+    </Link>
+  );
+}
+
+/** eventText's words, with the Spec's handle (which leads them) in mono, linked where it can be. */
 function What({ event, text }: { event: MilestoneHistoryEvent; text: string }) {
-  const handle = event.kind === 'spec_joined' || event.kind === 'spec_left' ? event.specHandle : null;
+  const handle = LEADS_WITH_SPEC.has(event.kind) ? event.specHandle : null;
   if (!handle || !text.startsWith(handle)) return <>{text}</>;
   return (
     <>
-      <span className="font-mono">{handle}</span>
+      <SpecHandle handle={handle} linkable={event.specLinkable} />
       {text.slice(handle.length)}
     </>
   );
+}
+
+/** ", from a coding agent" when the reason was given over MCP (std-34 cl-6); nothing otherwise. */
+function viaText(event: MilestoneHistoryEvent): string {
+  return event.reasonAddedChannel === 'mcp' ? ', from a coding agent' : '';
 }
 
 export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEntryProps) {
@@ -34,6 +66,7 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
   // spec-592 t-9: a pause line already names who and why ("Paused by …: <reason>"), so
   // neither is repeated under it.
   const ownLine = speaksForItself(event);
+  const asks = needsReason(event);
   return (
     <li
       data-testid="milestone-scope-change"
@@ -50,7 +83,7 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
           <span data-testid="milestone-scope-change-what" className="text-sm text-primary">
             <What event={event} text={what} />
           </span>
-          {canWrite && needsReason(event) && (
+          {canWrite && asks && (
             <button
               type="button"
               aria-label={`Add reason: ${what}`}
@@ -61,6 +94,11 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
             </button>
           )}
         </div>
+        {asks && (
+          <p data-testid="milestone-scope-change-reason-needed" className="text-xs text-status-warning-text/70">
+            Reason needed
+          </p>
+        )}
         {!ownLine && <p className="text-xs text-muted">by {event.actorName ?? 'someone'}</p>}
         {event.reason && !ownLine && (
           <p data-testid="milestone-scope-change-reason" className="whitespace-pre-line text-xs text-secondary">
@@ -69,7 +107,8 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
         )}
         {event.reason && event.reasonAddedByName && event.reasonAddedAt && (
           <p data-testid="milestone-scope-change-reason-added" className="text-xs text-muted">
-            added later by {event.reasonAddedByName},{' '}
+            added later by {event.reasonAddedByName}
+            {viaText(event)},{' '}
             <time dateTime={event.reasonAddedAt}>{whenText(event.reasonAddedAt)}</time>
           </p>
         )}
