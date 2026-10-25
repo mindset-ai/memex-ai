@@ -2720,6 +2720,35 @@ Ask before changing anything. First show me the existing Specs you would add and
       'It asks before writing because adding a Spec to a milestone is a tag change on that Spec, and Start, sign-off and AC acceptance stay with people. ' +
       'Portable per std-22: it names no path, language, framework or tool.',
   },
+  {
+    // spec-592 (ac-4, ac-25) — the re-rank follow-up. Ranking a milestone moves only the
+    // milestone; its Specs keep their board places. The Milestones page's re-rank note
+    // hands this prompt to a coding agent, which proposes a board order and applies it
+    // only on the person's go-ahead. Prose lives here, never in the page (std-23); the
+    // note passes the Memex's ref, the milestone's canonical ref and its new position.
+    // Portable (std-22): the only tools it names are Memex's own MCP tools, and the only
+    // refs it carries are the interpolated, fully qualified ones.
+    kind: 'prompt_button',
+    id: 'reorder-boards-after-rerank',
+    label: 'Copy prompt: reorder the boards to match',
+    text: `You are working in Memex ({memexRef}), with the Memex tools available.
+
+The milestone {milestoneRef} has just moved to priority {position} in this Memex's milestone list. Moving a milestone changes its rank only: its Specs kept their places on the boards. Bring the board order in line with the milestone order.
+
+1. Read the milestones in priority order with list({ of: 'milestones' }), then read each one (get on its ref) for its Specs that are not Done.
+2. Read the board: list_docs lists the Specs in board order, top first.
+3. Propose a board order that groups each milestone's not-Done Specs in milestone priority order, the highest priority first. Within a milestone, keep its Specs in the order they have now. Leave every Spec that is in no milestone where it is.
+4. Show me the proposed order, as the moves you would make, and wait for my go-ahead. Change nothing before it.
+5. On my go-ahead, apply it with spec({ verb: 'place', ref }) and one of \`after\`, \`before\` or \`top\`: each placement is relative to another Spec, or the top of the board. Pass \`refs\` to place a milestone's Specs as one group, in order. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
+
+Do not change any milestone's rank: a person has just set that order.`,
+    surfaces: ['milestones-rerank'],
+    rationale:
+      'spec-592 ac-4 / ac-25: after a re-rank, the Milestones page note offers this prompt so a coding agent can bring the board in line with the new milestone order. ' +
+      'Prose in the Scaffold per std-23, wired by id from the note with the Memex ref, the milestone ref and its new position as context. ' +
+      'It proposes and waits because the board order is shared by the whole team; it applies with relative placement only (never a position or key) and never re-ranks a milestone. ' +
+      'Portable per std-22: no path, language, framework or tool beyond the Memex tools.',
+  },
 ];
 
 // ──────────────────────────────────────────────────────────────────────────

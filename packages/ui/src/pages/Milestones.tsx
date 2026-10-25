@@ -32,6 +32,10 @@
 // The re-rank still reads the WHOLE list (its optimistic order is placed over every row);
 // only MilestoneList is handed the visible rows, so a move ranks against the visible
 // neighbour.
+//
+// spec-592 t-10 (Design & UX § The re-rank follow-up; ac-4, ac-25): the note after a
+// re-rank is RerankNote, which adds the Prompt Button that asks a coding agent to reorder
+// the boards to match. It shows only after a move that changed the order, as before.
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -41,6 +45,7 @@ import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitch
 import { NewMilestoneDialog } from '../components/milestones/NewMilestoneDialog';
 import { DoneList } from '../components/milestones/list/DoneList';
 import { MilestoneList } from '../components/milestones/list/MilestoneList';
+import { RerankNote } from '../components/milestones/list/RerankNote';
 import { StageFilterChips, useStageFilter } from '../components/milestones/list/StageFilterChips';
 import { useDoneMilestones, type DoneMilestones } from '../components/milestones/list/useDoneMilestones';
 import { useMilestoneList, type MilestoneListState } from '../components/milestones/list/useMilestoneList';
@@ -199,17 +204,7 @@ export function Milestones() {
             {ranking.error}
           </p>
         )}
-        {ranking.note && (
-          <div
-            data-testid="milestones-rerank-note"
-            className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-sm text-secondary"
-          >
-            <span>{ranking.note}</span>
-            <button type="button" onClick={ranking.dismissNote} className="text-xs text-muted hover:text-primary">
-              Dismiss
-            </button>
-          </div>
-        )}
+        {ranking.note && <RerankNote note={ranking.note} onDismiss={ranking.dismissNote} />}
 
         {state.status === 'loading' && <p className="text-sm text-muted">Loading milestones…</p>}
         {state.status === 'error' && (
