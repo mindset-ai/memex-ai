@@ -71,7 +71,10 @@ const DEFAULTS = {
   // longest single job allowance is 15 min, and this leaves room for queueing plus the rest
   // of the graph. Raising it costs wall-clock on a genuinely stuck run and nothing else —
   // the gate still fails CLOSED at the end, so a hung test suite never becomes a deploy.
-  pollTimeoutS: 2400,
+  //
+  // 2700s (45 min) since spec-592/593 (2026-10-25) raised the `ui` job to 30 minutes: the
+  // deploy-gate regression test holds this at 1.5x the longest job allowance.
+  pollTimeoutS: 2700,
   pollIntervalS: 15,
   intSmokeEnforce: "warn",
 };
