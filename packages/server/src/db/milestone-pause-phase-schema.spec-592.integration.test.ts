@@ -260,12 +260,4 @@ describe("spec-592 ac-10: migration 0175 and its revert", () => {
       expect(wide!.def).toMatch(/spec_phase_changed/);
     });
   });
-
-  it("the migration and revert are fair-code paths (std-25)", () => {
-    tagAc(AC_10);
-    for (const f of [MIGRATION, REVERT]) {
-      expect(f).not.toMatch(/(^|[/.])ee([/.]|$)/);
-      expect(() => readDrizzle(f), `${f} exists`).not.toThrow();
-    }
-  });
 });

@@ -5,8 +5,8 @@
 --      from (rest_ui from the page's Add reason, mcp from `milestone reason`), beside
 --      0168's reason_added_by_* / reason_added_at [std-32]. The row's own `channel` stays
 --      the scope change's. Nullable, NO default: catalogue-only, no rewrite, and rows from
---      before this file carry none (the page reads them as it always has). Code always
---      sets it on a new reason write; a test pins that.
+--      before this file carry none (the page reads them as it always has). spec-593
+--      t-2's addScopeChangeReason sets it on every new reason; its test pins that.
 --   2. milestone_events_reason_added_channel_valid: the activity-channel CHECK
 --      (activityChannelCheck in db/schema.ts). NULL passes, as for every nullable column.
 --   3. milestone_events_reason_added_channel_with_reason: the channel is set only when
