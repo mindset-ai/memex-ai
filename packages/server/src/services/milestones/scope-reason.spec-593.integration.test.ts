@@ -2,9 +2,10 @@
 // now also answers an archive, writes both rows of a move, and stamps the reason's own
 // channel. Every case runs through the module's public entry point.
 //
-// ac-11's "no longer pending" half is pending-reasons' read (spec-593 t-1, built in
-// parallel); this suite asserts the row the read is derived from. The pending half is
-// covered once t-1 has merged.
+// ac-11's "no longer pending" half is pending-reasons' read (spec-593 t-1): the last case
+// archives a member of a STARTED milestone and asserts the change is pending until its
+// reason is added, and not after (spec-593 t-3; the REST twin is
+// routes/milestones-pending.spec-593.integration.test.ts).
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { asc, eq, sql } from "drizzle-orm";
@@ -17,8 +18,17 @@ import type { RequestCtx } from "../mutate.js";
 import { archiveDoc } from "../documents.js";
 import { removeTagFromDoc, setTagOnDoc } from "../tags.js";
 import { ConflictError } from "../../types/errors.js";
-import { addScopeChangeReason, addSpecToMilestone, createMilestone, findMilestone } from "./index.js";
-import { cleanupMilestoneFixtures, seedMilestoneMemex, seedSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
+import {
+  addScopeChangeReason,
+  addSpecToMilestone,
+  createMilestone,
+  findMilestone,
+  getMilestone,
+  listMilestoneHistory,
+  readPendingReasons,
+  startMilestone,
+} from "./index.js";
+import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-593/acs/ac-${n}`;
 
@@ -442,5 +452,36 @@ describe("both rows of a move (ac-17)", () => {
     expect(err).toBeInstanceOf(ConflictError);
     expect(err!.code).toBe(SCOPE_REASON_EXISTS_CODE);
     expect((await onlyEvent(to.id, "spec_joined")).reasonAddedAt).toBeNull();
+  });
+});
+
+describe("a reason takes the change out of what still needs one (ac-11)", () => {
+  it("an archive of a started milestone's member is pending until its reason is added, and not after", async () => {
+    tagAc(AC(11));
+    const ctx: RequestCtx = { actorUserId: fx.actor.id, channel: "rest_ui" };
+    valueSeq += 1;
+    const ms = await createMilestone(ctx, fx.memexId, {
+      title: `Reasons 593 started ${valueSeq}`,
+      ownerUserId: fx.actor.id,
+      targetDate: "2027-03-01",
+      tag: { kind: "new", value: `reasons-593-started-${valueSeq}` },
+    });
+    const [archived, stays] = [await seedSpec(fx.memexId), await seedSpec(fx.memexId)];
+    await linkTag(fx.memexId, ms.tag.id, [archived.id, stays.id]);
+    await startMilestone(ctx, fx.memexId, ms.handle);
+    await archiveDoc(fx.memexId, archived.id, tagger);
+    const row = await onlyEvent(ms.id, "spec_archived");
+
+    const pendingIds = async () => ((await readPendingReasons(fx.memexId, [ms.id])).get(ms.id) ?? []).map((p) => p.eventId);
+    expect(await pendingIds()).toEqual([row.id]);
+    expect((await getMilestone(fx.memexId, ms.id))!.pendingReasonCount).toBe(1);
+
+    await addScopeChangeReason(web, fx.memexId, ms.handle, row.id, "Replaced by the new import");
+
+    expect(await pendingIds()).toEqual([]);
+    expect((await getMilestone(fx.memexId, ms.id))!.pendingReasonCount).toBe(0);
+    const history = await listMilestoneHistory(fx.memexId, ms.id);
+    expect(history.events.find((e) => e.id === row.id)).toMatchObject({ pending: false, reasonAddedChannel: "rest_ui" });
+    expect((await listMilestoneHistory(fx.memexId, ms.id, { needsReason: true })).total).toBe(0);
   });
 });

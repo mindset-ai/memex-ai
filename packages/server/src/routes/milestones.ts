@@ -8,7 +8,7 @@
 //   POST   /                        create (bind a new or an existing tag)
 //   GET    /:handle                 one milestone: need, references, ACs, Specs, facts, latest history
 //   PATCH  /:handle                 update title / owner / assignees / target / references
-//   GET    /:handle/history         a page of history (?page=&pageSize=)
+//   GET    /:handle/history         a page of history (?page=&pageSize=&needsReason=, spec-593)
 //   GET    /:handle/burnup          the burn-up (spec-592 t-6): a started milestone only
 //   POST   /:handle/acs             add a milestone AC
 //   PATCH  /:handle/acs/:ac         edit milestone AC ac-N
@@ -193,6 +193,13 @@ function positiveIntQuery(raw: string | undefined, field: string): number | unde
   return Number(raw);
 }
 
+/** `true` / `false`, or absent (false). Anything else is refused, never read as false. */
+function booleanQuery(raw: string | undefined, field: string): boolean {
+  if (raw === undefined || raw.length === 0 || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new ValidationError(`'${field}' must be true or false`);
+}
+
 // ── reads ───────────────────────────────────────────────────────────────────
 
 // spec-591 (dec-10, ac-25): no stage is Priorities (every milestone not Done, ranked);
@@ -205,20 +212,31 @@ milestonesRouter.get("/", async (c) => {
   return c.json({ milestones: list.items, stage: list.stage, doneCount: list.doneCount });
 });
 
+// spec-593 t-3 (Architecture §5, std-7): the page's two milestone reads resolve a LIVE
+// milestone only. An archived one is the same 404 as an unknown handle, another Memex's
+// milestone or a Memex the caller cannot see (the page already showed the ordinary not-found
+// for it; MCP's ref resolver refuses it too). The detail ships without the service's
+// `pendingReasons` entries: the page needs only `pendingReasonCount` and each history event's
+// `pending`, and MCP (spec-593 t-4) reads the service, not this route, so the entries' event
+// ids and actor snapshots would be a second, unused representation of the same set.
 milestonesRouter.get("/:handle", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  const head = await findMilestone(memexId, c.req.param("handle"));
   const detail = await getMilestone(memexId, head.id);
   if (!detail) throw new NotFoundError(`Milestone ${head.handle} not found`);
-  return c.json(detail);
+  const { pendingReasons: _entries, ...wire } = detail;
+  return c.json(wire);
 });
 
+// `?needsReason=true`: only the changes still needing a reason, paged like the full history
+// (the banner's "Show them" turns it on). Every event carries `pending` and `specLinkable`.
 milestonesRouter.get("/:handle/history", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  const head = await findMilestone(memexId, c.req.param("handle"));
   const page = positiveIntQuery(c.req.query("page"), "page");
   const pageSize = positiveIntQuery(c.req.query("pageSize"), "pageSize");
-  return c.json(await listMilestoneHistory(memexId, head.id, { page, pageSize }));
+  const needsReason = booleanQuery(c.req.query("needsReason"), "needsReason");
+  return c.json(await listMilestoneHistory(memexId, head.id, { page, pageSize, needsReason }));
 });
 
 // spec-592 t-6 (dec-4): the burn-up, derived on read by the one function MCP's
@@ -341,11 +359,14 @@ milestonesRouter.post("/:handle/specs", async (c) => {
   return c.json(result);
 });
 
-// t-25 / dec-15 / dec-16: a spec_joined or spec_left recorded without a reason (a plain
-// tag write) is given one later from the page's Scope changes list. The event is named by
-// the id the history read returns; the service refuses another milestone's or Memex's
-// event as not found (std-7), another kind (400) and a reason already there (409), and
-// stamps who added it and when from restCtx. No MCP verb: reasons are added on the page.
+// t-25 / dec-15 / dec-16: a spec_joined, spec_left or spec_archived recorded without a
+// reason (a plain tag write, an archive) is given one later from the page's Scope changes
+// list (spec-593 dec-5 admits the archive). The event is named by the id the history read
+// returns; the service refuses another milestone's or Memex's event as not found (std-7),
+// another kind (400) and a reason already there (409), and stamps who added it, when, and
+// from where (restCtx: rest_ui). The leaving row of a move writes its paired spec_joined
+// row too, so both milestones read the reason. Agents give the same reason through the
+// `milestone` tool's `reason` verb (spec-593 t-4), which calls the same service.
 milestonesRouter.post("/:handle/history/:eventId/reason", async (c) => {
   const memexId = await writableMilestonesMemex(c);
   const body = await objectBody(c, ["reason"], "Adding a reason to a scope change");
