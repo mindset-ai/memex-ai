@@ -253,13 +253,20 @@ function settledOutcome(value: unknown): string {
  * line of its own, so each run of them, with the spaces around it, becomes one space.
  */
 function oneLine(text: string): string {
-  return text.replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
+  // Every whitespace run, Unicode line and paragraph separators and NEL included (JS \s
+  // has no U+0085), as the Scaffold's own oneLine: no character may start a second line.
+  return text.replace(/[\s\u0085]+/g, " ").trim();
+}
+
+/** User text inside a "…" on one line: a `"` in it becomes `'`, so it can't close the quote early. */
+function quoted(text: string): string {
+  return `"${oneLine(text).replace(/"/g, "'")}"`;
 }
 
 function eventLine(slugs: Slugs, e: MilestoneHistoryEvent): string {
   // t-25 (dec-16): a reason added after the scope change names who added it, by name only.
   const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)})` : "";
-  const reason = e.reason ? ` · reason: "${oneLine(e.reason)}"${addedLater}` : "";
+  const reason = e.reason ? ` · reason: ${quoted(e.reason)}${addedLater}` : "";
   return `- ${minute(e.createdAt)} ${eventDetail(slugs, e)} · by ${e.actorName ?? "someone"} (${e.channel})${reason}`;
 }
 
@@ -389,8 +396,8 @@ function stageHeadLines(m: MilestoneDetail): string[] {
 function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
   if (!m.paused) return [];
   const { at, byName, reason } = m.paused;
-  const quoted = reason ? `"${oneLine(reason)}"` : null;
-  const lead = milestonePauseText({ at, byName: byName ? oneLine(byName) : null, reason: quoted }, new Date());
+  const why = reason ? quoted(reason) : null;
+  const lead = milestonePauseText({ at, byName: byName ? oneLine(byName) : null, reason: why }, new Date());
   if (m.unpausedSpecs.length === 0) return [lead, MILESTONE_PAUSE_PROSE.nothingToOffer];
   const ref = msRefOf(slugs, m.handle);
   return [
