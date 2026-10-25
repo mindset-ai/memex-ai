@@ -14,12 +14,14 @@
 //      Plan is still open at Start), ordered by (created_at, id). stage_changed is read beside
 //      the kinds dec-4 names for the time header's active days (Done-to-reopen intervals are
 //      dead time, dec-9), in the same statement, so it costs no query of its own;
-//   3. the Specs the series can mention, by primary key and document_tags (memex_id, tag_id):
-//      the original plan's, those the rows name, and the current members — with whether each
-//      is a member now and done-before-start.ts's predicate against this milestone's own
-//      started_at, decided in SQL.
-// Nothing here writes, so nothing goes through mutate() (std-8). Cost is constant in the
-// size of the Memex: it grows only with this milestone's own rows (~4 per member Spec).
+//   3. the Specs the series can mention — the original plan's, those the rows name, and the
+//      current members (document_tags_memex_tag_idx) — as ONE id array probed through
+//      documents_pkey, with whether each is a member now and done-before-start.ts's predicate
+//      against this milestone's own started_at, decided in SQL.
+// Nothing here writes, so nothing goes through mutate() (std-8). Each statement is an index
+// probe keyed by this milestone (pinned by EXPLAIN in burnup.spec-592.integration): the cost
+// grows with this milestone's own rows (~4 per member Spec) and Specs, never with the rest
+// of the Memex.
 //
 // Not started (Plan): there is no original plan and no Start, so there is no burn-up; the read
 // is refused with a sentence both surfaces show. The Milestones switch is the callers' check
@@ -154,7 +156,11 @@ async function readBurnupSpecs(
   ids: readonly string[],
 ): Promise<BurnupSpecRow[]> {
   const tagged = sql`EXISTS (SELECT 1 FROM ${documentTags} WHERE ${documentTags.memexId} = ${documents.memexId} AND ${documentTags.tagId} = ${milestone.tagId}::uuid AND ${documentTags.docId} = ${documents.id})`;
-  const memberIds = sql`(SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.memexId} = ${memexId}::uuid AND ${documentTags.tagId} = ${milestone.tagId}::uuid)`;
+  // ONE id array, probed through documents_pkey: the ids the plan and the rows name, plus the
+  // current members from document_tags (memex_id, tag_id). An `id IN (…) OR id IN (subquery)`
+  // here planned as a hashed SubPlan inside the OR — a scan of every document in the Memex.
+  const named = ids.length > 0 ? sql`ARRAY[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]` : sql`ARRAY[]::uuid[]`;
+  const memberIds = sql`ARRAY(SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.memexId} = ${memexId}::uuid AND ${documentTags.tagId} = ${milestone.tagId}::uuid)`;
   return tx
     .select({
       id: documents.id,
@@ -169,7 +175,7 @@ async function readBurnupSpecs(
       and(
         eq(documents.memexId, memexId),
         eq(documents.docType, "spec"),
-        ids.length > 0 ? or(inArray(documents.id, [...ids]), sql`${documents.id} IN ${memberIds}`) : sql`${documents.id} IN ${memberIds}`,
+        sql`${documents.id} = ANY(${named} || ${memberIds})`,
       ),
     );
 }

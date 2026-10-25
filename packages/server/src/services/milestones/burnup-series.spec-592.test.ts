@@ -193,6 +193,52 @@ describe("spec-592 t-6: the burn-up series (pure)", () => {
     expect(series(b, "done")).toEqual(done);
   });
 
+  it.each([
+    {
+      name: "with no later recorded change, a rejoining Spec is in its current status",
+      events: [
+        phase("spec-1", at(1), "draft", "build"),
+        ev("spec_left", at(2), "spec-1"),
+        ev("spec_joined", at(4), "spec-1"),
+      ],
+      inScope: [1, 0, 0, 1, 1],
+      reachedVerify: [0, 0, 0, 1, 1],
+      current: { inScope: 1, reachedVerify: 1, done: 0 },
+    },
+    {
+      name: "with a later recorded change, a rejoining Spec is in that change's `from`",
+      events: [
+        phase("spec-1", at(1), "draft", "build"),
+        ev("spec_left", at(2), "spec-1"),
+        ev("spec_joined", at(3), "spec-1"),
+        phase("spec-1", at(5, 10), "done", "verify"),
+      ],
+      inScope: [1, 0, 1, 1, 1],
+      reachedVerify: [0, 0, 1, 1, 1],
+      current: { inScope: 1, reachedVerify: 1, done: 0 },
+    },
+  ])("a Spec that leaves and rejoins: $name (its moves while out are not recorded)", ({ events, inScope, reachedVerify, current }) => {
+    tagAc(AC6);
+    tagAc(AC13);
+    const b = burnup({ plan: ["spec-1"], specs: [spec("spec-1", "verify")], events });
+    expect(series(b, "inScope")).toEqual(inScope);
+    expect(series(b, "reachedVerify")).toEqual(reachedVerify);
+    // The page's meters read the Spec's current status; the last point agrees with them.
+    expect(b.current).toEqual(current);
+  });
+
+  it("a Spec that joins already Done and is reopened later counts from its join", () => {
+    tagAc(AC6);
+    tagAc(AC13);
+    const b = burnup({
+      plan: ["spec-1"],
+      specs: [spec("spec-1"), spec("spec-2", "build")],
+      events: [ev("spec_joined", at(2), "spec-2"), phase("spec-2", at(4), "done", "build")],
+    });
+    expect(series(b, "inScope")).toEqual([1, 2, 2, 2, 2]);
+    expect(series(b, "done")).toEqual([0, 1, 1, 0, 0]);
+  });
+
   it("Reached Verify never sits below Done, and Done never above scope", () => {
     tagAc(AC6);
     const specs = [spec("spec-1", "done"), spec("spec-2", "verify"), spec("spec-3", "build")];

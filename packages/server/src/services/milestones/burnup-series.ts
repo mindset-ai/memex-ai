@@ -10,9 +10,14 @@
 //     (done-before-start.ts), decided in SQL and passed in as `doneBeforeStart`. A member at
 //     Start that is not in the original plan was left out of it for exactly that reason, so it
 //     stays out until its first recorded phase change (a reopen), when the reads count it too.
-//   - A Spec's phase at an instant is its last recorded spec_phase_changed row's `to`; before
-//     its first row, that row's `from`; with no row, its current status (for a Spec since
-//     hard-deleted, the status its spec_left row kept).
+//   - A Spec's phase at an instant is its last recorded spec_phase_changed row's `to`; from the
+//     moment it is in the milestone (Start, and again on every join or restore) until its next
+//     recorded row, that row's `from`; with no later row, its current status (for a Spec since
+//     hard-deleted, the status its spec_left row kept). Moves made while out of the milestone
+//     write no row here, so the phase is re-derived on each entry, never carried over.
+//   - A Spec that joins after Start already Done, and is reopened later, counts from its join
+//     (orchestrator's call, spec-592 t-6 review): when a joiner reached Done is not recorded, so
+//     only a Spec that entered Done before Start (the SQL predicate) is left out.
 //   - Reached Verify = in scope and Verify or Done; Done = in scope and Done (dec-1): the phase
 //     ON that day, so a Spec moved back drops off the same day.
 //   - One point per UTC calendar day (spec-590 dec-6) from Start to today, or to done_at for a
@@ -231,6 +236,11 @@ function ordered(rows: readonly BurnupEventRow[]): BurnupEventRow[] {
 interface Track {
   readonly handle: string;
   readonly title: string | null;
+  /** The Spec's in-window spec_phase_changed rows, oldest first, and how many are applied. */
+  readonly phaseRows: readonly BurnupEventRow[];
+  cursor: number;
+  /** Its phase with no recorded change to say: current status, or its spec_left snapshot's. */
+  readonly fallback: string | null;
   member: boolean;
   phase: string | null;
   excluded: boolean;
@@ -281,13 +291,27 @@ function startTrack(
   const first = scopeRows[0];
   const memberAtStart = inPlan || (first ? first.kind === "spec_left" || first.kind === "spec_archived" : spec?.member === true);
   const hasPhases = phaseRows.length > 0;
-  const phase = hasPhases ? phaseOf(phaseRows[0]!.fromValue) : (spec?.status ?? valueOf(left?.fromValue, "status"));
+  const fallback = spec?.status ?? valueOf(left?.fromValue, "status");
   // Left out of the original plan while a member at Start ⇒ Done before Start: out until it
   // moves. With no recorded move, the SQL predicate decides (as the progress meters do).
   const excluded = hasPhases ? memberAtStart && !inPlan : !inPlan && spec?.doneBeforeStart === true;
   const handle = spec?.handle ?? plan.find((s) => s.id === key)?.handle ?? own[0]?.specHandle ?? key;
   const title = spec?.title ?? valueOf(left?.fromValue, "title");
-  return { handle, title, member: memberAtStart, phase, excluded, inScope: memberAtStart && !excluded, open: null, segments: [] };
+  const track = { handle, title, phaseRows, cursor: 0, fallback, member: memberAtStart, excluded, open: null, segments: [] };
+  const phase = phaseOnEntry(track);
+  return { ...track, phase, inScope: memberAtStart && !excluded };
+}
+
+/**
+ * dec-4: a Spec's phase from the moment it is in the milestone (Start, a join, a restore) until
+ * its next recorded change is that change's `from`; with no later change, its current status
+ * (for a Spec since hard-deleted, the status its spec_left row kept). Applied on EVERY entry,
+ * not once at Start: a Spec's moves while out of the milestone write no row here, so the phase
+ * it left with is stale by the time it rejoins.
+ */
+function phaseOnEntry(t: Pick<Track, "phaseRows" | "cursor" | "fallback">): string | null {
+  const next = t.phaseRows[t.cursor];
+  return next ? phaseOf(next.fromValue) : t.fallback;
 }
 
 function closeSegment(t: Track, atMs: number, untilMs: number, stillOpen: boolean): void {
@@ -314,10 +338,13 @@ function apply(t: Track, row: BurnupEventRow, untilMs: number): BurnupChange | n
   const was = t.inScope;
   const fromPhase = t.phase;
   if (row.kind === "spec_phase_changed") {
+    t.cursor += 1;
     t.phase = phaseOf(row.toValue);
     t.excluded = false;
   } else {
+    const wasMember = t.member;
     t.member = row.kind === "spec_joined" || row.kind === "spec_restored";
+    if (t.member && !wasMember) t.phase = phaseOnEntry(t);
   }
   t.inScope = t.member && !t.excluded;
   if (was && (!t.inScope || t.phase !== fromPhase)) closeSegment(t, at, untilMs, false);

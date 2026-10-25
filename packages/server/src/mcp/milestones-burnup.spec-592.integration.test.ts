@@ -159,6 +159,23 @@ describe("spec-592 t-6: get(view: 'burnup') over MCP", () => {
     expect(lines.find((l) => l.startsWith(`- ref: ${specRef(b.handle)} `))).toContain("left the milestone");
   });
 
+  it("a Done milestone's series ends at its Done day, and its header says when it was Done", async () => {
+    tagAc(AC(14));
+    const ms = await milestone([await seedSpec(fx.memexId)], { daysAgo: 6 });
+    const doneAt = new Date(Date.now() - 2 * DAY);
+    await runWithMemexId(fx.memexId, () =>
+      db
+        .update(milestones)
+        .set({ stage: "done", doneAt, doneRecord: {} })
+        .where(and(eq(milestones.memexId, fx.memexId), eq(milestones.documentId, ms.id))),
+    );
+    const t = text(await call(fx.actor.id, "get", { ref: ms.ref, view: "burnup" }));
+    const day = doneAt.toISOString().slice(0, 10);
+    const start = new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10);
+    expect(t).toContain(`Series: one point a day, ${start} → ${day}; the axis runs to ${day}.`);
+    expect(t).toContain(`Done ${day} · target 2099-12-31`);
+  });
+
   it("is a view on the existing get tool, and the default read carries only a pointer line to it", async () => {
     tagAc(AC(14));
     const get = toolManifest.find((e) => e.name === "get")!;

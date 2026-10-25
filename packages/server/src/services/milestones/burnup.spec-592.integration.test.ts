@@ -158,12 +158,21 @@ async function richMilestone(): Promise<Seeded> {
   return ms;
 }
 
-// Records what reaches Postgres (phase-history.spec-592's counter): every statement leaves
-// postgres-js as sqlClient.unsafe or inside sqlClient.begin; the RLS seam's set_config and
-// the transaction's own begin are plumbing, not the read's work.
-async function recordStatements<T>(fn: () => Promise<T>): Promise<{ result: T; statements: string[] }> {
-  const statements: string[] = [];
+interface Captured {
+  query: string;
+  params: unknown[];
+}
+
+// Captures what reaches Postgres, text and parameters (phase-history.spec-592's counter,
+// spec-593's pending-reasons-index capture): every statement leaves postgres-js as
+// sqlClient.unsafe or inside sqlClient.begin; the RLS seam's set_config and the transaction's
+// own begin are plumbing, not the read's work.
+async function capture<T>(fn: () => Promise<T>): Promise<{ result: T; statements: Captured[] }> {
+  const statements: Captured[] = [];
   const plumbing = /^\s*(SELECT set_config\(|begin\b)/i;
+  const record = (args: unknown[]) => {
+    if (!plumbing.test(String(args[0]))) statements.push({ query: String(args[0]), params: (args[1] as unknown[]) ?? [] });
+  };
   type Unsafe = (...args: unknown[]) => unknown;
   type Tx = postgres.TransactionSql;
   const originalBegin = sqlClient.begin.bind(sqlClient) as unknown as (cb: (tx: Tx) => unknown) => Promise<unknown>;
@@ -172,13 +181,13 @@ async function recordStatements<T>(fn: () => Promise<T>): Promise<{ result: T; s
     originalBegin(async (tx) => {
       const txUnsafe = tx.unsafe.bind(tx) as Unsafe;
       tx.unsafe = ((...args: unknown[]) => {
-        if (!plumbing.test(String(args[0]))) statements.push(String(args[0]));
+        record(args);
         return txUnsafe(...args);
       }) as never;
       return cb(tx);
     })) as never);
   const unsafe = vi.spyOn(sqlClient, "unsafe").mockImplementation(((...args: unknown[]) => {
-    if (!plumbing.test(String(args[0]))) statements.push(String(args[0]));
+    record(args);
     return originalUnsafe(...args);
   }) as never);
   try {
@@ -188,6 +197,71 @@ async function recordStatements<T>(fn: () => Promise<T>): Promise<{ result: T; s
     begin.mockRestore();
     unsafe.mockRestore();
   }
+}
+
+const RANGE_IDX = "milestone_events_milestone_id_created_at_idx";
+/** The one index each table's scans must use; any other index of that table is a competitor. */
+const TARGETS: ReadonlyArray<{ prefix: string; target: string }> = [
+  { prefix: "milestone_events_", target: RANGE_IDX },
+  { prefix: "documents_", target: "documents_pkey" },
+];
+const competitor = (name: string) => TARGETS.some((t) => name.startsWith(t.prefix) && name !== t.target);
+
+/**
+ * EXPLAIN a captured statement with its own parameters, in a transaction that rolls back, with
+ * enable_seqscan off (spec-593's recipe: on near-empty test tables the planner's choice between
+ * equally cheap paths is noise). Each competing milestone_events or documents index the planner
+ * reaches for is dropped, inside that same transaction, until it must use the target (the
+ * (milestone_id, created_at) range; documents_pkey) or fall back to a scan. The DDL never commits.
+ */
+async function explain(stmt: Captured): Promise<string> {
+  let plan = "";
+  await sqlClient
+    .begin(async (tx) => {
+      await tx.unsafe("SET LOCAL enable_seqscan = off");
+      for (let i = 0; i < 8; i++) {
+        const rows = (await tx.unsafe(`EXPLAIN ${stmt.query}`, stmt.params as never[])) as unknown as Array<Record<string, string>>;
+        plan = rows.map((r) => Object.values(r)[0]).join("\n");
+        const other = [...plan.matchAll(/Index (?:Only )?Scan using (\S+)|Bitmap Index Scan on (\S+)/g)]
+          .map((m) => (m[1] ?? m[2])!)
+          .find(competitor);
+        if (!other) break;
+        // A unique constraint's index goes with its constraint (and, rolled back, comes back).
+        const [owner] = (await tx.unsafe(
+          `SELECT conname, conrelid::regclass::text AS tbl FROM pg_constraint WHERE conindid = $1::regclass`,
+          [other],
+        )) as unknown as Array<{ conname: string; tbl: string }>;
+        await tx.unsafe(owner ? `ALTER TABLE ${owner.tbl} DROP CONSTRAINT "${owner.conname}" CASCADE` : `DROP INDEX "${other}"`);
+      }
+      throw new Error("rollback");
+    })
+    .catch((err: Error) => {
+      if (err.message !== "rollback") throw err;
+    });
+  return plan;
+}
+
+interface ScanNode {
+  line: string;
+  /** The index the node uses; null when it is not an index scan. */
+  index: string | null;
+  /** The node's own `Index Cond:` line ("" when it has none). */
+  cond: string;
+}
+
+/** Every scan node on `table` in a plan (a bitmap scan names its index on its child node). */
+function scansOn(plan: string, table: string): ScanNode[] {
+  const lines = plan.split("\n");
+  const onTable = new RegExp(`Scan.* on ${table}(\\s|$)`);
+  return lines.flatMap((line, at): ScanNode[] => {
+    if (!onTable.test(line)) return [];
+    const node = line.includes("Bitmap Heap Scan") ? lines.findIndex((l, i) => i > at && l.includes("Bitmap Index Scan on ")) : at;
+    const target = lines[node] ?? line;
+    const name = /Index (?:Only )?Scan using (\S+)|Bitmap Index Scan on (\S+)/.exec(target);
+    const next = lines.findIndex((l, i) => i > node && l.includes("->"));
+    const own = lines.slice(node + 1, next < 0 ? undefined : next);
+    return [{ line, index: name ? (name[1] ?? name[2] ?? null) : null, cond: own.find((l) => l.includes("Index Cond:"))?.trim() ?? "" }];
+  });
 }
 
 describe("spec-592 t-6: readBurnup", () => {
@@ -225,10 +299,33 @@ describe("spec-592 t-6: readBurnup", () => {
   it("one read is three statements, ONE of them on milestone_events, and none writes", async () => {
     tagAc(AC13);
     const ms = await richMilestone();
-    const { statements } = await recordStatements(() => readBurnup(fx.memexId, ms, { now: NOW }));
+    const { statements } = await capture(() => readBurnup(fx.memexId, ms, { now: NOW }));
     expect(statements).toHaveLength(3);
-    expect(statements.filter((s) => /\bmilestone_events\b/i.test(s))).toHaveLength(1);
-    expect(statements.every((s) => /^\s*select\b/i.test(s))).toBe(true);
+    expect(statements.filter((s) => /\bmilestone_events\b/i.test(s.query))).toHaveLength(1);
+    expect(statements.every((s) => /^\s*select\b/i.test(s.query))).toBe(true);
+  });
+
+  it("EXPLAIN: the events read probes (milestone_id, created_at); the Specs read probes by key, never Memex-wide", async () => {
+    tagAc(AC13);
+    const ms = await richMilestone();
+    const { statements } = await capture(() => readBurnup(fx.memexId, ms, { now: NOW }));
+
+    const events = statements.find((s) => /from "milestone_events"/i.test(s.query))!;
+    const eventsPlan = await explain(events);
+    const eventScans = scansOn(eventsPlan, "milestone_events");
+    expect(eventScans.length, eventsPlan).toBeGreaterThan(0);
+    for (const scan of eventScans) {
+      expect(scan.index, eventsPlan).toBe(RANGE_IDX);
+      expect(scan.cond, eventsPlan).toMatch(/milestone_id = /);
+    }
+
+    const specs = statements.find((s) => /from "documents" where/i.test(s.query) && /"doc_type"/.test(s.query))!;
+    const specsPlan = await explain(specs);
+    expect(specsPlan).not.toMatch(/Seq Scan/);
+    const docScans = scansOn(specsPlan, "documents");
+    expect(docScans.length, specsPlan).toBeGreaterThan(0);
+    for (const scan of docScans) expect(scan.index, specsPlan).toBe("documents_pkey");
+    expect(specsPlan).toContain("document_tags_memex_tag_idx");
   });
 
   it("refuses a milestone in Plan with the sentence both surfaces show", async () => {

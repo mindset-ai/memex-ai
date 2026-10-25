@@ -77,7 +77,8 @@ function headerLines(ref: string, b: MilestoneBurnup, page: number, pageCount: n
     `Now: ${plural(c.inScope, "Spec", "Specs")} in scope · ${c.reachedVerify} reached Verify · ${c.done} Done`,
     targetLine(b),
     `Time: ${days(time.elapsedDays)} elapsed · ${time.activeDays} active · paused ${days(time.pausedDays)}`,
-    `Series: one point a day, ${b.range.start} → ${b.range.today}; the axis runs to ${b.range.end}.`,
+    // The last point's day: today, or done_at's day for a Done milestone.
+    `Series: one point a day, ${b.range.start} → ${b.points[b.points.length - 1]?.date ?? b.range.start}; the axis runs to ${b.range.end}.`,
     ...(b.empty ? ["No Specs in scope on any day."] : []),
   ];
 }
