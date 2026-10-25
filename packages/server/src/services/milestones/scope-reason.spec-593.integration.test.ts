@@ -1,0 +1,354 @@
+// spec-593 t-2 (dec-5, dec-6; ac-11, ac-17) — addScopeChangeReason, the one reason write,
+// now also answers an archive, writes both rows of a move, and stamps the reason's own
+// channel. Every case runs through the module's public entry point.
+//
+// ac-11's "no longer pending" half is pending-reasons' read (spec-593 t-1, built in
+// parallel); this suite asserts the row the read is derived from. The pending half is
+// covered once t-1 has merged.
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { asc, eq } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
+import { SCOPE_REASON_EXISTS_CODE } from "@memex/shared";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { milestoneEvents, type MilestoneEvent } from "../../db/schema.js";
+import { bus, type ChangeEvent } from "../bus.js";
+import type { RequestCtx } from "../mutate.js";
+import { archiveDoc } from "../documents.js";
+import { removeTagFromDoc, setTagOnDoc } from "../tags.js";
+import { ConflictError } from "../../types/errors.js";
+import { addScopeChangeReason, addSpecToMilestone, createMilestone, findMilestone } from "./index.js";
+import { cleanupMilestoneFixtures, seedMilestoneMemex, seedSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-593/acs/ac-${n}`;
+
+let fx: MilestoneFixtureMemex;
+/** The scope change's own actor (who tagged, moved or archived the Spec). */
+let tagger: RequestCtx;
+/** A person adding a reason on the page. */
+let web: RequestCtx;
+/** The same person adding a reason through a coding agent. */
+let agent: RequestCtx;
+let captured: ChangeEvent[] = [];
+let unsubscribe: () => void = () => {};
+
+beforeAll(async () => {
+  fx = await seedMilestoneMemex("msreason593");
+  tagger = { actorUserId: fx.actor.id, channel: "in_app_agent" };
+  web = { actorUserId: fx.member.id, channel: "rest_ui" };
+  agent = { actorUserId: fx.member.id, channel: "mcp" };
+  unsubscribe = bus.subscribe({ memexId: fx.memexId }, (e) => captured.push(e));
+});
+
+afterEach(() => {
+  captured = [];
+});
+
+afterAll(async () => {
+  unsubscribe();
+  await cleanupMilestoneFixtures();
+});
+
+let valueSeq = 0;
+
+async function newMilestone() {
+  valueSeq += 1;
+  const ms = await createMilestone({ actorUserId: fx.actor.id, channel: "rest_ui" }, fx.memexId, {
+    title: `Reasons 593 ${valueSeq}`,
+    ownerUserId: fx.actor.id,
+    tag: { kind: "new", value: `reasons-593-${valueSeq}` },
+  });
+  const head = await findMilestone(fx.memexId, ms.handle);
+  return { ...ms, head };
+}
+
+async function eventsOf(milestoneId: string): Promise<MilestoneEvent[]> {
+  return runWithMemexId(fx.memexId, async () =>
+    db
+      .select()
+      .from(milestoneEvents)
+      .where(eq(milestoneEvents.milestoneId, milestoneId))
+      .orderBy(asc(milestoneEvents.createdAt), asc(milestoneEvents.id)),
+  );
+}
+
+async function onlyEvent(milestoneId: string, kind: MilestoneEvent["kind"]): Promise<MilestoneEvent> {
+  const rows = (await eventsOf(milestoneId)).filter((e) => e.kind === kind);
+  expect(rows, `${kind} rows`).toHaveLength(1);
+  return rows[0];
+}
+
+async function eventById(id: string): Promise<MilestoneEvent> {
+  const [row] = await db.select().from(milestoneEvents).where(eq(milestoneEvents.id, id));
+  return row;
+}
+
+/** A Spec on milestone `from`, moved to `to` by one plain tag write (dec-15: no reason). */
+async function reasonlessMove() {
+  const from = await newMilestone();
+  const to = await newMilestone();
+  const spec = await seedSpec(fx.memexId);
+  await setTagOnDoc(tagger, fx.memexId, spec.id, from.head.tag, fx.actor.id);
+  await setTagOnDoc(tagger, fx.memexId, spec.id, to.head.tag, fx.actor.id);
+  const left = await onlyEvent(from.id, "spec_left");
+  const joined = await onlyEvent(to.id, "spec_joined");
+  // done-record.ts's pairing: same Spec, same created_at, on another milestone.
+  expect(joined.specId).toBe(left.specId);
+  expect(joined.createdAt.getTime()).toBe(left.createdAt.getTime());
+  expect(left.reason).toBeNull();
+  expect(joined.reason).toBeNull();
+  return { from, to, spec, left, joined };
+}
+
+function milestoneUpdates(): ChangeEvent[] {
+  return captured.filter((e) => e.entity === "milestone" && e.action === "updated");
+}
+
+/** The columns a reason added later writes; everything else on the row is the scope change's. */
+function scopeChangeOwn(row: MilestoneEvent) {
+  const {
+    reason: _r,
+    reasonAddedByUserId: _u,
+    reasonAddedByName: _n,
+    reasonAddedAt: _a,
+    reasonAddedChannel: _c,
+    ...own
+  } = row;
+  return own;
+}
+
+describe("an archive takes a reason added later (ac-11)", () => {
+  it("writes reason, reason_added_by_*, reason_added_at and reason_added_channel onto a reason-less spec_archived", async () => {
+    tagAc(AC(11));
+    const ms = await newMilestone();
+    const spec = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, spec.id, ms.head.tag, fx.actor.id);
+    await archiveDoc(fx.memexId, spec.id, tagger);
+    const archived = await onlyEvent(ms.id, "spec_archived");
+    expect(archived.reason).toBeNull();
+    captured = [];
+
+    const out = await addScopeChangeReason(web, fx.memexId, ms.handle, archived.id, "  Superseded by the new import  ");
+
+    const after = await eventById(archived.id);
+    expect(after).toMatchObject({
+      reason: "Superseded by the new import",
+      reasonAddedByUserId: fx.member.id,
+      reasonAddedByName: fx.member.name,
+      reasonAddedChannel: "rest_ui",
+    });
+    expect(after.reasonAddedAt).toBeInstanceOf(Date);
+    // The archive's own actor, channel, kind, values and time are untouched (std-32).
+    expect(scopeChangeOwn(after)).toEqual(scopeChangeOwn(archived));
+    expect(after).toMatchObject({ actorUserId: fx.actor.id, channel: "in_app_agent" });
+    expect(out.event).toMatchObject({
+      id: archived.id,
+      kind: "spec_archived",
+      reason: "Superseded by the new import",
+      reasonAddedByName: fx.member.name,
+      reasonAddedChannel: "rest_ui",
+    });
+    expect(out.paired).toBeNull();
+
+    const updates = milestoneUpdates();
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({
+      docId: ms.id,
+      payload: { handle: ms.handle, changed: ["scope_change_reason"], spec: spec.handle, kind: "spec_archived" },
+    });
+  });
+
+  it("refuses an archive recorded with its reason (won't do) with the 409", async () => {
+    tagAc(AC(11));
+    const ms = await newMilestone();
+    const spec = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, spec.id, ms.head.tag, fx.actor.id);
+    await archiveDoc(fx.memexId, spec.id, tagger, "Not worth it", { via: "wont_do" });
+    const archived = await onlyEvent(ms.id, "spec_archived");
+    const err = await addScopeChangeReason(web, fx.memexId, ms.handle, archived.id, "Again").then(
+      () => null,
+      (e: unknown) => e as ConflictError,
+    );
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err!.code).toBe(SCOPE_REASON_EXISTS_CODE);
+    expect(await eventById(archived.id)).toMatchObject({ reason: "Not worth it", reasonAddedAt: null, reasonAddedChannel: null });
+  });
+});
+
+describe("the reason's own channel (std-32, std-34 cl-6)", () => {
+  it("stamps rest_ui from the page and mcp from an agent; the scope change keeps its own channel", async () => {
+    tagAc(AC(11));
+    tagAc(AC(17));
+    const a = await reasonlessMove();
+    const b = await reasonlessMove();
+
+    await addScopeChangeReason(web, fx.memexId, a.from.handle, a.left.id, "Typed on the page");
+    await addScopeChangeReason(agent, fx.memexId, b.from.handle, b.left.id, "Given by an agent");
+
+    for (const id of [a.left.id, a.joined.id]) {
+      expect(await eventById(id)).toMatchObject({ reasonAddedChannel: "rest_ui", channel: "in_app_agent" });
+    }
+    for (const id of [b.left.id, b.joined.id]) {
+      expect(await eventById(id)).toMatchObject({ reasonAddedChannel: "mcp", channel: "in_app_agent" });
+    }
+  });
+
+  it("every reason this service writes carries a channel beside reason_added_at", async () => {
+    tagAc(AC(11));
+    const ms = await newMilestone();
+    const spec = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, spec.id, ms.head.tag, fx.actor.id);
+    await removeTagFromDoc(tagger, fx.memexId, spec.id, ms.head.tag.id);
+    const joined = await onlyEvent(ms.id, "spec_joined");
+    const left = await onlyEvent(ms.id, "spec_left");
+    await addScopeChangeReason(web, fx.memexId, ms.handle, joined.id, "Joined for the launch");
+    await addScopeChangeReason(agent, fx.memexId, ms.handle, left.id, "Dropped after review");
+
+    const reasoned = (await eventsOf(ms.id)).filter((e) => e.reasonAddedAt !== null);
+    expect(reasoned).toHaveLength(2);
+    for (const row of reasoned) expect(row.reasonAddedChannel, row.kind).not.toBeNull();
+  });
+
+  it("refuses a ctx with no channel before anything is written", async () => {
+    tagAc(AC(11));
+    const { from, left, joined } = await reasonlessMove();
+    const err = await addScopeChangeReason({ actorUserId: fx.member.id }, fx.memexId, from.handle, left.id, "How?").then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err?.message).toMatch(/channel/);
+    expect(await eventById(left.id)).toMatchObject({ reason: null, reasonAddedChannel: null });
+    expect(await eventById(joined.id)).toMatchObject({ reason: null, reasonAddedChannel: null });
+  });
+});
+
+describe("both rows of a move (ac-17)", () => {
+  it("writes the reason, attributed, onto the paired spec_joined in the same transaction", async () => {
+    tagAc(AC(17));
+    const { from, to, spec, left, joined } = await reasonlessMove();
+    captured = [];
+
+    const out = await addScopeChangeReason(web, fx.memexId, from.handle, left.id, "Belongs with the launch work");
+
+    const [l, j] = [await eventById(left.id), await eventById(joined.id)];
+    for (const row of [l, j]) {
+      expect(row).toMatchObject({
+        reason: "Belongs with the launch work",
+        reasonAddedByUserId: fx.member.id,
+        reasonAddedByName: fx.member.name,
+        reasonAddedChannel: "rest_ui",
+      });
+    }
+    // reason_added_at is the DB's now(), the transaction's start time: one transaction
+    // wrote both rows, so they share it to the microsecond.
+    expect(j.reasonAddedAt!.getTime()).toBe(l.reasonAddedAt!.getTime());
+    // Neither scope change's own columns moved.
+    expect(scopeChangeOwn(l)).toEqual(scopeChangeOwn(left));
+    expect(scopeChangeOwn(j)).toEqual(scopeChangeOwn(joined));
+
+    expect(out.event).toMatchObject({ id: left.id, kind: "spec_left", reason: "Belongs with the launch work" });
+    expect(out.paired).toMatchObject({
+      milestone: { id: to.id, handle: to.handle },
+      event: { id: joined.id, kind: "spec_joined", reason: "Belongs with the launch work", reasonAddedChannel: "rest_ui" },
+    });
+
+    // milestone/updated for EACH milestone touched (std-8), attributed to the adder.
+    const updates = milestoneUpdates();
+    expect(updates.map((e) => e.docId).sort()).toEqual([from.id, to.id].sort());
+    for (const e of updates) {
+      expect(e).toMatchObject({ actorUserId: fx.member.id, channel: "rest_ui" });
+      expect(e.payload).toMatchObject({ changed: ["scope_change_reason"], spec: spec.handle });
+    }
+  });
+
+  it("two concurrent adds on the leaving row: one winner, a 409 for the other, both rows carry the winner's reason", async () => {
+    tagAc(AC(17));
+    const { from, left, joined } = await reasonlessMove();
+    const results = await Promise.allSettled([
+      addScopeChangeReason(web, fx.memexId, from.handle, left.id, "From the first tab"),
+      addScopeChangeReason(agent, fx.memexId, from.handle, left.id, "From an agent"),
+    ]);
+    const won = results.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof addScopeChangeReason>>> => r.status === "fulfilled",
+    );
+    const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(lost[0].reason).toBeInstanceOf(ConflictError);
+    expect((lost[0].reason as ConflictError).code).toBe(SCOPE_REASON_EXISTS_CODE);
+    const winner = won[0].value.event;
+    for (const id of [left.id, joined.id]) {
+      expect(await eventById(id)).toMatchObject({
+        reason: winner.reason,
+        reasonAddedChannel: winner.reasonAddedChannel,
+      });
+    }
+  });
+
+  it("two moves in opposite directions, answered at once, never deadlock (one lock order, std-39 cl-2)", async () => {
+    tagAc(AC(17));
+    const a = await newMilestone();
+    const b = await newMilestone();
+    const pairs: Array<{ handle: string; left: MilestoneEvent }> = [];
+    for (let i = 0; i < 4; i += 1) {
+      const there = i % 2 === 0 ? [a, b] : [b, a];
+      const spec = await seedSpec(fx.memexId);
+      await setTagOnDoc(tagger, fx.memexId, spec.id, there[0].head.tag, fx.actor.id);
+      await setTagOnDoc(tagger, fx.memexId, spec.id, there[1].head.tag, fx.actor.id);
+      const left = (await eventsOf(there[0].id)).filter((e) => e.kind === "spec_left" && e.specId === spec.id);
+      expect(left).toHaveLength(1);
+      pairs.push({ handle: there[0].handle, left: left[0] });
+    }
+    const results = await Promise.allSettled(
+      pairs.map((p, i) => addScopeChangeReason(i % 2 === 0 ? web : agent, fx.memexId, p.handle, p.left.id, `Reason ${i}`)),
+    );
+    expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+  });
+
+  it("does not overwrite a reason the joining row already has; writes the leaving row alone", async () => {
+    tagAc(AC(17));
+    const { from, to, left, joined } = await reasonlessMove();
+    await addScopeChangeReason(agent, fx.memexId, to.handle, joined.id, "Said on the other milestone");
+    captured = [];
+
+    const out = await addScopeChangeReason(web, fx.memexId, from.handle, left.id, "Said here");
+
+    expect(await eventById(joined.id)).toMatchObject({ reason: "Said on the other milestone", reasonAddedChannel: "mcp" });
+    expect(await eventById(left.id)).toMatchObject({ reason: "Said here", reasonAddedChannel: "rest_ui" });
+    expect(out.paired).toBeNull();
+    expect(milestoneUpdates().map((e) => e.docId)).toEqual([from.id]);
+  });
+
+  it("a plain untag (a spec_left with no pair) writes its one row", async () => {
+    tagAc(AC(17));
+    const ms = await newMilestone();
+    const spec = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, spec.id, ms.head.tag, fx.actor.id);
+    await removeTagFromDoc(tagger, fx.memexId, spec.id, ms.head.tag.id);
+    const left = await onlyEvent(ms.id, "spec_left");
+    captured = [];
+
+    const out = await addScopeChangeReason(web, fx.memexId, ms.handle, left.id, "Dropped for now");
+
+    expect(out.paired).toBeNull();
+    expect(await eventById(left.id)).toMatchObject({ reason: "Dropped for now", reasonAddedChannel: "rest_ui" });
+    expect(milestoneUpdates().map((e) => e.docId)).toEqual([ms.id]);
+  });
+
+  it("Move here carries its reason on both rows, so neither takes another", async () => {
+    tagAc(AC(17));
+    const from = await newMilestone();
+    const to = await newMilestone();
+    const spec = await seedSpec(fx.memexId);
+    await setTagOnDoc(tagger, fx.memexId, spec.id, from.head.tag, fx.actor.id);
+    await addSpecToMilestone(tagger, fx.memexId, to.head, spec.handle, "Given at the move", fx.actor.id);
+    const left = await onlyEvent(from.id, "spec_left");
+    const err = await addScopeChangeReason(web, fx.memexId, from.handle, left.id, "Another").then(
+      () => null,
+      (e: unknown) => e as ConflictError,
+    );
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err!.code).toBe(SCOPE_REASON_EXISTS_CODE);
+    expect((await onlyEvent(to.id, "spec_joined")).reasonAddedAt).toBeNull();
+  });
+});
