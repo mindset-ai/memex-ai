@@ -348,7 +348,13 @@ async function milestoneNumberedPast(t: Tenant, who: Person, beyond: Tenant): Pr
 }
 
 describe("not found, never forbidden (std-7)", () => {
-  const routes = (handle: string) => [`/milestones/${handle}`, `/milestones/${handle}/history`, `/milestones/${handle}/history?needsReason=true`];
+  // The burn-up route (spec-592 t-6) answers an archived milestone the same way.
+  const routes = (handle: string) => [
+    `/milestones/${handle}`,
+    `/milestones/${handle}/history`,
+    `/milestones/${handle}/history?needsReason=true`,
+    `/milestones/${handle}/burnup`,
+  ];
 
   it("another Memex's milestone, an archived one and an unknown handle are the same 404 as a handle that names nothing", async () => {
     tagAc(AC(12));

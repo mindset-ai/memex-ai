@@ -568,7 +568,9 @@ export const historyColumns = {
  * their rows through this one function.
  */
 export function toHistoryEvent(row: HistoryRow, pendingIds?: ReadonlySet<string>): MilestoneHistoryEvent {
-  return { ...row, pending: pendingIds?.has(row.id) ?? false };
+  // The pending set is read in its own statement, a moment before the rows: a row that has
+  // gained a reason since is never shown as pending (no Add reason that would 409).
+  return { ...row, pending: row.reason === null && (pendingIds?.has(row.id) ?? false) };
 }
 
 type HistoryRow = Omit<MilestoneHistoryEvent, "pending">;
@@ -779,8 +781,9 @@ async function pendingHistoryPage(
       .where(and(historyWhere(memexId, milestoneId), inArray(milestoneEvents.id, [...pendingIds])))
       .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id)),
   );
-  const events = rows.slice((page - 1) * pageSize, page * pageSize).map((row) => toHistoryEvent(row, pendingIds));
-  return toHistoryPage(events, rows.length, page, pageSize);
+  const stillPending = rows.filter((row) => row.reason === null);
+  const events = stillPending.slice((page - 1) * pageSize, page * pageSize).map((row) => toHistoryEvent(row, pendingIds));
+  return toHistoryPage(events, stillPending.length, page, pageSize);
 }
 
 function toHistoryPage(

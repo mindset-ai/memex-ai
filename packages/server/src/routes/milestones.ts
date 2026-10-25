@@ -241,10 +241,11 @@ milestonesRouter.get("/:handle/history", async (c) => {
 
 // spec-592 t-6 (dec-4): the burn-up, derived on read by the one function MCP's
 // view 'burnup' also calls (readBurnup). Read access, the same gates as the history; the page
-// fetches it only from the In progress view. A milestone in Plan is the service's 400.
+// fetches it only from the In progress view. A milestone in Plan is the service's 400. An
+// archived milestone is the same 404 as on the detail and history routes (std-7, spec-593 ac-12).
 milestonesRouter.get("/:handle/burnup", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  const head = await findMilestone(memexId, c.req.param("handle"));
   return c.json(await readBurnup(memexId, head));
 });
 

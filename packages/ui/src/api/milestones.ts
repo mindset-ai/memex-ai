@@ -544,7 +544,7 @@ export async function fetchMilestoneList(stage?: MilestoneStage): Promise<Milest
   return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
 }
 
-/** One milestone by handle (`ms-N`), archived ones included (with archivedAt). */
+/** One milestone by handle (`ms-N`). An archived milestone is a 404 (spec-593 ac-12). */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');
 }
