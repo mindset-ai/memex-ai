@@ -300,7 +300,7 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     renderPage('/milestones?stage=in_progress');
     await waitFor(() => expect(rows()).toHaveLength(2));
 
-    await user.click(within(rows()[1]!).getByRole('button', { name: 'Re-order Lantern payouts' }));
+    await user.click(within(rows()[1]!).getByRole('button', { name: 'Actions for Lantern payouts' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-4', { before: 'ms-1' });
     expect(rowTitles()).toEqual(['Lantern payouts', 'Northwind launch']);
@@ -314,7 +314,7 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     await waitFor(() => expect(rows()).toHaveLength(3));
 
     // Juniper export (#5), the last Plan row; In progress #1 sits above every Plan row, hidden.
-    await user.click(within(rows()[2]!).getByRole('button', { name: 'Re-order Juniper export' }));
+    await user.click(within(rows()[2]!).getByRole('button', { name: 'Actions for Juniper export' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move to top' }));
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-5', { before: 'ms-2' });
     expect(rowTitles()).toEqual(['Juniper export', 'Harbour billing', 'Quarry search']);
@@ -326,7 +326,7 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => expect(rows()).toHaveLength(5));
-    await user.click(within(rows()[4]!).getByRole('button', { name: 'Re-order Juniper export' }));
+    await user.click(within(rows()[4]!).getByRole('button', { name: 'Actions for Juniper export' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move to top' }));
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-5', { top: true });
     expect(rowRanks()).toEqual(['1', '2', '3', '4', '5']);
@@ -338,8 +338,9 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     const user = userEvent.setup();
     renderPage('/milestones?stage=plan');
     await waitFor(() => expect(rows()).toHaveLength(3));
-    await user.click(within(rows()[0]!).getByRole('button', { name: 'Re-order Harbour billing' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down']);
+    await user.click(within(rows()[0]!).getByRole('button', { name: 'Actions for Harbour billing' }));
+    // spec-592 t-9: Pause milestone follows the move items.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone']);
     await user.click(screen.getByRole('menuitem', { name: 'Move down' }));
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-2', { after: 'ms-3' });
   });

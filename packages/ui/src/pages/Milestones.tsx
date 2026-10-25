@@ -239,6 +239,8 @@ export function Milestones() {
               <MilestoneList
                 items={filter.visible}
                 canWrite={canWrite}
+                // spec-592 t-9: a row's pause / unpause reads the list again, not only on the bus echo.
+                onChanged={reload}
                 // While filtered, Move to top means the top of the visible list, as every other move is relative to the visible rows.
                 onMove={(item, target) =>
                   void ranking.move(

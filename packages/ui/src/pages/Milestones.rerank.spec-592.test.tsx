@@ -111,7 +111,7 @@ function renderPage() {
 }
 
 async function moveToTop(user: ReturnType<typeof userEvent.setup>, title: string) {
-  await user.click(screen.getByRole('button', { name: `Re-order ${title}` }));
+  await user.click(screen.getByRole('button', { name: `Actions for ${title}` }));
   await user.click(screen.getByRole('menuitem', { name: 'Move to top' }));
 }
 
