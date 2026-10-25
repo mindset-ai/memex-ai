@@ -4,6 +4,7 @@
 // note, "Done before this milestone started, not counted" (dec-2, ac-14).
 //
 // t-30 item 23: each Spec is the page's SpecRow (phase glyph, handle above title, phase pill).
+// spec-591 t-22: a paused one carries the shared Paused pill (SpecRow's `pause`).
 
 import type { MilestoneSpecView } from '../../../../../api/milestones';
 import { tenantPath } from '../../../../../utils/tenantUrl';
@@ -35,6 +36,7 @@ export function SpecPhaseGroups({ specs }: { specs: readonly MilestoneSpecView[]
                   phase={s.phase}
                   linkTo={tenantPath(`/specs/${s.handle}`)}
                   detail={s.note ?? undefined}
+                  pause={s.pause}
                 />
               ))}
             </ul>

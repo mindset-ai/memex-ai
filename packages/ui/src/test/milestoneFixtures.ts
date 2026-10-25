@@ -31,6 +31,8 @@ export function memberSpec(
     note: null,
     // spec-592: not paused.
     pausedAt: null,
+    // spec-591 t-22: no pause of its own to show.
+    pause: null,
     ...overrides,
   };
 }

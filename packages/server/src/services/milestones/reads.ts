@@ -41,7 +41,8 @@
 //     Specs' AC state follows in the same transaction, a fixed four statements for all of
 //     them (dec-2), and it is not read while Done;
 //   - Sign off and Done add their stage reads (stage-reads.ts) in the same transaction,
-//     and, after it, the paused leftovers' pauses (one query, only when one is paused);
+//     and, after it, every paused member's pause (one query, only when one is paused; read
+//     in every stage since t-22, for the Spec rows' Paused pill);
 //   - the Done record is the milestones row's done_record, read with the head (dec-10);
 //   - the listing (list-reads.ts) takes a stage: Priorities (no stage) leaves Done out,
 //     `done` lists Done milestones newest first with their counts read from done_record in
@@ -88,12 +89,13 @@ import {
   type MilestoneStage,
 } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
+import type { PauseInfo } from "../spec-pause.js";
 import { readMilestoneAcs, type MilestoneAcView } from "./ac-reads.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
 import { doneRecordColumn } from "./done-record.js";
 import {
   doneView,
-  readLeftoverPauses,
+  readMemberPauses,
   readStageParts,
   signOffView,
   timeView,
@@ -201,6 +203,12 @@ export interface MilestoneSpecView {
   note: string | null;
   /** spec-589: when the Spec's own pause began; null when not paused (the pause dialog's offer, spec-592). */
   pausedAt: Date | null;
+  /**
+   * spec-591 t-22: the Spec's own latest pause (spec-589's latestPauseByDoc) while it is
+   * paused, for the row's Paused pill and the board's tooltip; null when not paused. Not
+   * the milestone's own pause (spec-592's `paused`).
+   */
+  pause: PauseInfo | null;
 }
 
 export interface MilestoneOriginalPlanView extends MilestoneOriginalPlan {
@@ -330,7 +338,7 @@ export interface MilestoneHistoryPage {
  * connection (never the pool) and sees one consistent snapshot: spec-590's six in Plan
  * and In progress, the covering Specs' AC state when any AC is covered (a fixed four, not
  * read while Done; it never decides an acceptance, dec-2), and the stage's own reads in
- * Sign off and Done (stage-reads.ts). After it, only a paused leftover's pause is read.
+ * Sign off and Done (stage-reads.ts). After it, only the paused members' pauses are read.
  */
 export async function getMilestone(
   memexId: string,
@@ -352,7 +360,7 @@ export async function getMilestone(
       return { head, parts: { sections, acs, specRows, assignees, history, stage } };
     });
     if (!read) return null;
-    const pauses = await readLeftoverPauses(memexId, read.head.stage, read.parts.specRows);
+    const pauses = await readMemberPauses(memexId, read.parts.specRows);
     return toDetail(read.head, { ...read.parts, pauses }, now);
   });
 }
@@ -364,11 +372,11 @@ interface DetailParts {
   assignees: MilestonePerson[];
   history: LatestHistoryRows;
   stage: Awaited<ReturnType<typeof readStageParts>>;
-  pauses: Awaited<ReturnType<typeof readLeftoverPauses>>;
+  pauses: Awaited<ReturnType<typeof readMemberPauses>>;
 }
 
 function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
-  const specs = inBoardOrder(parts.specRows.map(toSpecView));
+  const specs = inBoardOrder(parts.specRows.map((row) => toSpecView(row, parts.pauses.get(row.id))));
   const acs = parts.acs;
   const facts = computeFacts(head, specs, acs, now);
   const counted = facts.specsDone.total;
@@ -607,7 +615,7 @@ async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): 
   return { rows: rows.map(({ total: _total, ...event }) => event), total: rows[0]?.total ?? 0 };
 }
 
-function toSpecView(row: MemberSpecRow): MilestoneSpecView {
+function toSpecView(row: MemberSpecRow, pause: PauseInfo | undefined): MilestoneSpecView {
   return {
     id: row.id,
     handle: row.handle,
@@ -618,6 +626,7 @@ function toSpecView(row: MemberSpecRow): MilestoneSpecView {
     doneBeforeStart: row.doneBeforeStart,
     note: row.doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
     pausedAt: row.pausedAt,
+    pause: row.pausedAt && pause ? pause : null,
   };
 }
 

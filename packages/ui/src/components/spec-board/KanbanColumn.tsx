@@ -7,7 +7,7 @@ import { CodeGroundedBadge } from '../CodeGroundedBadge';
 import { SpecMenu, type SpecMenuItem } from '../SpecMenu';
 import { TagChip } from '../TagChip';
 import { tenantPath } from '../../utils/tenantUrl';
-import { pauseSummary } from '../../utils/pause-summary';
+import { PausedPill } from '../PausedPill';
 import { useTelemetry } from '../../hooks/useTelemetry';
 import {
   borderClassForHealth,
@@ -28,32 +28,6 @@ import { type PlacementTarget } from '../../api/docs';
 function slotOf(e: DragEvent<HTMLElement>, i: number): number {
   const rect = e.currentTarget.getBoundingClientRect();
   return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
-}
-
-/** spec-589 (Design & UX "Board card"): the tooltip carries "about 100" characters
- *  of the reason; the full reason lives on the Spec page's banner. */
-const PAUSE_TOOLTIP_REASON_CHARS = 100;
-
-/**
- * spec-589 (dec-2): the amber "Paused" marker in the card's tags row. A plain span,
- * never a control — it sits inside the card's <Link>, where a button is invalid — and
- * its only text is "Paused", so a screen reader focusing the card hears the state, not
- * a 280-character reason (c-13). The who/when/why is a desktop hover tooltip only; the
- * full reason is one tap away on the Spec page (c-14). React renders the reason as
- * text, never HTML.
- */
-function PausedPill({ doc }: { doc: DocSummary }) {
-  return (
-    <span
-      data-testid="spec-card-paused"
-      // The same line the Spec page banner shows (utils/pause-summary), so the card
-      // and the banner never disagree about one pause.
-      title={pauseSummary(doc, { maxReasonChars: PAUSE_TOOLTIP_REASON_CHARS })}
-      className="inline-flex items-center rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[11px] font-medium leading-none text-status-warning-text"
-    >
-      Paused
-    </span>
-  );
 }
 
 /** The insertion line drawn in the gap a drop would land in. Decorative. */
@@ -320,7 +294,7 @@ export function KanbanColumn(props: KanbanColumnProps) {
                     {d.tags?.map((tag) => (
                       <TagChip key={tag.id} tag={tag} />
                     ))}
-                    {d.pausedAt && <PausedPill doc={d} />}
+                    {d.pausedAt && <PausedPill pause={d} testId="spec-card-paused" />}
                   </div>
                 )}
                 <SpecHealthStrip health={d.acHealth} />

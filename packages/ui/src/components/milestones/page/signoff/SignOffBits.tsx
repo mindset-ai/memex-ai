@@ -4,9 +4,6 @@
 //   status-warning tokens, never danger). A dialog that shows one confirms with
 //   `variant="warning"`; one that doesn't, with the primary button.
 // - SignOffNote: a gentle, unstyled line (Verify's note, the pause line): not a warning.
-// - PausedPill: spec-589's amber "Paused" marker, in the same existing tokens as the
-//   board card's (KanbanColumn's PausedPill, which is not exported). Its text says the
-//   state; the who/when/why is the row's own line.
 // - ReasonField: a labelled, required reason with its problem announced (role="alert")
 //   and tied to the field, as StageReasonDialog's is.
 
@@ -28,17 +25,6 @@ export function SignOffNote({ children, testId = 'signoff-dialog-note' }: { chil
     <p data-testid={testId} className="text-sm text-secondary">
       {children}
     </p>
-  );
-}
-
-export function PausedPill() {
-  return (
-    <span
-      data-testid="signoff-paused-pill"
-      className="inline-flex items-center rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[11px] font-medium leading-none text-status-warning-text"
-    >
-      Paused
-    </span>
   );
 }
 
