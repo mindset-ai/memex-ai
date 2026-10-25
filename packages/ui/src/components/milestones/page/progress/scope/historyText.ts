@@ -129,6 +129,15 @@ export function eventText(e: MilestoneHistoryEvent): string {
       return `Milestone AC ${acOf(e.fromValue)} acceptance withdrawn`;
     case 'issue_settled':
       return settledText(e);
+    // spec-592 t-1 widened the kinds (0175) and gives each words of its own, so this switch
+    // stays exhaustive; spec-592 t-9 owns the final pause lines ("Paused by <name>: …"), and
+    // t-6 keeps spec_phase_changed rows out of the history reads altogether.
+    case 'paused':
+      return 'Milestone paused';
+    case 'unpaused':
+      return 'Milestone unpaused';
+    case 'spec_phase_changed':
+      return `${e.specHandle ?? 'A deleted Spec'} changed phase`;
     default: {
       // Every kind has a case above (tsc refuses a new one without); a kind the server adds
       // before this client knows it reads as its own words, never as a change of nothing.

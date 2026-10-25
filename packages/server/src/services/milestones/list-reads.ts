@@ -8,6 +8,13 @@
 // never a query per milestone, cl-5), carrying the count of Done milestones. A Done row's
 // counts are read from its done_record in SQL; the record itself never travels.
 //
+// SPEC-592 / SPEC-593 (the joint build's t-1). The list item is the superset both Specs
+// read, designed once here [std-51 cl-2]: the pause (spec-592 dec-3, dec-6) rides the same
+// one statement (read only when the milestone is paused, through a LATERAL range probe of
+// milestone_events (milestone_id, created_at) over the current pause's rows), and the member Specs not yet paused come
+// from the specs LATERAL the counts already run. pendingReasonCount is spec-593's; it is
+// 0 here until spec-593 t-1's batched read fills it.
+//
 // Read-only: nothing here writes (std-8). It runs under the named Memex's tenant context
 // itself (std-36).
 
@@ -17,7 +24,14 @@ import { db, runWithMemexId } from "../../db/connection.js";
 import type { MilestoneStage } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
-import { daysEarly, doneSummaryTexts, formatInstantDate, formatTargetLabel, milestoneStatusText } from "./text.js";
+import {
+  daysEarly,
+  doneSummaryTexts,
+  formatInstantDate,
+  formatTargetLabel,
+  milestonePauseText,
+  milestoneStatusText,
+} from "./text.js";
 
 // ── shared shapes ───────────────────────────────────────────────────────────
 
@@ -84,6 +98,31 @@ export interface MilestoneDoneSummary {
   reopenedText: string | null;
 }
 
+/**
+ * spec-592 dec-3: a paused milestone's pause. Its state is the milestone's own
+ * documents.paused_at; who, why and which Specs went with it come from its latest `paused`
+ * event in milestone_events.
+ */
+export interface MilestonePause {
+  /** When the pause began: documents.paused_at (a re-pause keeps the first start, dec-3). */
+  at: Date;
+  /** The latest `paused` event's actor_name snapshot (std-32); null when none is recorded. */
+  byName: string | null;
+  /** That event's reason (always set on a recorded pause, 0175); null when none is recorded. */
+  reason: string | null;
+  /**
+   * The server-written line every surface shows: "Paused 14 Oct by <name>: <reason>"
+   * (milestonePauseText; the year only outside the reader's year). It always starts
+   * "Paused ", so a surface whose pill already says Paused may show the rest beside it.
+   */
+  text: string;
+  /**
+   * The handles paused WITH it (that event's to_value.specs) that are still paused, in the
+   * event's order: what the unpause dialog offers to unpause too (spec-592 ac-18).
+   */
+  specs: string[];
+}
+
 export interface MilestoneListItem {
   id: string;
   handle: string;
@@ -114,6 +153,19 @@ export interface MilestoneListItem {
   doneAt: Date | null;
   /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
   done: MilestoneDoneSummary | null;
+  /** spec-592 dec-3: the pause while the milestone is paused; null otherwise. */
+  paused: MilestonePause | null;
+  /**
+   * spec-592 dec-6: while paused, the member Specs (not archived) that are not Done and not
+   * paused, in board order: a Spec that joined after the pause, or one left unticked, is
+   * named, never paused by side effect. [] when the milestone is not paused.
+   */
+  unpausedSpecs: string[];
+  /**
+   * spec-593 dec-4: how many scope changes still need a reason. Always 0 for now: spec-593
+   * t-1 replaces it with pending-reasons' batched read (one call for the page's milestones).
+   */
+  pendingReasonCount: number;
 }
 
 /** The listing options: a stage filter (dec-10) and the clock. */
@@ -180,6 +232,16 @@ interface ListRow {
   done: number;
   total: number;
   done_earlier: number;
+  paused_at: Date | string | null;
+  pause_event: PauseEvent | null;
+  unpaused_specs: string[] | null;
+}
+
+/** The current pause's `paused` rows, as pauseEventSql folds them (who and why: the opening row). */
+export interface PauseEvent {
+  byName: string | null;
+  reason: string | null;
+  specs: string[];
 }
 
 const toDate = (v: Date | string | null): Date | null => (v === null ? null : new Date(v));
@@ -246,6 +308,77 @@ const DONE_COUNTS = sql.raw(`
     'targetDate', m.done_record->>'targetDate'
   ) END`);
 
+/**
+ * spec-592 dec-3, dec-6: the CURRENT pause, as one json value, or NULL when the milestone is
+ * not paused (`pausedAt` NULL: an outer-only qual, so Postgres gates the probe with a
+ * one-time filter and an unpaused milestone reads nothing) or the pause has no `paused` row.
+ *
+ * The current pause is every `paused` row at or after documents.paused_at: the row that
+ * opened it (written with the same timestamp as paused_at, which a re-pause keeps) and any
+ * later one in it, such as dec-6's "Pause them". Rows before paused_at belong to an earlier
+ * pause that has ended.
+ *   - byName / reason: the row that OPENED the pause, the earliest. The pill line names the
+ *     person who did the act [std-32]; a later re-pause shows in the history, not there.
+ *   - specs: the to_value.specs of every row of the pause, first seen first, each once,
+ *     resolved within the same Memex (documents (memex_id, handle)) and kept only while it
+ *     is what the unpause will accept: a Spec, not archived, not Done, still paused, and
+ *     still a member (document_tags (memex_id, tag_id)).
+ * One range probe of milestone_events (milestone_id, created_at) [std-39]. The list runs it
+ * in a LATERAL inside its one statement, getMilestone as a column of its head read: one
+ * SQL, so the list and the page agree.
+ */
+export function pauseEventSql(m: { memexId: SQL; milestoneId: SQL; tagId: SQL; pausedAt: SQL }): SQL {
+  return sql`
+    SELECT CASE WHEN p.rows = 0 THEN NULL ELSE json_build_object(
+             'byName', p.by_name,
+             'reason', p.reason,
+             'specs', coalesce((
+               SELECT json_agg(u.handle ORDER BY u.seen)
+                 FROM (SELECT x.handle, min(x.ord) AS seen
+                         FROM unnest(p.handles) WITH ORDINALITY AS x(handle, ord)
+                        GROUP BY x.handle) u
+                 JOIN documents ps ON ps.memex_id = ${m.memexId} AND ps.handle = u.handle
+                WHERE ps.doc_type = 'spec' AND ps.archived_at IS NULL AND ps.status <> 'done'
+                  AND ps.paused_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM document_tags pt
+                               WHERE pt.memex_id = ps.memex_id AND pt.tag_id = ${m.tagId}
+                                 AND pt.document_id = ps.id)
+             ), '[]'::json)
+           ) END AS pause_event
+      FROM (SELECT count(*)::int AS rows,
+                   (array_agg(e.actor_name ORDER BY e.created_at, e.id))[1] AS by_name,
+                   (array_agg(e.reason ORDER BY e.created_at, e.id))[1] AS reason,
+                   array_agg(h.handle ORDER BY e.created_at, e.id, h.ord) FILTER (WHERE h.handle IS NOT NULL) AS handles
+              FROM milestone_events e
+              LEFT JOIN LATERAL jsonb_array_elements_text(
+                     CASE WHEN jsonb_typeof(e.to_value->'specs') = 'array' THEN e.to_value->'specs' ELSE '[]'::jsonb END
+                   ) WITH ORDINALITY AS h(handle, ord) ON TRUE
+             WHERE ${m.pausedAt} IS NOT NULL
+               AND e.memex_id = ${m.memexId} AND e.milestone_id = ${m.milestoneId}
+               AND e.created_at >= ${m.pausedAt} AND e.kind = 'paused') p`;
+}
+
+/** spec-592 dec-3: the pause a list item and a milestone read carry, or null when not paused. */
+export function toMilestonePause(pausedAt: Date | null, event: PauseEvent | null, now: Date): MilestonePause | null {
+  if (!pausedAt) return null;
+  const byName = event?.byName ?? null;
+  const reason = event?.reason ?? null;
+  return {
+    at: pausedAt,
+    byName,
+    reason,
+    text: milestonePauseText({ at: pausedAt, byName, reason }, now),
+    specs: event?.specs ?? [],
+  };
+}
+
+const LIST_PAUSE = pauseEventSql({
+  memexId: sql.raw("m.memex_id"),
+  milestoneId: sql.raw("m.document_id"),
+  tagId: sql.raw("m.tag_id"),
+  pausedAt: sql.raw("d.paused_at"),
+});
+
 function stageWhere(stage: MilestoneStage | null): SQL {
   return stage === null ? sql`m.stage <> 'done'` : sql`m.stage = ${stage}`;
 }
@@ -284,7 +417,8 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
            END AS owner,
            people.assignees,
            specs.draft, specs.specify, specs.build, specs.verify, specs.done, specs.total,
-           specs.done_earlier
+           specs.done_earlier, specs.unpaused_specs,
+           d.paused_at, pz.pause_event
       FROM milestones m
       JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
       JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
@@ -296,7 +430,10 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
                count(*) FILTER (WHERE s.status = 'build')::int AS build,
                count(*) FILTER (WHERE s.status = 'verify')::int AS verify,
                count(*) FILTER (WHERE s.status = 'done')::int AS done,
-               count(*) FILTER (WHERE ${specDoneBeforeStartSql(LIST_SPEC, LIST_STARTED_AT)})::int AS done_earlier
+               count(*) FILTER (WHERE ${specDoneBeforeStartSql(LIST_SPEC, LIST_STARTED_AT)})::int AS done_earlier,
+               -- spec-592 dec-6: board order (board_key by bytes, then id: compareBoardOrder).
+               json_agg(s.handle ORDER BY s.board_key COLLATE "C", s.id)
+                 FILTER (WHERE s.status <> 'done' AND s.paused_at IS NULL) AS unpaused_specs
           FROM document_tags dt
           JOIN documents s ON s.id = dt.document_id AND s.memex_id = dt.memex_id
          WHERE dt.memex_id = m.memex_id AND dt.tag_id = m.tag_id
@@ -310,6 +447,7 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
           JOIN users u ON u.id = a.user_id
          WHERE a.milestone_id = m.document_id AND a.memex_id = m.memex_id
       ) people
+      LEFT JOIN LATERAL (${LIST_PAUSE}) pz ON TRUE
      WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL AND ${stageWhere(stage)}
       ) l ON TRUE
      ORDER BY ${stageOrder(stage)}`;
@@ -338,6 +476,7 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
   };
   const specsDone = countSpecsDone(specCounts, r.done_earlier);
   const doneAt = toDate(r.done_at);
+  const paused = toMilestonePause(toDate(r.paused_at), r.pause_event, now);
   return {
     id: r.id as string,
     handle: r.handle,
@@ -359,5 +498,9 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     ),
     doneAt,
     done: toDoneSummary(r.done_counts, doneAt),
+    paused,
+    unpausedSpecs: paused ? (r.unpaused_specs ?? []) : [],
+    // spec-593 t-1 replaces this with pending-reasons' count (one batched call per listing).
+    pendingReasonCount: 0,
   };
 }

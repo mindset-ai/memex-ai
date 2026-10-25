@@ -7,11 +7,19 @@
 // "Overdue by N days", "Ready to start", "No Specs yet", "Needs a target date") are
 // shown exactly as sent — never worked out here, so the page, the milestone page and
 // MCP read the same words whatever the browser's time zone (ac-19).
+//
+// spec-592 / spec-593 (the joint build's t-1, c-14): the meta line under the name reads
+// ms-N · people · [Paused] 14 Oct by <name>: <reason> · [N changes need a reason], the
+// reason pill LAST. Both pills are the one WarnPill (words, never colour alone, not links);
+// the pause line is the server's `paused.text` without its leading "Paused " (the pill says
+// it), muted and truncated, with the whole line as its title. A paused row keeps its rank,
+// stage pips, Specs, target and status unchanged.
 
 import type { DragEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { MILESTONE_STAGES, type MilestoneListItem, type MilestoneStage } from '../../../api/milestones';
 import { tenantPath } from '../../../utils/tenantUrl';
+import { WarnPill } from '../WarnPill';
 import { MilestonePeople } from './MilestonePeople';
 import { SpecsBar } from './SpecsBar';
 
@@ -54,6 +62,34 @@ function StagePips({ stage }: { stage: MilestoneStage }) {
 }
 
 const stageLabel = (stage: MilestoneStage) => MILESTONE_STAGES.find((s) => s.key === stage)?.label ?? stage;
+
+// spec-593 dec-6: the count asks only while the milestone is In progress or at Sign off.
+const ASKS_FOR_REASONS: readonly MilestoneStage[] = ['in_progress', 'sign_off'];
+
+const MetaDot = () => <span aria-hidden="true">·</span>;
+
+/** spec-592 dec-3: the Paused pill and, beside it, who, when and why (server words). */
+function PausedMeta({ paused }: { paused: NonNullable<MilestoneListItem['paused']> }) {
+  // The server's line always starts "Paused "; the pill says that word, so the rest follows it.
+  const rest = paused.text.replace(/^Paused\s+/, '');
+  return (
+    <span data-testid="milestone-row-paused-group" data-meta-part="paused" className="inline-flex min-w-0 items-center gap-1">
+      <WarnPill testId="milestone-row-paused">Paused</WarnPill>
+      {/* Read as one line, "Paused 14 Oct by …"; the flex gap does the visual spacing. */}
+      {rest && ' '}
+      {rest && (
+        <span data-testid="milestone-row-paused-text" title={paused.text} className="min-w-0 max-w-[18rem] truncate text-muted">
+          {rest}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** spec-593 dec-4: "1 change needs a reason" / "N changes need a reason". */
+function reasonsText(count: number): string {
+  return count === 1 ? '1 change needs a reason' : `${count} changes need a reason`;
+}
 
 export function MilestoneRow({
   item,
@@ -116,9 +152,27 @@ export function MilestoneRow({
           <span data-testid="milestone-row-title">{item.title}</span>
         </Link>
         <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted" data-testid="milestone-row-meta">
-          <span className="font-mono">{item.handle}</span>
-          <span aria-hidden="true">·</span>
-          <MilestonePeople owner={item.owner} assignees={item.assignees} />
+          <span className="font-mono" data-meta-part="handle">
+            {item.handle}
+          </span>
+          <MetaDot />
+          <span className="contents" data-meta-part="people">
+            <MilestonePeople owner={item.owner} assignees={item.assignees} />
+          </span>
+          {item.paused && (
+            <>
+              <MetaDot />
+              <PausedMeta paused={item.paused} />
+            </>
+          )}
+          {item.pendingReasonCount > 0 && ASKS_FOR_REASONS.includes(item.stage) && (
+            <>
+              <MetaDot />
+              <WarnPill testId="milestone-row-reasons" part="reasons">
+                {reasonsText(item.pendingReasonCount)}
+              </WarnPill>
+            </>
+          )}
         </span>
       </span>
       <span className="col-start-3 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:contents">

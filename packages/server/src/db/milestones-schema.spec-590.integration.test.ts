@@ -438,7 +438,7 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     expect(byName.get("reason")).toBe("YES");
   });
 
-  it("kind is a closed CHECK of the ten day-one kinds (spec-591's 0171 appends five)", async () => {
+  it("kind is a closed CHECK of the ten day-one kinds (spec-591's 0171 appends five, spec-592's 0175 three)", async () => {
     tagAc(AC_22);
     expect([...MILESTONE_EVENT_KINDS].slice(0, 10)).toEqual([
       "created",
@@ -455,8 +455,9 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     const m = await newMilestone(memexId);
     await db
       .insert(milestoneEvents)
-      .values(MILESTONE_EVENT_KINDS.map((kind) => event(memexId, m, { kind, specHandle: "spec-1" })));
-    await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { kind: "paused" as never })), {
+      // A reason on every row: spec-592's 0175 refuses a reasonless paused / unpaused row.
+      .values(MILESTONE_EVENT_KINDS.map((kind) => event(memexId, m, { kind, specHandle: "spec-1", reason: "fixture" })));
+    await expectPgError(db.insert(milestoneEvents).values(event(memexId, m, { kind: "spec_wont_do" as never })), {
       code: "23514",
       constraint_name: "milestone_events_kind_valid",
     });

@@ -29,6 +29,8 @@ export function memberSpec(
     boardKey: `a${n}`,
     doneBeforeStart: false,
     note: null,
+    // spec-592: not paused.
+    pausedAt: null,
     ...overrides,
   };
 }
@@ -76,6 +78,10 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     time: null,
     signOff: null,
     done: null,
+    // spec-592 / spec-593 (the joint build's t-1): not paused, nothing needs a reason.
+    paused: null,
+    unpausedSpecs: [],
+    pendingReasonCount: 0,
     ...overrides,
   };
 }

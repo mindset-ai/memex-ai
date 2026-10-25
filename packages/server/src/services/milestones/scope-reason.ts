@@ -32,7 +32,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../../types/error
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { isUuid } from "../shared/identifiers.js";
 import { cleanMoveReason } from "./membership.js";
-import { historyColumns, type MilestoneHistoryEvent } from "./reads.js";
+import { historyColumns, toHistoryEvent, type MilestoneHistoryEvent } from "./reads.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockMilestone, resolveWriteActor, type Tx } from "./write-context.js";
 
@@ -119,7 +119,7 @@ export async function addScopeChangeReason(
       () =>
         db.transaction(async (tx): Promise<ScopeChangeReasonAdded> => {
           const m = await lockMilestone(tx, memexId, milestoneHandle);
-          const [event] = await tx
+          const [row] = await tx
             .update(milestoneEvents)
             // The DB clock, as created_at and Start's started_at use, so reason_added_at
             // never reads earlier than the row's own created_at through app-clock skew.
@@ -134,8 +134,8 @@ export async function addScopeChangeReason(
               ),
             )
             .returning(historyColumns);
-          if (!event) throw await refusalFor(tx, memexId, m.id, m.handle, eventId);
-          return { milestone: { id: m.id, handle: m.handle }, event };
+          if (!row) throw await refusalFor(tx, memexId, m.id, m.handle, eventId);
+          return { milestone: { id: m.id, handle: m.handle }, event: toHistoryEvent(row) };
         }),
     );
   });

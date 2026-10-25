@@ -47,6 +47,13 @@
 //     `done` lists Done milestones newest first with their counts read from done_record in
 //     SQL, and every listing, an empty one included, is ONE statement carrying the count of
 //     Done milestones for the Done tab and the MCP pointer line.
+//
+// SPEC-592 / SPEC-593 (the joint build's t-1). The detail inherits the list item's superset
+// fields. The pause is a column of the head read (list-reads.ts's pauseEventSql, the SQL the
+// list runs), so a paused read costs the same statements as an unpaused one; the Specs not
+// yet paused come from the member rows already loaded (dec-6). Each history event carries
+// spec-593's reasonAddedChannel (0176) and its pending / specLinkable, false until spec-593
+// t-3 derives them.
 
 import { and, asc, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
@@ -80,6 +87,7 @@ import {
   type MilestoneTimeView,
   type StageMember,
 } from "./stage-reads.js";
+import { pauseEventSql, toMilestonePause, type PauseEvent } from "./list-reads.js";
 import {
   DONE_BEFORE_START_TEXT,
   daysToTarget,
@@ -118,6 +126,7 @@ export type {
   MilestoneList,
   MilestoneListItem,
   MilestoneListOptions,
+  MilestonePause,
   MilestonePerson,
   MilestonePhaseCounts,
   MilestoneReadOptions,
@@ -167,6 +176,8 @@ export interface MilestoneSpecView {
   doneBeforeStart: boolean;
   /** DONE_BEFORE_START_TEXT when doneBeforeStart, else null. */
   note: string | null;
+  /** spec-589: when the Spec's own pause began; null when not paused (the pause dialog's offer, spec-592). */
+  pausedAt: Date | null;
 }
 
 export interface MilestoneOriginalPlanView extends MilestoneOriginalPlan {
@@ -221,6 +232,15 @@ export interface MilestoneHistoryEvent {
    */
   reasonAddedByName: string | null;
   reasonAddedAt: Date | null;
+  /**
+   * spec-593 dec-5 (0176): how that reason was added (rest_ui from the page, mcp from a
+   * coding agent); null for a reason added before 0176, or none.
+   */
+  reasonAddedChannel: string | null;
+  /** spec-593 dec-4: this change still needs a reason. False until spec-593 t-3 derives it. */
+  pending: boolean;
+  /** spec-593: the Spec is still a document in this Memex, so the entry may link to it. False until spec-593 t-3. */
+  specLinkable: boolean;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone" | "done"> {
@@ -320,6 +340,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
   const members = [...parts.specRows].sort((a, b) =>
     compareBoardOrder({ id: a.id, boardKey: a.boardKey ?? "" }, { id: b.id, boardKey: b.boardKey ?? "" }),
   );
+  const paused = toMilestonePause(head.pausedAt, head.pauseEvent, now);
   return {
     id: head.id,
     handle: head.handle,
@@ -351,12 +372,19 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     time: timeView(head.startedAt, parts.stage.moves, now),
     signOff: signOffView(parts.stage, members, acs, parts.pauses, now),
     done: doneView({ ...head, doneRecord }, parts.stage),
+    paused,
+    // dec-6: in board order, as the list's; [] when the milestone is not paused.
+    unpausedSpecs: paused ? specs.filter((s) => s.phase !== "done" && s.pausedAt === null).map((s) => s.handle) : [],
+    // spec-593 t-1 replaces this with pending-reasons' count, read in this same transaction.
+    pendingReasonCount: 0,
   };
 }
 
 // The milestone row with its document, bound tag and owner. Drizzle returns the nested
 // owner as null when the left join finds no user. done_at and done_record are the current
-// completion (dec-10): the Done record is this one row.
+// completion (dec-10): the Done record is this one row. spec-592: the milestone's own
+// paused_at and, only while it is set, its current pause (pauseEventSql, the list's SQL) as
+// a column of this same statement.
 async function readHead(tx: Db, memexId: string, milestoneId: string) {
   const [row] = await tx
     .select({
@@ -372,6 +400,13 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       references: milestones.references,
       doneAt: milestones.doneAt,
       doneRecord: milestones.doneRecord,
+      pausedAt: documents.pausedAt,
+      pauseEvent: sql<PauseEvent | null>`(${pauseEventSql({
+        memexId: sql`${milestones.memexId}`,
+        milestoneId: sql`${milestones.documentId}`,
+        tagId: sql`${milestones.tagId}`,
+        pausedAt: sql`${documents.pausedAt}`,
+      })})`,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
       owner: { userId: users.id, name: users.name, avatarLabel: users.avatarLabel, avatarColor: users.avatarColor },
     })
@@ -467,7 +502,23 @@ export const historyColumns = {
   createdAt: milestoneEvents.createdAt,
   reasonAddedByName: milestoneEvents.reasonAddedByName,
   reasonAddedAt: milestoneEvents.reasonAddedAt,
+  reasonAddedChannel: milestoneEvents.reasonAddedChannel,
+  // spec-593 t-3 derives this from this Memex's own documents rows; a SQL placeholder until
+  // then, so every read and t-25's RETURNING carry it.
+  specLinkable: sql<boolean>`false`,
 };
+
+/**
+ * A history row as every read returns it. `pending` is spec-593's, derived in application
+ * code (pending-reasons, dec-4) rather than selected, so it is set here: false until
+ * spec-593 t-3 passes the derived set in. Every history read and t-25's add-a-reason write
+ * map their rows through this one function.
+ */
+export function toHistoryEvent(row: HistoryRow): MilestoneHistoryEvent {
+  return { ...row, pending: false };
+}
+
+type HistoryRow = Omit<MilestoneHistoryEvent, "pending">;
 
 const historyWhere = (memexId: string, milestoneId: string) =>
   and(eq(milestoneEvents.memexId, memexId), eq(milestoneEvents.milestoneId, milestoneId));
@@ -482,7 +533,7 @@ async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): 
     .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
     .limit(MILESTONE_HISTORY_LATEST);
   const total = rows[0]?.total ?? 0;
-  const events = rows.map(({ total: _total, ...event }) => event);
+  const events = rows.map(({ total: _total, ...event }) => toHistoryEvent(event));
   return { events, total, remaining: Math.max(0, total - events.length) };
 }
 
@@ -496,6 +547,7 @@ function toSpecView(row: MemberSpecRow): MilestoneSpecView {
     boardKey: row.boardKey ?? "",
     doneBeforeStart: row.doneBeforeStart,
     note: row.doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
+    pausedAt: row.pausedAt,
   };
 }
 
@@ -605,13 +657,14 @@ export async function listMilestoneHistory(
   if (!UUID.test(milestoneId)) return { events: [], page, pageSize, total: 0, pageCount: 0, hasMore: false };
   return runWithMemexId(memexId, () =>
     db.transaction(async (tx) => {
-      const events = await tx
+      const rows = await tx
         .select(historyColumns)
         .from(milestoneEvents)
         .where(historyWhere(memexId, milestoneId))
         .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize);
+      const events = rows.map(toHistoryEvent);
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(milestoneEvents)
