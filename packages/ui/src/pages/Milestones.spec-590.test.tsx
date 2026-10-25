@@ -267,7 +267,7 @@ describe('spec-590 t-15: the Milestones list', () => {
     renderPage();
     await screen.findAllByTestId('milestone-row');
     expect(rows()[0]).not.toHaveAttribute('draggable', 'true');
-    expect(screen.queryByRole('button', { name: /Re-order/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '+ New milestone' })).not.toBeInTheDocument();
   });
 });
@@ -276,7 +276,7 @@ describe('spec-590 t-15: the Milestones list', () => {
 
 async function focusMenuOf(user: ReturnType<typeof userEvent.setup>, title: string) {
   // Tab through the page until the row's ⋯ button has focus: no pointer anywhere.
-  const name = `Re-order ${title}`;
+  const name = `Actions for ${title}`;
   for (let i = 0; i < 40; i += 1) {
     await user.tab();
     if ((document.activeElement as HTMLElement | null)?.getAttribute('aria-label') === name) return;
@@ -322,7 +322,8 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     await waitFor(() => expect(rowTitles()[0]).toBe('Northwind launch')); // the server's order again
     await focusMenuOf(user, 'Northwind launch');
     await user.keyboard('{Enter}');
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down']);
+    // spec-592 t-9: Pause milestone follows the move items.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone']);
     await user.keyboard('{Enter}');
     expect(api.rankMilestone).toHaveBeenLastCalledWith('ms-1', { after: 'ms-2' });
   });
@@ -568,7 +569,7 @@ const deferred = () => {
 };
 /** A real browser drops focus to <body> when React re-inserts the moved row; jsdom does not, so drop it here. */
 const dropFocus = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
-const menuButton = (title: string) => screen.getByRole('button', { name: `Re-order ${title}` });
+const menuButton = (title: string) => screen.getByRole('button', { name: `Actions for ${title}` });
 
 describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
   it("after Move down, focus is back on the moved row's ⋯ button when the list re-renders", async () => {
@@ -581,7 +582,7 @@ describe('spec-590 t-15 review: focus follows the moved row (ac-45)', () => {
     await screen.findAllByTestId('milestone-row');
 
     await focusMenuOf(user, 'Harbour billing');
-    await user.keyboard('{Enter}{End}{Enter}'); // Move down
+    await user.keyboard('{Enter}{ArrowDown}{ArrowDown}{Enter}'); // Move down (spec-592 t-9: Pause milestone is last)
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-2', { after: 'ms-3' });
     expect(menuButton('Harbour billing')).toHaveFocus();
 

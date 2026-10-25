@@ -654,6 +654,60 @@ export function addScopeChangeReason(handle: string, eventId: string, reason: st
   return send<ScopeChangeReasonAdded>(`${one(handle)}/history/${encodeURIComponent(eventId)}/reason`, 'POST', { reason });
 }
 
+// ── pausing a milestone (spec-592 t-9; the routes are t-3's) ─────────────────
+//
+// POST /:handle/pause and /:handle/unpause, body `{ reason, specs? }`. Any member with
+// write access (std-4). The reply mirrors services/milestones/pause.ts MilestonePauseAct.
+// Refusals arrive as ApiErrors carrying the shared code (MILESTONE_PAUSE_REASON_CODE,
+// MILESTONE_PAUSE_SPECS_CODE, MILESTONE_ARCHIVED_CODE, MILESTONE_DONE_CODE); a dialog shows
+// the server's words (messageOf). Single-shot, as the sign-off writes: a retry after a 502
+// the server had committed would write a second `paused` row.
+
+/** What a pause or unpause takes: the reason (required, ≤ 280) and member Specs to act on with it. */
+export interface MilestonePauseInput {
+  reason: string;
+  /** Member Specs (spec-N) to pause or unpause with the milestone; none when empty. */
+  specs?: readonly string[];
+}
+
+/** The milestone_events row a pause or unpause wrote. */
+export interface MilestonePauseEvent {
+  id: string;
+  kind: 'paused' | 'unpaused';
+  at: string;
+  reason: string;
+  /** Its to_value.specs: the Specs paused (or unpaused) with it, in handle order. */
+  specs: string[];
+}
+
+/** What a pause or unpause did (services/milestones/pause.ts MilestonePauseAct). */
+export interface MilestonePauseAct {
+  id: string;
+  handle: string;
+  /** The open pause's start after the act; null when not paused. */
+  pausedAt: string | null;
+  /** Null when the milestone itself did not change (an unpause of one not paused). */
+  event: MilestonePauseEvent | null;
+  /** The Specs this act paused (or unpaused), in handle order. */
+  specs: string[];
+  /** Named Specs left as they were: already paused (on pause) or not paused (on unpause). */
+  skipped: string[];
+  /** While still paused: member Specs not Done and not paused, in board order (dec-6). */
+  unpausedSpecs: string[];
+}
+
+export type MilestonePauseMode = 'pause' | 'unpause';
+
+/** Pause milestone `handle` with a reason, and the member Specs named (dec-5). */
+export function pauseMilestone(handle: string, input: MilestonePauseInput): Promise<MilestonePauseAct> {
+  return sendOnce<MilestonePauseAct>(`${one(handle)}/pause`, 'POST', input);
+}
+
+/** End milestone `handle`'s pause with a reason, and unpause the Specs named. Never refused for its state. */
+export function unpauseMilestone(handle: string, input: MilestonePauseInput): Promise<MilestonePauseAct> {
+  return sendOnce<MilestonePauseAct>(`${one(handle)}/unpause`, 'POST', input);
+}
+
 // ── sign-off and Done (spec-591 t-8) ───────────────────────────────────────
 //
 // People only: these routes are the acts' one path (no MCP verb). Any member with write

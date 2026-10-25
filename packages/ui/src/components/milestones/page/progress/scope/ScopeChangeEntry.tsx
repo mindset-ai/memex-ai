@@ -9,7 +9,7 @@
 // or leaving Spec's handle is set in mono; the words are still eventText's, unchanged.
 
 import type { MilestoneHistoryEvent } from '../../../../../api/milestones';
-import { eventText, needsReason, whenText } from './historyText';
+import { eventText, needsReason, speaksForItself, whenText } from './historyText';
 
 export interface ScopeChangeEntryProps {
   event: MilestoneHistoryEvent;
@@ -31,6 +31,9 @@ function What({ event, text }: { event: MilestoneHistoryEvent; text: string }) {
 
 export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEntryProps) {
   const what = eventText(event);
+  // spec-592 t-9: a pause line already names who and why ("Paused by …: <reason>"), so
+  // neither is repeated under it.
+  const ownLine = speaksForItself(event);
   return (
     <li
       data-testid="milestone-scope-change"
@@ -58,8 +61,8 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
             </button>
           )}
         </div>
-        <p className="text-xs text-muted">by {event.actorName ?? 'someone'}</p>
-        {event.reason && (
+        {!ownLine && <p className="text-xs text-muted">by {event.actorName ?? 'someone'}</p>}
+        {event.reason && !ownLine && (
           <p data-testid="milestone-scope-change-reason" className="whitespace-pre-line text-xs text-secondary">
             Reason: {event.reason}
           </p>

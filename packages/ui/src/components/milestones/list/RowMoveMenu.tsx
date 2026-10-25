@@ -10,10 +10,21 @@
 // The caller decides what a verb writes. On the Milestones page it is milestone rank;
 // t-17's Order of work can hand the same verbs to milestone order. A row that can move
 // neither way (the only row) gets no menu at all.
+//
+// spec-592 t-9: `actions` adds other acts after the move items, on the same keyboard
+// contract (the Milestones row's Pause milestone / Unpause). A row with actions keeps its
+// menu even when it can move neither way.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 export type RowMoveVerb = 'top' | 'up' | 'down';
+
+/** A non-move entry after the move items: the menu closes (focus back on ⋯), then `onPick` runs. */
+export interface RowMenuAction {
+  id: string;
+  text: string;
+  onPick: () => void;
+}
 
 export interface RowMoveMenuProps {
   /** The button's accessible name, e.g. "Re-order Northwind launch". */
@@ -23,6 +34,14 @@ export interface RowMoveMenuProps {
   /** False for the last row: no Move down. */
   canMoveDown: boolean;
   onMove: (verb: RowMoveVerb) => void;
+  /** Entries after the move items (spec-592 t-9). */
+  actions?: readonly RowMenuAction[];
+}
+
+interface MenuEntry {
+  key: string;
+  text: string;
+  pick: () => void;
 }
 
 const ITEMS: ReadonlyArray<{ verb: RowMoveVerb; text: string }> = [
@@ -44,12 +63,19 @@ function focusFrom(from: HTMLElement | null, step: 1 | -1): void {
   (next ?? from).focus();
 }
 
-export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove }: RowMoveMenuProps) {
+export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove, actions = [] }: RowMoveMenuProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const items = ITEMS.filter((i) => (i.verb === 'down' ? canMoveDown : canMoveUp));
+  const items: MenuEntry[] = [
+    ...ITEMS.filter((i) => (i.verb === 'down' ? canMoveDown : canMoveUp)).map((i) => ({
+      key: i.verb,
+      text: i.text,
+      pick: () => onMove(i.verb),
+    })),
+    ...actions.map((a) => ({ key: a.id, text: a.text, pick: a.onPick })),
+  ];
 
   useEffect(() => {
     if (open) itemRefs.current[0]?.focus();
@@ -95,9 +121,9 @@ export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove }: RowMoveMe
     e.stopPropagation();
   };
 
-  const pick = (verb: RowMoveVerb) => {
+  const pick = (entry: MenuEntry) => {
     close();
-    onMove(verb);
+    entry.pick();
   };
 
   return (
@@ -126,14 +152,14 @@ export function RowMoveMenu({ label, canMoveUp, canMoveDown, onMove }: RowMoveMe
         >
           {items.map((item, i) => (
             <button
-              key={item.verb}
+              key={item.key}
               ref={(el) => {
                 itemRefs.current[i] = el;
               }}
               type="button"
               role="menuitem"
               tabIndex={-1}
-              onClick={() => pick(item.verb)}
+              onClick={() => pick(item)}
               className="w-full px-3 py-1.5 text-left text-sm text-secondary hover:text-primary hover:bg-overlay focus:bg-overlay focus:text-primary focus:outline-hidden"
             >
               {item.text}
