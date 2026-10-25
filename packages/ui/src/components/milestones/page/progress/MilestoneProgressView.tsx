@@ -4,7 +4,12 @@
 // off and Done views of their own). spec-591 t-10 puts the advance strip, with Move to
 // Sign off, above the fact tiles (MoveToSignOffStrip). The
 // days-to-target / Overdue pill beside the title is the shell header's
-// (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
+// (`milestone-header-status`), not repeated here.
+//
+// spec-592 t-7: the burn-up sits below the fact tiles and above Order of work (Design &
+// UX § Burn-up). It is read here, for an In progress milestone only, and read again with
+// every fresh milestone read the page makes on its bus events (MilestoneBurnupPanel), so
+// no other stage and never the Milestones list reads it (ac-15).
 //
 // spec-591 t-12: Milestone acceptance follows, below Order of work and Scope changes, so
 // covering Specs and evidence keep gathering while the work is built (s-2). s-2 and the
@@ -19,6 +24,7 @@
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { useAuth } from '../../../AuthContext';
 import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
+import { MilestoneBurnupPanel } from './burnup/MilestoneBurnupPanel';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
 import { MoveToSignOffStrip } from './MoveToSignOffStrip';
@@ -51,6 +57,7 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
         <FactTiles facts={milestone.facts} />
         <OriginalPlanLine plan={milestone.originalPlan} />
       </div>
+      {milestone.stage === 'in_progress' && <MilestoneBurnupPanel milestone={milestone} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
         <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
