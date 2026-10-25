@@ -2,7 +2,8 @@
 // facts, the original plan line, Order of work and Scope changes, kept live from the
 // stream without polling.
 //
-//   ac-6   the page shows the progress facts while in progress (no burn-up: spec-592).
+//   ac-6   the page shows the progress facts while in progress (spec-592 t-7 adds the
+//          burn-up below them; its own suite is MilestoneProgressView.spec-592).
 //   ac-12  with the original plan line, never bare.
 //   ac-5   Order of work is the not-Done Specs in board order, reorderable here; a
 //          placement elsewhere (the board, `spec place`) refetches the milestone, throttled
@@ -35,7 +36,8 @@ vi.mock('../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track:
 // spec-591 t-12: the view's Milestone acceptance reads the signed-in person.
 vi.mock('../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-ada', name: 'Ada Quill' } }) }));
 
-const api = vi.hoisted(() => ({ orderMilestoneSpecs: vi.fn() }));
+// spec-592 t-7: the burn-up's read stays pending here; its suite is MilestoneProgressView.spec-592.
+const api = vi.hoisted(() => ({ orderMilestoneSpecs: vi.fn(), fetchMilestoneBurnup: vi.fn(() => new Promise(() => undefined)) }));
 vi.mock('../../../../api/milestones', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../api/milestones')>();
   return { ...actual, ...api };
@@ -100,7 +102,7 @@ afterEach(() => {
 });
 
 describe('spec-590 t-17: the In progress view', () => {
-  it('shows the facts, the original plan line, Order of work and Scope changes, and no burn-up', () => {
+  it('shows the facts, the original plan line, Order of work and Scope changes', () => {
     tagAc(AC(6));
     tagAc(AC(12));
     tagAc(AC(5));
@@ -118,7 +120,8 @@ describe('spec-590 t-17: the In progress view', () => {
       'spec-13',
     ]);
     expect(screen.getByRole('heading', { name: 'Scope changes' })).toBeInTheDocument();
-    expect(view).not.toHaveTextContent(/burn-?up/i);
+    // spec-592 t-7: the burn-up now sits in the view too.
+    expect(within(view).getByTestId('milestone-burnup')).toBeInTheDocument();
   });
 });
 
