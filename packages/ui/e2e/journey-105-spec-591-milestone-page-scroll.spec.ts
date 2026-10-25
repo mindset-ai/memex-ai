@@ -115,7 +115,13 @@ async function settle(page: Page): Promise<void> {
 async function wheelOver(page: Page, target: Locator, deltaY: number, times: number): Promise<void> {
   const box = await target.boundingBox();
   if (!box) throw new Error("wheelOver: the target is not rendered");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Aim at the middle of the part the window shows: a tall target's own middle can sit
+  // below the fold (spec-592's burn-up pushes the Scope changes list down), and a wheel
+  // off-screen scrolls nothing.
+  const top = Math.max(box.y, 0);
+  const bottom = Math.min(box.y + box.height, VIEWPORT.height);
+  if (bottom <= top) throw new Error("wheelOver: the target is outside the window");
+  await page.mouse.move(box.x + box.width / 2, (top + bottom) / 2);
   for (let i = 0; i < times; i += 1) {
     await page.mouse.wheel(0, deltaY);
   }
@@ -151,6 +157,12 @@ test(T1, async ({ page, resources }) => {
   await expect
     .poll(() => list.getByTestId("milestone-scope-change").count(), { message: "a full first page of history" })
     .toBeGreaterThanOrEqual(10);
+  // spec-592: the In progress view also reads its burn-up, which lands after the history
+  // and grows the page by its legend. Wait for it, so the scroller's end is final before
+  // the wheel aims at it.
+  await expect(page.getByTestId("milestone-burnup-legend"), "the burn-up has loaded").toBeVisible({
+    timeout: FIRST_OPEN_MS,
+  });
 
   // The premise, checked rather than assumed: the page's own scroller has somewhere to go.
   const opened = await measure(page);
