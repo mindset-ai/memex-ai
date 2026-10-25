@@ -7,6 +7,8 @@
 // is only its visual cue. The list hears dragover and drop for every row (OrderOfWork).
 // The drop line sits in the leading slot, placed against the <li>, which is `relative`
 // for it, in the gap above or below the card.
+//
+// spec-591 t-22: a paused Spec carries the shared Paused pill (SpecRow's `pause`).
 
 import type { ReactNode } from 'react';
 import type { MilestoneSpecView } from '../../../../../api/milestones';
@@ -77,6 +79,7 @@ export function OrderRow({
       title={spec.title}
       phase={spec.phase}
       linkTo={tenantPath(`/specs/${spec.handle}`)}
+      pause={spec.pause}
       leading={leading}
       drag={drag ? { onDragStart: drag.onDragStart, onDragEnd: drag.onDragEnd } : undefined}
       actions={menu ? <span className="flex w-7 flex-none justify-end">{menu}</span> : undefined}

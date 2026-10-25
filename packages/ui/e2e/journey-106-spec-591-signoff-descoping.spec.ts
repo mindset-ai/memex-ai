@@ -209,7 +209,7 @@ test(T1, async ({ page, resources }) => {
   // ── 6. The paused Spec shows its pause and reason; Won't do it ────────────
   {
     const row = leftover(page, specs.paused);
-    await expect(row.getByTestId("signoff-paused-pill")).toHaveText("Paused");
+    await expect(row.getByTestId("spec-row-paused")).toHaveText("Paused");
     await expect(row, "the pause's reason is on the row (dec-11)").toContainText(PAUSE_REASON);
     await expect(row.getByTestId("spec-row-phase")).toHaveText("Specify");
   }
