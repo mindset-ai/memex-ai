@@ -175,7 +175,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
     // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default: what the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history (milestones), burnup (a started milestone's scope, Verify and Done over time, and each Spec's days per phase).",
+      "Read by canonical ref. view: content (default: the ref itself), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history, burnup (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',

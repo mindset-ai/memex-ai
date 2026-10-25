@@ -331,7 +331,7 @@ describe("spec-592 t-6: the burn-up series (pure)", () => {
       ],
     });
     // Elapsed 20 days; dead = 7..14 Oct = 7 days; paused 5 days.
-    expect(b.time).toEqual({ elapsedDays: 20, activeDays: 13, pausedDays: 5 });
+    expect(b.time).toEqual({ elapsedDays: 20, activeDays: 13, pausedDays: 5, reopenCount: 1 });
   });
 
   it("each Spec's phase timeline gives the days in each phase while in scope", () => {

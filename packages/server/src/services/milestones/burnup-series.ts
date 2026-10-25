@@ -23,15 +23,17 @@
 //     ignored (the original plan already holds Start's scope). Pause rows before Start are
 //     read, so a pause opened in Plan and still open at Start is marked from Start, with its
 //     reason.
-//   - Time (dec-3, dec-9): elapsed is Start → until; active is elapsed less the UNION of the
-//     Done-to-reopen intervals and the paused intervals, so a day both Done and paused counts
-//     once; whole days, floored, as computeMilestoneTime counts them.
+//   - Time (dec-3, dec-9) is computeMilestoneTime's, from this read's own stage and pause rows:
+//     elapsed is Start → until; active is elapsed less the UNION of the Done-to-reopen intervals
+//     and the paused intervals (pauseIntervalsOf's folding), so the header agrees with the Done
+//     record and the page's time line.
 //
 // Bounded (std-39): the series is one point per elapsed day (a year is 366), and the work is
 // O(days × Specs + rows) in memory.
 
 import type { MilestoneOriginalPlan, MilestoneStage } from "../../db/schema.js";
 import type { PhaseValue } from "./phase-history.js";
+import { computeMilestoneTime, pauseIntervalsOf } from "./done-record.js";
 import { daysToTarget } from "./text.js";
 
 const DAY_MS = 86_400_000;
@@ -197,7 +199,13 @@ export interface MilestoneBurnup {
   readonly drops: readonly BurnupDrop[];
   readonly pauses: readonly BurnupPause[];
   readonly specTimelines: readonly BurnupSpecTimeline[];
-  readonly time: { readonly elapsedDays: number; readonly activeDays: number; readonly pausedDays: number };
+  /** dec-9 / dec-3, by computeMilestoneTime: whole days, paused and Done-before-reopen time dead. */
+  readonly time: {
+    readonly elapsedDays: number;
+    readonly activeDays: number;
+    readonly pausedDays: number;
+    readonly reopenCount: number;
+  };
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -216,19 +224,6 @@ const phaseOf = (value: unknown) => valueOf(value as Partial<PhaseValue> | null,
 
 function ordered(rows: readonly BurnupEventRow[]): BurnupEventRow[] {
   return [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-
-/** Total length of the union of [from, to) intervals. */
-function unionMs(intervals: ReadonlyArray<readonly [number, number]>): number {
-  const sorted = intervals.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
-  let total = 0;
-  let end = -Infinity;
-  for (const [a, b] of sorted) {
-    if (b <= end) continue;
-    total += b - Math.max(a, end);
-    end = b;
-  }
-  return total;
 }
 
 // ── per-Spec tracks ─────────────────────────────────────────────────────────
@@ -356,63 +351,46 @@ const deltaOf = (a: BurnupCounts, b: BurnupCounts): BurnupCounts => ({
 });
 
 // ── pauses and time ─────────────────────────────────────────────────────────
+//
+// One folding rule and one time rule for the whole module: done-record.ts's pauseIntervalsOf
+// (a pause opens at the first `paused` row, a re-pause opens nothing, the next `unpaused`
+// ends it) and computeMilestoneTime (spec-592 t-4), fed the rows this read's one query
+// returned, so the burn-up's active and paused days are the Done record's.
 
+/** The paused intervals clipped to Start → until (as computeMilestoneTime clips them), with who and why. */
 function pausesOf(rows: readonly BurnupEventRow[], startMs: number, untilMs: number): BurnupPause[] {
-  const out: BurnupPause[] = [];
-  let open: { fromMs: number; reason: string | null; byName: string | null } | null = null;
-  const push = (toMs: number | null, closer: BurnupEventRow | null) => {
-    if (!open) return;
-    const from = Math.max(open.fromMs, startMs);
-    const to = Math.min(toMs ?? untilMs, untilMs);
-    if (to < from || (toMs !== null && to === from)) return;
-    out.push({
-      from: new Date(from),
-      to: toMs === null ? null : new Date(to),
-      fromDate: dayOf(from),
-      toDate: dayOf(to),
-      days: toDays(to - from),
-      reason: open.reason,
-      byName: open.byName,
-      unpauseReason: closer?.reason ?? null,
-      unpausedByName: closer?.actorName ?? null,
-    });
-  };
-  for (const row of rows) {
-    // A re-pause while paused keeps the pause that opened it (dec-3); history shows the rest.
-    if (row.kind === "paused" && !open) open = { fromMs: row.createdAt.getTime(), reason: row.reason, byName: row.actorName };
-    if (row.kind === "unpaused" && open) {
-      push(row.createdAt.getTime(), row);
-      open = null;
-    }
-  }
-  push(null, null);
-  return out;
+  const intervals = pauseIntervalsOf(rows.map((r) => ({ kind: r.kind, at: r.createdAt })));
+  const rowAt = (kind: BurnupEventKind, at: Date | null) =>
+    at ? rows.find((r) => r.kind === kind && r.createdAt.getTime() === at.getTime()) : undefined;
+  return intervals.flatMap((p): BurnupPause[] => {
+    const from = Math.max(p.start.getTime(), startMs);
+    const to = Math.min(p.end?.getTime() ?? untilMs, untilMs);
+    if (to <= from) return [];
+    const opener = rowAt("paused", p.start);
+    const closer = rowAt("unpaused", p.end);
+    return [
+      {
+        from: new Date(from),
+        to: p.end === null ? null : new Date(to),
+        fromDate: dayOf(from),
+        toDate: dayOf(to),
+        days: toDays(to - from),
+        reason: opener?.reason ?? null,
+        byName: opener?.actorName ?? null,
+        unpauseReason: closer?.reason ?? null,
+        unpausedByName: closer?.actorName ?? null,
+      },
+    ];
+  });
 }
 
-function doneIntervals(rows: readonly BurnupEventRow[], untilMs: number): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  let since: number | null = null;
-  for (const row of rows) {
-    const at = row.createdAt.getTime();
-    if (valueOf(row.toValue, "stage") === "done") since = at;
-    else if (valueOf(row.fromValue, "stage") === "done" && since !== null) {
-      out.push([since, at]);
-      since = null;
-    }
-  }
-  if (since !== null) out.push([since, untilMs]);
-  return out;
-}
-
-function timeOf(startMs: number, untilMs: number, stageRows: readonly BurnupEventRow[], pauses: readonly BurnupPause[]) {
-  const paused = pauses.map((p) => [p.from.getTime(), p.to?.getTime() ?? untilMs] as [number, number]);
-  const elapsedMs = Math.max(0, untilMs - startMs);
-  const deadMs = unionMs([...doneIntervals(stageRows, untilMs), ...paused]);
-  return {
-    elapsedDays: Math.floor(elapsedMs / DAY_MS),
-    activeDays: Math.floor(Math.max(0, elapsedMs - deadMs) / DAY_MS),
-    pausedDays: Math.floor(unionMs(paused) / DAY_MS),
-  };
+function timeOf(m: BurnupMilestoneRow, untilMs: number, rows: readonly BurnupEventRow[]): MilestoneBurnup["time"] {
+  const moves = rows
+    .filter((r) => r.kind === "stage_changed")
+    .map((r) => ({ from: valueOf(r.fromValue, "stage") ?? "", to: valueOf(r.toValue, "stage") ?? "", at: r.createdAt }));
+  const pauses = pauseIntervalsOf(rows.map((r) => ({ kind: r.kind, at: r.createdAt })));
+  const t = computeMilestoneTime(m.startedAt, moves, new Date(untilMs), pauses);
+  return { elapsedDays: t.elapsedDays, activeDays: t.activeDays, pausedDays: t.pausedDays ?? 0, reopenCount: t.reopenCount };
 }
 
 // ── the series ──────────────────────────────────────────────────────────────
@@ -499,6 +477,6 @@ export function buildBurnup(input: BurnupInput): MilestoneBurnup {
     drops: dropsOf(allChanges),
     pauses,
     specTimelines: timelinesOf(tracks.byKey.values()),
-    time: timeOf(startMs, untilMs, rows.filter((r) => inWindow(r) && r.kind === "stage_changed"), pauses),
+    time: timeOf(m, untilMs, rows),
   };
 }

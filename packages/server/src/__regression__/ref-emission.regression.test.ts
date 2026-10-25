@@ -240,6 +240,9 @@ const SKIPS = new Map<string, string>([
       ["get:history", "a milestone's history page, under its ref:"],
     ] as const
   ).map(([op, what]): [string, string] => [op, `${what}; ref:/no-UUID asserted per call in mcp/milestones-tools.spec-590.integration`]),
+  // spec-592 t-6: the burn-up needs a started milestone with a past; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on the rendered view.
+  ["get:burnup", "a started milestone's burn-up page, under its ref:; ref:/no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
 ]);
 
 interface ProbeCase {
