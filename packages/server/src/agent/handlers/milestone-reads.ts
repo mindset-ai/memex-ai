@@ -45,8 +45,15 @@
 //     the Overview's footer line; the list shows each milestone's pending count;
 //   - a reason given over MCP reads "added later by X, from a coding agent", from the
 //     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
+//
+// spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
+//   - in Plan, the page's "Plan this milestone's Specs" prompt: the `plan-milestone-specs`
+//     node through toButtonPrompt with the page's context (AgentHandoffBox: the full ref,
+//     the tag as `scope::value`, the Memex) and the Org additions, byte-identical (std-23);
+//   - in any other stage, where the page offers no prompt, the Scaffold's line naming
+//     the stage and its next step — returned, never thrown, as a Spec in draft is.
 
-import { boundRenderedList } from "../../mcp/response-budget.js";
+import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
 import {
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
@@ -66,14 +73,19 @@ import {
 } from "../../services/milestones/index.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
+  BASE_SCAFFOLD,
   DONE_RECORD_ROW_LABELS,
+  MILESTONE_NEXT_STEP_PROSE,
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PEOPLE_ONLY_TEXT,
+  MILESTONE_PROMPT_PROSE,
   milestoneStageLabel as stageLabel,
+  toButtonPrompt,
   type MilestoneStage,
 } from "@memex/shared";
 // The pause line in the page's own words (std-50); the barrel does not carry text.ts's helper.
 import { milestonePauseText } from "../../services/milestones/text.js";
+import { formatTag } from "../../services/tags.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
@@ -83,7 +95,9 @@ type Slugs = ResolvedRef["slugs"];
 const PEOPLE_ONLY = MILESTONE_PEOPLE_ONLY_TEXT;
 
 // What the reserve around a bounded list must hold: its header and the marker.
-const MARKER_RESERVE = 240;
+// spec-598 dec-5: plus the milestone footer the seat appends after a content read, reserved
+// at the seat's allowance so the whole response stays under the budget (spec-538).
+const MARKER_RESERVE = 240 + ENVELOPE_SEAT_ALLOWANCE_CHARS;
 
 /** How many leftover Specs and open issues get ms-N names in Sign off; the rest are counted. */
 const SIGN_OFF_NAMED_MAX = 20;
@@ -542,6 +556,31 @@ export const milestoneContentView: ReadView = {
       tail.length + 1,
     );
     return `${body}\n${tail}`;
+  },
+};
+
+/** The Scaffold node the milestone page's handoff box copies (AgentHandoffBox). */
+const MILESTONE_PROMPT_BUTTON_ID = "plan-milestone-specs";
+
+/** get(view: "prompt") on a milestone ref: the page's planning prompt in Plan, else the stage's next step. */
+export const milestonePromptView: ReadView = {
+  async handler(input, ctx) {
+    const { resolved, detail } = await readMilestone(ctx, input.ref as string);
+    if (detail.stage !== "plan") {
+      return MILESTONE_PROMPT_PROSE.notInPlan(detail.handle, stageLabel(detail.stage), MILESTONE_NEXT_STEP_PROSE[detail.stage]);
+    }
+    // The context the page passes, in its formats: the canonical ref, never the ref as
+    // typed (std-10), the tag as the board filter writes it, and `<ns>/<mx>`.
+    const context = {
+      milestoneRef: msRefOf(resolved.slugs, detail.handle),
+      tag: formatTag(detail.tag),
+      memex: `${resolved.slugs.namespace}/${resolved.slugs.memex}`,
+    };
+    const orgBlocks = ctx.getOrgBlocksForNudge ? await ctx.getOrgBlocksForNudge() : undefined;
+    const prompt = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: MILESTONE_PROMPT_BUTTON_ID, context, orgBlocks });
+    // Unreachable while the node is in BASE_SCAFFOLD (the page copies it too): corruption, not a caller error.
+    if (prompt === null) throw new Error(`No PromptButtonNode found for buttonId="${MILESTONE_PROMPT_BUTTON_ID}".`);
+    return prompt;
   },
 };
 

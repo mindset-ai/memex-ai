@@ -64,7 +64,7 @@ Memex hosts **Specs** (living docs of purpose, decisions, tasks), scoped to a **
 
 ## Where the depth lives
 
-This orientation is intentionally tiny. Operating depth — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides — lives in **\`get_information\`**: no args for the topic index, or \`topic='<slug>'\` for one body (\`topic='phases'\` for the pipeline). Fetch the topic before acting on a concept this orientation doesn't spell out.
+This orientation is intentionally tiny. Operating depth — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — lives in **\`get_information\`**: no args for the topic index, or \`topic='<slug>'\` for one body (\`topic='phases'\` for the pipeline). Fetch the topic before acting on a concept this orientation doesn't spell out.
 
 ## First moves
 

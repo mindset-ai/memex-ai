@@ -9,6 +9,8 @@
 // and agent/handlers/milestones.ts (`milestone ac`). A wording change there that breaks a
 // pattern here goes red in the unit test first, not at the deploy tail (std-17 cl-56).
 
+import { splitToolResult } from "../mcp/footer-delimiter.js";
+
 /**
  * The milestone the smoke reads and writes (left in Plan, one AC, one member Spec), and
  * the Done milestone its Done list names. Both are provisioned in the smoke Memex by
@@ -209,7 +211,8 @@ export function needsReasonProblems(getText: string, specRef: string, what: stri
  * back to zero, ends "Nothing else on ms-N needs a reason."
  */
 export function reasonReplyProblems(text: string, msRef: string, specRef: string, what: string, reason: string): string[] {
-  const lines = text.split("\n");
+  // The reply's own last line: since spec-598 a milestone write ends with its stage's footer.
+  const lines = splitToolResult(text).body.trimEnd().split("\n");
   const handle = msRef.split("/").at(-1) ?? "";
   const problems: string[] = [];
   if (!(lines[0] ?? "").startsWith(`ref: ${msRef} reason given: ${specRef} ${what} · reason: "${reason}"`)) {

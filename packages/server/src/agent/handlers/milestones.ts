@@ -50,6 +50,11 @@
 // read-only caller is refused before anything is read. A change is named by its Spec,
 // never by event id, in and out (std-10). A verb, not a tool: TOOL_CEILING stays 37.
 
+// spec-598 dec-9 — FOOTERS. Every verb but archive, once its service write returns, names
+// the milestone with ctx.recordTargetDoc, so the choke point composes the stage's next-step
+// footer (guidance-envelope.ts). A refusal throws first and gets none; archiving's guidance
+// is spec-599's.
+
 import { z } from "zod";
 import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
 import { boundRenderedList } from "../../mcp/response-budget.js";
@@ -239,6 +244,7 @@ const createVerb: VerbHandler = async (input, ctx) => {
     ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
     tag,
   });
+  ctx.recordTargetDoc?.(memexId, created.id);
   const slugs = await memexSlugsById(memexId);
   if (!slugs) throw new NotFoundError("Memex not found");
   const joined = created.joinedSpecHandles.map((h) => specRef(slugs, h));
@@ -268,6 +274,7 @@ const updateVerb: VerbHandler = async (input, ctx) => {
       ? ({ stage: input.stage } as unknown as MilestoneUpdate)
       : await updatePatch(memexId, input);
   const updated = await updateMilestone(reqCtx(ctx), memexId, ref.docHandle, patch);
+  ctx.recordTargetDoc?.(memexId, updated.id);
   const what = updated.changed.length > 0 ? `updated: ${updated.changed.join(", ")}` : "unchanged: every value given was already set";
   return `ref: ${msRef(ref, updated.handle)} ${what}.`;
 };
@@ -350,6 +357,7 @@ async function acEvidenceVerb(
   };
   const seq = Number(ref.child.handle.slice("ac-".length));
   const edited = await editMilestoneAcEvidence(reqCtx(ctx), memexId, ref.docHandle, seq, edit);
+  ctx.recordTargetDoc?.(memexId, edited.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: edited.handle } });
   return [
     ...(edited.covers ? coversLines(acRef, ref, edited.covers) : []),
@@ -371,6 +379,7 @@ const acVerb: VerbHandler = async (input, ctx) => {
   const written = ref.child
     ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
     : await addMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, statement);
+  ctx.recordTargetDoc?.(memexId, written.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
   const line = `ref: ${acRef} ${ref.child ? "edited" : "added"} [${written.status}] "${written.statement}"`;
   // dec-14: new words on an accepted AC withdrew its acceptance; the reply says so.
@@ -387,6 +396,7 @@ const orderVerb: VerbHandler = async (input, ctx) => {
   }
   const handles = input.specs.map((s, i) => handleInMemex(s, `specs[${i}]`, ref, "specs"));
   const ordered = await reorderMilestoneSpecs(reqCtx(ctx), memexId, ref.docHandle, handles);
+  ctx.recordTargetDoc?.(memexId, ordered.id);
   const head =
     `ref: ${msRef(ref, ordered.handle)} order of work set: ${ordered.order.length} Specs, ` +
     `${ordered.moved.length} moved (each kept within the board places the milestone already held).`;
@@ -413,6 +423,7 @@ const rankVerb: VerbHandler = async (input, ctx) => {
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
   const where = rankTarget(input, ref);
   const ranked = await rankMilestone(reqCtx(ctx), memexId, ref.docHandle, where);
+  ctx.recordTargetDoc?.(memexId, ranked.id);
   const moved = ranked.from === ranked.to ? `already at #${ranked.to}; nothing moved` : `ranked #${ranked.from} → #${ranked.to}`;
   return `ref: ${msRef(ref, ranked.handle)} ${moved}. Its Specs keep their board places.`;
 };
@@ -471,6 +482,7 @@ const pauseVerb: VerbHandler = async (input, ctx) => {
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
   const specs = pauseSpecsArg(input.specs, ref);
   const act = await pauseMilestone(memexId, ref.docHandle, { reason: input.reason, specs }, reqCtx(ctx));
+  ctx.recordTargetDoc?.(memexId, act.id);
   const ms = msRef(ref, act.handle);
   const offer = offerLines(ref, ms, act);
   const lists = [
@@ -502,6 +514,8 @@ const unpauseVerb: VerbHandler = async (input, ctx) => {
   const specs = pauseSpecsArg(input.specs, ref);
   const before = await pausedWithIt(memexId, ref.docHandle);
   const act = await unpauseMilestone(memexId, ref.docHandle, { reason: input.reason, specs }, reqCtx(ctx));
+  // An archived milestone's unpause names it too; the seat gives an archived one no footer.
+  ctx.recordTargetDoc?.(memexId, act.id);
   const ms = msRef(ref, act.handle);
   const lists = [
     ...specList(ref, PAUSE_WORDS.unpausedWith(act.specs.length), act.specs),
@@ -574,6 +588,7 @@ const reasonVerb: VerbHandler = async (input, ctx) => {
   const change = pendingOfSpec(pending, handle);
   if (!change) return nothingPending(ctx, ref, m.handle, handle);
   const added = await addScopeChangeReason(reqCtx(ctx), memexId, m.handle, change.eventId, why);
+  ctx.recordTargetDoc?.(memexId, m.id);
   // User text on one line, quotes defused, so a reason or a name can never fake a line of the reply.
   const by = added.event.reasonAddedByName ? ` (added by ${oneLine(added.event.reasonAddedByName)}, from a coding agent)` : "";
   const left = pending.length - 1;
@@ -611,20 +626,22 @@ export const milestonesTools: ToolSpec[] = [
   {
     name: "milestone",
     annotations: { title: "Milestone", readOnlyHint: false, destructiveHint: false },
+    // spec-598 (ac-23, issue-1): leads with what a milestone is and the topic, because this
+    // is the first milestone text an agent reads, and stays within Claude Code's 2 KB
+    // description cap (guidance/README.md) — it was 2,821 characters, so its tail was never
+    // delivered. The depth the trim removed lives in get_information(topic='milestones').
     description:
-      "A milestone's writes, by verb. A milestone is bound to one tag in the Memex's milestone tag group; a Spec is in the milestone when it carries that tag, so a Spec joins with the ordinary spec(verb: \"update\") tags call. Read with list({ of: \"milestones\" }) and get on its ref.\n" +
-      "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value for the group or an existing tag of the group that no other milestone holds.\n" +
-      "  - **update** (ref; any of title, owner, assignees, target, references): assignees and references replace the whole list; target null clears it (refused once started). A stage change is refused.\n" +
-      "  - **ac** (ref, statement): a milestone ref adds a milestone AC; a `…/milestones/ms-N/acs/ac-N` ref edits that one. " +
-      "On an AC ref, instead of statement: `covers` (Spec refs, each tagged to the milestone) REPLACES the Specs that cover it, and the reply shows the resulting set and what changed (+spec-N added, −spec-M dropped); `evidence` appends one plain-text note, attributed to you. Refused once the milestone is Done.\n" +
-      "  - **order** (ref, specs): the milestone's FULL list of not-Done Spec refs in the new order; refused, with the current list, when it is not exactly those Specs.\n" +
-      "  - **rank** (ref; exactly one of top: true, before, after another milestone ref).\n" +
-      "  - **archive** (ref, reason?): the record is kept; nothing is hard-deleted.\n" +
-      "  - **pause** (ref, reason; specs?): pauses the milestone beside its stage (Plan, In progress or Sign off; refused when Done or archived). A milestone's own pause stops no agent call: only paused Specs do. `specs` names member Spec refs, not Done, to pause with it in the same act, each an ordinary Spec pause; nothing is paused by default. Before passing `specs`, show the person which Specs you would pause and wait for their go-ahead: a pause without `specs` lists them. Pausing again keeps the pause's start and records the new reason.\n" +
-      "  - **unpause** (ref, reason; specs?): ends the pause; never refused, archived and Done milestones included. `specs` names Specs to unpause with it; the others stay paused.\n" +
-      "  - **reason** (ref, spec, reason): once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one; get on the milestone lists each. This gives the one pending change for that Spec its reason, recorded as coming from a coding agent. Give it when you made the change and know why; to undo the change instead, put the tag back with spec(verb: \"update\").\n" +
-      "Starting a milestone, signing it off or back to In progress, accepting or withdrawing its ACs, removing evidence, marking it done and reopening it are for people, on its page: no verb or argument does them. " +
-      "If Milestones is not switched on for the Memex, every verb is refused and says so.",
+      "A milestone is one business outcome delivered by several Specs. What it is for, and when to make one: get_information(topic='milestones'). A Spec is in a milestone when it carries the milestone's tag, so it joins with spec(verb: \"update\") tags. Read with list({ of: \"milestones\" }) and get on its ref (views: history, burnup, prompt). Writes, by verb:\n" +
+      "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value in the milestone tag group, or one of its tags no other milestone holds.\n" +
+      "  - **update** (ref; title, owner, assignees, target, references): lists replace; target null clears it (refused once started). No stage change.\n" +
+      "  - **ac** (ref, statement): a milestone ref adds an AC; an AC ref edits it, and new words on an accepted AC withdraw its acceptance. On an AC ref instead: `covers` (Spec refs) replaces the Specs that cover it; `evidence` appends a note. Refused once Done.\n" +
+      "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
+      "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
+      "  - **archive** (ref, reason?): keeps the record.\n" +
+      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too: show the person which first and wait for their go-ahead.\n" +
+      "  - **unpause** (ref, reason; specs?): ends the pause; never refused.\n" +
+      "  - **reason** (ref, spec, reason): answers a started milestone's pending scope change for that Spec (get lists them); give it when you know why.\n" +
+      "Starting, signing off or going back, accepting or withdrawing ACs, removing evidence, marking done and reopening are for people, on the milestone page: no verb does them. With Milestones off, every verb is refused.",
     schema: {
       verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),

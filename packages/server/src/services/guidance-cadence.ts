@@ -192,9 +192,7 @@ export async function composeCadencedGuidance(
       // ⚠ That is a dependency, not a preference. When this line was written the
       // recovery path did not work, and the user belonged in the key. If it ever
       // stops working again, this key takes the user back.
-      const granted = await claimOnce(cadenceKey, `block:${block.id}`, {
-        bytes: CADENCE_REFRESH_BYTES,
-      });
+      const granted = await claimBlock(cadenceKey, block);
       if (granted) shown.push(block.text);
       else suppressed++;
     }
@@ -207,6 +205,33 @@ export async function composeCadencedGuidance(
     // that says which of the claims failed.
     log("claim store unavailable — emitting guidance in full:", err);
     return undefined;
+  }
+}
+
+/** A block's claim: its key and refresh rule, for every cadenced block alike. */
+function claimBlock(cadenceKey: string, block: GuidanceBlock): Promise<boolean> {
+  return claimOnce(cadenceKey, `block:${block.id}`, { bytes: CADENCE_REFRESH_BYTES });
+}
+
+/**
+ * spec-598 dec-5: ONE static block that sits outside the phase projection
+ * (`about-milestone`), under the same claim and refresh rule as the blocks above,
+ * with `pointer` (Scaffold prose, passed by the seat) standing in once this
+ * session has seen it. No key, or a store that cannot answer, shows the block in
+ * full — composeCadencedGuidance's fallback. No room check: the one block is far
+ * inside the seat allowance the response budget already reserves (spec-538).
+ */
+export async function composeCadencedBlock(
+  cadenceKey: string | undefined,
+  block: GuidanceBlock,
+  pointer: string,
+): Promise<string> {
+  if (!cadenceKey) return block.text;
+  try {
+    return (await claimBlock(cadenceKey, block)) ? block.text : pointer;
+  } catch (err) {
+    log("claim store unavailable — emitting the block in full:", err);
+    return block.text;
   }
 }
 

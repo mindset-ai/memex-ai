@@ -195,7 +195,7 @@ export async function runToolWithSpecTraffic(
   input: Record<string, unknown>,
   ctx: ToolCtx,
 ): Promise<string> {
-  let target: { memexId: string; docId: string } | undefined;
+  let target: { memexId: string; docId: string; slugs?: { namespace: string; memex: string } } | undefined;
   // spec-511: the Spec an explicit claim/unclaim resolved — those two resolve
   // exactly their own ref. (A gated mutation's Spec comes from the gate instead.)
   let targetSpecRef: string | undefined;
@@ -211,13 +211,13 @@ export async function runToolWithSpecTraffic(
     toolOperation: resolveOperation(spec.name, input)?.key,
     resolveRef: async (ref) => {
       const result = await ctx.resolveRef(ref);
-      target = { memexId: result.memexId, docId: result.doc.id };
+      target = { memexId: result.memexId, docId: result.doc.id, slugs: result.slugs };
       targetSpecRef = result.doc.docType === "spec" ? buildDocRef(result.slugs, result.doc) : undefined;
       return result;
     },
-    // spec-219 Phase 2: a creating tool resolves no ref, so capture the doc it
-    // made here — this is what lets composeGuidanceEnvelope run for create_doc.
-    recordCreatedDoc: (memexId, docId) => {
+    // spec-219 Phase 2 / spec-598 dec-9: a tool that resolves no ref to its doc
+    // (create_doc, the milestone writes) names it here, so the envelope runs for it.
+    recordTargetDoc: (memexId, docId) => {
       target = { memexId, docId };
     },
   };
@@ -288,7 +288,7 @@ export async function runToolWithSpecTraffic(
       const { header, footer } = await composeGuidanceEnvelope(
         target.memexId,
         target.docId,
-        { ...wrappedCtx, responseBodyChars: text.length },
+        { ...wrappedCtx, responseBodyChars: text.length, targetSlugs: target.slugs },
       );
       let out = text;
       if (header) out = `${header}${out}`;
