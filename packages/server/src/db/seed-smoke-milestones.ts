@@ -13,6 +13,10 @@
 //      Spec, for milestones.spec-592.smoke.test.ts: the smoke pauses and unpauses it and
 //      reads its burn-up, which only a started milestone has. Left unpaused: a smoke run
 //      cut short between its pause and its unpause is put right by the next seed.
+//      spec-593 t-7: the smoke also takes its member Spec out and back, giving each change
+//      a reason, so it ends with nothing needing one. A run cut short in between is put
+//      right here too: the Spec is tagged again, and whatever still needs a reason on this
+//      milestone is given the fixed reset reason, so the next run starts from zero.
 //
 // Every write goes through the services a person's acts use (std-8), as the smoke user.
 // Imported by seed-smoke.ts and its integration test only; never by the server.
@@ -26,8 +30,10 @@ import { applyTagString } from "../services/tags.js";
 import type { RequestCtx } from "../services/mutate.js";
 import {
   addMilestoneAc,
+  addScopeChangeReason,
   changeMilestoneStage,
   createMilestone,
+  readPendingReasons,
   setMilestoneAcAcceptance,
   startMilestone,
   unpauseMilestone,
@@ -171,7 +177,14 @@ async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone
   await changeMilestoneStage(ctx, memexId, m.handle, "done");
 }
 
-/** Take the started fixture to In progress (it stays there), and end a pause a cut-short smoke left. */
+/** The reason the seed gives a change a cut-short smoke left without one (spec-593 t-7). */
+const RESET_REASON = "Smoke fixture reset: a smoke run stopped before it gave this change its reason";
+
+/**
+ * Take the started fixture to In progress (it stays there), end a pause a cut-short smoke
+ * left, and answer any change on it still needing a reason (the member Spec's leave, or
+ * the rejoin ensureMember just wrote putting it back), so the smoke starts from zero.
+ */
 async function ensureStarted(ctx: RequestCtx, memexId: string, m: FixtureMilestone): Promise<void> {
   if (m.stage === "plan") {
     await updateMilestone(ctx, memexId, m.handle, { targetDate: "2030-12-31" });
@@ -183,6 +196,10 @@ async function ensureStarted(ctx: RequestCtx, memexId: string, m: FixtureMilesto
       ...ctx,
       channel: "rest_ui",
     });
+  }
+  const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
+  for (const change of pending) {
+    await addScopeChangeReason(ctx, memexId, m.handle, change.eventId, RESET_REASON);
   }
 }
 
