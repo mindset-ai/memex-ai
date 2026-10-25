@@ -12,8 +12,11 @@
 // read, designed once here [std-51 cl-2]: the pause (spec-592 dec-3, dec-6) rides the same
 // one statement (read only when the milestone is paused, through a LATERAL range probe of
 // milestone_events (milestone_id, created_at) over the current pause's rows), and the member Specs not yet paused come
-// from the specs LATERAL the counts already run. pendingReasonCount is spec-593's; it is
-// 0 here until spec-593 t-1's batched read fills it.
+// from the specs LATERAL the counts already run. pendingReasonCount is spec-593's (t-1,
+// dec-4): pending-reasons.ts's scopeRowsSql rides the same one statement as a LATERAL
+// (one range probe of milestone_events (milestone_id, created_at) per started milestone,
+// gated off in Plan and Done), and its rule counts the result in application code; so the
+// count for every milestone on the page is one batched read, never one per row.
 //
 // Read-only: nothing here writes (std-8). It runs under the named Memex's tenant context
 // itself (std-36).
@@ -24,6 +27,7 @@ import { db, runWithMemexId } from "../../db/connection.js";
 import type { MilestoneStage } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
+import { pendingFromScopeRows, scopeRowsSql, type ScopeRow } from "./pending-reasons.js";
 import {
   daysEarly,
   doneSummaryTexts,
@@ -162,8 +166,8 @@ export interface MilestoneListItem {
    */
   unpausedSpecs: string[];
   /**
-   * spec-593 dec-4: how many scope changes still need a reason. Always 0 for now: spec-593
-   * t-1 replaces it with pending-reasons' batched read (one call for the page's milestones).
+   * spec-593 dec-4: how many scope changes still need a reason (pending-reasons.ts's rule,
+   * at most one per Spec). 0 in Plan and Done, and before Start.
    */
   pendingReasonCount: number;
 }
@@ -235,6 +239,7 @@ interface ListRow {
   paused_at: Date | string | null;
   pause_event: PauseEvent | null;
   unpaused_specs: string[] | null;
+  scope_rows: ScopeRow[] | null;
 }
 
 /** The current pause's `paused` rows, as pauseEventSql folds them (who and why: the opening row). */
@@ -379,6 +384,14 @@ const LIST_PAUSE = pauseEventSql({
   pausedAt: sql.raw("d.paused_at"),
 });
 
+// spec-593 dec-4: the milestone's scope rows since Start, the rule's input (pending-reasons.ts).
+const LIST_SCOPE_ROWS = scopeRowsSql({
+  memexId: sql.raw("m.memex_id"),
+  milestoneId: sql.raw("m.document_id"),
+  stage: sql.raw("m.stage"),
+  startedAt: sql.raw("m.started_at"),
+});
+
 function stageWhere(stage: MilestoneStage | null): SQL {
   return stage === null ? sql`m.stage <> 'done'` : sql`m.stage = ${stage}`;
 }
@@ -418,7 +431,7 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
            people.assignees,
            specs.draft, specs.specify, specs.build, specs.verify, specs.done, specs.total,
            specs.done_earlier, specs.unpaused_specs,
-           d.paused_at, pz.pause_event
+           d.paused_at, pz.pause_event, sr.scope_rows
       FROM milestones m
       JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
       JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
@@ -448,6 +461,7 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
          WHERE a.milestone_id = m.document_id AND a.memex_id = m.memex_id
       ) people
       LEFT JOIN LATERAL (${LIST_PAUSE}) pz ON TRUE
+      LEFT JOIN LATERAL (${LIST_SCOPE_ROWS}) sr ON TRUE
      WHERE m.memex_id = ${memexId}::uuid AND d.archived_at IS NULL AND ${stageWhere(stage)}
       ) l ON TRUE
      ORDER BY ${stageOrder(stage)}`;
@@ -500,7 +514,6 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     done: toDoneSummary(r.done_counts, doneAt),
     paused,
     unpausedSpecs: paused ? (r.unpaused_specs ?? []) : [],
-    // spec-593 t-1 replaces this with pending-reasons' count (one batched call per listing).
-    pendingReasonCount: 0,
+    pendingReasonCount: pendingFromScopeRows(r.id as string, r.scope_rows).length,
   };
 }
