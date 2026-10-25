@@ -243,6 +243,10 @@ const SKIPS = new Map<string, string>([
   // spec-592 t-6: the burn-up needs a started milestone with a past; its own MCP suite builds
   // one and asserts the leading ref: and no UUID on the rendered view.
   ["get:burnup", "a started milestone's burn-up page, under its ref:; ref:/no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite
+  // builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:pause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
 ]);
 
 interface ProbeCase {

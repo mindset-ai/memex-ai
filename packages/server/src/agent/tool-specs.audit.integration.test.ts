@@ -850,6 +850,9 @@ const REF_PROBE_SKIP = new Map<string, string>([
   ).map((op): [string, string] => [op, "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-tools.spec-590.integration"]),
   // spec-592 t-6: the same skip as ref-emission.regression's, for the same started-milestone fixture.
   ["get:burnup", "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite builds one.
+  ["milestone:pause", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
 ]);
 
 describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` and no raw UUID", () => {
