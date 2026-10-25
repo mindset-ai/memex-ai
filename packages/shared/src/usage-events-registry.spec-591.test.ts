@@ -45,6 +45,10 @@ const SPEC_590: readonly RegisteredEventName[] = [
   "milestones.rerank_drag",
 ];
 
+// spec-592 t-3's pause outcomes (its own file, usage-events-registry.spec-592.test.ts, pins
+// them), restated here for the exact set.
+const SPEC_592: readonly RegisteredEventName[] = ["milestone.paused", "milestone.unpaused"];
+
 const markdown = readFileSync(fileURLToPath(new URL("../EVENT-STANDARD.md", import.meta.url)), "utf8");
 
 /** The bulleted event names under one `## ` heading of EVENT-STANDARD.md. */
@@ -76,13 +80,13 @@ describe("spec-591 sign-off adoption events (std-35)", () => {
     }
   });
 
-  it("the milestone events are exactly spec-590's and spec-591's", () => {
+  it("the milestone events are exactly spec-590's, spec-591's and spec-592's", () => {
     const milestoneNames = USAGE_EVENT_REGISTRY.map((e) => e.name).filter((n) =>
       /^(milestones?\.|settings\.milestones_)/.test(n),
     );
-    expect(new Set(milestoneNames)).toEqual(new Set([...SPEC_590, ...BACKEND, ...FRONTEND]));
+    expect(new Set(milestoneNames)).toEqual(new Set([...SPEC_590, ...BACKEND, ...FRONTEND, ...SPEC_592]));
     // No accidental duplicate entry hiding behind the Set.
-    expect(milestoneNames.length).toBe(SPEC_590.length + BACKEND.length + FRONTEND.length);
+    expect(milestoneNames.length).toBe(SPEC_590.length + BACKEND.length + FRONTEND.length + SPEC_592.length);
   });
 
   it("names each front-end intent's props, enums and bools only (s-3)", () => {

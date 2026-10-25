@@ -166,7 +166,13 @@ export type ChangeAction =
   | "done"
   | "reopened"
   | "accepted"
-  | "acceptance_withdrawn";
+  | "acceptance_withdrawn"
+  // spec-592 (dec-3, dec-5) — pausing a milestone. On entity "milestone": `paused` (a pause,
+  // or a re-pause of a paused milestone) and `unpaused`, each naming the deliberate act, so
+  // `milestone.paused` / `milestone.unpaused` are unambiguous adoption events (std-35). The
+  // Specs paused with it emit their own document/updated; milestone_events stays the record.
+  | "paused"
+  | "unpaused";
 
 export interface ChangeEvent {
   memexId: string;

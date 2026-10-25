@@ -35,9 +35,9 @@ const FRONTEND: readonly RegisteredEventName[] = [
   "milestones.rerank_drag",
 ];
 
-// spec-591 t-15 added the sign-off events; its own file
-// (usage-events-registry.spec-591.test.ts) pins them. They are listed here only so the
-// exact-set check below stays exact rather than becoming a subset check.
+// spec-591 t-15 added the sign-off events and spec-592 t-3 the pause events; their own
+// files (usage-events-registry.spec-591.test.ts, .spec-592.test.ts) pin them. They are
+// listed here only so the exact-set check below stays exact rather than becoming a subset check.
 const LATER_SPECS: readonly RegisteredEventName[] = [
   "milestone.signed_off",
   "milestone.done",
@@ -45,6 +45,8 @@ const LATER_SPECS: readonly RegisteredEventName[] = [
   "milestone.guide_opened",
   "milestone.ac_accepted",
   "milestone.leftover_settled",
+  "milestone.paused",
+  "milestone.unpaused",
 ];
 
 const markdown = readFileSync(fileURLToPath(new URL("../EVENT-STANDARD.md", import.meta.url)), "utf8");
