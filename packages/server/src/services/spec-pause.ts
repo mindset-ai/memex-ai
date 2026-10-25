@@ -117,8 +117,9 @@ function validateReason(reason: string, act: PauseAct): string {
 /**
  * The Spec an act targets, read within the named Memex. Another Memex's document, or
  * one that does not exist, is a NotFoundError [std-7]. Only Specs pause here: a
- * milestone is a `documents` row too, but pausing one (and offering to pause its
- * Specs) is spec-592's.
+ * milestone is a `documents` row too, but its pause is its own act (spec-592:
+ * services/milestones/pause.ts), which pauses its Specs through the in-transaction steps
+ * below; it never comes through these entry points.
  */
 async function findPausableSpec(memexId: string, docId: string): Promise<Doc> {
   const doc = await db.query.documents.findFirst({
@@ -128,7 +129,7 @@ async function findPausableSpec(memexId: string, docId: string): Promise<Doc> {
   if (doc.docType === "milestone") {
     // No Spec handle in this text: it reaches agents in arbitrary codebases [per std-22].
     throw new ValidationError(
-      `${doc.handle} is a milestone. Pausing a milestone isn't supported yet; pause its Specs instead.`,
+      `${doc.handle} is a milestone, and a milestone is not paused as a Spec is: pause the milestone itself, which can pause its Specs with it.`,
     );
   }
   if (doc.docType !== "spec") {
@@ -150,17 +151,20 @@ function refuseArchived(doc: Doc, act: "pause" | "proceed"): void {
 
 /**
  * The first statement of every act's transaction: lock the Spec row, then take the
- * act's ONE timestamp. Stamped after the lock, so it orders acts by commit (see the
- * module header). Returned as text and cast back in SQL so microseconds survive — a
- * JS Date would round them away and let two quick acts tie.
+ * act's ONE timestamp — unless the caller already took it after its own locks (a
+ * milestone pause stamps once for the milestone and every Spec it pauses). Stamped after
+ * the lock, so it orders acts by commit (see the module header). Returned as text and
+ * cast back in SQL so microseconds survive — a JS Date would round them away and let two
+ * quick acts tie.
  */
-async function lockSpecRow(tx: Tx, memexId: string, docId: string): Promise<{ row: Doc; at: SQL }> {
+async function lockSpecRow(tx: Tx, memexId: string, docId: string, at?: SQL): Promise<{ row: Doc; at: SQL }> {
   const [row] = await tx
     .select()
     .from(documents)
     .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
     .for("update");
   if (!row) throw new NotFoundError(`Document ${docId} not found`);
+  if (at) return { row, at };
   const [stamp] = (await tx.execute(sql`SELECT clock_timestamp()::text AS at`)) as unknown as Array<{ at: string }>;
   return { row, at: sql`${stamp!.at}::timestamptz` };
 }
@@ -177,8 +181,15 @@ function updatedKey(memexId: string, doc: Doc, narrative: string, paused: boolea
   };
 }
 
+/** WHO and HOW for a journal row [std-32]: the shape `journalActor` and the milestone's WriteActor share. */
+export interface PauseJournalActor {
+  readonly actorUserId: string | null;
+  readonly actorName: string | null;
+  readonly channel: PauseCtx["channel"];
+}
+
 /** WHO and HOW for the journal row [std-32], resolved before the transaction opens. */
-async function journalActor(ctx: PauseCtx) {
+async function journalActor(ctx: PauseCtx): Promise<PauseJournalActor> {
   const actor = await resolveActorColumns(ctx);
   return { actorUserId: actor.actorUserId, actorName: actor.actorName, channel: ctx.channel };
 }
@@ -204,6 +215,81 @@ function unpauseNoOp(ctx: PauseCtx, memexId: string, doc: Doc): Promise<Mutated<
   });
 }
 
+// ── The in-transaction steps (spec-592 dec-5) ────────────────────────────────────
+//
+// A milestone pause pauses (or unpauses) its named Specs in ITS transaction, so each is an
+// ordinary spec-589 pause: the same rows, the same rules. These two steps are those rules,
+// and `pauseSpec` / `unpauseSpec` are thin wrappers around them.
+//
+// Why they live here though the milestone pause is their one outside caller (std-51 cl-4):
+// the steps ARE spec-589's invariants — row lock first, one timestamp after the lock,
+// COALESCE on a re-pause, the journal row in the same transaction — and spec-589 c-3
+// reserves a Spec pause's meaning to spec-589. Moving them into the milestone module would
+// give that meaning a second owner; copying them would let the two drift. The export widens
+// this module's interface by the transaction parameter only. They are tested through
+// `pauseSpec` and `pauseMilestone`, never directly (std-51 cl-7, cl-8).
+//
+// Each runs INSIDE its caller's mutate() callback and transaction, so the caller's mutate()
+// emits the Spec's document/updated; a step never emits itself.
+
+/** One Spec pause or unpause inside the caller's transaction. */
+export interface SpecPauseStep {
+  readonly memexId: string;
+  readonly docId: string;
+  /** The reason, already validated and trimmed by the caller. */
+  readonly reason: string;
+  readonly actor: PauseJournalActor;
+  /**
+   * The act's one timestamp, when the caller took it after its own locks. Omitted, the
+   * step stamps clock_timestamp() itself after locking the Spec row.
+   */
+  readonly at?: SQL;
+}
+
+/**
+ * Pause one Spec inside `tx`: lock its row, set paused_at (COALESCE keeps an open pause's
+ * start) and write the `paused` journal row at the act's one time. An archived Spec is
+ * refused. A Spec that is already paused gets a new row, as a re-pause; a caller that
+ * should skip it checks first.
+ */
+export async function pauseSpecInTx(tx: Tx, step: SpecPauseStep): Promise<PauseActResult> {
+  const { memexId, docId } = step;
+  const { row: locked, at } = await lockSpecRow(tx, memexId, docId, step.at);
+  refuseArchived(locked, "pause");
+  // COALESCE keeps an open pause's start; a first pause's paused_at IS its journal row's time.
+  const [row] = await tx
+    .update(documents)
+    .set({ pausedAt: sql`COALESCE(${documents.pausedAt}, ${at})` })
+    .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
+    .returning();
+  const event = await recordLifecycleEvent(
+    { memexId, briefId: docId, kind: "paused", reason: step.reason, createdAt: at, ...step.actor },
+    tx,
+  );
+  return { doc: row!, event };
+}
+
+/**
+ * Unpause one Spec inside `tx`: lock its row, clear paused_at and write the `unpaused`
+ * journal row. A Spec that is not paused (under the lock) is left alone: nothing is written
+ * and `event` is null. An archived Spec CAN be unpaused, so the flag can be cleared.
+ */
+export async function unpauseSpecInTx(tx: Tx, step: SpecPauseStep): Promise<PauseActResult> {
+  const { memexId, docId } = step;
+  const { row: locked, at } = await lockSpecRow(tx, memexId, docId, step.at);
+  if (!locked.pausedAt) return { doc: locked, event: null };
+  const [row] = await tx
+    .update(documents)
+    .set({ pausedAt: null })
+    .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)))
+    .returning();
+  const event = await recordLifecycleEvent(
+    { memexId, briefId: docId, kind: "unpaused", reason: step.reason, createdAt: at, ...step.actor },
+    tx,
+  );
+  return { doc: row!, event };
+}
+
 // ── The three acts ──────────────────────────────────────────────────────────────
 
 /**
@@ -227,22 +313,7 @@ export async function pauseSpec(
     refuseArchived(doc, "pause");
     const actor = await journalActor(ctx);
     return mutate(ctx, updatedKey(memexId, doc, `paused ${doc.handle}`, true), () =>
-      db.transaction(async (tx) => {
-        const { row: locked, at } = await lockSpecRow(tx, memexId, doc.id);
-        refuseArchived(locked, "pause");
-        // COALESCE keeps an open pause's start; a first pause's paused_at IS its
-        // journal row's time.
-        const [row] = await tx
-          .update(documents)
-          .set({ pausedAt: sql`COALESCE(${documents.pausedAt}, ${at})` })
-          .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
-          .returning();
-        const event = await recordLifecycleEvent(
-          { memexId, briefId: doc.id, kind: "paused", reason: why, createdAt: at, ...actor },
-          tx,
-        );
-        return { doc: row!, event };
-      }),
+      db.transaction((tx) => pauseSpecInTx(tx, { memexId, docId: doc.id, reason: why, actor })),
     );
   });
 }
@@ -270,18 +341,10 @@ export async function unpauseSpec(
     try {
       return await mutate(ctx, updatedKey(memexId, doc, `unpaused ${doc.handle}`, false), () =>
         db.transaction(async (tx) => {
-          const { row: locked, at } = await lockSpecRow(tx, memexId, doc.id);
-          if (!locked.pausedAt) throw new NothingToUnpause(locked);
-          const [row] = await tx
-            .update(documents)
-            .set({ pausedAt: null })
-            .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
-            .returning();
-          const event = await recordLifecycleEvent(
-            { memexId, briefId: doc.id, kind: "unpaused", reason: why, createdAt: at, ...actor },
-            tx,
-          );
-          return { doc: row!, event };
+          const result = await unpauseSpecInTx(tx, { memexId, docId: doc.id, reason: why, actor });
+          // The pause ended while this call waited for the row: nothing was written.
+          if (!result.event) throw new NothingToUnpause(result.doc);
+          return result;
         }),
       );
     } catch (err) {
