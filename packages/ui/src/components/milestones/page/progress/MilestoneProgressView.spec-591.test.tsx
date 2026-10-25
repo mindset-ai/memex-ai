@@ -194,3 +194,49 @@ describe('spec-591 — Milestone acceptance in In progress', () => {
     expect(screen.getByTestId('milestone-ac-evidence-line')).toHaveTextContent('Added by Ada Quill, 21 Oct: Seen on staging');
   });
 });
+
+// spec-591 t-24 (issue-6) — where Milestone acceptance sits in In progress. It is the left
+// column's second section, directly under Order of work; Scope changes stays alone in the
+// right column. On narrow screens, where the grid is one column, DOM order is the reading
+// order: Order of work, then Milestone acceptance, then Scope changes.
+//   ac-44  the bug from issue-6 (acceptance full width below both columns) no longer
+//          reproduces.
+describe('spec-591 — Milestone acceptance sits in the left column (issue-6)', () => {
+  const AC44 = 'mindset-prod/memex-building-itself/specs/spec-591/acs/ac-44';
+  const sections = () => {
+    renderView(true);
+    return {
+      order: screen.getByRole('region', { name: 'Order of work' }),
+      acs: screen.getByTestId('milestone-acs'),
+      scope: screen.getByRole('region', { name: 'Scope changes' }),
+    };
+  };
+
+  it('puts Milestone acceptance in the same column container as Order of work, inside the grid (ac-44)', () => {
+    tagAc(AC44);
+    const { order, acs, scope } = sections();
+    const left = order.parentElement;
+    expect(left).not.toBeNull();
+    expect(acs.parentElement).toBe(left);
+    // The left column is a cell of the two-column grid, beside the right column.
+    const grid = left?.parentElement;
+    expect(grid?.className).toContain('lg:grid-cols-2');
+    expect(scope.parentElement?.parentElement).toBe(grid);
+    expect(Array.from(grid?.children ?? [])).toEqual([left, scope.parentElement]);
+  });
+
+  it('leaves Scope changes alone in the right column (ac-44)', () => {
+    tagAc(AC44);
+    const { order, scope } = sections();
+    const right = scope.parentElement;
+    expect(right).not.toBe(order.parentElement);
+    expect(Array.from(right?.children ?? [])).toEqual([scope]);
+  });
+
+  it('reads Order of work, then Milestone acceptance, then Scope changes in one column (ac-44)', () => {
+    tagAc(AC44);
+    const { order, acs, scope } = sections();
+    expect(order.compareDocumentPosition(acs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(acs.compareDocumentPosition(scope) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

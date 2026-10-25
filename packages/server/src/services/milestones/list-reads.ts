@@ -35,6 +35,7 @@ import {
   formatTargetLabel,
   milestonePauseText,
   milestoneStatusText,
+  milestoneTimeText,
 } from "./text.js";
 
 // ── shared shapes ───────────────────────────────────────────────────────────
@@ -102,6 +103,12 @@ export interface MilestoneDoneSummary {
   exceptionsText: string | null;
   /** "reopened once" / "reopened 2×", or null. */
   reopenedText: string | null;
+  /**
+   * dec-9 (t-25, issue-7): the Done record's own time line, from the same counts and the
+   * same writer (milestoneTimeText): "14 days, 11 active", then "· paused 3 days" (spec-592
+   * dec-3) and "· reopened once" only when there are any.
+   */
+  timeText: string;
 }
 
 /**
@@ -487,6 +494,9 @@ function toDoneSummary(counts: DoneCounts | null, doneAt: Date | null): Mileston
     ...n,
     daysEarly: early,
     ...doneSummaryTexts({ ...n, daysEarly: early, targetDate }),
+    // The record's timeline row writes this line from record.time; the counts read the same
+    // keys, pausedDays 0 standing for an absent one, which the writer leaves out either way.
+    timeText: milestoneTimeText(n),
   };
 }
 

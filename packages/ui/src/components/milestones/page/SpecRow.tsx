@@ -8,6 +8,10 @@
 // being built (build, verify) active ●, done settled ✓. The pill is the product's phase
 // colours (phaseColors).
 //
+// spec-591 t-22: a paused Spec carries spec-589's shared Paused pill (components/PausedPill)
+// before the phase pill, with the board's tooltip, in every stage. The row draws it from
+// `pause`, so no list keeps a copy of its own.
+//
 // One row for every Spec list on the page: the search results (Add / Move here), the
 // milestone's Specs by phase, and t-31's Order of work (a drag handle in `leading`, the
 // ⋯ menu in `actions`). It renders an <li>; the caller owns the list.
@@ -24,6 +28,8 @@ import { MapGlyph } from '../../../spec-map/MapGlyph';
 import type { ItemState } from '../../../spec-map/buildMapLayout';
 import { phaseDisplayName } from '../../../utils/phaseDisplay';
 import { phaseColors } from '../../phaseColors';
+import { PausedPill } from '../../PausedPill';
+import type { MilestoneSpecPause } from '../../../api/milestones';
 
 const PHASE_STATE: Record<SpecPhase, ItemState> = {
   draft: 'pending',
@@ -53,6 +59,8 @@ export interface SpecRowProps {
   actions?: ReactNode;
   /** Makes the whole row draggable (Order of work). */
   drag?: SpecRowDrag;
+  /** The Spec's own pause while it is paused: draws the Paused pill. */
+  pause?: MilestoneSpecPause | null;
   testId?: string;
   className?: string;
 }
@@ -66,6 +74,7 @@ export function SpecRow({
   leading,
   actions,
   drag,
+  pause,
   testId,
   className = '',
 }: SpecRowProps) {
@@ -98,6 +107,9 @@ export function SpecRow({
           )}
         </p>
       </div>
+      {pause && (
+        <PausedPill pause={{ pausedByName: pause.byName, pausedLatestAt: pause.at, pauseReason: pause.reason }} />
+      )}
       <span
         data-testid="spec-row-phase"
         className={`flex-none rounded-full border px-2 py-0.5 text-[11px] font-medium ${pill}`}

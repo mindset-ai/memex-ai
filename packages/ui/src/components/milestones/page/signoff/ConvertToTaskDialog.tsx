@@ -5,10 +5,12 @@
 // What it says before anything changes depends on that Spec's phase (dec-1, ac-3):
 // - Build: nothing. Primary "Convert to task".
 // - Verify: a gentle note, "spec-N stays in Verify. …". Still primary (a note, not a warning).
-// - Done: a short loud warning, and two explicit choices: "Convert to a new Spec" (which
-//   switches to that dialog) and "Reopen and create task", which first reveals a required
+// - Done: a short loud warning, and two explicit choices: "New Spec" (which switches to the
+//   Convert to Spec dialog) and "Reopen and add task", which first reveals a required
 //   reopen reason with no default and then confirms, in warning style. The platform's
-//   reopen sets no length cap, so none is invented here.
+//   reopen sets no length cap, so none is invented here. The labels are short so the
+//   footer fits on one line in the dialog's width (t-23, issue-5: the owner's call over a
+//   wider dialog); the warning above them says what each does.
 // - Paused (any phase): one more line, "spec-N is paused: <reason>. The pause stays in
 //   place." (dec-11). Nothing here unpauses it.
 // When the server refuses because the Spec needs a reopen reason (it went Done since the
@@ -67,7 +69,7 @@ export function ConvertToTaskDialog({
   const spec = issue.onSpec;
   const formId = 'signoff-task-form';
 
-  // The reopen reason appears on the first press of Reopen and create task: put focus there.
+  // The reopen reason appears on the first press of Reopen and add task: put focus there.
   useEffect(() => {
     if (reopening) reopen.ref.current?.focus();
   }, [reopening, reopen.ref]);
@@ -106,6 +108,7 @@ export function ConvertToTaskDialog({
     <TagDialogShell
       title={`Convert ${issue.issue} to a task`}
       testId="signoff-task-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
@@ -115,10 +118,10 @@ export function ConvertToTaskDialog({
           {done ? (
             <>
               <Button type="button" variant="secondary" onClick={onConvertToSpec}>
-                Convert to a new Spec
+                New Spec
               </Button>
               <Button type="submit" form={formId} variant="warning" disabled={sending.saving}>
-                Reopen and create task
+                Reopen and add task
               </Button>
             </>
           ) : (

@@ -8,6 +8,11 @@
 // summary from its frozen record, whose `targetLine` reads "Target 30 Oct 2026 · 2 days
 // late" or "No target date"), shown unchanged — no date maths and no joining here.
 //
+// t-25 (issue-7, dec-9): the row also shows the Done record's time line, `timeText`, written
+// by the same server function as the record's timeline row: "14 days, 11 active", then
+// "· paused 3 days" and "· reopened once" only when there are any. That line carries the
+// reopens, so the row no longer shows `reopenedText` on its own as well.
+//
 // No drag, no rank and no ⋯ menu: a Done milestone keeps its rank key but is not ranked
 // while Done (dec-9). The row is spec-590's card shape (MilestoneRow), without its grid.
 // The list knows nothing about the server.
@@ -46,10 +51,10 @@ function DoneRow({ item }: { item: MilestoneListItem }) {
             {done.summaryText}
           </span>
         )}
-        {done && (done.exceptionsText || done.reopenedText) && (
+        {done && (
           <span className="flex flex-wrap gap-x-3 text-xs text-muted">
+            <span data-testid="done-milestone-time">{done.timeText}</span>
             {done.exceptionsText && <span data-testid="done-milestone-exceptions">{done.exceptionsText}</span>}
-            {done.reopenedText && <span data-testid="done-milestone-reopened">{done.reopenedText}</span>}
           </span>
         )}
       </span>

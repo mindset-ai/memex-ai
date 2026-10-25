@@ -122,6 +122,7 @@ export function ReviewAllDialog({ milestoneHandle, acs: all, onClose, onChanged 
     <TagDialogShell
       title={`Review and accept ${countOfAcs(open.length)}`}
       testId="milestone-ac-review-dialog"
+      nowrapFooter
       onClose={close}
       width="wide"
       footer={

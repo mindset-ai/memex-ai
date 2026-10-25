@@ -11,15 +11,15 @@
 //   Done — the stage moves (time, the reopen reasons), and ONE "Since Done" query over
 //     member reopens and issues created strictly after done_at. The record itself is the
 //     milestones row (one row, dec-10), read with the head.
-// and, AFTER the transaction, the latest pause of each paused leftover (spec-589's
-// latestPauseByDoc, one query, only when a leftover is paused; dec-11). The ACs, their
-// covering Specs and those Specs' AC state are ac-reads.ts's.
+// A paused leftover's pause line (dec-11) reads the member's own latest pause, which
+// reads.ts's members statement carries (t-22), so nothing is read after the transaction.
+// The ACs, their covering Specs and those Specs' AC state are ac-reads.ts's.
 //
 // Read-only, like reads.ts: nothing here writes (std-8).
 
 import { sql } from "drizzle-orm";
 import type { DoneRecord, SpecPhase } from "@memex/shared";
-import { latestPauseByDoc, type PauseInfo } from "../spec-pause.js";
+import type { PauseInfo } from "../spec-pause.js";
 import {
   computeMilestoneTime,
   readDescoped,
@@ -250,19 +250,6 @@ async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: st
     ) x
     ORDER BY x.at DESC, x.kind DESC, x.spec DESC
     LIMIT ${SINCE_DONE_NAMED_MAX}`)) as unknown as SinceDoneRow[];
-}
-
-// ── the reads after the transaction ──────────────────────────────────────────
-
-/** dec-11: the latest pause of each paused leftover; no query when none is paused. */
-export async function readLeftoverPauses(
-  memexId: string,
-  stage: string,
-  members: readonly StageMember[],
-): Promise<Map<string, PauseInfo>> {
-  if (stage !== "sign_off") return new Map();
-  const paused = members.filter((s) => s.status !== "done" && s.pausedAt !== null).map((s) => s.id);
-  return paused.length > 0 ? latestPauseByDoc(memexId, paused) : new Map();
 }
 
 // ── the views ───────────────────────────────────────────────────────────────

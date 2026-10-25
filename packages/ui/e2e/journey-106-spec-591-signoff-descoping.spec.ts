@@ -23,7 +23,7 @@ import {
 //      Verify, and it does (dec-1's note). Then move the Verify Spec on, with a reason.
 //   6. The paused Spec shows its Paused pill and its reason (dec-11). Won't do it.
 //   7. Convert to task on one of the Done Spec's issues: the loud warning shows. Choose
-//      Convert to a new Spec instead, in the second milestone.
+//      New Spec instead (Convert to Spec), in the second milestone.
 //   8. Accept ac-1, and accept ac-2 with an exception.
 //   9. Mark done: the hard warning names the Done Spec's issue still open; confirm with
 //      "Mark done, leaving 1 open".
@@ -99,11 +99,15 @@ async function confirm(d: Locator, name: string): Promise<void> {
   await expect(d, `"${name}" commits and the dialog closes`).toBeHidden({ timeout: WRITE_MS });
 }
 
-/** Choose a milestone in a dialog's picker, once the Priorities read has listed it. */
+/** Choose a milestone in a dialog's search field (t-21): search for its handle, then pick
+ *  the match once the Priorities read has listed it. Each match reads `ms-N · name · stage`. */
 async function chooseMilestone(d: Locator, label: string, handle: string): Promise<void> {
-  const select = d.getByLabel(label, { exact: true });
-  await expect(select.locator(`option[value="${handle}"]`), `${handle} is offered`).toBeAttached({ timeout: WRITE_MS });
-  await select.selectOption(handle);
+  const field = d.getByRole("combobox", { name: label, exact: true });
+  await field.fill(handle);
+  const match = d.getByRole("option", { name: new RegExp(`^${handle} · `) });
+  await expect(match, `${handle} is offered`).toBeVisible({ timeout: WRITE_MS });
+  await match.click();
+  await expect(field, `${handle} is chosen`).toHaveValue(new RegExp(`^${handle} · `));
 }
 
 async function wontDo(page: Page, spec: SignOffSeedSpec, reason: string): Promise<void> {
@@ -209,14 +213,14 @@ test(T1, async ({ page, resources }) => {
   // ── 6. The paused Spec shows its pause and reason; Won't do it ────────────
   {
     const row = leftover(page, specs.paused);
-    await expect(row.getByTestId("signoff-paused-pill")).toHaveText("Paused");
+    await expect(row.getByTestId("spec-row-paused")).toHaveText("Paused");
     await expect(row, "the pause's reason is on the row (dec-11)").toContainText(PAUSE_REASON);
     await expect(row.getByTestId("spec-row-phase")).toHaveText("Specify");
   }
   await wontDo(page, specs.paused, REASON.paused);
   await expectOutOfScope(page, specs.paused, `Won't do: ${REASON.paused}`);
 
-  // ── 7. A Done Spec's issue: the loud warning, then Convert to a new Spec ──
+  // ── 7. A Done Spec's issue: the loud warning, then New Spec (Convert to Spec) ──
   const [doneConverted, doneLeftOpen] = issues.onDone;
   let newSpec: string;
   {
@@ -224,8 +228,8 @@ test(T1, async ({ page, resources }) => {
     await expect(d.getByTestId("signoff-dialog-warning")).toHaveText(
       `${specs.done.handle} is Done. Adding a task reopens it, and the milestone can't be marked done until it's Done again.`,
     );
-    await expect(d.getByRole("button", { name: "Reopen and create task", exact: true })).toBeVisible();
-    await d.getByRole("button", { name: "Convert to a new Spec", exact: true }).click();
+    await expect(d.getByRole("button", { name: "Reopen and add task", exact: true })).toBeVisible();
+    await d.getByRole("button", { name: "New Spec", exact: true }).click();
     const specDialog = await dialog(page, "signoff-spec-dialog");
     await expect(page.getByTestId("signoff-task-dialog")).toHaveCount(0);
     await expect(specDialog.getByLabel("Spec title", { exact: true })).toHaveValue(doneConverted.title);

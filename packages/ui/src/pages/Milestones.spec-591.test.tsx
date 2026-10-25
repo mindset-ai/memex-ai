@@ -133,6 +133,7 @@ function summary(overrides: Partial<MilestoneDoneSummary> = {}): MilestoneDoneSu
     summaryText: "Planned 5 · delivered 4 · 1 won't do · 0 moved",
     exceptionsText: null,
     reopenedText: null,
+    timeText: '14 days, 14 active',
     ...overrides,
   };
 }
@@ -175,6 +176,7 @@ const doneList = () => [
       exceptionsText: '2 exceptions',
       reopenCount: 1,
       reopenedText: 'reopened once',
+      timeText: '14 days, 14 active · reopened once',
     },
   ),
   // Done 20 Oct against a 26 Oct target: 6 days early.
@@ -405,13 +407,14 @@ describe('spec-591 t-13: a Done row', () => {
       "Planned 3 · delivered 3 · 0 won't do · 1 moved · 1 removed",
     );
     expect(within(first).getByTestId('done-milestone-exceptions')).toHaveTextContent('2 exceptions');
-    expect(within(first).getByTestId('done-milestone-reopened')).toHaveTextContent('reopened once');
+    // t-25: the reopens ride the record's time line, as sent.
+    expect(within(first).getByTestId('done-milestone-time')).toHaveTextContent('14 days, 14 active · reopened once');
 
     // No exceptions and no reopens: neither line.
     expect(within(second).getByTestId('done-milestone-date')).toHaveTextContent('Done 20 Oct 2026');
     expect(within(second).getByTestId('done-milestone-target')).toHaveTextContent('Target 26 Oct 2026 · 6 days early');
     expect(within(second).queryByTestId('done-milestone-exceptions')).not.toBeInTheDocument();
-    expect(within(second).queryByTestId('done-milestone-reopened')).not.toBeInTheDocument();
+    expect(within(second).getByTestId('done-milestone-time')).toHaveTextContent(/^14 days, 14 active$/);
   });
 
   it('says "No target date" when the record had none, as sent (ac-6)', async () => {

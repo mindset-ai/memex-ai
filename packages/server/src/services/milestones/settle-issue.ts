@@ -16,7 +16,7 @@
 //   issue_settled.
 // - Task, Spec in Build or Verify: convertIssueToTask commits (the Spec is not moved —
 //   dec-1); then issue_settled.
-// - Task, Spec Done: refused unless the person chose "Reopen and create task", with a
+// - Task, Spec Done: refused unless the person chose "Reopen and add task", with a
 //   reason. Then updateDocStatus(done → build, {reason}) commits its spec_reopened row;
 //   then convertIssueToTask; then issue_settled.
 // - New Spec: promoteToSpec commits a Draft parented to the issue's Spec; then the
@@ -114,7 +114,7 @@ export interface IssueSettled {
   readonly ac: string | null;
   /** The new Spec it became (spec-N). */
   readonly spec: string | null;
-  /** True when "Reopen and create task" reopened the Spec. */
+  /** True when "Reopen and add task" reopened the Spec. */
   readonly reopened: boolean;
   /** Facts about the act for the dialog, server-written (dec-1's Verify note, dec-11's pause). */
   readonly notes: readonly string[];
@@ -135,7 +135,7 @@ function cleanTitle(raw: unknown, what: string): string {
 }
 
 /**
- * "Reopen and create task": the reopen's reason, refused like the platform's reopen when
+ * "Reopen and add task": the reopen's reason, refused like the platform's reopen when
  * blank (REOPEN_NEEDS_REASON). No length cap beyond the one updateDocStatus applies (it
  * has none), so sign-off accepts any reason the Spec's own Reopen does (std-50).
  */
@@ -481,7 +481,7 @@ export async function settleIssue(
       if (parsed.reopenReason === null) {
         throw new ReopenNeedsReasonError(
           `${spec.handle} is Done. Adding a task reopens it, and ${milestone.handle} can't be marked done until ` +
-            "it's Done again: choose Reopen and create task, with a reason, or convert the issue to a new Spec.",
+            "it's Done again: choose Reopen and add task, with a reason, or convert the issue to a new Spec.",
         );
       }
       return settleTaskReopening(scope, parsed.title, parsed.reopenReason);

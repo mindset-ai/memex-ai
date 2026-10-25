@@ -102,6 +102,7 @@ export function MarkDoneDialog({ milestone, onClose, onDone }: MarkDoneDialogPro
     <TagDialogShell
       title={`Mark ${milestone.title} done`}
       testId="signoff-mark-done-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>

@@ -76,6 +76,12 @@ function renderView() {
   return { onChanged };
 }
 
+/** Choose a destination in the dialog's milestone search field (t-21): search, then pick. */
+async function pick(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, handle: string) {
+  await user.type(within(scope).getByRole('combobox', { name: 'Destination' }), handle);
+  await user.click(await within(scope).findByRole('option', { name: new RegExp(`^${handle} · `) }));
+}
+
 const settled = (outcome: 'wont_do' | 'move', spec: string, warnings?: string[]) => ({
   outcome,
   milestone: 'ms-4',
@@ -183,10 +189,11 @@ describe('spec-591 — Move to another milestone', () => {
     renderView();
     await open(user);
     expect(within(dialog()).getByText('It keeps its phase, its assignee, its place on the board and its open issues.')).toBeInTheDocument();
-    const picker = within(dialog()).getByLabelText('Destination');
-    await within(dialog()).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
+    expect(within(dialog()).getByRole('combobox', { name: 'Destination' })).toHaveFocus();
+    const picker = await within(dialog()).findByRole('listbox', { name: 'Destination' });
+    await within(picker).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' });
     const names = within(picker).getAllByRole('option').map((o) => o.textContent);
-    expect(names).toEqual(['Choose a milestone', 'Follow-ups · Plan · ms-7', 'Autumn · In progress · ms-8']);
+    expect(names).toEqual(['ms-7 · Follow-ups · Plan', 'ms-8 · Autumn · In progress']);
     expect(api.fetchMilestoneList).toHaveBeenCalledWith();
     const confirm = within(dialog()).getByRole('button', { name: 'Move Spec' });
     expect(confirm.className).toContain('bg-btn-primary');
@@ -198,11 +205,12 @@ describe('spec-591 — Move to another milestone', () => {
     const user = userEvent.setup();
     renderView();
     await open(user);
-    await within(dialog()).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
+    await within(dialog()).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' });
     await user.type(within(dialog()).getByLabelText('Reason'), 'Follows launch');
+    // t-23: without a destination the confirm is disabled, so a press sends nothing.
+    expect(within(dialog()).getByRole('button', { name: 'Move Spec' })).toBeDisabled();
     await user.click(within(dialog()).getByRole('button', { name: 'Move Spec' }));
-    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Choose a milestone.');
-    await user.selectOptions(within(dialog()).getByLabelText('Destination'), 'ms-7');
+    await pick(user, dialog(), 'ms-7');
     await user.clear(within(dialog()).getByLabelText('Reason'));
     await user.click(within(dialog()).getByRole('button', { name: 'Move Spec' }));
     expect(within(dialog()).getByRole('alert')).toHaveTextContent('Give a reason.');
@@ -218,8 +226,7 @@ describe('spec-591 — Move to another milestone', () => {
     const user = userEvent.setup();
     renderView();
     await open(user);
-    await within(dialog()).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
-    await user.selectOptions(within(dialog()).getByLabelText('Destination'), 'ms-7');
+    await pick(user, dialog(), 'ms-7');
     expect(dialog()).toHaveTextContent('Its tag changes to milestone::group-7.');
     expect(dialog()).toHaveTextContent('Both milestones record the move.');
     expect(dialog()).toHaveTextContent('Its issues travel with it.');
@@ -232,8 +239,7 @@ describe('spec-591 — Move to another milestone', () => {
     api.settleLeftoverSpec.mockResolvedValue(settled('move', 'spec-12', [warning]));
     const { onChanged } = renderView();
     await open(user);
-    await within(dialog()).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
-    await user.selectOptions(within(dialog()).getByLabelText('Destination'), 'ms-7');
+    await pick(user, dialog(), 'ms-7');
     await user.type(within(dialog()).getByLabelText('Reason'), 'Follows launch');
     await user.click(within(dialog()).getByRole('button', { name: 'Move Spec' }));
     expect(api.settleLeftoverSpec).toHaveBeenCalledWith('ms-4', 'spec-12', {
@@ -253,8 +259,7 @@ describe('spec-591 — Move to another milestone', () => {
     renderView();
     await user.click(screen.getByRole('button', { name: 'Move to milestone: spec-13' }));
     const d = screen.getByRole('dialog', { name: 'Move spec-13 to another milestone' });
-    await within(d).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
-    await user.selectOptions(within(d).getByLabelText('Destination'), 'ms-8');
+    await pick(user, d, 'ms-8');
     await user.type(within(d).getByLabelText('Reason'), 'Later');
     await user.click(within(d).getByRole('button', { name: 'Move Spec' }));
     expect(api.settleLeftoverSpec).toHaveBeenCalledWith('ms-4', 'spec-13', { moveTo: { milestone: 'ms-8', reason: 'Later' } });

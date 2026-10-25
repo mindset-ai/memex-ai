@@ -41,7 +41,9 @@
 //     Specs' AC state follows in the same transaction, a fixed four statements for all of
 //     them (dec-2), and it is not read while Done;
 //   - Sign off and Done add their stage reads (stage-reads.ts) in the same transaction,
-//     and, after it, the paused leftovers' pauses (one query, only when one is paused);
+//     and every member's own latest pause rides the members statement (t-22: the Spec
+//     rows' Paused pill in every stage, a Sign off leftover's pause line), so a paused
+//     member costs no statement (spec-592 ac-20);
 //   - the Done record is the milestones row's done_record, read with the head (dec-10);
 //   - the listing (list-reads.ts) takes a stage: Priorities (no stage) leaves Done out,
 //     `done` lists Done milestones newest first with their counts read from done_record in
@@ -88,12 +90,12 @@ import {
   type MilestoneStage,
 } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
+import type { PauseInfo } from "../spec-pause.js";
 import { readMilestoneAcs, type MilestoneAcView } from "./ac-reads.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
 import { doneRecordColumn } from "./done-record.js";
 import {
   doneView,
-  readLeftoverPauses,
   readStageParts,
   signOffView,
   timeView,
@@ -201,6 +203,12 @@ export interface MilestoneSpecView {
   note: string | null;
   /** spec-589: when the Spec's own pause began; null when not paused (the pause dialog's offer, spec-592). */
   pausedAt: Date | null;
+  /**
+   * spec-591 t-22: the Spec's own latest pause (spec-589's latestPauseByDoc) while it is
+   * paused, for the row's Paused pill and the board's tooltip; null when not paused. Not
+   * the milestone's own pause (spec-592's `paused`).
+   */
+  pause: PauseInfo | null;
 }
 
 export interface MilestoneOriginalPlanView extends MilestoneOriginalPlan {
@@ -330,7 +338,7 @@ export interface MilestoneHistoryPage {
  * connection (never the pool) and sees one consistent snapshot: spec-590's six in Plan
  * and In progress, the covering Specs' AC state when any AC is covered (a fixed four, not
  * read while Done; it never decides an acceptance, dec-2), and the stage's own reads in
- * Sign off and Done (stage-reads.ts). After it, only a paused leftover's pause is read.
+ * Sign off and Done (stage-reads.ts). Nothing is read after it.
  */
 export async function getMilestone(
   memexId: string,
@@ -352,8 +360,7 @@ export async function getMilestone(
       return { head, parts: { sections, acs, specRows, assignees, history, stage } };
     });
     if (!read) return null;
-    const pauses = await readLeftoverPauses(memexId, read.head.stage, read.parts.specRows);
-    return toDetail(read.head, { ...read.parts, pauses }, now);
+    return toDetail(read.head, read.parts, now);
   });
 }
 
@@ -364,11 +371,12 @@ interface DetailParts {
   assignees: MilestonePerson[];
   history: LatestHistoryRows;
   stage: Awaited<ReturnType<typeof readStageParts>>;
-  pauses: Awaited<ReturnType<typeof readLeftoverPauses>>;
 }
 
 function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
   const specs = inBoardOrder(parts.specRows.map(toSpecView));
+  // A Sign off leftover's pause line (dec-11) reads the same per-member pause.
+  const pauses = new Map(parts.specRows.flatMap((r) => (r.pause ? [[r.id, r.pause] as const] : [])));
   const acs = parts.acs;
   const facts = computeFacts(head, specs, acs, now);
   const counted = facts.specsDone.total;
@@ -409,7 +417,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     history: latestHistory(parts.history, pendingIds),
     doneAt: head.doneAt,
     time: timeView(head.startedAt, parts.stage.moves, now, parts.stage.pauses),
-    signOff: signOffView(parts.stage, members, acs, parts.pauses, now),
+    signOff: signOffView(parts.stage, members, acs, pauses, now),
     done: doneView({ ...head, doneRecord }, parts.stage),
     paused,
     // dec-6: in board order, as the list's; [] when the milestone is not paused.
@@ -486,14 +494,39 @@ async function readSections(tx: Db, memexId: string, milestoneId: string): Promi
     .orderBy(asc(docSections.position), asc(docSections.seq));
 }
 
-type MemberSpecRow = StageMember & { doneBeforeStart: boolean };
+type MemberSpecRow = StageMember & { doneBeforeStart: boolean; pause: PauseInfo | null };
+
+/** The json the members statement's pause column carries (`at` as an ISO string). */
+interface PauseJson {
+  byName: string | null;
+  at: string;
+  reason: string;
+}
+
+// spec-591 t-22: a member's own latest pause, as one json value, or NULL when it is not
+// paused. `paused_at` IS NULL is an outer-only qual, so Postgres gates the probe and an
+// unpaused member reads nothing; a paused one is one probe of
+// spec_lifecycle_events_brief_id_created_at_idx (0149), the row latestPauseByDoc would pick
+// (latest created_at, id breaking a tie). A column of the members statement, so pausing
+// costs the read no statement (spec-592 ac-20, std-39).
+const memberPauseSql = sql<PauseJson | null>`(
+  SELECT json_build_object('byName', sle.actor_name, 'at', sle.created_at, 'reason', sle.reason)
+    FROM spec_lifecycle_events sle
+   WHERE ${documents.pausedAt} IS NOT NULL
+     AND sle.memex_id = ${documents.memexId} AND sle.brief_id = ${documents.id} AND sle.kind = 'paused'
+   ORDER BY sle.created_at DESC, sle.id DESC
+   LIMIT 1)`;
+
+function toPauseInfo(json: PauseJson | null): PauseInfo | null {
+  return json ? { byName: json.byName, at: new Date(json.at), reason: json.reason } : null;
+}
 
 // The milestone's Specs: the documents carrying its bound tag (archived Specs and other
 // doc types excluded), through document_tags (memex_id, tag_id), with done-before-start
-// decided by the shared predicate against the milestone's own started_at, and the pause
-// (spec-589) a Sign off leftover shows.
+// decided by the shared predicate against the milestone's own started_at, and the Spec's
+// own pause (spec-589): paused_at and, while it is set, its latest `paused` row (t-22).
 async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Promise<MemberSpecRow[]> {
-  return tx
+  const rows = await tx
     .select({
       id: documents.id,
       handle: documents.handle,
@@ -502,6 +535,7 @@ async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Pr
       boardKey: documents.boardKey,
       pausedAt: documents.pausedAt,
       doneBeforeStart: specDoneBeforeStartSql(documents, milestones.startedAt),
+      pause: memberPauseSql,
     })
     .from(milestones)
     .innerJoin(
@@ -517,6 +551,7 @@ async function readMemberSpecs(tx: Db, memexId: string, milestoneId: string): Pr
         isNull(documents.archivedAt),
       ),
     );
+  return rows.map((row) => ({ ...row, pause: toPauseInfo(row.pause) }));
 }
 
 async function readAssignees(tx: Db, memexId: string, milestoneId: string): Promise<MilestonePerson[]> {
@@ -618,6 +653,7 @@ function toSpecView(row: MemberSpecRow): MilestoneSpecView {
     doneBeforeStart: row.doneBeforeStart,
     note: row.doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
     pausedAt: row.pausedAt,
+    pause: row.pausedAt ? row.pause : null,
   };
 }
 

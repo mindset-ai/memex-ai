@@ -1,8 +1,9 @@
 // spec-591 t-11 — Specs left and Out of scope (Design & UX § Sign off; dec-11, dec-12).
 //
 // Specs left is spec-590's SpecRow list: every member Spec not Done, in board order, as the
-// server sends it, with the phase pill. A paused one also carries the Paused pill and its
-// "paused by <name>, <date>: <reason>" line (dec-11); a Verify one reads "Waiting on
+// server sends it, with the phase pill. A paused one also carries the Paused pill (spec-589's
+// shared one, drawn by SpecRow, t-22) and its "paused by <name>, <date>: <reason>" line
+// (dec-11); a Verify one reads "Waiting on
 // verify" (the server's `detail`). Every row offers Won't do and Move to milestone, to a
 // writer only. With nothing left, the server's "All Specs are Done.".
 //
@@ -20,7 +21,6 @@ import { tenantPath } from '../../../../utils/tenantUrl';
 import { Button } from '../../../ui/Button';
 import { SectionHeading } from '../SectionHeading';
 import { SpecRow } from '../SpecRow';
-import { PausedPill } from './SignOffBits';
 
 export type LeftoverAct = 'wontDo' | 'move';
 
@@ -41,17 +41,10 @@ const OUT_KIND: Record<MilestoneOutOfScopeSpec['kind'], string> = {
   removed: 'Removed',
 };
 
-/** The row's muted note: the Paused pill and its line (dec-11), and "Waiting on verify". */
+/** The row's muted note: the pause line (dec-11) and "Waiting on verify". The pill is SpecRow's. */
 function leftoverDetail(spec: MilestoneLeftoverSpec): ReactNode {
   const lines = [spec.paused?.text, spec.detail].filter((l): l is string => Boolean(l));
-  if (!spec.paused && lines.length === 0) return undefined;
-  return (
-    <>
-      {spec.paused && <PausedPill />}
-      {spec.paused && lines.length > 0 && ' '}
-      {lines.join(' · ')}
-    </>
-  );
+  return lines.length > 0 ? lines.join(' · ') : undefined;
 }
 
 function LeftoverActions({ spec, onAct }: { spec: MilestoneLeftoverSpec; onAct: SpecsLeftProps['onAct'] }) {
@@ -120,6 +113,7 @@ export function SpecsLeft({ leftovers, outOfScope, nothingLeftText, canWrite, on
               phase={spec.phase}
               linkTo={tenantPath(`/specs/${spec.handle}`)}
               detail={leftoverDetail(spec)}
+              pause={spec.paused}
               actions={canWrite ? <LeftoverActions spec={spec} onAct={onAct} /> : undefined}
             />
           ))}

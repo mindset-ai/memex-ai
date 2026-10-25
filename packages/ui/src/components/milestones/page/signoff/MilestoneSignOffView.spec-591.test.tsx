@@ -217,7 +217,7 @@ describe('spec-591 — Specs left and Out of scope', () => {
       }),
     );
     const row = screen.getByTestId('signoff-leftover-spec-13');
-    expect(within(row).getByTestId('signoff-paused-pill')).toHaveTextContent('Paused');
+    expect(within(row).getByTestId('spec-row-paused')).toHaveTextContent('Paused');
     expect(row).toHaveTextContent('paused by Bo Tamsin, 20 Oct: Waiting on the partner sandbox');
     expect(within(row).getByRole('button', { name: "Won't do: spec-13" })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Move to milestone: spec-13' })).toBeInTheDocument();

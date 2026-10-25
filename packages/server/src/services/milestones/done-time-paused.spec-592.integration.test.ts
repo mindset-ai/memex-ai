@@ -37,6 +37,8 @@ import {
 
 const AC_11 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-11";
 const AC_23 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-23";
+// spec-591 t-25 (issue-7): the Done tab row shows the record's time line, paused days included.
+const AC_591_45 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-45";
 
 let fx: MilestoneFixtureMemex;
 let ctx: PauseCtx;
@@ -197,6 +199,9 @@ describe("a paused milestone's time (dec-3 (i), ac-11, ac-23)", () => {
     expect(detail.time).toMatchObject({ elapsedDays: 10, activeDays: 7, pausedDays: 3, text: "10 days, 7 active · paused 3 days" });
 
     expect(await doneRow(m.handle)).toMatchObject({ elapsedDays: 10, activeDays: 7, pausedDays: 3, reopenCount: 0 });
+    // spec-591 t-25: the Done tab row's time line is the record's, paused days and all.
+    tagAc(AC_591_45);
+    expect((await doneRow(m.handle))?.timeText).toBe("10 days, 7 active · paused 3 days");
   });
 
   it("a pause still open at Mark done runs to that Done", async () => {
@@ -233,5 +238,8 @@ describe("a paused milestone's time (dec-3 (i), ac-11, ac-23)", () => {
     const detail = await read(m.id);
     expect(detail.done?.rows.timeline).toContain("5 days, 5 active");
     expect(await doneRow(m.handle)).toMatchObject({ elapsedDays: 5, activeDays: 5, pausedDays: 0 });
+    // spec-591 t-25: 0 paused days are left out of the Done tab's time line, as the record leaves them out.
+    tagAc(AC_591_45);
+    expect((await doneRow(m.handle))?.timeText).toBe("5 days, 5 active");
   });
 });

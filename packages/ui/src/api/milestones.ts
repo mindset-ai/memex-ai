@@ -264,6 +264,19 @@ export interface MilestoneSpecView {
   note: string | null;
   /** spec-589: when the Spec's own pause began; null when not paused. */
   pausedAt: string | null;
+  /**
+   * spec-591 t-22: the Spec's own latest pause (who, when, why) while it is paused, for the
+   * row's Paused pill and its tooltip; null when not paused. Not the milestone's own pause.
+   */
+  pause: MilestoneSpecPause | null;
+}
+
+/** A member Spec's latest pause, as the read sends it (spec-589's latestPauseByDoc). */
+export interface MilestoneSpecPause {
+  byName: string | null;
+  /** When the latest `paused` row was written (ISO-8601). */
+  at: string;
+  reason: string;
 }
 
 export interface MilestoneOriginalPlan {
