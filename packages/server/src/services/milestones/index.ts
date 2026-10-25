@@ -23,7 +23,14 @@
 //     The generic archive / restore refusal (archive-guard.ts) is imported by
 //     services/documents.ts directly, like tag-binding.ts, not through this barrel.
 //   Reasons added later (t-25, scope-reason.ts): addScopeChangeReason gives a reason-less
-//     spec_joined / spec_left event its reason, attributed (dec-16); no new history row.
+//     spec_joined / spec_left / spec_archived event its reason, attributed with its own
+//     channel (dec-16; spec-593 dec-5); for the leaving row of a move it writes the paired
+//     spec_joined row too. No new history row. The page's Add reason calls it, and so will
+//     the MCP `milestone` tool's `reason` verb (spec-593 t-4).
+//   What still needs a reason (spec-593 t-1, pending-reasons.ts): derived on read, never
+//     stored. readPendingReasons (a batch of milestones, one statement) and
+//     readPendingForSpec (one Spec: the `spec update` hint), with their shapes; the list and
+//     the milestone read carry the count, and every history event its `pending`.
 //   Need sections (t-16, sections.ts): addMilestoneSection writes the page's chip / own
 //     section through the ordinary section service, with the suggested type keys.
 //   Sign-off's stage machine (spec-591 t-2, stage.ts): changeMilestoneStage (Sign off,
@@ -38,6 +45,13 @@
 //     settleLeftoverSpec (won't do, which archives; or move to another milestone) and
 //     settleIssue (won't fix with a reason, convert to a task, reopen-and-task on a Done
 //     Spec, or convert to a new Spec), each recorded in the milestone's history.
+//   Pausing a milestone (spec-592 t-3, pause.ts): pauseMilestone / unpauseMilestone, with a
+//     reason and optionally the member Specs named in `specs`, paused or unpaused in the same
+//     transaction through spec-589's in-transaction steps (dec-3, dec-5). Agents and people
+//     alike; the refusal codes and the `specs` cap are exported for the surfaces.
+//   The burn-up (spec-592 t-6, burnup.ts): readBurnup derives a started milestone's burn-up on
+//     each read from its milestone_events rows (dec-4), for the page's REST route and the MCP
+//     `view: 'burnup'` alike; the series rules are burnup-series.ts's, pure.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -101,6 +115,7 @@ export {
   type MilestoneDetail,
   type MilestoneHistoryEvent,
   type MilestoneHistoryPage,
+  type MilestoneHistoryQuery,
   type MilestoneListItem,
   type MilestoneOriginalPlanView,
   type MilestonePerson,
@@ -124,6 +139,13 @@ export {
   type SpecJoinResult,
 } from "./membership.js";
 export { addScopeChangeReason, type ScopeChangeReasonAdded } from "./scope-reason.js";
+export {
+  readPendingForSpec,
+  readPendingReasons,
+  type PendingChange,
+  type PendingChangeKind,
+  type PendingForSpec,
+} from "./pending-reasons.js";
 export { addMilestoneSection, type MilestoneSectionInput } from "./sections.js";
 export {
   changeMilestoneStage,
@@ -147,3 +169,29 @@ export {
 } from "./evidence.js";
 export { settleLeftoverSpec, type LeftoverSpecAct, type LeftoverSpecSettled } from "./leftovers.js";
 export { settleIssue, type IssueAct, type IssueRef, type IssueSettled } from "./settle-issue.js";
+export {
+  MILESTONE_ARCHIVED_CODE,
+  MILESTONE_PAUSE_REASON_CODE,
+  MILESTONE_PAUSE_SPECS_CODE,
+  MILESTONE_PAUSE_SPECS_MAX,
+  pauseMilestone,
+  unpauseMilestone,
+  type MilestonePauseAct,
+  type MilestonePauseEvent,
+  type MilestonePauseInput,
+} from "./pause.js";
+export {
+  readBurnup,
+  type BurnupChange,
+  type BurnupChangeDay,
+  type BurnupChangeKind,
+  type BurnupCounts,
+  type BurnupDrop,
+  type BurnupDropSpec,
+  type BurnupPause,
+  type BurnupPoint,
+  type BurnupSegment,
+  type BurnupSpecRef,
+  type BurnupSpecTimeline,
+  type MilestoneBurnup,
+} from "./burnup.js";

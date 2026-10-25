@@ -99,6 +99,8 @@ versa.
 - `milestone.signed_off` — A milestone moved from In progress to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (in_progress → sign_off).
 - `milestone.done` — A milestone was marked done, Sign off → Done, freezing its Done record (spec-591 dec-6, dec-10). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (sign_off → done).
 - `milestone.reopened` — A Done milestone was reopened, with a reason, back to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (done → sign_off). Never the reason.
+- `milestone.paused` — A milestone was paused, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's pause verb, by a person or an agent. A pause of a paused milestone (a re-pause, or pausing more of its Specs) emits it again. props.specCount is how many member Specs were paused with it (a count, never their handles). Never the milestone's handle or the reason.
+- `milestone.unpaused` — A milestone's pause was ended, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's unpause verb, by a person or an agent. An unpause of a milestone that was not paused emits nothing. props.specCount is how many member Specs were unpaused with it (a count, never their handles). Never the milestone's handle or the reason.
 
 ## Direct-path user-scoped funnel events (spec-297 dec-1)
 

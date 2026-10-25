@@ -88,8 +88,9 @@ describe("the get tool's surface", () => {
     tagAc(AC_VIEWS);
     const get = toolManifest.find((e) => e.name === "get")!;
     // The fold's five views, plus the views later Specs added to this same tool
-    // instead of minting one (std-54): spec-590 t-12's `history` (a milestone's).
-    const addedLater = ["history"];
+    // instead of minting one (std-54): spec-590 t-12's `history` (a milestone's) and
+    // spec-592 t-6's `burnup` (a started milestone's).
+    const addedLater = ["history", "burnup"];
     expect(Object.keys(get.verbs).filter((v) => !addedLater.includes(v)).sort()).toEqual(["content", "export", "prompt", "roles", "tests"]);
     expect(Object.keys(get.verbs)).toEqual(expect.arrayContaining(addedLater));
     expect(get).toMatchObject({ verbArg: "view", defaultVerb: "content", readOnlyHint: true, destructiveHint: false });

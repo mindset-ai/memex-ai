@@ -57,6 +57,7 @@ import { fetchJson } from './fetchJson';
 import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 import type { MemexVisibilityDto } from './memex';
+import type { MilestoneBurnup } from './milestoneBurnup';
 import type {
   LeftoverSpecAct,
   LeftoverSpecSettled,
@@ -79,6 +80,8 @@ import type {
 
 // spec-591: the sign-off and Done shapes, one import with the calls below.
 export type * from './milestoneSignOff';
+// spec-592 t-7: the burn-up's shape, beside fetchMilestoneBurnup.
+export type * from './milestoneBurnup';
 
 // The caps the server enforces and the codes it refuses with come from @memex/shared,
 // the same values the server checks (std-50); re-exported so a page imports one client.
@@ -157,6 +160,20 @@ export interface MilestoneSpecsDone {
   doneEarlier: number;
 }
 
+/**
+ * spec-592 dec-3: a paused milestone's pause (services/milestones/list-reads.ts
+ * MilestonePause). `at` is when it began; byName and reason are its latest `paused` event's.
+ */
+export interface MilestonePause {
+  at: string;
+  byName: string | null;
+  reason: string | null;
+  /** "Paused 14 Oct by <name>: <reason>", server-written; always starts "Paused ". */
+  text: string;
+  /** Specs paused with it that are still paused: the unpause dialog's offer. */
+  specs: string[];
+}
+
 export interface MilestoneListItem {
   id: string;
   handle: string;
@@ -181,6 +198,12 @@ export interface MilestoneListItem {
   doneAt: string | null;
   /** spec-591: the Done tab row's counts and words while Done; null otherwise. */
   done: MilestoneDoneSummary | null;
+  /** spec-592 dec-3: the pause while paused; null otherwise. */
+  paused: MilestonePause | null;
+  /** spec-592 dec-6: while paused, member Specs not Done and not paused, in board order; [] otherwise. */
+  unpausedSpecs: string[];
+  /** spec-593 dec-4: scope changes still needing a reason (0 until spec-593 t-1 fills it). */
+  pendingReasonCount: number;
 }
 
 /** A listing by stage (dec-10), with the count of Done milestones whatever the listing. */
@@ -239,6 +262,8 @@ export interface MilestoneSpecView {
   doneBeforeStart: boolean;
   /** "Done before this milestone started, not counted", or null. */
   note: string | null;
+  /** spec-589: when the Spec's own pause began; null when not paused. */
+  pausedAt: string | null;
 }
 
 export interface MilestoneOriginalPlan {
@@ -291,7 +316,12 @@ export type MilestoneEventKind =
   | 'ac_acceptance_withdrawn'
   | 'spec_archived'
   | 'spec_restored'
-  | 'issue_settled';
+  | 'issue_settled'
+  // spec-592 dec-3, dec-4: a milestone paused / unpaused (always with a reason), and a member
+  // Spec's phase change (read by the burn-up only; the history reads leave it out, spec-592 t-6).
+  | 'paused'
+  | 'unpaused'
+  | 'spec_phase_changed';
 
 export interface MilestoneHistoryEvent {
   id: string;
@@ -313,6 +343,12 @@ export interface MilestoneHistoryEvent {
    */
   reasonAddedByName: string | null;
   reasonAddedAt: string | null;
+  /** spec-593 dec-5: how that reason was added ('rest_ui' page, 'mcp' coding agent); null before 0176 or none. */
+  reasonAddedChannel: string | null;
+  /** spec-593 dec-4: this change still needs a reason (false until spec-593 t-3). */
+  pending: boolean;
+  /** spec-593: the Spec is still in this Memex, so the entry may link to it (false until spec-593 t-3). */
+  specLinkable: boolean;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
@@ -508,19 +544,23 @@ export async function fetchMilestoneList(stage?: MilestoneStage): Promise<Milest
   return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
 }
 
-/** One milestone by handle (`ms-N`), archived ones included (with archivedAt). */
+/** One milestone by handle (`ms-N`). An archived milestone is a 404 (spec-593 ac-12). */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');
 }
 
-/** A page of a milestone's history, newest first. pageSize is capped at 50 by the server. */
+/**
+ * A page of a milestone's history, newest first. pageSize is capped at 50 by the server.
+ * spec-593: `needsReason` reads only the changes still needing a reason, paged the same way.
+ */
 export function fetchMilestoneHistory(
   handle: string,
-  paging: { page?: number; pageSize?: number } = {},
+  paging: { page?: number; pageSize?: number; needsReason?: boolean } = {},
 ): Promise<MilestoneHistoryPage> {
   const params = new URLSearchParams();
   if (paging.page !== undefined) params.set('page', String(paging.page));
   if (paging.pageSize !== undefined) params.set('pageSize', String(paging.pageSize));
+  if (paging.needsReason) params.set('needsReason', 'true');
   const qs = params.toString();
   return send<MilestoneHistoryPage>(`${one(handle)}/history${qs ? `?${qs}` : ''}`, 'GET');
 }
@@ -535,6 +575,19 @@ export async function searchSpecsForMilestone(
   if (limit !== undefined) params.set('limit', String(limit));
   const out = await send<{ results: MilestoneSpecSearchResult[] }>(`${one(handle)}/specs/search?${params}`, 'GET');
   return out.results;
+}
+
+/**
+ * spec-592 t-7 (dec-4): a started milestone's burn-up, derived on read. Only the In
+ * progress view asks for it (ac-15); a Plan milestone is the server's 400. Single-shot
+ * (fetchOnce), deliberately NOT fetchWithRetry: the chart is supplementary to the page,
+ * so a failure shows its own Try again and the next bus event reads it afresh, rather
+ * than stalling on the retry backoff (http.ts's reasoning for fetchOnce).
+ */
+export function fetchMilestoneBurnup(handle: string): Promise<MilestoneBurnup> {
+  return fetchJson<MilestoneBurnup>(fetchOnce, `${one(handle)}/burnup`, requestInit('GET'), {
+    errorFactory: milestoneError,
+  });
 }
 
 // ── writes ──────────────────────────────────────────────────────────────────
@@ -619,6 +672,60 @@ export interface ScopeChangeReasonAdded {
  */
 export function addScopeChangeReason(handle: string, eventId: string, reason: string): Promise<ScopeChangeReasonAdded> {
   return send<ScopeChangeReasonAdded>(`${one(handle)}/history/${encodeURIComponent(eventId)}/reason`, 'POST', { reason });
+}
+
+// ── pausing a milestone (spec-592 t-9; the routes are t-3's) ─────────────────
+//
+// POST /:handle/pause and /:handle/unpause, body `{ reason, specs? }`. Any member with
+// write access (std-4). The reply mirrors services/milestones/pause.ts MilestonePauseAct.
+// Refusals arrive as ApiErrors carrying the shared code (MILESTONE_PAUSE_REASON_CODE,
+// MILESTONE_PAUSE_SPECS_CODE, MILESTONE_ARCHIVED_CODE, MILESTONE_DONE_CODE); a dialog shows
+// the server's words (messageOf). Single-shot, as the sign-off writes: a retry after a 502
+// the server had committed would write a second `paused` row.
+
+/** What a pause or unpause takes: the reason (required, ≤ 280) and member Specs to act on with it. */
+export interface MilestonePauseInput {
+  reason: string;
+  /** Member Specs (spec-N) to pause or unpause with the milestone; none when empty. */
+  specs?: readonly string[];
+}
+
+/** The milestone_events row a pause or unpause wrote. */
+export interface MilestonePauseEvent {
+  id: string;
+  kind: 'paused' | 'unpaused';
+  at: string;
+  reason: string;
+  /** Its to_value.specs: the Specs paused (or unpaused) with it, in handle order. */
+  specs: string[];
+}
+
+/** What a pause or unpause did (services/milestones/pause.ts MilestonePauseAct). */
+export interface MilestonePauseAct {
+  id: string;
+  handle: string;
+  /** The open pause's start after the act; null when not paused. */
+  pausedAt: string | null;
+  /** Null when the milestone itself did not change (an unpause of one not paused). */
+  event: MilestonePauseEvent | null;
+  /** The Specs this act paused (or unpaused), in handle order. */
+  specs: string[];
+  /** Named Specs left as they were: already paused (on pause) or not paused (on unpause). */
+  skipped: string[];
+  /** While still paused: member Specs not Done and not paused, in board order (dec-6). */
+  unpausedSpecs: string[];
+}
+
+export type MilestonePauseMode = 'pause' | 'unpause';
+
+/** Pause milestone `handle` with a reason, and the member Specs named (dec-5). */
+export function pauseMilestone(handle: string, input: MilestonePauseInput): Promise<MilestonePauseAct> {
+  return sendOnce<MilestonePauseAct>(`${one(handle)}/pause`, 'POST', input);
+}
+
+/** End milestone `handle`'s pause with a reason, and unpause the Specs named. Never refused for its state. */
+export function unpauseMilestone(handle: string, input: MilestonePauseInput): Promise<MilestonePauseAct> {
+  return sendOnce<MilestonePauseAct>(`${one(handle)}/unpause`, 'POST', input);
 }
 
 // ── sign-off and Done (spec-591 t-8) ───────────────────────────────────────

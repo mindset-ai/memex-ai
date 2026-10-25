@@ -12,6 +12,12 @@
 // still a chip, so they stay removable (the server refuses a list naming a non-member).
 // The roster loads the first time a picker opens, never for a reader. Once it is read, an
 // assignee it does not list shows as "(no longer a member)", as PeopleDialog showed them.
+//
+// spec-592 t-9 (Design & UX § Pausing a milestone; ac-3, ac-20, ac-21): the title row carries
+// the Paused pill with the server's who/when/why while paused, and a writer's Pause milestone
+// hidden on Done and archived milestones; Unpause whenever paused, Done and archived included
+// (dec-5 §3: unpause is never refused). Under it, the member Specs not Done and not paused,
+// with Pause them where a pause is offered (dec-6). The dialogs live in ./pause.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
@@ -26,7 +32,11 @@ import { listTeamMembersApi } from '../../../api/org';
 import { useAuth } from '../../AuthContext';
 import { PeoplePicker, type PickerPerson } from '../../PeoplePicker';
 import { TagChip } from '../../TagChip';
+import { Button } from '../../ui/Button';
 import { messageOf } from './messageOf';
+import { NotPausedLine, PausedTitlePill } from './pause/MilestonePausedLine';
+import { offersPause, offersUnpause } from './pause/pauseOffer';
+import { usePauseDialog } from './pause/usePauseDialog';
 import { TargetDialog } from './TargetDialog';
 
 export interface MilestoneHeaderProps {
@@ -161,6 +171,16 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
   const started = milestone.stage !== 'plan';
   const { owner, assignees } = people;
   const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
+  const canPause = canWrite && offersPause(milestone);
+  const canUnpause = canWrite && offersUnpause(milestone);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  // After an act, focus a target that survives the re-read: the Pause / Unpause button where a
+  // pause stays offered (it is one element whose words change), else the title — after Pause
+  // them or an Unpause on a Done or archived milestone, the trigger itself goes.
+  const pause = usePauseDialog(milestone, onChanged, () =>
+    (canPause && actionRef.current ? actionRef.current : titleRef.current)?.focus(),
+  );
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
@@ -246,16 +266,55 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
+      <div data-testid="milestone-header-title-row" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-bold text-heading focus:outline-hidden">
+          {milestone.title}
+        </h1>
         {started && <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />}
+        {milestone.paused && <PausedTitlePill paused={milestone.paused} />}
+        {(canUnpause || (canPause && !milestone.paused)) && (
+          <span className="ml-auto">
+            {canUnpause ? (
+              <Button
+                ref={actionRef}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => pause.open({ mode: 'unpause' })}
+                data-testid="milestone-unpause-button"
+              >
+                Unpause
+              </Button>
+            ) : (
+              <Button
+                ref={actionRef}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => pause.open({ mode: 'pause' })}
+                data-testid="milestone-pause-button"
+              >
+                Pause milestone
+              </Button>
+            )}
+          </span>
+        )}
       </div>
+
+      {milestone.paused && (
+        <NotPausedLine
+          handles={milestone.unpausedSpecs}
+          onPauseThem={canPause ? () => pause.open({ mode: 'pause', ticked: milestone.unpausedSpecs }) : null}
+        />
+      )}
 
       {error && (
         <p id={ERROR_ID} role="alert" data-testid="milestone-header-error" className="text-sm text-status-danger-text">
           {error}
         </p>
       )}
+
+      {pause.dialog}
 
       {editingTarget && (
         <TargetDialog

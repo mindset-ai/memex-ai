@@ -228,6 +228,14 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "milestone:ac",
   "milestone:order",
   "milestone:rank",
+  // spec-592 t-5: services/milestones/pause.ts sets or clears documents.paused_at (the
+  // milestone's and the named Specs') and inserts milestone_events / spec_lifecycle_events
+  // rows; nothing is deleted, and each act is undone by the other verb.
+  "milestone:pause",
+  "milestone:unpause",
+  // spec-593 t-4: services/milestones/scope-reason.ts fills a NULL reason on existing
+  // milestone_events rows (a conditional UPDATE); nothing is deleted or inserted.
+  "milestone:reason",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {

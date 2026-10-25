@@ -143,6 +143,8 @@ export {
   WORKABLE_STOP_PROSE,
   // spec-589 t-3: what spec(verb: pause | unpause | proceed) answers with.
   PAUSE_CONFIRMATION_PROSE,
+  // spec-592 t-5: what milestone(verb: pause | unpause) answers with, and a paused read's lines.
+  MILESTONE_PAUSE_PROSE,
   // spec-589 ac-18: the pause as a fact (list_docs, assess_spec) and
   // assess_spec's nudge on a move the pause holds back (and its variant for a
   // caller who proceeded), plus the list_docs marker, count and omission note.
@@ -321,6 +323,10 @@ export {
   ISSUE_RESOLUTION_REASON_MAX,
   ARCHIVE_REASON_MAX_LENGTH,
   MILESTONE_DONE_CODE,
+  MILESTONE_ARCHIVED_CODE,
+  MILESTONE_PAUSE_REASON_CODE,
+  MILESTONE_PAUSE_SPECS_CODE,
+  MILESTONE_PAUSE_SPECS_MAX,
   MILESTONE_NOT_READY_CODE,
   REOPEN_NEEDS_REASON_CODE,
   SPEC_REOPEN_NEEDS_REASON_CODE,

@@ -32,6 +32,19 @@
 //     PEOPLE_ONLY, so an agent knows it can't, and who can (std-34);
 //   - the history names the sign-off kinds (stage moves, acceptance, settled issues)
 //     instead of describing their objects as "— → —".
+//
+// spec-592 t-5 (dec-5, dec-6) — a paused milestone, rendering only:
+//   - get ms-N LEADS with the pause, "Paused 14 Oct by <name>: "<reason>"" (text.ts's
+//     words, the reason quoted on one line and never markup, ac-20), then the member
+//     Specs not Done and not paused with the ask and the call that pauses them (ac-21),
+//     then the read as before; the list line says "paused";
+//   - the history names each pause and unpause and the Specs that went with it (ac-26).
+// spec-593 t-4 (dec-5; ac-20, ac-7) — what still needs a reason, rendering only:
+//   - get ms-N carries a "Needs a reason" block (each pending change's Spec ref, what
+//     happened, who and when, then how to answer) only when there is one, and ends with
+//     the Overview's footer line; the list shows each milestone's pending count;
+//   - a reason given over MCP reads "added later by X, from a coding agent", from the
+//     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
 
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
@@ -48,14 +61,19 @@ import {
   type MilestoneListItem,
   type MilestonePerson,
   type MilestoneSignOffView,
+  type PendingChange,
+  type PendingChangeKind,
 } from "../../services/milestones/index.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
   DONE_RECORD_ROW_LABELS,
+  MILESTONE_PAUSE_PROSE,
   MILESTONE_PEOPLE_ONLY_TEXT,
   milestoneStageLabel as stageLabel,
   type MilestoneStage,
 } from "@memex/shared";
+// The pause line in the page's own words (std-50); the barrel does not carry text.ts's helper.
+import { milestonePauseText } from "../../services/milestones/text.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
@@ -93,12 +111,18 @@ function named(entries: readonly string[]): string {
 
 // ── list({ of: 'milestones' }) ──────────────────────────────────────────────
 
+/** spec-592 (ac-20): a paused milestone keeps its place and stage; the line says it is paused. */
+const pausedMark = (m: MilestoneListItem) => (m.paused ? " · paused" : "");
+/** "1 change needs a reason" / "N changes need a reason" (spec-593: the row pill's words). */
+const needReason = (n: number) => `${n} ${n === 1 ? "change needs" : "changes need"} a reason`;
+
 function listLine(slugs: Slugs, m: MilestoneListItem): string {
   const assignees = m.assignees.length > 0 ? ` · assignees: ${m.assignees.map(personName).join(", ")}` : "";
+  const reasons = m.pendingReasonCount > 0 ? ` · ${needReason(m.pendingReasonCount)}` : "";
   return (
-    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)} · ` +
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)}${pausedMark(m)} · ` +
     `Specs ${m.specsDone.done}/${m.specsDone.total} done · ${m.targetLabel} · ${m.statusText} · ` +
-    `owner: ${personName(m.owner)}${assignees}`
+    `owner: ${personName(m.owner)}${assignees}${reasons}`
   );
 }
 
@@ -110,7 +134,7 @@ function doneListLine(slugs: Slugs, m: MilestoneListItem): string {
   // The target line as the Done tab prints it: "Target 30 Oct 2026 · 2 days late", or
   // "No target date" (a bare "On target" against no date would claim one).
   return (
-    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${m.statusText} · ${d.targetLine} · ` +
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}"${pausedMark(m)} · ${m.statusText} · ${d.targetLine} · ` +
     `${d.summaryText}${extras.map((x) => ` · ${x}`).join("")} · owner: ${personName(m.owner)}`
   );
 }
@@ -207,6 +231,14 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
       const on = e.specHandle ? ` on ${e.specHandle}` : "";
       return `issue ${describe(v.issue)}${on} settled: ${settledOutcome(e.toValue)}`;
     }
+    // spec-592 dec-3 (ac-26): who, when and why ride the line's own by/reason; to_value
+    // names the Specs paused or unpaused with it.
+    case "paused":
+    case "unpaused": {
+      const specs = (e.toValue as { specs?: unknown } | null)?.specs;
+      const refs = Array.isArray(specs) ? specs.filter((h): h is string => typeof h === "string").map((h) => specRefOf(slugs, h)) : [];
+      return `milestone ${e.kind}${refs.length > 0 ? ` with ${refs.join(", ")}` : ""}`;
+    }
     case "started":
       return "started; the original plan was recorded";
     case "archived":
@@ -231,14 +263,23 @@ function settledOutcome(value: unknown): string {
  * as typed); rendered raw, they would split the entry and the next line would read as a
  * line of its own, so each run of them, with the spaces around it, becomes one space.
  */
-function oneLine(text: string): string {
-  return text.replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
+export function oneLine(text: string): string {
+  // Every whitespace run, Unicode line and paragraph separators and NEL included (JS \s
+  // has no U+0085), as the Scaffold's own oneLine: no character may start a second line.
+  return text.replace(/[\s\u0085]+/g, " ").trim();
+}
+
+/** User text inside a "…" on one line: a `"` in it becomes `'`, so it can't close the quote early. */
+export function quoted(text: string): string {
+  return `"${oneLine(text).replace(/"/g, "'")}"`;
 }
 
 function eventLine(slugs: Slugs, e: MilestoneHistoryEvent): string {
-  // t-25 (dec-16): a reason added after the scope change names who added it, by name only.
-  const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)})` : "";
-  const reason = e.reason ? ` · reason: "${oneLine(e.reason)}"${addedLater}` : "";
+  // t-25 (dec-16): a reason added after the scope change names who added it, by name only;
+  // spec-593 (dec-5): and that a coding agent gave it, from the reason's own channel.
+  const fromAgent = e.reasonAddedChannel === "mcp" ? ", from a coding agent" : "";
+  const addedLater = e.reasonAddedByName ? ` (added later by ${oneLine(e.reasonAddedByName)}${fromAgent})` : "";
+  const reason = e.reason ? ` · reason: ${quoted(e.reason)}${addedLater}` : "";
   return `- ${minute(e.createdAt)} ${eventDetail(slugs, e)} · by ${e.actorName ?? "someone"} (${e.channel})${reason}`;
 }
 
@@ -359,9 +400,30 @@ function stageHeadLines(m: MilestoneDetail): string[] {
   ];
 }
 
+/**
+ * spec-592 (ac-20, ac-21): the lines a paused milestone's read leads with — the pause in
+ * text.ts's words with the reason quoted on one line (rendered as text, never markup, as
+ * spec-589 renders a Spec's pause reason), then the member Specs not Done and not paused,
+ * the first SIGN_OFF_NAMED_MAX named, with the ask and the call. [] when not paused.
+ */
+function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (!m.paused) return [];
+  const { at, byName, reason } = m.paused;
+  const why = reason ? quoted(reason) : null;
+  const lead = milestonePauseText({ at, byName: byName ? oneLine(byName) : null, reason: why }, new Date());
+  if (m.unpausedSpecs.length === 0) return [lead, MILESTONE_PAUSE_PROSE.nothingToOffer];
+  const ref = msRefOf(slugs, m.handle);
+  return [
+    lead,
+    `${MILESTONE_PAUSE_PROSE.notPausedHead(m.unpausedSpecs.length)} ${named(m.unpausedSpecs.map((h) => specRefOf(slugs, h)))}`,
+    MILESTONE_PAUSE_PROSE.askBeforeWorking(ref),
+  ];
+}
+
 function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const assignees = m.assignees.length > 0 ? m.assignees.map(personName).join(", ") : "none";
   return [
+    ...pauseLeadLines(slugs, m),
     `ref: ${msRefOf(slugs, m.handle)}`,
     `Milestone ${m.handle} "${m.title}" · ${stageLabel(m.stage)} · tag ${m.tag.scope ? `${m.tag.scope}::` : ""}${m.tag.value}`,
     `Owner: ${personName(m.owner)} · Assignees: ${assignees}`,
@@ -370,7 +432,51 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...(m.planWarning ? [`Warning: ${m.planWarning.text}`] : []),
     ...stageHeadLines(m),
     ...(m.originalPlan ? [m.originalPlan.text] : []),
+    // spec-592 t-6 (dec-4, ac-14): one pointer to the burn-up view, from what this read holds.
+    ...(m.startedAt ? [`Burn-up: get({ ref: "${msRefOf(slugs, m.handle)}", view: "burnup" })`] : []),
+    ...needsReasonLines(slugs, m),
   ];
+}
+
+// ── what still needs a reason (spec-593 t-4) ────────────────────────────────
+
+/** How many pending changes get a line of their own on get ms-N; the rest are counted. */
+const PENDING_NAMED_MAX = 20;
+
+const PENDING_WHAT: Readonly<Record<PendingChangeKind, string>> = {
+  spec_left: "left the milestone",
+  spec_joined: "joined the milestone",
+  spec_archived: "was archived",
+};
+
+/** What a pending change did, in the words the block and the `reason` verb's reply share. */
+export const pendingWhat = (kind: PendingChangeKind): string => PENDING_WHAT[kind];
+
+/** One pending change: its Spec (by ref; by handle once deleted), what happened, who, how and when. */
+function pendingLine(slugs: Slugs, p: PendingChange): string {
+  const spec = p.specId ? `ref: ${specRefOf(slugs, p.specHandle)}` : `${p.specHandle} (a deleted Spec)`;
+  return `- ${spec} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
+}
+
+/** The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id (std-10). */
+function needsReasonLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  const pending = m.pendingReasons;
+  if (pending.length === 0) return [];
+  const more = pending.length - PENDING_NAMED_MAX;
+  return [
+    `Needs a reason (${pending.length}):`,
+    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, p)),
+    ...(more > 0 ? [`… ${more} more not shown; they show here as these are answered.`] : []),
+    `Give one with milestone(verb: 'reason', ref: "${msRefOf(slugs, m.handle)}", spec: "spec-N", reason: "…") when you know why; ` +
+      `to undo a change instead, put the tag back with spec(verb: "update").`,
+  ];
+}
+
+/** The line get ms-N ends with while something needs a reason (the Overview's footer wording). */
+function needsReasonFooter(m: MilestoneDetail): string | null {
+  return m.pendingReasonCount > 0
+    ? `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each, or put a Spec back with \`spec update\` tags.`
+    : null;
 }
 
 /** The latest history and the pointer to the rest: always carried, whatever else the
@@ -425,14 +531,17 @@ export const milestoneContentView: ReadView = {
     // its pointer out of the response).
     const head = [...headLines(resolved.slugs, detail), ...factLines(detail)].join("\n");
     const history = historyLines(resolved.slugs, detail).join("\n");
+    // spec-593: the footer line rides last, guaranteed like the history.
+    const footer = needsReasonFooter(detail);
+    const tail = footer ? `${history}\n${footer}` : history;
     const body = bounded(
       head,
       bodyLines(resolved.slugs, detail),
       (n) =>
         `… ${n} more lines not shown — this milestone holds more than one response can carry. Read a section with get({ ref }) on its ref.`,
-      history.length + 1,
+      tail.length + 1,
     );
-    return `${body}\n${history}`;
+    return `${body}\n${tail}`;
   },
 };
 

@@ -9,9 +9,12 @@
 // the server's message is shown as sent.
 //
 // After a move that changed the order, the page says that only the milestone moved and
-// its Specs keep their places on the boards (Design & UX, ac-7; the follow-up prompt
-// that brings them into line is spec-592's), and announces it in a polite live region.
-// A rank that changed nothing (from === to) reports nothing.
+// its Specs keep their places on the boards (Design & UX, ac-7), and announces it in a
+// polite live region. A rank that changed nothing (from === to) reports nothing.
+//
+// spec-592 t-10 (ac-4, ac-25): the note carries the moved milestone's handle and the
+// position the server reports beside its words, so RerankNote can hand a coding agent
+// the prompt that brings the boards into line with the new order.
 //
 // milestones.rerank_drag is tracked for both paths, with no props, as its registry entry
 // says (t-11, usage-events-registry.ts): never a position, key or handle (std-35).
@@ -21,10 +24,20 @@ import { rankMilestone, type MilestoneListItem, type MilestoneRankTarget } from 
 import { useTelemetry } from '../../../hooks/useTelemetry';
 import { placeLocally } from './rankMoves';
 
+/** The note after a move that changed the order. */
+export interface MilestoneRerankNote {
+  /** "Only ms-N moved. Its Specs keep their places on the boards." */
+  text: string;
+  /** The moved milestone's handle, `ms-N`. */
+  handle: string;
+  /** Its new position in the priority list, from 1, as the server reports it. */
+  position: number;
+}
+
 export interface MilestoneRanking {
   move: (item: MilestoneListItem, target: MilestoneRankTarget) => Promise<void>;
-  /** "Only ms-N moved. Its Specs keep their places on the boards.", after a move. */
-  note: string | null;
+  /** Set after a move that changed the order; null otherwise. */
+  note: MilestoneRerankNote | null;
   dismissNote: () => void;
   /** The live region's text for the last move. */
   announcement: string;
@@ -40,13 +53,13 @@ interface Args {
   hold: () => () => void;
 }
 
-function movedNote(handle: string): string {
-  return `Only ${handle} moved. Its Specs keep their places on the boards.`;
+function movedNote(handle: string, position: number): MilestoneRerankNote {
+  return { text: `Only ${handle} moved. Its Specs keep their places on the boards.`, handle, position };
 }
 
 export function useMilestoneRanking({ items, replaceItems, reload, hold }: Args): MilestoneRanking {
   const { track } = useTelemetry(true);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<MilestoneRerankNote | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -63,7 +76,7 @@ export function useMilestoneRanking({ items, replaceItems, reload, hold }: Args)
     try {
       const ranked = await rankMilestone(item.handle, target);
       if (isLatest() && ranked.from !== ranked.to) {
-        setNote(movedNote(ranked.handle));
+        setNote(movedNote(ranked.handle, ranked.to));
         setAnnouncement(`${ranked.handle} moved to position ${ranked.to}.`);
       }
     } catch (err) {

@@ -47,8 +47,30 @@
 //     `done` lists Done milestones newest first with their counts read from done_record in
 //     SQL, and every listing, an empty one included, is ONE statement carrying the count of
 //     Done milestones for the Done tab and the MCP pointer line.
+//
+// SPEC-592 / SPEC-593 (the joint build's t-1). The detail inherits the list item's superset
+// fields. The pause is a column of the head read (list-reads.ts's pauseEventSql, the SQL the
+// list runs), so a paused read costs the same statements as an unpaused one; the Specs not
+// yet paused come from the member rows already loaded (dec-6). spec-593 t-1: what still
+// needs a reason (pending-reasons.ts) is a column of the same head read (scopeRowsSql, the
+// SQL the list runs), so the count and the entries cost no statement of their own and agree
+// with the list's count.
+//
+// SPEC-593 t-3 (Architecture §5). Each history event carries reasonAddedChannel (0176),
+// `pending` and `specLinkable`:
+//   - `pending` is the derived set's (dec-4), set in application code by toHistoryEvent,
+//     never in SQL: the detail passes the pending entries its head read already derived; a
+//     history page reads them first with readPendingReasons (one statement). The rule needs
+//     the milestone's whole run since Start (a cancelled pair can straddle any page), so it is
+//     never worked out from a page's rows;
+//   - `specLinkable` is "the Spec is still a document in THIS Memex", a primary-key probe of
+//     this Memex's own documents rows per returned event (historyColumns): it can only say
+//     "not here" (moved away, or deleted), never what or where (std-7). An archived Spec is
+//     still here, so it still links;
+//   - `needsReason` pages the pending changes alone: an in-memory slice of the derived set,
+//     which is small (at most one per Spec) and must be derived whole to be right.
 
-import { and, asc, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
 import { db, runWithMemexId, type Db } from "../../db/connection.js";
 import {
@@ -80,6 +102,14 @@ import {
   type MilestoneTimeView,
   type StageMember,
 } from "./stage-reads.js";
+import { pauseEventSql, toMilestonePause, type PauseEvent } from "./list-reads.js";
+import {
+  pendingFromScopeRows,
+  readPendingReasons,
+  scopeRowsSql,
+  type PendingChange,
+  type ScopeRow,
+} from "./pending-reasons.js";
 import {
   DONE_BEFORE_START_TEXT,
   daysToTarget,
@@ -118,6 +148,7 @@ export type {
   MilestoneList,
   MilestoneListItem,
   MilestoneListOptions,
+  MilestonePause,
   MilestonePerson,
   MilestonePhaseCounts,
   MilestoneReadOptions,
@@ -125,6 +156,7 @@ export type {
   MilestoneTagRef,
 } from "./list-reads.js";
 export type { CoveringVerification, DoneRecordRows, MilestoneAcAcceptanceKind } from "./text.js";
+export type { PendingChange, PendingChangeKind } from "./pending-reasons.js";
 export type { MilestoneAcCoveringSpec, MilestoneAcEvidenceNote, MilestoneAcView } from "./ac-reads.js";
 
 // ── constants ───────────────────────────────────────────────────────────────
@@ -167,6 +199,8 @@ export interface MilestoneSpecView {
   doneBeforeStart: boolean;
   /** DONE_BEFORE_START_TEXT when doneBeforeStart, else null. */
   note: string | null;
+  /** spec-589: when the Spec's own pause began; null when not paused (the pause dialog's offer, spec-592). */
+  pausedAt: Date | null;
 }
 
 export interface MilestoneOriginalPlanView extends MilestoneOriginalPlan {
@@ -221,6 +255,22 @@ export interface MilestoneHistoryEvent {
    */
   reasonAddedByName: string | null;
   reasonAddedAt: Date | null;
+  /**
+   * spec-593 dec-5 (0176): how that reason was added (rest_ui from the page, mcp from a
+   * coding agent); null for a reason added before 0176, or none.
+   */
+  reasonAddedChannel: string | null;
+  /**
+   * spec-593 dec-4: this change still needs a reason (pending-reasons' derived set). At most
+   * one per Spec per milestone; never the join side of a move, nor a row with a reason.
+   */
+  pending: boolean;
+  /**
+   * spec-593 dec-6: the Spec is still a document in this Memex (archived included), so the
+   * entry may link to it; false when it was moved to another Memex or deleted, and for an
+   * event that names no Spec.
+   */
+  specLinkable: boolean;
 }
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone" | "done"> {
@@ -245,6 +295,13 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "s
   signOff: MilestoneSignOffView | null;
   /** spec-591 dec-10: the frozen record and its words, in Done only. */
   done: MilestoneDoneView | null;
+  /**
+   * spec-593 dec-4, dec-5: the changes still needing a reason, newest first, at most one
+   * per Spec (pendingReasonCount is their count); [] in Plan and Done. MCP's "Needs a
+   * reason" block renders them by Spec, never by eventId (std-10). The REST detail strips
+   * them (spec-593 t-3): the page reads the count and each history event's `pending`.
+   */
+  pendingReasons: PendingChange[];
 }
 
 export interface MilestoneHistoryPage {
@@ -305,7 +362,7 @@ interface DetailParts {
   acs: MilestoneAcView[];
   specRows: MemberSpecRow[];
   assignees: MilestonePerson[];
-  history: MilestoneDetail["history"];
+  history: LatestHistoryRows;
   stage: Awaited<ReturnType<typeof readStageParts>>;
   pauses: Awaited<ReturnType<typeof readLeftoverPauses>>;
 }
@@ -320,6 +377,9 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
   const members = [...parts.specRows].sort((a, b) =>
     compareBoardOrder({ id: a.id, boardKey: a.boardKey ?? "" }, { id: b.id, boardKey: b.boardKey ?? "" }),
   );
+  const paused = toMilestonePause(head.pausedAt, head.pauseEvent, now);
+  const pendingReasons = pendingFromScopeRows(head.id, head.scopeRows);
+  const pendingIds = new Set(pendingReasons.map((p) => p.eventId));
   return {
     id: head.id,
     handle: head.handle,
@@ -346,17 +406,25 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     planWarning: planWarning(head.stage, specs),
     startBlockers:
       head.stage === "plan" ? milestoneStartBlockers({ countedSpecs: counted, targetDate: head.targetDate }) : [],
-    history: parts.history,
+    history: latestHistory(parts.history, pendingIds),
     doneAt: head.doneAt,
-    time: timeView(head.startedAt, parts.stage.moves, now),
+    time: timeView(head.startedAt, parts.stage.moves, now, parts.stage.pauses),
     signOff: signOffView(parts.stage, members, acs, parts.pauses, now),
     done: doneView({ ...head, doneRecord }, parts.stage),
+    paused,
+    // dec-6: in board order, as the list's; [] when the milestone is not paused.
+    unpausedSpecs: paused ? specs.filter((s) => s.phase !== "done" && s.pausedAt === null).map((s) => s.handle) : [],
+    pendingReasonCount: pendingReasons.length,
+    pendingReasons,
   };
 }
 
 // The milestone row with its document, bound tag and owner. Drizzle returns the nested
 // owner as null when the left join finds no user. done_at and done_record are the current
-// completion (dec-10): the Done record is this one row.
+// completion (dec-10): the Done record is this one row. spec-592: the milestone's own
+// paused_at and, only while it is set, its current pause (pauseEventSql, the list's SQL) as
+// a column of this same statement. spec-593: its scope rows since Start, the input to
+// what still needs a reason (scopeRowsSql), as one more column.
 async function readHead(tx: Db, memexId: string, milestoneId: string) {
   const [row] = await tx
     .select({
@@ -372,6 +440,20 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       references: milestones.references,
       doneAt: milestones.doneAt,
       doneRecord: milestones.doneRecord,
+      pausedAt: documents.pausedAt,
+      pauseEvent: sql<PauseEvent | null>`(${pauseEventSql({
+        memexId: sql`${milestones.memexId}`,
+        milestoneId: sql`${milestones.documentId}`,
+        tagId: sql`${milestones.tagId}`,
+        pausedAt: sql`${documents.pausedAt}`,
+      })})`,
+      scopeRows: sql<ScopeRow[] | null>`(${scopeRowsSql({
+        memexId: sql`${milestones.memexId}`,
+        milestoneId: sql`${milestones.documentId}`,
+        stage: sql`${milestones.stage}`,
+        startedAt: sql`${milestones.startedAt}`,
+        archivedAt: sql`${documents.archivedAt}`,
+      })})`,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
       owner: { userId: users.id, name: users.name, avatarLabel: users.avatarLabel, avatarColor: users.avatarColor },
     })
@@ -467,23 +549,62 @@ export const historyColumns = {
   createdAt: milestoneEvents.createdAt,
   reasonAddedByName: milestoneEvents.reasonAddedByName,
   reasonAddedAt: milestoneEvents.reasonAddedAt,
+  reasonAddedChannel: milestoneEvents.reasonAddedChannel,
+  // spec-593 t-3: the Spec is still a document in THIS Memex, from this Memex's own
+  // documents rows (one primary-key probe per returned row; under RLS, the same tenant's).
+  // A Spec moved to another Memex keeps its id there, so the memex_id equality is what makes
+  // it "not here"; a deleted one's spec_id is NULL. A scalar subquery, so t-25's UPDATE ...
+  // RETURNING carries it too. The outer columns are written table-qualified on purpose:
+  // Drizzle renders a single-table select's columns unqualified, and an unqualified
+  // memex_id inside the subquery would bind to sl_d's own (always true).
+  specLinkable: sql<boolean>`EXISTS (SELECT 1 FROM documents sl_d WHERE sl_d.id = milestone_events.spec_id AND sl_d.memex_id = milestone_events.memex_id)`,
 };
 
+/**
+ * A history row as every read returns it. `pending` is spec-593's, derived in application
+ * code (pending-reasons, dec-4) rather than selected, so it is set here from the milestone's
+ * pending event ids. None passed means not pending: t-25's write passes none, because the
+ * row it returns has just been given its reason. Every history read and that write map
+ * their rows through this one function.
+ */
+export function toHistoryEvent(row: HistoryRow, pendingIds?: ReadonlySet<string>): MilestoneHistoryEvent {
+  // The pending set is read in its own statement, a moment before the rows: a row that has
+  // gained a reason since is never shown as pending (no Add reason that would 409).
+  return { ...row, pending: row.reason === null && (pendingIds?.has(row.id) ?? false) };
+}
+
+type HistoryRow = Omit<MilestoneHistoryEvent, "pending">;
+
+/** The detail's latest history as read, before `pending` is set from the head's derived set. */
+interface LatestHistoryRows {
+  rows: HistoryRow[];
+  total: number;
+}
+
+function latestHistory(read: LatestHistoryRows, pendingIds: ReadonlySet<string>): MilestoneDetail["history"] {
+  const events = read.rows.map((row) => toHistoryEvent(row, pendingIds));
+  return { events, total: read.total, remaining: Math.max(0, read.total - events.length) };
+}
+
+// spec-592 dec-4 (ac-15): spec_phase_changed rows are burn-up data, not deliberate acts,
+// so the history and its counts leave them out; the burn-up view is their one reader.
 const historyWhere = (memexId: string, milestoneId: string) =>
-  and(eq(milestoneEvents.memexId, memexId), eq(milestoneEvents.milestoneId, milestoneId));
+  and(
+    eq(milestoneEvents.memexId, memexId),
+    eq(milestoneEvents.milestoneId, milestoneId),
+    ne(milestoneEvents.kind, "spec_phase_changed"),
+  );
 
 // The latest 10, with the full count from the same statement (the window runs before
 // LIMIT), through milestone_events (milestone_id, created_at).
-async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): Promise<MilestoneDetail["history"]> {
+async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): Promise<LatestHistoryRows> {
   const rows = await tx
     .select({ ...historyColumns, total: sql<number>`count(*) OVER ()::int` })
     .from(milestoneEvents)
     .where(historyWhere(memexId, milestoneId))
     .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
     .limit(MILESTONE_HISTORY_LATEST);
-  const total = rows[0]?.total ?? 0;
-  const events = rows.map(({ total: _total, ...event }) => event);
-  return { events, total, remaining: Math.max(0, total - events.length) };
+  return { rows: rows.map(({ total: _total, ...event }) => event), total: rows[0]?.total ?? 0 };
 }
 
 function toSpecView(row: MemberSpecRow): MilestoneSpecView {
@@ -496,6 +617,7 @@ function toSpecView(row: MemberSpecRow): MilestoneSpecView {
     boardKey: row.boardKey ?? "",
     doneBeforeStart: row.doneBeforeStart,
     note: row.doneBeforeStart ? DONE_BEFORE_START_TEXT : null,
+    pausedAt: row.pausedAt,
   };
 }
 
@@ -584,28 +706,45 @@ function assertPositiveInteger(name: string, value: number): void {
   }
 }
 
+/** listMilestoneHistory's paging, and spec-593's filter. */
+export interface MilestoneHistoryQuery {
+  page?: number;
+  pageSize?: number;
+  /** spec-593 dec-4: only the changes still needing a reason, paged the same way. */
+  needsReason?: boolean;
+}
+
 /**
  * A milestone's history, newest first, one page at a time (get view 'history'). Pages
  * are 1-based; the page size defaults to 25 and is capped at 50, and the page number is
  * capped at 1,000,000 so the OFFSET stays bounded. A page past the end is empty. An id
  * that is not a UUID, or a milestone of another Memex, has no history here (an empty
- * page, not an error). The two statements run one after another on one connection.
+ * page, not an error).
+ *
+ * spec-593 t-3: every event carries `pending`, from the milestone's derived set
+ * (readPendingReasons: one statement, read first, never while the page's transaction holds
+ * a connection). With `needsReason`, the page is a slice of the pending changes alone, in
+ * the history's own order, and total / pageCount / hasMore count that set. Otherwise the
+ * page and its count run one after another on one connection, as before.
  */
 export async function listMilestoneHistory(
   memexId: string,
   milestoneId: string,
-  paging: { page?: number; pageSize?: number } = {},
+  query: MilestoneHistoryQuery = {},
 ): Promise<MilestoneHistoryPage> {
-  const requestedPage = paging.page ?? 1;
-  const requestedSize = paging.pageSize ?? HISTORY_PAGE_SIZE_DEFAULT;
+  const requestedPage = query.page ?? 1;
+  const requestedSize = query.pageSize ?? HISTORY_PAGE_SIZE_DEFAULT;
   assertPositiveInteger("page", requestedPage);
   assertPositiveInteger("pageSize", requestedSize);
   const page = Math.min(requestedPage, HISTORY_PAGE_MAX);
   const pageSize = Math.min(requestedSize, MILESTONE_HISTORY_PAGE_SIZE_MAX);
-  if (!UUID.test(milestoneId)) return { events: [], page, pageSize, total: 0, pageCount: 0, hasMore: false };
+  if (!UUID.test(milestoneId)) return toHistoryPage([], 0, page, pageSize);
+  const pending = (await readPendingReasons(memexId, [milestoneId])).get(milestoneId) ?? [];
+  const pendingIds = new Set(pending.map((p) => p.eventId));
+  if (query.needsReason) return pendingHistoryPage(memexId, milestoneId, pendingIds, page, pageSize);
   return runWithMemexId(memexId, () =>
     db.transaction(async (tx) => {
-      const events = await tx
+      const rows = await tx
         .select(historyColumns)
         .from(milestoneEvents)
         .where(historyWhere(memexId, milestoneId))
@@ -616,9 +755,43 @@ export async function listMilestoneHistory(
         .select({ total: sql<number>`count(*)::int` })
         .from(milestoneEvents)
         .where(historyWhere(memexId, milestoneId));
-      const total = counted?.total ?? 0;
-      const pageCount = Math.ceil(total / pageSize);
-      return { events, page, pageSize, total, pageCount, hasMore: page < pageCount };
+      const events = rows.map((row) => toHistoryEvent(row, pendingIds));
+      return toHistoryPage(events, counted?.total ?? 0, page, pageSize);
     }),
   );
+}
+
+/**
+ * The pending changes' own history rows, in the history's order (created_at, then id, both
+ * descending: the database's microsecond order, not a millisecond Date's), sliced in memory.
+ * One statement by primary key over the derived set, at most one row per Spec (std-39).
+ */
+async function pendingHistoryPage(
+  memexId: string,
+  milestoneId: string,
+  pendingIds: ReadonlySet<string>,
+  page: number,
+  pageSize: number,
+): Promise<MilestoneHistoryPage> {
+  if (pendingIds.size === 0) return toHistoryPage([], 0, page, pageSize);
+  const rows = await runWithMemexId(memexId, () =>
+    db
+      .select(historyColumns)
+      .from(milestoneEvents)
+      .where(and(historyWhere(memexId, milestoneId), inArray(milestoneEvents.id, [...pendingIds])))
+      .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id)),
+  );
+  const stillPending = rows.filter((row) => row.reason === null);
+  const events = stillPending.slice((page - 1) * pageSize, page * pageSize).map((row) => toHistoryEvent(row, pendingIds));
+  return toHistoryPage(events, stillPending.length, page, pageSize);
+}
+
+function toHistoryPage(
+  events: MilestoneHistoryEvent[],
+  total: number,
+  page: number,
+  pageSize: number,
+): MilestoneHistoryPage {
+  const pageCount = Math.ceil(total / pageSize);
+  return { events, page, pageSize, total, pageCount, hasMore: page < pageCount };
 }

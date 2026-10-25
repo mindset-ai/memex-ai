@@ -1191,7 +1191,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   spec:
     "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
   milestone:
-    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive keeps the record. Starting a milestone, signing it off, accepting its ACs and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
+    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive keeps the record. pause and unpause (spec-592 dec-5) set or end a milestone's pause with a reason, beside its stage; the milestone's own pause stops no agent call, and `specs` pauses or unpauses named member Specs in the same act, each an ordinary Spec pause. Nothing is paused by default: a pause without `specs` lists the Specs it could pause and tells the agent to ask the person first, because pausing a Spec stops other people's agents. reason gives a reason to the one change still needing one for a Spec: once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one, and get on the milestone lists each; the reason is recorded as coming from a coding agent. Starting a milestone, signing it off, accepting its ACs and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
   task:
     'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   task_delete:
@@ -2720,6 +2720,35 @@ Ask before changing anything. First show me the existing Specs you would add and
       'It asks before writing because adding a Spec to a milestone is a tag change on that Spec, and Start, sign-off and AC acceptance stay with people. ' +
       'Portable per std-22: it names no path, language, framework or tool.',
   },
+  {
+    // spec-592 (ac-4, ac-25) — the re-rank follow-up. Ranking a milestone moves only the
+    // milestone; its Specs keep their board places. The Milestones page's re-rank note
+    // hands this prompt to a coding agent, which proposes a board order and applies it
+    // only on the person's go-ahead. Prose lives here, never in the page (std-23); the
+    // note passes the Memex's ref, the milestone's canonical ref and its new position.
+    // Portable (std-22): the only tools it names are Memex's own MCP tools, and the only
+    // refs it carries are the interpolated, fully qualified ones.
+    kind: 'prompt_button',
+    id: 'reorder-boards-after-rerank',
+    label: 'Reorder the boards to match',
+    text: `You are working in Memex ({memexRef}), with the Memex tools available.
+
+The milestone {milestoneRef} has just moved to priority {position} in this Memex's milestone list. Moving a milestone changes its rank only: its Specs kept their places on the boards. Bring the board order in line with the milestone order.
+
+1. Read the milestones in priority order with list({ of: 'milestones', memex: '{memexRef}' }), then read each one with get({ ref }) for its Specs that are not Done.
+2. Read the board: list_docs({ memex: '{memexRef}' }) lists the Specs in board order, top first.
+3. Propose a board order that groups each milestone's not-Done Specs in milestone priority order, the highest priority first. Within a milestone, keep its Specs in the order they have now. Leave every Spec that is in no milestone where it is.
+4. Show me the proposed order, as the moves you would make, and wait for my go-ahead. Change nothing before it.
+5. On my go-ahead, apply it with spec({ verb: 'place', ref, refs, after }). In place of \`after\` you may give \`before\` (both take the ref of another Spec) or \`top: true\`; give exactly one of the three. \`ref\` is the first Spec of the group and \`refs\` the Specs that follow it, in order; leave \`refs\` out to place a single Spec. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
+
+Do not change any milestone's rank: a person has just set that order.`,
+    surfaces: ['milestones-rerank'],
+    rationale:
+      'spec-592 ac-4 / ac-25: after a re-rank, the Milestones page note offers this prompt so a coding agent can bring the board in line with the new milestone order. ' +
+      'Prose in the Scaffold per std-23, wired by id from the note with the Memex ref, the milestone ref and its new position as context. ' +
+      'It proposes and waits because the board order is shared by the whole team; it applies with relative placement only (never a position or key) and never re-ranks a milestone. ' +
+      'Portable per std-22: no path, language, framework or tool beyond the Memex tools.',
+  },
 ];
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -3177,6 +3206,63 @@ export const PAUSE_CONFIRMATION_PROSE = {
     `Proceeding on ref: ${ref} with the pause in place. ${PAUSE_ON_RECORD} ` +
     'Your agent calls on this Spec now go through until it is paused again: retry the call now. ' +
     'The pause stays on the Spec, so everyone still sees it.',
+} as const;
+
+/**
+ * spec-592 t-5 (dec-5, dec-6; ac-17, ac-21): what `milestone(verb: "pause" | "unpause")`
+ * answers with, and the lines a paused milestone's read carries under its pause line.
+ * The handler fills in refs and counts and lists the Specs under each heading [per
+ * std-15]. Portable [per std-22]: it names only the `milestone` tool and the caller's
+ * own refs. No code can check that the person agreed before an agent names Specs to
+ * pause (dec-5 §1), so every list of Specs the agent could pause carries the ask.
+ */
+const milestonePauseCall = (ref: string, verb: 'pause' | 'unpause', withSpecs: boolean): string =>
+  `milestone({ verb: "${verb}", ref: "${ref}", reason${withSpecs ? ', specs: [<Spec refs>]' : ''} })`;
+const MILESTONE_PAUSE_STOPS_NOTHING = "A milestone's own pause stops no agent call";
+
+export const MILESTONE_PAUSE_PROSE = {
+  /** The milestone was not paused and now is. */
+  paused: (ref: string): string =>
+    `ref: ${ref} is paused. ${PAUSE_ON_RECORD} ${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
+  /** A re-pause: a new row with the new reason; the pause keeps its start (dec-3). */
+  alreadyPaused: (ref: string): string =>
+    `ref: ${ref} was already paused; your reason is now on the record with your name and the pause keeps its start. ` +
+    `${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
+  /** The pause ended. */
+  unpaused: (ref: string): string => `ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD}`,
+  /** unpause on a milestone not paused, naming no Spec it could unpause: the no-op. */
+  notPaused: (ref: string): string => `ref: ${ref} is not paused, so nothing changed.`,
+  /** unpause on a milestone not paused that still unpaused the Specs it named. */
+  notPausedSpecsChanged: (ref: string): string => `ref: ${ref} is not paused, so the milestone itself did not change.`,
+  pausedWith: (n: number): string => `Paused with it (${n}):`,
+  unpausedWith: (n: number): string => `Unpaused with it (${n}):`,
+  skippedOnPause: (n: number): string => `Already paused, left as they were (${n}):`,
+  skippedOnUnpause: (n: number): string => `Not paused, left as they were (${n}):`,
+  /** dec-6: the member Specs not Done and not paused, listed under this heading. */
+  notPausedHead: (n: number): string => `Its Specs not Done and not paused (${n}):`,
+  /** ac-17: under that list in a pause reply. */
+  askBeforePausing: (ref: string): string =>
+    'Pause none of these on your own. Show this list to the person and wait for their go-ahead; ' +
+    `then pause the ones they choose with ${milestonePauseCall(ref, 'pause', true)}.`,
+  /** ac-21: under that list in a paused milestone's read. */
+  askBeforeWorking: (ref: string): string =>
+    `${MILESTONE_PAUSE_STOPS_NOTHING}. Before working on any of these, ask the person whether to pause them or carry on; ` +
+    `to pause them, with their go-ahead: ${milestonePauseCall(ref, 'pause', true)}.`,
+  nothingToOffer: 'Every Spec in it is Done or already paused.',
+  endPause: (ref: string): string => `To end the pause: ${milestonePauseCall(ref, 'unpause', false)}.`,
+  /** After an unpause: the Specs paused with it that are still paused, listed under this heading. */
+  stillPausedHead: (n: number): string => `Paused with it and still paused (${n}):`,
+  /** Under that list: unpausing them is the person's call too. */
+  unpauseThemAsk: (ref: string): string =>
+    `To unpause them too, with the person's go-ahead: ${milestonePauseCall(ref, 'unpause', true)}.`,
+  /** `spec(verb: "pause" | "unpause")` on a milestone ref: the milestone's own verbs. */
+  specPauseOnMilestone:
+    'Pause or unpause the milestone itself with milestone(verb: "pause") or milestone(verb: "unpause"), with a reason; ' +
+    "with the person's go-ahead, it can pause its Specs with it.",
+  /** `spec(verb: "proceed")` on a milestone ref: there is nothing to proceed past. */
+  specProceedOnMilestone:
+    `${MILESTONE_PAUSE_STOPS_NOTHING}, so there is nothing to proceed past: only its paused Specs stop you. ` +
+    "End its pause with milestone(verb: \"unpause\"), or, with the person's go-ahead, pause its Specs with milestone(verb: \"pause\").",
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────

@@ -40,7 +40,9 @@
 //
 // ONE reader of the binding rule. Which milestones a Spec belongs to is tag-binding.ts's
 // bindingsOfSpec: the bindings of the tags it carries, archived milestones included, read
-// by the same readBindings the tag path's boundMilestoneFor and recordScopeChange use.
+// over the same binding columns and join the tag path's boundMilestoneFor and
+// recordScopeChange use (tag-binding.ts states the rule once). phase-history.ts reads it
+// the same way, through bindingsOfSpecWhenEnabled (spec-592 dec-4).
 // This file has no query of its own over tags or milestones. It reads on `db` for the
 // keys, and on `tx` for the rows, so the history sees the Spec's tags and the Memex's
 // milestones as committed after the locks below are held, on one connection.
@@ -106,7 +108,7 @@ export interface ArchiveRecordedFor {
 
 /**
  * The `milestone/updated` keys for an archive or restore of `doc` (see the contract
- * above). Two indexed reads of a handful of rows; none for a document that isn't a Spec.
+ * above). One indexed read of a handful of rows; none for a document that isn't a Spec.
  */
 export async function archiveChangeKeys(
   memexId: string,

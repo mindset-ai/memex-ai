@@ -240,6 +240,16 @@ const SKIPS = new Map<string, string>([
       ["get:history", "a milestone's history page, under its ref:"],
     ] as const
   ).map(([op, what]): [string, string] => [op, `${what}; ref:/no-UUID asserted per call in mcp/milestones-tools.spec-590.integration`]),
+  // spec-592 t-6: the burn-up needs a started milestone with a past; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on the rendered view.
+  ["get:burnup", "a started milestone's burn-up page, under its ref:; ref:/no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite
+  // builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:pause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  // spec-593 t-4: reason needs a started milestone with a change needing a reason; its own
+  // MCP suite builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:reason", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
 ]);
 
 interface ProbeCase {

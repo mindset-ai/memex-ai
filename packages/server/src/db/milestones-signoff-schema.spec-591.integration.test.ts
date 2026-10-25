@@ -228,10 +228,14 @@ describe("spec-591: the stage CHECK is the shared stage list", () => {
     // …) is a copy of the list; only packages/shared may hold one.
     const pairs = SHARED_STAGES.map(({ key, label }) => `\\b${key}['"]?\\s*[:,]\\s*(label:\\s*)?['"]${label}['"]`);
     const copy = new RegExp(pairs.join("|"));
-    // The one exemption: the build map's TASK status words, where in_progress is a task's
-    // status ("In progress"), not a milestone stage.
-    const TASK_STATUS_WORDS = "packages/ui/src/spec-map/buildMapLayout.ts";
-    expect(sourceFilesMatching(copy).filter((f) => f !== TASK_STATUS_WORDS)).toEqual([]);
+    // The exemptions, each a word that only looks like a stage: the build map's TASK status
+    // words (in_progress is a task's status, "In progress"), and the burn-up's Done series
+    // (spec-592 t-7: the Specs whose PHASE is Done, beside Reached Verify — not a stage).
+    const NOT_STAGE_WORDS = new Set([
+      "packages/ui/src/spec-map/buildMapLayout.ts",
+      "packages/ui/src/components/milestones/page/progress/burnup/BurnupChart.tsx",
+    ]);
+    expect(sourceFilesMatching(copy).filter((f) => !NOT_STAGE_WORDS.has(f))).toEqual([]);
   });
 
   it("the archive reason cap is defined once, in packages/shared (std-50)", () => {
@@ -299,7 +303,8 @@ describe("spec-591 dec-8: milestone_events gains the sign-off kinds", () => {
     for (const kind of ["ac_accepted", "ac_acceptance_withdrawn", "spec_archived", "spec_restored", "issue_settled"]) {
       expect(MILESTONE_EVENT_KINDS, kind).toContain(kind);
     }
-    expect(MILESTONE_EVENT_KINDS).toHaveLength(15);
+    // spec-592's 0175 appends three more (paused, unpaused, spec_phase_changed).
+    expect(MILESTONE_EVENT_KINDS).toHaveLength(18);
     const m = await newMilestone(memexId);
     const rows: MilestoneEventInsert[] = MILESTONE_EVENT_KINDS.map((kind) => ({
       memexId,
@@ -307,6 +312,8 @@ describe("spec-591 dec-8: milestone_events gains the sign-off kinds", () => {
       milestoneHandle: m.handle,
       kind,
       specHandle: "spec-1",
+      // spec-592's 0175 refuses a reasonless paused / unpaused row.
+      reason: "fixture",
       channel: "rest_ui",
     }));
     await db.insert(milestoneEvents).values(rows);
@@ -575,6 +582,9 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
     const def = (conname: string) => sql`
       SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = ${conname}`;
     await inRolledBackTx(async (tx) => {
+      // Re-applying 0171 VALIDATEs its 15-kind CHECK, which a row of spec-592's later kinds
+      // (0175) left by another file in this worker would fail; this transaction rolls back.
+      await tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
       expect(await tx.execute(newTables)).toHaveLength(0);

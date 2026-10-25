@@ -172,9 +172,10 @@ const TOOL_MANIFEST_ENTRIES = [
     // get_doc, list_docs and search_memex stay named (s-1's hybrid).
     name: 'get',
     // spec-590 (S14): `history` pages a milestone's history — a view on the existing
-    // read, not a tool [per std-54].
+    // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
+    // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default: what the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history (milestones).",
+      "Read by canonical ref. view: content (default: the ref itself), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history, burnup (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
@@ -187,6 +188,7 @@ const TOOL_MANIFEST_ENTRIES = [
       prompt: { homePhase: null, readOnly: true, destructive: false },
       roles: { homePhase: null, readOnly: true, destructive: false },
       history: { homePhase: null, readOnly: true, destructive: false },
+      burnup: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
@@ -401,10 +403,17 @@ const TOOL_MANIFEST_ENTRIES = [
     // argument does them, so TOOL_CEILING stays 37. One withdrawal rides an edit
     // (dec-14): `ac` with new words on an accepted AC withdraws its acceptance, recorded
     // with channel mcp; accepting it again still needs a person on the page.
+    // spec-592 (dec-5): `pause` and `unpause` (reason; specs?) join as verbs, so
+    // TOOL_CEILING stays 37 (std-54 cl-1). A pause is reversible in one act, so neither
+    // is destructive (destructiveHint is per tool, cl-3); homePhase null as the rest.
+    // The summary sits at the 220-character cap: it was shortened to make room.
+    // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
+    // reason for that Spec on a started milestone, through the page's own write, stamped
+    // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
     name: 'milestone',
     summary:
-      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (add/edit; new words withdraw acceptance; covers, evidence); order (all Specs); rank; archive.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS
@@ -419,6 +428,9 @@ const TOOL_MANIFEST_ENTRIES = [
       order: { homePhase: null, readOnly: false, destructive: false },
       rank: { homePhase: null, readOnly: false, destructive: false },
       archive: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      reason: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

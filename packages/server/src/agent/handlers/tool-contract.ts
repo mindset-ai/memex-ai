@@ -43,6 +43,7 @@ import { getOrgIdForMemex } from "../../services/memexes.js";
 import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
+  MILESTONE_PAUSE_PROSE,
   operationsOf,
   resolveOperation,
   verbArgOf,
@@ -725,7 +726,11 @@ async function assertMilestoneRefVisible(ctx: ToolCtx, ref: string): Promise<voi
 const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(verb: "ac").';
 const MILESTONE_HAS_NO_PHASE =
   "A milestone has no phase lifecycle: it moves from Plan to In progress when a person starts it on its page.";
-const MILESTONE_PAUSE_PATH = "Pausing a milestone isn't supported yet; pause its Specs instead.";
+// spec-592 t-5 (dec-5): a milestone pauses through its own verbs, which can pause its
+// Specs with it, on the person's go-ahead; a milestone has no `proceed`, since its own
+// pause stops no agent call. The words are the Scaffold's, with the rest of the pause prose.
+const MILESTONE_PAUSE_PATH = MILESTONE_PAUSE_PROSE.specPauseOnMilestone;
+const MILESTONE_PROCEED_PATH = MILESTONE_PAUSE_PROSE.specProceedOnMilestone;
 
 /** The operations that act on Specs only, and what to do with a milestone instead. */
 const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<ServerOperation, string>([
@@ -744,7 +749,7 @@ const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<Serve
   // spec-589 t-3: a pause is set on Specs. No Spec handle here [per std-22].
   ["spec:pause", MILESTONE_PAUSE_PATH],
   ["spec:unpause", MILESTONE_PAUSE_PATH],
-  ["spec:proceed", MILESTONE_PAUSE_PATH],
+  ["spec:proceed", MILESTONE_PROCEED_PATH],
   ["assess_spec:assess", MILESTONE_HAS_NO_PHASE],
   ["ground_spec:ground", "Code-grounding is recorded on Specs; ground the milestone's Specs instead."],
   ["set_sensitive:set-sensitive", "The sensitive flag is set on Specs; set it on one of the milestone's Specs."],

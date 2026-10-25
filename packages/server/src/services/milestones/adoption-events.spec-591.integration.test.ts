@@ -84,16 +84,18 @@ async function signOffRows(timeoutMs = 3000) {
 const STAGE_KEYS = new Set<string>(MILESTONE_STAGES.map((s) => s.key));
 
 describe("spec-591 sign-off adoption events: back-end names equal the stage machine's emits (std-35)", () => {
-  it("registers exactly the seven milestone outcomes of spec-590 and spec-591", () => {
+  it("registers exactly the milestone outcomes of spec-590, spec-591 and spec-592", () => {
     const registered = BACKEND_EVENT_NAMES.filter((n) => n.startsWith("milestone."));
     expect([...registered].sort()).toEqual([
       "milestone.archived",
       "milestone.created",
       "milestone.done",
+      "milestone.paused",
       "milestone.ranked",
       "milestone.reopened",
       "milestone.signed_off",
       "milestone.started",
+      "milestone.unpaused",
     ]);
   });
 

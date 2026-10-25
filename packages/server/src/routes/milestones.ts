@@ -8,7 +8,8 @@
 //   POST   /                        create (bind a new or an existing tag)
 //   GET    /:handle                 one milestone: need, references, ACs, Specs, facts, latest history
 //   PATCH  /:handle                 update title / owner / assignees / target / references
-//   GET    /:handle/history         a page of history (?page=&pageSize=)
+//   GET    /:handle/history         a page of history (?page=&pageSize=&needsReason=, spec-593)
+//   GET    /:handle/burnup          the burn-up (spec-592 t-6): a started milestone only
 //   POST   /:handle/acs             add a milestone AC
 //   PATCH  /:handle/acs/:ac         edit milestone AC ac-N
 //   POST   /:handle/start           Start milestone — people only: REST is its only path
@@ -39,6 +40,16 @@
 //   Replies are the services' as sent, `warnings` (std-53: the act stands, a later step
 //   did not) and `notes` included.
 //
+// spec-592 t-3 — pausing a milestone (dec-3, dec-5). People on the page; agents reach the
+// same service through the `milestone` tool's pause / unpause verbs (spec-592 t-5). Any
+// member with write access may pause or unpause (std-4; a pause is not a lock).
+//   POST   /:handle/pause               {reason, specs?}: pause it, and the member Specs named
+//   POST   /:handle/unpause             {reason, specs?}: end it, and unpause the Specs named
+//   Both answer 200 with the service's MilestonePauseAct; an unpause of a milestone not paused
+//   is its no-op (200, `event: null`). Refusals: 400 MILESTONE_PAUSE_REASON_CODE (reason),
+//   400 MILESTONE_PAUSE_SPECS_CODE (specs), 400 MILESTONE_ARCHIVED_CODE, 409
+//   MILESTONE_DONE_CODE, 404 for anything outside the Memex (std-7) or the switch off.
+//
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
 // resolveReadableMemexId (public Memex → anyone reads; private → member or 404), like
@@ -68,6 +79,8 @@ import { canWriteMemex } from "../mcp/auth.js";
 import type { User } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+import { actorCtx } from "../services/actor.js";
+import type { PauseCtx } from "../services/spec-pause.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { parseJsonBodyOrNull, requireString } from "./validation.js";
 import { z } from "zod";
@@ -99,13 +112,16 @@ import {
   getMilestone,
   getMilestoneList,
   listMilestoneHistory,
+  pauseMilestone,
   rankMilestone,
+  readBurnup,
   reorderMilestoneSpecs,
   searchSpecsForMilestone,
   setMilestoneAcAcceptance,
   settleIssue,
   settleLeftoverSpec,
   startMilestone,
+  unpauseMilestone,
   updateMilestone,
   type CreateMilestoneInput,
   type IssueAct,
@@ -177,6 +193,13 @@ function positiveIntQuery(raw: string | undefined, field: string): number | unde
   return Number(raw);
 }
 
+/** `true` / `false`, or absent (false). Anything else is refused, never read as false. */
+function booleanQuery(raw: string | undefined, field: string): boolean {
+  if (raw === undefined || raw.length === 0 || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new ValidationError(`'${field}' must be true or false`);
+}
+
 // ── reads ───────────────────────────────────────────────────────────────────
 
 // spec-591 (dec-10, ac-25): no stage is Priorities (every milestone not Done, ranked);
@@ -189,20 +212,41 @@ milestonesRouter.get("/", async (c) => {
   return c.json({ milestones: list.items, stage: list.stage, doneCount: list.doneCount });
 });
 
+// spec-593 t-3 (Architecture §5, std-7): the page's two milestone reads resolve a LIVE
+// milestone only. An archived one is the same 404 as an unknown handle, another Memex's
+// milestone or a Memex the caller cannot see (the page already showed the ordinary not-found
+// for it; MCP's ref resolver refuses it too). The detail ships without the service's
+// `pendingReasons` entries: the page needs only `pendingReasonCount` and each history event's
+// `pending`, and MCP (spec-593 t-4) reads the service, not this route, so the entries' event
+// ids and actor snapshots would be a second, unused representation of the same set.
 milestonesRouter.get("/:handle", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  const head = await findMilestone(memexId, c.req.param("handle"));
   const detail = await getMilestone(memexId, head.id);
   if (!detail) throw new NotFoundError(`Milestone ${head.handle} not found`);
-  return c.json(detail);
+  const { pendingReasons: _entries, ...wire } = detail;
+  return c.json(wire);
 });
 
+// `?needsReason=true`: only the changes still needing a reason, paged like the full history
+// (the banner's "Show them" turns it on). Every event carries `pending` and `specLinkable`.
 milestonesRouter.get("/:handle/history", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  const head = await findMilestone(memexId, c.req.param("handle"));
   const page = positiveIntQuery(c.req.query("page"), "page");
   const pageSize = positiveIntQuery(c.req.query("pageSize"), "pageSize");
-  return c.json(await listMilestoneHistory(memexId, head.id, { page, pageSize }));
+  const needsReason = booleanQuery(c.req.query("needsReason"), "needsReason");
+  return c.json(await listMilestoneHistory(memexId, head.id, { page, pageSize, needsReason }));
+});
+
+// spec-592 t-6 (dec-4): the burn-up, derived on read by the one function MCP's
+// view 'burnup' also calls (readBurnup). Read access, the same gates as the history; the page
+// fetches it only from the In progress view. A milestone in Plan is the service's 400. An
+// archived milestone is the same 404 as on the detail and history routes (std-7, spec-593 ac-12).
+milestonesRouter.get("/:handle/burnup", async (c) => {
+  const memexId = await readableMilestonesMemex(c);
+  const head = await findMilestone(memexId, c.req.param("handle"));
+  return c.json(await readBurnup(memexId, head));
 });
 
 // ac-16: the page's search. Scoped to the path's Memex only (dec-4); reading it needs
@@ -316,11 +360,14 @@ milestonesRouter.post("/:handle/specs", async (c) => {
   return c.json(result);
 });
 
-// t-25 / dec-15 / dec-16: a spec_joined or spec_left recorded without a reason (a plain
-// tag write) is given one later from the page's Scope changes list. The event is named by
-// the id the history read returns; the service refuses another milestone's or Memex's
-// event as not found (std-7), another kind (400) and a reason already there (409), and
-// stamps who added it and when from restCtx. No MCP verb: reasons are added on the page.
+// t-25 / dec-15 / dec-16: a spec_joined, spec_left or spec_archived recorded without a
+// reason (a plain tag write, an archive) is given one later from the page's Scope changes
+// list (spec-593 dec-5 admits the archive). The event is named by the id the history read
+// returns; the service refuses another milestone's or Memex's event as not found (std-7),
+// another kind (400) and a reason already there (409), and stamps who added it, when, and
+// from where (restCtx: rest_ui). The leaving row of a move writes its paired spec_joined
+// row too, so both milestones read the reason. Agents give the same reason through the
+// `milestone` tool's `reason` verb (spec-593 t-4), which calls the same service.
 milestonesRouter.post("/:handle/history/:eventId/reason", async (c) => {
   const memexId = await writableMilestonesMemex(c);
   const body = await objectBody(c, ["reason"], "Adding a reason to a scope change");
@@ -528,6 +575,46 @@ milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
   const ref = { spec: c.req.param("spec"), issue };
   const settled = await settleIssue(restCtx(c), memexId, c.req.param("handle"), ref, act);
   return c.json(settled);
+});
+
+// ── pausing a milestone (spec-592 t-3) ─────────────────────────────────────
+//
+// The gates run first, as on every write: the Memex (404, std-7), then the switch (404 with
+// its sentence), then the body. The body is shape-checked only: the reason's blank / length
+// rules and the `specs` cap are the service's, so the page shows the same words an agent
+// gets (and the codes it maps), never a route's own wording.
+
+// Known keys only; the values go to the service as sent, so a bad `specs` gets the
+// service's MILESTONE_PAUSE_SPECS_CODE and words, the same as over MCP.
+const PAUSE_BODY = z.strictObject({
+  reason: z.unknown().optional(),
+  specs: z.unknown().optional(),
+});
+
+/**
+ * The pause services REQUIRE a channel [std-32], and restCtx's unauthenticated branch
+ * returns `{}`; behind the strict session a user is always resolved, and were one ever
+ * missing the act is refused (std-7's 404) rather than recorded unattributed — as
+ * routes/documents.ts's Spec pause does.
+ */
+function pauseCtx(c: Context<Env>): PauseCtx {
+  const user = c.get("user") as User | undefined;
+  if (!user) throw new NotFoundError("Not found");
+  return actorCtx(user, "rest_ui");
+}
+
+milestonesRouter.post("/:handle/pause", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(PAUSE_BODY, await rawBody(c), "A milestone pause");
+  const paused = await pauseMilestone(memexId, c.req.param("handle"), body, pauseCtx(c));
+  return c.json(paused);
+});
+
+milestonesRouter.post("/:handle/unpause", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(PAUSE_BODY, await rawBody(c), "Unpausing a milestone");
+  const unpaused = await unpauseMilestone(memexId, c.req.param("handle"), body, pauseCtx(c));
+  return c.json(unpaused);
 });
 
 export { milestonesRouter };

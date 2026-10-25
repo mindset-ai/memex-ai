@@ -17,6 +17,12 @@
  */
 export const SMOKE_MILESTONE_TITLE = "Smoke milestone (spec-591)";
 export const SMOKE_DONE_MILESTONE_TITLE = "Smoke Done milestone (spec-591)";
+/**
+ * spec-592 t-12: the Started (In progress) milestone the pause / unpause round trip and the
+ * burn-up read run on (a burn-up exists only once a milestone has started). Provisioned
+ * by the same seed, found by title the same way, and left unpaused by the smoke.
+ */
+export const SMOKE_STARTED_MILESTONE_TITLE = "Smoke started milestone (spec-592)";
 
 /** Why the smoke skips: the fixture is not provisioned in the target environment. */
 export const SMOKE_MILESTONE_SKIP =
@@ -94,6 +100,123 @@ export function coversReplyProblems(text: string, acRef: string, specRef: string
   if (!set && !unchanged) problems.push(`unexpected first line: ${JSON.stringify(head)}`);
   if (!text.split("\n").some((l) => l.startsWith(`- ref: ${specRef} "`))) {
     problems.push(`the resulting set does not list ${specRef}`);
+  }
+  return problems;
+}
+
+// ── spec-592 t-12: pause, unpause and the burn-up on the started milestone ─────
+
+/** Why the spec-592 smoke skips: the started milestone is not provisioned in the target environment. */
+export const SMOKE_STARTED_SKIP =
+  `skips loudly: run seed-smoke.ts to provision "${SMOKE_STARTED_MILESTONE_TITLE}" (Started) in the smoke Memex`;
+
+/** The reason the smoke pauses and unpauses with: plain text, the same every run. */
+export const SMOKE_PAUSE_REASON = "Post-deploy smoke (spec-592): pause and unpause round trip";
+
+const firstLine = (text: string): string => text.split("\n")[0] ?? "";
+
+/**
+ * What is wrong with the reply to `milestone pause` (a reason, no `specs`) on `msRef`, or
+ * []: it says the milestone is paused, or, after a run cut short, that it already was
+ * (a re-pause keeps the pause's start). Rendered from MILESTONE_PAUSE_PROSE.
+ */
+export function pauseReplyProblems(text: string, msRef: string): string[] {
+  const head = firstLine(text);
+  const ok = head.startsWith(`ref: ${msRef} is paused. `) || head.startsWith(`ref: ${msRef} was already paused;`);
+  return ok ? [] : [`unexpected first line: ${JSON.stringify(head)}`];
+}
+
+/**
+ * What is wrong with a paused milestone's `get`, or []: the read LEADS with the pause,
+ * "Paused <date> by <name>: "<reason>"" (the reason quoted on one line), and still names
+ * the milestone below it.
+ */
+export function pausedReadProblems(text: string, msRef: string, reason: string): string[] {
+  const head = firstLine(text);
+  const problems: string[] = [];
+  if (!head.startsWith("Paused ") || !head.endsWith(`: "${reason}"`)) {
+    problems.push(`the read does not lead with the pause: ${JSON.stringify(head)}`);
+  }
+  if (!text.split("\n").includes(`ref: ${msRef}`)) problems.push(`the read does not name ${msRef}`);
+  return problems;
+}
+
+/** What is wrong with the reply to `milestone unpause` (a reason, no `specs`) on a paused `msRef`, or []. */
+export function unpauseReplyProblems(text: string, msRef: string): string[] {
+  const head = firstLine(text);
+  return head.startsWith(`ref: ${msRef} is no longer paused.`) ? [] : [`unexpected first line: ${JSON.stringify(head)}`];
+}
+
+/** What is wrong with an unpaused milestone's `get`, or []: it starts with `ref:` again, no pause line anywhere. */
+export function unpausedReadProblems(text: string, msRef: string): string[] {
+  const problems: string[] = [];
+  const head = firstLine(text);
+  if (head !== `ref: ${msRef}`) problems.push(`the read does not start with its ref: ${JSON.stringify(head)}`);
+  if (text.split("\n").some((l) => l.startsWith("Paused "))) problems.push("the read still carries a pause line");
+  return problems;
+}
+
+/**
+ * What is wrong with `get({ ref: msRef, view: 'burnup' })` on an In progress milestone, or
+ * []: its ref, then the header "Burn-up of ms-N · In progress · page 1 of N".
+ */
+export function burnupHeaderProblems(text: string, msRef: string): string[] {
+  const lines = text.split("\n");
+  const handle = msRef.split("/").at(-1) ?? "";
+  const problems: string[] = [];
+  if (lines[0] !== `ref: ${msRef}`) problems.push(`unexpected first line: ${JSON.stringify(lines[0] ?? "")}`);
+  if (!new RegExp(String.raw`^Burn-up of ${handle} · In progress · page 1 of \d+$`).test(lines[1] ?? "")) {
+    problems.push(`unexpected burn-up header: ${JSON.stringify(lines[1] ?? "")}`);
+  }
+  return problems;
+}
+
+// ── spec-593 t-7: a change after Start needs a reason, and giving one clears it ──
+
+/** The reasons the smoke gives: the member Spec's leave, then its rejoin. Plain text, the same every run. */
+export const SMOKE_LEAVE_REASON = "Post-deploy smoke (spec-593): the Spec left to prove a reason can be given";
+export const SMOKE_REJOIN_REASON = "Post-deploy smoke (spec-593): the Spec put back after the reason round trip";
+
+/** The milestone's tag as `get` names it (`Milestone ms-N "…" · <stage> · tag <tag>`), or null. */
+export function milestoneTagOf(getText: string): string | null {
+  const m = /^Milestone ms-\d+ ".*" · [^·]+ · tag (\S+)$/m.exec(getText);
+  return m ? m[1] : null;
+}
+
+/** How many changes `get` says need a reason: its "Needs a reason (N):" block, 0 without one. */
+export function pendingCountOf(getText: string): number {
+  const m = /^Needs a reason \((\d+)\):$/m.exec(getText);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * What is wrong with `get` while exactly one change needs a reason, or []: the block says
+ * "Needs a reason (1):" and lists `specRef` with what happened ("left the milestone" /
+ * "joined the milestone").
+ */
+export function needsReasonProblems(getText: string, specRef: string, what: string): string[] {
+  const problems: string[] = [];
+  if (pendingCountOf(getText) !== 1) problems.push(`expected "Needs a reason (1):", read ${pendingCountOf(getText)}`);
+  if (!getText.split("\n").some((l) => l.startsWith(`- ref: ${specRef} ${what} · by `))) {
+    problems.push(`the block does not list ${specRef} ${what}`);
+  }
+  return problems;
+}
+
+/**
+ * What is wrong with the reply to `milestone(verb: 'reason', ref, spec, reason)`, or []: it
+ * leads with `ref: <ms> reason given: <spec> <what> · reason: "<reason>"` and, the count
+ * back to zero, ends "Nothing else on ms-N needs a reason."
+ */
+export function reasonReplyProblems(text: string, msRef: string, specRef: string, what: string, reason: string): string[] {
+  const lines = text.split("\n");
+  const handle = msRef.split("/").at(-1) ?? "";
+  const problems: string[] = [];
+  if (!(lines[0] ?? "").startsWith(`ref: ${msRef} reason given: ${specRef} ${what} · reason: "${reason}"`)) {
+    problems.push(`unexpected first line: ${JSON.stringify(lines[0] ?? "")}`);
+  }
+  if (lines.at(-1) !== `Nothing else on ${handle} needs a reason.`) {
+    problems.push(`unexpected last line: ${JSON.stringify(lines.at(-1) ?? "")}`);
   }
   return problems;
 }

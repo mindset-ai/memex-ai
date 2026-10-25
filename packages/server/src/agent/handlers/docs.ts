@@ -5,6 +5,8 @@
 
 import { afterCommit } from "../../services/after-commit.js";
 import { assertMilestonesEnabled } from "../../services/milestones/switch.js";
+// spec-593 t-4: the spec update hint reaches pending-reasons through the barrel (s-3 §4).
+import { readPendingForSpec, type PendingForSpec } from "../../services/milestones/index.js";
 import {
   z,
 } from "zod";
@@ -124,6 +126,38 @@ async function stampDocViewFromMcp(
   }
 }
 
+// spec-593 t-4 (dec-5; ac-21): what a pending change did, as the hint line says it.
+const HINT_WHAT: Readonly<Record<PendingForSpec["change"]["kind"], string>> = {
+  spec_left: "left",
+  spec_joined: "joined",
+  spec_archived: "was archived on",
+};
+
+/**
+ * spec-593 t-4 (dec-5; ac-21) — after a `spec update`'s tag writes have committed, one line
+ * per In progress / Sign off milestone where THIS Spec now has a change needing a reason
+ * (none for Plan or Done, none with Milestones off: readPendingForSpec answers [] there).
+ * The hint lives here, in the handler, never in services/tags.ts, which keeps exactly its
+ * three calls into the milestone module (std-55 cl-3). The read is an ordinary
+ * pending-reasons call under its own runWithMemexId, outside the tag write's transaction
+ * (std-36). Advisory (std-53): on a throw afterCommit logs the error object (std-14) and
+ * the response is byte-identical to the one without a hint. The lines name the MCP
+ * `milestone` verb, so they ride the MCP surface only: the in-app agent has no such tool.
+ */
+async function pendingReasonHint(ctx: ToolCtx, memexId: string, specId: string, slugs: { namespace: string; memex: string }): Promise<string> {
+  if ((ctx.channel ?? "mcp") !== "mcp") return "";
+  const read = await afterCommit("spec update pending-reason hint", () => readPendingForSpec(memexId, specId));
+  if (!read.ok || read.value.length === 0) return "";
+  const lines = read.value.map(({ milestoneHandle: ms, change }) => {
+    const ref = buildDocRef(slugs, { docType: "milestone", handle: ms });
+    return (
+      `${change.specHandle} ${HINT_WHAT[change.kind]} ${ms} after Start. Give a reason with ` +
+      `\`milestone(verb: 'reason', ref: '${ref}', spec: '${change.specHandle}', reason)\`.`
+    );
+  });
+  return `\n\n${lines.join("\n")}`;
+}
+
 // spec-511 t-12 (dec-8): the body of the retired update_doc, now
 // spec(verb: "update"). It serves every doc-like kind, as update_doc did — a
 // Standard's tags and a document's title included. The publish_spec alias reaches
@@ -232,7 +266,10 @@ export async function updateDocVerb(
   if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
   const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
   // After the outcome line, never instead of it (std-53 cl-3); absent when clean (cl-7).
-  const warningTail = placementWarnings.map((w) => `\n\n${w}`).join("");
+  // spec-593 t-4: after the warnings, and only after tag work; "" when nothing asks.
+  const warningTail =
+    placementWarnings.map((w) => `\n\n${w}`).join("") +
+    (hasTagWork ? await pendingReasonHint(ctx, memexId, before.id, slugs) : "");
 
   if (ctx.verbose) {
     const state = await fullDocState(memexId, before.id);

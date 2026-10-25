@@ -92,6 +92,34 @@ function archivedVia(e: MilestoneHistoryEvent): string | null {
   return typeof to?.via === 'string' ? to.via : null;
 }
 
+/** The handles a pause row's to_value names (`{ specs: [...] }`); [] for anything else. */
+function pausedSpecsOf(value: unknown): string[] {
+  const specs = (value as { specs?: unknown } | null)?.specs;
+  return Array.isArray(specs) ? specs.filter((s): s is string => typeof s === 'string') : [];
+}
+
+/**
+ * "Paused by Mira: <reason> · with spec-433, spec-434" / "Unpaused by Rowan: <reason>". The
+ * person is named whether they acted on the page or through their coding agent, as every
+ * other line here; the channel is recorded on the row (std-32), never shown. A pause row
+ * always has a reason (the 0175 CHECK); the Specs part appears only when some were acted on.
+ */
+function pauseText(kind: 'paused' | 'unpaused', e: MilestoneHistoryEvent): string {
+  const verb = kind === 'paused' ? 'Paused' : 'Unpaused';
+  const why = e.reason ? `: ${e.reason}` : '';
+  const specs = pausedSpecsOf(e.toValue);
+  const withSpecs = specs.length > 0 ? ` · with ${specs.join(', ')}` : '';
+  return `${verb} by ${e.actorName ?? 'someone'}${why}${withSpecs}`;
+}
+
+/**
+ * spec-592 t-9: an entry whose words already name who acted and why (a pause or unpause),
+ * so the ledger entry shows no separate "by" and "Reason" lines under it.
+ */
+export function speaksForItself(e: MilestoneHistoryEvent): boolean {
+  return e.kind === 'paused' || e.kind === 'unpaused';
+}
+
 /** What happened: "spec-12 joined the milestone", "Target changed from 30 Oct 2026 to 14 Nov 2026", … */
 export function eventText(e: MilestoneHistoryEvent): string {
   switch (e.kind) {
@@ -129,6 +157,14 @@ export function eventText(e: MilestoneHistoryEvent): string {
       return `Milestone AC ${acOf(e.fromValue)} acceptance withdrawn`;
     case 'issue_settled':
       return settledText(e);
+    // spec-592 t-9 (Design & UX § Pausing a milestone, "History"; ac-26): one line naming who,
+    // why and the Specs acted on with it. spec_phase_changed rows never reach the page (the
+    // history reads leave them out, spec-592 t-2); its words keep this switch exhaustive.
+    case 'paused':
+    case 'unpaused':
+      return pauseText(e.kind, e);
+    case 'spec_phase_changed':
+      return `${e.specHandle ?? 'A deleted Spec'} changed phase`;
     default: {
       // Every kind has a case above (tsc refuses a new one without); a kind the server adds
       // before this client knows it reads as its own words, never as a change of nothing.
@@ -143,7 +179,12 @@ export function whenText(iso: string): string {
   return formatDate(iso);
 }
 
-/** A Spec joining or leaving, recorded without a reason: one that can be given one later (dec-15). */
+/**
+ * A change that still needs a reason: the server says so (`pending`, spec-593 dec-4), and no
+ * reason has reached this copy since. This replaces spec-590's rule (every reason-less join
+ * or leave): a change before Start, a leave cancelled by a rejoin and the join side of a move
+ * are reason-less but ask for nothing, and only the server can tell them apart.
+ */
 export function needsReason(e: MilestoneHistoryEvent): boolean {
-  return (e.kind === 'spec_joined' || e.kind === 'spec_left') && !e.reason;
+  return e.pending && !e.reason;
 }

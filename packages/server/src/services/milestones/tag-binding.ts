@@ -105,6 +105,25 @@ export type TagChange =
 /** Anything that can run a SELECT: `db`, or the caller's transaction. */
 export type BindingReader = Pick<Tx, "select">;
 
+// THE BINDING RULE, stated once: a tag is bound to the milestone whose `milestones.tag_id`
+// it is (UNIQUE), in the same Memex, named by that milestone's documents row (archived
+// milestones included). Every read below selects these columns over this join and maps
+// them through toBound; none spells the rule a second way. Built per call, never at import:
+// the tag service imports this module, and suites that mock the schema without `milestones`
+// (the llm streaming routes) must still load it.
+const bindingColumns = () => ({
+  tagId: milestones.tagId,
+  milestoneId: milestones.documentId,
+  handle: documents.handle,
+  title: documents.title,
+  archivedAt: documents.archivedAt,
+});
+const milestoneDocJoin = () => and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
+
+function toBound(r: { tagId: string; milestoneId: string; handle: string; title: string; archivedAt: Date | null }): BoundMilestone {
+  return { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, title: r.title, archived: r.archivedAt !== null };
+}
+
 async function readBindings(
   reader: BindingReader,
   memexId: string,
@@ -116,46 +135,63 @@ async function readBindings(
   // Postgres's 65,535-parameter limit for any realistic Memex. A catalogue that could
   // approach it should move to a join on tags.memex_id instead of an id list.
   const rows = await reader
-    .select({
-      tagId: milestones.tagId,
-      milestoneId: milestones.documentId,
-      handle: documents.handle,
-      title: documents.title,
-      archivedAt: documents.archivedAt,
-    })
+    .select(bindingColumns())
     .from(milestones)
-    .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
+    .innerJoin(documents, milestoneDocJoin())
     .where(and(eq(milestones.memexId, memexId), inArray(milestones.tagId, [...new Set(tagIds)])));
-  return new Map(
-    rows.map((r) => [
-      r.tagId,
-      {
-        tagId: r.tagId,
-        milestoneId: r.milestoneId,
-        handle: r.handle,
-        title: r.title,
-        archived: r.archivedAt !== null,
-      },
-    ]),
-  );
+  return new Map(rows.map((r) => [r.tagId, toBound(r)]));
+}
+
+/**
+ * The bindings of the tags a Spec carries, in ONE indexed statement: document_tags by
+ * (memex_id, doc_id), then the binding join. `enabledOnly` also joins the Memex's
+ * Milestones switch, so a switched-off Memex reads as no bindings in the same statement.
+ */
+async function readSpecBindings(
+  reader: BindingReader,
+  memexId: string,
+  specId: string,
+  enabledOnly: boolean,
+): Promise<BoundMilestone[]> {
+  const base = reader
+    .select(bindingColumns())
+    .from(documentTags)
+    .innerJoin(milestones, and(eq(milestones.memexId, documentTags.memexId), eq(milestones.tagId, documentTags.tagId)))
+    .innerJoin(documents, milestoneDocJoin())
+    .$dynamic();
+  const scoped = enabledOnly
+    ? base.innerJoin(memexes, and(eq(memexes.id, documentTags.memexId), eq(memexes.milestonesEnabled, true)))
+    : base;
+  const rows = await scoped.where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
+  return rows.map(toBound);
 }
 
 /**
  * The milestones a Spec belongs to now: the bindings of the tags it carries (archived
- * milestones included), as boundMilestoneFor reports them. Two small indexed reads through
+ * milestones included), as boundMilestoneFor reports them. One indexed statement through
  * `reader`, so a caller inside a transaction reads what it will commit against
- * (spec-591: the archive / restore history hook finds its milestone this way).
+ * (spec-591: the archive / restore history hook finds its milestone this way). Never
+ * consults the Milestones switch.
  */
 export async function bindingsOfSpec(
   reader: BindingReader,
   memexId: string,
   specId: string,
 ): Promise<BoundMilestone[]> {
-  const links = await reader
-    .select({ tagId: documentTags.tagId })
-    .from(documentTags)
-    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
-  return [...(await readBindings(reader, memexId, links.map((l) => l.tagId))).values()];
+  return readSpecBindings(reader, memexId, specId, false);
+}
+
+/**
+ * bindingsOfSpec, but empty while the Memex has Milestones switched off (std-55 cl-11),
+ * in the same one statement: for milestone-aware code that must behave as if milestones
+ * did not exist when off (spec-592 dec-4: a Spec's phase history, phase-history.ts).
+ */
+export async function bindingsOfSpecWhenEnabled(
+  reader: BindingReader,
+  memexId: string,
+  specId: string,
+): Promise<BoundMilestone[]> {
+  return readSpecBindings(reader, memexId, specId, true);
 }
 
 /** Which of `tagIds` are bound to a milestone in this Memex, keyed by tag id. One query. */

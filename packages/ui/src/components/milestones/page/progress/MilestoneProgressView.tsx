@@ -4,7 +4,12 @@
 // off and Done views of their own). spec-591 t-10 puts the advance strip, with Move to
 // Sign off, above the fact tiles (MoveToSignOffStrip). The
 // days-to-target / Overdue pill beside the title is the shell header's
-// (`milestone-header-status`), not repeated here. Not here: the burn-up (spec-592).
+// (`milestone-header-status`), not repeated here.
+//
+// spec-592 t-7: the burn-up sits below the fact tiles and above Order of work (Design &
+// UX § Burn-up). It is read here, for an In progress milestone only, and read again with
+// every fresh milestone read the page makes on its bus events (MilestoneBurnupPanel), so
+// no other stage and never the Milestones list reads it (ac-15).
 //
 // spec-591 t-12: Milestone acceptance follows, below Order of work and Scope changes, so
 // covering Specs and evidence keep gathering while the work is built (s-2). s-2 and the
@@ -15,14 +20,19 @@
 // milestone through `onChanged` after a write, and when Specs are reordered elsewhere
 // (usePlacementRefresh). `hold` pauses the shell's live refetches while an Order of work
 // move is in flight. Member Specs' document changes are the shell's to refetch.
+//
+// spec-593 t-5: the "N changes need a reason" banner sits at the very top; its "Show them"
+// is handed to Scope changes (useShowPending).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { useAuth } from '../../../AuthContext';
 import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
+import { MilestoneBurnupPanel } from './burnup/MilestoneBurnupPanel';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
 import { MoveToSignOffStrip } from './MoveToSignOffStrip';
 import { OrderOfWork } from './order/OrderOfWork';
+import { ReasonsBanner, useShowPending } from './scope/ReasonsBanner';
 import { ScopeChanges } from './scope/ScopeChanges';
 import { usePlacementRefresh } from './usePlacementRefresh';
 
@@ -42,8 +52,10 @@ export interface MilestoneProgressViewProps {
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
   const placement = usePlacementRefresh(onChanged, hold);
   const { user } = useAuth();
+  const show = useShowPending();
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
+      <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={show.request} />
       {milestone.stage === 'in_progress' && (
         <MoveToSignOffStrip handle={milestone.handle} canWrite={canWrite} onChanged={onChanged} />
       )}
@@ -51,9 +63,16 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
         <FactTiles facts={milestone.facts} />
         <OriginalPlanLine plan={milestone.originalPlan} />
       </div>
+      {milestone.stage === 'in_progress' && <MilestoneBurnupPanel milestone={milestone} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
-        <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+        <ScopeChanges
+          milestone={milestone}
+          canWrite={canWrite}
+          onChanged={onChanged}
+          showPending={show.requested}
+          onPendingShown={show.done}
+        />
       </div>
       <MilestoneAcs
         handle={milestone.handle}

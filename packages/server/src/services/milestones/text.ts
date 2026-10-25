@@ -319,6 +319,18 @@ export function pauseLine(pause: { byName: string | null; at: Date; reason: stri
   return `paused${by} ${formatShortDate(pause.at, now)}: ${pause.reason}`;
 }
 
+/**
+ * spec-592 dec-3: a paused milestone's line, "Paused 14 Oct by <name>: <reason>" (the year
+ * only outside `now`'s UTC year; "by <name>" only when a name is recorded, ": <reason>" only
+ * when a reason is). It always starts "Paused ": the list row's pill already says Paused,
+ * so the row shows the rest beside it and the whole line as its accessible name.
+ */
+export function milestonePauseText(pause: { at: Date; byName: string | null; reason: string | null }, now: Date): string {
+  const by = pause.byName ? ` by ${pause.byName}` : "";
+  const why = pause.reason ? `: ${pause.reason}` : "";
+  return `Paused ${formatShortDate(pause.at, now)}${by}${why}`;
+}
+
 export type OutOfScopeKind = "wont_do" | "archived" | "moved" | "removed";
 
 /**
@@ -443,10 +455,23 @@ export function exceptionText(exception: string | null): string | null {
 
 // ── time and the Done record (dec-9, dec-10) ──────────────────────────────────
 
-/** dec-9: "14 days, 11 active · reopened once". */
-export function milestoneTimeText(t: { elapsedDays: number; activeDays: number; reopenCount: number }): string {
-  const base = `${plural(t.elapsedDays, "day", "days")}, ${t.activeDays} active`;
-  return t.reopenCount > 0 ? `${base} · ${reopenedPhrase(t.reopenCount)}` : base;
+/**
+ * dec-9: "14 days, 11 active · reopened once". spec-592 dec-3 adds the paused days between
+ * them, only when there are any: "14 days, 11 active · paused 3 days · reopened once". A
+ * record frozen before spec-592 has no pausedDays and reads as never paused.
+ */
+export function milestoneTimeText(t: {
+  elapsedDays: number;
+  activeDays: number;
+  reopenCount: number;
+  pausedDays?: number;
+}): string {
+  const paused = t.pausedDays ?? 0;
+  return [
+    `${plural(t.elapsedDays, "day", "days")}, ${t.activeDays} active`,
+    ...(paused > 0 ? [`paused ${plural(paused, "day", "days")}`] : []),
+    ...(t.reopenCount > 0 ? [reopenedPhrase(t.reopenCount)] : []),
+  ].join(" · ");
 }
 
 /** Whole UTC calendar days from the done date to the target: positive early, negative late. */

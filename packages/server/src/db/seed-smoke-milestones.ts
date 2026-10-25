@@ -9,6 +9,14 @@
 //   3. SMOKE_DONE_MILESTONE_TITLE, taken to Done through the real stage machine (Start,
 //      Sign off, accept its AC, its member Spec Done, Mark done), so the smoke's Done
 //      list has a line it can name.
+//   4. SMOKE_STARTED_MILESTONE_TITLE (spec-592 t-12), Started (In progress) with one member
+//      Spec, for milestones.spec-592.smoke.test.ts: the smoke pauses and unpauses it and
+//      reads its burn-up, which only a started milestone has. Left unpaused: a smoke run
+//      cut short between its pause and its unpause is put right by the next seed.
+//      spec-593 t-7: the smoke also takes its member Spec out and back, giving each change
+//      a reason, so it ends with nothing needing one. A run cut short in between is put
+//      right here too: the Spec is tagged again, and whatever still needs a reason on this
+//      milestone is given the fixed reset reason, so the next run starts from zero.
 //
 // Every write goes through the services a person's acts use (std-8), as the smoke user.
 // Imported by seed-smoke.ts and its integration test only; never by the server.
@@ -22,13 +30,20 @@ import { applyTagString } from "../services/tags.js";
 import type { RequestCtx } from "../services/mutate.js";
 import {
   addMilestoneAc,
+  addScopeChangeReason,
   changeMilestoneStage,
   createMilestone,
+  readPendingReasons,
   setMilestoneAcAcceptance,
   startMilestone,
+  unpauseMilestone,
   updateMilestone,
 } from "../services/milestones/index.js";
-import { SMOKE_DONE_MILESTONE_TITLE, SMOKE_MILESTONE_TITLE } from "../__smoke__/milestone-smoke-steps.js";
+import {
+  SMOKE_DONE_MILESTONE_TITLE,
+  SMOKE_MILESTONE_TITLE,
+  SMOKE_STARTED_MILESTONE_TITLE,
+} from "../__smoke__/milestone-smoke-steps.js";
 
 interface FixtureMilestone {
   readonly id: string;
@@ -40,6 +55,7 @@ interface FixtureMilestone {
 export interface SmokeMilestonesSeeded {
   readonly live: { readonly handle: string };
   readonly done: { readonly handle: string };
+  readonly started: { readonly handle: string };
 }
 
 /** The live (not archived) milestone with this title, or null. */
@@ -161,6 +177,32 @@ async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone
   await changeMilestoneStage(ctx, memexId, m.handle, "done");
 }
 
+/** The reason the seed gives a change a cut-short smoke left without one (spec-593 t-7). */
+const RESET_REASON = "Smoke fixture reset: a smoke run stopped before it gave this change its reason";
+
+/**
+ * Take the started fixture to In progress (it stays there), end a pause a cut-short smoke
+ * left, and answer any change on it still needing a reason (the member Spec's leave, or
+ * the rejoin ensureMember just wrote putting it back), so the smoke starts from zero.
+ */
+async function ensureStarted(ctx: RequestCtx, memexId: string, m: FixtureMilestone): Promise<void> {
+  if (m.stage === "plan") {
+    await updateMilestone(ctx, memexId, m.handle, { targetDate: "2030-12-31" });
+    await startMilestone(ctx, memexId, m.handle);
+  }
+  const [doc] = await db.select({ pausedAt: documents.pausedAt }).from(documents).where(eq(documents.id, m.id));
+  if (doc?.pausedAt) {
+    await unpauseMilestone(memexId, m.handle, { reason: "Smoke fixture reset: a smoke run stopped while it was paused" }, {
+      ...ctx,
+      channel: "rest_ui",
+    });
+  }
+  const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
+  for (const change of pending) {
+    await addScopeChangeReason(ctx, memexId, m.handle, change.eventId, RESET_REASON);
+  }
+}
+
 /**
  * Provision the milestone smoke fixture in `memexId`, acting as `userId` (the Memex's
  * owner, so the milestones' owner is a member). The acts are the page's, so the
@@ -182,6 +224,11 @@ export async function seedSmokeMilestones(memexId: string, userId: string): Prom
       const memberId = await ensureMember(ctx, memexId, userId, done, "Smoke Done milestone member (spec-591)");
       await driveToDone(ctx, memexId, done, memberId);
     }
-    return { live: { handle: live.handle }, done: { handle: done.handle } };
+
+    const started = await ensureMilestone(ctx, memexId, userId, SMOKE_STARTED_MILESTONE_TITLE, "smoke-592-started");
+    await ensureMember(ctx, memexId, userId, started, "Smoke started milestone member (spec-592)");
+    await ensureStarted(ctx, memexId, started);
+
+    return { live: { handle: live.handle }, done: { handle: done.handle }, started: { handle: started.handle } };
   });
 }

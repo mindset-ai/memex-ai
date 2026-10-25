@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
   moveSpecToMilestone: vi.fn(),
   addMilestoneAc: vi.fn(),
   editMilestoneAc: vi.fn(),
+  fetchMilestoneBurnup: vi.fn(),
 }));
 vi.mock('../api/milestones', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/milestones')>();
@@ -70,6 +71,15 @@ function emit(docId: string | null, changes: unknown) {
   const subscribers = stream.byDoc.get(docId);
   if (!subscribers || subscribers.size === 0) throw new Error(`no subscriber on ${String(docId)}`);
   for (const subscriber of [...subscribers]) subscriber(changes);
+}
+/**
+ * Waits until the page has subscribed to `docId`'s stream. A findBy can resolve on the
+ * DOM commit before React flushes the passive effects that subscribe; on a loaded CI
+ * runner, the heavier In progress view (spec-592's burn-up) widened that gap enough for
+ * an emit to find no subscriber.
+ */
+async function subscribed(docId: string | null) {
+  await waitFor(() => expect(stream.byDoc.get(docId)?.size ?? 0).toBeGreaterThan(0));
 }
 
 // The real In progress view renders; its props are recorded to assert the seam.
@@ -144,6 +154,9 @@ beforeEach(() => {
   progress.props = null;
   access.canWrite = true;
   api.searchSpecsForMilestone.mockResolvedValue([]);
+  // The In progress view's burn-up stays loading: this suite is about the shell, and a
+  // real read would go to the network.
+  api.fetchMilestoneBurnup.mockReturnValue(new Promise(() => {}));
 });
 
 describe('the milestone page shell', () => {
@@ -624,6 +637,7 @@ describe('live updates', () => {
     expect(stream.byDoc.has('id-4')).toBe(true);
 
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ title: 'Spring launch, revised' }));
+    await subscribed('id-4');
     await act(async () => {
       emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
     });
@@ -637,6 +651,7 @@ describe('live updates', () => {
     await screen.findByTestId('milestone-header');
     expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
 
+    await subscribed(null);
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'some-other-doc' }]);
       emit(null, [{ entity: 'comment', action: 'created', docId: 'spec-id-11' }]);
@@ -646,6 +661,7 @@ describe('live updates', () => {
 
     const text = '1 Spec is already in Build or Verify while this milestone is in Plan. Start milestone to record the plan.';
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ planWarning: { count: 1, text } }));
+    await subscribed(null);
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-11' }]);
       emit(null, [{ entity: 'document', action: 'updated', docId: 'spec-id-12' }]);
@@ -662,6 +678,7 @@ describe('live updates', () => {
     renderPage();
     await screen.findByTestId('milestone-progress-view');
 
+    await subscribed(null);
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'not-a-member' }]);
     });
@@ -669,6 +686,7 @@ describe('live updates', () => {
     expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
 
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ ...started, statusText: '8 days to target' }));
+    await subscribed(null);
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-12' }]);
     });
@@ -688,6 +706,7 @@ describe('live updates', () => {
     await user.click(within(owner).getByRole('button', { name: 'Change owner' }));
     await user.click(await within(owner).findByRole('option', { name: 'Cy Ferrow' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalled());
+    await subscribed('id-4');
     await act(async () => {
       emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
     });
@@ -704,6 +723,7 @@ describe('live updates', () => {
     await user.type(screen.getByLabelText('New milestone AC'), 'Half-written AC');
 
     api.fetchMilestone.mockRejectedValue(new ApiError(500, 'Server is having a moment'));
+    await subscribed('id-4');
     await act(async () => {
       emit('id-4', [{ entity: 'section', action: 'created' }]);
     });
@@ -744,6 +764,7 @@ describe('the In progress seam (t-17)', () => {
     act(() => {
       release = props.hold();
     });
+    await subscribed('id-4');
     await act(async () => {
       emit('id-4', [{ entity: 'milestone', action: 'updated' }]);
     });

@@ -25,10 +25,11 @@ import {
   readDescoped,
   readIssuesOnSpecs,
   readSettledRows,
-  readStageMoves,
+  readStageMovesAndPauses,
   stillSettled,
   type Descoped,
   type IssueOnSpec,
+  type PauseInterval,
   type SettledIssue,
   type StageMove,
 } from "./done-record.js";
@@ -65,12 +66,17 @@ export const ISSUE_PHASES: readonly string[] = ["build", "verify", "done"];
 
 // ── result shapes ───────────────────────────────────────────────────────────
 
-/** dec-9: elapsed (Start → now, or the current Done), active (less time spent Done) and reopens. */
+/**
+ * dec-9: elapsed (Start → now, or the current Done), active (less time spent Done and,
+ * spec-592 dec-3, time paused; an overlap once), the paused days and reopens.
+ */
 export interface MilestoneTimeView {
   elapsedDays: number;
   activeDays: number;
   reopenCount: number;
-  /** "14 days, 11 active · reopened once". */
+  /** spec-592 dec-3: whole days paused (also left out of active); absent when none. */
+  pausedDays?: number;
+  /** "14 days, 11 active · reopened once" ("· paused 3 days" before the reopens when paused). */
   text: string;
 }
 
@@ -195,6 +201,8 @@ interface SinceDoneRow {
 /** What the stage adds to the read, read in its transaction. Null parts belong to other stages. */
 export interface StageParts {
   moves: StageMove[] | null;
+  /** spec-592 dec-3: the milestone's pauses, for its time; read with the moves, in the same one query. */
+  pauses: PauseInterval[] | null;
   signOff: { descoped: Descoped; settled: SettledIssue[]; issues: IssueOnSpec[] } | null;
   sinceDone: SinceDoneRow[] | null;
 }
@@ -206,14 +214,14 @@ export async function readStageParts(
   m: { id: string; tagId: string; stage: string },
   members: readonly StageMember[],
 ): Promise<StageParts> {
-  if (m.stage !== "sign_off" && m.stage !== "done") return { moves: null, signOff: null, sinceDone: null };
-  const moves = await readStageMoves(tx, m.id);
-  if (m.stage === "done") return { moves, signOff: null, sinceDone: await readSinceDone(tx, memexId, m) };
+  if (m.stage !== "sign_off" && m.stage !== "done") return { moves: null, pauses: null, signOff: null, sinceDone: null };
+  const { moves, pauses } = await readStageMovesAndPauses(tx, m.id);
+  if (m.stage === "done") return { moves, pauses, signOff: null, sinceDone: await readSinceDone(tx, memexId, m) };
   const descoped = await readDescoped(tx, memexId, m);
   const settled = await readSettledRows(tx, m.id);
   const issueSpecs = members.filter((s) => ISSUE_PHASES.includes(s.status));
   const issues = await readIssuesOnSpecs(tx, memexId, issueSpecs, settled);
-  return { moves, signOff: { descoped, settled, issues }, sinceDone: null };
+  return { moves, pauses, signOff: { descoped, settled, issues }, sinceDone: null };
 }
 
 // Member reopens and issues raised on member Specs, strictly after done_at (t-2 sets done_at
@@ -259,10 +267,15 @@ export async function readLeftoverPauses(
 
 // ── the views ───────────────────────────────────────────────────────────────
 
-/** dec-9's time, from the stage moves; null outside Sign off and Done. */
-export function timeView(startedAt: Date | null, moves: StageMove[] | null, now: Date): MilestoneTimeView | null {
+/** dec-9's time, from the stage moves and (spec-592 dec-3) the pauses; null outside Sign off and Done. */
+export function timeView(
+  startedAt: Date | null,
+  moves: StageMove[] | null,
+  now: Date,
+  pauses: readonly PauseInterval[] | null,
+): MilestoneTimeView | null {
   if (!moves || !startedAt) return null;
-  const t = computeMilestoneTime(startedAt, moves, now);
+  const t = computeMilestoneTime(startedAt, moves, now, pauses ?? []);
   return { ...t, text: milestoneTimeText(t) };
 }
 

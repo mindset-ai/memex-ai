@@ -26,7 +26,7 @@ import {
 //   2. Drag the third milestone to the top: the order holds after a reload, and the
 //      moved milestone's Specs keep their board places. The board order, keys
 //      included, is read through the test surface before and after and must not move.
-//   3. Keyboard only: Tab to a row's ⋯ button ("Re-order <title>"), open it, choose
+//   3. Keyboard only: Tab to a row's ⋯ button ("Actions for <title>"), open it, choose
 //      Move up. The rank changes, and focus is on that row's ⋯ button. Then Move down
 //      from the same button: that move re-inserts the row's own <li>, the case t-15's
 //      H1 fix is about, and focus must still land back on the row's ⋯ button.
@@ -142,7 +142,7 @@ const row = (page: Page, handle: string): Locator =>
   page.locator(`[data-testid="milestone-row"][data-handle="${handle}"]`);
 
 const menuButton = (page: Page, title: string): Locator =>
-  page.getByRole("button", { name: `Re-order ${title}`, exact: true });
+  page.getByRole("button", { name: `Actions for ${title}`, exact: true });
 
 /** The handles of the rows in the order the page shows them. */
 async function shownOrder(page: Page): Promise<string[]> {
@@ -307,9 +307,10 @@ test(T2, async ({ page, resources }) => {
 
   // Enter opens the menu on its first item; the last row cannot move down.
   await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu", { name: "Re-order Kestrel rollout" });
+  const menu = page.getByRole("menu", { name: "Actions for Kestrel rollout" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up"]);
+  // spec-592 t-9: Pause milestone follows the move items.
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Pause milestone"]);
   await expect(menu.getByRole("menuitem", { name: "Move to top" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Move up" })).toBeFocused();
@@ -337,8 +338,10 @@ test(T2, async ({ page, resources }) => {
   // puts back the element that had focus before a commit; the effect is a backstop.)
   // Still keyboard only, from the button that has focus now.
   await page.keyboard.press("Enter");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Move down"]);
-  await page.keyboard.press("End");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Move down", "Pause milestone"]);
+  // From Move to top, two steps down (End would land on Pause milestone, spec-592 t-9).
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeFocused();
   const savedDown = rankSaved(page, kestrel.handle);
   await page.keyboard.press("Enter");

@@ -32,39 +32,73 @@
 // ref, never by UUID; people by email. Every response leads with the canonical ref and
 // carries no UUID. A reference renders as plain separate fields, never markdown link
 // syntax (c-30: the label and note are untrusted plain text).
+//
+// spec-592 t-5 (dec-5, dec-6): `pause` and `unpause` (ref, reason; specs?) set or end the
+// milestone's pause through the service's pauseMilestone / unpauseMilestone. Two verbs,
+// no tool: TOOL_CEILING stays 37 (std-54). `specs` names member Specs by canonical ref;
+// nothing is paused by default. Without `specs`, the pause reply lists the Specs it could
+// pause and tells the agent to show them to the person and wait (ac-17). Every sentence
+// of those replies is the Scaffold's MILESTONE_PAUSE_PROSE [per std-15]; this adapter
+// only fills in refs and lists. The milestone is taken by handle, never through the ref
+// resolver (which answers an archived milestone with its stub), so a pause left on an
+// archived milestone can always be ended (dec-5 §3).
+// spec-593 t-4 (dec-5; ac-19) — `reason` (ref, spec, reason) answers the ONE change still
+// needing a reason for that Spec on that milestone (dec-4's net-change rule leaves at most
+// one), through the page's own write, addScopeChangeReason, with the MCP RequestCtx: the
+// reason is attributed to the caller and stamped reason_added_channel 'mcp'; a move's
+// reason lands on both rows. Through openMilestones like every verb, so a non-member or
+// read-only caller is refused before anything is read. A change is named by its Spec,
+// never by event id, in and out (std-10). A verb, not a tool: TOOL_CEILING stays 37.
 
 import { z } from "zod";
 import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
 import { MAX_PLACED } from "../../services/board-placement-plan.js";
-import { MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX } from "@memex/shared";
+import {
+  MILESTONE_AC_COVERS_MAX,
+  MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_MOVE_REASON_MAX,
+  MILESTONE_PAUSE_PROSE,
+  MILESTONE_PAUSE_SPECS_MAX,
+} from "@memex/shared";
+import { PAUSE_REASON_MAX_LENGTH } from "../../services/spec-pause.js";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
 import {
   ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT,
   MILESTONE_REFERENCE_KINDS,
   addMilestoneAc,
+  addScopeChangeReason,
   archiveMilestone,
   assertMilestonesEnabled,
+  cleanMoveReason,
   createMilestone,
   editMilestoneAc,
   editMilestoneAcEvidence,
+  findMilestone,
+  getMilestone,
   memberIdsByEmail,
+  pauseMilestone,
   rankMilestone,
+  readPendingReasons,
   reorderMilestoneSpecs,
+  unpauseMilestone,
   updateMilestone,
   type CoversChange,
   type EvidenceNoteAdded,
   type MilestoneAcEvidenceEdit,
+  type MilestonePauseAct,
   type MilestoneTagChoice,
   type MilestoneUpdate,
+  type PendingChange,
   type RankTarget,
 } from "../../services/milestones/index.js";
 import type { MilestoneReference } from "../../db/schema.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
-import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+import { oneLine, pendingWhat, quoted } from "./milestone-reads.js";
 
-const VERBS = ["create", "update", "ac", "order", "rank", "archive"] as const;
+const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason"] as const;
 type Verb = (typeof VERBS)[number];
 
 type Slugs = { namespace: string; memex: string };
@@ -157,6 +191,9 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
   archive: ["ref", "reason"],
+  pause: ["ref", "reason", "specs"],
+  unpause: ["ref", "reason", "specs"],
+  reason: ["ref", "spec", "reason"],
 };
 const ANY_VERB_ARGS = new Set(["verb", "verbose"]);
 
@@ -267,7 +304,8 @@ function evidenceLine(acRef: string, n: EvidenceNoteAdded): string {
 }
 
 /**
- * A covering Spec's handle. A Spec of another Memex is the same not-found an absent or
+ * A Spec ref's handle in this Memex: a covering Spec (ac) or a Spec to pause with the
+ * milestone (pause, unpause). A Spec of another Memex is the same not-found an absent or
  * archived one gets from the service (s-3 Security, std-7): the reply never says whether
  * a ref names something elsewhere.
  */
@@ -386,6 +424,168 @@ const archiveVerb: VerbHandler = async (input, ctx) => {
   return `ref: ${msRef(ref, archived.handle)} archived. Its record, history and bound tag are kept.`;
 };
 
+// ── pause / unpause (spec-592 dec-5, dec-6) ─────────────────────────────────
+
+const PAUSE_WORDS = MILESTONE_PAUSE_PROSE;
+
+/** `specs` as handles in this Memex; undefined when absent (nothing is paused by default). */
+function pauseSpecsArg(raw: unknown, slugs: Slugs): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) throw new ValidationError("specs is a list of canonical Spec refs, members of the milestone.");
+  return raw.map((s, i) => coveringSpecHandle(s, `specs[${i}]`, slugs));
+}
+
+/** A heading and its Spec refs, one per line; nothing when the list is empty. */
+function specList(slugs: Slugs, heading: string, handles: readonly string[]): string[] {
+  return handles.length > 0 ? [heading, ...handles.map((h) => `- ref: ${specRef(slugs, h)}`)] : [];
+}
+
+/**
+ * The lead line, the lists, then the lines that must survive the budget (the ask, the way
+ * to end the pause). The lists are bounded with a counted marker; the tail never is.
+ */
+function pauseReply(head: string, lists: string[], tail: string[]): string {
+  const reserved = head.length + tail.join("\n").length + 240;
+  const { kept, omitted } = boundRenderedList(lists, { reservedChars: reserved });
+  return [head, ...kept, ...(omitted > 0 ? [`… ${omitted} more not shown.`] : []), ...tail].join("\n");
+}
+
+/** dec-6 / ac-17: the Specs it could still pause, with the ask; or that there are none. */
+function offerLines(slugs: Slugs, ms: string, act: MilestonePauseAct): { list: string[]; tail: string[] } {
+  if (act.unpausedSpecs.length === 0) return { list: [], tail: [PAUSE_WORDS.nothingToOffer] };
+  return {
+    list: specList(slugs, PAUSE_WORDS.notPausedHead(act.unpausedSpecs.length), act.unpausedSpecs),
+    tail: [PAUSE_WORDS.askBeforePausing(ms)],
+  };
+}
+
+/** A re-pause writes a new row after the pause's start, which it keeps (dec-3). */
+function isRePause(act: MilestonePauseAct): boolean {
+  if (act.event === null || act.pausedAt === null) return false;
+  return new Date(act.event.at).getTime() > new Date(act.pausedAt).getTime();
+}
+
+const pauseVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  // The switch first, before any other refusal (ac-29).
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const specs = pauseSpecsArg(input.specs, ref);
+  const act = await pauseMilestone(memexId, ref.docHandle, { reason: input.reason, specs }, reqCtx(ctx));
+  const ms = msRef(ref, act.handle);
+  const offer = offerLines(ref, ms, act);
+  const lists = [
+    ...specList(ref, PAUSE_WORDS.pausedWith(act.specs.length), act.specs),
+    ...specList(ref, PAUSE_WORDS.skippedOnPause(act.skipped.length), act.skipped),
+    ...offer.list,
+  ];
+  const head = isRePause(act) ? PAUSE_WORDS.alreadyPaused(ms) : PAUSE_WORDS.paused(ms);
+  return pauseReply(head, lists, [...offer.tail, PAUSE_WORDS.endPause(ms)]);
+};
+
+/**
+ * The Specs paused with the milestone's current pause and still paused, read before an
+ * unpause so the reply can name the ones it leaves paused. [] when it is not paused or can't
+ * be read: the unpause then raises its own refusal, in the service's words.
+ */
+async function pausedWithIt(memexId: string, handle: string): Promise<readonly string[]> {
+  try {
+    const head = await findMilestone(memexId, handle, { includeArchived: true });
+    return (await getMilestone(memexId, head.id))?.paused?.specs ?? [];
+  } catch {
+    return [];
+  }
+}
+
+const unpauseVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const specs = pauseSpecsArg(input.specs, ref);
+  const before = await pausedWithIt(memexId, ref.docHandle);
+  const act = await unpauseMilestone(memexId, ref.docHandle, { reason: input.reason, specs }, reqCtx(ctx));
+  const ms = msRef(ref, act.handle);
+  const lists = [
+    ...specList(ref, PAUSE_WORDS.unpausedWith(act.specs.length), act.specs),
+    ...specList(ref, PAUSE_WORDS.skippedOnUnpause(act.skipped.length), act.skipped),
+  ];
+  // Neither the milestone nor any Spec changed: the spec-589 no-op shape, and said so.
+  if (act.event === null && act.specs.length === 0) return pauseReply(PAUSE_WORDS.notPaused(ms), lists, []);
+  if (act.event === null) return pauseReply(PAUSE_WORDS.notPausedSpecsChanged(ms), lists, []);
+  // ac-17's mirror: the Specs paused with it that this act left paused, and that ending
+  // their pauses is the person's call too. Said only when there are some.
+  const stillPaused = before.filter((h) => !act.specs.includes(h));
+  const still = specList(ref, PAUSE_WORDS.stillPausedHead(stillPaused.length), stillPaused);
+  return pauseReply(PAUSE_WORDS.unpaused(ms), [...lists, ...still], still.length > 0 ? [PAUSE_WORDS.unpauseThemAsk(ms)] : []);
+};
+
+// ── reason (spec-593 t-4, dec-5) ────────────────────────────────────────────
+
+const SPEC_HANDLE = /^spec-[1-9][0-9]*$/;
+
+/** The Spec a `reason` names: its handle, or its canonical ref in this Memex (another Memex's is not-found, std-7). */
+function reasonSpecHandle(raw: unknown, slugs: Slugs): string {
+  if (typeof raw === "string" && SPEC_HANDLE.test(raw)) return raw;
+  if (raw === undefined || raw === null || raw === "") {
+    throw new ValidationError("reason needs spec: the Spec whose change you are explaining, as 'spec-N' or its canonical ref.");
+  }
+  return coveringSpecHandle(raw, "spec", slugs);
+}
+
+/** The reason itself: required, plain text, capped (cleanMoveReason), refused before any read (std-53 cl-9). */
+function requiredReason(raw: unknown): string {
+  const reason = cleanMoveReason(raw);
+  if (reason === null) {
+    throw new ValidationError("Say why: reason is the plain-text reason for the change, and it cannot be blank.");
+  }
+  return reason;
+}
+
+/** That Spec's one pending change: a live Spec's by id first, else a deleted one's by its handle snapshot. */
+function pendingOfSpec(pending: readonly PendingChange[], handle: string): PendingChange | undefined {
+  const named = pending.filter((p) => p.specHandle === handle);
+  return named.find((p) => p.specId !== null) ?? named[0];
+}
+
+/**
+ * Nothing pending for the Spec: the not-found when the Spec is not in this Memex (the
+ * resolver's own, std-7), otherwise a refusal that says where to look. An archived Spec
+ * exists (its archive stub is how the resolver says so).
+ */
+async function nothingPending(ctx: ToolCtx, ref: ParsedRef, milestoneHandle: string, handle: string): Promise<never> {
+  try {
+    await resolveRefArg(ctx, specRef(ref, handle), "spec");
+  } catch (err) {
+    if (!(err instanceof ArchivedDocError)) throw err;
+  }
+  throw new ValidationError(
+    `Nothing on ${milestoneHandle} needs a reason for ${handle}: only a change made after Start and not yet explained does ` +
+      `(the Spec left, moved out, joined or was archived). get({ ref: "${msRef(ref, milestoneHandle)}" }) lists the ones that do.`,
+  );
+}
+
+const reasonVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  // The read + write gate and the switch first: a non-member or read-only caller is
+  // refused before anything is read (ac-19).
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const why = requiredReason(input.reason);
+  const handle = reasonSpecHandle(input.spec, ref);
+  const m = await findMilestone(memexId, ref.docHandle);
+  const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
+  const change = pendingOfSpec(pending, handle);
+  if (!change) return nothingPending(ctx, ref, m.handle, handle);
+  const added = await addScopeChangeReason(reqCtx(ctx), memexId, m.handle, change.eventId, why);
+  // User text on one line, quotes defused, so a reason or a name can never fake a line of the reply.
+  const by = added.event.reasonAddedByName ? ` (added by ${oneLine(added.event.reasonAddedByName)}, from a coding agent)` : "";
+  const left = pending.length - 1;
+  return [
+    `ref: ${msRef(ref, m.handle)} reason given: ${specRef(ref, handle)} ${pendingWhat(change.kind)} · reason: ${quoted(added.event.reason ?? why)}${by}.`,
+    ...(added.paired ? [`The same reason is on ${added.paired.milestone.handle}, where ${handle} joined: it was a move.`] : []),
+    left > 0
+      ? `${left} more ${left === 1 ? "change" : "changes"} on ${m.handle} still ${left === 1 ? "needs" : "need"} a reason: get({ ref: "${msRef(ref, m.handle)}" }) lists them.`
+      : `Nothing else on ${m.handle} needs a reason.`,
+  ].join("\n");
+};
+
 const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   create: createVerb,
   update: updateVerb,
@@ -393,6 +593,9 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   order: orderVerb,
   rank: rankVerb,
   archive: archiveVerb,
+  pause: pauseVerb,
+  unpause: unpauseVerb,
+  reason: reasonVerb,
 };
 
 // ── The tool ────────────────────────────────────────────────────────────────
@@ -417,10 +620,13 @@ export const milestonesTools: ToolSpec[] = [
       "  - **order** (ref, specs): the milestone's FULL list of not-Done Spec refs in the new order; refused, with the current list, when it is not exactly those Specs.\n" +
       "  - **rank** (ref; exactly one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason?): the record is kept; nothing is hard-deleted.\n" +
+      "  - **pause** (ref, reason; specs?): pauses the milestone beside its stage (Plan, In progress or Sign off; refused when Done or archived). A milestone's own pause stops no agent call: only paused Specs do. `specs` names member Spec refs, not Done, to pause with it in the same act, each an ordinary Spec pause; nothing is paused by default. Before passing `specs`, show the person which Specs you would pause and wait for their go-ahead: a pause without `specs` lists them. Pausing again keeps the pause's start and records the new reason.\n" +
+      "  - **unpause** (ref, reason; specs?): ends the pause; never refused, archived and Done milestones included. `specs` names Specs to unpause with it; the others stay paused.\n" +
+      "  - **reason** (ref, spec, reason): once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one; get on the milestone lists each. This gives the one pending change for that Spec its reason, recorded as coming from a coding agent. Give it when you made the change and know why; to undo the change instead, put the tag back with spec(verb: \"update\").\n" +
       "Starting a milestone, signing it off or back to In progress, accepting or withdrawing its ACs, removing evidence, marking it done and reopening it are for people, on its page: no verb or argument does them. " +
       "If Milestones is not switched on for the Memex, every verb is refused and says so.",
     schema: {
-      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive."),
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
       ref: z
         .string()
@@ -473,11 +679,22 @@ export const milestonesTools: ToolSpec[] = [
         .array(z.string())
         .max(MAX_PLACED)
         .optional()
-        .describe("order (required): canonical Spec refs, the milestone's full list of not-Done Specs in the new order."),
+        .describe(
+          `order (required): canonical Spec refs, the milestone's full list of not-Done Specs in the new order. pause, unpause: canonical refs of member Specs to pause or unpause with the milestone, at most ${MILESTONE_PAUSE_SPECS_MAX}; name them only with the person's go-ahead.`,
+        ),
+      spec: z
+        .string()
+        .optional()
+        .describe("reason (required): the Spec whose change you are explaining, 'spec-N' or its canonical ref. Never an event id."),
       top: z.boolean().optional().describe("rank: true moves the milestone to the top."),
       before: z.string().optional().describe("rank: the milestone ref to move directly before."),
       after: z.string().optional().describe("rank: the milestone ref to move directly after."),
-      reason: z.string().optional().describe("archive: why, kept on the record."),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          `archive: why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters.`,
+        ),
       stage: z
         .string()
         .optional()

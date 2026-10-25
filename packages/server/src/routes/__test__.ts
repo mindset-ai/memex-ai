@@ -85,7 +85,7 @@ import { createShareToken, listShareTokensForDoc } from "../services/share-token
 import { addSection } from "../services/sections.js";
 import { addClausesToSection } from "../services/clauses.js";
 import { proposeStandardChange } from "../services/standards.js";
-import { applyTagStrings } from "../services/tags.js";
+import { applyTagStrings, removeTagFromDoc } from "../services/tags.js";
 import { resolveRole } from "../services/doc-members.js";
 import { listAssignees, assign } from "../services/doc-assignees.js";
 import {
@@ -109,6 +109,7 @@ import {
   getMilestone,
   listMilestones,
   rankMilestone,
+  readBurnup,
   reorderMilestoneSpecs,
   startMilestone,
   updateMilestone,
@@ -615,7 +616,11 @@ testOnlyRouter.post("/seed-facet-scenario", async (c) => {
   const ballot = { verdict, none: false };
 
   const spec = await createDocDraft(memexId, "Facet Pills Spec", "Seeded for the pills journey.", "spec", undefined, undefined);
-  await updateDocStatus(memexId, spec.id, "build", { source: "rest" });
+  await updateDocStatus(memexId, spec.id, "build", {
+    source: "rest",
+    // std-32: a seeded write is still an attributed write.
+    ctx: { channel: "server", actorName: "e2e-seed" },
+  });
   const task = await createTask(memexId, spec.id, "Harden the auth guard", "Seeded balloted task.", undefined, undefined, {});
   await castTaskBallot(memexId, spec.id, task.id, ballot, {});
   const decision = await createDecision(memexId, spec.id, "A balloted decision", undefined, "human");
@@ -975,7 +980,9 @@ testOnlyRouter.post("/set-doc-status", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   const { memexId, docId, status } = parsed.data;
-  const result = await updateDocStatus(memexId, docId, status);
+  // std-32: a seeded write is still an attributed write (a member Spec's move writes
+  // milestone history, which refuses a missing channel, spec-592 dec-4).
+  const result = await updateDocStatus(memexId, docId, status, { ctx: { channel: "server", actorName: "e2e-seed" } });
   return c.json({ docId: result.id, status: result.status });
 });
 
@@ -2034,6 +2041,50 @@ testOnlyRouter.post("/tag-specs-into-milestone", async (c) => {
   const placementWarnings = await tagSpecsInto(ctx, memexId, tagLabel, specDocIds, reason);
   const after = await getMilestone(memexId, id);
   return c.json({ tag: tagLabel, specHandles: after?.specs.map((s) => s.handle) ?? [], placementWarnings });
+});
+
+// spec-592 t-11: take Specs out of a milestone by removing its bound tag, through
+// removeTagFromDoc, so each leave writes its spec_left row (with `reason`, when given)
+// and emits on the bus exactly as an untag on the board does: a scope drop for the
+// burn-up journey. A Spec that does not carry the tag is a no-op, as in the service.
+const untagSpecsFromMilestoneSchema = z.object({
+  memexId: z.string().uuid(),
+  handle: z.string().regex(MILESTONE_HANDLE),
+  specDocIds: z.array(z.string().uuid()).min(1).max(50),
+  reason: z.string().min(1).optional(),
+  actorEmail: z.string().email().optional(),
+});
+testOnlyRouter.post("/untag-specs-from-milestone", async (c) => {
+  const parsed = untagSpecsFromMilestoneSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, handle, specDocIds, reason, actorEmail } = parsed.data;
+  const ctx = await seedActorCtx(actorEmail);
+  if (!ctx) return c.json(seedingUserMissing(actorEmail), 404);
+  const id = await milestoneIdByHandle(memexId, handle);
+  const before = id ? await getMilestone(memexId, id) : null;
+  if (!id || !before) return c.json({ error: `Milestone ${handle} not found` }, 404);
+  let removed = 0;
+  for (const docId of specDocIds) {
+    removed += (await removeTagFromDoc(ctx, memexId, docId, before.tag.id, { reason })).removed;
+  }
+  const after = await getMilestone(memexId, id);
+  return c.json({ removed, specHandles: after?.specs.map((s) => s.handle) ?? [] });
+});
+
+// spec-592 t-11: read back a started milestone's burn-up through readBurnup, the one
+// function the page's route and MCP's view 'burnup' call, so a journey compares the
+// chart with the server's own counts. A Plan milestone is the service's 400.
+testOnlyRouter.get("/milestone-burnup", async (c) => {
+  const parsed = milestoneQuerySchema.safeParse({ memexId: c.req.query("memexId"), handle: c.req.query("handle") });
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, handle } = parsed.data;
+  const id = await milestoneIdByHandle(memexId, handle);
+  if (!id) return c.json({ error: `Milestone ${handle} not found` }, 404);
+  return c.json({ burnup: await readBurnup(memexId, { id }) });
 });
 
 // Start a milestone (people-only in the product; seeded here so a journey can open an

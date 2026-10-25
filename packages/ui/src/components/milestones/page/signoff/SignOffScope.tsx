@@ -19,9 +19,12 @@ export interface SignOffScopeProps {
   signOff: MilestoneSignOffView;
   canWrite: boolean;
   onChanged: () => void;
+  /** spec-593: the banner's "Show them", passed through to the Scope changes list. */
+  showPending?: boolean;
+  onPendingShown?: () => void;
 }
 
-export function SignOffScope({ milestone, signOff, canWrite, onChanged }: SignOffScopeProps) {
+export function SignOffScope({ milestone, signOff, canWrite, onChanged, showPending, onPendingShown }: SignOffScopeProps) {
   return (
     <section
       id={SCOPE_SUMMARY_ID}
@@ -37,7 +40,13 @@ export function SignOffScope({ milestone, signOff, canWrite, onChanged }: SignOf
         {milestone.facts.scope && <p>{milestone.facts.scope.text}</p>}
         <p>{signOff.deliveredText}</p>
       </div>
-      <ScopeChanges milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      <ScopeChanges
+        milestone={milestone}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        showPending={showPending}
+        onPendingShown={onPendingShown}
+      />
     </section>
   );
 }

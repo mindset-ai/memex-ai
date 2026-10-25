@@ -122,8 +122,8 @@ describe("adding a reason later", () => {
     expect(after.reasonAddedAt).toBeInstanceOf(Date);
     expect(after.reasonAddedAt!.getTime()).toBeGreaterThanOrEqual(event.createdAt.getTime());
     // The scope change's own actor, channel, kind, values and time are untouched.
-    const { reason: _r, reasonAddedByUserId: _u, reasonAddedByName: _n, reasonAddedAt: _a, ...rest } = after;
-    const { reason: _r0, reasonAddedByUserId: _u0, reasonAddedByName: _n0, reasonAddedAt: _a0, ...was } = event;
+    const { reason: _r, reasonAddedByUserId: _u, reasonAddedByName: _n, reasonAddedAt: _a, reasonAddedChannel: _c, ...rest } = after;
+    const { reason: _r0, reasonAddedByUserId: _u0, reasonAddedByName: _n0, reasonAddedAt: _a0, reasonAddedChannel: _c0, ...was } = event;
     expect(rest).toEqual(was);
     expect(after).toMatchObject({ actorUserId: fx.actor.id, actorName: fx.actor.name, channel: "mcp" });
 
