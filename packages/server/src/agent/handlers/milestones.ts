@@ -32,23 +32,34 @@
 // ref, never by UUID; people by email. Every response leads with the canonical ref and
 // carries no UUID. A reference renders as plain separate fields, never markdown link
 // syntax (c-30: the label and note are untrusted plain text).
+//
+// spec-593 t-4 (dec-5; ac-19) — `reason` (ref, spec, reason) answers the ONE change still
+// needing a reason for that Spec on that milestone (dec-4's net-change rule leaves at most
+// one), through the page's own write, addScopeChangeReason, with the MCP RequestCtx: the
+// reason is attributed to the caller and stamped reason_added_channel 'mcp'; a move's
+// reason lands on both rows. Through openMilestones like every verb, so a non-member or
+// read-only caller is refused before anything is read. A change is named by its Spec,
+// never by event id, in and out (std-10). A verb, not a tool: TOOL_CEILING stays 37.
 
 import { z } from "zod";
 import { assertRefNotUuid, memexSlugsById } from "../../mcp/refs.js";
 import { boundRenderedList } from "../../mcp/response-budget.js";
 import { formatRef, parseRef, type ParsedRef } from "../../services/refs.js";
 import { MAX_PLACED } from "../../services/board-placement-plan.js";
-import { MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX } from "@memex/shared";
+import { MILESTONE_AC_COVERS_MAX, MILESTONE_AC_EVIDENCE_MAX, MILESTONE_MOVE_REASON_MAX } from "@memex/shared";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
 import {
   ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT,
   MILESTONE_REFERENCE_KINDS,
   addMilestoneAc,
+  addScopeChangeReason,
   archiveMilestone,
   assertMilestonesEnabled,
+  cleanMoveReason,
   createMilestone,
   editMilestoneAc,
   editMilestoneAcEvidence,
+  findMilestone,
   memberIdsByEmail,
   rankMilestone,
   reorderMilestoneSpecs,
@@ -60,11 +71,14 @@ import {
   type MilestoneUpdate,
   type RankTarget,
 } from "../../services/milestones/index.js";
+// Straight from its module, not the barrel (spec-593 t-3 adds the barrel export).
+import { readPendingReasons, type PendingChange } from "../../services/milestones/pending-reasons.js";
 import type { MilestoneReference } from "../../db/schema.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
-import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
+import { pendingWhat } from "./milestone-reads.js";
 
-const VERBS = ["create", "update", "ac", "order", "rank", "archive"] as const;
+const VERBS = ["create", "update", "ac", "order", "rank", "archive", "reason"] as const;
 type Verb = (typeof VERBS)[number];
 
 type Slugs = { namespace: string; memex: string };
@@ -157,6 +171,7 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
   archive: ["ref", "reason"],
+  reason: ["ref", "spec", "reason"],
 };
 const ANY_VERB_ARGS = new Set(["verb", "verbose"]);
 
@@ -386,6 +401,74 @@ const archiveVerb: VerbHandler = async (input, ctx) => {
   return `ref: ${msRef(ref, archived.handle)} archived. Its record, history and bound tag are kept.`;
 };
 
+// ── reason (spec-593 t-4, dec-5) ────────────────────────────────────────────
+
+const SPEC_HANDLE = /^spec-[1-9][0-9]*$/;
+
+/** The Spec a `reason` names: its handle, or its canonical ref in this Memex (another Memex's is not-found, std-7). */
+function reasonSpecHandle(raw: unknown, slugs: Slugs): string {
+  if (typeof raw === "string" && SPEC_HANDLE.test(raw)) return raw;
+  if (raw === undefined || raw === null || raw === "") {
+    throw new ValidationError("reason needs spec: the Spec whose change you are explaining, as 'spec-N' or its canonical ref.");
+  }
+  return coveringSpecHandle(raw, "spec", slugs);
+}
+
+/** The reason itself: required, plain text, capped (cleanMoveReason), refused before any read (std-53 cl-9). */
+function requiredReason(raw: unknown): string {
+  const reason = cleanMoveReason(raw);
+  if (reason === null) {
+    throw new ValidationError("Say why: reason is the plain-text reason for the change, and it cannot be blank.");
+  }
+  return reason;
+}
+
+/** That Spec's one pending change: a live Spec's by id first, else a deleted one's by its handle snapshot. */
+function pendingOfSpec(pending: readonly PendingChange[], handle: string): PendingChange | undefined {
+  const named = pending.filter((p) => p.specHandle === handle);
+  return named.find((p) => p.specId !== null) ?? named[0];
+}
+
+/**
+ * Nothing pending for the Spec: the not-found when the Spec is not in this Memex (the
+ * resolver's own, std-7), otherwise a refusal that says where to look. An archived Spec
+ * exists (its archive stub is how the resolver says so).
+ */
+async function nothingPending(ctx: ToolCtx, ref: ParsedRef, milestoneHandle: string, handle: string): Promise<never> {
+  try {
+    await resolveRefArg(ctx, specRef(ref, handle), "spec");
+  } catch (err) {
+    if (!(err instanceof ArchivedDocError)) throw err;
+  }
+  throw new ValidationError(
+    `Nothing on ${milestoneHandle} needs a reason for ${handle}: only a change made after Start and not yet explained does ` +
+      `(the Spec left, moved out, joined or was archived). get({ ref: "${msRef(ref, milestoneHandle)}" }) lists the ones that do.`,
+  );
+}
+
+const reasonVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  // The read + write gate and the switch first: a non-member or read-only caller is
+  // refused before anything is read (ac-19).
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const why = requiredReason(input.reason);
+  const handle = reasonSpecHandle(input.spec, ref);
+  const m = await findMilestone(memexId, ref.docHandle);
+  const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
+  const change = pendingOfSpec(pending, handle);
+  if (!change) return nothingPending(ctx, ref, m.handle, handle);
+  const added = await addScopeChangeReason(reqCtx(ctx), memexId, m.handle, change.eventId, why);
+  const by = added.event.reasonAddedByName ? ` (added by ${added.event.reasonAddedByName}, from a coding agent)` : "";
+  const left = pending.length - 1;
+  return [
+    `ref: ${msRef(ref, m.handle)} reason given: ${specRef(ref, handle)} ${pendingWhat(change.kind)} · reason: "${added.event.reason ?? why}"${by}.`,
+    ...(added.paired ? [`The same reason is on ${added.paired.milestone.handle}, where ${handle} joined: it was a move.`] : []),
+    left > 0
+      ? `${left} more ${left === 1 ? "change" : "changes"} on ${m.handle} still ${left === 1 ? "needs" : "need"} a reason: get({ ref: "${msRef(ref, m.handle)}" }) lists them.`
+      : `Nothing else on ${m.handle} needs a reason.`,
+  ].join("\n");
+};
+
 const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   create: createVerb,
   update: updateVerb,
@@ -393,6 +476,7 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   order: orderVerb,
   rank: rankVerb,
   archive: archiveVerb,
+  reason: reasonVerb,
 };
 
 // ── The tool ────────────────────────────────────────────────────────────────
@@ -417,10 +501,11 @@ export const milestonesTools: ToolSpec[] = [
       "  - **order** (ref, specs): the milestone's FULL list of not-Done Spec refs in the new order; refused, with the current list, when it is not exactly those Specs.\n" +
       "  - **rank** (ref; exactly one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason?): the record is kept; nothing is hard-deleted.\n" +
+      "  - **reason** (ref, spec, reason): once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one; get on the milestone lists each. This gives the one pending change for that Spec its reason, recorded as coming from a coding agent. Give it when you made the change and know why; to undo the change instead, put the tag back with spec(verb: \"update\").\n" +
       "Starting a milestone, signing it off or back to In progress, accepting or withdrawing its ACs, removing evidence, marking it done and reopening it are for people, on its page: no verb or argument does them. " +
       "If Milestones is not switched on for the Memex, every verb is refused and says so.",
     schema: {
-      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive."),
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | reason."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
       ref: z
         .string()
@@ -474,10 +559,19 @@ export const milestonesTools: ToolSpec[] = [
         .max(MAX_PLACED)
         .optional()
         .describe("order (required): canonical Spec refs, the milestone's full list of not-Done Specs in the new order."),
+      spec: z
+        .string()
+        .optional()
+        .describe("reason (required): the Spec whose change you are explaining, 'spec-N' or its canonical ref. Never an event id."),
       top: z.boolean().optional().describe("rank: true moves the milestone to the top."),
       before: z.string().optional().describe("rank: the milestone ref to move directly before."),
       after: z.string().optional().describe("rank: the milestone ref to move directly after."),
-      reason: z.string().optional().describe("archive: why, kept on the record."),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          `archive: why, kept on the record. reason (required): why the Spec's change happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters.`,
+        ),
       stage: z
         .string()
         .optional()

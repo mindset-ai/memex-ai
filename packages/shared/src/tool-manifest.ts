@@ -403,10 +403,13 @@ const TOOL_MANIFEST_ENTRIES = [
     // argument does them, so TOOL_CEILING stays 37. One withdrawal rides an edit
     // (dec-14): `ac` with new words on an accepted AC withdraws its acceptance, recorded
     // with channel mcp; accepting it again still needs a person on the page.
+    // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
+    // reason for that Spec on a started milestone, through the page's own write, stamped
+    // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
     name: 'milestone',
     summary:
-      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (add/edit; new words withdraw acceptance; covers, evidence); order (all Specs); rank; archive.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (add/edit; covers, evidence); order (all Specs); rank; archive; reason (spec, reason).",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS
@@ -421,6 +424,7 @@ const TOOL_MANIFEST_ENTRIES = [
       order: { homePhase: null, readOnly: false, destructive: false },
       rank: { homePhase: null, readOnly: false, destructive: false },
       archive: { homePhase: null, readOnly: false, destructive: false },
+      reason: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 
