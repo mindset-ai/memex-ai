@@ -65,6 +65,8 @@ import {
   createMilestone,
   editMilestoneAc,
   editMilestoneAcEvidence,
+  findMilestone,
+  getMilestone,
   memberIdsByEmail,
   pauseMilestone,
   rankMilestone,
@@ -466,10 +468,25 @@ const pauseVerb: VerbHandler = async (input, ctx) => {
   return pauseReply(head, lists, [...offer.tail, PAUSE_WORDS.endPause(ms)]);
 };
 
+/**
+ * The Specs paused with the milestone's current pause and still paused, read before an
+ * unpause so the reply can name the ones it leaves paused. [] when it is not paused or can't
+ * be read: the unpause then raises its own refusal, in the service's words.
+ */
+async function pausedWithIt(memexId: string, handle: string): Promise<readonly string[]> {
+  try {
+    const head = await findMilestone(memexId, handle, { includeArchived: true });
+    return (await getMilestone(memexId, head.id))?.paused?.specs ?? [];
+  } catch {
+    return [];
+  }
+}
+
 const unpauseVerb: VerbHandler = async (input, ctx) => {
   const ref = parseMilestoneRef(input.ref, "ref");
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
   const specs = pauseSpecsArg(input.specs, ref);
+  const before = await pausedWithIt(memexId, ref.docHandle);
   const act = await unpauseMilestone(memexId, ref.docHandle, { reason: input.reason, specs }, reqCtx(ctx));
   const ms = msRef(ref, act.handle);
   const lists = [
@@ -479,7 +496,11 @@ const unpauseVerb: VerbHandler = async (input, ctx) => {
   // Neither the milestone nor any Spec changed: the spec-589 no-op shape, and said so.
   if (act.event === null && act.specs.length === 0) return pauseReply(PAUSE_WORDS.notPaused(ms), lists, []);
   if (act.event === null) return pauseReply(PAUSE_WORDS.notPausedSpecsChanged(ms), lists, []);
-  return pauseReply(PAUSE_WORDS.unpaused(ms), lists, specs === undefined ? [PAUSE_WORDS.specsStayPaused(ms)] : []);
+  // ac-17's mirror: the Specs paused with it that this act left paused, and that ending
+  // their pauses is the person's call too. Said only when there are some.
+  const stillPaused = before.filter((h) => !act.specs.includes(h));
+  const still = specList(ref, PAUSE_WORDS.stillPausedHead(stillPaused.length), stillPaused);
+  return pauseReply(PAUSE_WORDS.unpaused(ms), [...lists, ...still], still.length > 0 ? [PAUSE_WORDS.unpauseThemAsk(ms)] : []);
 };
 
 const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {

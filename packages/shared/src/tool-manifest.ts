@@ -409,7 +409,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // The summary sits at the 220-character cap: it was shortened to make room.
     name: 'milestone',
     summary:
-      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order; rank; archive; pause/unpause (reason, specs?).",
+      "Milestone writes by verb: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause.",
     args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride

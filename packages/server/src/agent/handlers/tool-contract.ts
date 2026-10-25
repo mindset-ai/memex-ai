@@ -43,6 +43,7 @@ import { getOrgIdForMemex } from "../../services/memexes.js";
 import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
+  MILESTONE_PAUSE_PROSE,
   operationsOf,
   resolveOperation,
   verbArgOf,
@@ -726,12 +727,10 @@ const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(ver
 const MILESTONE_HAS_NO_PHASE =
   "A milestone has no phase lifecycle: it moves from Plan to In progress when a person starts it on its page.";
 // spec-592 t-5 (dec-5): a milestone pauses through its own verbs, which can pause its
-// Specs with it; a milestone has no `proceed`, since its own pause stops no agent call.
-const MILESTONE_PAUSE_PATH =
-  'Pause or unpause the milestone itself with milestone(verb: "pause") or milestone(verb: "unpause"), with a reason; it can pause its Specs with it.';
-const MILESTONE_PROCEED_PATH =
-  'A milestone\'s own pause stops no agent call, so there is nothing to proceed past: only its paused Specs stop you. ' +
-  'End its pause with milestone(verb: "unpause"), or pause its Specs with milestone(verb: "pause").';
+// Specs with it, on the person's go-ahead; a milestone has no `proceed`, since its own
+// pause stops no agent call. The words are the Scaffold's, with the rest of the pause prose.
+const MILESTONE_PAUSE_PATH = MILESTONE_PAUSE_PROSE.specPauseOnMilestone;
+const MILESTONE_PROCEED_PATH = MILESTONE_PAUSE_PROSE.specProceedOnMilestone;
 
 /** The operations that act on Specs only, and what to do with a milestone instead. */
 const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<ServerOperation, string>([

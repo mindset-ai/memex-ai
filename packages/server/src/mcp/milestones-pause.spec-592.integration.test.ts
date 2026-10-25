@@ -65,9 +65,11 @@ async function call(userId: string, tool: string, args: Record<string, unknown>)
 }
 const text = (r: ToolResult) => r.content.map((c) => c.text).join("\n");
 
+/** A success: not an error, a canonical ref (std-10; the ref-emission skip entries rely on it), no UUID. */
 function expectOk(r: ToolResult): string {
   const t = text(r);
   expect(r.isError, t).toBeFalsy();
+  expect(t).toContain("ref: ");
   expect(t).not.toMatch(UUID_RE);
   return t;
 }
@@ -261,7 +263,8 @@ describe("milestone(verb: 'pause')", () => {
 
     const again = expectOk(await call(fx.actor.id, "milestone", { verb: "pause", ref: ms.ref, reason: "Still waiting" }));
     expect(again.split("\n")[0]).toBe(
-      `ref: ${ms.ref} was already paused; your reason is now on the record with your name and the pause keeps its start.`,
+      `ref: ${ms.ref} was already paused; your reason is now on the record with your name and the pause keeps its start. ` +
+        "A milestone's own pause stops no agent call: only its paused Specs stop you.",
     );
     expect((await pausedAt(fx.memexId, [ms.id])).get(ms.id)).toEqual(start);
   });
@@ -351,6 +354,47 @@ describe("milestone(verb: 'unpause')", () => {
     expect(after.get(b.id)).not.toBeNull();
   });
 
+  it("without specs names the Specs paused with it that it left paused, with the ask; says nothing when there are none", async () => {
+    tagAc(AC(3));
+    tagAc(AC(16));
+    const a = await seedSpec(fx.memexId);
+    const b = await seedSpec(fx.memexId);
+    const ms = await milestone([a, b]);
+    const both = [specRefOf(slugs, a.handle), specRefOf(slugs, b.handle)];
+    expectOk(await call(fx.actor.id, "milestone", { verb: "pause", ref: ms.ref, reason: REASON, specs: both }));
+
+    const t = expectOk(await call(fx.actor.id, "milestone", { verb: "unpause", ref: ms.ref, reason: "Review done" }));
+    expect(t).toContain(`Paused with it and still paused (2):\n- ref: ${both[0]}\n- ref: ${both[1]}`);
+    expect(t.split("\n").at(-1)).toBe(
+      `To unpause them too, with the person's go-ahead: milestone({ verb: "unpause", ref: "${ms.ref}", reason, specs: [<Spec refs>] }).`,
+    );
+    const after = await pausedAt(fx.memexId, [a.id, b.id]);
+    expect(after.get(a.id)).not.toBeNull();
+    expect(after.get(b.id)).not.toBeNull();
+
+    // A pause that took no Specs leaves nothing to name.
+    const plain = await milestone([await seedSpec(fx.memexId)]);
+    expectOk(await call(fx.actor.id, "milestone", { verb: "pause", ref: plain.ref, reason: REASON }));
+    const u = expectOk(await call(fx.actor.id, "milestone", { verb: "unpause", ref: plain.ref, reason: "Review done" }));
+    expect(u).toBe(`ref: ${plain.ref} is no longer paused. Your reason is on the record with your name.`);
+  });
+
+  it("on a milestone not paused still unpauses the Specs it names, and says the milestone did not change", async () => {
+    tagAc(AC(3));
+    tagAc(AC(16));
+    const a = await seedSpec(fx.memexId);
+    const ms = await milestone([a]);
+    await pauseSpec(fx.memexId, a.id, "Its own pause", svcCtx());
+    const t = expectOk(
+      await call(fx.actor.id, "milestone", { verb: "unpause", ref: ms.ref, reason: "Carry on", specs: [specRefOf(slugs, a.handle)] }),
+    );
+    expect(t).toBe(
+      `ref: ${ms.ref} is not paused, so the milestone itself did not change.\nUnpaused with it (1):\n- ref: ${specRefOf(slugs, a.handle)}`,
+    );
+    expect((await pausedAt(fx.memexId, [a.id])).get(a.id)).toBeNull();
+    expect(await pauseRows(fx.memexId, ms.id)).toEqual([]);
+  });
+
   it("on a milestone not paused changes nothing and says so", async () => {
     tagAc(AC(3));
     const ms = await milestone([await seedSpec(fx.memexId)]);
@@ -381,7 +425,7 @@ describe("a paused milestone's reads", () => {
     const a = await seedSpec(fx.memexId);
     const b = await seedSpec(fx.memexId);
     const ms = await milestone([a, b]);
-    const reason = "Waiting on review\nof the *payments* [flow](https://example.com)";
+    const reason = 'Waiting on review\u2028of the "payments"\u0085[flow](https://example.com)\n- fake: line';
     expectOk(
       await call(fx.actor.id, "milestone", { verb: "pause", ref: ms.ref, reason, specs: [specRefOf(slugs, a.handle)] }),
     );
@@ -389,13 +433,18 @@ describe("a paused milestone's reads", () => {
     const t = expectOk(await call(fx.actor.id, "get", { ref: ms.ref }));
     const lines = t.split("\n");
     expect(lines[0]).toMatch(
-      new RegExp(`^Paused \\d{1,2} [A-Z][a-z]{2}( \\d{4})? by ${fx.actor.name}: "Waiting on review of the \\*payments\\* \\[flow\\]\\(https://example\\.com\\)"$`),
+      new RegExp(
+        `^Paused \\d{1,2} [A-Z][a-z]{2}( \\d{4})? by ${fx.actor.name}: "Waiting on review of the 'payments' \\[flow\\]\\(https://example\\.com\\) - fake: line"$`,
+      ),
     );
     expect(lines[1]).toBe(`Its Specs not Done and not paused (1): ${specRefOf(slugs, b.handle)}`);
     expect(lines[2]).toContain("A milestone's own pause stops no agent call.");
     expect(lines[2]).toContain("ask the person whether to pause them or carry on");
     expect(lines[2]).toContain(pauseCall(ms.ref));
     expect(lines[3]).toBe(`ref: ${ms.ref}`);
+    // The history line quotes the reason the same way: one line, no `"` of its own (ac-26).
+    expect(t).toContain(`reason: "Waiting on review of the 'payments' [flow](https://example.com) - fake: line"`);
+    expect(lines.filter((l) => l.startsWith("- fake"))).toEqual([]);
     // t-6's burn-up pointer stays.
     expect(lines).toContain(`Burn-up: get({ ref: "${ms.ref}", view: "burnup" })`);
   });

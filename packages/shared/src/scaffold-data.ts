@@ -3226,7 +3226,8 @@ export const MILESTONE_PAUSE_PROSE = {
     `ref: ${ref} is paused. ${PAUSE_ON_RECORD} ${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
   /** A re-pause: a new row with the new reason; the pause keeps its start (dec-3). */
   alreadyPaused: (ref: string): string =>
-    `ref: ${ref} was already paused; your reason is now on the record with your name and the pause keeps its start.`,
+    `ref: ${ref} was already paused; your reason is now on the record with your name and the pause keeps its start. ` +
+    `${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
   /** The pause ended. */
   unpaused: (ref: string): string => `ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD}`,
   /** unpause on a milestone not paused, naming no Spec it could unpause: the no-op. */
@@ -3249,9 +3250,19 @@ export const MILESTONE_PAUSE_PROSE = {
     `to pause them, with their go-ahead: ${milestonePauseCall(ref, 'pause', true)}.`,
   nothingToOffer: 'Every Spec in it is Done or already paused.',
   endPause: (ref: string): string => `To end the pause: ${milestonePauseCall(ref, 'unpause', false)}.`,
-  /** An unpause that named no Specs leaves the ones paused with it as they are. */
-  specsStayPaused: (ref: string): string =>
-    `Any of its Specs paused with it stay paused. To unpause them too, with the person's go-ahead: ${milestonePauseCall(ref, 'unpause', true)}.`,
+  /** After an unpause: the Specs paused with it that are still paused, listed under this heading. */
+  stillPausedHead: (n: number): string => `Paused with it and still paused (${n}):`,
+  /** Under that list: unpausing them is the person's call too. */
+  unpauseThemAsk: (ref: string): string =>
+    `To unpause them too, with the person's go-ahead: ${milestonePauseCall(ref, 'unpause', true)}.`,
+  /** `spec(verb: "pause" | "unpause")` on a milestone ref: the milestone's own verbs. */
+  specPauseOnMilestone:
+    'Pause or unpause the milestone itself with milestone(verb: "pause") or milestone(verb: "unpause"), with a reason; ' +
+    "with the person's go-ahead, it can pause its Specs with it.",
+  /** `spec(verb: "proceed")` on a milestone ref: there is nothing to proceed past. */
+  specProceedOnMilestone:
+    `${MILESTONE_PAUSE_STOPS_NOTHING}, so there is nothing to proceed past: only its paused Specs stop you. ` +
+    "End its pause with milestone(verb: \"unpause\"), or, with the person's go-ahead, pause its Specs with milestone(verb: \"pause\").",
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────
