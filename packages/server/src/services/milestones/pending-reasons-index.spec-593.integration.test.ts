@@ -33,8 +33,6 @@ import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type F
 const AC27 = "mindset-prod/memex-building-itself/specs/spec-593/acs/ac-27";
 const RANGE_IDX = "milestone_events_milestone_id_created_at_idx";
 const SPEC_IDX = "milestone_events_spec_id_idx";
-/** The milestones probe a move's pairing makes ("had the other milestone started"). */
-const MILESTONE_KEYS = ["milestones_pkey", "milestones_document_id_memex_id_key"];
 
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
@@ -197,7 +195,7 @@ function scanOf(plan: string, table: string, alias: string): Scan {
 /**
  * What every statement carrying scopeRowsSql must do, alias by alias: pr_e is the range probe
  * of (milestone_id, created_at) on BOTH columns; pr_o (the move pairing) probes spec_id; pr_om
- * (did the milestone it left start?) is a milestones key probe; pr_h (the pairing once a
+ * (did the milestone it left start?) is an index probe of milestones; pr_h (the pairing once a
  * hard delete has nulled spec_id) is an index probe on the exact instant. And no Seq Scan on
  * milestone_events anywhere.
  */
@@ -221,9 +219,14 @@ async function expectScopeRowsIndexed(
   const o = scanOf(plan, "milestone_events", "pr_o");
   expect(o.index, plan).toBe(SPEC_IDX);
   expect(o.cond, plan).toBe("Index Cond: (spec_id = pr_e.spec_id)");
+  // pr_om (had the other milestone started?) is an index probe of milestones. Which index is
+  // the planner's call on a handful of rows: CI's Postgres has taken the key on one run and
+  // the Memex's own (memex_id, rank_key) index on the next, matching document_id as a join
+  // filter. Either is bounded by the Memex; what must never happen is a scan of the table.
   const om = scanOf(plan, "milestones", "pr_om");
-  expect(MILESTONE_KEYS, plan).toContain(om.index);
-  expect(om.cond, plan).toMatch(/document_id = pr_o\.milestone_id/);
+  expect(om.index, plan).toMatch(/^milestones_/);
+  expect(plan, plan).toMatch(/document_id = pr_o\.milestone_id/);
+  expect(plan, plan).not.toMatch(/Seq Scan on milestones pr_om\b/);
   const h = scanOf(plan, "milestone_events", "pr_h");
   expect(h.index, plan).not.toBeNull();
   expect(h.cond, plan).toContain("created_at = pr_e.created_at");
