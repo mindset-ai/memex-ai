@@ -34,6 +34,8 @@ import {
 } from "../services/milestones/__test__/fixtures.js";
 
 const AC13 = "mindset-prod/memex-building-itself/specs/spec-598/acs/ac-13";
+// The scope AC: an agent reading a Spec in a milestone is told which and its stage.
+const AC27 = "mindset-prod/memex-building-itself/specs/spec-598/acs/ac-27";
 const LINE_START = "This Spec is in milestone";
 
 interface ToolResult {
@@ -101,6 +103,7 @@ afterAll(async () => {
 describe("a tagged Spec's orientation reads name its milestone (ac-13)", () => {
   it("get_doc (terse and verbose), assess_spec and list(of: 'acs') carry the line with the ref and stage", async () => {
     tagAc(AC13);
+    tagAc(AC27);
     const { spec, ms } = await taggedSpec(on, { started: true });
     const line = renderSpecInMilestoneLine(ms.handle, milestoneStageLabel("in_progress"), `${onMemex}/milestones/${ms.handle}`);
     for (const [tool, args] of orientReads(refOf(onMemex, spec))) {
