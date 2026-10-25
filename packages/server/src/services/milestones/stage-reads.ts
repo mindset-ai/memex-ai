@@ -11,8 +11,9 @@
 //   Done — the stage moves (time, the reopen reasons), and ONE "Since Done" query over
 //     member reopens and issues created strictly after done_at. The record itself is the
 //     milestones row (one row, dec-10), read with the head.
-// and, AFTER the transaction, the latest pause of each paused leftover (spec-589's
-// latestPauseByDoc, one query, only when a leftover is paused; dec-11). The ACs, their
+// and, AFTER the transaction, the latest pause of each paused member (spec-589's
+// latestPauseByDoc, one query, only when a member is paused; in every stage, for the
+// Spec rows' Paused pill (t-22) and a Sign off leftover's pause line, dec-11). The ACs, their
 // covering Specs and those Specs' AC state are ac-reads.ts's.
 //
 // Read-only, like reads.ts: nothing here writes (std-8).
@@ -254,14 +255,16 @@ async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: st
 
 // ── the reads after the transaction ──────────────────────────────────────────
 
-/** dec-11: the latest pause of each paused leftover; no query when none is paused. */
-export async function readLeftoverPauses(
+/**
+ * The latest pause of each paused member, in every stage: the Spec rows' Paused pill and its
+ * tooltip (t-22, issue-4) and, at Sign off, a leftover's "paused by …" line (dec-11). One
+ * batched query for any number of paused members; none when no member is paused (std-39).
+ */
+export async function readMemberPauses(
   memexId: string,
-  stage: string,
   members: readonly StageMember[],
 ): Promise<Map<string, PauseInfo>> {
-  if (stage !== "sign_off") return new Map();
-  const paused = members.filter((s) => s.status !== "done" && s.pausedAt !== null).map((s) => s.id);
+  const paused = members.filter((s) => s.pausedAt !== null).map((s) => s.id);
   return paused.length > 0 ? latestPauseByDoc(memexId, paused) : new Map();
 }
 
