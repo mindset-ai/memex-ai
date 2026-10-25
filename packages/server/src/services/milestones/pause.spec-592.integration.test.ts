@@ -321,7 +321,10 @@ describe("pauseMilestone / unpauseMilestone — state and history (ac-9)", () =>
     const before = await snapshot(a.memexId, ms);
     fault.failEvent = "paused";
     try {
-      await expect(pauseMilestone(a.memexId, ms.handle, { reason: "Again", specs: [ms.specs[0]!.handle] }, ctx)).rejects.toThrow();
+      const err = await pauseMilestone(a.memexId, ms.handle, { reason: "Again", specs: [ms.specs[0]!.handle] }, ctx).catch(
+        (e: unknown) => e,
+      );
+      expect(constraintOf(err)).toBe("milestone_events_pause_has_reason");
     } finally {
       fault.failEvent = null;
     }

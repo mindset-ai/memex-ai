@@ -551,9 +551,11 @@ milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
 // rules and the `specs` cap are the service's, so the page shows the same words an agent
 // gets (and the codes it maps), never a route's own wording.
 
+// Known keys only; the values go to the service as sent, so a bad `specs` gets the
+// service's MILESTONE_PAUSE_SPECS_CODE and words, the same as over MCP.
 const PAUSE_BODY = z.strictObject({
   reason: z.unknown().optional(),
-  specs: z.array(z.string()).nullish(),
+  specs: z.unknown().optional(),
 });
 
 /**

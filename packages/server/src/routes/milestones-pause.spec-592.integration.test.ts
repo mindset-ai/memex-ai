@@ -19,7 +19,14 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { MILESTONE_DONE_CODE, MILESTONES_DISABLED_CODE, MILESTONES_DISABLED_MESSAGE } from "@memex/shared";
+import {
+  MILESTONE_DONE_CODE,
+  MILESTONE_PAUSE_REASON_CODE,
+  MILESTONE_PAUSE_SPECS_CODE,
+  MILESTONE_PAUSE_SPECS_MAX,
+  MILESTONES_DISABLED_CODE,
+  MILESTONES_DISABLED_MESSAGE,
+} from "@memex/shared";
 
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
@@ -35,13 +42,7 @@ import { signSessionToken } from "../services/auth-jwt.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { createOrgForUser } from "../services/orgs.js";
 import type { RequestCtx } from "../services/mutate.js";
-import {
-  changeMilestoneStage,
-  createMilestone,
-  MILESTONE_PAUSE_REASON_CODE,
-  MILESTONE_PAUSE_SPECS_CODE,
-  startMilestone,
-} from "../services/milestones/index.js";
+import { changeMilestoneStage, createMilestone, startMilestone } from "../services/milestones/index.js";
 import { linkTag, seedSpec, type FixtureSpec } from "../services/milestones/__test__/fixtures.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-592/acs/ac-${n}`;
@@ -250,12 +251,26 @@ describe("POST /milestones/:handle/pause and /unpause", () => {
     expect(await pauseRows(ms.id)).toEqual([]);
   });
 
-  it("refuses a body the route does not take: stray keys, a `specs` that is not a list of strings, a non-object", async () => {
+  it("refuses a body the route does not take: stray keys, a non-object", async () => {
     tagAc(AC(16));
     const ms = await milestoneIn(home, 1);
-    for (const body of [{ reason: "Hold", extra: 1 }, { reason: "Hold", specs: "spec-1" }, { reason: "Hold", specs: [1] }, ["Hold"]]) {
+    for (const body of [{ reason: "Hold", extra: 1 }, ["Hold"]]) {
       const res = await call(member, "POST", msPath(home, ms.handle, "pause"), body);
       expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await pausedAtOf(ms.id)).toBeNull();
+  });
+
+  it("a bad `specs` reaches the service and gets its code and words (not a list, not spec-N, over the cap)", async () => {
+    tagAc(AC(16));
+    const ms = await milestoneIn(home, 1);
+    const tooMany = Array.from({ length: MILESTONE_PAUSE_SPECS_MAX + 1 }, (_, i) => `spec-${i + 1}`);
+    for (const specs of ["spec-1", [1], ["ms-1"], { spec: "spec-1" }, tooMany]) {
+      for (const act of ["pause", "unpause"]) {
+        const res = await call(member, "POST", msPath(home, ms.handle, act), { reason: "Hold", specs });
+        expect(res.status, `${act} ${JSON.stringify(specs).slice(0, 40)}`).toBe(400);
+        expect((await json(res)).code).toBe(MILESTONE_PAUSE_SPECS_CODE);
+      }
     }
     expect(await pausedAtOf(ms.id)).toBeNull();
   });

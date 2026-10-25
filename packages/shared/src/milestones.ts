@@ -142,6 +142,26 @@ export const ARCHIVE_REASON_MAX_LENGTH = 280;
 export const MILESTONE_DONE_CODE = 'milestone_done';
 
 /**
+ * spec-592 dec-5: the most member Specs one milestone pause or unpause may name in `specs`
+ * (a milestone has a handful; the cap bounds one request, std-39). The server refuses more
+ * with MILESTONE_PAUSE_SPECS_CODE; the MCP schema and the page read the same number.
+ */
+export const MILESTONE_PAUSE_SPECS_MAX = 100;
+
+/** spec-592 dec-3: the code a blank, non-text or over-long pause / unpause reason is refused with (a 400). */
+export const MILESTONE_PAUSE_REASON_CODE = 'milestone_pause_reason';
+
+/**
+ * spec-592 dec-5: the code a pause's or unpause's `specs` is refused with (a 400): not a list
+ * of spec-N handles, over MILESTONE_PAUSE_SPECS_MAX, or naming a Spec that is not a live
+ * member or is Done. The refusal's words name each one.
+ */
+export const MILESTONE_PAUSE_SPECS_CODE = 'milestone_pause_specs';
+
+/** spec-592 dec-5: the code pausing an archived milestone is refused with (a 400). A Done one is MILESTONE_DONE_CODE (a 409). */
+export const MILESTONE_ARCHIVED_CODE = 'milestone_archived';
+
+/**
  * dec-6: the code Mark done is refused with while a live member Spec is not Done or a
  * milestone AC is not accepted (a 400; the refusal lists each). The confirm dialog maps it.
  */

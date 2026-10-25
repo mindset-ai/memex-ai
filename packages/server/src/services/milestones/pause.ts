@@ -33,11 +33,22 @@
 //
 // ── The write: one transaction inside mutate() [std-8] ──
 //
-// Locks, in this fixed order: the milestones row FOR NO KEY UPDATE (as lockMilestone), the
-// milestone's documents row FOR UPDATE, then the named Specs' rows FOR UPDATE in handle
-// order — so two multi-Spec pauses cannot deadlock (std-39 cl-2). Then ONE clock_timestamp()
-// for every row it writes: the milestone's paused_at, its event's created_at and each Spec's
-// pause, so the read's "current pause" (rows at or after paused_at) starts at this row.
+// Locks, in this fixed order [std-39 cl-2]:
+//   1. the Memex's tag-scope advisory lock SHARED (tag-binding.ts lockTagScopeShared), as a
+//      tag apply and the archive history hook take it. A pause therefore queues behind Start,
+//      Mark done and createMilestone (which hold it EXCLUSIVE, then lock the milestones row
+//      or a Spec's row) BEFORE it holds anything they want, and beside a tag apply (SHARED
+//      too). Without it, "a tag apply holds a Spec row, waits for this lock; Start holds it,
+//      waits for the milestones row; the pause holds that, waits for the Spec row" is a cycle;
+//   2. the milestones row FOR NO KEY UPDATE (as lockMilestone);
+//   3. the documents rows — the milestone's own and the named Specs' — FOR UPDATE, in ONE
+//      statement ORDER BY id, the order placeSpecs, `milestone order` and 0165 lock documents
+//      in, so no two of them can each hold a row the other wants. FOR UPDATE (not NO KEY), so
+//      the spec-589 step that re-locks each Spec row never has to upgrade a lock.
+// Outputs and to_value.specs are in numeric handle order (spec-2 before spec-10), sorted
+// apart from the lock order. Then ONE clock_timestamp() for every row it writes: the
+// milestone's paused_at, its event's created_at and each Spec's pause, so the read's
+// "current pause" (rows at or after paused_at) starts at this row.
 //
 // The plan the bus keys were built from is re-derived under the locks. If a concurrent act
 // changed it (a Spec paused meanwhile, the milestone unpaused or marked Done), the
@@ -60,7 +71,13 @@
 // it is the spec-589 no-op shape: nothing written, nothing emitted.
 
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { MILESTONE_DONE_CODE } from "@memex/shared";
+import {
+  MILESTONE_ARCHIVED_CODE,
+  MILESTONE_DONE_CODE,
+  MILESTONE_PAUSE_REASON_CODE,
+  MILESTONE_PAUSE_SPECS_CODE,
+  MILESTONE_PAUSE_SPECS_MAX,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documentTags, documents, milestoneEvents, milestones, type MilestoneStage } from "../../db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
@@ -72,22 +89,13 @@ import {
   type PauseCtx,
 } from "../spec-pause.js";
 import { assertMilestonesEnabled } from "./switch.js";
+import { lockTagScopeShared } from "./tag-binding.js";
 import { eventRow, milestoneNotFound, resolveWriteActor, type Tx, type WriteActor } from "./write-context.js";
 
-/** The most Specs one pause or unpause may name (a milestone has a handful; std-39 bound). */
-export const MILESTONE_PAUSE_SPECS_MAX = 100;
-
-/** The code a blank, non-text or over-long pause / unpause reason is refused with (a 400). */
-export const MILESTONE_PAUSE_REASON_CODE = "milestone_pause_reason";
-
-/** The code a pause of an archived milestone is refused with (a 400). Done is MILESTONE_DONE_CODE (a 409). */
-export const MILESTONE_ARCHIVED_CODE = "milestone_archived";
-
-/**
- * The code a `specs` list is refused with (a 400): not a list of spec-N handles, over the
- * cap, or naming a Spec that is not a live member or is Done. The message names each one.
- */
-export const MILESTONE_PAUSE_SPECS_CODE = "milestone_pause_specs";
+// The cap and the refusal codes live in @memex/shared, beside MILESTONE_DONE_CODE, so the
+// page and the MCP schema read the same values the service refuses with (std-50). The
+// barrel re-exports them for the server's surfaces.
+export { MILESTONE_ARCHIVED_CODE, MILESTONE_PAUSE_REASON_CODE, MILESTONE_PAUSE_SPECS_CODE, MILESTONE_PAUSE_SPECS_MAX };
 
 const SPEC_HANDLE = /^spec-[1-9][0-9]{0,8}$/;
 const MILESTONE_HANDLE = /^ms-[1-9][0-9]{0,8}$/;
@@ -195,7 +203,10 @@ interface NamedSpec {
 
 type Reader = Pick<Tx, "select">;
 
-/** The milestone `handle` names in this Memex, archived or not; with `lock`, its two rows locked in order. */
+/**
+ * The milestone `handle` names in this Memex, archived or not. With `lock`, its milestones
+ * row is locked FOR NO KEY UPDATE; its documents row is locked by lockDocumentRows.
+ */
 async function readMilestone(reader: Reader, memexId: string, handle: string, lock = false): Promise<MilestoneState> {
   if (!MILESTONE_HANDLE.test(handle)) throw milestoneNotFound(handle);
   const base = reader
@@ -206,23 +217,20 @@ async function readMilestone(reader: Reader, memexId: string, handle: string, lo
   // The milestones row first, FOR NO KEY UPDATE as every milestone write takes it.
   const [head] = lock ? await base.for("no key update", { of: milestones }) : await base;
   if (!head) throw milestoneNotFound(handle);
-  // Then its documents row, FOR UPDATE: this act writes its paused_at.
-  const doc = reader
+  const [row] = await reader
     .select({ archivedAt: documents.archivedAt, pausedAt: documents.pausedAt })
     .from(documents)
     .where(and(eq(documents.id, head.id), eq(documents.memexId, memexId)));
-  const [row] = lock ? await doc.for("update") : await doc;
   if (!row) throw milestoneNotFound(handle);
   return { ...head, archived: row.archivedAt !== null, pausedAt: row.pausedAt };
 }
 
-/** The named Specs of this Memex, in handle order (spec-2 before spec-10); with `lock`, their rows locked in that order. */
+/** The named Specs of this Memex, in numeric handle order (spec-2 before spec-10). */
 async function readNamedSpecs(
   reader: Reader,
   memexId: string,
   tagId: string,
   handles: readonly string[],
-  lock = false,
 ): Promise<NamedSpec[]> {
   if (handles.length === 0) return [];
   const query = reader
@@ -240,10 +248,27 @@ async function readNamedSpecs(
     })
     .from(documents)
     .where(and(eq(documents.memexId, memexId), eq(documents.docType, "spec"), inArray(documents.handle, [...handles])))
-    // A fixed order every act shares, so overlapping multi-Spec acts queue, never deadlock;
-    // length first, so spec-N handles sort by number.
+    // The order outputs and to_value.specs take: length first, so spec-N sorts by number.
+    // Locking is lockDocumentRows' job, in id order.
     .orderBy(sql`char_length(${documents.handle})`, sql`${documents.handle} COLLATE "C"`);
-  return lock ? await query.for("update", { of: documents }) : await query;
+  return query;
+}
+
+/**
+ * Lock the milestone's documents row and the named Specs' rows FOR UPDATE in one statement,
+ * ORDER BY id: the order every multi-row documents lock takes (placeSpecs, `milestone order`,
+ * 0165), so this lock and theirs queue rather than cross.
+ */
+async function lockDocumentRows(tx: Tx, memexId: string, milestoneId: string, handles: readonly string[]): Promise<void> {
+  const named =
+    handles.length > 0
+      ? sql`OR (doc_type = 'spec' AND handle IN (${sql.join(handles.map((h) => sql`${h}`), sql`, `)}))`
+      : sql``;
+  await tx.execute(sql`
+    SELECT id FROM documents
+     WHERE memex_id = ${memexId}::uuid AND (id = ${milestoneId}::uuid ${named})
+     ORDER BY id
+       FOR UPDATE`);
 }
 
 // ── The plan ─────────────────────────────────────────────────────────────────
@@ -367,13 +392,18 @@ interface Attempt {
 }
 
 /**
- * Under the locks, in order (the milestone's two rows, then the named Specs), the plan made
- * again; then the act's one timestamp. Throws PlanOvertaken when it is not the plan the keys
- * were built from — a refusal under the locks included, so the fresh read words it.
+ * The locks, in the header's order (the tag-scope lock SHARED, the milestones row, then the
+ * documents rows by id); then the plan made again from what they hold, and the act's one
+ * timestamp. Throws PlanOvertaken when it is not the plan the keys were built from — a
+ * refusal under the locks included, so the fresh read words it.
  */
 async function lockAndReplan(tx: Tx, a: Attempt, planned: Plan): Promise<{ m: MilestoneState; at: SQL }> {
-  const m = await readMilestone(tx, a.memexId, a.handle, true);
-  const named = await readNamedSpecs(tx, a.memexId, m.tagId, a.handles, true);
+  await lockTagScopeShared(tx, a.memexId);
+  const head = await readMilestone(tx, a.memexId, a.handle, true);
+  await lockDocumentRows(tx, a.memexId, head.id, a.handles);
+  // Read again under the locks: the documents values above were read before their lock.
+  const m = await readMilestone(tx, a.memexId, a.handle);
+  const named = await readNamedSpecs(tx, a.memexId, m.tagId, a.handles);
   let plan: Plan;
   try {
     plan = makePlan(m, a.handles, named, a.act);

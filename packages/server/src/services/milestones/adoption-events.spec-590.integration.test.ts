@@ -37,7 +37,7 @@ const AC57 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-57";
 // by adoption-events.spec-591.integration.test.ts; spec-592 t-3's pause outcomes by
 // adoption-events.spec-592.integration.test.ts. This file drives spec-590's writes only,
 // so it leaves those out and stays exact about the rest.
-const SIGN_OFF_OUTCOMES = new Set([
+const LATER_SPEC_OUTCOMES = new Set([
   "milestone.signed_off",
   "milestone.done",
   "milestone.reopened",
@@ -47,7 +47,7 @@ const SIGN_OFF_OUTCOMES = new Set([
 
 // The milestone back-end names, read from the registry (never restated here).
 const REGISTERED_MILESTONE_OUTCOMES = BACKEND_EVENT_NAMES.filter(
-  (n) => n.startsWith("milestone.") && !SIGN_OFF_OUTCOMES.has(n),
+  (n) => n.startsWith("milestone.") && !LATER_SPEC_OUTCOMES.has(n),
 );
 
 const TITLE = "Adoption events fixture";
