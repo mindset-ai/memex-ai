@@ -357,7 +357,12 @@ jobs:
     # passed on rerun with no code change. What it did instead was turn `test` into
     # `cancelled` with 12 of 13 jobs green, which fails the deploy gate closed — so a runner
     # hiccup presented as a red DEPLOY, four times, inviting a search for a deployment bug.
-    timeout-minutes: 20
+    #
+    # 30 since spec-592/593 (2026-10-25): develop's run took 18m24s that morning, and the
+    # milestone UI tests those Specs add took it past 20 twice in a row, killed with every
+    # test so far green (~487 of 493 files done). The suite grew into the limit; the
+    # reasoning above, a limit with headroom over the observed maximum, still applies.
+    timeout-minutes: 30
     env:
       # UI unit tests tag ACs too (std-35 Recipe A — "representative unit tests at
       # the track() sites"); emit them like the server / e2e / ac-emit jobs do.
