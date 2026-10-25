@@ -10,8 +10,8 @@
 //
 // SPEC-592 / SPEC-593 (the joint build's t-1). The list item is the superset both Specs
 // read, designed once here [std-51 cl-2]: the pause (spec-592 dec-3, dec-6) rides the same
-// one statement (read only when the milestone is paused, through a LATERAL probe of
-// milestone_events (milestone_id, created_at)), and the member Specs not yet paused come
+// one statement (read only when the milestone is paused, through a LATERAL range probe of
+// milestone_events (milestone_id, created_at) over the current pause's rows), and the member Specs not yet paused come
 // from the specs LATERAL the counts already run. pendingReasonCount is spec-593's; it is
 // 0 here until spec-593 t-1's batched read fills it.
 //
@@ -237,7 +237,7 @@ interface ListRow {
   unpaused_specs: string[] | null;
 }
 
-/** The latest `paused` event, as pauseEventSql selects it. */
+/** The current pause's `paused` rows, as pauseEventSql folds them (who and why: the opening row). */
 export interface PauseEvent {
   byName: string | null;
   reason: string | null;
@@ -309,33 +309,53 @@ const DONE_COUNTS = sql.raw(`
   ) END`);
 
 /**
- * spec-592 dec-3: a milestone's latest `paused` event as one json value, or no row when the
- * milestone is not paused (`pausedAt` NULL: an outer-only qual, so Postgres gates the probe
- * with a one-time filter and an unpaused milestone reads nothing) or has no event. Through
- * milestone_events (milestone_id, created_at), newest first, LIMIT 1 [std-39]. `specs`
- * resolves the event's handles within the same Memex (documents (memex_id, handle)) and
- * keeps those still paused. The list runs it in a LATERAL inside its one statement,
- * getMilestone as a column of its head read: one SQL, so the list and the page agree.
+ * spec-592 dec-3, dec-6: the CURRENT pause, as one json value, or NULL when the milestone is
+ * not paused (`pausedAt` NULL: an outer-only qual, so Postgres gates the probe with a
+ * one-time filter and an unpaused milestone reads nothing) or the pause has no `paused` row.
+ *
+ * The current pause is every `paused` row at or after documents.paused_at: the row that
+ * opened it (written with the same timestamp as paused_at, which a re-pause keeps) and any
+ * later one in it, such as dec-6's "Pause them". Rows before paused_at belong to an earlier
+ * pause that has ended.
+ *   - byName / reason: the row that OPENED the pause, the earliest. The pill line names the
+ *     person who did the act [std-32]; a later re-pause shows in the history, not there.
+ *   - specs: the to_value.specs of every row of the pause, first seen first, each once,
+ *     resolved within the same Memex (documents (memex_id, handle)) and kept only while it
+ *     is what the unpause will accept: a Spec, not archived, not Done, still paused, and
+ *     still a member (document_tags (memex_id, tag_id)).
+ * One range probe of milestone_events (milestone_id, created_at) [std-39]. The list runs it
+ * in a LATERAL inside its one statement, getMilestone as a column of its head read: one
+ * SQL, so the list and the page agree.
  */
-export function pauseEventSql(m: { memexId: SQL; milestoneId: SQL; pausedAt: SQL }): SQL {
+export function pauseEventSql(m: { memexId: SQL; milestoneId: SQL; tagId: SQL; pausedAt: SQL }): SQL {
   return sql`
-    SELECT json_build_object(
-             'byName', e.actor_name,
-             'reason', e.reason,
+    SELECT CASE WHEN p.rows = 0 THEN NULL ELSE json_build_object(
+             'byName', p.by_name,
+             'reason', p.reason,
              'specs', coalesce((
-               SELECT json_agg(ps.handle ORDER BY h.ord)
-                 FROM jsonb_array_elements_text(
-                        CASE WHEN jsonb_typeof(e.to_value->'specs') = 'array' THEN e.to_value->'specs' ELSE '[]'::jsonb END
-                      ) WITH ORDINALITY AS h(handle, ord)
-                 JOIN documents ps ON ps.memex_id = e.memex_id AND ps.handle = h.handle
-                WHERE ps.doc_type = 'spec' AND ps.archived_at IS NULL AND ps.paused_at IS NOT NULL
+               SELECT json_agg(u.handle ORDER BY u.seen)
+                 FROM (SELECT x.handle, min(x.ord) AS seen
+                         FROM unnest(p.handles) WITH ORDINALITY AS x(handle, ord)
+                        GROUP BY x.handle) u
+                 JOIN documents ps ON ps.memex_id = ${m.memexId} AND ps.handle = u.handle
+                WHERE ps.doc_type = 'spec' AND ps.archived_at IS NULL AND ps.status <> 'done'
+                  AND ps.paused_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM document_tags pt
+                               WHERE pt.memex_id = ps.memex_id AND pt.tag_id = ${m.tagId}
+                                 AND pt.document_id = ps.id)
              ), '[]'::json)
-           ) AS pause_event
-      FROM milestone_events e
-     WHERE ${m.pausedAt} IS NOT NULL
-       AND e.memex_id = ${m.memexId} AND e.milestone_id = ${m.milestoneId} AND e.kind = 'paused'
-     ORDER BY e.created_at DESC, e.id DESC
-     LIMIT 1`;
+           ) END AS pause_event
+      FROM (SELECT count(*)::int AS rows,
+                   (array_agg(e.actor_name ORDER BY e.created_at, e.id))[1] AS by_name,
+                   (array_agg(e.reason ORDER BY e.created_at, e.id))[1] AS reason,
+                   array_agg(h.handle ORDER BY e.created_at, e.id, h.ord) FILTER (WHERE h.handle IS NOT NULL) AS handles
+              FROM milestone_events e
+              LEFT JOIN LATERAL jsonb_array_elements_text(
+                     CASE WHEN jsonb_typeof(e.to_value->'specs') = 'array' THEN e.to_value->'specs' ELSE '[]'::jsonb END
+                   ) WITH ORDINALITY AS h(handle, ord) ON TRUE
+             WHERE ${m.pausedAt} IS NOT NULL
+               AND e.memex_id = ${m.memexId} AND e.milestone_id = ${m.milestoneId}
+               AND e.created_at >= ${m.pausedAt} AND e.kind = 'paused') p`;
 }
 
 /** spec-592 dec-3: the pause a list item and a milestone read carry, or null when not paused. */
@@ -355,6 +375,7 @@ export function toMilestonePause(pausedAt: Date | null, event: PauseEvent | null
 const LIST_PAUSE = pauseEventSql({
   memexId: sql.raw("m.memex_id"),
   milestoneId: sql.raw("m.document_id"),
+  tagId: sql.raw("m.tag_id"),
   pausedAt: sql.raw("d.paused_at"),
 });
 

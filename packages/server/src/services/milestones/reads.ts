@@ -383,8 +383,8 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
 // The milestone row with its document, bound tag and owner. Drizzle returns the nested
 // owner as null when the left join finds no user. done_at and done_record are the current
 // completion (dec-10): the Done record is this one row. spec-592: the milestone's own
-// paused_at and, only while it is set, its latest `paused` event (pauseEventSql, the list's
-// SQL) as a column of this same statement.
+// paused_at and, only while it is set, its current pause (pauseEventSql, the list's SQL) as
+// a column of this same statement.
 async function readHead(tx: Db, memexId: string, milestoneId: string) {
   const [row] = await tx
     .select({
@@ -404,6 +404,7 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       pauseEvent: sql<PauseEvent | null>`(${pauseEventSql({
         memexId: sql`${milestones.memexId}`,
         milestoneId: sql`${milestones.documentId}`,
+        tagId: sql`${milestones.tagId}`,
         pausedAt: sql`${documents.pausedAt}`,
       })})`,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
@@ -502,11 +503,22 @@ export const historyColumns = {
   reasonAddedByName: milestoneEvents.reasonAddedByName,
   reasonAddedAt: milestoneEvents.reasonAddedAt,
   reasonAddedChannel: milestoneEvents.reasonAddedChannel,
-  // spec-593 t-3 derives these (pending-reasons; this Memex's own documents rows). Selected
-  // as constants until then, so every read and t-25's RETURNING carry the full shape.
-  pending: sql<boolean>`false`,
+  // spec-593 t-3 derives this from this Memex's own documents rows; a SQL placeholder until
+  // then, so every read and t-25's RETURNING carry it.
   specLinkable: sql<boolean>`false`,
 };
+
+/**
+ * A history row as every read returns it. `pending` is spec-593's, derived in application
+ * code (pending-reasons, dec-4) rather than selected, so it is set here: false until
+ * spec-593 t-3 passes the derived set in. Every history read and t-25's add-a-reason write
+ * map their rows through this one function.
+ */
+export function toHistoryEvent(row: HistoryRow): MilestoneHistoryEvent {
+  return { ...row, pending: false };
+}
+
+type HistoryRow = Omit<MilestoneHistoryEvent, "pending">;
 
 const historyWhere = (memexId: string, milestoneId: string) =>
   and(eq(milestoneEvents.memexId, memexId), eq(milestoneEvents.milestoneId, milestoneId));
@@ -521,7 +533,7 @@ async function readLatestHistory(tx: Db, memexId: string, milestoneId: string): 
     .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
     .limit(MILESTONE_HISTORY_LATEST);
   const total = rows[0]?.total ?? 0;
-  const events = rows.map(({ total: _total, ...event }) => event);
+  const events = rows.map(({ total: _total, ...event }) => toHistoryEvent(event));
   return { events, total, remaining: Math.max(0, total - events.length) };
 }
 
@@ -645,13 +657,14 @@ export async function listMilestoneHistory(
   if (!UUID.test(milestoneId)) return { events: [], page, pageSize, total: 0, pageCount: 0, hasMore: false };
   return runWithMemexId(memexId, () =>
     db.transaction(async (tx) => {
-      const events = await tx
+      const rows = await tx
         .select(historyColumns)
         .from(milestoneEvents)
         .where(historyWhere(memexId, milestoneId))
         .orderBy(desc(milestoneEvents.createdAt), desc(milestoneEvents.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize);
+      const events = rows.map(toHistoryEvent);
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(milestoneEvents)

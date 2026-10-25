@@ -12,7 +12,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { boardSeedKey, compareBoardOrder } from "@memex/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
-import { documents, milestoneEvents } from "../../db/schema.js";
+import { documentTags, documents, milestoneEvents } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 import { createMilestone, startMilestone } from "./index.js";
 import { getMilestone, getMilestoneList, listMilestoneHistory } from "./reads.js";
@@ -73,6 +73,15 @@ async function setPausedAt(memexId: string, docId: string, at: Date | null): Pro
       .update(documents)
       .set({ pausedAt: at })
       .where(and(eq(documents.id, docId), eq(documents.memexId, memexId)));
+  });
+}
+
+/** Take a Spec out of a milestone directly (fixture setup, not the tag service under test). */
+async function untagDirectly(memexId: string, docId: string, tagId: string): Promise<void> {
+  await runWithMemexId(memexId, async () => {
+    await db
+      .delete(documentTags)
+      .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId), eq(documentTags.tagId, tagId)));
   });
 }
 
@@ -148,30 +157,50 @@ beforeAll(async () => {
   specs.neverPaused = await seedSpec(a.memexId, { status: "draft" }); // left unticked
   specs.done = await seedSpec(a.memexId, { status: "done", doneAt: new Date("2026-10-01T00:00:00Z") });
   specs.archived = await seedSpec(a.memexId, { status: "build" }); // archived member: not offered
-  specs.pausedAlone = await seedSpec(a.memexId, { status: "specify" }); // paused on its own
-  paused = await startedMilestone("paused", Object.values(specs).map((s) => s.id));
+  specs.pausedAlone = await seedSpec(a.memexId, { status: "specify" }); // paused on its own, in an earlier pause
+  specs.secondBatch = await seedSpec(a.memexId, { status: "build" }); // paused by a later "Pause them"
+  specs.leftSince = await seedSpec(a.memexId, { status: "build" }); // paused with it, then left the milestone
+  specs.doneSince = await seedSpec(a.memexId, { status: "done", doneAt: new Date("2026-10-16T00:00:00Z") }); // paused, then Done
+  const ms = await startedMilestone("paused", Object.values(specs).map((s) => s.id));
+  paused = ms;
   // Joined after the pause, by tag: flagged, never paused by side effect (dec-6).
   specs.joinedLater = await seedSpec(a.memexId, { status: "build" });
-  await linkTag(a.memexId, (await getMilestone(a.memexId, paused.id))!.tag.id, [specs.joinedLater.id]);
+  await linkTag(a.memexId, ms.tagId, [specs.joinedLater.id]);
 
-  await setPausedAt(a.memexId, specs.pausedWith.id, PAUSED_AT);
-  await setPausedAt(a.memexId, specs.pausedAlone.id, PAUSED_AT);
+  for (const k of ["pausedWith", "pausedAlone", "secondBatch", "leftSince", "doneSince"]) {
+    await setPausedAt(a.memexId, specs[k]!.id, PAUSED_AT);
+  }
   await archiveDirectly(a.memexId, specs.archived.id);
-  // An older pause, then the latest: the latest event speaks, the first start stays.
+  // An earlier pause, ended before the current one opened: its Specs are not this pause's.
+  await pauseMilestoneDirectly(a.memexId, paused, {
+    at: new Date("2026-10-05T00:00:00Z"),
+    byName: "Fixture Earlier",
+    reason: "An earlier pause",
+    specs: [specs.pausedAlone.handle],
+  });
+  await setPausedAt(a.memexId, paused.id, null);
+  // The pause that opened the current one: its row names who, when and why (std-32).
   await pauseMilestoneDirectly(a.memexId, paused, {
     at: PAUSED_AT,
-    byName: "Fixture Earlier",
-    reason: "An earlier reason",
-    specs: [],
-  });
-  await pauseMilestoneDirectly(a.memexId, paused, {
-    at: new Date("2026-10-15T00:00:00Z"),
-    eventAt: new Date("2026-10-15T00:00:00Z"),
     byName: "Fixture Pauser",
     reason: "Waiting on the design review",
     // A handle of another Memex's paused Spec must never resolve here; a missing one neither.
-    specs: [specs.pausedWith.handle, specs.unpausedSince.handle, "spec-999999"],
+    specs: [
+      specs.pausedWith.handle,
+      specs.unpausedSince.handle,
+      specs.leftSince.handle,
+      specs.doneSince.handle,
+      "spec-999999",
+    ],
   });
+  // dec-6's "Pause them": a second `paused` row in the same pause, paused_at kept.
+  await pauseMilestoneDirectly(a.memexId, paused, {
+    at: new Date("2026-10-15T00:00:00Z"),
+    byName: "Fixture Later",
+    reason: "Pausing the rest too",
+    specs: [specs.secondBatch.handle, specs.pausedWith.handle],
+  });
+  await untagDirectly(a.memexId, specs.leftSince.id, ms.tagId);
 
   running = await startedMilestone("running", [(await seedSpec(a.memexId, { status: "build" })).id]);
 
@@ -199,24 +228,32 @@ describe("spec-592: a paused milestone on the Milestones list", () => {
     const list = await getMilestoneList(a.memexId, { now: NOW });
     const row = list.items.find((i) => i.id === paused.id)!;
     expect(row.stage).toBe("in_progress");
-    expect(list.items.map((i) => i.id)).toEqual([paused.id, running.id]);
+    // std-37: only this file's two fixed milestones, whatever later tests add.
+    expect(list.items.filter((i) => [paused.id, running.id].includes(i.id)).map((i) => i.id)).toEqual([
+      paused.id,
+      running.id,
+    ]);
     expect(row.position).toBe(1);
     expect(row.paused).toMatchObject({
       byName: "Fixture Pauser",
       reason: "Waiting on the design review",
       text: "Paused 14 Oct by Fixture Pauser: Waiting on the design review",
     });
-    // The pause began at the first start; the latest event's who and why speak.
+    // The pause began at paused_at; who and why are the row that opened it, never a later
+    // re-pause's (that one is history, not the pill line).
     expect(row.paused!.at.toISOString()).toBe(PAUSED_AT.toISOString());
     const other = list.items.find((i) => i.id === running.id)!;
     expect(other.paused).toBeNull();
     expect(other.unpausedSpecs).toEqual([]);
   });
 
-  it("names the Specs paused with it that are still paused, in the event's order, within this Memex only (ac-21)", async () => {
+  it("names the Specs paused in the current pause, every `paused` row of it, first seen first (ac-21)", async () => {
     tagAc(AC(21));
     const row = (await getMilestoneList(a.memexId, { now: NOW })).items.find((i) => i.id === paused.id)!;
-    expect(row.paused!.specs).toEqual([specs.pausedWith.handle]);
+    // pausedWith and secondBatch: still paused members, from both rows, pausedWith once.
+    // Not unpausedSince (unpaused since), leftSince (no longer a member), doneSince (Done),
+    // pausedAlone (an earlier pause's), nor another Memex's handle.
+    expect(row.paused!.specs).toEqual([specs.pausedWith.handle, specs.secondBatch.handle]);
   });
 
   it("names the member Specs not Done and not paused, in board order, a later joiner included (ac-21)", async () => {
@@ -225,10 +262,11 @@ describe("spec-592: a paused milestone on the Milestones list", () => {
     expect(row.unpausedSpecs).toEqual([specs.unpausedSince.handle, specs.neverPaused.handle, specs.joinedLater.handle]);
   });
 
+  // The superset field's placeholder, not an AC of spec-592's: untagged on purpose.
   it("carries spec-593's pendingReasonCount, 0 until spec-593 t-1 fills it", async () => {
-    tagAc(AC(20));
     const list = await getMilestoneList(a.memexId, { now: NOW });
-    expect(list.items.map((i) => i.pendingReasonCount)).toEqual([0, 0]);
+    const known = list.items.filter((i) => [paused.id, running.id].includes(i.id));
+    expect(known.map((i) => i.pendingReasonCount)).toEqual([0, 0]);
   });
 
   it("an unpaused milestone reads as not paused, whatever its events say", async () => {
@@ -282,20 +320,41 @@ describe("spec-592: a paused milestone's own read", () => {
     expect(p.statements).toBe(r.statements);
   });
 
+  // The superset fields spec-593 fills, not an AC of spec-592's: untagged on purpose.
   it("the history event carries the superset fields: reasonAddedChannel, pending, specLinkable", async () => {
-    tagAc(AC(20));
     const m = (await getMilestone(a.memexId, paused.id, { now: NOW }))!;
-    const pause = m.history.events.find((e) => e.kind === "paused")!;
-    expect(pause).toMatchObject({ reason: "Waiting on the design review", actorName: "Fixture Pauser" });
+    expect(m.history.events.map((e) => e.actorName)).toContain("Fixture Pauser");
     expect(m.history.events.every((e) => e.reasonAddedChannel === null && !e.pending && !e.specLinkable)).toBe(true);
     const page = await listMilestoneHistory(a.memexId, paused.id);
     expect(page.events.every((e) => e.pending === false && e.specLinkable === false)).toBe(true);
     expect(page.events.map((e) => e.kind)).toContain("paused");
   });
 
+  it("a reason added later reads back with its own channel (0176)", async () => {
+    await runWithMemexId(a.memexId, () =>
+      db.insert(milestoneEvents).values({
+        memexId: a.memexId,
+        milestoneId: running.id,
+        milestoneHandle: running.handle,
+        kind: "spec_left",
+        specHandle: "spec-1",
+        reason: "Moved to the next release",
+        channel: "rest_ui",
+        reasonAddedByName: "Fixture Agent Owner",
+        reasonAddedAt: new Date(),
+        reasonAddedChannel: "mcp",
+      }),
+    );
+    const page = await listMilestoneHistory(a.memexId, running.id);
+    const left = page.events.find((e) => e.kind === "spec_left")!;
+    expect(left).toMatchObject({ reasonAddedChannel: "mcp", reasonAddedByName: "Fixture Agent Owner", channel: "rest_ui" });
+    const m = (await getMilestone(a.memexId, running.id, { now: NOW }))!;
+    expect(m.history.events.find((e) => e.kind === "spec_left")!.reasonAddedChannel).toBe("mcp");
+  });
+
   it("from another Memex's tenant context, reads the same pause (std-36)", async () => {
     tagAc(AC(20));
     const m = await runWithMemexId(b.memexId, () => getMilestone(a.memexId, paused.id, { now: NOW }));
-    expect(m!.paused!.specs).toEqual([specs.pausedWith.handle]);
+    expect(m!.paused!.specs).toEqual([specs.pausedWith.handle, specs.secondBatch.handle]);
   });
 });
