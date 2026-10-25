@@ -53,7 +53,9 @@
 // list runs), so a paused read costs the same statements as an unpaused one; the Specs not
 // yet paused come from the member rows already loaded (dec-6). Each history event carries
 // spec-593's reasonAddedChannel (0176) and its pending / specLinkable, false until spec-593
-// t-3 derives them.
+// t-3 derives them. spec-593 t-1: what still needs a reason (pending-reasons.ts) is a column
+// of the same head read (scopeRowsSql, the SQL the list runs), so the count and the entries
+// cost no statement of their own and agree with the list's count.
 
 import { and, asc, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
@@ -88,6 +90,7 @@ import {
   type StageMember,
 } from "./stage-reads.js";
 import { pauseEventSql, toMilestonePause, type PauseEvent } from "./list-reads.js";
+import { pendingFromScopeRows, scopeRowsSql, type PendingChange, type ScopeRow } from "./pending-reasons.js";
 import {
   DONE_BEFORE_START_TEXT,
   daysToTarget,
@@ -134,6 +137,7 @@ export type {
   MilestoneTagRef,
 } from "./list-reads.js";
 export type { CoveringVerification, DoneRecordRows, MilestoneAcAcceptanceKind } from "./text.js";
+export type { PendingChange, PendingChangeKind } from "./pending-reasons.js";
 export type { MilestoneAcCoveringSpec, MilestoneAcEvidenceNote, MilestoneAcView } from "./ac-reads.js";
 
 // ── constants ───────────────────────────────────────────────────────────────
@@ -265,6 +269,12 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "s
   signOff: MilestoneSignOffView | null;
   /** spec-591 dec-10: the frozen record and its words, in Done only. */
   done: MilestoneDoneView | null;
+  /**
+   * spec-593 dec-4, dec-5: the changes still needing a reason, newest first, at most one
+   * per Spec (pendingReasonCount is their count); [] in Plan and Done. MCP's "Needs a
+   * reason" block renders them by Spec, never by eventId (std-10).
+   */
+  pendingReasons: PendingChange[];
 }
 
 export interface MilestoneHistoryPage {
@@ -341,6 +351,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     compareBoardOrder({ id: a.id, boardKey: a.boardKey ?? "" }, { id: b.id, boardKey: b.boardKey ?? "" }),
   );
   const paused = toMilestonePause(head.pausedAt, head.pauseEvent, now);
+  const pendingReasons = pendingFromScopeRows(head.id, head.scopeRows);
   return {
     id: head.id,
     handle: head.handle,
@@ -375,8 +386,8 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     paused,
     // dec-6: in board order, as the list's; [] when the milestone is not paused.
     unpausedSpecs: paused ? specs.filter((s) => s.phase !== "done" && s.pausedAt === null).map((s) => s.handle) : [],
-    // spec-593 t-1 replaces this with pending-reasons' count, read in this same transaction.
-    pendingReasonCount: 0,
+    pendingReasonCount: pendingReasons.length,
+    pendingReasons,
   };
 }
 
@@ -384,7 +395,8 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
 // owner as null when the left join finds no user. done_at and done_record are the current
 // completion (dec-10): the Done record is this one row. spec-592: the milestone's own
 // paused_at and, only while it is set, its current pause (pauseEventSql, the list's SQL) as
-// a column of this same statement.
+// a column of this same statement. spec-593: its scope rows since Start, the input to
+// what still needs a reason (scopeRowsSql), as one more column.
 async function readHead(tx: Db, memexId: string, milestoneId: string) {
   const [row] = await tx
     .select({
@@ -406,6 +418,13 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
         milestoneId: sql`${milestones.documentId}`,
         tagId: sql`${milestones.tagId}`,
         pausedAt: sql`${documents.pausedAt}`,
+      })})`,
+      scopeRows: sql<ScopeRow[] | null>`(${scopeRowsSql({
+        memexId: sql`${milestones.memexId}`,
+        milestoneId: sql`${milestones.documentId}`,
+        stage: sql`${milestones.stage}`,
+        startedAt: sql`${milestones.startedAt}`,
+        archivedAt: sql`${documents.archivedAt}`,
       })})`,
       tag: { id: tags.id, scope: tags.scope, value: tags.value },
       owner: { userId: users.id, name: users.name, avatarLabel: users.avatarLabel, avatarColor: users.avatarColor },
