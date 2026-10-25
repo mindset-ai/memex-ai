@@ -17,13 +17,15 @@
 //   phaseHistoryApplies(memexId, specId)
 //     Before the write, outside any transaction, and only for a Spec whose status is
 //     actually changing: whether its phase change would be recorded at all. ONE indexed
-//     statement (document_tags (memex_id, doc_id) → milestones (memex_id, tag_id), tag_id
-//     UNIQUE, joined to the switch). The ordinary status path opens a transaction only
+//     statement, tag-binding.ts's bindingsOfSpecWhenEnabled (the Spec's tags → the
+//     milestones bound to them, joined to the switch). The ordinary status path opens a transaction only
 //     when this says yes (dec-4): a non-member Spec, or any Spec in a Memex with the
 //     switch off, keeps the plain one-statement UPDATE it had before.
 //
 //   recordSpecPhaseChange(tx, change)
-//     Inside the status write's transaction, after its UPDATE of the Spec's documents row:
+//     Inside the status write's transaction, after its UPDATE of the Spec's documents row,
+//     with `from` the status the caller read under that row's lock (so two racing moves
+//     can't record a wrong `from`; a "change" to the phase it already had writes nothing):
 //     re-reads the same lookup through `tx` (so a Spec that left its milestone, or a switch
 //     turned off, between the check and the write records nothing) and inserts ONE
 //     `spec_phase_changed` row per milestone found — a Spec carries at most one bound tag,
@@ -53,14 +55,20 @@
 // of the race, on the day of the join. The reverse (it left in between) is caught by the
 // re-read inside the transaction.
 //
-// LOCKS (std-39 cl-2). The caller's UPDATE takes the Spec's documents row (FOR NO KEY
-// UPDATE); a tag write on this Spec locks the same row first (lockSpecRow in
-// services/tags.ts), so by the time the re-read runs, any tag write on the Spec has
-// committed and is seen. No advisory lock: createMilestone's exclusive tag-scope lock
-// guards which Specs it records as joined, and a phase change neither joins nor leaves.
-// The INSERT's FK checks take KEY SHARE on the milestone's documents and milestones rows,
-// compatible with the FOR NO KEY UPDATE every milestone write takes (write-context.ts
-// lockMilestone), so no cycle forms — the archive-history.ts precedent.
+// ONE reader of the binding rule. Which milestones a Spec belongs to is tag-binding.ts's;
+// this file has no query of its own over tags or milestones (the archive-history.ts rule).
+//
+// LOCKS (std-39 cl-2). The caller locks the Spec's documents row (FOR NO KEY UPDATE, its
+// read of the old status, then its UPDATE); a tag write on this Spec locks the same row
+// first (lockSpecRow in services/tags.ts), so by the time the re-read runs, any tag write
+// on the Spec has committed and is seen. No advisory lock: createMilestone's exclusive
+// tag-scope lock guards which Specs it records as joined, and a phase change neither
+// joins nor leaves. The INSERT's FK checks take KEY SHARE on: the milestones row, through
+// (milestone_id, memex_id) → milestones (document_id, memex_id), compatible with the FOR
+// NO KEY UPDATE every milestone write takes (write-context.ts lockMilestone); the Spec's
+// documents row through spec_id, which this transaction already holds; the memexes row
+// through memex_id; and the actor's users row. None of them is taken FOR UPDATE by a
+// milestone write, so no cycle forms — the archive-history.ts precedent.
 //
 // BUS (std-8). No key of its own: the row rides the status change's document/updated and
 // document/status_changed keys, which updateDocStatus already emits through mutate().
@@ -72,17 +80,17 @@
 // A separate file from the barrel (index.ts), as archive-history.ts is: documents.ts
 // imports it directly, and it reaches nothing that imports documents.ts, so no cycle.
 
-import { and, eq } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documentTags, documents, memexes, milestoneEvents, milestones } from "../../db/schema.js";
+import { milestoneEvents } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
+import { bindingsOfSpecWhenEnabled } from "./tag-binding.js";
 import { eventRow, type Tx } from "./write-context.js";
 
 /** The phase change the document service is about to write (or has just written). */
-export interface SpecPhaseChange {
+interface SpecPhaseChange {
   readonly memexId: string;
   readonly spec: { readonly id: string; readonly handle: string };
-  /** documents.status before the move. */
+  /** documents.status before the move, as read under the Spec row's lock. */
   readonly from: string;
   /** documents.status after the move. */
   readonly to: string;
@@ -98,26 +106,9 @@ export interface PhaseValue {
 }
 
 /** A milestone the change was recorded for. */
-export interface PhaseRecordedFor {
+interface PhaseRecordedFor {
   readonly milestoneId: string;
   readonly handle: string;
-}
-
-type Reader = Pick<Tx, "select">;
-
-/**
- * The milestones whose bound tag the Spec carries, in a Memex with Milestones switched
- * on. ONE statement: document_tags by (memex_id, doc_id), milestones by its UNIQUE tag_id,
- * the milestone's documents row for its handle, and the Memex's switch.
- */
-async function recordingMilestones(reader: Reader, memexId: string, specId: string): Promise<PhaseRecordedFor[]> {
-  return reader
-    .select({ milestoneId: milestones.documentId, handle: documents.handle })
-    .from(documentTags)
-    .innerJoin(milestones, and(eq(milestones.memexId, documentTags.memexId), eq(milestones.tagId, documentTags.tagId)))
-    .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .innerJoin(memexes, and(eq(memexes.id, documentTags.memexId), eq(memexes.milestonesEnabled, true)))
-    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, specId)));
 }
 
 /**
@@ -125,7 +116,7 @@ async function recordingMilestones(reader: Reader, memexId: string, specId: stri
  * and Milestones is on. One indexed statement, outside any transaction (see the contract).
  */
 export async function phaseHistoryApplies(memexId: string, specId: string): Promise<boolean> {
-  const found = await runWithMemexId(memexId, () => recordingMilestones(db, memexId, specId));
+  const found = await runWithMemexId(memexId, () => bindingsOfSpecWhenEnabled(db, memexId, specId));
   return found.length > 0;
 }
 
@@ -136,7 +127,7 @@ export async function phaseHistoryApplies(memexId: string, specId: string): Prom
  */
 export async function recordSpecPhaseChange(tx: Tx, change: SpecPhaseChange): Promise<readonly PhaseRecordedFor[]> {
   if (change.from === change.to) return [];
-  const found = await recordingMilestones(tx, change.memexId, change.spec.id);
+  const found = await bindingsOfSpecWhenEnabled(tx, change.memexId, change.spec.id);
   if (found.length === 0) return [];
   if (!change.ctx.channel) {
     // Thrown inside the transaction, so the status change rolls back with it (std-32).
@@ -153,5 +144,5 @@ export async function recordSpecPhaseChange(tx: Tx, change: SpecPhaseChange): Pr
     }),
   );
   await tx.insert(milestoneEvents).values(rows);
-  return found;
+  return found.map((m) => ({ milestoneId: m.milestoneId, handle: m.handle }));
 }

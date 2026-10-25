@@ -24,7 +24,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, sqlClient } from "../../db/connection.js";
 import { documents, memexes, milestoneEvents, specLifecycleEvents } from "../../db/schema.js";
@@ -147,6 +147,60 @@ async function recordStatements<T>(fn: () => Promise<T>): Promise<{ result: T; s
 const statusUpdates = (statements: readonly Recorded[]) =>
   statements.filter((s) => /^\s*update "documents" set "status"/i.test(s.text));
 
+/**
+ * Another move of the Spec, held open: it updates the status in its own transaction and
+ * commits only on release(). Lets a test make updateDocStatus race it deterministically.
+ */
+function heldMove(specId: string, status: string): { release: () => void; committed: Promise<void> } {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const committed = db.transaction(async (tx) => {
+    await tx.update(documents).set({ status }).where(eq(documents.id, specId));
+    await gate;
+  });
+  return { release, committed };
+}
+
+/** Poll (std-37) until a backend waits on a row lock held on `specId`'s documents row. */
+async function untilSomeoneWaitsOn(specId: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = (await db.execute(
+      sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query ILIKE ${"%documents%"} AND state = 'active'`,
+    )) as unknown as Array<{ n: number }>;
+    if ((rows[0]?.n ?? 0) > 0) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`nothing waited on ${specId}'s row lock within 5s`);
+}
+
+/** Run updateDocStatus while another move of the same Spec holds its row, then let that one commit first. */
+async function raceAfter(spec: FixtureSpec, other: string, to: string): Promise<void> {
+  const held = heldMove(spec.id, other);
+  // Let the held UPDATE take the row before this move reads.
+  await untilRowLocked(spec.id);
+  const move = updateDocStatus(fx.memexId, spec.id, to, { ctx });
+  await untilSomeoneWaitsOn(spec.id);
+  held.release();
+  await held.committed;
+  await move;
+}
+
+/** Poll until the Spec's documents row is locked by an open transaction. */
+async function untilRowLocked(specId: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = (await db.execute(
+      sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction' AND query ILIKE ${"%update \"documents\"%"}`,
+    )) as unknown as Array<{ n: number }>;
+    if ((rows[0]?.n ?? 0) > 0) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`no open transaction held ${specId}'s row within 5s`);
+}
+
 const touchesMilestones = (s: Recorded) => /"milestones"|"milestone_events"/.test(s.text);
 
 describe("a member Spec's phase change is milestone history (spec-592 dec-4)", () => {
@@ -236,6 +290,29 @@ describe("a member Spec's phase change is milestone history (spec-592 dec-4)", (
     await expect(updateDocStatus(fx.memexId, spec.id, "verify", { ctx: badCtx })).rejects.toThrow();
 
     expect(await statusOf(spec.id)).toBe("build");
+    expect(await phaseRowsOf(ms.id)).toEqual([]);
+  });
+
+  it("two racing moves: `from` is the status read under the row lock, not the stale pre-read", async () => {
+    tagAc(AC12);
+    const { ms, spec } = await memberSpec("build");
+
+    // Another move takes build → specify and commits while this build → verify waits.
+    await raceAfter(spec, "specify", "verify");
+
+    expect(await statusOf(spec.id)).toBe("verify");
+    const rows = await phaseRowsOf(ms.id);
+    expect(rows.map((r) => [r.fromValue, r.toValue])).toEqual([[{ phase: "specify" }, { phase: "verify" }]]);
+  });
+
+  it("two racing moves to the same phase: the second records no non-change", async () => {
+    tagAc(AC12);
+    const { ms, spec } = await memberSpec("build");
+
+    // Another move already took it to verify; this build → verify finds it there.
+    await raceAfter(spec, "verify", "verify");
+
+    expect(await statusOf(spec.id)).toBe("verify");
     expect(await phaseRowsOf(ms.id)).toEqual([]);
   });
 
