@@ -178,12 +178,11 @@ describe('spec-592 t-9: what each dialog offers (ac-18)', () => {
   });
 });
 
-describe('spec-592 t-9: where Pause milestone and Unpause are offered (ac-3, ac-19)', () => {
+describe('spec-592 t-9: where Pause milestone and Unpause are offered (ac-3)', () => {
   const PAUSED = { at: '2026-10-14T09:30:00.000Z', byName: null, reason: 'Waiting', text: 'Paused 14 Oct: Waiting', specs: [] };
 
   it('Pause milestone: Plan, In progress and Sign off; never Done or archived', () => {
     tagAc(AC(3));
-    tagAc(AC(19));
     expect(['plan', 'in_progress', 'sign_off'].map((stage) => offersPause({ stage: stage as 'plan', paused: null }))).toEqual([true, true, true]);
     expect(offersPause({ stage: 'done', paused: null })).toBe(false);
     expect(offersPause({ stage: 'plan', archivedAt: '2026-10-20T09:00:00.000Z', paused: null })).toBe(false);
@@ -191,7 +190,6 @@ describe('spec-592 t-9: where Pause milestone and Unpause are offered (ac-3, ac-
 
   it('Unpause: whenever paused, Done and archived included; never when not paused', () => {
     tagAc(AC(3));
-    tagAc(AC(19));
     expect(offersUnpause({ stage: 'done', paused: PAUSED })).toBe(true);
     expect(offersUnpause({ stage: 'plan', archivedAt: '2026-10-20T09:00:00.000Z', paused: PAUSED })).toBe(true);
     expect(offersUnpause({ stage: 'in_progress', paused: PAUSED })).toBe(true);
@@ -246,6 +244,8 @@ describe('spec-592 t-9: the reason and the act (ac-3)', () => {
     await user.paste('x'.repeat(281));
     expect(screen.getByTestId('milestone-pause-reason-count')).toHaveTextContent('281/280');
     expect(screen.getByTestId('milestone-pause-reason-hint')).toHaveTextContent('kept on the milestone');
+    // The hint and the count describe the field.
+    expect(field).toHaveAccessibleDescription('kept on the milestone 281/280');
     await user.click(screen.getByRole('button', { name: 'Pause milestone' }));
     expect(screen.getByRole('alert')).toHaveTextContent('A reason must be at most 280 characters.');
     expect(pauseMilestone).not.toHaveBeenCalled();

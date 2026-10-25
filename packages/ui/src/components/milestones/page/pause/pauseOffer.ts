@@ -32,12 +32,6 @@ export function unpauseOffer(milestone: OfferSource): OfferedSpec[] {
   });
 }
 
-/** dec-6: "2 Specs aren't paused: spec-441, spec-442" / "1 Spec isn't paused: spec-441". */
-export function notPausedText(handles: readonly string[]): string {
-  const lead = handles.length === 1 ? "1 Spec isn't paused" : `${handles.length} Specs aren't paused`;
-  return `${lead}: ${handles.join(', ')}`;
-}
-
 type PauseState = { stage: MilestoneDetail['stage']; archivedAt?: string | null; paused: MilestoneDetail['paused'] };
 
 /**

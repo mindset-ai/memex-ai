@@ -62,11 +62,13 @@ function item(n: number, overrides: Partial<MilestoneListItem> = {}): MilestoneL
 }
 
 function renderList(items: MilestoneListItem[], canWrite = true) {
+  const onChanged = vi.fn();
   render(
     <MemoryRouter>
-      <MilestoneList items={items} canWrite={canWrite} onMove={vi.fn()} />
+      <MilestoneList items={items} canWrite={canWrite} onMove={vi.fn()} onChanged={onChanged} />
     </MemoryRouter>,
   );
+  return { onChanged };
 }
 
 const ticked = () =>
@@ -95,8 +97,8 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
       }),
     );
     pauseMilestone.mockResolvedValueOnce({ id: 'id-2', handle: 'ms-2', pausedAt: PAUSE.at, event: null, specs: [], skipped: [], unpausedSpecs: [] });
-    renderList([item(1), item(2), item(3)]);
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 2' }));
+    const { onChanged } = renderList([item(1), item(2), item(3)]);
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 2' }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
       'Move to top',
@@ -113,6 +115,22 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Pause milestone' }));
     expect(pauseMilestone).toHaveBeenCalledWith('ms-2', { reason: 'Waiting', specs: ['spec-11', 'spec-13'] });
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The list is read again for its own act, not only on the bus's echo.
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    // Focus is back on the row's ⋯ button, which stays.
+    expect(screen.getByRole('button', { name: 'Actions for Milestone 2' })).toHaveFocus();
+  });
+
+  it('Cancel reads nothing again', async () => {
+    tagAc(AC(3));
+    const user = userEvent.setup();
+    fetchMilestone.mockResolvedValueOnce(milestoneDetail({ handle: 'ms-1', title: 'Milestone 1' }));
+    const { onChanged } = renderList([item(1), item(2)]);
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Pause milestone' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('a paused row offers Unpause, whose dialog offers the Specs paused with it', async () => {
@@ -129,7 +147,7 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
       }),
     );
     renderList([item(1, { paused: PAUSE, unpausedSpecs: ['spec-13'] }), item(2)]);
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 1' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
     expect(screen.queryByRole('menuitem', { name: 'Pause milestone' })).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Unpause' }));
     expect(screen.getByRole('dialog', { name: 'Unpause ms-1: Milestone 1?' })).toBeInTheDocument();
@@ -141,7 +159,7 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     tagAc(AC(3));
     const user = userEvent.setup();
     renderList([item(1)]);
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 1' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Pause milestone']);
   });
 
@@ -150,7 +168,7 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     const user = userEvent.setup();
     fetchMilestone.mockReturnValueOnce(new Promise(() => {}));
     renderList([item(1), item(2)]);
-    screen.getByRole('button', { name: 'Re-order Milestone 1' }).focus();
+    screen.getByRole('button', { name: 'Actions for Milestone 1' }).focus();
     await user.keyboard('{Enter}');
     await user.keyboard('{End}');
     expect(screen.getByRole('menuitem', { name: 'Pause milestone' })).toHaveFocus();
@@ -164,7 +182,7 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     const user = userEvent.setup();
     fetchMilestone.mockRejectedValueOnce(new Error('Network down'));
     renderList([item(1), item(2)]);
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 1' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
     await user.click(screen.getByRole('menuitem', { name: 'Pause milestone' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Network down');
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Pause milestone' })).toBeDisabled();
@@ -172,19 +190,18 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
 
   it('a paused Done row still offers Unpause; an unpaused Done row offers no Pause (dec-5 §3)', async () => {
     tagAc(AC(3));
-    tagAc(AC(19));
     const user = userEvent.setup();
     renderList([item(1, { stage: 'done', paused: PAUSE }), item(2, { stage: 'done' })]);
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 1' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Unpause']);
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Re-order Milestone 2' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Milestone 2' }));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move to top', 'Move up']);
   });
 
   it('a read-only visitor gets no menu at all', () => {
     tagAc(AC(3));
     renderList([item(1), item(2)], false);
-    expect(screen.queryByRole('button', { name: /Re-order/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
   });
 });

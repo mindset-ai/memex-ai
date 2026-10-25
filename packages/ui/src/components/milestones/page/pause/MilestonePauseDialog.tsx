@@ -172,6 +172,7 @@ export function MilestonePauseDialog({ mode, milestone, offer, ticked, onClose, 
   const fieldId = `milestone-${mode}-reason`;
   const errorId = `${fieldId}-error`;
   const countId = `${fieldId}-count`;
+  const hintId = `${fieldId}-hint`;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -225,10 +226,12 @@ export function MilestonePauseDialog({ mode, milestone, offer, ticked, onClose, 
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             aria-invalid={fieldError ? true : undefined}
-            aria-describedby={fieldError ? `${errorId} ${countId}` : countId}
+            aria-describedby={fieldError ? `${errorId} ${hintId} ${countId}` : `${hintId} ${countId}`}
           />
           <p className="flex justify-between gap-3 text-xs text-muted">
-            <span data-testid="milestone-pause-reason-hint">kept on the milestone</span>
+            <span id={hintId} data-testid="milestone-pause-reason-hint">
+              kept on the milestone
+            </span>
             <span id={countId} data-testid="milestone-pause-reason-count" className="tabular-nums">
               {reason.length}/{PAUSE_REASON_MAX_LENGTH}
             </span>

@@ -21,10 +21,12 @@
 //
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
 //
-// spec-592 t-9 (Design & UX § Pausing a milestone; ac-3): each writer's ⋯ menu also offers
-// Pause milestone (Unpause while paused, whatever its stage) after the move items. The dialog is held here, not
-// on the page: it fetches the milestone's detail for its Spec offer (RowPauseDialog), and the
-// list refreshes itself on the bus's milestone/paused | unpaused event (useMilestoneList).
+// spec-592 t-9 (Design & UX § Pausing a milestone; ac-3): each writer's ⋯ menu ("Actions
+// for <title>": it holds more than moves now) also offers Pause milestone, or Unpause while
+// paused whatever its stage, after the move items. The dialog is held here, not on the page:
+// it fetches the milestone's detail for its Spec offer (RowPauseDialog). After the act the
+// list is read again (`onChanged`), so the row is fresh even if the bus's milestone/paused
+// echo is lost; the echo refreshes every other open view (std-8).
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { MilestoneListItem, MilestonePauseMode, MilestoneRankTarget } from '../../../api/milestones';
@@ -39,6 +41,8 @@ export interface MilestoneListProps {
   /** False for a read-only visitor: no drag handles, no ⋯ menus. */
   canWrite: boolean;
   onMove: (item: MilestoneListItem, target: MilestoneRankTarget) => void;
+  /** Read the list again after a row's pause or unpause (spec-592 t-9). */
+  onChanged?: () => void;
 }
 
 /** Gap `i` is above row `i`, gap `i + 1` below it. A drag with no pointer position reads as the lower half. */
@@ -47,7 +51,7 @@ function gapOf(e: DragEvent<HTMLElement>, i: number): number {
   return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
 }
 
-export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
+export function MilestoneList({ items, canWrite, onMove, onChanged }: MilestoneListProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -142,7 +146,7 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
 
   const menuFor = (item: MilestoneListItem, i: number) => (
     <RowMoveMenu
-      label={`Re-order ${item.title}`}
+      label={`Actions for ${item.title}`}
       canMoveUp={i > 0}
       canMoveDown={i < items.length - 1}
       actions={pauseActionsFor(item)}
@@ -198,6 +202,10 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
           mode={pausing.mode}
           milestone={{ handle: pausing.item.handle, title: pausing.item.title }}
           onClose={() => setPausing(null)}
+          onDone={() => {
+            setPausing(null);
+            onChanged?.();
+          }}
         />
       )}
     </div>

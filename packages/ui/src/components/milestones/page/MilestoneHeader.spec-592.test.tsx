@@ -5,7 +5,7 @@
 //          "Pause them" opens the pause dialog with exactly those ticked (dec-6).
 //   ac-3   Pause milestone / Unpause in the header's actions, none for read-only visitors;
 //          Pause milestone hidden on Done and archived milestones, Unpause shown whenever
-//          paused, Done and archived included (ac-19: unpausing is never refused).
+//          paused, Done and archived included (dec-5 §3: unpausing is never refused).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -134,6 +134,18 @@ describe("spec-592 t-9: the Specs that aren't paused (ac-21, dec-6)", () => {
     expect(ticked()).toEqual(['spec-41', 'spec-42']);
   });
 
+  it('after Pause them, focus lands on the Unpause button, which survives the re-read', async () => {
+    tagAc(AC(21));
+    const user = userEvent.setup();
+    pauseMilestone.mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', pausedAt: PAUSE.at, event: null, specs: ['spec-41', 'spec-42'], skipped: [], unpausedSpecs: [] });
+    renderHeader(paused());
+    await user.click(screen.getByRole('button', { name: 'Pause them' }));
+    await user.type(screen.getByLabelText('Reason'), 'These too');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Pause milestone' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Unpause' })).toHaveFocus();
+  });
+
   it('a read-only visitor sees the line without Pause them', () => {
     tagAc(AC(21));
     renderHeader(paused(), false);
@@ -195,7 +207,6 @@ describe('spec-592 t-9: Pause milestone and Unpause in the header (ac-3)', () =>
 
   it('a paused Done milestone still offers Unpause (dec-5 §3), but not Pause milestone or Pause them', async () => {
     tagAc(AC(3));
-    tagAc(AC(19));
     const user = userEvent.setup();
     unpauseMilestone.mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', pausedAt: null, event: null, specs: [], skipped: [], unpausedSpecs: [] });
     const { onChanged } = renderHeader(paused({ stage: 'done' }));
@@ -206,11 +217,13 @@ describe('spec-592 t-9: Pause milestone and Unpause in the header (ac-3)', () =>
     await user.click(screen.getByRole('button', { name: 'Unpause milestone' }));
     expect(unpauseMilestone).toHaveBeenCalledWith('ms-4', { reason: 'Shipped', specs: ['spec-11'] });
     expect(onChanged).toHaveBeenCalled();
+    // The Unpause button goes once the page re-reads (nothing is offered on Done), so focus
+    // goes to the title, a target that stays.
+    expect(screen.getByRole('heading', { level: 1, name: 'Spring launch' })).toHaveFocus();
   });
 
   it('a paused archived milestone still offers Unpause, but not Pause them', () => {
     tagAc(AC(3));
-    tagAc(AC(19));
     renderHeader(paused({ archivedAt: '2026-10-20T09:00:00.000Z' }));
     expect(screen.getByRole('button', { name: 'Unpause' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pause milestone' })).toBeNull();

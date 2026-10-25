@@ -171,9 +171,16 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
   const started = milestone.stage !== 'plan';
   const { owner, assignees } = people;
   const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
-  const pause = usePauseDialog(milestone, onChanged);
   const canPause = canWrite && offersPause(milestone);
   const canUnpause = canWrite && offersUnpause(milestone);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  // After an act, focus a target that survives the re-read: the Pause / Unpause button where a
+  // pause stays offered (it is one element whose words change), else the title — after Pause
+  // them or an Unpause on a Done or archived milestone, the trigger itself goes.
+  const pause = usePauseDialog(milestone, onChanged, () =>
+    (canPause && actionRef.current ? actionRef.current : titleRef.current)?.focus(),
+  );
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
@@ -260,17 +267,33 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       </div>
 
       <div data-testid="milestone-header-title-row" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-bold text-heading">{milestone.title}</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-bold text-heading focus:outline-hidden">
+          {milestone.title}
+        </h1>
         {started && <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />}
         {milestone.paused && <PausedTitlePill paused={milestone.paused} />}
         {(canUnpause || (canPause && !milestone.paused)) && (
           <span className="ml-auto">
             {canUnpause ? (
-              <Button type="button" variant="secondary" size="sm" onClick={() => pause.open({ mode: 'unpause' })} data-testid="milestone-unpause-button">
+              <Button
+                ref={actionRef}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => pause.open({ mode: 'unpause' })}
+                data-testid="milestone-unpause-button"
+              >
                 Unpause
               </Button>
             ) : (
-              <Button type="button" variant="secondary" size="sm" onClick={() => pause.open({ mode: 'pause' })} data-testid="milestone-pause-button">
+              <Button
+                ref={actionRef}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => pause.open({ mode: 'pause' })}
+                data-testid="milestone-pause-button"
+              >
                 Pause milestone
               </Button>
             )}

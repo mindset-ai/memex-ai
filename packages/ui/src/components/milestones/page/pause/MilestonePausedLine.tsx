@@ -9,7 +9,12 @@
 
 import type { MilestonePause } from '../../../../api/milestones';
 import { WarnPill } from '../../WarnPill';
-import { notPausedText } from './pauseOffer';
+
+/** dec-6: "2 Specs aren't paused: spec-441, spec-442" / "1 Spec isn't paused: spec-441". */
+function notPausedText(handles: readonly string[]): string {
+  const lead = handles.length === 1 ? "1 Spec isn't paused" : `${handles.length} Specs aren't paused`;
+  return `${lead}: ${handles.join(', ')}`;
+}
 
 export function PausedTitlePill({ paused }: { paused: MilestonePause }) {
   const rest = paused.text.replace(/^Paused\s+/, '');

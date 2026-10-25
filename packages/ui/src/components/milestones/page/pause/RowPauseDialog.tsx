@@ -1,7 +1,8 @@
 // spec-592 t-9 — the pause / unpause dialog opened from a Milestones row's ⋯ menu. The list
 // row carries no Spec list, so the dialog fetches the milestone's detail for its offer (one
 // read, only when the dialog opens — Design & UX § Pausing a milestone). After the act the
-// list refreshes itself on the bus's milestone/paused | unpaused event (useMilestoneList, std-8).
+// caller reads the list again (`onDone`); the bus's milestone/paused | unpaused event (std-8)
+// refreshes every other open view.
 
 import { useEffect, useState } from 'react';
 import { fetchMilestone, type MilestonePauseMode } from '../../../../api/milestones';
@@ -13,9 +14,11 @@ export interface RowPauseDialogProps {
   mode: MilestonePauseMode;
   milestone: { handle: string; title: string };
   onClose: () => void;
+  /** The act committed; the caller closes the dialog and reads the list again. */
+  onDone: () => void;
 }
 
-export function RowPauseDialog({ mode, milestone, onClose }: RowPauseDialogProps) {
+export function RowPauseDialog({ mode, milestone, onClose, onDone }: RowPauseDialogProps) {
   const [offer, setOffer] = useState<SpecOffer>({ status: 'loading' });
   const { handle } = milestone;
 
@@ -33,5 +36,5 @@ export function RowPauseDialog({ mode, milestone, onClose }: RowPauseDialogProps
     };
   }, [handle, mode]);
 
-  return <MilestonePauseDialog mode={mode} milestone={milestone} offer={offer} onClose={onClose} onDone={onClose} />;
+  return <MilestonePauseDialog mode={mode} milestone={milestone} offer={offer} onClose={onClose} onDone={onDone} />;
 }
