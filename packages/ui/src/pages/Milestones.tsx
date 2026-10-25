@@ -244,7 +244,13 @@ export function Milestones() {
               <MilestoneList
                 items={filter.visible}
                 canWrite={canWrite}
-                onMove={(item, target) => void ranking.move(item, target)}
+                // While filtered, Move to top means the top of the visible list, as every other move is relative to the visible rows.
+                onMove={(item, target) =>
+                  void ranking.move(
+                    item,
+                    filter.stage && 'top' in target && filter.visible[0] ? { before: filter.visible[0].handle } : target,
+                  )
+                }
               />
             )}
           </>

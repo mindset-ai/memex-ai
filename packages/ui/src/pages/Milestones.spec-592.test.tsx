@@ -146,6 +146,8 @@ const label = (key: string) => MILESTONE_STAGES.find((s) => s.key === key)!.labe
 beforeEach(() => {
   vi.clearAllMocks();
   access.canWrite = true;
+  // Every test owns its rank reply: a write that never settles, so the optimistic order stays on screen (std-37).
+  api.rankMilestone.mockReturnValue(new Promise(() => {}));
   api.fetchMilestoneList.mockImplementation(
     async (): Promise<MilestoneList> => ({ stage: null, items: priorities(), doneCount: 0 }),
   );
@@ -269,7 +271,6 @@ function dragOnto(from: number, on: number, half: 'upper' | 'lower') {
 describe('spec-592 t-8: re-ranking while filtered', () => {
   it('a drag ranks against the visible neighbour, and the optimistic order keeps whole-list numbers (ac-24)', async () => {
     tagAc(AC(24));
-    api.rankMilestone.mockReturnValue(new Promise(() => {}));
     renderPage('/milestones?stage=plan');
     await waitFor(() => expect(rows()).toHaveLength(3));
 
@@ -283,7 +284,6 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
 
   it('a drag past hidden rows ranks after the visible row it was dropped below (ac-24)', async () => {
     tagAc(AC(24));
-    api.rankMilestone.mockReturnValue(new Promise(() => {}));
     renderPage('/milestones?stage=in_progress');
     await waitFor(() => expect(rows()).toHaveLength(2));
 
@@ -297,7 +297,6 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
   it('the ⋯ menu moves up past the visible row above, skipping hidden ones (ac-24)', async () => {
     tagAc(AC(24));
     const user = userEvent.setup();
-    api.rankMilestone.mockReturnValue(new Promise(() => {}));
     renderPage('/milestones?stage=in_progress');
     await waitFor(() => expect(rows()).toHaveLength(2));
 
@@ -306,6 +305,32 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-4', { before: 'ms-1' });
     expect(rowTitles()).toEqual(['Lantern payouts', 'Northwind launch']);
     expect(rowRanks()).toEqual(['1', '2']);
+  });
+
+  it('Move to top ranks before the first visible row, not the top of the whole list (ac-24)', async () => {
+    tagAc(AC(24));
+    const user = userEvent.setup();
+    renderPage('/milestones?stage=plan');
+    await waitFor(() => expect(rows()).toHaveLength(3));
+
+    // Juniper export (#5), the last Plan row; In progress #1 sits above every Plan row, hidden.
+    await user.click(within(rows()[2]!).getByRole('button', { name: 'Re-order Juniper export' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move to top' }));
+    expect(api.rankMilestone).toHaveBeenCalledWith('ms-5', { before: 'ms-2' });
+    expect(rowTitles()).toEqual(['Juniper export', 'Harbour billing', 'Quarry search']);
+    expect(rowRanks()).toEqual(['2', '3', '4']);
+  });
+
+  it('Move to top with no stage chosen still ranks top (ac-24)', async () => {
+    tagAc(AC(24));
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    await user.click(within(rows()[4]!).getByRole('button', { name: 'Re-order Juniper export' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move to top' }));
+    expect(api.rankMilestone).toHaveBeenCalledWith('ms-5', { top: true });
+    expect(rowRanks()).toEqual(['1', '2', '3', '4', '5']);
+    expect(rowTitles()[0]).toBe('Juniper export');
   });
 
   it('the first visible row offers no move up, though rows above it are hidden (ac-24)', async () => {

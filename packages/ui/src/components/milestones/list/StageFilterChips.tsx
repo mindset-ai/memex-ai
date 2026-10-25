@@ -15,12 +15,13 @@
 // history entry as the tabs do), so a reload, a link or a return to the page keeps it.
 // All removes the parameter; an unknown value, or `done`, reads as All.
 //
-// The chip style is the app's filter chip (pulse/ClientChip): the same selected and
-// unselected tokens, with aria-pressed.
+// The chip style is the app's filter chip (ui/filterChip, shared with pulse/ClientChip),
+// with aria-pressed.
 
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MILESTONE_STAGES, type MilestoneListItem, type MilestoneStage } from '../../../api/milestones';
+import { filterChipClassName } from '../../ui/filterChip';
 
 type FilterStage = Exclude<MilestoneStage, 'done'>;
 
@@ -76,11 +77,7 @@ function Chip({ label, count, pressed, onClick, testId }: {
       aria-pressed={pressed}
       onClick={onClick}
       data-testid={testId}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus:outline-hidden focus-visible:ring-1 focus-visible:ring-edge-strong ${
-        pressed
-          ? 'border-edge-strong bg-selected text-primary'
-          : 'border-edge bg-input text-secondary hover:text-primary hover:bg-overlay'
-      }`}
+      className={filterChipClassName(pressed)}
     >
       {label} <span className="tabular-nums text-muted">{count}</span>
     </button>
