@@ -201,13 +201,23 @@ function scanOf(plan: string, table: string, alias: string): Scan {
  * hard delete has nulled spec_id) is an index probe on the exact instant. And no Seq Scan on
  * milestone_events anywhere.
  */
-async function expectScopeRowsIndexed(stmt: Captured, targets: readonly string[] = [RANGE_IDX, SPEC_IDX]) {
+async function expectScopeRowsIndexed(
+  stmt: Captured,
+  targets: readonly string[] = [RANGE_IDX, SPEC_IDX],
+  { oneSpec = false }: { oneSpec?: boolean } = {},
+) {
   const { plan, seqScan } = await probe(stmt, targets);
   expect(seqScan, plan).toBe(false);
   const e = scanOf(plan, "milestone_events", "pr_e");
-  expect(e.index, plan).toBe(RANGE_IDX);
-  expect(e.cond, plan).toMatch(/\(milestone_id = [\w.]+document_id\)/);
-  expect(e.cond, plan).toMatch(/\(created_at > [\w.]+started_at\)/);
+  if (oneSpec && e.index === SPEC_IDX) {
+    // With one Spec named, the planner may read pr_e by that Spec's id instead (CI's
+    // Postgres does): bounded to the one Spec's rows, so narrower than the range, never wider.
+    expect(e.cond, plan).toMatch(/^Index Cond: \(spec_id = '[0-9a-f-]+'::uuid\)$/);
+  } else {
+    expect(e.index, plan).toBe(RANGE_IDX);
+    expect(e.cond, plan).toMatch(/\(milestone_id = [\w.]+document_id\)/);
+    expect(e.cond, plan).toMatch(/\(created_at > [\w.]+started_at\)/);
+  }
   const o = scanOf(plan, "milestone_events", "pr_o");
   expect(o.index, plan).toBe(SPEC_IDX);
   expect(o.cond, plan).toBe("Index Cond: (spec_id = pr_e.spec_id)");
@@ -291,9 +301,12 @@ describe("spec-593 ac-27: EXPLAIN on the real statements", () => {
   it("the one-Spec read finds its milestones through spec_id, and reads each like the others", async () => {
     tagAc(AC27);
     const { statements } = await capture(() => readPendingForSpec(fx.memexId, mover.id));
-    const plan = await expectScopeRowsIndexed(pendingStatements(statements)[0]);
+    const plan = await expectScopeRowsIndexed(pendingStatements(statements)[0], undefined, { oneSpec: true });
+    // Which of ps and pr_e carries the Spec's id is the planner's call; one of them must,
+    // so the read is bounded by that Spec and never walks the Memex's milestones blind.
     const ps = scanOf(plan, "milestone_events", "ps");
-    expect(ps.index, plan).toBe(SPEC_IDX);
-    expect(ps.cond, plan).toMatch(/^Index Cond: \(spec_id = /);
+    const e = scanOf(plan, "milestone_events", "pr_e");
+    expect([RANGE_IDX, SPEC_IDX], plan).toContain(ps.index);
+    expect([ps, e].some((s) => s.index === SPEC_IDX && /^Index Cond: \(spec_id = /.test(s.cond)), plan).toBe(true);
   });
 });
