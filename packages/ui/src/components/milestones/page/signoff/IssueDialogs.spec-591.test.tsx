@@ -296,13 +296,15 @@ describe('spec-591 — Convert to Spec', () => {
     const { onChanged } = renderView(ISSUE('build'));
     await user.click(screen.getByRole('button', { name: 'Convert to Spec: issue-2' }));
     expect(within(dialog()).getByLabelText('Spec title')).toHaveValue('Retry banner flickers');
-    const picker = within(dialog()).getByLabelText('Milestone');
-    expect(picker).toHaveValue('ms-4');
-    await within(dialog()).findByRole('option', { name: 'Follow-ups · Plan · ms-7' });
+    const picker = within(dialog()).getByRole('combobox', { name: 'Milestone' });
+    expect(picker).toHaveValue('ms-4 · Spring launch · Sign off');
     expect(within(dialog()).queryByLabelText(/reason/i)).not.toBeInTheDocument();
     const confirm = within(dialog()).getByRole('button', { name: 'Create Spec' });
     expect(confirm.className).toContain('bg-btn-primary');
-    await user.selectOptions(picker, 'ms-7');
+    // t-21: the milestone is a search field — search, then pick the match.
+    await user.clear(picker);
+    await user.type(picker, 'ms-7');
+    await user.click(await within(dialog()).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' }));
     await user.click(confirm);
     expect(api.settleMilestoneIssue).toHaveBeenCalledWith('ms-4', REF, {
       spec: { title: 'Retry banner flickers', milestone: 'ms-7' },
