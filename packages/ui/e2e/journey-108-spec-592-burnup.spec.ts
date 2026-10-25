@@ -188,7 +188,7 @@ test(T1, async ({ page, resources }) => {
   const drop = chart.locator(`[data-testid="milestone-burnup-drop"][data-date="${before.range.today}"]`);
   await expect(drop).toHaveCount(1);
   await expect(drop).toContainText("−1");
-  await expect(drop).toHaveAttribute("aria-label", new RegExp(`1 Spec left scope\\. ${digest.handle} Lantern digest left · ${DROP_REASON.replace(/\./g, "\\.")}$`));
+  await expect(drop).toHaveAttribute("aria-label", new RegExp(`1 Spec left scope\\. ${digest.handle} Lantern digest left · ${DROP_REASON.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
   await expect(chart.getByTestId("milestone-burnup-drop")).toHaveCount(1);
 
   // ── 3. Another Spec reaches Verify: the open page's line rises ──────────────

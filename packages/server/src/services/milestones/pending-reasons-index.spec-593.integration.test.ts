@@ -147,6 +147,8 @@ async function probe(stmt: Captured, targets: readonly string[]): Promise<Probe>
     .begin(async (tx) => {
       await tx.unsafe("SET LOCAL enable_seqscan = off");
       for (let i = 0; i < 8; i++) {
+        // Not HTML: this EXPLAINs a statement captured from our own service, with its own bound params.
+        // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format
         const rows = (await tx.unsafe(`EXPLAIN ${stmt.query}`, stmt.params as never[])) as unknown as Array<Record<string, string>>;
         const plan = rows.map((r) => Object.values(r)[0]).join("\n");
         const used = new Set(
