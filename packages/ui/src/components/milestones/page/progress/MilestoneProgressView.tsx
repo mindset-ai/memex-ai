@@ -11,9 +11,11 @@
 // every fresh milestone read the page makes on its bus events (MilestoneBurnupPanel), so
 // no other stage and never the Milestones list reads it (ac-15).
 //
-// spec-591 t-12: Milestone acceptance follows, below Order of work and Scope changes, so
-// covering Specs and evidence keep gathering while the work is built (s-2). s-2 and the
-// prototype name no place for it in this view; it sits after the work it is evidence of.
+// spec-591 t-12: Milestone acceptance shows here too, so covering Specs and evidence keep
+// gathering while the work is built (s-2). t-24 (issue-6): it sits in the left column,
+// directly under Order of work, the work it is evidence of; Scope changes stays alone in
+// the right column. On narrow screens the grid is one column, so the DOM order is the
+// reading order: Order of work, Milestone acceptance, Scope changes.
 //
 // Every fact and the original plan line are the server's text (t-7), shown as sent.
 // The view reads nothing on its own except the history's further pages; it re-reads the
@@ -65,24 +67,28 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
       </div>
       {milestone.stage === 'in_progress' && <MilestoneBurnupPanel milestone={milestone} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
-        <ScopeChanges
-          milestone={milestone}
-          canWrite={canWrite}
-          onChanged={onChanged}
-          showPending={show.requested}
-          onPendingShown={show.done}
-        />
+        <div className="min-w-0 space-y-6">
+          <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />
+          <MilestoneAcs
+            handle={milestone.handle}
+            acs={milestone.acs}
+            canWrite={canWrite}
+            onChanged={onChanged}
+            stage={milestone.stage}
+            specs={milestone.specs}
+            currentUserId={user?.id ?? null}
+          />
+        </div>
+        <div className="min-w-0">
+          <ScopeChanges
+            milestone={milestone}
+            canWrite={canWrite}
+            onChanged={onChanged}
+            showPending={show.requested}
+            onPendingShown={show.done}
+          />
+        </div>
       </div>
-      <MilestoneAcs
-        handle={milestone.handle}
-        acs={milestone.acs}
-        canWrite={canWrite}
-        onChanged={onChanged}
-        stage={milestone.stage}
-        specs={milestone.specs}
-        currentUserId={user?.id ?? null}
-      />
     </div>
   );
 }
