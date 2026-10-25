@@ -58,7 +58,7 @@ SHELL := /bin/bash
 ## The sub-minute guard battery: no database, no network. This is what replaces
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
-check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-comment-citations check-journey-milestone-vocab lint standards-check
+check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-comment-citations check-journey-milestone-vocab check-guidance-refs lint standards-check
 	@test -n "$$(node scripts/ci/workspace-alloc.mjs --all)" || \
 		{ echo "✗ workspace allocator failed or printed nothing — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
@@ -143,6 +143,17 @@ check-comment-citations:
 ## CI job.
 check-journey-milestone-vocab:
 	node scripts/ci/check-journey-milestone-vocab.mjs
+
+## spec-598 (dec-7, ac-19) — agent guidance names only calls and topics that exist. For
+## each manifest entry setting `guidanceTopic` (only `milestone` today) it reads that topic,
+## the milestone footer blocks, the Spec line and the outside-Plan prompt line, plus the
+## connect-time instructions, and fails on a tool, verb, view or `of` missing from
+## toolManifest, or a topic get_information does not serve. Reads @memex/shared's built
+## dist (it refuses a stale one) and tools.ts's source: offline, no DB, no network. The
+## twin runs in the server suite (guidance-refs.spec-598.regression.test.ts), because
+## `make check` runs in no CI job.
+check-guidance-refs:
+	node scripts/ci/check-guidance-refs.mjs
 
 ## Server: unit tests only (mocked, no DB required)
 test-unit:

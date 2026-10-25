@@ -24,6 +24,9 @@
 // spec-592 t-6 (dec-4): `view: "burnup"` on a milestone ref — its burn-up as change points,
 // pauses and each Spec's days per phase (milestone-burnup.ts) — another view on `get`, never
 // a tool (std-54). It pages like `history`, so the `page` guard admits the two views.
+//
+// spec-598 t-7 (dec-4): `view: "prompt"` also takes a milestone ref — the page's planning
+// prompt in Plan, the stage's next step otherwise (milestone-reads.ts). No tool or verb.
 import { z } from "zod";
 import { MILESTONE_STAGES } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
@@ -41,6 +44,7 @@ import {
   milestoneAcContentView,
   milestoneContentView,
   milestoneHistoryView,
+  milestonePromptView,
   milestonesListView,
 } from "./milestone-reads.js";
 import { milestoneBurnupView } from "./milestone-burnup.js";
@@ -80,7 +84,7 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   },
   tests: { acs: testsView },
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
-  prompt: { specs: promptView },
+  prompt: { specs: promptView, milestones: milestonePromptView },
   roles: { specs: rolesView },
   history: { milestones: milestoneHistoryView },
   burnup: { milestones: milestoneBurnupView },
@@ -105,6 +109,12 @@ const KIND_LABEL: Readonly<Record<RefKind, string>> = {
 
 function viewsFor(kind: RefKind): View[] {
   return VIEWS.filter((view) => GET_VIEWS[view][kind] !== undefined);
+}
+
+/** spec-598 dec-7: the views `get` takes on a milestone ref, read from the table
+ *  itself, so the generated milestones topic names exactly what is served. */
+export function milestoneGetViews(): readonly string[] {
+  return viewsFor("milestones");
 }
 
 function parsedRefOf(ref: string): ParsedRef {
@@ -257,7 +267,7 @@ export const readsTools: ToolSpec[] = [
       "  - **content** (default): a document ref returns the whole document; a section, decision or task ref returns that child in full (exactly what `get_doc` returns); an AC or Issue ref returns that AC or Issue; a comment ref returns that comment in full and the ref of what it is on.\n" +
       "  - **tests** (AC ref): the per-test_identifier digest — latest status, emission count, PINNING/retired flags. Use it to find which identifier holds an AC red before retiring an orphan.\n" +
       "  - **export** (document ref): the document as lossless markdown with every comment thread expanded inline at its anchor, for pasting into an external LLM or editor.\n" +
-      "  - **prompt** (Spec ref): the handoff prompt for the Spec's current phase — the exact text the web UI's copy-prompt button produces. Call it after orienting on a Spec or right after a phase transition.\n" +
+      "  - **prompt** (Spec or milestone ref): the exact text the web UI's copy-prompt button produces — a Spec's handoff prompt for its current phase (call it after orienting or right after a phase transition), or, in Plan only, a milestone's prompt for planning its Specs.\n" +
       "  - **roles** (Spec ref): the Spec's editors and the caller's own resolved role.\n" +
       "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
       "  - **burnup** (started milestone ref): how the milestone got where it is: scope, Reached Verify and Done over time as change points with the Specs and reasons behind them, its pauses, and each Spec's days in each phase; a page at a time (`page`, from 1). The only read of Spec phase changes.\n" +

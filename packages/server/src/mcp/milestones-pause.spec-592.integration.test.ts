@@ -29,6 +29,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { toolManifest } from "@memex/shared";
 import { createMcpServer } from "./tools.js";
 import { memexSlugsById } from "./refs.js";
+import { splitToolResult } from "./footer-delimiter.js";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, memexes, milestoneEvents } from "../db/schema.js";
 import { pauseSpec } from "../services/spec-pause.js";
@@ -71,7 +72,9 @@ function expectOk(r: ToolResult): string {
   expect(r.isError, t).toBeFalsy();
   expect(t).toContain("ref: ");
   expect(t).not.toMatch(UUID_RE);
-  return t;
+  // The reply's own text: since spec-598 a milestone write ends with its stage's footer
+  // (milestone-guidance.spec-598 asserts it).
+  return splitToolResult(t).body.trimEnd();
 }
 function expectRefused(r: ToolResult, ...needles: string[]): string {
   const t = text(r);

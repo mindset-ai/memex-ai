@@ -10,9 +10,10 @@
 // Split out of agent/handlers/shared.ts (retired) (renamed tool-contract.ts in t-3)
 // [per std-51: a module is named for its contents, never for the act that made it].
 
-import { eq, } from "drizzle-orm";
-import { db } from "../../db/connection.js";
-import { documents } from "../../db/schema.js";
+import { and, eq, } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { documents, memexes, milestones } from "../../db/schema.js";
+import { bindingsOfSpecWhenEnabled } from "../../services/milestones/tag-binding.js";
 import {
   formatReplacesLead,
   formatSupersessionLead,
@@ -36,7 +37,7 @@ import {
 } from "../../formatting/formatters.js";
 import { buildSketchBlock } from "../../mcp/ac-test-sketch.js";
 import { guidanceRoomChars } from "../../mcp/response-budget.js";
-import { memexSlugsById } from "../../mcp/refs.js";
+import { buildDocRef, memexSlugsById } from "../../mcp/refs.js";
 import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
@@ -55,10 +56,18 @@ import {
   renderPausedHeaderLine,
   renderPausedProceedingHeaderLine,
   PAUSED_NEXT_ACTION,
+  // spec-598 dec-3 / dec-5 — the milestone footer and a Spec's milestone line; the
+  // prose is the Scaffold's (std-15), the seat only places it.
+  ABOUT_MILESTONE_BLOCK,
+  MILESTONE_NEXT_BLOCKS,
+  milestoneCadencePointer,
+  milestoneStageLabel,
+  milestoneStatusLine,
+  renderSpecInMilestoneLine,
   type Phase,
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
-import { composeCadencedGuidance } from "../../services/guidance-cadence.js";
+import { composeCadencedBlock, composeCadencedGuidance } from "../../services/guidance-cadence.js";
 import { operationSet, toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
@@ -333,6 +342,8 @@ interface Lead {
   text: string | undefined;
   /** dec-1: the caller has proceeded past the Spec's current pause. */
   pauseOverridden: boolean;
+  /** spec-598: the doc's type, read on the same row, so a milestone needs no second read to be told apart. */
+  docType?: string;
 }
 
 const NO_LEAD: Lead = { text: undefined, pauseOverridden: false };
@@ -352,7 +363,8 @@ async function composeLead(
       pausedAt: true,
     },
   });
-  if (!doc || doc.docType !== "spec") return NO_LEAD;
+  if (!doc) return NO_LEAD;
+  if (doc.docType !== "spec") return { ...NO_LEAD, docType: doc.docType };
 
   const [superseded, paused, replaces] = await Promise.allSettled([
     doc.supersededByDocId
@@ -367,6 +379,7 @@ async function composeLead(
   return {
     text: lines.length > 0 ? lines.join("\n") : undefined,
     pauseOverridden: pause?.overridden ?? false,
+    docType: doc.docType,
   };
 }
 
@@ -446,6 +459,59 @@ async function composePausedLine(
   };
 }
 
+/**
+ * spec-598 dec-5 (ac-10, ac-3): a live milestone's footer — `about-milestone` in full
+ * on the session's first milestone response and the Scaffold's pointer after (the
+ * spec-510 cadence, `block:about-milestone`), then the status line and the stage's
+ * block, which are never cadenced. Nothing for an archived milestone, or in a Memex
+ * with Milestones off (ac-6). One primary-key read; well inside the seat allowance the
+ * response budget reserves (ENVELOPE_SEAT_ALLOWANCE_CHARS, spec-538). Throws on a
+ * failed read: the seat runs it through afterCommit.
+ */
+async function composeMilestoneFooter(memexId: string, docId: string, ctx: ToolCtx): Promise<string | undefined> {
+  const [m] = await runWithMemexId(memexId, () =>
+    db
+      .select({
+        handle: documents.handle,
+        archivedAt: documents.archivedAt,
+        stage: milestones.stage,
+        enabled: memexes.milestonesEnabled,
+      })
+      .from(milestones)
+      .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
+      .innerJoin(memexes, eq(memexes.id, milestones.memexId))
+      .where(and(eq(milestones.documentId, docId), eq(milestones.memexId, memexId)))
+      .limit(1),
+  );
+  if (!m || m.archivedAt !== null || !m.enabled) return undefined;
+  const about = await composeCadencedBlock(await ctx.cadenceKey?.(), ABOUT_MILESTONE_BLOCK, milestoneCadencePointer());
+  return [about, milestoneStatusLine(m.handle, milestoneStageLabel(m.stage)), MILESTONE_NEXT_BLOCKS[m.stage].text].join(
+    "\n\n",
+  );
+}
+
+/**
+ * spec-598 dec-3 (ac-13): the line naming the live milestone a Spec is in. One indexed
+ * statement, the Milestones switch joined into it; the ref's slugs come from the ref the
+ * call resolved. A failed lookup logs its error object [per std-14] and drops only the
+ * line, as composePausedLine does.
+ */
+async function composeSpecInMilestoneLine(memexId: string, specId: string, ctx: ToolCtx): Promise<string | undefined> {
+  try {
+    const bound = await runWithMemexId(memexId, () => bindingsOfSpecWhenEnabled(db, memexId, specId));
+    const live = bound.find((b) => !b.archived);
+    if (!live) return undefined;
+    const slugs = ctx.targetSlugs ?? (await memexSlugsById(memexId));
+    if (!slugs) return undefined;
+    const msRef = buildDocRef(slugs, { docType: "milestone", handle: live.handle });
+    return renderSpecInMilestoneLine(live.handle, milestoneStageLabel(live.stage), msRef);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[guidance-envelope] milestone line lookup failed — composing the footer without it:", err);
+    return undefined;
+  }
+}
+
 export async function composeGuidanceEnvelope(
   memexId: string,
   docId: string,
@@ -514,6 +580,19 @@ export async function composeGuidanceEnvelope(
     return header ? `${lead.text}\n\n${header}` : `${lead.text}\n\n`;
   };
 
+  // spec-598 dec-5 — a MILESTONE's footer: the stage's next step. Branched here, off the
+  // lead's own row, so a milestone pays none of fullDocState's Spec reads. On a write it
+  // runs after the commit: a failure drops only this footer, logged [per std-53].
+  // Only on a `get` of its content and on the `milestone` writes: a page of history or
+  // burn-up, the prompt view and any other tool on a milestone ref carry none.
+  if (lead.docType === "milestone") {
+    const footed = ctx.toolName === "milestone" || ctx.toolOperation === "get:content";
+    const footer = footed
+      ? await afterCommit("milestone footer", () => composeMilestoneFooter(memexId, docId, ctx))
+      : undefined;
+    return compose(withLead(undefined), footer?.ok ? footer.value : undefined);
+  }
+
   try {
     const state = await fullDocState(memexId, docId);
     if (state.doc.docType !== "spec") return compose(withLead(undefined), undefined);
@@ -539,11 +618,16 @@ export async function composeGuidanceEnvelope(
     const readTool = ctx.readAs ?? ctx.toolName;
     // list(of: "acs") is an orientation read; list's other `of` values are not, so
     // the overview keys on the operation there (spec-511 t-15, dec-12).
-    const orientOverview =
+    const orientRead =
       (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
-      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation))
-        ? await craftStatusOverview(memexId, docId, state, phase, lead.pauseOverridden)
-        : null;
+      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation));
+    const orientOverview = orientRead
+      ? await craftStatusOverview(memexId, docId, state, phase, lead.pauseOverridden)
+      : null;
+    // spec-598 dec-3 — the milestone this Spec is in, beside the overview, on the same
+    // orientation reads only. No lookup for an untagged Spec [per std-39].
+    const milestoneLine =
+      orientRead && state.tags.length > 0 ? await composeSpecInMilestoneLine(memexId, docId, ctx) : undefined;
 
     // VERBOSE reads — the agent asked for the whole document, so author the FULL
     // phase footer via the shared composer (a pure helper; the seat still owns
@@ -718,7 +802,7 @@ export async function composeGuidanceEnvelope(
       const body = activity ? `${footer ?? ""}${footer ? "\n\n" : ""}${activity}` : footer;
       // spec-249 — the status overview LEADS the verbose footer too (flag-agnostic).
       const bodyWithOverview =
-        [orientOverview, body].filter((s): s is string => Boolean(s)).join("\n\n") ||
+        [orientOverview, milestoneLine, body].filter((s): s is string => Boolean(s)).join("\n\n") ||
         undefined;
       return compose(withLead(header), withSteer(bodyWithOverview));
     }
@@ -733,6 +817,7 @@ export async function composeGuidanceEnvelope(
     // of the guidance channel), on every orientation read. Flag-agnostic: the same
     // overview the verbose branch leads with.
     if (orientOverview) lines.push(orientOverview);
+    if (milestoneLine) lines.push(milestoneLine);
     // spec-219 Phase 2b (comb-through): a surgical per-(tool, transition) steer —
     // a slot signal or a STEER_BY_TOOL entry — REPLACES the generic phase essence.
     // The agent gets told its NEXT MOVE, not re-lectured on the whole phase on

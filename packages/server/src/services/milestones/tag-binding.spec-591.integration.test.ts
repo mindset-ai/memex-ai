@@ -52,9 +52,10 @@ describe("bindingsOfSpec", () => {
     const found = await runWithMemexId(fx.memexId, () => db.transaction((tx) => bindingsOfSpec(tx, fx.memexId, spec.id)));
     expect([...found].sort((a, b) => a.handle.localeCompare(b.handle))).toEqual(
       [
-        // spec-590 t-37: a binding also carries the milestone's title (the tag catalogue names it).
-        { tagId: liveTag, milestoneId: live.id, handle: live.handle, title: "Live", archived: false },
-        { tagId: goneTag, milestoneId: gone.id, handle: gone.handle, title: "Gone", archived: true },
+        // spec-590 t-37: a binding also carries the milestone's title (the tag catalogue names it),
+        // and since spec-598 dec-3 its stage (a Spec's orientation read names it).
+        { tagId: liveTag, milestoneId: live.id, handle: live.handle, title: "Live", archived: false, stage: "plan" },
+        { tagId: goneTag, milestoneId: gone.id, handle: gone.handle, title: "Gone", archived: true, stage: "plan" },
       ].sort((a, b) => a.handle.localeCompare(b.handle)),
     );
     expect(await runWithMemexId(fx.memexId, () => bindingsOfSpec(db, fx.memexId, loner.id))).toEqual([]);

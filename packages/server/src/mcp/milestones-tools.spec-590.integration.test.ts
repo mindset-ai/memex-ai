@@ -565,12 +565,14 @@ describe("Spec-only verbs refuse an ms-N ref, naming the right path", () => {
     });
   }
 
-  it("get(view: prompt) refuses a milestone ref, naming the views that apply", async () => {
+  // spec-598 dec-4 gave a milestone ref the `prompt` view, so `roles` (Spec refs only)
+  // is the view that now stands for "a view a milestone ref does not take".
+  it("get(view: roles) refuses a milestone ref, naming the views that apply", async () => {
     tagAc(AC(36));
     expectRefused(
-      await call(on.actor.id, "get", { ref: msRef, view: "prompt" }),
+      await call(on.actor.id, "get", { ref: msRef, view: "roles" }),
       'does not apply to a milestone ref',
-      "content, export, history",
+      "content, export, prompt, history, burnup",
     );
   });
 

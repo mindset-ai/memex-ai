@@ -830,7 +830,7 @@ export const docsTools: ToolSpec[] = [
       // runs for it (like every other Spec-resolving tool), and signal the event
       // — the activation-moment scope-AC / standard-clauses guidance is authored
       // by composeGuidanceEnvelope, not here.
-      ctx.recordCreatedDoc?.(memexId, doc.id);
+      ctx.recordTargetDoc?.(memexId, doc.id);
       if (ctx.footerSlot) {
         ctx.footerSlot.signal = { kind: "doc_created", docRef, docType };
       }

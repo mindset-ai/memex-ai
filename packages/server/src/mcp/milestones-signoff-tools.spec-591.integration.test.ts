@@ -30,6 +30,7 @@ import { documentTags, documents, milestoneAcEvidence, milestoneAcSpecs, milesto
 import { createMcpServer, handleError } from "./tools.js";
 import { memexSlugsById } from "./refs.js";
 import { RESPONSE_BUDGET_CHARS } from "./response-budget.js";
+import { splitToolResult } from "./footer-delimiter.js";
 import { toolSpecs } from "../agent/tool-specs.js";
 import { updateDocStatus } from "../services/documents.js";
 import { createIssue } from "../services/issues.js";
@@ -78,7 +79,9 @@ function expectOk(r: ToolResult): string {
   const t = text(r);
   expect(r.isError, t).toBeFalsy();
   expect(t).not.toMatch(UUID_RE);
-  return t;
+  // The reply's own text: since spec-598 a milestone read or write ends with its stage's
+  // footer (milestone-guidance.spec-598 asserts it).
+  return splitToolResult(t).body.trimEnd();
 }
 
 function expectRefused(r: ToolResult, ...needles: string[]): string {

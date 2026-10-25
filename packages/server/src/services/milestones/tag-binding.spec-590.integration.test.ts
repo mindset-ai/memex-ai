@@ -93,6 +93,8 @@ describe("boundMilestoneFor", () => {
       handle: a.ms.handle,
       title: a.ms.title,
       archived: false,
+      // spec-598 dec-3: the binding carries the stage too.
+      stage: "plan",
     });
     expect(map.get(b.tag.id)).toMatchObject({ milestoneId: b.ms.id, archived: true });
     expect(map.has(loose)).toBe(false);

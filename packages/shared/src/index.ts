@@ -204,6 +204,24 @@ export {
   STANDARDS_AGENT_GUIDANCE,
   ISSUES_AGENT_GUIDANCE,
 } from './scaffold-data.js';
+// spec-598: milestone guidance for agents over MCP — the generated topic, the
+// footer blocks, the Spec's milestone line and the prompt view's outside-Plan line.
+// Named here for the explicit-barrel reason stated at the BASE_SCAFFOLD export.
+export {
+  MILESTONES_TOPIC_SLUG,
+  MILESTONES_TOPIC_PROSE,
+  toMilestonesTopic,
+  ABOUT_MILESTONE_BLOCK,
+  MILESTONE_NEXT_BLOCKS,
+  MILESTONE_GUIDANCE_BLOCKS,
+  MILESTONE_NEXT_STEP_PROSE,
+  milestoneStatusLine,
+  milestoneCadencePointer,
+  SPEC_IN_MILESTONE_MAX,
+  renderSpecInMilestoneLine,
+  MILESTONE_PROMPT_PROSE,
+} from './scaffold-data.js';
+export type { MilestonesTopicInput } from './scaffold-data.js';
 // spec-360 t-2/t-3 (dec-5/dec-9/dec-10) — the scaffold assistant's grounding
 // composer and its propose-time change validator. Pure + shared so the server
 // (authoritative) and the React UI (instant feedback) agree on what the

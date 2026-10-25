@@ -61,7 +61,16 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { TAG_MILESTONE_BOUND_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documentTags, documents, memexes, milestoneEvents, milestones, users, type Tag } from "../../db/schema.js";
+import {
+  documentTags,
+  documents,
+  memexes,
+  milestoneEvents,
+  milestones,
+  users,
+  type MilestoneStage,
+  type Tag,
+} from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { MILESTONE_DONE_CODE } from "@memex/shared";
@@ -76,6 +85,8 @@ export interface BoundMilestone {
   /** The milestone's title. Only a surface that has checked the switch may show it (ac-38). */
   readonly title: string;
   readonly archived: boolean;
+  /** The milestone's stage (spec-598 dec-3: a Spec's orientation read names it). */
+  readonly stage: MilestoneStage;
 }
 
 /** A Spec's link change, as the tag write made it. */
@@ -117,11 +128,26 @@ const bindingColumns = () => ({
   handle: documents.handle,
   title: documents.title,
   archivedAt: documents.archivedAt,
+  stage: milestones.stage,
 });
 const milestoneDocJoin = () => and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
 
-function toBound(r: { tagId: string; milestoneId: string; handle: string; title: string; archivedAt: Date | null }): BoundMilestone {
-  return { tagId: r.tagId, milestoneId: r.milestoneId, handle: r.handle, title: r.title, archived: r.archivedAt !== null };
+function toBound(r: {
+  tagId: string;
+  milestoneId: string;
+  handle: string;
+  title: string;
+  archivedAt: Date | null;
+  stage: MilestoneStage;
+}): BoundMilestone {
+  return {
+    tagId: r.tagId,
+    milestoneId: r.milestoneId,
+    handle: r.handle,
+    title: r.title,
+    archived: r.archivedAt !== null,
+    stage: r.stage,
+  };
 }
 
 async function readBindings(

@@ -37,7 +37,7 @@ import type {
 } from './scaffold-model.js';
 import { toolManifest, type ToolManifestEntry, type ToolName } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
-import type { MilestoneStage } from './milestones.js';
+import { MILESTONE_PEOPLE_ONLY_TEXT, MILESTONE_STAGES, type MilestoneStage } from './milestones.js';
 
 // ──────────────────────────────────────────────────────────────────────────
 // PromptBlockNodes — base cross-phase blocks.
@@ -3600,3 +3600,187 @@ export const MILESTONE_GUIDE_PROSE = {
     >
   >;
 };
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-598 — milestone guidance for agents over MCP.
+//
+// Every word an agent reads about milestones outside the tool descriptions lives
+// here [per std-15]: the `milestones` get_information topic (generated, dec-8),
+// the footer blocks a milestone response ends with (dec-5), the line a Spec's
+// orientation read carries when it is in a milestone (dec-3), and the prompt
+// view's answer outside Plan (dec-4). Nothing is written twice: the stage lines
+// are MILESTONE_NEXT_STEP_PROSE and the people-only wording is
+// MILESTONE_PEOPLE_ONLY_TEXT, composed, never copied.
+//
+// The milestone blocks are kept OUT of BASE_SCAFFOLD.baseGuidance on purpose:
+// every Spec projection (toNudgeBlocks, the guidance-<phase> recovery topics)
+// walks that list, and a milestone block must never reach a Spec response. They
+// keep the GuidanceBlock shape so the cadence can claim them by id (spec-510) and
+// the max-chars guard can cap them (spec-589 dec-5).
+//
+// Portable [per std-22]: only Memex MCP calls are named, nothing about a codebase.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** The generated topic's slug: `get_information({ topic: 'milestones' })`. */
+export const MILESTONES_TOPIC_SLUG = 'milestones';
+
+/** A person's step, in the page's own words (spec-591). */
+const PEOPLE = MILESTONE_PEOPLE_ONLY_TEXT;
+
+/** The rendered parts of the topic (dec-7): the server passes the `milestone`
+ *  manifest entry's verbs and the `get` view table's views for a milestone ref, so
+ *  a verb or view added there reaches the topic with no edit here. */
+export interface MilestonesTopicInput {
+  readonly verbs: readonly string[];
+  readonly views: readonly string[];
+}
+
+export const MILESTONES_TOPIC_PROSE = {
+  title: 'Working with milestones',
+  whenToRead:
+    'When a person asks you to plan a milestone or to group Specs into one, before you read or change a milestone (`ms-N`), or when a Spec you are working on is in one.',
+} as const;
+
+/** The `milestones` topic body (dec-8). */
+export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): string {
+  const stages = MILESTONE_STAGES.map((s) => `- **${s.label}:** ${MILESTONE_NEXT_STEP_PROSE[s.key]}`);
+  return [
+    '# Milestones',
+    '',
+    "A milestone groups the Specs that together deliver one business outcome. Milestones exist only in a Memex that has them switched on; elsewhere every milestone call is refused as if they did not exist. A milestone's ref is `<ns>/<mx>/milestones/ms-N`, and its ACs are `…/milestones/ms-N/acs/ac-N`.",
+    '',
+    '## What a milestone is for',
+    '',
+    'Without one, an outcome that takes several Specs lives across a document, a tag and a chat thread. Progress gets typed in by hand, "shipped" and "done" become two finish lines, and once work starts, scope grows and nobody can say what joined, what was dropped or why. A milestone puts it in one place:',
+    '',
+    "- **A need and business acceptance.** The need says what the outcome is, who it is for and its goals. Milestone ACs say how the business will know it worked. A Spec's ACs ask whether the code does what was decided; a milestone's ACs ask whether the outcome was delivered, and a person accepts each with evidence.",
+    '- **One finish line.** Done means every Spec Done and every milestone AC accepted.',
+    "- **One order of work.** It is the board, filtered by the milestone's tag, so the milestone's order and the team's priorities never disagree.",
+    '- **An honest record.** Start records the original plan; every Spec that joins or leaves afterwards carries a reason; progress is worked out from the Specs, never typed. That history is what later reviews and forecasts read.',
+    '',
+    'The need and the ACs are what make it a milestone. Without them it is only a tag with a page.',
+    '',
+    '## Stages',
+    '',
+    `A milestone moves through ${MILESTONE_STAGES.map((s) => s.label).join(', ')}. The next step in each:`,
+    '',
+    ...stages,
+    '',
+    'It can go back, each time with a reason: Done to Sign off, Sign off to In progress, never to Plan. Every milestone read and write ends with the next step for its stage.',
+    '',
+    '## What is for people, and what you can do',
+    '',
+    `Starting a milestone, moving it to Sign off or back, settling what is left at Sign off, accepting or withdrawing a milestone AC, Mark milestone done and reopening: ${PEOPLE}. No call does them; when one is the next step, tell the person.`,
+    '',
+    `Everything else is a verb of the \`milestone\` tool (${verbs.join(', ')}); its description says what each takes. The need is written with \`section\` on the milestone's ref, as on a Spec. Read a milestone with \`get\` on its ref (views: ${views.join(', ')}) and list them with \`list({ of: 'milestones', memex, stage? })\`. Use the \`burnup\` view for a milestone review, and in Plan the \`prompt\` view gives the page's prompt for planning its Specs.`,
+    '',
+    '## Membership is the tag',
+    '',
+    "A Spec is in a milestone exactly when it carries the milestone's tag: add it with `spec({ verb: 'update', ref, tags })`, remove the tag to take it out. A Spec is in one milestone at most, so giving it another milestone's tag moves it out of the first. If a Spec that fits is already in another milestone, name both and leave the move to a person on the milestone page, where the reason is recorded.",
+    '',
+    '## The order of work',
+    '',
+    "The order of work is the board order filtered by the milestone's tag; there is no separate list. `milestone({ verb: 'order' })` takes all the milestone's Specs that are not Done and reorders them within the board places they already hold. `rank` moves the milestone only; to bring the board in line, propose a board order to the person and, on their go-ahead, apply it with `spec place` (after, before, top). Never pass positions or keys.",
+    '',
+    '## Milestone ACs are business acceptance',
+    '',
+    "Test events never verify a milestone AC: a person accepts each one on the milestone page, with evidence. You can add one, set the Specs that cover it (`covers`) and add evidence (`evidence`). Changing the words of an accepted AC withdraws its acceptance, and only a person can accept it again: don't reword one unless the person asked, and tell them when you have.",
+    '',
+    '## Pauses and scope changes',
+    '',
+    "A milestone's pause is advisory: it stops no agent call; only its paused Specs stop you. Pause its Specs only on the person's go-ahead, and on a paused milestone ask before starting work on a Spec that is not paused. Once a milestone has started, a Spec that joins, leaves, moves out or is archived without a reason needs one: `get` on the milestone lists them. Give one with `milestone({ verb: 'reason' })` when you made the change and know why, or undo the change by putting the tag back.",
+    '',
+    '## Planning a milestone from a document',
+    '',
+    'When a person hands you a document or notes and asks for a milestone:',
+    '1. Turn it into the need: the problem, who it is for and the goals, as sections on the milestone.',
+    '2. Pull out the milestone ACs: capabilities the business can check once the work is delivered ("A customer can set up an account without help"), not outcomes only live use can prove ("sign-ups rise 20%"), and not checks on one Spec\'s code.',
+    '3. Separate the work from the acceptance: pieces of work become Specs; how the business will judge the result becomes milestone ACs.',
+    '4. Search the Memex for Specs that already cover part of the work, and propose drafts for the gaps, each one outcome someone can build and verify.',
+    '5. Ask the person for the owner and the target date.',
+    '6. Show the whole plan and wait for their go-ahead before you create, tag or edit anything. Starting it is theirs.',
+    '',
+    '## Grouping loose Specs into a milestone',
+    '',
+    'Worth it when the Specs serve one outcome a person would sign off as a whole, and the team wants one finish line, one order of work and a record of how scope changed. Not worth it when they are only related: a tag or a search does that, and a milestone adds sign-off work for nothing. Say so instead of creating one.',
+    '',
+    "When it is worth it: write the need and milestone ACs first; check each Spec against the need and leave out those that don't serve it, saying which and why; leave a Spec that is already in another milestone to a person; then tag the rest and set the order of work. On a started milestone, each Spec that joins needs a reason. Show the person the grouping before you tag anything.",
+  ].join('\n');
+}
+
+/** The milestone equivalent of `about-spec` (dec-5): shown in full on a session's
+ *  first milestone response, then the cadence's pointer stands in for it. */
+export const ABOUT_MILESTONE_BLOCK: GuidanceBlock = {
+  kind: 'guidance_block',
+  id: 'about-milestone',
+  source: 'base',
+  target: {},
+  text: 'A milestone is one business outcome delivered by several Specs: a need, milestone ACs a person accepts, and one finish line (every Spec Done, every milestone AC accepted). Its Specs are the ones carrying its tag, and its order of work is the board.',
+  maxChars: 300,
+  enabled: true,
+  order: 0,
+  rationale:
+    'spec-598 (ac-20): what a milestone IS, on the floor of milestone responses, as about-spec is for Specs. Static, so the cadence shows it once per session.',
+};
+
+function milestoneNextBlock(id: string, text: string): GuidanceBlock {
+  return {
+    kind: 'guidance_block',
+    id,
+    source: 'base',
+    target: {},
+    text,
+    maxChars: 600,
+    enabled: true,
+    order: 1,
+    rationale: 'spec-598 dec-5 (ac-10): the next step at this stage, ending every milestone read and write.',
+  };
+}
+
+/** One block per stage: the stage's next step, what an agent can do, and each
+ *  person's step named as theirs (std-34). Not cadenced: the next step changes with
+ *  the stage and is the point of the footer. */
+export const MILESTONE_NEXT_BLOCKS: Readonly<Record<MilestoneStage, GuidanceBlock>> = {
+  plan: milestoneNextBlock(
+    'milestone-next-plan',
+    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac'), add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}.`,
+  ),
+  in_progress: milestoneNextBlock(
+    'milestone-next-in-progress',
+    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order this read lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off: ${PEOPLE}.`,
+  ),
+  sign_off: milestoneNextBlock(
+    'milestone-next-sign-off',
+    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence). Settling what is left, accepting each AC and Mark milestone done: ${PEOPLE}.`,
+  ),
+  done: milestoneNextBlock(
+    'milestone-next-done',
+    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}.`,
+  ),
+};
+
+/** Every milestone guidance block, for the max-chars guard and the reference check. */
+export const MILESTONE_GUIDANCE_BLOCKS: readonly GuidanceBlock[] = [
+  ABOUT_MILESTONE_BLOCK,
+  ...MILESTONE_STAGES.map((s) => MILESTONE_NEXT_BLOCKS[s.key]),
+];
+
+/** The footer's status line, before the stage's block. */
+export const milestoneStatusLine = (handle: string, stageLabel: string): string => `${handle} · ${stageLabel}`;
+
+/** What stands in for `about-milestone` once this session has seen it. */
+export const milestoneCadencePointer = (): string =>
+  `milestone guidance shown earlier this session — get_information({ topic: '${MILESTONES_TOPIC_SLUG}' }) for depth`;
+
+/** The cap on a Spec's milestone line (dec-3). */
+export const SPEC_IN_MILESTONE_MAX = 240;
+
+/** The line a Spec's orientation read carries when it is in a live milestone (dec-3). */
+export const renderSpecInMilestoneLine = (handle: string, stageLabel: string, msRef: string): string =>
+  `This Spec is in milestone ${handle}, now ${stageLabel}. Read it with get({ ref: "${msRef}" }) for its order of work.`;
+
+/** get(view: 'prompt') on a milestone outside Plan, where the page offers no prompt (dec-4). */
+export const MILESTONE_PROMPT_PROSE = {
+  notInPlan: (handle: string, stageLabel: string, nextStep: string): string =>
+    `${handle} is ${stageLabel}; the milestone page offers no coding-agent prompt at this stage. Next: ${nextStep}`,
+} as const;

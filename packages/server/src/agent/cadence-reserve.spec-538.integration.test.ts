@@ -209,7 +209,7 @@ describe("the seat holds the ceiling when the prediction was wrong (dec-12 A, ac
     // full blocks push this response over the ceiling.
     const key = freshKey();
     const handler = async (_input: Record<string, unknown>, ctx: ToolCtx) => {
-      ctx.recordCreatedDoc?.(memexId, docId);
+      ctx.recordTargetDoc?.(memexId, docId);
       return "B".repeat(60_000);
     };
     const out = await runToolWithSpecTraffic({ name: "get_doc", handler }, {}, ctxFor(key));

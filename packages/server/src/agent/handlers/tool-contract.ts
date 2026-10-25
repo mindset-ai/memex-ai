@@ -340,12 +340,19 @@ export interface ToolCtx {
    */
   footerSlot?: FooterSlot;
   /**
-   * spec-219 Phase 2: a creating tool (e.g. `create_doc`) records the doc it
-   * just made so the choke point runs `composeGuidanceEnvelope` for it — the
-   * tool resolved no ref, so the normal `resolveRef` target capture never fired.
-   * The choke sets this; handlers call it.
+   * spec-219 Phase 2, renamed by spec-598 dec-9: this response is about this
+   * document; compose its envelope. For a tool that resolved no ref to it, so the
+   * normal `resolveRef` target capture never fired: `create_doc` (the doc it just
+   * made) and the milestone writes (they take the milestone by handle). The choke
+   * sets this; handlers call it.
    */
-  recordCreatedDoc?: (memexId: string, docId: string) => void;
+  recordTargetDoc?: (memexId: string, docId: string) => void;
+  /**
+   * spec-598 dec-3: the slugs of the ref the call resolved, set by the choke point
+   * on the ctx it hands the seat, so a Spec's milestone line names the milestone's
+   * canonical ref without a slug lookup [per std-39]. Absent when nothing resolved.
+   */
+  targetSlugs?: { namespace: string; memex: string };
   /**
    * spec-511: the choke point (`runToolWithSpecTraffic`) calls this after a
    * SUCCESSFUL call that checked a Spec out (a gated mutation or an explicit

@@ -90,6 +90,11 @@ export interface ToolManifestDeclaration {
   // spec-511 t-15: the verb a dispatched call performs when its verb argument is
   // omitted (`get` reads `content`). Absent = the verb argument is required.
   defaultVerb?: string;
+  // spec-598 dec-7: the get_information topic that explains this tool's resource.
+  // Setting it opts the entry into the offline guidance-reference check
+  // (scripts/ci/check-guidance-refs.mjs): every call that guidance names must exist
+  // in this manifest, and every topic it points to must exist. Absent = not checked.
+  guidanceTopic?: string;
 }
 
 export interface ToolManifestEntry extends ToolManifestDeclaration {
@@ -175,7 +180,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
     // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default: the ref itself), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history, burnup (milestones).",
+      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), roles, history, burnup (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
@@ -421,6 +426,8 @@ const TOOL_MANIFEST_ENTRIES = [
     // (dec-7, ac-20).
     group: 'planning',
     resource: 'milestone',
+    // spec-598 dec-7: the milestones topic explains this tool; the reference check covers it.
+    guidanceTopic: 'milestones',
     verbs: {
       create: { homePhase: null, readOnly: false, destructive: false },
       update: { homePhase: null, readOnly: false, destructive: false },
