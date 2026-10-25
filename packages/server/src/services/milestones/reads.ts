@@ -380,7 +380,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
       head.stage === "plan" ? milestoneStartBlockers({ countedSpecs: counted, targetDate: head.targetDate }) : [],
     history: parts.history,
     doneAt: head.doneAt,
-    time: timeView(head.startedAt, parts.stage.moves, now),
+    time: timeView(head.startedAt, parts.stage.moves, now, parts.stage.pauses),
     signOff: signOffView(parts.stage, members, acs, parts.pauses, now),
     done: doneView({ ...head, doneRecord }, parts.stage),
     paused,
