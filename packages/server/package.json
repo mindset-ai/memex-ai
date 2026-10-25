@@ -81,7 +81,7 @@
     "postgres": "^3.4.5",
     "skills-ref": "^0.1.5",
     "ws": "^8.21.0",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@memex-ai-ac/vitest": "workspace:*",
