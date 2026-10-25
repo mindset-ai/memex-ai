@@ -7,8 +7,8 @@
 //          defaults the milestone, visibly, to this one; no reason either. Refusals are
 //          announced; the server's notes and std-53 warnings come back as sent.
 //   ac-3   Convert to task, before anything changes: no warning in Build; a gentle note in
-//          Verify (primary button); in Done a short loud warning with "Convert to a new
-//          Spec" and "Reopen and create task", the second asking for a reopen reason with
+//          Verify (primary button); in Done a short loud warning with "New Spec" and
+//          "Reopen and add task" (t-23), the second asking for a reopen reason with
 //          no default and confirming in warning style. A server refusal for a missing
 //          reopen reason (SPEC_REOPEN_NEEDS_REASON_CODE) turns the dialog into the Done one.
 //   ac-26  on a paused Spec it names the pause, which stays in place.
@@ -208,32 +208,32 @@ describe('spec-591 — Convert to task, by phase', () => {
     expect(within(dialog()).getByTestId('signoff-dialog-warning')).toHaveTextContent(
       "spec-11 is Done. Adding a task reopens it, and the milestone can't be marked done until it's Done again.",
     );
-    expect(within(dialog()).getByRole('button', { name: 'Convert to a new Spec' })).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'New Spec' })).toBeInTheDocument();
     expect(within(dialog()).queryByRole('button', { name: 'Convert to task' })).not.toBeInTheDocument();
     expect(within(dialog()).queryByLabelText('Reopen reason')).not.toBeInTheDocument();
-    const reopen = within(dialog()).getByRole('button', { name: 'Reopen and create task' });
+    const reopen = within(dialog()).getByRole('button', { name: 'Reopen and add task' });
     expect(reopen.className).toContain('status-warning');
     await user.click(reopen);
     expect(api.settleMilestoneIssue).not.toHaveBeenCalled();
     const reason = within(dialog()).getByLabelText('Reopen reason');
     expect(reason).toHaveValue('');
     expect(reason).toHaveFocus();
-    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and create task' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and add task' }));
     expect(within(dialog()).getByRole('alert')).toHaveTextContent('Give a reason.');
     expect(api.settleMilestoneIssue).not.toHaveBeenCalled();
     await user.type(reason, 'The partner needs the doc');
-    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and create task' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and add task' }));
     expect(api.settleMilestoneIssue).toHaveBeenCalledWith('ms-4', REF, {
       task: { title: 'Retry banner flickers', reopen: { reason: 'The partner needs the doc' } },
     });
   });
 
-  it('in Done: "Convert to a new Spec" switches to the Spec dialog (ac-3)', async () => {
+  it('in Done: "New Spec" switches to the Spec dialog (ac-3)', async () => {
     tagAc(AC(3));
     const user = userEvent.setup();
     renderView(ISSUE('done'));
     await open(user);
-    await user.click(within(dialog()).getByRole('button', { name: 'Convert to a new Spec' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'New Spec' }));
     expect(screen.queryByRole('dialog', { name: 'Convert issue-2 to a task' })).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Convert issue-2 to a Spec' })).toBeInTheDocument();
   });
@@ -241,14 +241,14 @@ describe('spec-591 — Convert to task, by phase', () => {
   it('turns into the Done dialog when the server says the Spec needs a reopen reason (ac-3)', async () => {
     tagAc(AC(3));
     const user = userEvent.setup();
-    const said = "spec-11 is Done. Adding a task reopens it: choose Reopen and create task, with a reason.";
+    const said = "spec-11 is Done. Adding a task reopens it: choose Reopen and add task, with a reason.";
     api.settleMilestoneIssue.mockRejectedValue(new ApiError(400, said, SPEC_REOPEN_NEEDS_REASON_CODE));
     renderView(ISSUE('build'));
     await open(user);
     await user.click(within(dialog()).getByRole('button', { name: 'Convert to task' }));
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent(said);
     expect(within(dialog()).getByTestId('signoff-dialog-warning')).toHaveTextContent('spec-11 is Done.');
-    expect(within(dialog()).getByRole('button', { name: 'Reopen and create task' })).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Reopen and add task' })).toBeInTheDocument();
   });
 
   it('on a paused Spec names the pause, which stays in place (ac-26)', async () => {
@@ -269,9 +269,9 @@ describe('spec-591 — Convert to task, by phase', () => {
     api.settleMilestoneIssue.mockResolvedValue(issueSettled('task', { reopened: true, warnings: [warning] }));
     renderView(ISSUE('done'));
     await open(user);
-    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and create task' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and add task' }));
     await user.type(within(dialog()).getByLabelText('Reopen reason'), 'Needed');
-    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and create task' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Reopen and add task' }));
     const shown = await screen.findByTestId('signoff-notice-warnings');
     expect(shown).toHaveAttribute('role', 'alert');
     expect(shown).toHaveTextContent(warning);

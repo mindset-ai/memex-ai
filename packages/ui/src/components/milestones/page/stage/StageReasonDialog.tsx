@@ -111,6 +111,7 @@ export function StageReasonDialog({ move, milestone, onClose, onMoved }: StageRe
     <TagDialogShell
       title={copy.title(milestone.title)}
       testId={`milestone-stage-${move}-dialog`}
+      nowrapFooter
       onClose={onClose}
       footer={
         <>

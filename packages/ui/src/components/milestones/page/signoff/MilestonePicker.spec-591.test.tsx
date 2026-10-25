@@ -181,8 +181,9 @@ describe('spec-591 t-21 — the destination picker is a search field', () => {
     const user = userEvent.setup();
     const move = renderMove();
     await user.type(within(move).getByLabelText('Reason'), 'Follows launch');
+    // t-23: with nothing chosen the confirm is disabled, so a press sends nothing.
+    expect(within(move).getByRole('button', { name: 'Move Spec' })).toBeDisabled();
     await user.click(within(move).getByRole('button', { name: 'Move Spec' }));
-    expect(within(move).getByRole('alert')).toHaveTextContent('Choose a milestone.');
     expect(api.settleLeftoverSpec).not.toHaveBeenCalled();
 
     await user.type(within(move).getByRole('combobox', { name: 'Destination' }), 'autumn');
@@ -203,8 +204,9 @@ describe('spec-591 t-21 — the destination picker is a search field', () => {
     await user.clear(field);
     await user.type(field, 'follow');
     expect(optionNames(convert)).toEqual(['ms-7 · Follow-ups · Plan']);
+    // t-23: with the choice cleared the confirm is disabled, so a press sends nothing.
+    expect(within(convert).getByRole('button', { name: 'Create Spec' })).toBeDisabled();
     await user.click(within(convert).getByRole('button', { name: 'Create Spec' }));
-    expect(within(convert).getByRole('alert')).toHaveTextContent('Choose a milestone.');
     expect(api.settleMilestoneIssue).not.toHaveBeenCalled();
     // Leaving the field drops the unfinished search: it shows that nothing is chosen.
     expect(field).toHaveValue('');

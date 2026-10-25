@@ -117,6 +117,7 @@ export function AcceptDialog({ milestoneHandle, ac, onClose, onChanged, onAccept
     <TagDialogShell
       title={`Accept ${ac.handle}`}
       testId="milestone-ac-accept-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
