@@ -455,10 +455,23 @@ export function exceptionText(exception: string | null): string | null {
 
 // ── time and the Done record (dec-9, dec-10) ──────────────────────────────────
 
-/** dec-9: "14 days, 11 active · reopened once". */
-export function milestoneTimeText(t: { elapsedDays: number; activeDays: number; reopenCount: number }): string {
-  const base = `${plural(t.elapsedDays, "day", "days")}, ${t.activeDays} active`;
-  return t.reopenCount > 0 ? `${base} · ${reopenedPhrase(t.reopenCount)}` : base;
+/**
+ * dec-9: "14 days, 11 active · reopened once". spec-592 dec-3 adds the paused days between
+ * them, only when there are any: "14 days, 11 active · paused 3 days · reopened once". A
+ * record frozen before spec-592 has no pausedDays and reads as never paused.
+ */
+export function milestoneTimeText(t: {
+  elapsedDays: number;
+  activeDays: number;
+  reopenCount: number;
+  pausedDays?: number;
+}): string {
+  const paused = t.pausedDays ?? 0;
+  return [
+    `${plural(t.elapsedDays, "day", "days")}, ${t.activeDays} active`,
+    ...(paused > 0 ? [`paused ${plural(paused, "day", "days")}`] : []),
+    ...(t.reopenCount > 0 ? [reopenedPhrase(t.reopenCount)] : []),
+  ].join(" · ");
 }
 
 /** Whole UTC calendar days from the done date to the target: positive early, negative late. */

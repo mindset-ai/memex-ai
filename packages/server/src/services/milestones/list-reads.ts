@@ -88,6 +88,8 @@ export interface MilestoneDoneSummary {
   reopenCount: number;
   elapsedDays: number;
   activeDays: number;
+  /** spec-592 dec-3: whole days paused, from the frozen record; 0 for a record without them. */
+  pausedDays: number;
   /** Whole days from the done date to the target: positive early, negative late. */
   daysEarly: number;
   /** "3 days early" / "2 days late" / "On target". */
@@ -210,6 +212,7 @@ interface DoneCounts {
   reopenCount: number;
   elapsedDays: number;
   activeDays: number;
+  pausedDays: number;
   targetDate: string | null;
 }
 
@@ -295,7 +298,8 @@ const LIST_STARTED_AT = sql.raw("m.started_at");
 
 // A Done milestone's Done tab counts, read from its done_record in SQL so the listing never
 // carries the record itself (a few KB each) or reads anything per row. A record missing a
-// key reads as zero.
+// key reads as zero: spec-592's pausedDays is absent from a record frozen before it, and
+// from any record of a milestone never paused (dec-3).
 const DONE_COUNTS = sql.raw(`
   CASE WHEN m.done_record IS NULL THEN NULL ELSE json_build_object(
     'planned', coalesce(jsonb_array_length(m.done_record->'originalPlan'->'specs'), 0),
@@ -310,6 +314,7 @@ const DONE_COUNTS = sql.raw(`
     'reopenCount', coalesce((m.done_record->'time'->>'reopenCount')::int, 0),
     'elapsedDays', coalesce((m.done_record->'time'->>'elapsedDays')::int, 0),
     'activeDays', coalesce((m.done_record->'time'->>'activeDays')::int, 0),
+    'pausedDays', coalesce((m.done_record->'time'->>'pausedDays')::int, 0),
     'targetDate', m.done_record->>'targetDate'
   ) END`);
 

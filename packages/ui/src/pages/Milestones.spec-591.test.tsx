@@ -126,6 +126,7 @@ function summary(overrides: Partial<MilestoneDoneSummary> = {}): MilestoneDoneSu
     reopenCount: 0,
     elapsedDays: 14,
     activeDays: 14,
+    pausedDays: 0,
     daysEarly: 6,
     targetText: '6 days early',
     targetLine: 'Target 26 Oct 2026 · 6 days early',
