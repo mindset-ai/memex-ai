@@ -24,7 +24,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, sqlClient } from "../../db/connection.js";
 import { documents, memexes, milestoneEvents, specLifecycleEvents } from "../../db/schema.js";
