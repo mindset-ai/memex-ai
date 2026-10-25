@@ -57,6 +57,7 @@ import { fetchJson } from './fetchJson';
 import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 import type { MemexVisibilityDto } from './memex';
+import type { MilestoneBurnup } from './milestoneBurnup';
 import type {
   LeftoverSpecAct,
   LeftoverSpecSettled,
@@ -79,6 +80,8 @@ import type {
 
 // spec-591: the sign-off and Done shapes, one import with the calls below.
 export type * from './milestoneSignOff';
+// spec-592 t-7: the burn-up's shape, beside fetchMilestoneBurnup.
+export type * from './milestoneBurnup';
 
 // The caps the server enforces and the codes it refuses with come from @memex/shared,
 // the same values the server checks (std-50); re-exported so a page imports one client.
@@ -568,6 +571,19 @@ export async function searchSpecsForMilestone(
   if (limit !== undefined) params.set('limit', String(limit));
   const out = await send<{ results: MilestoneSpecSearchResult[] }>(`${one(handle)}/specs/search?${params}`, 'GET');
   return out.results;
+}
+
+/**
+ * spec-592 t-7 (dec-4): a started milestone's burn-up, derived on read. Only the In
+ * progress view asks for it (ac-15); a Plan milestone is the server's 400. Single-shot
+ * (fetchOnce), deliberately NOT fetchWithRetry: the chart is supplementary to the page,
+ * so a failure shows its own Try again and the next bus event reads it afresh, rather
+ * than stalling on the retry backoff (http.ts's reasoning for fetchOnce).
+ */
+export function fetchMilestoneBurnup(handle: string): Promise<MilestoneBurnup> {
+  return fetchJson<MilestoneBurnup>(fetchOnce, `${one(handle)}/burnup`, requestInit('GET'), {
+    errorFactory: milestoneError,
+  });
 }
 
 // ── writes ──────────────────────────────────────────────────────────────────

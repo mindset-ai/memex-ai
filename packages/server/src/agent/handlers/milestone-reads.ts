@@ -33,6 +33,12 @@
 //   - the history names the sign-off kinds (stage moves, acceptance, settled issues)
 //     instead of describing their objects as "— → —".
 //
+// spec-592 t-5 (dec-5, dec-6) — a paused milestone, rendering only:
+//   - get ms-N LEADS with the pause, "Paused 14 Oct by <name>: "<reason>"" (text.ts's
+//     words, the reason quoted on one line and never markup, ac-20), then the member
+//     Specs not Done and not paused with the ask and the call that pauses them (ac-21),
+//     then the read as before; the list line says "paused";
+//   - the history names each pause and unpause and the Specs that went with it (ac-26).
 // spec-593 t-4 (dec-5; ac-20, ac-7) — what still needs a reason, rendering only:
 //   - get ms-N carries a "Needs a reason" block (each pending change's Spec ref, what
 //     happened, who and when, then how to answer) only when there is one, and ends with
@@ -60,10 +66,13 @@ import type { PendingChange, PendingChangeKind } from "../../services/milestones
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
   DONE_RECORD_ROW_LABELS,
+  MILESTONE_PAUSE_PROSE,
   MILESTONE_PEOPLE_ONLY_TEXT,
   milestoneStageLabel as stageLabel,
   type MilestoneStage,
 } from "@memex/shared";
+// The pause line in the page's own words (std-50); the barrel does not carry text.ts's helper.
+import { milestonePauseText } from "../../services/milestones/text.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
@@ -101,6 +110,8 @@ function named(entries: readonly string[]): string {
 
 // ── list({ of: 'milestones' }) ──────────────────────────────────────────────
 
+/** spec-592 (ac-20): a paused milestone keeps its place and stage; the line says it is paused. */
+const pausedMark = (m: MilestoneListItem) => (m.paused ? " · paused" : "");
 /** "1 change needs a reason" / "N changes need a reason" (spec-593: the row pill's words). */
 const needReason = (n: number) => `${n} ${n === 1 ? "change needs" : "changes need"} a reason`;
 
@@ -108,7 +119,7 @@ function listLine(slugs: Slugs, m: MilestoneListItem): string {
   const assignees = m.assignees.length > 0 ? ` · assignees: ${m.assignees.map(personName).join(", ")}` : "";
   const reasons = m.pendingReasonCount > 0 ? ` · ${needReason(m.pendingReasonCount)}` : "";
   return (
-    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)} · ` +
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)}${pausedMark(m)} · ` +
     `Specs ${m.specsDone.done}/${m.specsDone.total} done · ${m.targetLabel} · ${m.statusText} · ` +
     `owner: ${personName(m.owner)}${assignees}${reasons}`
   );
@@ -122,7 +133,7 @@ function doneListLine(slugs: Slugs, m: MilestoneListItem): string {
   // The target line as the Done tab prints it: "Target 30 Oct 2026 · 2 days late", or
   // "No target date" (a bare "On target" against no date would claim one).
   return (
-    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${m.statusText} · ${d.targetLine} · ` +
+    `${m.position}. ref: ${msRefOf(slugs, m.handle)} "${m.title}"${pausedMark(m)} · ${m.statusText} · ${d.targetLine} · ` +
     `${d.summaryText}${extras.map((x) => ` · ${x}`).join("")} · owner: ${personName(m.owner)}`
   );
 }
@@ -218,6 +229,14 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
       const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
       const on = e.specHandle ? ` on ${e.specHandle}` : "";
       return `issue ${describe(v.issue)}${on} settled: ${settledOutcome(e.toValue)}`;
+    }
+    // spec-592 dec-3 (ac-26): who, when and why ride the line's own by/reason; to_value
+    // names the Specs paused or unpaused with it.
+    case "paused":
+    case "unpaused": {
+      const specs = (e.toValue as { specs?: unknown } | null)?.specs;
+      const refs = Array.isArray(specs) ? specs.filter((h): h is string => typeof h === "string").map((h) => specRefOf(slugs, h)) : [];
+      return `milestone ${e.kind}${refs.length > 0 ? ` with ${refs.join(", ")}` : ""}`;
     }
     case "started":
       return "started; the original plan was recorded";
@@ -373,9 +392,30 @@ function stageHeadLines(m: MilestoneDetail): string[] {
   ];
 }
 
+/**
+ * spec-592 (ac-20, ac-21): the lines a paused milestone's read leads with — the pause in
+ * text.ts's words with the reason quoted on one line (rendered as text, never markup, as
+ * spec-589 renders a Spec's pause reason), then the member Specs not Done and not paused,
+ * the first SIGN_OFF_NAMED_MAX named, with the ask and the call. [] when not paused.
+ */
+function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (!m.paused) return [];
+  const { at, byName, reason } = m.paused;
+  const quoted = reason ? `"${oneLine(reason)}"` : null;
+  const lead = milestonePauseText({ at, byName: byName ? oneLine(byName) : null, reason: quoted }, new Date());
+  if (m.unpausedSpecs.length === 0) return [lead, MILESTONE_PAUSE_PROSE.nothingToOffer];
+  const ref = msRefOf(slugs, m.handle);
+  return [
+    lead,
+    `${MILESTONE_PAUSE_PROSE.notPausedHead(m.unpausedSpecs.length)} ${named(m.unpausedSpecs.map((h) => specRefOf(slugs, h)))}`,
+    MILESTONE_PAUSE_PROSE.askBeforeWorking(ref),
+  ];
+}
+
 function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
   const assignees = m.assignees.length > 0 ? m.assignees.map(personName).join(", ") : "none";
   return [
+    ...pauseLeadLines(slugs, m),
     `ref: ${msRefOf(slugs, m.handle)}`,
     `Milestone ${m.handle} "${m.title}" · ${stageLabel(m.stage)} · tag ${m.tag.scope ? `${m.tag.scope}::` : ""}${m.tag.value}`,
     `Owner: ${personName(m.owner)} · Assignees: ${assignees}`,
