@@ -8,11 +8,15 @@
 //     handle, who (actor id and denormalised name) and how (the ctx's channel) — on the
 //     ordinary path and on the reopen path (which also keeps its spec_reopened journal row);
 //   - the row and the status commit or roll back together (a failing insert leaves the
-//     status where it was);
+//     status where it was), and a member Spec's move with no channel is refused, never
+//     stamped 'server' (std-32);
 //   - a Spec in no milestone, or in a Memex with the Milestones switch off, writes no row
 //     (std-55 cl-11), and so does a status set to what it already is;
 //   - the non-member path costs one lookup and opens no transaction; a no-op costs none;
-//   - the bus keys are the status change's own (document/updated + status_changed, std-8).
+//   - the bus keys are the status change's own (document/updated + status_changed, std-8);
+//   - the rows are burn-up data, never history: the milestone read's latest history, the
+//     paged history (get view 'history', the page ledger) and their counts leave them out
+//     (ac-15).
 //
 // Fixtures follow std-37: a Memex per file, fresh milestones and Specs per case.
 //
@@ -28,6 +32,7 @@ import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { updateDocStatus } from "../documents.js";
 import { createMilestone } from "./index.js";
+import { MILESTONE_HISTORY_LATEST, getMilestone, listMilestoneHistory } from "./reads.js";
 import {
   cleanupMilestoneFixtures,
   linkTag,
@@ -39,6 +44,7 @@ import {
 
 const AC12 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-12";
 const AC29 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-29";
+const AC15 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-15";
 
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
@@ -233,6 +239,43 @@ describe("a member Spec's phase change is milestone history (spec-592 dec-4)", (
     expect(await phaseRowsOf(ms.id)).toEqual([]);
   });
 
+  it("a member Spec's move with no channel is refused, and the status rolls back (std-32)", async () => {
+    tagAc(AC12);
+    const { ms, spec } = await memberSpec("build");
+
+    await expect(updateDocStatus(fx.memexId, spec.id, "verify", { ctx: { actorUserId: fx.actor.id } })).rejects.toThrow(
+      /needs the status write's RequestCtx channel/,
+    );
+    await expect(updateDocStatus(fx.memexId, spec.id, "verify")).rejects.toThrow(/RequestCtx channel/);
+
+    expect(await statusOf(spec.id)).toBe("build");
+    expect(await phaseRowsOf(ms.id)).toEqual([]);
+  });
+
+  it("so is a member Spec's reopen with no channel", async () => {
+    tagAc(AC12);
+    const { ms, spec } = await memberSpec("done");
+
+    await expect(updateDocStatus(fx.memexId, spec.id, "build", { reason: "No channel threaded" })).rejects.toThrow(
+      /RequestCtx channel/,
+    );
+
+    expect(await statusOf(spec.id)).toBe("done");
+    expect(await phaseRowsOf(ms.id)).toEqual([]);
+    const journal = await db.select().from(specLifecycleEvents).where(eq(specLifecycleEvents.briefId, spec.id));
+    expect(journal).toEqual([]);
+  });
+
+  it("a non-member's move needs no channel: nothing is recorded, so nothing is refused", async () => {
+    tagAc(AC12);
+    const spec = await seedSpec(fx.memexId, { status: "build" });
+
+    const updated = await updateDocStatus(fx.memexId, spec.id, "verify");
+
+    expect(updated.status).toBe("verify");
+    expect(await phaseRowsForSpec(spec.id)).toEqual([]);
+  });
+
   it("a Spec in no milestone writes no row, with one lookup and no transaction", async () => {
     tagAc(AC12);
     const spec = await seedSpec(fx.memexId, { status: "build" });
@@ -307,5 +350,26 @@ describe("Milestones switched off: no phase history (std-55 cl-11)", () => {
 
     const rows = await phaseRowsOf(ms.id);
     expect(rows.map((r) => [r.fromValue, r.toValue])).toEqual([[{ phase: "verify" }, { phase: "done" }]]);
+  });
+});
+
+describe("spec_phase_changed rows are never history (ac-15)", () => {
+  it("the detail's latest history, the paged history and their counts leave them out", async () => {
+    tagAc(AC15);
+    const { ms, spec } = await memberSpec("build");
+    // More phase moves than the latest-history window holds, so a leak would fill it.
+    const moves = MILESTONE_HISTORY_LATEST + 2;
+    for (let i = 0; i < moves; i++) {
+      await updateDocStatus(fx.memexId, spec.id, i % 2 === 0 ? "verify" : "build", { ctx });
+    }
+    expect(await phaseRowsOf(ms.id)).toHaveLength(moves);
+
+    const detail = await getMilestone(fx.memexId, ms.id);
+    expect(detail?.history.events.map((e) => e.kind)).toEqual(["created"]);
+    expect(detail?.history).toMatchObject({ total: 1, remaining: 0 });
+
+    const page = await listMilestoneHistory(fx.memexId, ms.id, { pageSize: 5 });
+    expect(page.events.map((e) => e.kind)).toEqual(["created"]);
+    expect(page).toMatchObject({ total: 1, pageCount: 1, hasMore: false });
   });
 });

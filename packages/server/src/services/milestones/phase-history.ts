@@ -29,8 +29,11 @@
 //     `spec_phase_changed` row per milestone found — a Spec carries at most one bound tag,
 //     so in practice one row — with
 //       from_value { phase: <status before> }, to_value { phase: <status after> },
-//     the Spec's id and handle, no reason, and the std-32 columns the caller resolved from
-//     its RequestCtx. Returns the milestones it wrote for.
+//     the Spec's id and handle, no reason, and the std-32 columns: WHO as the caller
+//     resolved it, HOW from the status write's own RequestCtx. A ctx with no channel is
+//     refused inside the transaction, so the status rolls back with it: an unattributed
+//     history row is a defect, never a silent 'server' (std-32), as in archive-history.ts.
+//     Returns the milestones it wrote for.
 //
 //   THE SWITCH. Unlike archive-history.ts and the tag path (which record whatever the
 //   switch says: switching off hides milestones, it never unprotects them), a phase change
@@ -72,7 +75,8 @@
 import { and, eq } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documentTags, documents, memexes, milestoneEvents, milestones } from "../../db/schema.js";
-import { eventRow, type Tx, type WriteActor } from "./write-context.js";
+import type { RequestCtx } from "../mutate.js";
+import { eventRow, type Tx } from "./write-context.js";
 
 /** The phase change the document service is about to write (or has just written). */
 export interface SpecPhaseChange {
@@ -82,8 +86,10 @@ export interface SpecPhaseChange {
   readonly from: string;
   /** documents.status after the move. */
   readonly to: string;
-  /** WHO + HOW, resolved by the caller from its RequestCtx (std-32). */
-  readonly actor: WriteActor;
+  /** WHO, as the caller resolved it from its RequestCtx (std-32: one snapshot). */
+  readonly actor: { readonly actorUserId: string | null; readonly actorName: string | null };
+  /** The status write's own ctx: its channel is HOW (std-32). */
+  readonly ctx: RequestCtx;
 }
 
 /** The phase a `spec_phase_changed` row's from_value and to_value carry. */
@@ -132,10 +138,15 @@ export async function recordSpecPhaseChange(tx: Tx, change: SpecPhaseChange): Pr
   if (change.from === change.to) return [];
   const found = await recordingMilestones(tx, change.memexId, change.spec.id);
   if (found.length === 0) return [];
+  if (!change.ctx.channel) {
+    // Thrown inside the transaction, so the status change rolls back with it (std-32).
+    throw new Error("recordSpecPhaseChange needs the status write's RequestCtx channel (std-32); none was threaded.");
+  }
+  const actor = { ...change.actor, channel: change.ctx.channel };
   const from: PhaseValue = { phase: change.from };
   const to: PhaseValue = { phase: change.to };
   const rows = found.map((m) =>
-    eventRow(change.memexId, { id: m.milestoneId, handle: m.handle }, change.actor, "spec_phase_changed", {
+    eventRow(change.memexId, { id: m.milestoneId, handle: m.handle }, actor, "spec_phase_changed", {
       spec: change.spec,
       from,
       to,

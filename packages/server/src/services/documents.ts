@@ -1735,9 +1735,6 @@ export async function updateDocStatus(
   const phaseChanging = doc.docType === "spec" && doc.status !== status;
   const recordsPhase = phaseChanging && !reopening && (await phaseHistoryApplies(memexId, id));
   const txActor = reopening || recordsPhase ? await resolveActorColumns(opts.ctx ?? {}) : null;
-  // HOW (std-32): the caller's channel. A ctx-less caller (seeds, the env-gated test
-  // surface) is stamped 'server', as the reopen journal row below always has been.
-  const txChannel = opts.ctx?.channel ?? "server";
   // The row's id scopes the write; an expected status narrows it further, so a
   // move that raced this one matches no row and is refused, writing nothing.
   const statusWhere = and(
@@ -1787,7 +1784,7 @@ export async function updateDocStatus(
               toStatus: status,
               actorUserId: txActor?.actorUserId ?? null,
               actorName: txActor?.actorName ?? null,
-              channel: txChannel,
+              channel: opts.ctx?.channel ?? "server",
             },
             tx,
           );
@@ -1798,11 +1795,10 @@ export async function updateDocStatus(
             spec: { id, handle: doc.handle },
             from: doc.status,
             to: status,
-            actor: {
-              actorUserId: txActor?.actorUserId ?? null,
-              actorName: txActor?.actorName ?? null,
-              channel: txChannel,
-            },
+            actor: { actorUserId: txActor?.actorUserId ?? null, actorName: txActor?.actorName ?? null },
+            // HOW (std-32): a member Spec's move with no channel is refused there, not
+            // stamped 'server'.
+            ctx: opts.ctx ?? {},
           });
         }
         return row;
