@@ -3,14 +3,15 @@
 // a warn pill in words, never a link, and only on In progress and Sign off rows with a
 // count above zero.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
-import type { MilestoneListItem, MilestoneStage } from '../../../api/milestones';
+import { fetchMilestoneList, type MilestoneListItem, type MilestoneStage } from '../../../api/milestones';
 import { MilestoneRow } from './MilestoneRow';
 
 const AC_13 = 'mindset-prod/memex-building-itself/specs/spec-593/acs/ac-13';
+const AC_2 = 'mindset-prod/memex-building-itself/specs/spec-593/acs/ac-2';
 
 function item(overrides: Partial<MilestoneListItem> = {}): MilestoneListItem {
   return {
@@ -90,5 +91,34 @@ describe('spec-593 ac-13: the row says how many changes need a reason', () => {
     expect(pill.closest('a')).toBeNull();
     expect(pill.tagName).not.toBe('BUTTON');
     expect(line.lastElementChild).toBe(pill);
+  });
+});
+
+// spec-593 t-5: the pill is the list read's own count, as GET /api/milestones sends it.
+describe("spec-593 ac-2: the Milestones list shows each milestone's count from the list read", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each<[MilestoneStage, boolean]>([
+    ['in_progress', true],
+    ['sign_off', true],
+    ['plan', false],
+  ])('a %s row read from the list route shows the pill: %s', async (stage, shows) => {
+    tagAc(AC_2);
+    tagAc(AC_13);
+    const body = { milestones: [item({ stage, pendingReasonCount: 4 })], stage: null, doneCount: 0 };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body } as Response));
+    const { items } = await fetchMilestoneList();
+    render(
+      <MemoryRouter>
+        <ol>
+          <MilestoneRow item={items[0]!} drag={null} menu={null} />
+        </ol>
+      </MemoryRouter>,
+    );
+    const pill = screen.queryByTestId('milestone-row-reasons');
+    if (shows) expect(pill).toHaveTextContent(/^4 changes need a reason$/);
+    else expect(pill).toBeNull();
   });
 });
