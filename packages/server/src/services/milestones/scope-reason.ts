@@ -184,7 +184,10 @@ async function refusalFor(tx: Tx, memexId: string, milestoneId: string, handle: 
       `Only a Spec joining or leaving ${handle}, or archived, takes a reason added later; this entry is '${row.kind}'.`,
     );
   }
-  return new ConflictError(`This scope change already has a reason: "${row.reason ?? ""}".`, SCOPE_REASON_EXISTS_CODE);
+  // The stored reason on one line, a `"` made `'`: shown verbatim (MCP "Refused:", the page's
+  // dialog), it must not be able to close the quote or start a line of its own.
+  const shown = (row.reason ?? "").replace(/[\s\u0085]+/g, " ").trim().replace(/"/g, "'");
+  return new ConflictError(`This scope change already has a reason: "${shown}".`, SCOPE_REASON_EXISTS_CODE);
 }
 
 const KIND_WORDS: Readonly<Record<string, string>> = {

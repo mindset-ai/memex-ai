@@ -19,7 +19,8 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import type { DoneRecord } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { memexes, milestones } from "../db/schema.js";
-import { createMcpServer } from "./tools.js";
+import { createMcpServer, resolveRefForUser } from "./tools.js";
+import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
 import { memexSlugsById } from "./refs.js";
 import type { RequestCtx } from "../services/mutate.js";
 import { changeMilestoneStage, createMilestone, startMilestone } from "../services/milestones/index.js";
@@ -212,6 +213,31 @@ describe("spec-593 ac-21: spec update names each milestone where the Spec's chan
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("the write STANDS"), boom);
   });
 
+  it("the in-app agent gets no line: it has no milestone tool to answer with", async () => {
+    tagAc(AC(21));
+    const spec = toolSpecs.find((t) => t.name === "spec")!;
+    const run = async (channel: ToolCtx["channel"]) => {
+      const leaver = await seedSpec(fx.memexId);
+      const ms = await milestone(fx, [leaver, await seedSpec(fx.memexId)]);
+      const ctx = {
+        userId: fx.actor.id,
+        channel,
+        resolveMemex: async () => fx.memexId,
+        resolveMemexFromEntity: async () => fx.memexId,
+        resolveRef: (ref: string) => resolveRefForUser(fx.actor.id, ref),
+        workspaceUrl: async () => "",
+        verbose: false,
+      } as unknown as ToolCtx;
+      const out = await spec.handler({ verb: "update", ref: specRef(slugs, leaver), removeTags: [ms.tagString] }, ctx);
+      return { out: String(out), leaver, ms };
+    };
+    // The same handler on the MCP channel: the control.
+    const mcp = await run("mcp");
+    expect(mcp.out).toContain(leftLine(slugs, mcp.leaver, mcp.ms));
+    const inApp = await run("in_app_agent");
+    expect(inApp.out).toBe(plainUntag(slugs, inApp.leaver, inApp.ms));
+  });
+
   it("the verbose shape carries the same line after the state", async () => {
     tagAc(AC(21));
     const leaver = await seedSpec(fx.memexId);
@@ -226,17 +252,24 @@ describe("spec-593 ac-21: services/tags.ts gains no call into the milestone modu
     tagAc(AC(21));
     const here = dirname(fileURLToPath(import.meta.url));
     const src = readFileSync(resolve(here, "../services/tags.ts"), "utf8");
-    const imports = [...src.matchAll(/import\s*(type\s*)?\{([^}]*)\}\s*from\s*"([^"]+)"/g)].filter(([, , , from]) =>
-      from.includes("milestones"),
-    );
-    expect(imports.map(([, , , from]) => from)).toEqual(["./milestones/tag-binding.js"]);
-    const values = imports[0][2]
+    // Every module specifier, whatever the form: import/export … from, a side-effect
+    // import, a dynamic import(), a require(); either quote.
+    const forms = [
+      /\bfrom\s*["']([^"']+)["']/g,
+      /\bimport\s*["']([^"']+)["']/g,
+      /\bimport\s*\(\s*["']([^"']+)["']/g,
+      /\brequire\s*\(\s*["']([^"']+)["']/g,
+    ];
+    const specifiers = forms.flatMap((re) => [...src.matchAll(re)].map((m) => m[1]));
+    expect(specifiers.filter((m) => m.includes("milestones"))).toEqual(["./milestones/tag-binding.js"]);
+    // …and that one is a named import of exactly the three calls (types aside).
+    const named = [...src.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*["']\.\/milestones\/tag-binding\.js["']/g)];
+    expect(named).toHaveLength(1);
+    const values = named[0][1]
       .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && !s.startsWith("type "));
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0 && !v.startsWith("type "));
     expect(values.sort()).toEqual(["assertTagChangeAllowed", "boundMilestoneFor", "recordScopeChange"]);
-    // No dynamic import of the module either, and nothing of pending-reasons.
-    expect(src).not.toMatch(/import\(\s*["'][^"']*milestones/);
     expect(src).not.toMatch(/pending-reasons|readPendingForSpec|readPendingReasons/);
   });
 });

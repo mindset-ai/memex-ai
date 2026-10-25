@@ -22,7 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_MOVE_REASON_MAX, toolManifest } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
-import { memexes, milestoneEvents } from "../db/schema.js";
+import { documents, memexes, milestoneEvents } from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
 import { memexSlugsById } from "./refs.js";
 import { READ_ONLY_PUBLIC_MESSAGE } from "./auth.js";
@@ -31,6 +31,7 @@ import { archiveDoc } from "../services/documents.js";
 import { applyTagString, removeTagFromDoc } from "../services/tags.js";
 import {
   MILESTONES_DISABLED_MESSAGE,
+  addScopeChangeReason,
   createMilestone,
   getMilestone,
   startMilestone,
@@ -66,6 +67,13 @@ function expectOk(r: ToolResult): string {
   const t = text(r);
   expect(r.isError, t).toBeFalsy();
   expect(t).not.toMatch(UUID_RE);
+  return t;
+}
+
+/** A reason reply: as expectOk, and it leads with the milestone ref (the ref-emission skip relies on it). */
+function expectReply(r: ToolResult): string {
+  const t = expectOk(r);
+  expect(t.startsWith("ref: "), t).toBe(true);
   return t;
 }
 
@@ -213,7 +221,7 @@ describe("spec-593 ac-19, ac-7: reason writes the Spec's one pending change, fro
     tagAc(AC(19));
     tagAc(AC(7));
     const { ms, leaver } = await withPendingLeave();
-    const t = expectOk(await reason(fx.member.id, ms, leaver.handle, "  Split into its own milestone  "));
+    const t = expectReply(await reason(fx.member.id, ms, leaver.handle, "  Split into its own milestone  "));
     expect(t).toContain(`ref: ${ms.ref}`);
     expect(t).toContain(`${slugs.namespace}/${slugs.memex}/specs/${leaver.handle}`);
     expect(t).toContain('"Split into its own milestone"');
@@ -231,7 +239,7 @@ describe("spec-593 ac-19, ac-7: reason writes the Spec's one pending change, fro
   it("a canonical Spec ref works as well as a handle", async () => {
     tagAc(AC(19));
     const { ms, leaver } = await withPendingLeave();
-    expectOk(await reason(fx.actor.id, ms, `${slugs.namespace}/${slugs.memex}/specs/${leaver.handle}`, "Dropped"));
+    expectReply(await reason(fx.actor.id, ms, `${slugs.namespace}/${slugs.memex}/specs/${leaver.handle}`, "Dropped"));
     expect(await pendingCount(fx, ms)).toBe(0);
   });
 
@@ -243,7 +251,7 @@ describe("spec-593 ac-19, ac-7: reason writes the Spec's one pending change, fro
     await runWithMemexId(fx.memexId, () => applyTagString(board(fx), fx.memexId, mover.id, to.tagString, fx.actor.id));
     // The join side never asks on its own: refused there, with guidance.
     expectRefused(await reason(fx.actor.id, to, mover.handle, "Fits better"), "Nothing on", "needs a reason");
-    const t = expectOk(await reason(fx.actor.id, from, mover.handle, "Fits better"));
+    const t = expectReply(await reason(fx.actor.id, from, mover.handle, "Fits better"));
     expect(t).toContain(`${to.handle}`);
     const left = (await scopeRows(from, mover)).find((r) => r.kind === "spec_left")!;
     const joined = (await scopeRows(to, mover)).find((r) => r.kind === "spec_joined")!;
@@ -259,9 +267,9 @@ describe("spec-593 ac-19, ac-7: reason writes the Spec's one pending change, fro
     await runWithMemexId(fx.memexId, () => applyTagString(board(fx), fx.memexId, joiner.id, ms.tagString, fx.actor.id));
     await runWithMemexId(fx.memexId, () => archiveDoc(fx.memexId, archived.id, board(fx)));
     expect(await pendingCount(fx, ms)).toBe(2);
-    const first = expectOk(await reason(fx.actor.id, ms, joiner.handle, "Needed for launch"));
+    const first = expectReply(await reason(fx.actor.id, ms, joiner.handle, "Needed for launch"));
     expect(first).toContain("1 more change on");
-    expectOk(await reason(fx.actor.id, ms, archived.handle, "No longer needed"));
+    expectReply(await reason(fx.actor.id, ms, archived.handle, "No longer needed"));
     expect(await pendingCount(fx, ms)).toBe(0);
     const rows = [...(await scopeRows(ms, joiner)), ...(await scopeRows(ms, archived))].filter((r) => r.reason);
     expect(rows.map((r) => r.reasonAddedChannel)).toEqual(["mcp", "mcp"]);
@@ -284,7 +292,7 @@ describe("spec-593 ac-19: refusals with guidance, never an event id", () => {
   it("an already-answered change: refused as nothing pending", async () => {
     tagAc(AC(19));
     const { ms, leaver } = await withPendingLeave();
-    expectOk(await reason(fx.actor.id, ms, leaver.handle, "First"));
+    expectReply(await reason(fx.actor.id, ms, leaver.handle, "First"));
     expectRefused(await reason(fx.actor.id, ms, leaver.handle, "Second"), "Nothing on");
     expect((await scopeRows(ms, leaver)).find((r) => r.kind === "spec_left")!.reason).toBe("First");
   });
@@ -325,6 +333,48 @@ describe("spec-593 ac-19: refusals with guidance, never an event id", () => {
     expect(text(r)).toContain("does not take `eventId`");
   });
 
+  it("a canonical Spec ref from another Memex is the not-found, and nothing is written", async () => {
+    tagAc(AC(19));
+    const { ms, leaver } = await withPendingLeave();
+    const foreign = `${offSlugs.namespace}/${offSlugs.memex}/specs/${leaver.handle}`;
+    expectRefused(await reason(fx.actor.id, ms, foreign, "Why"), "Not found");
+    expect((await scopeRows(ms, leaver)).every((r) => r.reason === null)).toBe(true);
+    expect(await pendingCount(fx, ms)).toBe(1);
+  });
+
+  it("a reason or a name can't fake a line of the reply: one line, quotes defused; the 409 quotes it the same way", async () => {
+    tagAc(AC(19));
+    const { ms, leaver } = await withPendingLeave();
+    const t = expectReply(await reason(fx.actor.id, ms, leaver.handle, 'Split "now"\nlater'));
+    const head = t.split("\n")[0];
+    expect(head).toContain(`reason: "Split 'now' later" (added by ${fx.actor.name}, from a coding agent).`);
+    expect(t).not.toContain("\nlater");
+    const [row] = await db
+      .select({ id: milestoneEvents.id })
+      .from(milestoneEvents)
+      .where(and(eq(milestoneEvents.milestoneId, ms.id), eq(milestoneEvents.specId, leaver.id), eq(milestoneEvents.kind, "spec_left")));
+    const again = await addScopeChangeReason({ actorUserId: fx.actor.id, channel: "mcp" }, fx.memexId, ms.handle, row.id, "Second").catch(
+      (e: Error) => e,
+    );
+    expect((again as Error).message).toBe(`This scope change already has a reason: "Split 'now' later".`);
+  });
+
+  it("a hard-deleted Spec's pending change is answered by its handle", async () => {
+    tagAc(AC(19));
+    const { ms, leaver } = await withPendingLeave();
+    await db.delete(documents).where(eq(documents.id, leaver.id));
+    expect(await pendingCount(fx, ms)).toBe(1);
+    const shown = expectOk(await call(fx.actor.id, "get", { ref: ms.ref }));
+    expect(shown).toContain(`- ${leaver.handle} (a deleted Spec) left the milestone`);
+    expectReply(await reason(fx.actor.id, ms, leaver.handle, "Deleted on purpose"));
+    const [row] = await db
+      .select({ reason: milestoneEvents.reason, channel: milestoneEvents.reasonAddedChannel })
+      .from(milestoneEvents)
+      .where(and(eq(milestoneEvents.milestoneId, ms.id), eq(milestoneEvents.specHandle, leaver.handle), eq(milestoneEvents.kind, "spec_left")));
+    expect(row).toEqual({ reason: "Deleted on purpose", channel: "mcp" });
+    expect(await pendingCount(fx, ms)).toBe(0);
+  });
+
   it("the verb rides the existing tool: the tool count is unchanged (std-54)", async () => {
     tagAc(AC(19));
     const entry = toolManifest.find((e) => e.name === "milestone")!;
@@ -350,7 +400,7 @@ describe("spec-593 ac-20, ac-7: get shows what needs a reason; the list shows ea
     expect(t).toContain(`milestone(verb: 'reason', ref: "${ms.ref}", spec: "spec-N", reason: "…")`);
     expect(t).toContain("1 change needs a reason: `milestone(verb: 'reason', …)` for each, or put a Spec back with `spec update` tags.");
     // The agent answers it, and the record says it came from a coding agent.
-    expectOk(await reason(fx.member.id, ms, leaver.handle, "Moved to next quarter"));
+    expectReply(await reason(fx.member.id, ms, leaver.handle, "Moved to next quarter"));
     const after = expectOk(await call(fx.actor.id, "get", { ref: ms.ref }));
     expect(after).not.toContain("Needs a reason");
     expect(after).not.toContain("need a reason");
