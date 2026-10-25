@@ -38,6 +38,10 @@
 //     settleLeftoverSpec (won't do, which archives; or move to another milestone) and
 //     settleIssue (won't fix with a reason, convert to a task, reopen-and-task on a Done
 //     Spec, or convert to a new Spec), each recorded in the milestone's history.
+//   Pausing a milestone (spec-592 t-3, pause.ts): pauseMilestone / unpauseMilestone, with a
+//     reason and optionally the member Specs named in `specs`, paused or unpaused in the same
+//     transaction through spec-589's in-transaction steps (dec-3, dec-5). Agents and people
+//     alike; the refusal codes and the `specs` cap are exported for the surfaces.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -147,3 +151,14 @@ export {
 } from "./evidence.js";
 export { settleLeftoverSpec, type LeftoverSpecAct, type LeftoverSpecSettled } from "./leftovers.js";
 export { settleIssue, type IssueAct, type IssueRef, type IssueSettled } from "./settle-issue.js";
+export {
+  MILESTONE_ARCHIVED_CODE,
+  MILESTONE_PAUSE_REASON_CODE,
+  MILESTONE_PAUSE_SPECS_CODE,
+  MILESTONE_PAUSE_SPECS_MAX,
+  pauseMilestone,
+  unpauseMilestone,
+  type MilestonePauseAct,
+  type MilestonePauseEvent,
+  type MilestonePauseInput,
+} from "./pause.js";
