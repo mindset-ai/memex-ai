@@ -20,11 +20,18 @@
 // column header, with a small gap between cards; the drop line sits in that gap.
 //
 // The list knows nothing about the server: it hands `onMove` a row and a rank target.
+//
+// spec-592 t-9 (Design & UX § Pausing a milestone; ac-3): each writer's ⋯ menu also offers
+// Pause milestone (Unpause while paused) after the move items. The dialog is held here, not
+// on the page: it fetches the milestone's detail for its Spec offer (RowPauseDialog), and the
+// list refreshes itself on the bus's milestone/paused | unpaused event (useMilestoneList).
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
-import type { MilestoneListItem, MilestoneRankTarget } from '../../../api/milestones';
+import type { MilestoneListItem, MilestonePauseMode, MilestoneRankTarget } from '../../../api/milestones';
+import { offersPauseActions } from '../page/pause/pauseOffer';
+import { RowPauseDialog } from '../page/pause/RowPauseDialog';
 import { HEADER_GRID, MilestoneRow, type MilestoneRowDrag } from './MilestoneRow';
-import { RowMoveMenu } from './RowMoveMenu';
+import { RowMoveMenu, type RowMenuAction } from './RowMoveMenu';
 import { dragRankTarget, menuRankTarget } from './rankMoves';
 
 export interface MilestoneListProps {
@@ -45,6 +52,7 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
   const [hoverGap, setHoverGap] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const followHandle = useRef<string | null>(null);
+  const [pausing, setPausing] = useState<{ mode: MilestonePauseMode; item: MilestoneListItem } | null>(null);
 
   useLayoutEffect(() => {
     const handle = followHandle.current;
@@ -125,11 +133,18 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
     },
   });
 
+  const pauseActionsFor = (item: MilestoneListItem): RowMenuAction[] => {
+    if (!offersPauseActions(item)) return [];
+    const mode: MilestonePauseMode = item.paused ? 'unpause' : 'pause';
+    return [{ id: mode, text: item.paused ? 'Unpause' : 'Pause milestone', onPick: () => setPausing({ mode, item }) }];
+  };
+
   const menuFor = (item: MilestoneListItem, i: number) => (
     <RowMoveMenu
       label={`Re-order ${item.title}`}
       canMoveUp={i > 0}
       canMoveDown={i < items.length - 1}
+      actions={pauseActionsFor(item)}
       onMove={(verb) => {
         const target = menuRankTarget(items, i, verb);
         if (!target) return;
@@ -177,6 +192,13 @@ export function MilestoneList({ items, canWrite, onMove }: MilestoneListProps) {
           />
         ))}
       </ol>
+      {pausing && (
+        <RowPauseDialog
+          mode={pausing.mode}
+          milestone={{ handle: pausing.item.handle, title: pausing.item.title }}
+          onClose={() => setPausing(null)}
+        />
+      )}
     </div>
   );
 }
