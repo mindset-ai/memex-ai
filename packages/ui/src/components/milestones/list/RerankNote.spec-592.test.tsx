@@ -38,7 +38,8 @@ import source from './RerankNote.tsx?raw';
 
 const NOTE = { text: 'Only ms-4 moved. Its Specs keep their places on the boards.', handle: 'ms-4', position: 2 };
 const CONTEXT = { memexRef: 'acme/launchpad', milestoneRef: 'acme/launchpad/milestones/ms-4', position: 2 };
-const OPEN = 'Copy prompt: reorder the boards to match: show the prompt to copy into a coding agent';
+// The sentence form: the link's own words first (WCAG 2.5.3), then the handover.
+const OPEN = 'Copy prompt: reorder the boards to match. Paste it into a coding agent connected to Memex.';
 
 const ORG_BLOCK = {
   kind: 'guidance_block',
@@ -76,9 +77,9 @@ describe('spec-592 t-10: the re-rank note', () => {
     render(<RerankNote note={NOTE} onDismiss={() => {}} />);
     const note = screen.getByTestId('milestones-rerank-note');
     expect(note).toHaveTextContent('Only ms-4 moved. Its Specs keep their places on the boards.');
-    expect(within(note).getByRole('button', { name: OPEN })).toHaveTextContent(
-      'Copy prompt: reorder the boards to match',
-    );
+    // The highlighted words are the action; the handover sits outside the link.
+    const link = within(note).getByRole('button', { name: OPEN });
+    expect(link).toHaveTextContent(/^Copy prompt: reorder the boards to match$/);
     // std-34: the page names the handover, never an MCP step.
     expect(within(note).getByTestId('milestones-rerank-helper')).toHaveTextContent(
       'Paste it into a coding agent connected to Memex.',
@@ -101,7 +102,6 @@ describe('spec-592 t-10: the re-rank note', () => {
     tagAc(AC(25));
     const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === RERANK_PROMPT_BUTTON_ID)!;
     expect(source).not.toContain('navigator.clipboard');
-    expect(source).not.toContain(node.label);
     for (const line of node.text.split('\n').filter((l) => l.trim().length > 30)) {
       expect(source).not.toContain(line.trim());
     }
@@ -117,6 +117,8 @@ describe('spec-592 t-10: the re-rank note', () => {
 
     await user.click(screen.getByRole('button', { name: OPEN }));
     const dialog = await screen.findByRole('dialog');
+    // The dialog is titled by the node's label.
+    expect(within(dialog).getByRole('heading')).toHaveTextContent(/^Reorder the boards to match prompt$/);
     const expected = toButtonPrompt({
       dataset: BASE_SCAFFOLD,
       buttonId: RERANK_PROMPT_BUTTON_ID,

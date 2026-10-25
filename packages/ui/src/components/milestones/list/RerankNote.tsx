@@ -7,10 +7,13 @@
 // prompt_button node in @memex/shared, never text in this file; the note passes only its
 // context — the Memex's ref, the milestone's canonical ref and the position the server
 // reported — so the copied prompt resolves in whichever workspace it is pasted (std-22).
-// The button's label is the node's own; the helper text beside it names the handover
-// and no MCP step (std-34). The copy dialog, its "Copied" confirmation and the violet
-// agent accent come with the button; the Org's appends for it come from
-// useOrgScaffoldBlocks, as on the milestone page. The note's dismiss stays.
+// It takes PromptButton's sentence form so the highlighted words read as the Spec's
+// copy, "Copy prompt: reorder the boards to match" (the action), while the handover,
+// "Paste it into a coding agent connected to Memex.", stays plain unhighlighted prose and
+// names no MCP step (std-34 cl-4). The node's own label, "Reorder the boards to match",
+// titles the copy dialog. The dialog, its "Copied" confirmation and the agent accent come
+// with the button; the Org's appends for it come from useOrgScaffoldBlocks, as on the
+// milestone page. The note's dismiss stays.
 
 import { PromptButton } from '../../PromptButton';
 import { useOrgScaffoldBlocks } from '../../../hooks/useOrgScaffoldBlocks';
@@ -20,6 +23,11 @@ import type { MilestoneRerankNote } from './useMilestoneRanking';
 
 /** The Scaffold node this note copies (packages/shared/src/scaffold-data.ts). */
 export const RERANK_PROMPT_BUTTON_ID = 'reorder-boards-after-rerank';
+
+/** The highlighted action words (Design & UX § The re-rank follow-up). */
+const COPY_LINK_TEXT = 'Copy prompt: reorder the boards to match';
+/** The handover, unhighlighted (std-34 cl-4). */
+const HANDOVER = 'Paste it into a coding agent connected to Memex.';
 
 export interface RerankNoteProps {
   note: MilestoneRerankNote;
@@ -39,19 +47,20 @@ export function RerankNote({ note, onDismiss }: RerankNoteProps) {
       data-testid="milestones-rerank-note"
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-sm text-secondary"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <span>{note.text}</span>
-        <span className="flex flex-wrap items-center gap-2">
-          <PromptButton
-            buttonId={RERANK_PROMPT_BUTTON_ID}
-            variant="agent-outline"
-            context={context}
-            orgBlocks={orgBlocks}
-          />
-          <span data-testid="milestones-rerank-helper" className="text-xs text-muted">
-            Paste it into a coding agent connected to Memex.
-          </span>
-        </span>
+      <div className="min-w-0 space-y-1">
+        <p>{note.text}</p>
+        <PromptButton
+          buttonId={RERANK_PROMPT_BUTTON_ID}
+          context={context}
+          orgBlocks={orgBlocks}
+          linkText={COPY_LINK_TEXT}
+          sentence={
+            <span data-testid="milestones-rerank-helper" className="text-xs text-muted">
+              {HANDOVER}
+            </span>
+          }
+          sentenceLabel={`${COPY_LINK_TEXT}. ${HANDOVER}`}
+        />
       </div>
       <button type="button" onClick={onDismiss} className="text-xs text-muted hover:text-primary">
         Dismiss

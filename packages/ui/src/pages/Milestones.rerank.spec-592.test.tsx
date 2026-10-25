@@ -98,7 +98,7 @@ function item(n: number, title: string): MilestoneListItem {
 const three = () => [item(1, 'Northwind launch'), item(2, 'Harbour billing'), item(3, 'Quarry search')];
 const ranked = (handle: string, from: number, to: number) => ({ id: `id-${handle}`, handle, rankKey: 'a0', from, to });
 
-const OPEN = 'Copy prompt: reorder the boards to match: show the prompt to copy into a coding agent';
+const OPEN = 'Copy prompt: reorder the boards to match. Paste it into a coding agent connected to Memex.';
 
 function renderPage() {
   return render(

@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { toButtonPrompt } from './scaffold-model.js';
 import { BASE_SCAFFOLD } from './scaffold-data.js';
+import { resolveOperation, toolManifest } from './tool-manifest.js';
 
 // The note wires the button by this id (std-23: surfaces pass buttonId + context only).
 const RERANK_PROMPT_BUTTON_ID = 'reorder-boards-after-rerank';
@@ -29,6 +30,32 @@ const CONTEXT = {
   position: 2,
 };
 
+/** Every `tool({ ... })` call in the prompt, its arguments read as written: a `key: 'value'`
+ *  pair keeps its value, a shorthand `key` stands for a value the agent supplies. */
+function toolCalls(text: string): { tool: string; args: Record<string, string> }[] {
+  return [...text.matchAll(/\b([a-z_]+)\(\{(.*?)\}\)/g)].map(([, tool, body]) => ({
+    tool,
+    args: Object.fromEntries(
+      body
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [key, value] = part.split(':').map((x) => x.trim());
+          return [key, value ? value.replace(/^'|'$/g, '') : `<${key}>`];
+        }),
+    ),
+  }));
+}
+
+/** The argument names a manifest `args` signature declares: `spec(verb, ref, after?)` → verb, ref, after. */
+function declaredArgs(signature: string): string[] {
+  return signature
+    .slice(signature.indexOf('(') + 1, signature.lastIndexOf(')'))
+    .split(',')
+    .map((a) => a.trim().replace(/\?$/, ''));
+}
+
 describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () => {
   it('is a prompt_button node in the Scaffold, offered on the re-rank note, with its label (ac-25)', () => {
     tagAc(AC(25));
@@ -36,7 +63,8 @@ describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () =>
     expect(b, `the Scaffold must carry the '${RERANK_PROMPT_BUTTON_ID}' Prompt Button`).toBeTruthy();
     expect(b!.kind).toBe('prompt_button');
     expect(b!.surfaces).toEqual(['milestones-rerank']);
-    expect(b!.label).toBe('Copy prompt: reorder the boards to match');
+    // Task-name style, as the other nodes: PromptButton titles its dialog "<label> prompt".
+    expect(b!.label).toBe('Reorder the boards to match');
     expect(b!.rationale.length).toBeGreaterThan(0);
   });
 
@@ -64,10 +92,11 @@ describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () =>
     tagAc(AC(4));
     const { text } = node()!;
     expect(text).toMatch(/Specs kept their places on the boards/);
-    expect(text).toContain("list({ of: 'milestones' })");
+    // Both listings name the Memex: with more than one Memex, an unscoped list is refused.
+    expect(text).toContain("list({ of: 'milestones', memex: '{memexRef}' })");
     expect(text).toMatch(/priority order/);
     expect(text).toMatch(/Read the board/);
-    expect(text).toContain('list_docs');
+    expect(text).toContain("list_docs({ memex: '{memexRef}' })");
   });
 
   it('proposes an order grouped by milestone priority, keeping each milestone\'s own order and leaving the rest (ac-25)', () => {
@@ -90,7 +119,10 @@ describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () =>
     expect(wait).toBeGreaterThan(propose);
     expect(apply).toBeGreaterThan(wait);
     expect(text).toMatch(/Change nothing before/);
-    for (const arg of ['after', 'before', 'top']) expect(text).toContain(`\`${arg}\``);
+    for (const arg of ['`after`', '`before`', '`top: true`']) expect(text).toContain(arg);
+    expect(text).toMatch(/give exactly one of the three/);
+    // A group is the lead Spec plus the ones after it; the lead is never repeated in refs.
+    expect(text).toContain('`ref` is the first Spec of the group and `refs` the Specs that follow it, in order');
   });
 
   it('never passes a position or key, and leaves milestone ranks alone (ac-25)', () => {
@@ -100,6 +132,23 @@ describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () =>
     expect(text).toMatch(/Do not change any milestone's rank/);
     // The one milestone tool call the agent may make is the read; no milestone write.
     expect(text).not.toMatch(/milestone\(\{/);
+  });
+
+  it('every tool call it names is a Memex tool on the manifest, with a verb and arguments that tool declares (ac-25)', () => {
+    tagAc(AC(25));
+    const calls = toolCalls(node()!.text);
+    expect(calls.map((c) => c.tool)).toEqual(['list', 'get', 'list_docs', 'spec']);
+    for (const { tool, args } of calls) {
+      const entry = toolManifest.find((t) => t.name === tool);
+      expect(entry, `${tool} is not a tool on the manifest`).toBeTruthy();
+      expect(resolveOperation(tool, args), `${tool}(${JSON.stringify(args)}) names no verb ${tool} declares`).not.toBeNull();
+      const declared = declaredArgs(entry!.args);
+      for (const arg of Object.keys(args)) expect(declared, `${tool} declares no argument "${arg}"`).toContain(arg);
+    }
+    expect(resolveOperation('list', calls[0].args)!.key).toBe('list:milestones');
+    expect(resolveOperation('spec', calls[3].args)!.key).toBe('spec:place');
+    // The arguments step 5 offers in place of `after` are declared too.
+    for (const arg of ['before', 'top']) expect(declaredArgs(toolManifest.find((t) => t.name === 'spec')!.args)).toContain(arg);
   });
 
   it('names no language, framework, path or tool beyond the Memex tools, and no bare handle (std-22, ac-25)', () => {
@@ -127,10 +176,6 @@ describe('spec-592 — the re-rank follow-up Prompt Button (ac-25, ac-4)', () =>
       expect(text, `the prompt must not name "${token}"`).not.toContain(token);
       expect(label, `the label must not name "${token}"`).not.toContain(token);
     }
-    // Every tool call it names is one of Memex's own MCP tools.
-    const calls = [...text.matchAll(/\b([a-z_]+)\(\{/g)].map((m) => m[1]);
-    expect(calls.length).toBeGreaterThan(0);
-    for (const call of calls) expect(['list', 'get', 'spec']).toContain(call);
     // No bare entity handle: only the placeholders carry refs, and they are interpolated qualified.
     expect(text).not.toMatch(/\b(std|spec|dec|ac|doc|cl|t|ms)-\d+\b/i);
     expect(label).not.toMatch(/\b(std|spec|dec|ac|doc|cl|t|ms)-\d+\b/i);

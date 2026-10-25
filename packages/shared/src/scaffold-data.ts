@@ -2730,16 +2730,16 @@ Ask before changing anything. First show me the existing Specs you would add and
     // refs it carries are the interpolated, fully qualified ones.
     kind: 'prompt_button',
     id: 'reorder-boards-after-rerank',
-    label: 'Copy prompt: reorder the boards to match',
+    label: 'Reorder the boards to match',
     text: `You are working in Memex ({memexRef}), with the Memex tools available.
 
 The milestone {milestoneRef} has just moved to priority {position} in this Memex's milestone list. Moving a milestone changes its rank only: its Specs kept their places on the boards. Bring the board order in line with the milestone order.
 
-1. Read the milestones in priority order with list({ of: 'milestones' }), then read each one (get on its ref) for its Specs that are not Done.
-2. Read the board: list_docs lists the Specs in board order, top first.
+1. Read the milestones in priority order with list({ of: 'milestones', memex: '{memexRef}' }), then read each one with get({ ref }) for its Specs that are not Done.
+2. Read the board: list_docs({ memex: '{memexRef}' }) lists the Specs in board order, top first.
 3. Propose a board order that groups each milestone's not-Done Specs in milestone priority order, the highest priority first. Within a milestone, keep its Specs in the order they have now. Leave every Spec that is in no milestone where it is.
 4. Show me the proposed order, as the moves you would make, and wait for my go-ahead. Change nothing before it.
-5. On my go-ahead, apply it with spec({ verb: 'place', ref }) and one of \`after\`, \`before\` or \`top\`: each placement is relative to another Spec, or the top of the board. Pass \`refs\` to place a milestone's Specs as one group, in order. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
+5. On my go-ahead, apply it with spec({ verb: 'place', ref, refs, after }). In place of \`after\` you may give \`before\` (both take the ref of another Spec) or \`top: true\`; give exactly one of the three. \`ref\` is the first Spec of the group and \`refs\` the Specs that follow it, in order; leave \`refs\` out to place a single Spec. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
 
 Do not change any milestone's rank: a person has just set that order.`,
     surfaces: ['milestones-rerank'],
