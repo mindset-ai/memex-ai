@@ -25,6 +25,9 @@ export const docEventsRouter = new Hono<Env>();
 // spec-591: so are the sign-off acts (signed_off / done / reopened on a milestone,
 // accepted / acceptance_withdrawn on a milestone AC), so the page refreshes live when
 // someone else signs off, marks done, reopens or accepts.
+//
+// spec-592: and a milestone's pause (paused / unpaused), so its Paused pill appears and
+// goes live on every open page (std-8).
 const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "created",
   "updated",
@@ -39,6 +42,8 @@ const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "reopened",
   "accepted",
   "acceptance_withdrawn",
+  "paused",
+  "unpaused",
 ];
 
 /**

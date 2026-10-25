@@ -505,6 +505,21 @@ export const USAGE_EVENT_REGISTRY = [
       "A Done milestone was reopened, with a reason, back to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (done → sign_off). Never the reason.",
     source: "backend",
   },
+  // spec-592: pausing a milestone, emitted by the pause service's mutate()
+  // (services/milestones/pause.ts) after its transaction commits. Unlike the stage moves,
+  // these carry no handle: props.specCount only (s-3 § Pausing a milestone).
+  {
+    name: "milestone.paused",
+    description:
+      "A milestone was paused, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's pause verb, by a person or an agent. A pause of a paused milestone (a re-pause, or pausing more of its Specs) emits it again. props.specCount is how many member Specs were paused with it (a count, never their handles). Never the milestone's handle or the reason.",
+    source: "backend",
+  },
+  {
+    name: "milestone.unpaused",
+    description:
+      "A milestone's pause was ended, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's unpause verb, by a person or an agent. An unpause of a milestone that was not paused emits nothing. props.specCount is how many member Specs were unpaused with it (a count, never their handles). Never the milestone's handle or the reason.",
+    source: "backend",
+  },
   // ── Direct-path user-scoped funnel events (spec-297 dec-1) ───────────────────
   // Emitted by a DIRECT recordUsageEvent() call, NOT the bus — they are not
   // mutations and have no Memex by nature, so they carry a NULL memex_id (account

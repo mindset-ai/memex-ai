@@ -39,6 +39,16 @@
 //   Replies are the services' as sent, `warnings` (std-53: the act stands, a later step
 //   did not) and `notes` included.
 //
+// spec-592 t-3 — pausing a milestone (dec-3, dec-5). People on the page; agents reach the
+// same service through the `milestone` tool's pause / unpause verbs (spec-592 t-5). Any
+// member with write access may pause or unpause (std-4; a pause is not a lock).
+//   POST   /:handle/pause               {reason, specs?}: pause it, and the member Specs named
+//   POST   /:handle/unpause             {reason, specs?}: end it, and unpause the Specs named
+//   Both answer 200 with the service's MilestonePauseAct; an unpause of a milestone not paused
+//   is its no-op (200, `event: null`). Refusals: 400 MILESTONE_PAUSE_REASON_CODE (reason),
+//   400 MILESTONE_PAUSE_SPECS_CODE (specs), 400 MILESTONE_ARCHIVED_CODE, 409
+//   MILESTONE_DONE_CODE, 404 for anything outside the Memex (std-7) or the switch off.
+//
 // GATES, in this order on every route. memexResolver 404s an unknown namespace/Memex
 // before the router runs (std-7). Reads take the PERMISSIVE session and
 // resolveReadableMemexId (public Memex → anyone reads; private → member or 404), like
@@ -68,6 +78,8 @@ import { canWriteMemex } from "../mcp/auth.js";
 import type { User } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+import { actorCtx } from "../services/actor.js";
+import type { PauseCtx } from "../services/spec-pause.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { parseJsonBodyOrNull, requireString } from "./validation.js";
 import { z } from "zod";
@@ -99,6 +111,7 @@ import {
   getMilestone,
   getMilestoneList,
   listMilestoneHistory,
+  pauseMilestone,
   rankMilestone,
   reorderMilestoneSpecs,
   searchSpecsForMilestone,
@@ -106,6 +119,7 @@ import {
   settleIssue,
   settleLeftoverSpec,
   startMilestone,
+  unpauseMilestone,
   updateMilestone,
   type CreateMilestoneInput,
   type IssueAct,
@@ -528,6 +542,44 @@ milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
   const ref = { spec: c.req.param("spec"), issue };
   const settled = await settleIssue(restCtx(c), memexId, c.req.param("handle"), ref, act);
   return c.json(settled);
+});
+
+// ── pausing a milestone (spec-592 t-3) ─────────────────────────────────────
+//
+// The gates run first, as on every write: the Memex (404, std-7), then the switch (404 with
+// its sentence), then the body. The body is shape-checked only: the reason's blank / length
+// rules and the `specs` cap are the service's, so the page shows the same words an agent
+// gets (and the codes it maps), never a route's own wording.
+
+const PAUSE_BODY = z.strictObject({
+  reason: z.unknown().optional(),
+  specs: z.array(z.string()).nullish(),
+});
+
+/**
+ * The pause services REQUIRE a channel [std-32], and restCtx's unauthenticated branch
+ * returns `{}`; behind the strict session a user is always resolved, and were one ever
+ * missing the act is refused (std-7's 404) rather than recorded unattributed — as
+ * routes/documents.ts's Spec pause does.
+ */
+function pauseCtx(c: Context<Env>): PauseCtx {
+  const user = c.get("user") as User | undefined;
+  if (!user) throw new NotFoundError("Not found");
+  return actorCtx(user, "rest_ui");
+}
+
+milestonesRouter.post("/:handle/pause", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(PAUSE_BODY, await rawBody(c), "A milestone pause");
+  const paused = await pauseMilestone(memexId, c.req.param("handle"), body, pauseCtx(c));
+  return c.json(paused);
+});
+
+milestonesRouter.post("/:handle/unpause", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(PAUSE_BODY, await rawBody(c), "Unpausing a milestone");
+  const unpaused = await unpauseMilestone(memexId, c.req.param("handle"), body, pauseCtx(c));
+  return c.json(unpaused);
 });
 
 export { milestonesRouter };
