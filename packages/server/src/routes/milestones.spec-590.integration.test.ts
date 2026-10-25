@@ -662,11 +662,13 @@ describe("archiving a milestone", () => {
     expect(restore.status).toBe(400);
     expect((await json(restore)).error).toBe(`${ms.handle} is a milestone, and a milestone has no restore.`);
 
-    // Archived: gone from the list, still readable by handle with archivedAt set.
+    // Archived: gone from the list, and by handle the same 404 as an unknown milestone
+    // (spec-593 t-3, std-7; the page already showed its ordinary not-found for it).
     const list = (await json(await call(owner, "GET", at(home, "/milestones")))).milestones as Array<{ handle: string }>;
     expect(list.map((m) => m.handle)).not.toContain(ms.handle);
-    const read = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
-    expect(read.archivedAt).not.toBeNull();
+    const read = await call(owner, "GET", at(home, `/milestones/${ms.handle}`));
+    expect(read.status).toBe(404);
+    expect(await json(read)).toEqual({ error: `Milestone ${ms.handle} not found` });
     const write = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "Back again" });
     expect(write.status).toBe(404);
   });

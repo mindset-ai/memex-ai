@@ -544,19 +544,23 @@ export async function fetchMilestoneList(stage?: MilestoneStage): Promise<Milest
   return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
 }
 
-/** One milestone by handle (`ms-N`), archived ones included (with archivedAt). */
+/** One milestone by handle (`ms-N`). An archived milestone is a 404 (spec-593 ac-12). */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');
 }
 
-/** A page of a milestone's history, newest first. pageSize is capped at 50 by the server. */
+/**
+ * A page of a milestone's history, newest first. pageSize is capped at 50 by the server.
+ * spec-593: `needsReason` reads only the changes still needing a reason, paged the same way.
+ */
 export function fetchMilestoneHistory(
   handle: string,
-  paging: { page?: number; pageSize?: number } = {},
+  paging: { page?: number; pageSize?: number; needsReason?: boolean } = {},
 ): Promise<MilestoneHistoryPage> {
   const params = new URLSearchParams();
   if (paging.page !== undefined) params.set('page', String(paging.page));
   if (paging.pageSize !== undefined) params.set('pageSize', String(paging.pageSize));
+  if (paging.needsReason) params.set('needsReason', 'true');
   const qs = params.toString();
   return send<MilestoneHistoryPage>(`${one(handle)}/history${qs ? `?${qs}` : ''}`, 'GET');
 }

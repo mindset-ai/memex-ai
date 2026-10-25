@@ -13,8 +13,16 @@
 //
 // t-31 item 29: a ruled list as in the prototype, not a boxed card: no outer border, each
 // entry a row under a thin rule (ScopeChangeEntry), under t-30's section heading.
+//
+// spec-593 (dec-6; Design & UX § Scope changes list): beside the heading, a toggle "All
+// changes" / "Needs a reason (N)" — N is the milestone read's pendingReasonCount, so it
+// stays live with the page's refetch (std-8) — hidden while nothing is pending. On, the
+// list reads only pending changes (useScopeHistory). A show request (the banner's "Show
+// them", `showPending`) scrolls here, focuses the heading and turns the filter on. When the
+// count reaches zero with the filter on, the list falls back to all changes, focus stays
+// on the entry just explained, and the live region says so (ac-29).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   addScopeChangeReason,
   SCOPE_REASON_EXISTS_CODE,
@@ -22,31 +30,110 @@ import {
   type MilestoneHistoryEvent,
 } from '../../../../../api/milestones';
 import { ApiError } from '../../../../../api/errors';
+import { filterChipClassName } from '../../../../ui/filterChip';
 import { SectionHeading } from '../../SectionHeading';
 import { AddReasonDialog } from './AddReasonDialog';
 import { ScopeChangeEntry } from './ScopeChangeEntry';
-import { useScopeHistory } from './useScopeHistory';
+import { useScopeHistory, type ScopeHistory } from './useScopeHistory';
 
 export interface ScopeChangesProps {
   milestone: MilestoneDetail;
   canWrite: boolean;
   onChanged: () => void;
+  /** spec-593: show the changes needing a reason (the banner's "Show them"); cleared through onPendingShown. */
+  showPending?: boolean;
+  onPendingShown?: () => void;
 }
+
+/** The section heading's id: the banner's "Show them" lands here. */
+export const SCOPE_CHANGES_HEADING_ID = 'milestone-scope-heading';
 
 const ALREADY_GIVEN = 'Someone already added a reason to that change.';
 const NOW_SHOWN = 'The list now shows theirs.';
+const ALL_EXPLAINED = 'Every change now has a reason. Showing all changes.';
 
 interface Adding {
   event: MilestoneHistoryEvent;
   what: string;
 }
 
-export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesProps) {
+/** Scroll to the section and focus its heading (made focusable for it, as a skip target). */
+function focusHeading() {
+  const heading = document.getElementById(SCOPE_CHANGES_HEADING_ID);
+  if (!heading) return;
+  heading.setAttribute('tabindex', '-1');
+  heading.scrollIntoView?.({ block: 'start' });
+  heading.focus();
+}
+
+/** "All changes" / "Needs a reason (N)", beside the heading. */
+function FilterToggle({ history, count }: { history: ScopeHistory; count: number }) {
+  const options = [
+    { value: 'all', label: 'All changes' },
+    { value: 'pending', label: `Needs a reason (${count})` },
+  ] as const;
+  return (
+    <div role="group" aria-label="Show" data-testid="milestone-scope-filter" className="flex flex-wrap gap-1.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={history.filter === o.value}
+          onClick={() => history.setFilter(o.value)}
+          className={filterChipClassName(history.filter === o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The filter's two moments (spec-593): a show request turns it on, and the count reaching
+ * zero while it is on falls back to all changes (`fellBack` says so and places focus).
+ */
+function usePendingFilter(
+  history: ScopeHistory,
+  count: number,
+  request: { showPending: boolean; onPendingShown?: () => void },
+  fellBack: () => void,
+) {
+  const { showPending, onPendingShown } = request;
+  const latest = useRef({ history, count, onPendingShown, fellBack });
+  useEffect(() => {
+    latest.current = { history, count, onPendingShown, fellBack };
+  });
+
+  useEffect(() => {
+    if (!showPending) return;
+    const now = latest.current;
+    now.onPendingShown?.();
+    if (now.count > 0) now.history.setFilter('pending');
+    focusHeading();
+  }, [showPending]);
+
+  useEffect(() => {
+    if (history.filter !== 'pending' || count > 0) return;
+    latest.current.history.setFilter('all');
+    latest.current.fellBack();
+  }, [history.filter, count]);
+}
+
+export function ScopeChanges({ milestone, canWrite, onChanged, showPending = false, onPendingShown }: ScopeChangesProps) {
   const history = useScopeHistory(milestone);
   const [adding, setAdding] = useState<Adding | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [focusId, setFocusId] = useState<string | null>(null);
+  const explainedRef = useRef<string | null>(null);
+  const count = milestone.pendingReasonCount;
+
+  usePendingFilter(history, count, { showPending, onPendingShown }, () => {
+    setAnnouncement(ALL_EXPLAINED);
+    // Focus stays on the entry just explained, now shown among all changes.
+    if (explainedRef.current) setFocusId(explainedRef.current);
+  });
 
   // After a reason is added its button is gone, so focus goes to the entry itself.
   useEffect(() => {
@@ -60,6 +147,7 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
     try {
       const out = await addScopeChangeReason(milestone.handle, event.id, reason);
       history.apply(out.event);
+      explainedRef.current = event.id;
       setAdding(null);
       setAnnouncement(`Reason added: ${what}.`);
       setFocusId(event.id);
@@ -77,14 +165,17 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
   };
 
   return (
-    <section aria-labelledby="milestone-scope-heading" className="space-y-3">
-      <SectionHeading
-        id="milestone-scope-heading"
-        helper="Every Spec that joined, left or moved, with who, when and why"
-        helperTestId="milestone-scope-changes-helper"
-      >
-        Scope changes
-      </SectionHeading>
+    <section aria-labelledby={SCOPE_CHANGES_HEADING_ID} className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+        <SectionHeading
+          id={SCOPE_CHANGES_HEADING_ID}
+          helper="Every Spec that joined, left or moved, with who, when and why"
+          helperTestId="milestone-scope-changes-helper"
+        >
+          Scope changes
+        </SectionHeading>
+        {count > 0 && <FilterToggle history={history} count={count} />}
+      </div>
       {notice && (
         <p role="status" data-testid="milestone-scope-changes-notice" className="text-sm text-secondary">
           {notice}
@@ -92,11 +183,11 @@ export function ScopeChanges({ milestone, canWrite, onChanged }: ScopeChangesPro
       )}
       {history.events.length === 0 ? (
         <p data-testid="milestone-scope-changes-empty" className="text-sm text-muted">
-          No changes recorded yet.
+          {history.filter === 'all' ? 'No changes recorded yet.' : history.loading ? 'Loading…' : 'No changes need a reason.'}
         </p>
       ) : (
         <ol
-          aria-labelledby="milestone-scope-heading"
+          aria-labelledby={SCOPE_CHANGES_HEADING_ID}
           data-testid="milestone-scope-changes"
           className="text-sm"
         >

@@ -42,6 +42,7 @@ import type {
 import { useTelemetry } from '../../../../hooks/useTelemetry';
 import { useAuth } from '../../../AuthContext';
 import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
+import { ReasonsBanner, useShowPending } from '../progress/scope/ReasonsBanner';
 import { ConvertToTaskDialog } from './ConvertToTaskDialog';
 import { ConvertToSpecDialog, WontFixDialog } from './IssueDialogs';
 import { MoveSpecDialog, WontDoDialog } from './LeftoverDialogs';
@@ -113,6 +114,13 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
   const { user } = useAuth();
   const { track } = useTelemetry(true);
   useHoldWhile(open !== null, hold);
+  // spec-593 t-5: the banner's "Show them" opens the Scope changes summary, then the list
+  // (mounted by it) scrolls, focuses its heading and turns on its filter.
+  const show = useShowPending();
+  const showPending = () => {
+    setScopeOpen(true);
+    show.request();
+  };
   const here = destinationOf(milestone);
   const close = () => setOpen(null);
 
@@ -136,6 +144,7 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
 
   return (
     <div ref={focusAfter.rootRef} data-testid="milestone-signoff-view" className="space-y-6">
+      <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={showPending} />
       <SignOffCallout
         milestone={milestone}
         signOff={signOff}
@@ -145,7 +154,16 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
         onToggleScope={() => setScopeOpen((v) => !v)}
         onMarkDone={() => setOpen({ kind: 'markDone' })}
       />
-      {scopeOpen && <SignOffScope milestone={milestone} signOff={signOff} canWrite={canWrite} onChanged={onChanged} />}
+      {scopeOpen && (
+        <SignOffScope
+          milestone={milestone}
+          signOff={signOff}
+          canWrite={canWrite}
+          onChanged={onChanged}
+          showPending={show.requested}
+          onPendingShown={show.done}
+        />
+      )}
       {notice && <SettleNotice notice={notice} onDismiss={() => setNotice(null)} />}
       <SpecsLeft
         leftovers={signOff.leftovers}

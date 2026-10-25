@@ -179,7 +179,12 @@ export function whenText(iso: string): string {
   return formatDate(iso);
 }
 
-/** A Spec joining or leaving, recorded without a reason: one that can be given one later (dec-15). */
+/**
+ * A change that still needs a reason: the server says so (`pending`, spec-593 dec-4), and no
+ * reason has reached this copy since. This replaces spec-590's rule (every reason-less join
+ * or leave): a change before Start, a leave cancelled by a rejoin and the join side of a move
+ * are reason-less but ask for nothing, and only the server can tell them apart.
+ */
 export function needsReason(e: MilestoneHistoryEvent): boolean {
-  return (e.kind === 'spec_joined' || e.kind === 'spec_left') && !e.reason;
+  return e.pending && !e.reason;
 }

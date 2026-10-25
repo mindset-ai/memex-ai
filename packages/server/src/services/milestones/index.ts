@@ -23,7 +23,14 @@
 //     The generic archive / restore refusal (archive-guard.ts) is imported by
 //     services/documents.ts directly, like tag-binding.ts, not through this barrel.
 //   Reasons added later (t-25, scope-reason.ts): addScopeChangeReason gives a reason-less
-//     spec_joined / spec_left event its reason, attributed (dec-16); no new history row.
+//     spec_joined / spec_left / spec_archived event its reason, attributed with its own
+//     channel (dec-16; spec-593 dec-5); for the leaving row of a move it writes the paired
+//     spec_joined row too. No new history row. The page's Add reason calls it, and so will
+//     the MCP `milestone` tool's `reason` verb (spec-593 t-4).
+//   What still needs a reason (spec-593 t-1, pending-reasons.ts): derived on read, never
+//     stored. readPendingReasons (a batch of milestones, one statement) and
+//     readPendingForSpec (one Spec: the `spec update` hint), with their shapes; the list and
+//     the milestone read carry the count, and every history event its `pending`.
 //   Need sections (t-16, sections.ts): addMilestoneSection writes the page's chip / own
 //     section through the ordinary section service, with the suggested type keys.
 //   Sign-off's stage machine (spec-591 t-2, stage.ts): changeMilestoneStage (Sign off,
@@ -108,6 +115,7 @@ export {
   type MilestoneDetail,
   type MilestoneHistoryEvent,
   type MilestoneHistoryPage,
+  type MilestoneHistoryQuery,
   type MilestoneListItem,
   type MilestoneOriginalPlanView,
   type MilestonePerson,
@@ -131,6 +139,13 @@ export {
   type SpecJoinResult,
 } from "./membership.js";
 export { addScopeChangeReason, type ScopeChangeReasonAdded } from "./scope-reason.js";
+export {
+  readPendingForSpec,
+  readPendingReasons,
+  type PendingChange,
+  type PendingChangeKind,
+  type PendingForSpec,
+} from "./pending-reasons.js";
 export { addMilestoneSection, type MilestoneSectionInput } from "./sections.js";
 export {
   changeMilestoneStage,

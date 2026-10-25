@@ -48,6 +48,11 @@ function event(overrides: Partial<MilestoneHistoryEvent> = {}): MilestoneHistory
     createdAt: new Date(Date.UTC(2026, 9, 21, 12, 0, 0) - seq * 1000).toISOString(),
     reasonAddedByName: null,
     reasonAddedAt: null,
+    reasonAddedChannel: null,
+    // spec-593 dec-4: the server now says which changes still need a reason. These fixtures
+    // stand for reason-less joins and leaves after Start, which it marks pending.
+    pending: ['spec_joined', 'spec_left'].includes(overrides.kind ?? 'spec_joined') && !overrides.reason,
+    specLinkable: false,
     ...overrides,
   };
 }
