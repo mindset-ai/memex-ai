@@ -23,6 +23,9 @@ import { refuseGenericMilestoneArchive } from "./milestones/archive-guard.js";
 // spec-591 dec-8 — a member Spec's archive / restore is milestone history. See the
 // std-51 note on archiveDoc below.
 import { archiveChangeKeys, recordSpecArchiveChange, type ArchiveVia } from "./milestones/archive-history.js";
+// spec-592 dec-4 — a member Spec's phase change is milestone history, through one call
+// into the milestone module, as the archive is (see updateDocStatus).
+import { phaseHistoryApplies, recordSpecPhaseChange } from "./milestones/phase-history.js";
 import type { Tx } from "./milestones/write-context.js";
 import { isUuid } from "./shared/identifiers.js";
 import { withSeqRetry } from "./shared/sequence.js";
@@ -1719,7 +1722,22 @@ export async function updateDocStatus(
     });
   }
 
-  const reopenActor = reopening ? await resolveActorColumns(opts.ctx ?? {}) : null;
+  // spec-592 dec-4 — A MEMBER SPEC'S PHASE CHANGE IS MILESTONE HISTORY (std-55 cl-4).
+  // One call into the milestone module (phase-history.ts, the archive-history.ts shape)
+  // records `spec_phase_changed` in the same transaction as the status. Membership and the
+  // Milestones switch are checked first, outside the write, in one indexed lookup, and only
+  // for a Spec whose status actually changes; the ordinary path opens a transaction only
+  // when it says yes, so a non-member keeps its plain one-statement UPDATE. The reopen path
+  // already has a transaction, and recordSpecPhaseChange re-reads the lookup inside it.
+  // Locks: the UPDATE takes the Spec row; the event insert's FK check takes KEY SHARE on
+  // the milestones row, compatible with the FOR NO KEY UPDATE milestone writes take
+  // (write-context.ts lockMilestone), so no cycle. Bus keys unchanged (std-8).
+  const phaseChanging = doc.docType === "spec" && doc.status !== status;
+  const recordsPhase = phaseChanging && !reopening && (await phaseHistoryApplies(memexId, id));
+  const txActor = reopening || recordsPhase ? await resolveActorColumns(opts.ctx ?? {}) : null;
+  // HOW (std-32): the caller's channel. A ctx-less caller (seeds, the env-gated test
+  // surface) is stamped 'server', as the reopen journal row below always has been.
+  const txChannel = opts.ctx?.channel ?? "server";
   // The row's id scopes the write; an expected status narrows it further, so a
   // move that raced this one matches no row and is refused, writing nothing.
   const statusWhere = and(
@@ -1736,8 +1754,9 @@ export async function updateDocStatus(
       // same atomicity t-4 established for retirements. A reopen whose record
       // failed is a reopen nobody can see, which is exactly the state this
       // guard exists to make impossible. An ordinary phase move takes the
-      // plain path and opens no transaction.
-      if (!reopening) {
+      // plain path and opens no transaction, unless its Spec is a milestone
+      // member (spec-592 dec-4): then its history row commits with it too.
+      if (!reopening && !recordsPhase) {
         const [row] = await db
           .update(documents)
           .set({ status, statusChangedAt: new Date() })
@@ -1757,20 +1776,35 @@ export async function updateDocStatus(
         if (!row && opts.expectedStatus !== undefined) {
           throw statusPreconditionError(doc.handle, null, opts.expectedStatus);
         }
-        await recordLifecycleEvent(
-          {
+        if (reopening) {
+          await recordLifecycleEvent(
+            {
+              memexId,
+              briefId: id,
+              kind: "spec_reopened",
+              reason: opts.reason!.trim(),
+              fromStatus: doc.status,
+              toStatus: status,
+              actorUserId: txActor?.actorUserId ?? null,
+              actorName: txActor?.actorName ?? null,
+              channel: txChannel,
+            },
+            tx,
+          );
+        }
+        if (row && phaseChanging) {
+          await recordSpecPhaseChange(tx, {
             memexId,
-            briefId: id,
-            kind: "spec_reopened",
-            reason: opts.reason!.trim(),
-            fromStatus: doc.status,
-            toStatus: status,
-            actorUserId: reopenActor?.actorUserId ?? null,
-            actorName: reopenActor?.actorName ?? null,
-            channel: opts.ctx?.channel ?? "server",
-          },
-          tx,
-        );
+            spec: { id, handle: doc.handle },
+            from: doc.status,
+            to: status,
+            actor: {
+              actorUserId: txActor?.actorUserId ?? null,
+              actorName: txActor?.actorName ?? null,
+              channel: txChannel,
+            },
+          });
+        }
         return row;
       });
     },
