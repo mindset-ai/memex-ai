@@ -73,16 +73,26 @@ describe("spec-593 t-4 under memex_app", () => {
     expect(text(r)).toContain(`${leaver.handle} left ${ms.handle} after Start.`);
   });
 
-  it("another Memex's untag carries no line about this one", async () => {
+  it("while A holds a pending change, B's own untag names only B's milestone", async () => {
     tagAc(AC_21);
+    const slugsA = (await memexSlugsById(a.memexId))!;
     const slugsB = (await memexSlugsById(b.memexId))!;
-    const spec = await seedSpec(b.memexId);
-    const r = await call(b.actor.id, "spec", {
-      verb: "update",
-      ref: `${slugsB.namespace}/${slugsB.memex}/specs/${spec.handle}`,
-      tags: ["topic::rls"],
-    });
+    const untag = (fx: MilestoneFixtureMemex, slugs: { namespace: string; memex: string }, spec: FixtureSpec, tag: string) =>
+      call(fx.actor.id, "spec", { verb: "update", ref: `${slugs.namespace}/${slugs.memex}/specs/${spec.handle}`, removeTags: [tag] });
+    // A: a started milestone with a change still needing a reason.
+    const aLeaver = await seedSpec(a.memexId);
+    const aMs = await started(a, `rls-a-${Date.now().toString(36)}`, [aLeaver, await seedSpec(a.memexId)]);
+    expect(text(await untag(a, slugsA, aLeaver, `${aMs.tag.scope}::${aMs.tag.value}`))).toContain(`left ${aMs.handle} after Start.`);
+    // B: its own untag after Start.
+    const bLeaver = await seedSpec(b.memexId);
+    const bMs = await started(b, `rls-b-${Date.now().toString(36)}`, [bLeaver, await seedSpec(b.memexId)]);
+    const r = await untag(b, slugsB, bLeaver, `${bMs.tag.scope}::${bMs.tag.value}`);
     expect(r.isError, text(r)).toBeFalsy();
-    expect(text(r)).not.toContain("after Start");
+    const lines = text(r).split("\n").filter((l) => l.includes("after Start."));
+    expect(lines).toEqual([
+      `${bLeaver.handle} left ${bMs.handle} after Start. Give a reason with ` +
+        `\`milestone(verb: 'reason', ref: '${slugsB.namespace}/${slugsB.memex}/milestones/${bMs.handle}', spec: '${bLeaver.handle}', reason)\`.`,
+    ]);
+    expect(text(r)).not.toContain(`${slugsA.namespace}/${slugsA.memex}`);
   });
 });

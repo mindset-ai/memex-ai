@@ -96,7 +96,7 @@ import {
 import type { MilestoneReference } from "../../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
-import { pendingWhat } from "./milestone-reads.js";
+import { oneLine, pendingWhat, quoted } from "./milestone-reads.js";
 
 const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason"] as const;
 type Verb = (typeof VERBS)[number];
@@ -574,10 +574,11 @@ const reasonVerb: VerbHandler = async (input, ctx) => {
   const change = pendingOfSpec(pending, handle);
   if (!change) return nothingPending(ctx, ref, m.handle, handle);
   const added = await addScopeChangeReason(reqCtx(ctx), memexId, m.handle, change.eventId, why);
-  const by = added.event.reasonAddedByName ? ` (added by ${added.event.reasonAddedByName}, from a coding agent)` : "";
+  // User text on one line, quotes defused, so a reason or a name can never fake a line of the reply.
+  const by = added.event.reasonAddedByName ? ` (added by ${oneLine(added.event.reasonAddedByName)}, from a coding agent)` : "";
   const left = pending.length - 1;
   return [
-    `ref: ${msRef(ref, m.handle)} reason given: ${specRef(ref, handle)} ${pendingWhat(change.kind)} · reason: "${added.event.reason ?? why}"${by}.`,
+    `ref: ${msRef(ref, m.handle)} reason given: ${specRef(ref, handle)} ${pendingWhat(change.kind)} · reason: ${quoted(added.event.reason ?? why)}${by}.`,
     ...(added.paired ? [`The same reason is on ${added.paired.milestone.handle}, where ${handle} joined: it was a move.`] : []),
     left > 0
       ? `${left} more ${left === 1 ? "change" : "changes"} on ${m.handle} still ${left === 1 ? "needs" : "need"} a reason: get({ ref: "${msRef(ref, m.handle)}" }) lists them.`

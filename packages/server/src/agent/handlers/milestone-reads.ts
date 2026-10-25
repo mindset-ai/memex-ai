@@ -263,14 +263,14 @@ function settledOutcome(value: unknown): string {
  * as typed); rendered raw, they would split the entry and the next line would read as a
  * line of its own, so each run of them, with the spaces around it, becomes one space.
  */
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   // Every whitespace run, Unicode line and paragraph separators and NEL included (JS \s
   // has no U+0085), as the Scaffold's own oneLine: no character may start a second line.
   return text.replace(/[\s\u0085]+/g, " ").trim();
 }
 
 /** User text inside a "…" on one line: a `"` in it becomes `'`, so it can't close the quote early. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return `"${oneLine(text).replace(/"/g, "'")}"`;
 }
 
