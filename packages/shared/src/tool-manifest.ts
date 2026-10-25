@@ -172,9 +172,10 @@ const TOOL_MANIFEST_ENTRIES = [
     // get_doc, list_docs and search_memex stay named (s-1's hybrid).
     name: 'get',
     // spec-590 (S14): `history` pages a milestone's history — a view on the existing
-    // read, not a tool [per std-54].
+    // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
+    // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default: what the ref names), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history (milestones).",
+      "Read by canonical ref. view: content (default: the ref itself), tests (AC digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles, history, burnup (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
@@ -187,6 +188,7 @@ const TOOL_MANIFEST_ENTRIES = [
       prompt: { homePhase: null, readOnly: true, destructive: false },
       roles: { homePhase: null, readOnly: true, destructive: false },
       history: { homePhase: null, readOnly: true, destructive: false },
+      burnup: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {

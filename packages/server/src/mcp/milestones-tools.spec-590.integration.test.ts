@@ -384,9 +384,10 @@ describe("list(of: milestones) and get on ms-N (ac-9, ac-25)", () => {
     expect(page).toContain("page 2 of");
   });
 
-  it("page is refused on any view but history", async () => {
+  // spec-592 t-6: the burn-up view pages too.
+  it("page is refused on any view but history and burnup", async () => {
     tagAc(AC(25));
-    expectRefused(await call(on.actor.id, "get", { ref: msRef, page: 2 }), "only the history view pages");
+    expectRefused(await call(on.actor.id, "get", { ref: msRef, page: 2 }), "only the history and burnup views page");
   });
 });
 

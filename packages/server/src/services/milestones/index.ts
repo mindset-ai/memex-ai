@@ -42,6 +42,9 @@
 //     reason and optionally the member Specs named in `specs`, paused or unpaused in the same
 //     transaction through spec-589's in-transaction steps (dec-3, dec-5). Agents and people
 //     alike; the refusal codes and the `specs` cap are exported for the surfaces.
+//   The burn-up (spec-592 t-6, burnup.ts): readBurnup derives a started milestone's burn-up on
+//     each read from its milestone_events rows (dec-4), for the page's REST route and the MCP
+//     `view: 'burnup'` alike; the series rules are burnup-series.ts's, pure.
 //   Constants for surfaces: MILESTONES_DISABLED_CODE (t-12 / t-13 map the refusal by
 //     code), MILESTONE_REFERENCE_KINDS and REFERENCE_LIMITS (t-12's MCP schema). Their
 //     source is @memex/shared, which the UI reads too (std-50).
@@ -162,3 +165,18 @@ export {
   type MilestonePauseEvent,
   type MilestonePauseInput,
 } from "./pause.js";
+export {
+  readBurnup,
+  type BurnupChange,
+  type BurnupChangeDay,
+  type BurnupChangeKind,
+  type BurnupCounts,
+  type BurnupDrop,
+  type BurnupDropSpec,
+  type BurnupPause,
+  type BurnupPoint,
+  type BurnupSegment,
+  type BurnupSpecRef,
+  type BurnupSpecTimeline,
+  type MilestoneBurnup,
+} from "./burnup.js";

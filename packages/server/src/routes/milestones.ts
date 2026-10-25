@@ -9,6 +9,7 @@
 //   GET    /:handle                 one milestone: need, references, ACs, Specs, facts, latest history
 //   PATCH  /:handle                 update title / owner / assignees / target / references
 //   GET    /:handle/history         a page of history (?page=&pageSize=)
+//   GET    /:handle/burnup          the burn-up (spec-592 t-6): a started milestone only
 //   POST   /:handle/acs             add a milestone AC
 //   PATCH  /:handle/acs/:ac         edit milestone AC ac-N
 //   POST   /:handle/start           Start milestone — people only: REST is its only path
@@ -113,6 +114,7 @@ import {
   listMilestoneHistory,
   pauseMilestone,
   rankMilestone,
+  readBurnup,
   reorderMilestoneSpecs,
   searchSpecsForMilestone,
   setMilestoneAcAcceptance,
@@ -217,6 +219,15 @@ milestonesRouter.get("/:handle/history", async (c) => {
   const page = positiveIntQuery(c.req.query("page"), "page");
   const pageSize = positiveIntQuery(c.req.query("pageSize"), "pageSize");
   return c.json(await listMilestoneHistory(memexId, head.id, { page, pageSize }));
+});
+
+// spec-592 t-6 (dec-4): the burn-up, derived on read by the one function MCP's
+// view 'burnup' also calls (readBurnup). Read access, the same gates as the history; the page
+// fetches it only from the In progress view. A milestone in Plan is the service's 400.
+milestonesRouter.get("/:handle/burnup", async (c) => {
+  const memexId = await readableMilestonesMemex(c);
+  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
+  return c.json(await readBurnup(memexId, head));
 });
 
 // ac-16: the page's search. Scoped to the path's Memex only (dec-4); reading it needs

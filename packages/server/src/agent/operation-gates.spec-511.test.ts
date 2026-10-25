@@ -126,7 +126,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-590 t-12: list(of: milestones) is new, and no scoped mode reads milestones.
       list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
-      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history"] },
+      // spec-592 t-6: nor a milestone's burn-up.
+      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history", "burnup"] },
     },
     scaffold: {},
     standards: {
@@ -137,8 +138,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
     // content, never the test matrix, an export, the prompt or the roles.
     issues: {
-      // spec-590 t-12: nor a milestone's history.
-      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history"] },
+      // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up.
+      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history", "burnup"] },
       // spec-511 t-15 (dec-12): list_issues folded into list.
       list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones"] },
     },
