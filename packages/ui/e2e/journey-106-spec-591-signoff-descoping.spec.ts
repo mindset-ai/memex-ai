@@ -99,11 +99,15 @@ async function confirm(d: Locator, name: string): Promise<void> {
   await expect(d, `"${name}" commits and the dialog closes`).toBeHidden({ timeout: WRITE_MS });
 }
 
-/** Choose a milestone in a dialog's picker, once the Priorities read has listed it. */
+/** Choose a milestone in a dialog's search field (t-21): search for its handle, then pick
+ *  the match once the Priorities read has listed it. Each match reads `ms-N · name · stage`. */
 async function chooseMilestone(d: Locator, label: string, handle: string): Promise<void> {
-  const select = d.getByLabel(label, { exact: true });
-  await expect(select.locator(`option[value="${handle}"]`), `${handle} is offered`).toBeAttached({ timeout: WRITE_MS });
-  await select.selectOption(handle);
+  const field = d.getByRole("combobox", { name: label, exact: true });
+  await field.fill(handle);
+  const match = d.getByRole("option", { name: new RegExp(`^${handle} · `) });
+  await expect(match, `${handle} is offered`).toBeVisible({ timeout: WRITE_MS });
+  await match.click();
+  await expect(field, `${handle} is chosen`).toHaveValue(new RegExp(`^${handle} · `));
 }
 
 async function wontDo(page: Page, spec: SignOffSeedSpec, reason: string): Promise<void> {

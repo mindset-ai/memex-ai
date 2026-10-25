@@ -6,8 +6,16 @@
 // milestone out (a Spec can't move to where it is); Convert to Spec keeps it and defaults
 // to it visibly, so it is shown before the list arrives. The server refuses a destination
 // that went Done or was archived meanwhile, and the dialog shows that refusal as sent.
+//
+// spec-591 t-21 (issue-3) — a search field rather than a native <select>, after the page's
+// own "Search Specs to add…" (plan/specs/SpecSearch.tsx). It is a combobox over a listbox:
+// typing filters the destinations already loaded (by handle, name or stage), each match
+// reads `ms-N · name · stage`, the arrows move through the matches and Enter (or a click)
+// picks one. Typing clears the current choice, so the field never shows text the dialog
+// would not send; each dialog refuses a confirm with nothing chosen. Escape stays the
+// dialog's (useDialogFocusTrap closes it from the capture phase, wherever focus is).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { milestoneStageLabel } from '@memex/shared';
 import { fetchMilestoneList, type MilestoneStage, type MilestoneTagRef } from '../../../../api/milestones';
 import { messageOf } from '../messageOf';
@@ -20,12 +28,15 @@ export interface Destination {
   tag: MilestoneTagRef;
 }
 
-export function destinationLabel(d: Destination): string {
-  return `${d.title} · ${milestoneStageLabel(d.stage)} · ${d.handle}`;
+/** `ms-N · name · stage`: the handle leads (issue-3). */
+function destinationLabel(d: Destination): string {
+  return `${d.handle} · ${d.title} · ${milestoneStageLabel(d.stage)}`;
 }
 
 interface Destinations {
   options: Destination[];
+  /** The list has neither arrived nor failed yet. */
+  loading: boolean;
   error: string | null;
 }
 
@@ -49,53 +60,131 @@ export function useDestinations(current: Destination, includeCurrent: boolean): 
   }, []);
 
   const others = (loaded ?? []).filter((m) => m.handle !== current.handle);
-  return { options: includeCurrent ? [current, ...others] : others, error };
+  return { options: includeCurrent ? [current, ...others] : others, loading: loaded === null && error === null, error };
+}
+
+function matches(d: Destination, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return q.length === 0 || destinationLabel(d).toLowerCase().includes(q);
 }
 
 export interface MilestonePickerProps {
   id: string;
   label: string;
+  /** The chosen handle; '' when nothing is chosen. */
   value: string;
   onChange: (handle: string) => void;
   destinations: Destinations;
-  /** A first, empty choice (Move: nothing is chosen until the person picks). */
-  placeholder?: string;
   error?: string | null;
   autoFocus?: boolean;
 }
 
-export function MilestonePicker({
-  id,
-  label,
-  value,
-  onChange,
-  destinations,
-  placeholder,
-  error = null,
-  autoFocus = false,
-}: MilestonePickerProps) {
+export function MilestonePicker({ id, label, value, onChange, destinations, error = null, autoFocus = false }: MilestonePickerProps) {
+  // What the person has typed since the last choice; null shows the choice itself.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listId = `${id}-listbox`;
   const errorId = `${id}-error`;
+  const optionId = (handle: string) => `${id}-option-${handle}`;
+
+  const chosen = destinations.options.find((d) => d.handle === value) ?? null;
+  const matched = destinations.options.filter((d) => matches(d, typed ?? ''));
+  const activeIndex = Math.min(active, matched.length - 1);
+  const activeOption = open && activeIndex >= 0 ? matched[activeIndex] : null;
+
+  const choose = (d: Destination) => {
+    onChange(d.handle);
+    setTyped(null);
+    setOpen(false);
+  };
+
+  const type = (text: string) => {
+    setTyped(text);
+    setActive(0);
+    setOpen(true);
+    if (value !== '') onChange('');
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      const next = activeIndex + (e.key === 'ArrowDown' ? 1 : -1);
+      setActive(Math.max(0, Math.min(matched.length - 1, next)));
+    } else if (e.key === 'Enter' && activeOption) {
+      // Enter picks the highlighted match; it does not submit the dialog's form.
+      e.preventDefault();
+      choose(activeOption);
+    }
+  };
+
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="block text-xs font-medium text-secondary">
         {label}
       </label>
-      <select
+      <input
         id={id}
-        data-autofocus={autoFocus ? true : undefined}
-        className={FIELD}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        type="text"
+        role="combobox"
+        autoComplete="off"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={activeOption ? optionId(activeOption.handle) : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-      >
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {destinations.options.map((d) => (
-          <option key={d.handle} value={d.handle}>
-            {destinationLabel(d)}
-          </option>
-        ))}
-      </select>
+        data-autofocus={autoFocus ? true : undefined}
+        placeholder="Search milestones…"
+        className={FIELD}
+        value={typed ?? (chosen ? destinationLabel(chosen) : '')}
+        onChange={(e) => type(e.target.value)}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          setTyped(null);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {open && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className="max-h-48 overflow-y-auto rounded-md border border-edge bg-panel py-1"
+        >
+          {matched.map((d) => (
+            <li
+              key={d.handle}
+              id={optionId(d.handle)}
+              role="option"
+              aria-selected={d.handle === value}
+              // Keep focus in the field, so the click lands before its blur closes the list.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(d)}
+              className={`cursor-pointer truncate px-2.5 py-1.5 text-sm ${
+                d === activeOption ? 'bg-overlay text-primary' : 'text-secondary hover:bg-overlay hover:text-primary'
+              }`}
+            >
+              <span className="font-mono text-xs text-primary">{d.handle}</span>
+              {' · '}
+              {d.title}
+              {' · '}
+              <span className="text-xs text-muted">{milestoneStageLabel(d.stage)}</span>
+            </li>
+          ))}
+          {matched.length === 0 && (
+            <li role="presentation" className="px-2.5 py-1.5 text-xs text-muted">
+              {destinations.loading ? 'Loading milestones…' : 'No milestones found.'}
+            </li>
+          )}
+        </ul>
+      )}
       {error && (
         <p id={errorId} role="alert" className="text-xs text-status-danger-text">
           {error}

@@ -147,7 +147,6 @@ export function MoveSpecDialog({ milestone, spec, onClose, onSettled }: Leftover
             setToError(null);
           }}
           destinations={destinations}
-          placeholder="Choose a milestone"
           error={toError}
           autoFocus
         />

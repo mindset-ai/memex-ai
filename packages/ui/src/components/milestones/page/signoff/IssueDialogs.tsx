@@ -8,7 +8,8 @@
 //   "Won't fix".
 // - Convert to Spec: the title pre-filled visibly from the issue, and the milestone,
 //   defaulting visibly to this one and changeable to any not Done or archived. No reason
-//   (dec-12). What it does, then the primary "Create Spec".
+//   (dec-12). What it does, then the primary "Create Spec". The milestone is a search
+//   field (t-21): typing clears the choice, and a confirm with none chosen is refused.
 
 import { useRef, useState, type FormEvent } from 'react';
 import {
@@ -93,10 +94,11 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
   const [title, setTitle] = useState(issue.title ?? '');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [to, setTo] = useState(milestone.handle);
+  const [toError, setToError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const sending = useSending();
   const formId = 'signoff-spec-form';
-  const chosen = destinations.options.find((d) => d.handle === to) ?? milestone;
+  const chosen = destinations.options.find((d) => d.handle === to) ?? null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -108,6 +110,11 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
       titleRef.current?.focus();
       return;
     }
+    if (!chosen) {
+      setToError('Choose a milestone.');
+      return;
+    }
+    setToError(null);
     const out = await sending.send(
       () => settleMilestoneIssue(milestone.handle, refOf(issue), { spec: { title: specTitle, milestone: chosen.handle } }),
       `Could not convert ${issue.issue} to a Spec.`,
@@ -153,9 +160,19 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
             </p>
           )}
         </div>
-        <MilestonePicker id="signoff-spec-milestone" label="Milestone" value={to} onChange={setTo} destinations={destinations} />
+        <MilestonePicker
+          id="signoff-spec-milestone"
+          label="Milestone"
+          value={to}
+          onChange={(handle) => {
+            setTo(handle);
+            setToError(null);
+          }}
+          destinations={destinations}
+          error={toError}
+        />
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-secondary" data-testid="signoff-spec-effects">
-          <li>{`Creates a new Spec in Draft with ${chosen.handle}'s tag.`}</li>
+          <li>{`Creates a new Spec in Draft with ${chosen ? `${chosen.handle}'s` : "the chosen milestone's"} tag.`}</li>
           <li>{`${issue.issue} becomes "converted" and links to it.`}</li>
         </ul>
         <ServerError message={sending.serverError} />
