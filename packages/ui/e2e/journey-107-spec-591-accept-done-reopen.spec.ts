@@ -150,7 +150,8 @@ test(T1, async ({ page, resources }) => {
   const doneRow = page.locator(`[data-testid="done-milestone-row"][data-handle="${ms.handle}"]`);
   await expect(doneRow).toBeVisible({ timeout: WRITE_MS });
   await expect(doneRow.getByTestId("done-milestone-title")).toHaveText(ms.title);
-  await expect(doneRow.getByTestId("done-milestone-reopened"), "not reopened yet").toHaveCount(0);
+  // t-25 (issue-7): the record's time line; started and done within this run, never reopened.
+  await expect(doneRow.getByTestId("done-milestone-time"), "not reopened yet").toHaveText("0 days, 0 active");
 
   // ── 3. Reopen with a reason: back in Sign off, and in Priorities at its old rank ─
   await doneRow.getByRole("link", { name: ms.title }).click();
@@ -196,6 +197,6 @@ test(T1, async ({ page, resources }) => {
   await page.goto(listPath);
   await page.getByTestId("milestones-tab-done").click();
   await expect(
-    page.locator(`[data-testid="done-milestone-row"][data-handle="${ms.handle}"]`).getByTestId("done-milestone-reopened"),
-  ).toHaveText("reopened once", { timeout: WRITE_MS });
+    page.locator(`[data-testid="done-milestone-row"][data-handle="${ms.handle}"]`).getByTestId("done-milestone-time"),
+  ).toHaveText("0 days, 0 active · reopened once", { timeout: WRITE_MS });
 });

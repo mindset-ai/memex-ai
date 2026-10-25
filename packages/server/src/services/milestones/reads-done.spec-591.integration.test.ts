@@ -307,6 +307,10 @@ describe("a reopened and re-done milestone (dec-9)", () => {
     ]);
     const row = (await getMilestoneList(fx.memexId, { stage: "done" })).items.find((i) => i.id === ms.id)!;
     expect(row.done).toMatchObject({ reopenCount: 1, reopenedText: "reopened once" });
+    // t-25 (issue-7): the Done tab row carries the record's own time line, word for word.
+    tagAc(AC(45));
+    expect(row.done?.timeText).toBe(done.rows.timeline[1]);
+    expect(row.done?.timeText).toBe("0 days, 0 active · reopened once");
   });
 });
 
@@ -428,6 +432,8 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
       summaryText: "Planned 1 · delivered 1 · 0 won't do · 0 moved",
       exceptionsText: null,
       reopenedText: null,
+      // t-25 (issue-7): the record's time line; never paused and never reopened, so neither is named.
+      timeText: "0 days, 0 active",
     });
     expect(row.statusText).toBe(`Done ${fullDate(row.doneAt!)}`);
   });

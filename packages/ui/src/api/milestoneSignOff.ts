@@ -40,6 +40,11 @@ export interface MilestoneDoneSummary {
   exceptionsText: string | null;
   /** "reopened once" / "reopened 2×", or null. */
   reopenedText: string | null;
+  /**
+   * dec-9 (t-25): the Done record's time line, word for word: "14 days, 11 active", then
+   * "· paused 3 days" and "· reopened once" only when there are any.
+   */
+  timeText: string;
 }
 
 export type MilestoneAcAcceptanceKind = 'open' | 'accepted' | 'accepted_with_exception';
