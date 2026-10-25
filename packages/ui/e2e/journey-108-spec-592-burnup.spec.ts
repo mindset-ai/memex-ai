@@ -20,6 +20,7 @@ import { seedMilestone, setMilestonesEnabled } from "./helpers/milestones.js";
 // day: the series are the Start day's single points, as Design & UX's "Start day" rule
 // says. The series are asserted from the server's points: one point each on one day, a
 // line each on more (a run that crosses GMT midnight), so the check is never weakened.
+// Multi-day lines are covered by BurnupChart's component tests; no back-dating seam, by choice.
 //
 // Seeding goes over the env-gated test surface only [per std-28 cl-5]; the tenant is
 // per-test (std-37), every name is made up (std-31), navigation is path-based [per std-2].
