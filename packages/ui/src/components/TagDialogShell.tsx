@@ -35,6 +35,12 @@ interface TagDialogShellProps {
    * the reason is announced with the dialog instead).
    */
   describedBy?: string;
+  /**
+   * Keep every footer label on one line (spec-591 t-23, issue-5): a label too long for the
+   * panel then shows as overflow in review instead of a silent two-line wrap. Opt-in, so the
+   * other dialogs on this shell are unchanged; the sign-off dialogs pass it.
+   */
+  nowrapFooter?: boolean;
 }
 
 const PANEL_WIDTH = { md: 'max-w-md', wide: 'max-w-2xl' } as const;
@@ -47,6 +53,7 @@ export function TagDialogShell({
   footer,
   width = 'md',
   describedBy,
+  nowrapFooter = false,
 }: TagDialogShellProps): React.ReactPortal {
   const panelRef = useRef<HTMLDivElement>(null);
   // Focus in on open, the Tab trap, Escape, and focus back to the trigger (ac-34) —
@@ -89,7 +96,10 @@ export function TagDialogShell({
           </button>
         </div>
         <div className="p-6 space-y-3">{children}</div>
-        <div className="px-6 py-4 border-t border-edge flex items-center justify-end gap-2">
+        <div
+          data-testid={`${testId}-footer`}
+          className={`px-6 py-4 border-t border-edge flex items-center justify-end gap-2${nowrapFooter ? ' whitespace-nowrap' : ''}`}
+        >
           {footer}
         </div>
       </div>

@@ -6,7 +6,8 @@
 //   own cap (ARCHIVE_REASON_MAX_LENGTH), and the warning-style "Mark won't do".
 // - Move: a destination among the milestones not Done or archived (this one left out), a
 //   required reason at most MILESTONE_MOVE_REASON_MAX, what the move does, and the primary
-//   "Move Spec" (no warning: the Spec keeps everything).
+//   "Move Spec" (no warning: the Spec keeps everything), disabled until a destination is
+//   chosen (t-23; the "Choose a milestone." refusal remains as the fallback).
 // Caps are the shared ones the server checks (std-50); a blank or overlong reason is
 // stopped before any request (reasonProblem). On TagDialogShell: Esc and Cancel close,
 // focus returns to the row's button.
@@ -57,6 +58,7 @@ export function WontDoDialog({ milestone, spec, onClose, onSettled }: LeftoverDi
     <TagDialogShell
       title={`Won't do: ${spec.handle}`}
       testId="signoff-wont-do-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
@@ -121,13 +123,14 @@ export function MoveSpecDialog({ milestone, spec, onClose, onSettled }: Leftover
     <TagDialogShell
       title={`Move ${spec.handle} to another milestone`}
       testId="signoff-move-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} disabled={sending.saving}>
+          <Button type="submit" form={formId} disabled={sending.saving || !chosen}>
             Move Spec
           </Button>
         </>

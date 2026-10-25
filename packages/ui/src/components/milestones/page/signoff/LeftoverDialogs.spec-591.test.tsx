@@ -207,8 +207,9 @@ describe('spec-591 — Move to another milestone', () => {
     await open(user);
     await within(dialog()).findByRole('option', { name: 'ms-7 · Follow-ups · Plan' });
     await user.type(within(dialog()).getByLabelText('Reason'), 'Follows launch');
+    // t-23: without a destination the confirm is disabled, so a press sends nothing.
+    expect(within(dialog()).getByRole('button', { name: 'Move Spec' })).toBeDisabled();
     await user.click(within(dialog()).getByRole('button', { name: 'Move Spec' }));
-    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Choose a milestone.');
     await pick(user, dialog(), 'ms-7');
     await user.clear(within(dialog()).getByLabelText('Reason'));
     await user.click(within(dialog()).getByRole('button', { name: 'Move Spec' }));

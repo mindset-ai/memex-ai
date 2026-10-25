@@ -23,7 +23,7 @@ import {
 //      Verify, and it does (dec-1's note). Then move the Verify Spec on, with a reason.
 //   6. The paused Spec shows its Paused pill and its reason (dec-11). Won't do it.
 //   7. Convert to task on one of the Done Spec's issues: the loud warning shows. Choose
-//      Convert to a new Spec instead, in the second milestone.
+//      New Spec instead (Convert to Spec), in the second milestone.
 //   8. Accept ac-1, and accept ac-2 with an exception.
 //   9. Mark done: the hard warning names the Done Spec's issue still open; confirm with
 //      "Mark done, leaving 1 open".
@@ -220,7 +220,7 @@ test(T1, async ({ page, resources }) => {
   await wontDo(page, specs.paused, REASON.paused);
   await expectOutOfScope(page, specs.paused, `Won't do: ${REASON.paused}`);
 
-  // ── 7. A Done Spec's issue: the loud warning, then Convert to a new Spec ──
+  // ── 7. A Done Spec's issue: the loud warning, then New Spec (Convert to Spec) ──
   const [doneConverted, doneLeftOpen] = issues.onDone;
   let newSpec: string;
   {
@@ -228,8 +228,8 @@ test(T1, async ({ page, resources }) => {
     await expect(d.getByTestId("signoff-dialog-warning")).toHaveText(
       `${specs.done.handle} is Done. Adding a task reopens it, and the milestone can't be marked done until it's Done again.`,
     );
-    await expect(d.getByRole("button", { name: "Reopen and create task", exact: true })).toBeVisible();
-    await d.getByRole("button", { name: "Convert to a new Spec", exact: true }).click();
+    await expect(d.getByRole("button", { name: "Reopen and add task", exact: true })).toBeVisible();
+    await d.getByRole("button", { name: "New Spec", exact: true }).click();
     const specDialog = await dialog(page, "signoff-spec-dialog");
     await expect(page.getByTestId("signoff-task-dialog")).toHaveCount(0);
     await expect(specDialog.getByLabel("Spec title", { exact: true })).toHaveValue(doneConverted.title);

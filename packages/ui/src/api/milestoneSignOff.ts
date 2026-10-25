@@ -311,7 +311,7 @@ export interface MilestoneIssueRef {
 
 /**
  * Won't fix (reason required), a task on its own Spec (a Done Spec only with `reopen`,
- * "Reopen and create task"), or a new Draft Spec in a milestone not Done or archived.
+ * "Reopen and add task"), or a new Draft Spec in a milestone not Done or archived.
  */
 export type MilestoneIssueAct =
   | { wontFix: { reason: string } }
@@ -330,7 +330,7 @@ export interface MilestoneIssueSettled {
   ac: string | null;
   /** The new Spec it became (spec-N). */
   spec: string | null;
-  /** True when "Reopen and create task" reopened the Spec. */
+  /** True when "Reopen and add task" reopened the Spec. */
   reopened: boolean;
   /** Server-written facts for the dialog (the Verify note, the pause). Show as sent. */
   notes: string[];

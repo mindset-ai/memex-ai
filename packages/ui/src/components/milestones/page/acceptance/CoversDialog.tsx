@@ -99,6 +99,7 @@ export function CoversDialog({ milestoneHandle, ac, specs, onClose, onStale, onS
     <TagDialogShell
       title={`Specs covering ${ac.handle}`}
       testId="milestone-ac-covers-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>

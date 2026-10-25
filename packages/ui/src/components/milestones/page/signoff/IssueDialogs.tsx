@@ -9,7 +9,8 @@
 // - Convert to Spec: the title pre-filled visibly from the issue, and the milestone,
 //   defaulting visibly to this one and changeable to any not Done or archived. No reason
 //   (dec-12). What it does, then the primary "Create Spec". The milestone is a search
-//   field (t-21): typing clears the choice, and a confirm with none chosen is refused.
+//   field (t-21): typing clears the choice, and the confirm stays disabled while none is
+//   chosen (t-23); the "Choose a milestone." refusal remains as the fallback.
 
 import { useRef, useState, type FormEvent } from 'react';
 import {
@@ -56,6 +57,7 @@ export function WontFixDialog({ milestone, issue, onClose, onSettled }: IssueDia
     <TagDialogShell
       title={`Won't fix: ${issue.issue}`}
       testId="signoff-wont-fix-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
@@ -126,13 +128,14 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
     <TagDialogShell
       title={`Convert ${issue.issue} to a Spec`}
       testId="signoff-spec-dialog"
+      nowrapFooter
       onClose={onClose}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} disabled={sending.saving}>
+          <Button type="submit" form={formId} disabled={sending.saving || !chosen}>
             Create Spec
           </Button>
         </>
