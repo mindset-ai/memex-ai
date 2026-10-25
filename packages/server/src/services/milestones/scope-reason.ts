@@ -32,7 +32,10 @@
 // directions answered at once queue rather than deadlock. Which milestone the pair is on
 // is read first, outside the transaction: the pairing columns (Spec, created_at, kind,
 // milestone) never change after the insert, so that read cannot go stale; only the pair's
-// reason can, and the UPDATE re-checks it under the locks.
+// reason can, and the UPDATE re-checks it under the locks. mutate() emits a key list fixed
+// before the write, sized by that read, so when the UPDATE misses the pair the attempt is
+// rolled back (PairMissed) and run once more without it: no milestone/updated, and so no
+// activity_log line, ever names a milestone nothing was written on (std-8, std-32).
 //
 // REFUSALS. Switch off → the fixed not-found (assertMilestonesEnabled). Unknown or
 // archived milestone, or an event that is not this milestone's in this Memex (another
@@ -80,7 +83,6 @@ export interface ScopeChangeReasonAdded extends ScopeChangeReasonRow {
 interface MovePair {
   readonly eventId: string;
   readonly milestoneId: string;
-  readonly milestoneHandle: string;
   /** The named event's own milestone, so the two locks can be taken in id order. */
   readonly ownMilestoneId: string;
 }
@@ -107,14 +109,13 @@ function requiredReason(raw: unknown): string {
  */
 async function findMovePair(memexId: string, handle: string, eventId: string): Promise<MovePair | null> {
   const rows = (await db.execute(sql`
-    SELECT j.id AS "eventId", j.milestone_id AS "milestoneId",
-           j.milestone_handle AS "milestoneHandle", e.milestone_id AS "ownMilestoneId"
+    SELECT j.id AS "eventId", j.milestone_id AS "milestoneId", e.milestone_id AS "ownMilestoneId"
       FROM milestone_events e
       JOIN documents d
         ON d.id = e.milestone_id AND d.memex_id = e.memex_id
        AND d.doc_type = 'milestone' AND d.handle = ${handle}
       JOIN LATERAL (
-            SELECT o.id, o.milestone_id, o.milestone_handle
+            SELECT o.id, o.milestone_id
               FROM milestone_events o
              WHERE o.memex_id = e.memex_id
                AND o.kind = 'spec_joined'
@@ -229,58 +230,101 @@ export async function addScopeChangeReason(
     if (actor.actorUserId === null || actor.actorName === null) {
       throw new Error("Adding a reason needs an attributable actor on the RequestCtx (std-32); none was resolved.");
     }
-    const stamp = {
-      reasonAddedByUserId: actor.actorUserId,
-      reasonAddedByName: actor.actorName,
-      reasonAddedChannel: actor.channel,
+    const write: ReasonWrite = {
+      ctx,
+      memexId,
+      milestoneHandle,
+      eventId,
+      reason,
+      stamp: { reasonAddedByUserId: actor.actorUserId, reasonAddedByName: actor.actorName, reasonAddedChannel: actor.channel },
     };
-    const pair = await findMovePair(memexId, milestoneHandle, eventId);
-    // mutate() emits a fixed key list, so it is sized by the pair read above. Should the
-    // pair gain a reason of its own between that read and the locks, its milestone still
-    // gets a milestone/updated: a refetch that finds nothing new, never a missed one.
-    const pairKey = (p: MovePair) => (r: ScopeChangeReasonAdded) =>
-      updatedKey(memexId, r.paired?.milestone ?? { id: p.milestoneId, handle: p.milestoneHandle }, r.paired?.event ?? null);
-    const keys = [(r: ScopeChangeReasonAdded) => updatedKey(memexId, r.milestone, r.event), ...(pair ? [pairKey(pair)] : [])];
-    return mutate(ctx, keys, () =>
-      db.transaction(async (tx): Promise<ScopeChangeReasonAdded> => {
-        const { m, other } = await lockTouched(tx, memexId, milestoneHandle, pair);
-        const named = and(eq(milestoneEvents.id, eventId), eq(milestoneEvents.milestoneId, m.id));
-        const target =
-          pair && other
-            ? or(
-                named,
-                and(
-                  eq(milestoneEvents.id, pair.eventId),
-                  eq(milestoneEvents.milestoneId, other.id),
-                  eq(milestoneEvents.kind, "spec_joined"),
-                ),
-              )
-            : named;
-        const rows = await tx
-          .update(milestoneEvents)
-          // The DB clock, as created_at and Start's started_at use, so reason_added_at
-          // never reads earlier than the row's own created_at through app-clock skew. It
-          // is the transaction's start time, so both rows of a move share it.
-          .set({ reason, ...stamp, reasonAddedAt: sql`now()` })
-          .where(
-            and(
-              eq(milestoneEvents.memexId, memexId),
-              inArray(milestoneEvents.kind, [...REASON_KINDS]),
-              isNull(milestoneEvents.reason),
-              target,
-            ),
-          )
-          .returning(historyColumns);
-        const own = rows.find((r) => r.id === eventId);
-        // Throwing rolls back the pair's row too, if this UPDATE filled it.
-        if (!own) throw await refusalFor(tx, memexId, m.id, m.handle, eventId);
-        const joined = other ? rows.find((r) => r.id === pair?.eventId) : undefined;
-        return {
-          milestone: { id: m.id, handle: m.handle },
-          event: toHistoryEvent(own),
-          paired: other && joined ? { milestone: other, event: toHistoryEvent(joined) } : null,
-        };
-      }),
-    );
+    try {
+      return await writeReason(write, await findMovePair(memexId, milestoneHandle, eventId));
+    } catch (err) {
+      if (!(err instanceof PairMissed)) throw err;
+    }
+    // The pair gained a reason of its own (or lost its milestone) between the read and the
+    // locks, and that attempt rolled back: read again, which now finds no pair, and write
+    // the one row, emitting for its milestone alone. A pair never loses a reason, so a
+    // second miss cannot happen; if it did, PairMissed surfaces as the error it is.
+    return writeReason(write, await findMovePair(memexId, milestoneHandle, eventId));
   });
+}
+
+/** One reason write's inputs, validated and attributed before any transaction opens. */
+interface ReasonWrite {
+  readonly ctx: RequestCtx;
+  readonly memexId: string;
+  readonly milestoneHandle: string;
+  readonly eventId: string;
+  readonly reason: string;
+  readonly stamp: {
+    readonly reasonAddedByUserId: string;
+    readonly reasonAddedByName: string;
+    readonly reasonAddedChannel: string;
+  };
+}
+
+/**
+ * Thrown inside the transaction when the pair read before it named a joining row the
+ * UPDATE then did not write. It rolls the attempt back, so no milestone/updated is
+ * emitted for a milestone nothing was written on (std-8, std-32): mutate() emits a key
+ * list fixed before the write, sized by that read. Private: the caller retries once.
+ */
+class PairMissed extends Error {
+  constructor() {
+    super("The move's other row changed while its reason was being written; nothing was saved. Try again.");
+  }
+}
+
+/** The write itself: lock, one conditional UPDATE, one milestone/updated per milestone written. */
+async function writeReason(w: ReasonWrite, pair: MovePair | null): Promise<Mutated<ScopeChangeReasonAdded>> {
+  const { ctx, memexId, milestoneHandle, eventId, reason, stamp } = w;
+  const keys = [
+    (r: ScopeChangeReasonAdded) => updatedKey(memexId, r.milestone, r.event),
+    // Only sized in when the pair read found one; PairMissed guarantees `paired` is then set.
+    ...(pair ? [(r: ScopeChangeReasonAdded) => updatedKey(memexId, r.paired!.milestone, r.paired!.event)] : []),
+  ];
+  return mutate(ctx, keys, () =>
+    db.transaction(async (tx): Promise<ScopeChangeReasonAdded> => {
+      const { m, other } = await lockTouched(tx, memexId, milestoneHandle, pair);
+      const named = and(eq(milestoneEvents.id, eventId), eq(milestoneEvents.milestoneId, m.id));
+      const target =
+        pair && other
+          ? or(
+              named,
+              and(
+                eq(milestoneEvents.id, pair.eventId),
+                eq(milestoneEvents.milestoneId, other.id),
+                eq(milestoneEvents.kind, "spec_joined"),
+              ),
+            )
+          : named;
+      const rows = await tx
+        .update(milestoneEvents)
+        // The DB clock, as created_at and Start's started_at use, so reason_added_at
+        // never reads earlier than the row's own created_at through app-clock skew. It
+        // is the transaction's start time, so both rows of a move share it.
+        .set({ reason, ...stamp, reasonAddedAt: sql`now()` })
+        .where(
+          and(
+            eq(milestoneEvents.memexId, memexId),
+            inArray(milestoneEvents.kind, [...REASON_KINDS]),
+            isNull(milestoneEvents.reason),
+            target,
+          ),
+        )
+        .returning(historyColumns);
+      const own = rows.find((r) => r.id === eventId);
+      // Throwing rolls back the pair's row too, if this UPDATE filled it.
+      if (!own) throw await refusalFor(tx, memexId, m.id, m.handle, eventId);
+      const joined = other ? rows.find((r) => r.id === pair?.eventId) : undefined;
+      if (pair && !(other && joined)) throw new PairMissed();
+      return {
+        milestone: { id: m.id, handle: m.handle },
+        event: toHistoryEvent(own),
+        paired: other && joined ? { milestone: other, event: toHistoryEvent(joined) } : null,
+      };
+    }),
+  );
 }

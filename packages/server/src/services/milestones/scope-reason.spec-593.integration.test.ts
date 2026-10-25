@@ -7,7 +7,7 @@
 // covered once t-1 has merged.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { SCOPE_REASON_EXISTS_CODE } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
@@ -98,6 +98,65 @@ async function reasonlessMove() {
   expect(left.reason).toBeNull();
   expect(joined.reason).toBeNull();
   return { from, to, spec, left, joined };
+}
+
+type TestMilestone = Awaited<ReturnType<typeof newMilestone>>;
+
+/** A Spec tagged onto `from`, then moved to `to` by one plain tag write. */
+async function specMovedBetween(from: TestMilestone, to: TestMilestone) {
+  const spec = await seedSpec(fx.memexId);
+  await setTagOnDoc(tagger, fx.memexId, spec.id, from.head.tag, fx.actor.id);
+  await setTagOnDoc(tagger, fx.memexId, spec.id, to.head.tag, fx.actor.id);
+  const [left] = (await eventsOf(from.id)).filter((e) => e.kind === "spec_left" && e.specId === spec.id);
+  const [joined] = (await eventsOf(to.id)).filter((e) => e.kind === "spec_joined" && e.specId === spec.id);
+  expect(left && joined, "the move's two rows").toBeTruthy();
+  return { left, joined };
+}
+
+type HoldTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Lock these milestones rows FOR UPDATE in another transaction and keep them until
+ * `release`, which may first run `before` inside that transaction (committed with it).
+ */
+async function holdMilestones(ids: readonly string[]) {
+  let release: (before?: (tx: HoldTx) => Promise<void>) => void = () => {};
+  const released = new Promise<((tx: HoldTx) => Promise<void>) | undefined>((r) => (release = r));
+  let held: () => void = () => {};
+  const isHeld = new Promise<void>((r) => (held = r));
+  const done = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT 1 FROM milestones WHERE document_id IN (${sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )}) ORDER BY document_id FOR UPDATE`,
+    );
+    held();
+    const before = await released;
+    if (before) await before(tx);
+  });
+  await isHeld;
+  return {
+    release: async (before?: (tx: HoldTx) => Promise<void>) => {
+      release(before);
+      await done;
+    },
+  };
+}
+
+/** Poll until at least `n` other sessions on this test database wait on a lock (10s cap). */
+async function waitForLockWaiters(n: number): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const [row] = (await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`)) as unknown as Array<{
+      n: number;
+    }>;
+    if (row.n >= n) return;
+    if (Date.now() > deadline) throw new Error(`expected ${n} lock waiter(s), saw ${row.n}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
 }
 
 function milestoneUpdates(): ChangeEvent[] {
@@ -289,20 +348,53 @@ describe("both rows of a move (ac-17)", () => {
     tagAc(AC(17));
     const a = await newMilestone();
     const b = await newMilestone();
-    const pairs: Array<{ handle: string; left: MilestoneEvent }> = [];
-    for (let i = 0; i < 4; i += 1) {
-      const there = i % 2 === 0 ? [a, b] : [b, a];
-      const spec = await seedSpec(fx.memexId);
-      await setTagOnDoc(tagger, fx.memexId, spec.id, there[0].head.tag, fx.actor.id);
-      await setTagOnDoc(tagger, fx.memexId, spec.id, there[1].head.tag, fx.actor.id);
-      const left = (await eventsOf(there[0].id)).filter((e) => e.kind === "spec_left" && e.specId === spec.id);
-      expect(left).toHaveLength(1);
-      pairs.push({ handle: there[0].handle, left: left[0] });
-    }
-    const results = await Promise.allSettled(
-      pairs.map((p, i) => addScopeChangeReason(i % 2 === 0 ? web : agent, fx.memexId, p.handle, p.left.id, `Reason ${i}`)),
-    );
+    const there = await specMovedBetween(a, b);
+    const back = await specMovedBetween(b, a);
+    // Deterministic interleave: hold BOTH milestones rows until both adds are queued on a
+    // lock, then release them in one commit. Each add's first lock is then granted at the
+    // same instant. In one global order (documents.id) both queue on the SAME row first,
+    // so one waits and nothing cycles. In "own milestone first" order each would be
+    // granted its own row and then wait on the other's: a deadlock, 40P01 for one of them.
+    const hold = await holdMilestones([a.id, b.id]);
+    const adds = Promise.allSettled([
+      addScopeChangeReason(web, fx.memexId, a.handle, there.left.id, "Back to the launch"),
+      addScopeChangeReason(agent, fx.memexId, b.handle, back.left.id, "Back to the import"),
+    ]);
+    await waitForLockWaiters(2);
+    await hold.release();
+    const results = await adds;
     expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+    for (const [move, why] of [
+      [there, "Back to the launch"],
+      [back, "Back to the import"],
+    ] as const) {
+      expect(await eventById(move.left.id)).toMatchObject({ reason: why });
+      expect(await eventById(move.joined.id)).toMatchObject({ reason: why });
+    }
+  });
+
+  it("emits nothing for the other milestone when its joining row gains a reason between the pair read and the locks", async () => {
+    tagAc(AC(17));
+    const { from, to, left, joined } = await reasonlessMove();
+    const hold = await holdMilestones([from.id, to.id]);
+    captured = [];
+    const add = addScopeChangeReason(web, fx.memexId, from.handle, left.id, "Said here");
+    // Waiting on a milestone lock means the pair read (taken before the transaction) has
+    // already named `joined`. Give it a reason of its own now, committed before the add's
+    // locks are granted, as a direct Add reason on the other milestone would.
+    await waitForLockWaiters(1);
+    await hold.release(async (tx) => {
+      await tx.update(milestoneEvents).set({ reason: "Said on the other milestone" }).where(eq(milestoneEvents.id, joined.id));
+    });
+    const out = await add;
+
+    expect(out.paired).toBeNull();
+    expect(await eventById(left.id)).toMatchObject({ reason: "Said here", reasonAddedChannel: "rest_ui" });
+    expect(await eventById(joined.id)).toMatchObject({ reason: "Said on the other milestone", reasonAddedAt: null });
+    // No milestone/updated (and so no activity_log line, std-32) for the milestone nothing
+    // was written on; exactly one for the one that was.
+    expect(milestoneUpdates().map((e) => e.docId)).toEqual([from.id]);
+    expect(captured.filter((e) => e.docId === to.id)).toEqual([]);
   });
 
   it("does not overwrite a reason the joining row already has; writes the leaving row alone", async () => {
