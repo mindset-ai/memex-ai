@@ -370,6 +370,8 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...(m.planWarning ? [`Warning: ${m.planWarning.text}`] : []),
     ...stageHeadLines(m),
     ...(m.originalPlan ? [m.originalPlan.text] : []),
+    // spec-592 t-6 (dec-4, ac-14): one pointer to the burn-up view, from what this read holds.
+    ...(m.startedAt ? [`Burn-up: get({ ref: "${msRefOf(slugs, m.handle)}", view: "burnup" })`] : []),
   ];
 }
 

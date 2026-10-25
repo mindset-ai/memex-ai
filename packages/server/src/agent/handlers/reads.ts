@@ -20,6 +20,10 @@
 // four keys of the shared stage list (MILESTONE_STAGES, std-50). With no stage it lists
 // the milestones that are not Done and counts the Done ones; `stage: "done"` lists them,
 // newest first. An argument on the existing tool, never a tool or verb (std-54).
+//
+// spec-592 t-6 (dec-4): `view: "burnup"` on a milestone ref — its burn-up as change points,
+// pauses and each Spec's days per phase (milestone-burnup.ts) — another view on `get`, never
+// a tool (std-54). It pages like `history`, so the `page` guard admits the two views.
 import { z } from "zod";
 import { MILESTONE_STAGES } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
@@ -39,10 +43,13 @@ import {
   milestoneHistoryView,
   milestonesListView,
 } from "./milestone-reads.js";
+import { milestoneBurnupView } from "./milestone-burnup.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
-const VIEWS = ["content", "tests", "export", "prompt", "roles", "history"] as const;
+const VIEWS = ["content", "tests", "export", "prompt", "roles", "history", "burnup"] as const;
 type View = (typeof VIEWS)[number];
+/** The views that read a page at a time; `page` on any other view is refused. */
+const PAGED_VIEWS: readonly View[] = ["history", "burnup"];
 
 /** What a ref names, read from its shape alone. A milestone's ACs live apart from
  *  Spec ACs (spec-590 dec-10), so `…/milestones/ms-N/acs/ac-N` is a kind of its own. */
@@ -76,6 +83,7 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   prompt: { specs: promptView },
   roles: { specs: rolesView },
   history: { milestones: milestoneHistoryView },
+  burnup: { milestones: milestoneBurnupView },
 };
 
 /** How a refusal names each ref kind, article included. */
@@ -252,6 +260,7 @@ export const readsTools: ToolSpec[] = [
       "  - **prompt** (Spec ref): the handoff prompt for the Spec's current phase — the exact text the web UI's copy-prompt button produces. Call it after orienting on a Spec or right after a phase transition.\n" +
       "  - **roles** (Spec ref): the Spec's editors and the caller's own resolved role.\n" +
       "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
+      "  - **burnup** (started milestone ref): how the milestone got where it is: scope, Reached Verify and Done over time as change points with the Specs and reasons behind them, its pauses, and each Spec's days in each phase; a page at a time (`page`, from 1). The only read of Spec phase changes.\n" +
       "A view that does not apply to the ref is refused, naming the views that do.",
     schema: {
       ref: z
@@ -262,13 +271,13 @@ export const readsTools: ToolSpec[] = [
       view: z
         .enum(VIEWS)
         .optional()
-        .describe("content (default) | tests | export | prompt | roles | history."),
+        .describe("content (default) | tests | export | prompt | roles | history | burnup."),
       page: z
         .number()
         .int()
         .positive()
         .optional()
-        .describe("history: the page to read, from 1 (newest first). Only the history view takes it."),
+        .describe("history, burnup: the page to read, from 1. Only the history and burnup views take it."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
@@ -276,8 +285,8 @@ export const readsTools: ToolSpec[] = [
       if (!(VIEWS as readonly string[]).includes(view)) {
         throw new ValidationError(`\`get\` has no view "${String(view)}". Views: ${VIEWS.join(", ")}.`);
       }
-      if (input.page !== undefined && view !== "history") {
-        throw new ValidationError(`\`get(view: "${view}")\` does not take \`page\`; only the history view pages.`);
+      if (input.page !== undefined && !PAGED_VIEWS.includes(view)) {
+        throw new ValidationError(`\`get(view: "${view}")\` does not take \`page\`; only the history and burnup views page.`);
       }
       const kind = refKindOf(input.ref as string);
       const read = GET_VIEWS[view][kind];
