@@ -233,6 +233,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   // rows; nothing is deleted, and each act is undone by the other verb.
   "milestone:pause",
   "milestone:unpause",
+  // spec-593 t-4: services/milestones/scope-reason.ts fills a NULL reason on existing
+  // milestone_events rows (a conditional UPDATE); nothing is deleted or inserted.
+  "milestone:reason",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {

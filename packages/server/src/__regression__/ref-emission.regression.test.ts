@@ -247,6 +247,9 @@ const SKIPS = new Map<string, string>([
   // builds one and asserts the leading ref: and no UUID on every reply.
   ["milestone:pause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
   ["milestone:unpause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  // spec-593 t-4: reason needs a started milestone with a change needing a reason; its own
+  // MCP suite builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:reason", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
 ]);
 
 interface ProbeCase {
