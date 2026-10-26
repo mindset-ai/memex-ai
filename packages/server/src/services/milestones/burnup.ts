@@ -159,7 +159,10 @@ async function readBurnupSpecs(
   // ONE id array, probed through documents_pkey: the ids the plan and the rows name, plus the
   // current members from document_tags (memex_id, tag_id). An `id IN (…) OR id IN (subquery)`
   // here planned as a hashed SubPlan inside the OR — a scan of every document in the Memex.
-  const named = ids.length > 0 ? sql`ARRAY[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]` : sql`ARRAY[]::uuid[]`;
+  // spec-603 t-8 (spec-592 issue-3): ONE bind for the whole array (sql.param), so the
+  // statement text is the same whatever the size — one pg_stat_statements fingerprint, as
+  // spec-520 issue-10 did for acs.ts. A bare `${ids}` would bind one parameter per id.
+  const named = sql`${sql.param([...ids])}::uuid[]`;
   const memberIds = sql`ARRAY(SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.memexId} = ${memexId}::uuid AND ${documentTags.tagId} = ${milestone.tagId}::uuid)`;
   return tx
     .select({

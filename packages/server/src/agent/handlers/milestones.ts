@@ -66,6 +66,7 @@ import {
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PAUSE_SPECS_MAX,
+  MILESTONE_ASSIGNEES_MAX,
 } from "@memex/shared";
 import { PAUSE_REASON_MAX_LENGTH } from "../../services/spec-pause.js";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
@@ -150,9 +151,9 @@ async function openMilestones(ctx: ToolCtx, memex: string | undefined): Promise<
 }
 
 /** The most assignees one call may name (std-39: the list is resolved in one query,
- *  but its size is still bounded at the boundary). The Spec sets no number; 50
- *  matches the reference cap and is far above any real team. */
-const MAX_ASSIGNEES = 50;
+ *  but its size is still bounded at the boundary). spec-603 t-8 (spec-590 issue-15): the
+ *  shared cap REST uses, so a list the page can hold can also be replaced over MCP. */
+const MAX_ASSIGNEES = MILESTONE_ASSIGNEES_MAX;
 
 function emailArg(raw: unknown, argName: string): string {
   if (typeof raw !== "string" || !raw.includes("@")) {

@@ -31,3 +31,26 @@ export async function refuseGenericMilestoneArchive(
     MILESTONE_ARCHIVE_ROUTE_CODE,
   );
 }
+
+/**
+ * spec-603 t-8 (spec-590 issue-16): the generic title / status writes refuse a milestone too.
+ * A milestone's title is changed by its own update (which announces it on the milestone's
+ * stream), and a milestone has no document status of its own (its
+ * stage lives on the milestones row). Called from INSIDE updateDocTitle / updateDocStatus,
+ * so every caller gets the same refusal. Any other document passes.
+ */
+export async function refuseGenericMilestoneWrite(
+  memexId: string,
+  doc: { readonly docType: string; readonly handle: string },
+  what: "title" | "status",
+): Promise<void> {
+  if (doc.docType !== "milestone") return;
+  await assertMilestonesEnabled(memexId);
+  throw new ValidationError(
+    what === "title"
+      ? `${doc.handle} is a milestone. Rename it with PATCH /milestones/${doc.handle} ` +
+          "(or `milestone update` over MCP)."
+      : `${doc.handle} is a milestone: it has a stage, not a document status. A person moves it on its page.`,
+    MILESTONE_ARCHIVE_ROUTE_CODE,
+  );
+}

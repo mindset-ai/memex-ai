@@ -253,3 +253,37 @@ describe("section and comment verbs accept a milestone ref (ac-15, ac-36)", () =
     expect(text(res)).toContain(commentRef);
   });
 });
+
+// spec-603 t-8 (spec-598 issue-2): `section add` on a milestone ref keeps the page's need
+// contract (services/milestones/sections.ts): only the suggested keys and `custom`, a used
+// suggested key refused by name, and repeats of `custom` numbered rather than colliding.
+describe("section add on a milestone ref keeps the need's contract (spec-603)", () => {
+  const AC_6 = "mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6";
+
+  it("refuses a key that is not a need section, naming the ones it takes", async () => {
+    tagAc(AC_6);
+    const res = await callTool("section", { verb: "add", ref: msRef, sectionType: "goals_and_metrics", content: "x" });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain("custom");
+  });
+
+  it("refuses a suggested key the need already uses, naming the section", async () => {
+    tagAc(AC_6);
+    const res = await callTool("section", { verb: "add", ref: msRef, sectionType: "problem", content: "Again." });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain('already has a "Problem space" section');
+  });
+
+  it("numbers a second own section instead of colliding, and titles a suggested key by default", async () => {
+    tagAc(AC_6);
+    const first = await callTool("section", { verb: "add", ref: msRef, sectionType: "custom", title: "Pricing", content: "a" });
+    const second = await callTool("section", { verb: "add", ref: msRef, sectionType: "custom", title: "Legal", content: "b" });
+    const goals = await callTool("section", { verb: "add", ref: msRef, sectionType: "goals", content: "c" });
+    for (const r of [first, second, goals]) expect(r.isError, text(r)).toBeFalsy();
+    const doc = await resolveRef(msRef);
+    const docId = "found" in doc ? doc.entity.row.id : "";
+    const rows = await db.select().from(docSections).where(eq(docSections.docId, docId));
+    expect(rows.map((r) => r.sectionType)).toEqual(expect.arrayContaining(["custom", "custom-2", "goals"]));
+    expect(rows.find((r) => r.sectionType === "goals")?.title).toBe("Design goals");
+  });
+});
