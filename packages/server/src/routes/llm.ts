@@ -7,7 +7,7 @@ import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resource
 import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-client.js";
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
-import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
+import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
 import { verbArgOf } from "@memex/shared";
 import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
@@ -550,6 +550,17 @@ llmRouter.post("/tools/execute", async (c) => {
     return c.json({ error: READ_ONLY_PUBLIC_MESSAGE }, 403);
   }
 
+  // spec-603 t-1 (spec-590 issue-12): a tool no in-app agent may run (spec-590
+  // dec-7: `milestone`) is refused on EVERY path — bound Spec agent, scoped
+  // modes and creation alike — so a hand-crafted call cannot run what the
+  // definitions never offer. MCP keeps it. [per std-8] a blocked call never
+  // reaches mutate()/the bus.
+  if (!isToolAvailableInApp(toolName)) {
+    const message = `Tool "${toolName}" is not available to the in-app agent. Manage milestones from the milestone page, or from a coding agent connected over MCP.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
+  }
+
   // spec-389 t-3 (dec-2): the per-mode surface gate, generalised from the
   // drift/scaffold-specific checks into ONE map-driven rule. A scoped mode
   // (drift / scaffold / standards / issues) is memex-scoped with no bound doc —
@@ -569,6 +580,18 @@ llmRouter.post("/tools/execute", async (c) => {
     const verb =
       typeof requested === "string" && isToolAllowedInMode(mode, toolName) ? ` (${verbArg}: "${requested}")` : "";
     const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
+  }
+
+  // spec-589 t-3 (review MEDIUM-1): no bound doc and no mode is the creation path
+  // (NewSpecModal). Its definitions never offer pause / unpause / proceed; this
+  // refuses them too, so a hand-crafted call cannot run one. The bound Spec agent
+  // (docId set) and the scoped modes are untouched. [per std-8] a blocked call never
+  // reaches mutate()/the bus.
+  if (!docId && !mode && !isOperationAllowedInCreation(toolName, input)) {
+    const verbArg = verbArgOf(toolName);
+    const message = `Tool "${toolName}" (${verbArg}: "${String(input[verbArg])}") is not available while creating a Spec. Pausing, unpausing and proceeding act on an existing Spec: do it from that Spec.`;
     logToolExecution(toolName, input, { error: message });
     return c.json({ error: message }, 403);
   }

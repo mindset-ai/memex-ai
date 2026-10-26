@@ -45,6 +45,9 @@ import {
   type GuidanceChannel,
 } from "@memex/shared";
 import type { AcWithVerification } from "../services/acs.js";
+// spec-589 t-6 (ac-18): the pause marker and fact on a verbose list_docs row.
+import { PAUSED_LIST_PROSE, renderPauseFact } from "@memex/shared";
+import type { PauseInfo } from "../services/spec-pause.js";
 import type { CadencePrediction } from "../services/guidance-cadence.js";
 
 // b-33 / b-68 t-7: per-phase static prose (intent, allowance, footer,
@@ -111,6 +114,8 @@ function formatDate(date: Date | null): string {
 export function docUrl(appBaseUrl: string, docType: string, handle: string): string {
   if (docType === "standard") return `${appBaseUrl}/standards/${handle}`;
   if (docType === "spec") return `${appBaseUrl}/specs/${handle}`;
+  // spec-590: milestones have their own route (`milestones/ms-N`), never /docs.
+  if (docType === "milestone") return `${appBaseUrl}/milestones/${handle}`;
   return `${appBaseUrl}/docs/${handle}`;
 }
 
@@ -161,6 +166,12 @@ export function nudgeInputFor(
     // correct for a read that does not know (ac-7) and wrong as a default.
     grounding: groundingStateOf(doc),
     channel: nudge?.channel,
+    // spec-589 dec-5: the pause is state the read DOES know (paused_at is on the
+    // row), so a Spec says true or false and the `spec-paused` block projects
+    // exactly when it is paused. A non-Spec asserts nothing (undefined), so no
+    // paused-targeted block fires for it. Built here, in the one constructor, so
+    // the seat's cadence claims, the budget peek and the renderer agree.
+    paused: doc.docType === "spec" ? doc.pausedAt != null : undefined,
     orgBlocks: nudge?.orgBlocks,
   };
 }
@@ -2140,6 +2151,12 @@ export function formatSpecList(
   specs: DocSummary[],
   appBaseUrl?: string,
   slugs?: FormatterRefContext,
+  // spec-589 t-6 (ac-18, dec-5): the latest pause of each PAUSED row, from one
+  // batched `latestPauseByDoc` the caller makes only for rows whose pausedAt is
+  // set [std-39]. A row is marked from its own pausedAt either way; the map adds
+  // who, when and why. A paused row missing from it still gets a pause line, from
+  // the flag's own time with no name and no reason (the fallback assess uses).
+  pauses?: ReadonlyMap<string, PauseInfo>,
 ): string {
   const lines: string[] = [];
   lines.push(`# Specs (${specs.length})`);
@@ -2153,8 +2170,15 @@ export function formatSpecList(
   for (const s of specs) {
     const url = appBaseUrl ? `\n  URL: ${docUrl(appBaseUrl, s.docType, s.handle)}` : "";
     const lineage = s.parentDocId ? `, promoted from ${s.parentDocId}` : "";
+    const pausedSeg = s.pausedAt ? PAUSED_LIST_PROSE.verboseMarker : "";
+    const pause = s.pausedAt
+      ? (pauses?.get(s.id) ?? { byName: null, at: s.pausedAt, reason: "" })
+      : undefined;
+    const pauseLine = pause
+      ? `\n  ${renderPauseFact({ by: pause.byName, at: pause.at, reason: pause.reason })}`
+      : "";
     lines.push(
-      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
+      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}${pausedSeg}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}${pauseLine}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
     );
   }
 

@@ -181,7 +181,8 @@ const resolveVerb: IssueVerb = async (input, ctx) => {
     );
   }
   const { memexId, doc, slugs, entity } = resolved;
-  const updated = await updateIssueStatus(memexId, entity.row.id, resolution);
+  // spec-591 dec-8 (std-32): attributed to the agent's user, on its channel.
+  const updated = await updateIssueStatus(memexId, entity.row.id, resolution, reqCtx(ctx));
   const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
   if (ctx.verbose) {
     return `Resolved Issue ${issueRef} → status=${updated.status} "${updated.title}".`;
@@ -382,15 +383,15 @@ export const issuesTools: ToolSpec[] = [
     description:
       "Search Issues across the Memex — a scoped wrapper over the unified search restricted to " +
       "`kind: 'issue'`. Returns cross-spec Issue matches ranked by RRF over FTS + vector arms: an " +
-      "Issue registered on one Spec is discoverable from another. Excludes archived/paused content " +
-      "by default. Use this to spot a pre-existing Issue overlapping work in flight before raising a duplicate.",
+      "Issue registered on one Spec is discoverable from another. Excludes archived content by " +
+      "default; Issues on paused Specs are included. Use this to spot a pre-existing Issue overlapping work in flight before raising a duplicate.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       query: z.string().describe("Free-text query over Issue title + body."),
       includeArchived: z
         .boolean()
         .optional()
-        .describe("Include Issues on archived/paused Specs. Default false."),
+        .describe("Include Issues on archived Specs. Default false."),
       limit: z
         .number()
         .int()

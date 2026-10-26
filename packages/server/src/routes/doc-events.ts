@@ -16,13 +16,42 @@ export const docEventsRouter = new Hono<Env>();
 // Pulse (b-60) t-11 / dec-5. The mutation allowlist — the historical, implicit
 // contract of these streams. Existing consumers (the React UI's per-doc and
 // per-Memex hooks) only ever cared about creates/updates/deletes.
-const MUTATION_ACTIONS: readonly ChangeAction[] = ["created", "updated", "deleted"];
+//
+// spec-590: a milestone's lifecycle and scope writes carry their own action names
+// (ranked / started / archived / spec_joined / spec_left; services/bus.ts) with no
+// companion "updated", so they are listed here: they are writes, and the milestone
+// pages update live from this default stream (dec-9, std-8). Reads stay out.
+//
+// spec-591: so are the sign-off acts (signed_off / done / reopened on a milestone,
+// accepted / acceptance_withdrawn on a milestone AC), so the page refreshes live when
+// someone else signs off, marks done, reopens or accepts.
+//
+// spec-592: and a milestone's pause (paused / unpaused), so its Paused pill appears and
+// goes live on every open page (std-8).
+const MUTATION_ACTIONS: readonly ChangeAction[] = [
+  "created",
+  "updated",
+  "deleted",
+  "ranked",
+  "started",
+  "archived",
+  "spec_joined",
+  "spec_left",
+  "signed_off",
+  "done",
+  "reopened",
+  "accepted",
+  "acceptance_withdrawn",
+  "paused",
+  "unpaused",
+];
 
 /**
  * Resolve the `?include=` query param to a `ChangeFilter.actions` allowlist,
  * parsed ONCE per connection.
  *
- *   absent | "mutations" (DEFAULT) → mutation allowlist (created/updated/deleted),
+ *   absent | "mutations" (DEFAULT) → mutation allowlist (created/updated/deleted,
+ *                                     plus spec-590's milestone write actions),
  *                                     preserving today's behaviour for every
  *                                     existing consumer.
  *   "all" + write access           → undefined (no action filter — every action,

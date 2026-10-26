@@ -24,10 +24,12 @@ export function SensitiveBanner({ contactName }: { contactName: string | null })
       data-testid="sensitive-banner"
       className="mb-4 rounded-lg border border-status-warning-border bg-status-warning-bg px-4 py-3 flex items-start gap-3"
     >
-      <span aria-hidden="true" className="text-status-warning-text mt-0.5 shrink-0">
+      {/* The glyph shares the text's type scale (text-sm / leading-5), so it sits on
+          the first line. At the inherited base size it hung 4px below it. */}
+      <span aria-hidden="true" className="text-sm leading-5 text-status-warning-text shrink-0">
         ⚠
       </span>
-      <p className="text-sm text-primary">
+      <p className="text-sm leading-5 text-primary">
         {/* The word "Sensitive" is in the TEXT, not only in the colour. Strip
             every class and the meaning survives — which is the actual promise
             behind "does not depend on colour alone", where a coloured border

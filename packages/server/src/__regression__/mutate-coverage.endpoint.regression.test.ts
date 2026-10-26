@@ -105,6 +105,21 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "tag", action: "deleted" },
     { entity: "document", action: "updated" },
   ],
+  // spec-590 t-12: `milestone` over services/milestones/. create (milestone/created,
+  // plus tag/created when it mints the tag), update (milestone/updated), ac
+  // (milestone_ac/created to add, /updated to edit), rank (milestone/ranked), archive
+  // (milestone/archived), and order — ONE spec_placement/updated per call however many
+  // Specs move (spec-455 dec-3).
+  milestone: [
+    { entity: "milestone", action: "created" },
+    { entity: "tag", action: "created" },
+    { entity: "milestone", action: "updated" },
+    { entity: "milestone_ac", action: "created" },
+    { entity: "milestone_ac", action: "updated" },
+    { entity: "spec_placement", action: "updated" },
+    { entity: "milestone", action: "ranked" },
+    { entity: "milestone", action: "archived" },
+  ],
   // sections.ts
   // spec-511 t-12: add (section/created), update + edit + retitle + restore
   // (section/updated) and delete (section/deleted) are verbs of `section`. spec-503 —
@@ -282,9 +297,11 @@ describe("doc-16 t-11 / spec-156 ac-25: endpoint coverage — every mutation ent
 
   it("every catalogued mutating tool is also wired into the agent (or explicitly MCP-only)", () => {
     const agentNames = new Set(getToolDefinitions().map((t) => t.name));
+    // spec-590 dec-7 / ac-20: no in-app agent surface for milestones (spec-603 t-1).
+    const MCP_ONLY_MUTATING = new Set(["milestone"]);
     const missingFromAgent: string[] = [];
     for (const name of Object.keys(MUTATING_MCP_TOOLS)) {
-      if (!agentNames.has(name)) missingFromAgent.push(name);
+      if (!agentNames.has(name) && !MCP_ONLY_MUTATING.has(name)) missingFromAgent.push(name);
     }
     expect(
       missingFromAgent,

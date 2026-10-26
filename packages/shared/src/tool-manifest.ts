@@ -90,6 +90,11 @@ export interface ToolManifestDeclaration {
   // spec-511 t-15: the verb a dispatched call performs when its verb argument is
   // omitted (`get` reads `content`). Absent = the verb argument is required.
   defaultVerb?: string;
+  // spec-598 dec-7: the get_information topic that explains this tool's resource.
+  // Setting it opts the entry into the offline guidance-reference check
+  // (scripts/ci/check-guidance-refs.mjs): every call that guidance names must exist
+  // in this manifest, and every topic it points to must exist. Absent = not checked.
+  guidanceTopic?: string;
 }
 
 export interface ToolManifestEntry extends ToolManifestDeclaration {
@@ -171,9 +176,12 @@ const TOOL_MANIFEST_ENTRIES = [
     // (view, ref kind) pairs a call may make are the server's GET_VIEWS table.
     // get_doc, list_docs and search_memex stay named (s-1's hybrid).
     name: 'get',
+    // spec-590 (S14): `history` pages a milestone's history — a view on the existing
+    // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
+    // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default: the doc, or the child the ref names), tests (AC test digest), export (lossless markdown), prompt (phase handoff, after orienting on a Spec or a phase transition), roles.",
-    args: 'get(ref, view?)',
+      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), roles, history, burnup (milestones).",
+    args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
     verbArg: 'view',
@@ -184,6 +192,8 @@ const TOOL_MANIFEST_ENTRIES = [
       export: { homePhase: null, readOnly: true, destructive: false },
       prompt: { homePhase: null, readOnly: true, destructive: false },
       roles: { homePhase: null, readOnly: true, destructive: false },
+      history: { homePhase: null, readOnly: true, destructive: false },
+      burnup: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
@@ -192,9 +202,13 @@ const TOOL_MANIFEST_ENTRIES = [
     // aliases). The operation is chosen by `of` (verbArg). list_docs, list_memexes
     // and search_memex stay named orient tools (s-1's hybrid, dec-12).
     name: 'list',
+    // spec-590 (S14): `milestones` lists a Memex's milestones in rank order —
+    // Memex-scoped like skills, a new `of` rather than a tool [per std-54].
+    // spec-591 (dec-10): `stage` filters milestones by stage; with none, Done is left
+    // out and counted. An argument on the existing tool, no new verb [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, or skills (all_memexes:true searches every Memex; ask if a name is in more than one Memex).",
-    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?)',
+      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true: every Memex; ask if names collide), or milestones (not Done; stage filters).",
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?)',
     group: 'read',
     resource: 'list',
     verbArg: 'of',
@@ -204,12 +218,13 @@ const TOOL_MANIFEST_ENTRIES = [
       issues: { homePhase: null, readOnly: true, destructive: false },
       comments: { homePhase: null, readOnly: true, destructive: false },
       skills: { homePhase: null, readOnly: true, destructive: false },
+      milestones: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
     name: 'search_memex',
     summary:
-      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex.',
+      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex; also finds a Spec by part of its title.',
     args: 'search_memex(memex?, query, kind?, includeArchived?, includeCurrentDoc?, limit?)',
     group: 'read',
     resource: 'memex',
@@ -257,7 +272,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag_delete',
     summary:
-      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, never blocked, one tag per call (no bulk form).',
+      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, one tag per call. Refused for a tag bound to a milestone.',
     args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
@@ -360,9 +375,13 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-455 t-5: place is a fourth verb, not a tool [per std-54] — a board placement
     // is relative to another Spec (after / before / top) and never takes a position or
     // key. homePhase: null — a Spec has a board place in every phase.
+    // spec-589 t-3: pause / unpause / proceed are three more verbs, not a tool [per
+    // std-54] — a pause sits beside the phase, so homePhase: null, and each is a write
+    // (readOnly: false), which is what spec-596's write gate refuses a read-only caller
+    // on. `reason` already existed, so the signature is unchanged.
     name: 'spec',
     summary:
-      "A document's lifecycle by verb. update: status, title, tags (`from`: only from that status). supersede (supersededBy; null clears). override (reason): pass the done-gate. place (after|before|top): relative board order.",
+      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (supersededBy; null clears). override (reason): done-gate. place (after|before|top). pause|unpause|proceed (reason): agents stop and ask first.",
     args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
     group: 'planning',
     resource: 'spec',
@@ -371,6 +390,54 @@ const TOOL_MANIFEST_ENTRIES = [
       supersede: { homePhase: null, readOnly: false, destructive: false },
       override: { homePhase: null, readOnly: false, destructive: false },
       place: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      proceed: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+  {
+    // spec-590 (S14): a milestone's writes, on ONE new tool. TOOL_CEILING rose 36 → 37
+    // for it: rank and order have no natural home on an existing tool, and a write
+    // cannot share a read tool (std-54 cl-2, cl-5). Every verb is additive — archive
+    // stamps archived_at and keeps the row — so none is destructive. homePhase null: a
+    // milestone has no phase. Starting, signing off, accepting an AC and marking done
+    // are people-only and have no verb. Reads ride list(of: 'milestones') and get.
+    // spec-591 (dec-7): `ac` gains `covers` (replaces an AC's covering Specs) and
+    // `evidence` (appends a note); still six verbs. Signing off, going back, accepting or
+    // withdrawing, removing evidence, Mark done and reopen stay people-only: no verb or
+    // argument does them, so TOOL_CEILING stays 37. One withdrawal rides an edit
+    // (dec-14): `ac` with new words on an accepted AC withdraws its acceptance, recorded
+    // with channel mcp; accepting it again still needs a person on the page.
+    // spec-592 (dec-5): `pause` and `unpause` (reason; specs?) join as verbs, so
+    // TOOL_CEILING stays 37 (std-54 cl-1). A pause is reversible in one act, so neither
+    // is destructive (destructiveHint is per tool, cl-3); homePhase null as the rest.
+    // The summary sits at the 220-character cap: it was shortened to make room.
+    // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
+    // reason for that Spec on a started milestone, through the page's own write, stamped
+    // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
+    name: 'milestone',
+    summary:
+      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
+    // 'planning': milestone management is planning work, and the Init Prompt's
+    // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
+    // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
+    // keeps this one off it, and off every other in-app surface (spec-603 t-1):
+    // this Spec adds no in-app agent surface for milestones (dec-7, ac-20).
+    group: 'planning',
+    resource: 'milestone',
+    // spec-598 dec-7: the milestones topic explains this tool; the reference check covers it.
+    guidanceTopic: 'milestones',
+    verbs: {
+      create: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      ac: { homePhase: null, readOnly: false, destructive: false },
+      order: { homePhase: null, readOnly: false, destructive: false },
+      rank: { homePhase: null, readOnly: false, destructive: false },
+      archive: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      reason: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

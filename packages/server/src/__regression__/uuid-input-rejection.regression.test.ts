@@ -81,7 +81,10 @@ const NO_REF_FIELD = new Set<string>([
 
 // spec-511 t-15 (dec-12): a verb of a ref-taking tool that takes no `ref` itself.
 // list(of: "skills") is memex-scoped like list_docs, and list refuses a `ref` on it.
-const NO_REF_OPERATIONS = new Set<string>(["list:skills"]);
+// spec-590 t-12: list(of: "milestones") is memex-scoped the same way. (milestone:create
+// takes no ref either, but its handler refuses a UUID ref before the verb, so it stays
+// probed here.)
+const NO_REF_OPERATIONS = new Set<string>(["list:skills", "list:milestones"]);
 
 // All shared tool specs that take a `ref` arg — derived dynamically from the
 // catalogue so additions are automatically caught.
@@ -226,6 +229,10 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "spec:update": { title: "x" },
   // spec-455 t-5: a drop point; the lead `ref` is still validated before it.
   "spec:place": { top: true },
+  // spec-589 t-3: each needs its reason to reach the ref guard.
+  "spec:pause": { reason: "x" },
+  "spec:unpause": { reason: "x" },
+  "spec:proceed": { reason: "x" },
   "task:create": { title: "x", description: "x" },
   // At least one mutating field — status keeps the spec happy.
   "task:update": { status: "in_progress" },

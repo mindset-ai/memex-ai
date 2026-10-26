@@ -959,6 +959,8 @@ export async function findStandardsAffectedByDecision(
           placedByName: null,
           placedAt: null,
           placedChannel: null,
+          // spec-589: not selected above; a Standard never pauses, so null is its true value.
+          pausedAt: null,
         },
         matchingSections: [],
       };

@@ -171,7 +171,8 @@ describe("spec-530 t-4: a proposal is applied and resolved in one operation", ()
       userId: accepter.id,
       channel: "in_app_agent",
       verbose: false,
-      resolveRef: async () => ({ entity: { kind: "comment", row: comment }, memexId }),
+      // `doc` is part of every ResolvedRef (resolveRefArg reads its docType, spec-590).
+      resolveRef: async () => ({ entity: { kind: "comment", row: comment }, memexId, doc: { docType: "standard" } }),
     } as unknown as Parameters<NonNullable<typeof spec>["handler"]>[1];
 
     await expect(

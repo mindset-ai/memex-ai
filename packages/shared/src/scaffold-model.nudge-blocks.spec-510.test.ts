@@ -139,13 +139,23 @@ const PRE_REFACTOR = {
   //   combinations. The phase prompts, prompt blocks and prompt buttons differ from
   //   develop's only by the renamed calls (list_X → list(of: X), and the done phase's
   //   allowance naming list instead of list_tasks / list_comments).
-  combinations: 740,
+  //   spec-590 t-12: the `milestone` write tool, a NEW tool (std-54, ceiling 36 → 37).
+  //   Was 740 / 7_038_368 / cacd43cf…. No nudge text changed: all 740 earlier
+  //   combinations are byte-identical to develop's with no substitution or masking,
+  //   and milestone's 20 equal the no-tool case's 20 (it carries no tool-specific
+  //   block). One more tool, 20 more combinations; only the count, total and hash moved.
+  combinations: 760,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 7_038_368,
-  sha256: 'cacd43cfef3b04aa67529a0220bcca34ae80c97f6b9b2003a52961f3a7323b9f',
+  // Also moves with the surface's size (see combinations above).
+  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the search_memex block's last sentence
+  // no longer says paused content is excluded. Was 7_227_745 / 5699f195…; the +4,864
+  // chars are that +16-char sentence in 304 combinations. With "Archived and paused
+  // content is excluded by default." substituted back it is byte-identical to 5699f195….
+  totalChars: 7_232_609,
+  sha256: '7fe4a27b1defbc668b7da4593891db412ea2741621c94f11577df5cd231bb59e',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

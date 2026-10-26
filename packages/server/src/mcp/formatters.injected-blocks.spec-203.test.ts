@@ -47,6 +47,7 @@ function makeSpec(): Doc & { sections: DocSection[] } {
     placedByName: null,
     placedAt: null,
     placedChannel: null,
+    pausedAt: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

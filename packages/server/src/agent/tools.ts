@@ -40,7 +40,7 @@ import {
   type ToolSpec,
   type EntityKind,
 } from "./tool-specs.js";
-import { toolManifest } from "@memex/shared";
+import { toolManifest, verbArgOf } from "@memex/shared";
 import {
   anyOperationAllowed,
   operationAllowed,
@@ -492,6 +492,11 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
+  // spec-583 t-15 (issue-6): read-only, and the one read that accepts an AC ref —
+  // get_doc refuses one, so an AC proposal was unreadable in this mode.
+  "get:content",
+  // …and the full tagged-test list behind the context's "+N more".
+  "get:tests",
   "list:comments",
   "section:update",
   "comment:resolve",
@@ -628,6 +633,7 @@ export function getToolDefinitions(opts?: {
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
+    .filter((s) => isToolAvailableInApp(s.name))
     .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
     .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
@@ -688,6 +694,59 @@ export function isScaffoldModeTool(name: string): boolean {
 // explicitly rather than via the planning/specify predicate below.
 const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 
+// spec-590 (dec-7, ac-20): tools that no in-app agent is offered or may run,
+// whatever its mode — MCP keeps them. `milestone` is a planning tool (its group
+// says so, for the Init Prompt's heading), yet spec-590 adds no in-app agent
+// surface for milestones. spec-590 applied this to the creation surface only;
+// spec-603 t-1 (spec-590 issue-12) extends it to every in-app definition and to
+// /llm/tools/execute. Pinned in tools.creation-surface.spec-590.test.ts and
+// tools.in-app-surface.spec-603.test.ts.
+const IN_APP_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
+
+/** spec-603 t-1: may an in-app agent run this tool at all? False for a tool in
+ *  IN_APP_EXCLUDED_TOOLS, on every path (bound Spec agent, scoped modes, creation).
+ *  /llm/tools/execute consults it so a hand-crafted call cannot run what the
+ *  definitions never offer. */
+export function isToolAvailableInApp(name: string): boolean {
+  return !IN_APP_EXCLUDED_TOOLS.has(name);
+}
+
+// spec-589 t-3 (review MEDIUM-1): single VERBS kept off the creation surface while
+// the rest of their tool stays on it. The creation agent authors one new Spec;
+// pausing an existing one, ending someone's pause or carrying on past it is not
+// that job. Enforced twice: the definition's verb enum leaves them out (never
+// offered), and /llm/tools/execute refuses them on the creation path (never run).
+// The bound in-app Spec agent and MCP keep all three.
+// Pinned in tools.creation-pause.spec-589.test.ts and operation-gates.spec-511.test.ts.
+const CREATION_EXCLUDED_OPERATIONS = operationSet(["spec:pause", "spec:unpause", "spec:proceed"]);
+
+/** spec-589 t-3: may the CREATION path run this call? False only for an operation
+ *  in CREATION_EXCLUDED_OPERATIONS. This is the verb-level exclusion, not the whole
+ *  creation surface: /llm/tools/execute cannot tell the creation agent from the
+ *  doc-less /chat fallback (both send no docId and no mode), so it refuses only what
+ *  neither may do. A call with no verb, or an undeclared one, is left to the handler. */
+export function isOperationAllowedInCreation(name: string, input: Readonly<Record<string, unknown>>): boolean {
+  return !operationAllowed(CREATION_EXCLUDED_OPERATIONS, name, input);
+}
+
+/** The tool's definition with its excluded verbs dropped from the verb enum, as a
+ *  NEW object (the shared definition is left alone). Unchanged when none apply. */
+function withoutCreationExcludedVerbs(tool: Tool): Tool {
+  const verbArg = verbArgOf(tool.name);
+  const properties = tool.input_schema.properties as Record<string, { enum?: unknown[] }> | undefined;
+  const verbs = properties?.[verbArg]?.enum;
+  if (!properties || !verbs) return tool;
+  const kept = verbs.filter((v) => !CREATION_EXCLUDED_OPERATIONS.has(`${tool.name}:${String(v)}`));
+  if (kept.length === verbs.length) return tool;
+  return {
+    ...tool,
+    input_schema: {
+      ...tool.input_schema,
+      properties: { ...properties, [verbArg]: { ...properties[verbArg], enum: kept } },
+    },
+  };
+}
+
 /** spec-230 t-1 (ac-7): the set of server-tool NAMES the in-app creation path
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
@@ -697,10 +756,12 @@ const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
  *  ac(verb: "link") out of the 'build' group), plus the read tools above.
  *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
- *  authors a Spec's plan, it does not run the build. */
+ *  authors a Spec's plan, it does not run the build. IN_APP_EXCLUDED_TOOLS
+ *  names the tools kept off regardless of group (spec-590: `milestone`). */
 function creationServerToolNames(): Set<string> {
   const names = new Set<string>();
   for (const entry of toolManifest) {
+    if (!isToolAvailableInApp(entry.name)) continue;
     if (
       entry.group === "planning" ||
       // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode
@@ -727,7 +788,8 @@ export function getCreationToolDefinitions(): Tool[] {
   const allowed = creationServerToolNames();
   const serverTools = toolSpecs
     .filter((s) => allowed.has(s.name))
-    .map(buildToolFromSpec);
+    .map(buildToolFromSpec)
+    .map(withoutCreationExcludedVerbs);
   const allTools: Tool[] = [...serverTools, ...uiTools];
   const last = allTools[allTools.length - 1];
   (last as Tool & { cache_control?: { type: string } }).cache_control = { type: "ephemeral" };

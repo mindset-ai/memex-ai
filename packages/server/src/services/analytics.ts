@@ -13,7 +13,7 @@
 
 import { PHASE_ORDER } from "@memex/shared";
 import { sql } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { db, type Db } from "../db/connection.js";
 import { aggregateAcHealthForBriefs } from "./acs.js";
 
 // spec-355 dry-2: the canonical ordered phase array, re-exported as SPEC_PHASES
@@ -589,19 +589,6 @@ function normalizePhase(status: string): SpecPhase {
   return (PHASE_NORMALIZE[status] ?? status) as SpecPhase;
 }
 
-/** Look up `<namespace>/<memex>/specs/<handle>/acs/` — the subject_ref prefix for ONE spec. */
-async function specAcUidPrefix(memexId: string, docId: string): Promise<string | null> {
-  const [row] = (await db.execute(sql`
-    SELECT n.slug AS ns, m.slug AS mx, d.handle AS handle
-    FROM documents d
-    JOIN memexes m ON m.id = d.memex_id
-    JOIN namespaces n ON n.id = m.namespace_id
-    WHERE d.id = ${docId} AND d.memex_id = ${memexId}
-  `)) as unknown as Array<{ ns: string; mx: string; handle: string }>;
-  if (!row) return null;
-  return `${row.ns}/${row.mx}/specs/${row.handle}/acs/`;
-}
-
 export interface PhaseSegment {
   phase: SpecPhase;
   /** ISO start of this visit to the phase. */
@@ -855,13 +842,57 @@ export async function specTaskVelocity(memexId: string, docId: string): Promise<
 
 /** Spec-scoped AC verification donut — the spec's own active ACs, rolled up like acVerification (dec-5). */
 export async function specAcVerification(memexId: string, docId: string): Promise<AcVerificationSummary> {
-  const [{ total }] = (await db.execute(sql`
-    SELECT count(*)::int AS total
-    FROM acs WHERE memex_id = ${memexId} AND brief_id = ${docId} AND status = 'active'
-  `)) as unknown as Array<{ total: number }>;
+  // ONE definition (spec-591 dec-2): the per-Spec donut is the batched read for one Spec,
+  // without the failing names, so this response's shape is exactly what it was.
+  const v = (await specAcVerificationForBriefs(memexId, [docId])).get(docId);
+  const { failingAcs: _names, ...summary } = v ?? { total: 0, verified: 0, failing: 0, untested: 0, failingAcs: [] };
+  return summary;
+}
 
-  const prefix = await specAcUidPrefix(memexId, docId);
-  if (!prefix) return { total, verified: 0, failing: 0, untested: total };
+/** A Spec's AC verification, with the failing criteria named (`ac-N`) from the same rows. */
+export interface SpecAcVerification extends AcVerificationSummary {
+  failingAcs: string[];
+}
+
+/** What the batched read runs its statements on: `db`, or a caller's transaction. */
+type VerificationReader = Pick<Db, "execute">;
+
+/**
+ * The per-Spec AC verification for several Specs at once (spec-591 t-6: a milestone AC's
+ * covering Specs, dec-2), in a FIXED number of statements whatever the number of Specs:
+ * the active totals grouped by Spec, the Specs' ref prefixes, their superseded and revised
+ * criteria, and ONE rollup over every prefix. It is the only definition: specAcVerification
+ * is this function for one Spec. `failingAcs` names the failing refs from the rollup's own
+ * rows, so the count and the names cannot disagree. `reader` lets a caller run it inside its
+ * own read transaction.
+ *
+ * Every Spec asked about is in the result; one that is not in this Memex reads as no ACs.
+ */
+export async function specAcVerificationForBriefs(
+  memexId: string,
+  docIds: readonly string[],
+  reader: VerificationReader = db,
+): Promise<Map<string, SpecAcVerification>> {
+  const ids = [...new Set(docIds)];
+  const out = new Map<string, SpecAcVerification>();
+  if (ids.length === 0) return out;
+  const idList = sql`${sql.param(ids)}::uuid[]`;
+
+  // The active criteria themselves (a Spec has tens): their count is `total`, and only
+  // their handles may be named as failing.
+  const active = (await reader.execute(sql`
+    SELECT brief_id AS "briefId", seq
+    FROM acs WHERE memex_id = ${memexId} AND brief_id = ANY(${idList}) AND status = 'active'
+  `)) as unknown as Array<{ briefId: string; seq: number }>;
+  const activeOf = new Map<string, Set<string>>(ids.map((id) => [id, new Set<string>()]));
+  for (const a of active) activeOf.get(a.briefId)?.add(`ac-${a.seq}`);
+  for (const id of ids) {
+    const total = activeOf.get(id)?.size ?? 0;
+    out.set(id, { total, verified: 0, failing: 0, untested: total, failingAcs: [] });
+  }
+
+  const prefixOf = await specAcUidPrefixes(reader, memexId, ids);
+  if (prefixOf.size === 0) return out;
 
   // spec-566 — EXCLUDE the retired criteria's evidence from the rollup.
   //
@@ -872,62 +903,111 @@ export async function specAcVerification(memexId: string, docId: string): Promis
   // eleventh criterion kept reporting `verified` against a denominator of ten,
   // and the Stats strip rendered 110%.
   //
-  // Cost [std-39]: one extra query returning the seqs of the Spec's superseded
-  // ACs — almost always zero rows, in which case the SQL below is byte-identical
-  // to what it was, with no added bind parameters. `NOT IN` over a handful of
-  // literal refs is the right shape here, unlike the 3,745-ref `IN` spec-520
-  // removed from the tenant-wide read: this list is per-Spec and tiny.
-  const supersededSeqs = (await db.execute(sql`
-    SELECT seq FROM acs
-    WHERE memex_id = ${memexId} AND brief_id = ${docId} AND status = 'superseded'
-  `)) as unknown as Array<{ seq: number }>;
-  const retiredRefs = supersededSeqs.map((r) => `${prefix}ac-${r.seq}`);
-  const excludeRetired =
-    retiredRefs.length > 0
-      ? sql`AND t.subject_ref NOT IN (${sql.join(
-          retiredRefs.map((r) => sql`${r}`),
-          sql`, `,
-        )})`
-      : sql``;
-
   // spec-583 dec-5 point 4 — the proof-since rule, as on every other AC surface: for a
   // criterion revised in place, a PASS counts only when it ran after the revision; a
-  // fail or error counts whatever its date. Revised criteria are rare, so for the
-  // common Spec this adds one tiny query and the rollup SQL below stays byte-identical.
-  const revisedRows = (await db.execute(sql`
-    SELECT seq, statement_changed_at AS "changedAt" FROM acs
-    WHERE memex_id = ${memexId} AND brief_id = ${docId} AND status = 'active'
-      AND statement_changed_at IS NOT NULL
-  `)) as unknown as Array<{ seq: number; changedAt: string | Date }>;
-  const revisedCte = revisedRows.length
+  // fail or error counts whatever its date.
+  //
+  // Both read in ONE statement over the Specs' criteria; almost always zero rows, in
+  // which case the rollup below carries neither clause.
+  const special = (await reader.execute(sql`
+    SELECT brief_id AS "briefId", seq, status, statement_changed_at AS "changedAt" FROM acs
+    WHERE memex_id = ${memexId} AND brief_id = ANY(${idList})
+      AND (status = 'superseded' OR (status = 'active' AND statement_changed_at IS NOT NULL))
+  `)) as unknown as Array<{ briefId: string; seq: number; status: string; changedAt: string | Date | null }>;
+  const refOf = (r: { briefId: string; seq: number }) => {
+    const prefix = prefixOf.get(r.briefId);
+    return prefix ? `${prefix}ac-${r.seq}` : null;
+  };
+  const retiredRefs = special.filter((r) => r.status === "superseded").flatMap((r) => refOf(r) ?? []);
+  const revised = special.flatMap((r) => {
+    const ref = r.status === "active" && r.changedAt ? refOf(r) : null;
+    return ref ? [{ ref, changedAt: new Date(r.changedAt as string | Date).toISOString() }] : [];
+  });
+
+  const rows = await rollupByRef(reader, memexId, [...prefixOf.values()], retiredRefs, revised);
+  tallyRollup(out, prefixOf, rows, activeOf);
+  return out;
+}
+
+/** Each Spec's canonical AC-ref prefix, `<ns>/<mx>/specs/<handle>/acs/`, in one statement. */
+async function specAcUidPrefixes(
+  reader: VerificationReader,
+  memexId: string,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const rows = (await reader.execute(sql`
+    SELECT d.id, n.slug AS ns, m.slug AS mx, d.handle AS handle
+    FROM documents d
+    JOIN memexes m ON m.id = d.memex_id
+    JOIN namespaces n ON n.id = m.namespace_id
+    WHERE d.id = ANY(${sql.param([...ids])}::uuid[]) AND d.memex_id = ${memexId}
+  `)) as unknown as Array<{ id: string; ns: string; mx: string; handle: string }>;
+  return new Map(rows.map((r) => [r.id, `${r.ns}/${r.mx}/specs/${r.handle}/acs/`]));
+}
+
+/** Per subject_ref: any latest fail/error, and any counting pass, under the given prefixes.
+ *  spec-603 t-2 (spec-591 issue-9): `memex_id` is an explicit predicate, as in acs.ts —
+ *  `LIKE ANY(...)` gets no btree range of its own, so without it this read scanned every
+ *  tenant's rows; with it the (memex_id, subject_ref) index bounds it to one Memex. */
+async function rollupByRef(
+  reader: VerificationReader,
+  memexId: string,
+  prefixes: readonly string[],
+  retiredRefs: readonly string[],
+  revised: ReadonlyArray<{ ref: string; changedAt: string }>,
+): Promise<Array<{ ref: string; hasFail: boolean; hasPass: boolean }>> {
+  const excludeRetired =
+    retiredRefs.length > 0 ? sql`AND NOT (t.subject_ref = ANY(${sql.param([...retiredRefs])}::text[]))` : sql``;
+  const revisedCte = revised.length
     ? sql`WITH revised(subject_ref, changed_at) AS (VALUES ${sql.join(
-        revisedRows.map((r) => sql`(${`${prefix}ac-${r.seq}`}, ${new Date(r.changedAt).toISOString()}::timestamptz)`),
+        revised.map((r) => sql`(${r.ref}, ${r.changedAt}::timestamptz)`),
         sql`, `,
       )}) `
     : sql``;
-  const passCounts = revisedRows.length
+  const passCounts = revised.length
     ? sql`bool_or(t.latest_status = 'pass' AND (rv.changed_at IS NULL OR t.latest_run_at > rv.changed_at))`
     : sql`bool_or(t.latest_status = 'pass')`;
-  const revisedJoin = revisedRows.length ? sql`LEFT JOIN revised rv ON rv.subject_ref = t.subject_ref` : sql``;
-
-  const [rollup] = (await db.execute(sql`
+  const revisedJoin = revised.length ? sql`LEFT JOIN revised rv ON rv.subject_ref = t.subject_ref` : sql``;
+  const patterns = prefixes.map((p) => `${p}%`);
+  return (await reader.execute(sql`
     ${revisedCte}SELECT
-      count(*) FILTER (WHERE has_fail)::int AS failing,
-      count(*) FILTER (WHERE NOT has_fail AND has_pass)::int AS verified
-    FROM (
-      SELECT
-        t.subject_ref,
-        bool_or(t.latest_status IN ('fail', 'error')) AS has_fail,
-        ${passCounts} AS has_pass
-      FROM test_event_latest t
-      ${revisedJoin}
-      WHERE t.subject_ref LIKE ${prefix + "%"} ${excludeRetired}
-      GROUP BY t.subject_ref
-    ) per_ac
-  `)) as unknown as Array<{ failing: number; verified: number }>;
+      t.subject_ref AS ref,
+      bool_or(t.latest_status IN ('fail', 'error')) AS "hasFail",
+      ${passCounts} AS "hasPass"
+    FROM test_event_latest t
+    ${revisedJoin}
+    WHERE t.memex_id = ${memexId} AND t.subject_ref LIKE ANY(${sql.param(patterns)}::text[]) ${excludeRetired}
+    GROUP BY t.subject_ref
+  `)) as unknown as Array<{ ref: string; hasFail: boolean; hasPass: boolean }>;
+}
 
-  const { failing, verified } = rollup ?? { failing: 0, verified: 0 };
-  return { total, verified, failing, untested: Math.max(0, total - verified - failing) };
+/**
+ * Fold the per-ref verdicts into each Spec's counts and failing names (ac-N, by number). The
+ * counts are the per-Spec donut's, unchanged; a name is given only to an ACTIVE criterion, so
+ * a rejected or removed one with a red event still counts as before but is never named.
+ */
+function tallyRollup(
+  out: Map<string, SpecAcVerification>,
+  prefixOf: ReadonlyMap<string, string>,
+  rows: ReadonlyArray<{ ref: string; hasFail: boolean; hasPass: boolean }>,
+  activeOf: ReadonlyMap<string, ReadonlySet<string>>,
+): void {
+  for (const [id, prefix] of prefixOf) {
+    const mine = rows.filter((r) => r.ref.startsWith(prefix));
+    const failing = mine.filter((r) => r.hasFail);
+    const verified = mine.filter((r) => !r.hasFail && r.hasPass).length;
+    const prev = out.get(id) as SpecAcVerification;
+    out.set(id, {
+      total: prev.total,
+      verified,
+      failing: failing.length,
+      untested: Math.max(0, prev.total - verified - failing.length),
+      failingAcs: failing
+        .map((r) => r.ref.slice(prefix.length))
+        .filter((handle) => activeOf.get(id)?.has(handle) ?? false)
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
+    });
+  }
 }
 
 export interface SpecActivityRow {

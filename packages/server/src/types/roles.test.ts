@@ -141,6 +141,7 @@ describe("readonly arrays mirror the union", () => {
       "adr",
       "document",
       "execution_plan",
+      "milestone", // spec-590
       "runbook",
       "skill",
       "spec",

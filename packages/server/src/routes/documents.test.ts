@@ -229,6 +229,7 @@ describe("GET /api/docs/:id", () => {
       placedByName: null,
       placedAt: null,
       placedChannel: null,
+      pausedAt: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -242,7 +243,7 @@ describe("GET /api/docs/:id", () => {
       checkoutHolder: null,
       groundedStale: false,
       supersededByHandle: null,
-      replacesHandles: [], gateOverrides: 0, reopens: 0,
+      replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     });
 
     const res = await app.request("/api/docs/uuid-1");
@@ -286,6 +287,7 @@ describe("GET /api/docs/:id", () => {
       placedByName: null,
       placedAt: null,
       placedChannel: null,
+      pausedAt: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -299,7 +301,7 @@ describe("GET /api/docs/:id", () => {
       checkoutHolder: null,
       groundedStale: false,
       supersededByHandle: null,
-      replacesHandles: [], gateOverrides: 0, reopens: 0,
+      replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     });
 
     const res = await app.request("/api/docs/doc-1");
@@ -387,7 +389,7 @@ describe("POST /api/docs/sections/:sectionId/split", () => {
 function mockDoc(id: string, handle: string) {
   vi.mocked(getDoc).mockResolvedValue({
     supersededByHandle: null,
-    replacesHandles: [], gateOverrides: 0, reopens: 0,
+    replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     id,
     memexId: TEST_MEMEX_ID,
     handle,
@@ -419,6 +421,7 @@ function mockDoc(id: string, handle: string) {
     placedByName: null,
     placedAt: null,
     placedChannel: null,
+    pausedAt: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

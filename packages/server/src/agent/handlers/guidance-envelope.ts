@@ -10,9 +10,10 @@
 // Split out of agent/handlers/shared.ts (retired) (renamed tool-contract.ts in t-3)
 // [per std-51: a module is named for its contents, never for the act that made it].
 
-import { eq, } from "drizzle-orm";
-import { db } from "../../db/connection.js";
-import { documents } from "../../db/schema.js";
+import { and, eq, } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { documents, memexes, milestones } from "../../db/schema.js";
+import { bindingsOfSpecWhenEnabled } from "../../services/milestones/tag-binding.js";
 import {
   formatReplacesLead,
   formatSupersessionLead,
@@ -24,6 +25,7 @@ import {
 } from "../../services/acs.js";
 import { listActivityView } from "../../services/activity-view.js";
 import { countGateOverridesForBriefs } from "../../services/done-gate.js";
+import { hasPauseOverride, latestPauseByDoc } from "../../services/spec-pause.js";
 import { resolveTestEventActors } from "../../services/who-resolver.js";
 import { stripUuids, containsUuid } from "../../services/shared/identifiers.js";
 import { listPresent } from "../../services/presence.js";
@@ -35,7 +37,7 @@ import {
 } from "../../formatting/formatters.js";
 import { buildSketchBlock } from "../../mcp/ac-test-sketch.js";
 import { guidanceRoomChars } from "../../mcp/response-budget.js";
-import { memexSlugsById } from "../../mcp/refs.js";
+import { buildDocRef, memexSlugsById } from "../../mcp/refs.js";
 import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
@@ -49,10 +51,23 @@ import {
   isLiveAcStatus,
   coverageAnnotationLabels,
   countRevisedUnproven,
+  // spec-589 dec-5 — the paused header line and Next step; the prose lives in the
+  // Scaffold (std-15), the seat only places it.
+  renderPausedHeaderLine,
+  renderPausedProceedingHeaderLine,
+  PAUSED_NEXT_ACTION,
+  // spec-598 dec-3 / dec-5 — the milestone footer and a Spec's milestone line; the
+  // prose is the Scaffold's (std-15), the seat only places it.
+  ABOUT_MILESTONE_BLOCK,
+  MILESTONE_NEXT_BLOCKS,
+  milestoneCadencePointer,
+  milestoneStageLabel,
+  milestoneStatusLine,
+  renderSpecInMilestoneLine,
   type Phase,
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
-import { composeCadencedGuidance } from "../../services/guidance-cadence.js";
+import { composeCadencedBlock, composeCadencedGuidance } from "../../services/guidance-cadence.js";
 import { operationSet, toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
@@ -300,22 +315,44 @@ export async function renderFooterSignal(
 }
 
 /**
- * spec-521 dec-5 (ac-7) — compose the supersession lead for a doc, if it has one.
+ * spec-521 dec-5 (ac-7) + spec-589 dec-5 (ac-15) — the lead: the state a reader must
+ * see BEFORE the tool output, if the doc has any.
  *
- * Returns BOTH directions of the relationship, because a Spec can be on either side
- * and a reader needs whichever applies:
- *   * this Spec is superseded  → "⚠ SUPERSEDED BY spec-N (date): note"
- *   * this Spec superseded others → "Replaces spec-A, spec-B." (one line, however
- *     many predecessors — a Spec that absorbed five others must not open with five
- *     lines of bookkeeping)
+ * Up to four lines, in the order the Spec pages stack their banners (spec-589 c-15),
+ * so an agent and a person read the same story the same way round:
+ *   1–2. this Spec is superseded → "⚠ SUPERSEDED BY spec-N (date): note" plus "Read
+ *      spec-N for current intent…" — don't work from it at all, so it outranks
+ *      everything;
+ *   3. this Spec is paused → "⏸ PAUSED by {name} on {date}: {reason}. Ask before
+ *      working: unpause or proceed." — parked, ask first. A caller who has proceeded
+ *      past THIS pause (dec-1) gets the same line closing "You chose to carry on with
+ *      the pause in place." instead of the ask;
+ *   4. this Spec superseded others → "Replaces spec-A, spec-B." (one line, however
+ *      many predecessors — a Spec that absorbed five others must not open with five
+ *      lines of bookkeeping). Informational, so it never pushes the pause down.
  *
- * Returns undefined when neither applies, which is the overwhelmingly common case,
- * so an ordinary read pays one indexed lookup and gains no text.
+ * The three parts are composed INDEPENDENTLY: a failing successor or predecessor
+ * lookup costs its own line, logged, never the paused line beside it — and the
+ * reverse. Returns no text when none applies, which is the overwhelmingly common
+ * case, so an ordinary read pays one indexed lookup and gains nothing. The pause adds
+ * no query to that read: `paused_at` rides the same row fetch, and the journal is
+ * consulted only when it is set [per std-39].
  */
-async function composeSupersessionHeader(
+interface Lead {
+  text: string | undefined;
+  /** dec-1: the caller has proceeded past the Spec's current pause. */
+  pauseOverridden: boolean;
+  /** spec-598: the doc's type, read on the same row, so a milestone needs no second read to be told apart. */
+  docType?: string;
+}
+
+const NO_LEAD: Lead = { text: undefined, pauseOverridden: false };
+
+async function composeLead(
   memexId: string,
   docId: string,
-): Promise<string | undefined> {
+  userId: string | undefined,
+): Promise<Lead> {
   const doc = await db.query.documents.findFirst({
     where: eq(documents.id, docId),
     columns: {
@@ -323,32 +360,156 @@ async function composeSupersessionHeader(
       supersededByDocId: true,
       supersededAt: true,
       supersessionNote: true,
+      pausedAt: true,
     },
   });
-  if (!doc || doc.docType !== "spec") return undefined;
+  if (!doc) return NO_LEAD;
+  if (doc.docType !== "spec") return { ...NO_LEAD, docType: doc.docType };
 
-  const lines: string[] = [];
+  const [superseded, paused, replaces] = await Promise.allSettled([
+    doc.supersededByDocId
+      ? composeSupersededLine(doc.supersededByDocId, doc.supersededAt, doc.supersessionNote)
+      : Promise.resolve(undefined),
+    doc.pausedAt ? composePausedLine(memexId, docId, doc.pausedAt, userId) : Promise.resolve(undefined),
+    composeReplacesLine(memexId, docId),
+  ]);
+  const pause = settledOrLogged(paused, "paused");
+  const lines = [settledOrLogged(superseded, "superseded"), pause?.line, settledOrLogged(replaces, "replaces")]
+    .filter((l): l is string => Boolean(l));
+  return {
+    text: lines.length > 0 ? lines.join("\n") : undefined,
+    pauseOverridden: pause?.overridden ?? false,
+    docType: doc.docType,
+  };
+}
 
-  if (doc.supersededByDocId) {
-    const successor = await db.query.documents.findFirst({
-      where: eq(documents.id, doc.supersededByDocId),
-      columns: { handle: true },
-    });
-    if (successor) {
-      lines.push(
-        formatSupersessionLead(successor.handle, doc.supersededAt, doc.supersessionNote),
-      );
-    }
-  }
+/** One lead part's value, or — when its lookup failed — nothing, with the error
+ *  OBJECT logged so a degraded lead is visible in Cloud Logging [per std-53, std-14]. */
+function settledOrLogged<T>(result: PromiseSettledResult<T>, part: string): T | undefined {
+  if (result.status === "fulfilled") return result.value;
+  // eslint-disable-next-line no-console
+  console.error(`[guidance-envelope] ${part} lead line failed — composing the lead without it:`, result.reason);
+  return undefined;
+}
 
-  // The mirror. Uses the partial index on superseded_by_doc_id (std-39) rather than
-  // scanning the Memex's documents.
+/** spec-521 (ac-7): the pointer a superseded Spec leads with, naming its successor. */
+async function composeSupersededLine(
+  successorId: string,
+  supersededAt: Date | null,
+  note: string | null,
+): Promise<string | undefined> {
+  const successor = await db.query.documents.findFirst({
+    where: eq(documents.id, successorId),
+    columns: { handle: true },
+  });
+  return successor ? formatSupersessionLead(successor.handle, supersededAt, note) : undefined;
+}
+
+/** spec-521 (ac-7): the mirror. Uses the partial index on superseded_by_doc_id
+ *  (std-39) rather than scanning the Memex's documents. */
+async function composeReplacesLine(memexId: string, docId: string): Promise<string | undefined> {
   const predecessors = await listPredecessors(memexId, docId);
-  if (predecessors.length > 0) {
-    lines.push(formatReplacesLead(predecessors.map((p) => p.handle).sort()));
-  }
+  return predecessors.length > 0
+    ? formatReplacesLead(predecessors.map((p) => p.handle).sort())
+    : undefined;
+}
 
-  return lines.length > 0 ? lines.join("\n") : undefined;
+/**
+ * spec-589 dec-5 (ac-15): the paused header line. Who, when and why all come from the
+ * LATEST `paused` journal row (dec-4's helper), so the three describe one act — a
+ * re-pause with a new reason moves the date too, while `paused_at` keeps the start of
+ * the pause for the time-paused sum. The text is the Scaffold's (std-15).
+ *
+ * dec-1: a caller who has proceeded past THIS pause (`hasPauseOverride`, one indexed
+ * query, made only here, on a paused Spec) is not asked again — the line says they
+ * chose to carry on. A later pause asks again, because the override covers only the
+ * pause it was made against. Other callers still get the ask.
+ *
+ * The flag is already known to be set, so a line is always returned: a pause must
+ * never become invisible. If the journal read fails or finds no row — which t-1's
+ * single transaction rules out — the line falls back to the flag's own time with no
+ * name and no reason. If the override read fails, the caller is asked, which is the
+ * side a pause errs on. Either failure is logged with its error object.
+ */
+async function composePausedLine(
+  memexId: string,
+  docId: string,
+  pausedAt: Date,
+  userId: string | undefined,
+): Promise<{ line: string; overridden: boolean }> {
+  const [latest, overridden] = await Promise.all([
+    latestPauseByDoc(memexId, [docId]).catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error("[guidance-envelope] paused header lookup failed — rendering from paused_at", err);
+      return undefined;
+    }),
+    hasPauseOverride(memexId, docId, userId).catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error("[guidance-envelope] pause override lookup failed — asking the caller", err);
+      return false;
+    }),
+  ]);
+  const info = latest?.get(docId);
+  const facts = info
+    ? { by: info.byName, at: info.at, reason: info.reason }
+    : { by: null, at: pausedAt, reason: "" };
+  return {
+    line: overridden ? renderPausedProceedingHeaderLine(facts) : renderPausedHeaderLine(facts),
+    overridden,
+  };
+}
+
+/**
+ * spec-598 dec-5 (ac-10, ac-3): a live milestone's footer — `about-milestone` in full
+ * on the session's first milestone response and the Scaffold's pointer after (the
+ * spec-510 cadence, `block:about-milestone`), then the status line and the stage's
+ * block, which are never cadenced. Nothing for an archived milestone, or in a Memex
+ * with Milestones off (ac-6). One primary-key read; well inside the seat allowance the
+ * response budget reserves (ENVELOPE_SEAT_ALLOWANCE_CHARS, spec-538). Throws on a
+ * failed read: the seat runs it through afterCommit.
+ */
+async function composeMilestoneFooter(memexId: string, docId: string, ctx: ToolCtx): Promise<string | undefined> {
+  const [m] = await runWithMemexId(memexId, () =>
+    db
+      .select({
+        handle: documents.handle,
+        archivedAt: documents.archivedAt,
+        stage: milestones.stage,
+        enabled: memexes.milestonesEnabled,
+      })
+      .from(milestones)
+      .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
+      .innerJoin(memexes, eq(memexes.id, milestones.memexId))
+      .where(and(eq(milestones.documentId, docId), eq(milestones.memexId, memexId)))
+      .limit(1),
+  );
+  if (!m || m.archivedAt !== null || !m.enabled) return undefined;
+  const about = await composeCadencedBlock(await ctx.cadenceKey?.(), ABOUT_MILESTONE_BLOCK, milestoneCadencePointer());
+  return [about, milestoneStatusLine(m.handle, milestoneStageLabel(m.stage)), MILESTONE_NEXT_BLOCKS[m.stage].text].join(
+    "\n\n",
+  );
+}
+
+/**
+ * spec-598 dec-3 (ac-13): the line naming the live milestone a Spec is in. One indexed
+ * statement, the Milestones switch joined into it; the ref's slugs come from the ref the
+ * call resolved. A failed lookup logs its error object [per std-14] and drops only the
+ * line, as composePausedLine does.
+ */
+async function composeSpecInMilestoneLine(memexId: string, specId: string, ctx: ToolCtx): Promise<string | undefined> {
+  try {
+    const bound = await runWithMemexId(memexId, () => bindingsOfSpecWhenEnabled(db, memexId, specId));
+    const live = bound.find((b) => !b.archived);
+    if (!live) return undefined;
+    const slugs = ctx.targetSlugs ?? (await memexSlugsById(memexId));
+    if (!slugs) return undefined;
+    const msRef = buildDocRef(slugs, { docType: "milestone", handle: live.handle });
+    return renderSpecInMilestoneLine(live.handle, milestoneStageLabel(live.stage), msRef);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[guidance-envelope] milestone line lookup failed — composing the footer without it:", err);
+    return undefined;
+  }
 }
 
 export async function composeGuidanceEnvelope(
@@ -392,7 +553,8 @@ export async function composeGuidanceEnvelope(
     if (footerBody) env.footer = footerBody;
     return env;
   };
-  // spec-521 dec-5 (ac-7) — THE SUPERSESSION LEAD LINE.
+  // spec-521 dec-5 (ac-7) — THE SUPERSESSION LEAD LINE, and since spec-589 dec-5
+  // (ac-15) the PAUSED line beside it (composeLead orders them).
   //
   // "The pointer is worthless if a read can miss it." This seat is the one place
   // that runs on EVERY Spec-resolving tool response — terse and verbose, read and
@@ -403,16 +565,36 @@ export async function composeGuidanceEnvelope(
   //
   // Deliberately composed BEFORE the docType guard below, and prepended to whatever
   // header the phase logic goes on to produce, so it always leads.
-  let supersessionLead: string | undefined;
+  let lead: Lead;
   try {
-    supersessionLead = await composeSupersessionHeader(memexId, docId);
-  } catch {
-    supersessionLead = undefined;
+    lead = await composeLead(memexId, docId, ctx.userId);
+  } catch (err) {
+    // The doc row itself could not be read. Logged with its error object [per
+    // std-53, std-14]: a silent miss here hides every lead line in the fleet.
+    // eslint-disable-next-line no-console
+    console.error("[guidance-envelope] lead unavailable — composing the response without it:", err);
+    lead = NO_LEAD;
   }
   const withLead = (header: string | undefined): string | undefined => {
-    if (!supersessionLead) return header;
-    return header ? `${supersessionLead}\n\n${header}` : `${supersessionLead}\n\n`;
+    if (!lead.text) return header;
+    return header ? `${lead.text}\n\n${header}` : `${lead.text}\n\n`;
   };
+
+  // spec-598 dec-5 — a MILESTONE's footer: the stage's next step. Branched here, off the
+  // lead's own row, so a milestone pays none of fullDocState's Spec reads. On a write it
+  // runs after the commit: a failure drops only this footer, logged [per std-53].
+  // Only on a `get` of its content and on the `milestone` writes: a page of history or
+  // burn-up, the prompt view and any other tool on a milestone ref carry none.
+  // spec-603 t-1 (std-55 cl-12): never on the in-app agent — it has no `milestone` tool
+  // (spec-590 dec-7), and these blocks name milestone(...) verbs.
+  if (lead.docType === "milestone") {
+    const footed =
+      ctx.channel !== "in_app_agent" && (ctx.toolName === "milestone" || ctx.toolOperation === "get:content");
+    const footer = footed
+      ? await afterCommit("milestone footer", () => composeMilestoneFooter(memexId, docId, ctx))
+      : undefined;
+    return compose(withLead(undefined), footer?.ok ? footer.value : undefined);
+  }
 
   try {
     const state = await fullDocState(memexId, docId);
@@ -439,11 +621,16 @@ export async function composeGuidanceEnvelope(
     const readTool = ctx.readAs ?? ctx.toolName;
     // list(of: "acs") is an orientation read; list's other `of` values are not, so
     // the overview keys on the operation there (spec-511 t-15, dec-12).
-    const orientOverview =
+    const orientRead =
       (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
-      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation))
-        ? await craftStatusOverview(memexId, docId, state, phase)
-        : null;
+      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation));
+    const orientOverview = orientRead
+      ? await craftStatusOverview(memexId, docId, state, phase, lead.pauseOverridden)
+      : null;
+    // spec-598 dec-3 — the milestone this Spec is in, beside the overview, on the same
+    // orientation reads only. No lookup for an untagged Spec [per std-39].
+    const milestoneLine =
+      orientRead && state.tags.length > 0 ? await composeSpecInMilestoneLine(memexId, docId, ctx) : undefined;
 
     // VERBOSE reads — the agent asked for the whole document, so author the FULL
     // phase footer via the shared composer (a pure helper; the seat still owns
@@ -618,7 +805,7 @@ export async function composeGuidanceEnvelope(
       const body = activity ? `${footer ?? ""}${footer ? "\n\n" : ""}${activity}` : footer;
       // spec-249 — the status overview LEADS the verbose footer too (flag-agnostic).
       const bodyWithOverview =
-        [orientOverview, body].filter((s): s is string => Boolean(s)).join("\n\n") ||
+        [orientOverview, milestoneLine, body].filter((s): s is string => Boolean(s)).join("\n\n") ||
         undefined;
       return compose(withLead(header), withSteer(bodyWithOverview));
     }
@@ -633,6 +820,7 @@ export async function composeGuidanceEnvelope(
     // of the guidance channel), on every orientation read. Flag-agnostic: the same
     // overview the verbose branch leads with.
     if (orientOverview) lines.push(orientOverview);
+    if (milestoneLine) lines.push(milestoneLine);
     // spec-219 Phase 2b (comb-through): a surgical per-(tool, transition) steer —
     // a slot signal or a STEER_BY_TOOL entry — REPLACES the generic phase essence.
     // The agent gets told its NEXT MOVE, not re-lectured on the whole phase on
@@ -662,9 +850,9 @@ export async function composeGuidanceEnvelope(
     if (activity) lines.push(activity);
     return compose(withLead(undefined), withSteer(lines.length > 0 ? lines.join("\n") : undefined));
   } catch {
-    // The phase/guidance composition failed — but the supersession lead is
-    // independent of it and must survive, or a reader of a superseded Spec loses
-    // the one line that tells them not to act on it.
+    // The phase/guidance composition failed — but the lead (supersession, pause) is
+    // independent of it and must survive, or a reader of a superseded or paused Spec
+    // loses the one line that tells them not to act on it, or to ask first.
     return compose(withLead(undefined), undefined);
   }
 }
@@ -841,6 +1029,12 @@ export interface StatusFacts {
   // superseded Spec's open decisions and incomplete tasks as commitments — they are
   // history, and nagging an agent to resolve them sends it to work nobody wants.
   supersededBy: string | null;
+  // spec-589 dec-5 (ac-16): whether the Spec is paused. A paused Spec's next step is
+  // to ask the person, not the phase's next piece of work.
+  paused: boolean;
+  // spec-589 dec-1: whether THIS caller has proceeded past the current pause. Their
+  // agent was told to carry on, so its next step is the ordinary one.
+  pauseOverridden: boolean;
 }
 
 /**
@@ -859,6 +1053,12 @@ function statusNextAction(f: StatusFacts): string {
   if (f.supersededBy) {
     return `nothing here — superseded by ${f.supersededBy}; work from that Spec instead`;
   }
+  // spec-589 dec-5 (ac-16) — a paused Spec's next step is to ask, so it outranks the
+  // failing-AC rule and every phase step below: fixing a red test IS working on the
+  // Spec. It sits after the superseded branch, which wins because a superseded Spec
+  // has nothing to do at all. A caller who proceeded past this pause (dec-1) falls
+  // through to the ordinary step: the person already answered the ask.
+  if (f.paused && !f.pauseOverridden) return PAUSED_NEXT_ACTION;
   // ac-4 — a regression reads louder than an absence: failing wins everywhere.
   if (f.failingAcs.length > 0) {
     return `fix the failing test for ${f.failingAcs[0]}`;
@@ -927,6 +1127,7 @@ async function craftStatusOverview(
   docId: string,
   state: FullDocState,
   phase: Phase,
+  pauseOverridden: boolean,
 ): Promise<string | null> {
   try {
     const acRows = await listAcsForBriefWithVerification(memexId, docId);
@@ -963,6 +1164,8 @@ async function craftStatusOverview(
       handle: state.doc.handle,
       phase,
       supersededBy: supersededByHandle,
+      paused: state.doc.pausedAt != null,
+      pauseOverridden,
       decisionsTotal: liveDecs.length,
       decisionsUnresolved: liveDecs.filter(
         (d) => d.status === "open" || d.status === "candidate",

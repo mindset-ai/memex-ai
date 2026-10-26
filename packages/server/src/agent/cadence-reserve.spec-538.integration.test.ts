@@ -94,7 +94,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (cleanup.keys.length) {
-    await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id = ANY(${cleanup.keys})`).catch(() => {});
+    await db.execute(sql`DELETE FROM agent_session_claims WHERE session_id IN (${sql.join(cleanup.keys.map((k) => sql`${k}`), sql`, `)})`);
   }
   if (cleanup.docs.length) {
     await db.delete(decisions).where(inArray(decisions.docId, cleanup.docs)).catch(() => {});
@@ -209,7 +209,7 @@ describe("the seat holds the ceiling when the prediction was wrong (dec-12 A, ac
     // full blocks push this response over the ceiling.
     const key = freshKey();
     const handler = async (_input: Record<string, unknown>, ctx: ToolCtx) => {
-      ctx.recordCreatedDoc?.(memexId, docId);
+      ctx.recordTargetDoc?.(memexId, docId);
       return "B".repeat(60_000);
     };
     const out = await runToolWithSpecTraffic({ name: "get_doc", handler }, {}, ctxFor(key));

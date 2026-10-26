@@ -6,11 +6,12 @@ import type { MemexSearchKind, MemexSlugs } from "./types.js";
 
 // docType → URL path segment. Matches the routing convention: specs at
 // /specs, standards at /standards, free-form at /docs, execution plans at
-// /execution-plans.
+// /execution-plans, milestones at /milestones (spec-590).
 export function docTypeToPathSegment(docType: string): string {
   if (docType === "spec") return "specs";
   if (docType === "standard") return "standards";
   if (docType === "execution_plan") return "execution-plans";
+  if (docType === "milestone") return "milestones";
   return "docs"; // document, adr, runbook, etc.
 }
 
@@ -43,5 +44,6 @@ export function buildIssuePath(
 export function kindForDocType(docType: string): MemexSearchKind {
   if (docType === "spec") return "spec";
   if (docType === "standard") return "standard";
+  if (docType === "milestone") return "milestone";
   return "document";
 }

@@ -37,7 +37,7 @@ async function resolveMemexSlugs(
   return row;
 }
 
-// List the memex's is_demo doc ids. Includes archived/paused — teardown/idempotency
+// List the memex's is_demo doc ids, archived ones included — teardown/idempotency
 // must see EVERY demo doc, not just the active ones.
 async function listDemoDocIds(memexId: string): Promise<string[]> {
   const rows = await db

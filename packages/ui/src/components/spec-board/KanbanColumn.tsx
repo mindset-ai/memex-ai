@@ -7,6 +7,7 @@ import { CodeGroundedBadge } from '../CodeGroundedBadge';
 import { SpecMenu, type SpecMenuItem } from '../SpecMenu';
 import { TagChip } from '../TagChip';
 import { tenantPath } from '../../utils/tenantUrl';
+import { PausedPill } from '../PausedPill';
 import { useTelemetry } from '../../hooks/useTelemetry';
 import {
   borderClassForHealth,
@@ -284,12 +285,16 @@ export function KanbanColumn(props: KanbanColumnProps) {
                 </div>
                 {/* spec-136 t-5 (ac-4): the Spec's tags render as read-only chips
                     on the card, straight from the list payload (`d.tags`, which
-                    the board requests via `include: ['tags']`). */}
-                {d.tags && d.tags.length > 0 && (
+                    the board requests via `include: ['tags']`).
+                    spec-589 (dec-2): a paused Spec's "Paused" pill follows the
+                    chips, so the row also renders for a paused Spec with no tags.
+                    The card is never dimmed and keeps its place. */}
+                {((d.tags && d.tags.length > 0) || d.pausedAt) && (
                   <div className="mt-2 flex flex-wrap gap-1" data-testid="spec-card-tags">
-                    {d.tags.map((tag) => (
+                    {d.tags?.map((tag) => (
                       <TagChip key={tag.id} tag={tag} />
                     ))}
+                    {d.pausedAt && <PausedPill pause={d} testId="spec-card-paused" />}
                   </div>
                 )}
                 <SpecHealthStrip health={d.acHealth} />

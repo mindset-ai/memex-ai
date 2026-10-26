@@ -37,6 +37,7 @@ import type {
 } from './scaffold-model.js';
 import { toolManifest, type ToolManifestEntry, type ToolName } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
+import { MILESTONE_PEOPLE_ONLY_TEXT, MILESTONE_STAGES, type MilestoneStage } from './milestones.js';
 
 // ──────────────────────────────────────────────────────────────────────────
 // PromptBlockNodes — base cross-phase blocks.
@@ -155,7 +156,11 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     '- If the user REJECTS: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'rejected\'`) — leave the rule unchanged.\n' +
     '- A plain dismissal: resolve the comment with `comment(verb: "resolve")` (status `resolved`, resolution `\'resolved\'`).\n\n' +
     '**The Drift Inbox has no action buttons — none.** There is no Accept, no Reject, no Resolve control on a row; the only button opens this conversation. So never tell someone to "click Accept" or point them at a control to finish the job: acceptance happens HERE, in conversation, and you are the one who applies it once they confirm. Describing an affordance the screen does not have sends them looking for something that was deliberately removed, and costs more trust than saying plainly "I\'ll apply it — confirm?".\n\n' +
-    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, the clause verbs, `comment(verb: "resolve")`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
+    "The queue also carries proposals on a Spec's ACCEPTANCE CRITERION, not on a Standard: an **AC supersession**, a decision changing what a criterion asserts. Your context renders each one as the criterion it changes: its live statement and the proposed one (or a retire-only proposal), the decision behind it (marked cross-Spec when it belongs to another Spec), whether the criterion's Spec is closed, the tagged tests that keep reporting to the criterion, and its refs. Read the criterion with `get({ ref })`, and its full test list with `get({ ref, view: \"tests\" })`.\n" +
+    "- Decide it with `ac_supersession` (verb `accept` or `reject`) on the proposal's ref — never with `comment(verb: \"resolve\")`.\n" +
+    "- Accepting rewrites the criterion IN PLACE under the same handle: the tests already tagged to it keep reporting to it, no retag is needed, and it reads unproven until a tagged test passes after the change. Point out any tagged test that still asserts the old statement.\n" +
+    "- A cross-Spec proposal can be accepted only by the criterion's Spec owner or an editor (the Memex admins when it has neither). If the server refuses, tell the user who can accept it; do not retry.\n\n" +
+    'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, `ac_supersession` accept / reject, the clause verbs, `comment(verb: "resolve")`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
     'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
@@ -565,7 +570,7 @@ const BASE_CONTEXT_AWARENESS: PromptBlockNode = {
     '- **Never** ask the user "which Memex are you working in?" — they already opened one.\n' +
     '- **Never** call `list_memexes` from this chat — it isn\'t useful here. The memex is fixed for the duration of the conversation.\n' +
     '- **Never** pass the `memex` argument on tool calls. It is ignored and unnecessary; the server uses the bound memex.\n' +
-    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
+    '- Refer to docs by their handle: `spec-N` for Specs, `doc-N` for free-form documents and execution-plans, `std-N` for Standards, `ms-N` for milestones (handles are lowercase, case-strict). When calling tools, pass the canonical ref from the Document Context (e.g. `mindset/main/specs/spec-N`) — that is the primary identifier on the MCP boundary. You do not need to disambiguate with a memex.\n' +
     '- If a tool returns an error mentioning memex resolution, treat it as a transient bug, not a signal to ask the user — retry with the same handle.\n\n' +
     '## Context Awareness\n' +
     'Messages may include a [Focus: ...] prefix indicating what the user is currently looking at in the document. Use this to scope your response:\n' +
@@ -830,7 +835,7 @@ const PHASE_PLAN_SEARCH: PromptBlockNode = {
     '- **The user references prior work without a handle.** *"Didn\'t we decide something about retry policy last month?"* → `search_memex({ query: "retry policy", kind: "decision" })`. Cite the hits inline so the user can confirm you found the right one.\n' +
     '- **Before authoring substantive new section content.** If you\'re about to add or significantly rewrite a section, run `search_memex({ query })` (no `kind`) first to surface related Specs / Standards / Decisions you should reference or align with.\n' +
     '- **When the user mentions a Standard by topic.** `search_memex({ query, kind: "standard" })` — the standards-only filter keeps results focused on rules.\n\n' +
-    'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call (no UUID lookup needed). Archived and paused content is excluded by default.',
+    'Default `kind` omitted to search everything; narrow with `kind: "spec" | "standard" | "decision" | "document"` when you know what you\'re looking for. Results lead with the canonical ref — use it directly in your next tool call (no UUID lookup needed). Archived content is excluded by default; paused Specs are included.',
   rationale:
     'Per-phase `search_memex` triggers — specify has a heavier search posture (mandatory before resolving load-bearing decisions). Formerly mirrored the "## Searching the Memex" block of `specify/system.md`, retired by b-68.',
 };
@@ -1164,13 +1169,13 @@ const TOOL_RATIONALES: Record<string, string> = {
   list:
     "spec-511 t-15 (dec-12): one list, `of` choosing the rows. tasks is the task subset of get_doc (`readyOnly: true` is the unblocked-and-not-started filter the agent reaches for when picking up build work); acs lists a Spec's ACs, filtered by kind/status, each showing the verification state derived from `test_events`; issues is the per-Spec backlog, filtered by type/status; comments inspects comments by target, by document or by type (`mode: review` shapes them for working through open feedback); skills lists a Memex's active Skills as metadata only, the discovery call before get_skill (`all_memexes: true` finds one across every Memex; ask when a name lives in more than one). A section, decision or task ref on tasks/acs/issues lists its parent document. Each `of` is the list it replaced, unchanged.",
   search_memex:
-    'Semantic + full-text search across Specs, Standards, docs, Decisions. Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
+    'Semantic + full-text search across Specs, Standards, docs, Decisions, and Spec titles (part of a title finds the Spec). Used heavily in specify (mandatory before resolving load-bearing decisions) and in build (standards re-check before writing).',
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
   tag:
     'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
-    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, never blocked, one tag per call.',
+    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, one tag per call. A tag bound to a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.',
   section:
     'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   clause:
@@ -1185,6 +1190,8 @@ const TOOL_RATIONALES: Record<string, string> = {
     'spec-535: mark a Spec as delicate or complex so someone is contacted before it changes, or clear that mark. Advisory only — it refuses nothing on any surface; a flagged Spec stays fully readable and writable, and the flag exists so a reader (or an agent about to edit) sees the warning before it starts, which is the same job the checkout line already does. Whoever sets it becomes the contact, so there is nobody to nominate, and there is no reason field: this Memex is published publicly, and a free-text "why is this dangerous" box is a leak surface. Deliberately outside the checkout gate — gating it would mean an agent noticing danger while a colleague works must seize their checkout to post the warning about them.',
   spec:
     "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
+  milestone:
+    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive keeps the record. pause and unpause (spec-592 dec-5) set or end a milestone's pause with a reason, beside its stage; the milestone's own pause stops no agent call, and `specs` pauses or unpauses named member Specs in the same act, each an ordinary Spec pause. Nothing is paused by default: a pause without `specs` lists the Specs it could pause and tells the agent to ask the person first, because pausing a Spec stops other people's agents. reason gives a reason to the one change still needing one for a Spec: once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one, and get on the milestone lists each; the reason is recorded as coming from a coding agent. Starting a milestone, signing it off, accepting its ACs and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
   task:
     'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   task_delete:
@@ -1420,6 +1427,37 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     order: 0,
     rationale:
       'The "what a Spec is" anchor — both agents need it on the floor of every Spec-touching tool call (b-68 dec-9). Renders as the leading global block in `toNudge`.',
+  },
+  // spec-589 dec-5 — the TEACHING half of a pause. The STATE half (who, when,
+  // why) is the header line `renderPausedHeaderLine` composes, which leads every
+  // response on a paused Spec; this block is static, so it carries no per-Spec
+  // data and the seat cadences it like any other block (`block:spec-paused`).
+  // `order: 0` and placed straight after about-spec, so on a paused Spec it is
+  // read before any phase prose tells the agent to get on with the work.
+  //
+  // WORDED CONDITIONALLY ON PURPOSE. The phase recovery topic projects every
+  // reachable block regardless of state (`toGuidanceRecovery`), so this text is
+  // also read on Specs that are not paused. "When a Spec is paused" is true in
+  // both places; "This Spec is paused" would be false in one.
+  //
+  // Portable [per std-22]: it names only Memex MCP calls, in the same call style
+  // as the workable gate's stop text below.
+  {
+    kind: 'guidance_block',
+    id: 'spec-paused',
+    source: 'base',
+    target: { paused: true },
+    text:
+      'When a Spec is paused, every response about it opens with a ⏸ PAUSED line naming who, when and why. ' +
+      'Before any call that does work on it (creating, updating or deleting a task, writing the QA report, or moving it forward into build, verify or done), ' +
+      'stop and ask the person you are working with to choose: end the pause with spec({ verb: "unpause", ref, reason }), ' +
+      'or carry on with the pause in place with spec({ verb: "proceed", ref, reason }). Then retry. ' +
+      'Everything else needs no ask: reading, and writing sections, decisions, acceptance criteria and comments.',
+    maxChars: 600,
+    enabled: true,
+    order: 0,
+    rationale:
+      'spec-589 dec-1/dec-5: what a pause stops, what stays open, and the two choices to offer. Advisory, never a hard block: the agent asks, the person decides.',
   },
   {
     kind: 'guidance_block',
@@ -2652,6 +2690,65 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
       'MCP-side — the web candidate cards are view-only and hand off here. ' +
       'The prompt forbids resolution so curation and answering stay separate.',
   },
+  {
+    // spec-590 (ac-4, ac-41) — the milestone page's coding-agent handoff. Specs that
+    // do not exist yet are written by the people who build them, in their coding agent,
+    // so the Plan view hands this prompt over rather than drafting Specs itself. Prose
+    // lives here, never in the page (std-23); the page passes the milestone's full ref,
+    // its tag and the Memex as context. Portable (std-22): no language, framework, path,
+    // tool name or bare handle — the agent discovers the project's shape itself.
+    kind: 'prompt_button',
+    id: 'plan-milestone-specs',
+    label: "Plan this milestone's Specs",
+    text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
+
+Milestone: {milestoneRef}
+Its tag: {tag}
+
+Plan the Specs for this milestone.
+
+1. Read the milestone: its need (the sections and the references), its milestone acceptance criteria, and the Specs already on it.
+2. Search this Memex for existing Specs that cover part of the need but are not on the milestone yet. List each with one line on what it covers. Adding one to the milestone means giving it the tag {tag}. If a Spec that fits is already in another milestone, name it and that milestone: giving it this tag moves it out of that milestone, so do not tag it yourself. Leave that move to a person on the milestone page, where the reason for the move is recorded.
+3. Work out what is still missing. Read the code to see what exists today, using the project's own layout and conventions; assume nothing about them.
+4. Draft a Spec for each missing piece, tagged {tag} so it joins the milestone. Keep each one to a single outcome that someone can build and verify.
+
+Ask before changing anything. First show me the existing Specs you would add and the Specs you would draft, and wait for my go-ahead before you create, tag or edit anything. Do not start the milestone and do not accept its acceptance criteria: those stay with people.`,
+    surfaces: ['milestone-plan'],
+    rationale:
+      'spec-590 ac-4 / ac-41: the milestone page (Plan) hands Spec discovery and drafting to the coding agent of whoever builds the work. ' +
+      'Prose in the Scaffold per std-23, wired by id from the page with the milestone ref, tag and Memex as context. ' +
+      'It asks before writing because adding a Spec to a milestone is a tag change on that Spec, and Start, sign-off and AC acceptance stay with people. ' +
+      'Portable per std-22: it names no path, language, framework or tool.',
+  },
+  {
+    // spec-592 (ac-4, ac-25) — the re-rank follow-up. Ranking a milestone moves only the
+    // milestone; its Specs keep their board places. The Milestones page's re-rank note
+    // hands this prompt to a coding agent, which proposes a board order and applies it
+    // only on the person's go-ahead. Prose lives here, never in the page (std-23); the
+    // note passes the Memex's ref, the milestone's canonical ref and its new position.
+    // Portable (std-22): the only tools it names are Memex's own MCP tools, and the only
+    // refs it carries are the interpolated, fully qualified ones.
+    kind: 'prompt_button',
+    id: 'reorder-boards-after-rerank',
+    label: 'Reorder the boards to match',
+    text: `You are working in Memex ({memexRef}), with the Memex tools available.
+
+The milestone {milestoneRef} has just moved to priority {position} in this Memex's milestone list. Moving a milestone changes its rank only: its Specs kept their places on the boards. Bring the board order in line with the milestone order.
+
+1. Read the milestones in priority order with list({ of: 'milestones', memex: '{memexRef}' }), then read each one with get({ ref }) for its Specs that are not Done.
+2. Read the board: list_docs({ memex: '{memexRef}' }) lists the Specs in board order, top first.
+3. Propose a board order that groups each milestone's not-Done Specs in milestone priority order, the highest priority first. Within a milestone, keep its Specs in the order they have now. Leave every Spec that is in no milestone where it is.
+4. Show me the proposed order, as the moves you would make, and wait for my go-ahead. Change nothing before it.
+5. On my go-ahead, apply it with spec({ verb: 'place', ref, refs, after }). In place of \`after\` you may give \`before\` (both take the ref of another Spec) or \`top: true\`; give exactly one of the three. \`ref\` is the first Spec of the group and \`refs\` the Specs that follow it, in order; leave \`refs\` out to place a single Spec. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
+
+Do not change any milestone's rank: a person has just set that order.`,
+    surfaces: ['milestones-rerank'],
+    rationale:
+      'spec-592 ac-4 / ac-25: after a re-rank, the Milestones page note offers this prompt so a coding agent can bring the board in line with the new milestone order. ' +
+      'Prose in the Scaffold per std-23, wired by id from the note with the Memex ref, the milestone ref and its new position as context. ' +
+      'It proposes and waits because the board order is shared by the whole team; it applies with relative placement only (never a position or key) and never re-ranks a milestone. ' +
+      'Portable per std-22: no path, language, framework or tool beyond the Memex tools.',
+  },
 ];
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -2819,6 +2916,353 @@ export const BUILD_AC_NAG_PROSE = {
   failingInstruction: '→ fix the code or the test, then re-run',
   /** Copy-pasteable emission call against a canonical AC ref. */
   tagAcCall: (canonicalRef: string): string => `tagAc('${canonicalRef}')`,
+} as const;
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-589 — the pause, as an agent reads it (dec-1, dec-5).
+//
+// Three pieces of text, each with one job, all here because agent-facing prose
+// has one home [per std-15] and the guidance seat may not author any:
+//   - the HEADER LINE: the state (who, when, why) leading every response on a
+//     paused Spec. Rendered by `renderPausedHeaderLine`, capped at 200 chars.
+//   - the STOP TEXT: what the workable gate returns when it holds a call back.
+//     Keyed by reason, because the gate returns a LIST of reasons a Spec cannot
+//     be worked on right now; a later reason (blocked-by) adds its own key here
+//     and needs no new seam.
+//   - the NEXT ACTION: the status line's step for a paused Spec.
+// The teaching (what stops, what stays open) is the `spec-paused` GuidanceBlock
+// above, which carries no per-Spec data.
+//
+// Portable [per std-22]: Memex MCP calls only. The pause reason is user text and
+// is rendered as plain text, on one line.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** What the latest `paused` journal row says about a pause. `by` is the
+ *  denormalised actor name, null when the act was unattributed. */
+export interface PausedFacts {
+  by: string | null;
+  at: Date;
+  reason: string;
+}
+
+/** dec-5: the header line never exceeds this. Module-private: callers rely on
+ *  `renderPausedHeaderLine` holding it, not on knowing the number. */
+const PAUSED_HEADER_MAX_CHARS = 200;
+
+/** The room a reason keeps when an absurdly long name has to give way first. */
+const PAUSED_HEADER_MIN_REASON_CHARS = 40;
+
+/** The write-time cap on a pause reason (dec-4); the stop text holds to it too. */
+const PAUSE_REASON_MAX_CHARS = 280;
+
+/** What stands in for a blank reason. Writes refuse one, but a renderer must
+ *  never print ": ." on the strength of a rule enforced somewhere else. */
+const NO_REASON_GIVEN = '(no reason given)';
+
+/** dec-5: the footer status line's Next step on a paused Spec. */
+export const PAUSED_NEXT_ACTION = 'paused — ask the user to unpause or proceed';
+
+/** The same date shape the supersession lead uses (`21 Oct 2026`, UTC), so two
+ *  header lines on one response read alike. Null for an invalid date, so the
+ *  caller drops the date rather than printing "Invalid Date". */
+function formatPauseDate(at: Date): string | null {
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
+  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** User text on one line: a header LINE that a reason's newline breaks in two
+ *  stops being the first line of the response. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** A blank name is no name: say so rather than render "by  on". */
+function nameOf(by: string | null): string | null {
+  const name = by === null ? '' : oneLine(by);
+  return name === '' ? null : name;
+}
+
+/** The reason as the templates splice it: one line, its own closing
+ *  punctuation dropped (the template supplies the full stop), never blank. */
+function reasonOf(reason: string): string {
+  const text = stripTrailingPunctuation(oneLine(reason)).trimEnd();
+  return text === '' ? NO_REASON_GIVEN : text;
+}
+
+const CLOSING_PUNCTUATION = new Set(['.', '!', '?', '…']);
+
+/** Drop the closing run of `.!?…`. A linear scan from the end, not an anchored
+ *  `[.!?…]+$` regex: the reason is user text, and that pattern backtracks
+ *  quadratically on a long run of punctuation followed by another character. */
+function stripTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && CLOSING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/** One segmenter for the process: constructing one per call is the costly part.
+ *  Null where the runtime lacks Intl.Segmenter. */
+const GRAPHEME_SEGMENTER: Intl.Segmenter | null =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+/** User-perceived characters, so a ZWJ emoji or a letter with a combining mark
+ *  is kept or dropped whole. Code points where the runtime lacks a segmenter. */
+function graphemes(text: string): string[] {
+  if (GRAPHEME_SEGMENTER === null) return Array.from(text);
+  return Array.from(GRAPHEME_SEGMENTER.segment(text), (s) => s.segment);
+}
+
+/** Shorten to at most `max` UTF-16 units, the "…" included, cutting only
+ *  between graphemes (an emoji in a reason must not become mojibake) and
+ *  trimming trailing whitespace before the ellipsis. Text that fits is returned
+ *  unchanged. Exported (spec-589 t-9) so the UI's pause summary — the card
+ *  tooltip and the banner — cuts a reason exactly as the agent header line
+ *  does: one rule, so the surfaces never disagree. */
+export function truncateGraphemes(text: string, max: number): string {
+  if (text.length <= max) return text;
+  if (max <= 0) return '';
+  let out = '';
+  for (const grapheme of graphemes(text)) {
+    if (out.length + grapheme.length + 1 > max) break;
+    out += grapheme;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/** The closing sentence for a caller who has not proceeded: the ask (dec-5). */
+const PAUSED_HEADER_ASK = 'Ask before working: unpause or proceed.';
+
+/** The closing sentence for a caller who HAS proceeded past this pause (dec-1):
+ *  the person already answered the ask, so the line says so instead of asking
+ *  again. The pause itself still leads, so it stays in front of the agent. */
+const PAUSED_HEADER_PROCEEDING = 'You chose to carry on with the pause in place.';
+
+/** dec-5's template: `⏸ PAUSED by {name} on {date}: {reason}. {closing}` */
+function pausedHeaderTemplate(by: string | null, date: string | null, reason: string, closing: string): string {
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `⏸ PAUSED${who}: ${reason}. ${closing}`;
+}
+
+/** Both header lines: at most 200 characters, the reason truncated with an
+ *  ellipsis to fit, the closing sentence never cut. A name so long that the
+ *  reason would be squeezed below a readable length is shortened too — only as
+ *  far as THIS reason needs — so the cap holds for any input. */
+function renderPausedLine(pause: PausedFacts, closing: string): string {
+  const date = formatPauseDate(pause.at);
+  const reason = reasonOf(pause.reason);
+  const reserve = Math.min(PAUSED_HEADER_MIN_REASON_CHARS, reason.length);
+  let by = nameOf(pause.by);
+  let room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  if (by !== null && room < reserve) {
+    by = truncateGraphemes(by, Math.max(1, by.length - (reserve - room)));
+    room = PAUSED_HEADER_MAX_CHARS - pausedHeaderTemplate(by, date, '', closing).length;
+  }
+  return pausedHeaderTemplate(by, date, truncateGraphemes(reason, room), closing);
+}
+
+/**
+ * The one line that leads every response on a paused Spec (dec-5), at most
+ * 200 characters. The reason is truncated with an ellipsis to fit; the closing
+ * ask never is, because it is the part the agent acts on.
+ */
+export function renderPausedHeaderLine(pause: PausedFacts): string {
+  return renderPausedLine(pause, PAUSED_HEADER_ASK);
+}
+
+/**
+ * The same line for a caller who has proceeded past THIS pause (dec-1: until the
+ * Spec is paused again). It still states who, when and why, so the pause stays
+ * in front of the agent on every response, but it closes by saying the person
+ * chose to carry on rather than asking a question they have already answered.
+ * Same cap and truncation as `renderPausedHeaderLine`.
+ */
+export function renderPausedProceedingHeaderLine(pause: PausedFacts): string {
+  return renderPausedLine(pause, PAUSED_HEADER_PROCEEDING);
+}
+
+/**
+ * spec-589 ac-18: a pause stated as a FACT — under a paused row in a verbose
+ * list_docs, and in assess_spec's fact sheet. Unlike the header line it keeps
+ * the whole reason (the write-time cap already bounds it), because a reader
+ * scanning a list or a fact sheet has no other line to find it on.
+ */
+export function renderPauseFact(pause: PausedFacts): string {
+  const by = nameOf(pause.by);
+  const date = formatPauseDate(pause.at);
+  const on = date === null ? '' : ` on ${date}`;
+  const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
+  return `Paused${who}: ${truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
+}
+
+/**
+ * spec-589 ac-18: assess_spec's nudge when a paused Spec is assessed for a move
+ * into build, verify or done — moves the workable gate holds back (dec-1). The
+ * who and why are already in the fact sheet, so this carries only the ask and
+ * the two calls, in the same call style as the `spec-paused` block.
+ */
+export function renderPausedAssessNudge(target: string): string {
+  return (
+    `This Spec is paused (see its pause under Spec facts), and moving it into ${target} is work a pause holds back. ` +
+    `Before you move it, ask the user whether to unpause it or carry on with the pause in place, ` +
+    `then call spec({ verb: "unpause", ref, reason }) or spec({ verb: "proceed", ref, reason }) with their reason. ` +
+    `A proceed covers only the person who gives it: their calls on this Spec go through until it is paused again.`
+  );
+}
+
+/**
+ * spec-589 dec-1 / ac-18: the same nudge for a caller who has already proceeded
+ * past THIS pause. The person answered the ask, so it is not put again (in step
+ * with `renderPausedProceedingHeaderLine`); the fact sheet still states the pause.
+ */
+export function renderPausedProceedingAssessNudge(target: string): string {
+  return (
+    `Paused, and you chose to carry on with the pause in place, so moving it into ${target} needs no further question. ` +
+    `That choice holds until it is paused again.`
+  );
+}
+
+/** How much of a pause reason a terse list_docs row carries (ac-6): enough to
+ *  say why, short enough that a long list stays a list. */
+const PAUSED_LIST_REASON_MAX_CHARS = 80;
+
+/** How many left-out paused handles an omission note names before it counts. */
+const PAUSED_OMITTED_MAX_HANDLES = 10;
+
+/**
+ * spec-589 ac-18 / ac-6: the list_docs pieces of a pause.
+ *   - `terseSegment`: the bracket segment on a terse row, with the reason (one
+ *     line, at most 80 characters, cut between graphemes).
+ *   - `verboseMarker`: the bracket segment on a verbose row; the who / when / why
+ *     line under it is `renderPauseFact`.
+ *   - `headerCount`: the header's paused count.
+ *   - `omittedPaused`: appended to the omission note when the response budget
+ *     cut paused rows, so a cut never hides a pause. Handles are data here.
+ */
+export const PAUSED_LIST_PROSE = {
+  terseSegment: (reason: string): string =>
+    ` · paused: ${truncateGraphemes(reasonOf(reason), PAUSED_LIST_REASON_MAX_CHARS)}`,
+  verboseMarker: ' · PAUSED',
+  headerCount: (count: number): string => `${count} paused`,
+  omittedPaused: (handles: readonly string[]): string => {
+    if (handles.length === 0) return '';
+    const named = handles.slice(0, PAUSED_OMITTED_MAX_HANDLES).join(', ');
+    const rest = handles.length - PAUSED_OMITTED_MAX_HANDLES;
+    return ` Paused among those not shown: ${named}${rest > 0 ? `, and ${rest} more` : ''}.`;
+  },
+} as const;
+
+/**
+ * dec-1: the text a stopped call returns, one entry per reason the workable gate
+ * can give. Modelled on the checkout takeover error: who and when, then the ask,
+ * then the exact calls, then the retry, then the reassurance that this is
+ * advisory. Nothing in code can check that the person agreed before an agent
+ * calls either verb, so the text asks for that explicitly.
+ */
+export const WORKABLE_STOP_PROSE = {
+  paused: (pause: PausedFacts & { ref: string }): string => {
+    const by = nameOf(pause.by);
+    const who = by === null ? 'Someone (no name recorded)' : by;
+    const date = formatPauseDate(pause.at);
+    const on = date === null ? '' : ` on ${date}`;
+    const reason = truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS);
+    return (
+      `${who} paused this Spec${on}: ${reason}. ` +
+      `Nothing was written. Ask the user whether to unpause it or to carry on with the pause in place. ` +
+      `With their choice and their reason, call spec({ verb: "unpause", ref: "${pause.ref}", reason }) ` +
+      `or spec({ verb: "proceed", ref: "${pause.ref}", reason }), then retry this call. ` +
+      `(A pause is advisory, never a hard block: after proceed, your calls on this Spec go through until it is paused again.)`
+    );
+  },
+} as const;
+
+/**
+ * spec-589 t-3: what `spec(verb: "pause" | "unpause" | "proceed")` answers with, one
+ * entry per outcome. The handler only fills in the ref [per std-15]. Portable
+ * [per std-22]: it names only the `spec` tool and the caller's own ref. The ask-
+ * before-unpause rule lives in the tool description and WORKABLE_STOP_PROSE; these
+ * confirm what was done and say what to do next.
+ */
+const PAUSE_ON_RECORD = 'Your reason is on the record with your name.';
+const unpauseCallFor = (ref: string): string => `To end the pause: spec({ verb: "unpause", ref: "${ref}", reason }).`;
+
+export const PAUSE_CONFIRMATION_PROSE = {
+  /** The Spec was not paused and now is. */
+  paused: (ref: string): string =>
+    `Spec ref: ${ref} is paused. ${PAUSE_ON_RECORD} ` +
+    `Agents now stop and ask before working on it; reading and planning stay open. ${unpauseCallFor(ref)}`,
+  /** The Spec was already paused: the new reason is the latest, the pause keeps its start. */
+  alreadyPaused: (ref: string): string =>
+    `Spec ref: ${ref} was already paused; your reason is now the latest on the record and the pause keeps its start. ${unpauseCallFor(ref)}`,
+  /** The pause ended. */
+  unpaused: (ref: string): string =>
+    `Spec ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD} Agents can work on it again: retry the call that stopped now.`,
+  /** unpause on a Spec that was not paused: the documented no-op. */
+  notPaused: (ref: string): string => `Spec ref: ${ref} is not paused, so nothing changed; nothing is blocked.`,
+  /** proceed: carry on with the pause in place. */
+  proceeding: (ref: string): string =>
+    `Proceeding on ref: ${ref} with the pause in place. ${PAUSE_ON_RECORD} ` +
+    'Your agent calls on this Spec now go through until it is paused again: retry the call now. ' +
+    'The pause stays on the Spec, so everyone still sees it.',
+} as const;
+
+/**
+ * spec-592 t-5 (dec-5, dec-6; ac-17, ac-21): what `milestone(verb: "pause" | "unpause")`
+ * answers with, and the lines a paused milestone's read carries under its pause line.
+ * The handler fills in refs and counts and lists the Specs under each heading [per
+ * std-15]. Portable [per std-22]: it names only the `milestone` tool and the caller's
+ * own refs. No code can check that the person agreed before an agent names Specs to
+ * pause (dec-5 §1), so every list of Specs the agent could pause carries the ask.
+ */
+const milestonePauseCall = (ref: string, verb: 'pause' | 'unpause', withSpecs: boolean): string =>
+  `milestone({ verb: "${verb}", ref: "${ref}", reason${withSpecs ? ', specs: [<Spec refs>]' : ''} })`;
+const MILESTONE_PAUSE_STOPS_NOTHING = "A milestone's own pause stops no agent call";
+
+export const MILESTONE_PAUSE_PROSE = {
+  /** The milestone was not paused and now is. */
+  paused: (ref: string): string =>
+    `ref: ${ref} is paused. ${PAUSE_ON_RECORD} ${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
+  /** A re-pause: a new row with the new reason; the pause keeps its start (dec-3). */
+  alreadyPaused: (ref: string): string =>
+    `ref: ${ref} was already paused; your reason is now on the record with your name and the pause keeps its start. ` +
+    `${MILESTONE_PAUSE_STOPS_NOTHING}: only its paused Specs stop you.`,
+  /** The pause ended. */
+  unpaused: (ref: string): string => `ref: ${ref} is no longer paused. ${PAUSE_ON_RECORD}`,
+  /** unpause on a milestone not paused, naming no Spec it could unpause: the no-op. */
+  notPaused: (ref: string): string => `ref: ${ref} is not paused, so nothing changed.`,
+  /** unpause on a milestone not paused that still unpaused the Specs it named. */
+  notPausedSpecsChanged: (ref: string): string => `ref: ${ref} is not paused, so the milestone itself did not change.`,
+  pausedWith: (n: number): string => `Paused with it (${n}):`,
+  unpausedWith: (n: number): string => `Unpaused with it (${n}):`,
+  skippedOnPause: (n: number): string => `Already paused, left as they were (${n}):`,
+  skippedOnUnpause: (n: number): string => `Not paused, left as they were (${n}):`,
+  /** dec-6: the member Specs not Done and not paused, listed under this heading. */
+  notPausedHead: (n: number): string => `Its Specs not Done and not paused (${n}):`,
+  /** ac-17: under that list in a pause reply. */
+  askBeforePausing: (ref: string): string =>
+    'Pause none of these on your own. Show this list to the person and wait for their go-ahead; ' +
+    `then pause the ones they choose with ${milestonePauseCall(ref, 'pause', true)}.`,
+  /** ac-21: under that list in a paused milestone's read. */
+  askBeforeWorking: (ref: string): string =>
+    `${MILESTONE_PAUSE_STOPS_NOTHING}. Before working on any of these, ask the person whether to pause them or carry on; ` +
+    `to pause them, with their go-ahead: ${milestonePauseCall(ref, 'pause', true)}.`,
+  nothingToOffer: 'Every Spec in it is Done or already paused.',
+  endPause: (ref: string): string => `To end the pause: ${milestonePauseCall(ref, 'unpause', false)}.`,
+  /** After an unpause: the Specs paused with it that are still paused, listed under this heading. */
+  stillPausedHead: (n: number): string => `Paused with it and still paused (${n}):`,
+  /** Under that list: unpausing them is the person's call too. */
+  unpauseThemAsk: (ref: string): string =>
+    `To unpause them too, with the person's go-ahead: ${milestonePauseCall(ref, 'unpause', true)}.`,
+  /** `spec(verb: "pause" | "unpause")` on a milestone ref: the milestone's own verbs. */
+  specPauseOnMilestone:
+    'Pause or unpause the milestone itself with milestone(verb: "pause") or milestone(verb: "unpause"), with a reason; ' +
+    "with the person's go-ahead, it can pause its Specs with it.",
+  /** `spec(verb: "proceed")` on a milestone ref: there is nothing to proceed past. */
+  specProceedOnMilestone:
+    `${MILESTONE_PAUSE_STOPS_NOTHING}, so there is nothing to proceed past: only its paused Specs stop you. ` +
+    "End its pause with milestone(verb: \"unpause\"), or, with the person's go-ahead, pause its Specs with milestone(verb: \"pause\").",
 } as const;
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -3048,3 +3492,297 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
       "ℹ️ You're reopening earlier-phase work while in **verify**. If a check failed and you're fixing it, move the Spec back with `spec({verb:'update', status:'build'})` so the board reflects reality, then return to verify.",
   },
 };
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-591 t-10 — milestones: what to do next at each stage, and the "How
+// milestones work" guide (ac-7, dec-3, dec-9).
+//
+// Cross-boundary prose, so it lives here and nowhere else [per std-15]: the
+// milestone page's guide renders it, and spec-598's agent guidance reads the
+// same next-step lines. The stage names are not repeated here; they are the
+// labels of MILESTONE_STAGES (milestones.ts), the one stage list.
+//
+// Each guide page's callout starts with its stage's next-step line (the same
+// string), then says what the move does and, where there is one, the way back.
+// There is no way back to Plan (dec-9). Plain text only: no markup, no handles,
+// and no line asks anyone to message or remind a person.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** One plain line per stage: what to do next (the Spec's Overview words them). */
+export const MILESTONE_NEXT_STEP_PROSE: Readonly<Record<MilestoneStage, string>> = {
+  plan: 'Write the need and the milestone ACs, add the Specs that already exist, set a target date, then Start milestone.',
+  in_progress: 'Build and verify the Specs in the order of work, and move to Sign off when the work is nearly finished.',
+  sign_off: 'Settle each Spec and issue still open, accept each milestone AC with its evidence, then Mark milestone done.',
+  done: 'Nothing more to do. Reopen it, with a reason, if something it delivered needs more work.',
+};
+
+/**
+ * The guide: one page per stage, deeply readonly. Each page's title is the stage's label
+ * from MILESTONE_STAGES; `lead` is the line under it, `whatHappens` the short list,
+ * `movingOnHeading` the callout's heading ("Afterwards" on Done) and `movingOn` the
+ * callout, one paragraph per line, the first being the stage's next-step line.
+ */
+export const MILESTONE_GUIDE_PROSE = {
+  title: 'How milestones work',
+  intro: 'A milestone moves through four stages. Select a stage to see what happens in it.',
+  whatHappensHeading: 'What happens here',
+  pages: {
+    plan: {
+      lead: 'Say what the milestone is for, and line up the work.',
+      whatHappens: [
+        'Write the need: the problem, who it is for, the goals.',
+        "Add the milestone's acceptance criteria: how the business will know it worked.",
+        "Add the Specs that already exist, and hand the rest to a coding agent to find and draft. A Spec joins by carrying the milestone's tag.",
+        'Name the owner, who is responsible for the milestone, and who is building it.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.plan,
+        'Start milestone records the plan as it stands (the Specs, the ACs and the target date), so later changes show against it. The page lists anything Start still needs.',
+        'A started milestone never goes back to Plan.',
+      ],
+    },
+    in_progress: {
+      lead: 'The Specs get built and verified. Memex keeps the record.',
+      whatHappens: [
+        'Build and verify the Specs, in the order of work.',
+        'Progress updates on its own. Nobody types a status.',
+        'Specs that join, leave or move are recorded as scope changes, with a reason.',
+        'Evidence for the milestone ACs can gather from the start: link the Specs that cover each one, or add a note.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.in_progress,
+        'Move to Sign off needs no reason, and Specs can still be finishing.',
+      ],
+    },
+    sign_off: {
+      lead: 'The owner checks that the milestone is really finished.',
+      whatHappens: [
+        "Settle each Spec that isn't Done: mark it won't do, or move it to another milestone, with a reason.",
+        "Settle each open issue on a Spec in Build, Verify or Done: won't fix, a task on its Spec, or a new Spec.",
+        'Accept each milestone AC with its evidence, or accept it with an exception that stays on the record.',
+      ],
+      movingOnHeading: 'Moving on',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.sign_off,
+        "Mark milestone done unlocks when every Spec is Done and every milestone AC is accepted. Open issues don't block it: you are warned about them first.",
+        'If the work is not finished after all, move it Back to In progress, with a reason.',
+      ],
+    },
+    done: {
+      lead: 'The record of what happened.',
+      whatHappens: [
+        'What was planned, what changed, what was delivered, and who did it.',
+        'How long it took, and how much of that was active time.',
+        'It is listed on the Done tab of the Milestones page.',
+      ],
+      movingOnHeading: 'Afterwards',
+      movingOn: [
+        MILESTONE_NEXT_STEP_PROSE.done,
+        "A Done milestone can be reopened, with a reason. It goes back to Sign off, its earlier completion stays in history, and the time it spent Done doesn't count as active time.",
+      ],
+    },
+  },
+} as const satisfies {
+  readonly title: string;
+  readonly intro: string;
+  readonly whatHappensHeading: string;
+  readonly pages: Readonly<
+    Record<
+      MilestoneStage,
+      {
+        readonly lead: string;
+        readonly whatHappens: readonly string[];
+        readonly movingOnHeading: 'Moving on' | 'Afterwards';
+        readonly movingOn: readonly string[];
+      }
+    >
+  >;
+};
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-598 — milestone guidance for agents over MCP.
+//
+// Every word an agent reads about milestones outside the tool descriptions lives
+// here [per std-15]: the `milestones` get_information topic (generated, dec-8),
+// the footer blocks a milestone response ends with (dec-5), the line a Spec's
+// orientation read carries when it is in a milestone (dec-3), and the prompt
+// view's answer outside Plan (dec-4). Nothing is written twice: the stage lines
+// are MILESTONE_NEXT_STEP_PROSE and the people-only wording is
+// MILESTONE_PEOPLE_ONLY_TEXT, composed, never copied.
+//
+// The milestone blocks are kept OUT of BASE_SCAFFOLD.baseGuidance on purpose:
+// every Spec projection (toNudgeBlocks, the guidance-<phase> recovery topics)
+// walks that list, and a milestone block must never reach a Spec response. They
+// keep the GuidanceBlock shape so the cadence can claim them by id (spec-510) and
+// the max-chars guard can cap them (spec-589 dec-5).
+//
+// Portable [per std-22]: only Memex MCP calls are named, nothing about a codebase.
+// ──────────────────────────────────────────────────────────────────────────
+
+/** The generated topic's slug: `get_information({ topic: 'milestones' })`. */
+export const MILESTONES_TOPIC_SLUG = 'milestones';
+
+/** A person's step, in the page's own words (spec-591). */
+const PEOPLE = MILESTONE_PEOPLE_ONLY_TEXT;
+
+/** The rendered parts of the topic (dec-7): the server passes the `milestone`
+ *  manifest entry's verbs and the `get` view table's views for a milestone ref, so
+ *  a verb or view added there reaches the topic with no edit here. */
+export interface MilestonesTopicInput {
+  readonly verbs: readonly string[];
+  readonly views: readonly string[];
+}
+
+export const MILESTONES_TOPIC_PROSE = {
+  title: 'Working with milestones',
+  whenToRead:
+    'When a person asks you to plan a milestone or to group Specs into one, before you read or change a milestone (`ms-N`), or when a Spec you are working on is in one.',
+} as const;
+
+/** The `milestones` topic body (dec-8). */
+export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): string {
+  const stages = MILESTONE_STAGES.map((s) => `- **${s.label}:** ${MILESTONE_NEXT_STEP_PROSE[s.key]}`);
+  return [
+    '# Milestones',
+    '',
+    "A milestone groups the Specs that together deliver one business outcome. Milestones exist only in a Memex that has them switched on; elsewhere every milestone call is refused as if they did not exist. A milestone's ref is `<ns>/<mx>/milestones/ms-N`, and its ACs are `…/milestones/ms-N/acs/ac-N`.",
+    '',
+    '## What a milestone is for',
+    '',
+    'Without one, an outcome that takes several Specs lives across a document, a tag and a chat thread. Progress gets typed in by hand, "shipped" and "done" become two finish lines, and once work starts, scope grows and nobody can say what joined, what was dropped or why. A milestone puts it in one place:',
+    '',
+    "- **A need and business acceptance.** The need says what the outcome is, who it is for and its goals. Milestone ACs say how the business will know it worked. A Spec's ACs ask whether the code does what was decided; a milestone's ACs ask whether the outcome was delivered, and a person accepts each with evidence.",
+    '- **One finish line.** Done means every Spec Done and every milestone AC accepted.',
+    "- **One order of work.** It is the board, filtered by the milestone's tag, so the milestone's order and the team's priorities never disagree.",
+    '- **An honest record.** Start records the original plan; every Spec that joins or leaves afterwards carries a reason; progress is worked out from the Specs, never typed. That history is what later reviews and forecasts read.',
+    '',
+    'The need and the ACs are what make it a milestone. Without them it is only a tag with a page.',
+    '',
+    '## Stages',
+    '',
+    `A milestone moves through ${MILESTONE_STAGES.map((s) => s.label).join(', ')}. The next step in each:`,
+    '',
+    ...stages,
+    '',
+    'It can go back, each time with a reason: Done to Sign off, Sign off to In progress, never to Plan. A `get` of a milestone and every `milestone` write end with the next step for its stage; its history, burnup and prompt views and `list` do not.',
+    '',
+    '## What is for people, and what you can do',
+    '',
+    `Starting a milestone, moving it to Sign off or back, settling what is left at Sign off, accepting or withdrawing a milestone AC, Mark milestone done and reopening: ${PEOPLE}. No call does them; when one is the next step, tell the person.`,
+    '',
+    `Everything else is a verb of the \`milestone\` tool (${verbs.join(', ')}); its description says what each takes. The need is written with \`section\` on the milestone's ref, as on a Spec. Read a milestone with \`get\` on its ref (views: ${views.join(', ')}) and list them with \`list({ of: 'milestones', memex, stage? })\`. Use the \`burnup\` view for a milestone review, and in Plan the \`prompt\` view gives the page's prompt for planning its Specs.`,
+    '',
+    "Assignees and references are whole lists, so an update replaces them. Pass the Revision your last `get` showed as `expectedRevision`: if someone changed the milestone since, the update is refused and nothing is written. Then `get` it again and re-apply only your change to the fresh list.",
+    '',
+    '## Membership is the tag',
+    '',
+    "A Spec is in a milestone exactly when it carries the milestone's tag: add it with `spec({ verb: 'update', ref, tags })`, remove the tag to take it out. A Spec is in one milestone at most, so giving it another milestone's tag moves it out of the first. If a Spec that fits is already in another milestone, name both and leave the move to a person on the milestone page, where the reason is recorded.",
+    '',
+    '## The order of work',
+    '',
+    "The order of work is the board order filtered by the milestone's tag; there is no separate list. `milestone({ verb: 'order' })` takes all the milestone's Specs that are not Done and reorders them within the board places they already hold. `rank` moves the milestone only; to bring the board in line, propose a board order to the person and, on their go-ahead, apply it with `spec place` (after, before, top). Never pass positions or keys.",
+    '',
+    '## Milestone ACs are business acceptance',
+    '',
+    "Test events never verify a milestone AC: a person accepts each one on the milestone page, with evidence. You can add one, set the Specs that cover it (`covers`) and add evidence (`evidence`). Changing the words of an accepted AC withdraws its acceptance, and only a person can accept it again: don't reword one unless the person asked, and tell them when you have.",
+    '',
+    '## Pauses and scope changes',
+    '',
+    "A milestone's pause is advisory: it stops no agent call; only its paused Specs stop you. Pause its Specs only on the person's go-ahead, and on a paused milestone ask before starting work on a Spec that is not paused. Once a milestone has started, a Spec that joins, leaves, moves out or is archived without a reason needs one: `get` on the milestone lists them. Give one with `milestone({ verb: 'reason' })` when you made the change and know why, or undo the change by putting the tag back.",
+    '',
+    '## Planning a milestone from a document',
+    '',
+    'When a person hands you a document or notes and asks for a milestone:',
+    '1. Turn it into the need: the problem, who it is for and the goals, as sections on the milestone.',
+    '2. Pull out the milestone ACs: capabilities the business can check once the work is delivered ("A customer can set up an account without help"), not outcomes only live use can prove ("sign-ups rise 20%"), and not checks on one Spec\'s code.',
+    '3. Separate the work from the acceptance: pieces of work become Specs; how the business will judge the result becomes milestone ACs.',
+    '4. Search the Memex for Specs that already cover part of the work, and propose drafts for the gaps, each one outcome someone can build and verify.',
+    '5. Ask the person for the owner and the target date.',
+    '6. Show the whole plan and wait for their go-ahead before you create, tag or edit anything. Starting it is theirs.',
+    '',
+    '## Grouping loose Specs into a milestone',
+    '',
+    'Worth it when the Specs serve one outcome a person would sign off as a whole, and the team wants one finish line, one order of work and a record of how scope changed. Not worth it when they are only related: a tag or a search does that, and a milestone adds sign-off work for nothing. Say so instead of creating one.',
+    '',
+    "When it is worth it: write the need and milestone ACs first; check each Spec against the need and leave out those that don't serve it, saying which and why; leave a Spec that is already in another milestone to a person; then tag the rest and set the order of work. On a started milestone, each Spec that joins needs a reason. Show the person the grouping before you tag anything.",
+  ].join('\n');
+}
+
+/** The milestone equivalent of `about-spec` (dec-5): shown in full on a session's
+ *  first milestone response, then the cadence's pointer stands in for it. */
+export const ABOUT_MILESTONE_BLOCK: GuidanceBlock = {
+  kind: 'guidance_block',
+  id: 'about-milestone',
+  source: 'base',
+  target: {},
+  text: 'A milestone is one business outcome delivered by several Specs: a need, milestone ACs a person accepts, and one finish line (every Spec Done, every milestone AC accepted). Its Specs are the ones carrying its tag, and its order of work is the board.',
+  maxChars: 300,
+  enabled: true,
+  order: 0,
+  rationale:
+    'spec-598 (ac-20): what a milestone IS, on the floor of milestone responses, as about-spec is for Specs. Static, so the cadence shows it once per session.',
+};
+
+function milestoneNextBlock(id: string, text: string): GuidanceBlock {
+  return {
+    kind: 'guidance_block',
+    id,
+    source: 'base',
+    target: {},
+    text,
+    maxChars: 600,
+    enabled: true,
+    order: 1,
+    rationale: 'spec-598 dec-5 (ac-10): the next step at this stage, ending every milestone read and write.',
+  };
+}
+
+/** One block per stage: the stage's next step, what an agent can do, and each
+ *  person's step named as theirs (std-34). Not cadenced: the next step changes with
+ *  the stage and is the point of the footer. */
+export const MILESTONE_NEXT_BLOCKS: Readonly<Record<MilestoneStage, GuidanceBlock>> = {
+  plan: milestoneNextBlock(
+    'milestone-next-plan',
+    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac'), add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}.`,
+  ),
+  in_progress: milestoneNextBlock(
+    'milestone-next-in-progress',
+    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off: ${PEOPLE}.`,
+  ),
+  sign_off: milestoneNextBlock(
+    'milestone-next-sign-off',
+    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence). Settling what is left, accepting each AC and Mark milestone done: ${PEOPLE}.`,
+  ),
+  done: milestoneNextBlock(
+    'milestone-next-done',
+    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}.`,
+  ),
+};
+
+/** Every milestone guidance block, for the max-chars guard and the reference check. */
+export const MILESTONE_GUIDANCE_BLOCKS: readonly GuidanceBlock[] = [
+  ABOUT_MILESTONE_BLOCK,
+  ...MILESTONE_STAGES.map((s) => MILESTONE_NEXT_BLOCKS[s.key]),
+];
+
+/** The footer's status line, before the stage's block. */
+export const milestoneStatusLine = (handle: string, stageLabel: string): string => `${handle} · ${stageLabel}`;
+
+/** What stands in for `about-milestone` once this session has seen it. */
+export const milestoneCadencePointer = (): string =>
+  `milestone guidance shown earlier this session — get_information({ topic: '${MILESTONES_TOPIC_SLUG}' }) for depth`;
+
+/** The cap on a Spec's milestone line (dec-3). */
+export const SPEC_IN_MILESTONE_MAX = 240;
+
+/** The line a Spec's orientation read carries when it is in a live milestone (dec-3). */
+export const renderSpecInMilestoneLine = (handle: string, stageLabel: string, msRef: string): string =>
+  `This Spec is in milestone ${handle}, now ${stageLabel}. Read it with get({ ref: "${msRef}" }) for its order of work.`;
+
+/** get(view: 'prompt') on a milestone outside Plan, where the page offers no prompt (dec-4). */
+export const MILESTONE_PROMPT_PROSE = {
+  notInPlan: (handle: string, stageLabel: string, nextStep: string): string =>
+    `${handle} is ${stageLabel}; the milestone page offers no coding-agent prompt at this stage. Next: ${nextStep}`,
+} as const;

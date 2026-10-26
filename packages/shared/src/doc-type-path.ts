@@ -29,6 +29,9 @@ export function docTypePath(docType: string): string {
     case 'skill':
       // spec-300 (dec-13): Skills live under `skills/skill-N`.
       return 'skills';
+    case 'milestone':
+      // spec-590: milestones live under `milestones/ms-N` — never `docs/ms-N`.
+      return 'milestones';
     default:
       return 'docs';
   }

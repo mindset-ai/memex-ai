@@ -4,6 +4,9 @@
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
 import { afterCommit } from "../../services/after-commit.js";
+import { assertMilestonesEnabled } from "../../services/milestones/switch.js";
+// spec-593 t-4: the spec update hint reaches pending-reasons through the barrel (s-3 §4).
+import { readPendingForSpec, type PendingForSpec } from "../../services/milestones/index.js";
 import {
   z,
 } from "zod";
@@ -26,6 +29,8 @@ import {
   promoteToSpec,
 } from "../../services/documents.js";
 import { successorHandlesByDoc } from "../../services/supersession.js";
+import { latestPauseByDoc, type PauseInfo } from "../../services/spec-pause.js";
+import { PAUSED_LIST_PROSE } from "@memex/shared";
 import {
   listDecisions,
 } from "../../services/decisions.js";
@@ -121,6 +126,38 @@ async function stampDocViewFromMcp(
   }
 }
 
+// spec-593 t-4 (dec-5; ac-21): what a pending change did, as the hint line says it.
+const HINT_WHAT: Readonly<Record<PendingForSpec["change"]["kind"], string>> = {
+  spec_left: "left",
+  spec_joined: "joined",
+  spec_archived: "was archived on",
+};
+
+/**
+ * spec-593 t-4 (dec-5; ac-21) — after a `spec update`'s tag writes have committed, one line
+ * per In progress / Sign off milestone where THIS Spec now has a change needing a reason
+ * (none for Plan or Done, none with Milestones off: readPendingForSpec answers [] there).
+ * The hint lives here, in the handler, never in services/tags.ts, which keeps exactly its
+ * three calls into the milestone module (std-55 cl-3). The read is an ordinary
+ * pending-reasons call under its own runWithMemexId, outside the tag write's transaction
+ * (std-36). Advisory (std-53): on a throw afterCommit logs the error object (std-14) and
+ * the response is byte-identical to the one without a hint. The lines name the MCP
+ * `milestone` verb, so they ride the MCP surface only: the in-app agent has no such tool.
+ */
+async function pendingReasonHint(ctx: ToolCtx, memexId: string, specId: string, slugs: { namespace: string; memex: string }): Promise<string> {
+  if ((ctx.channel ?? "mcp") !== "mcp") return "";
+  const read = await afterCommit("spec update pending-reason hint", () => readPendingForSpec(memexId, specId));
+  if (!read.ok || read.value.length === 0) return "";
+  const lines = read.value.map(({ milestoneHandle: ms, change }) => {
+    const ref = buildDocRef(slugs, { docType: "milestone", handle: ms });
+    return (
+      `${change.specHandle} ${HINT_WHAT[change.kind]} ${ms} after Start. Give a reason with ` +
+      `\`milestone(verb: 'reason', ref: '${ref}', spec: '${change.specHandle}', reason)\`.`
+    );
+  });
+  return `\n\n${lines.join("\n")}`;
+}
+
 // spec-511 t-12 (dec-8): the body of the retired update_doc, now
 // spec(verb: "update"). It serves every doc-like kind, as update_doc did — a
 // Standard's tags and a document's title included. The publish_spec alias reaches
@@ -189,19 +226,24 @@ export async function updateDocVerb(
   // Tag writes route through the tags service (never raw inserts): applyTagString
   // handles create-or-pick + per-scope mutual exclusivity; removeTagString resolves
   // the existing tag and drops the link (no-op if absent). Attribution: the link's
-  // added_by is ctx.userId (mirrors the assign handler), and the channel records
-  // the actor *kind* on the bus event → activity_log (spec-122).
-  // spec-156 ac-19: derive the channel from the invoking surface instead of
-  // hardcoding `mcp` — the in-app agent path sets `in_app_agent`, so Pulse
-  // attributes agent-driven tagging correctly. Defaults to `mcp` for the MCP
-  // surface (and any ctx that doesn't set it).
-  const tagCtx = { channel: ctx.channel ?? "mcp", userId: ctx.userId };
+  // added_by is ctx.userId (mirrors the assign handler), and reqCtx carries the
+  // actor (actorUserId, plus actorName where the surface knows it; the tags service
+  // resolves it otherwise) and the channel onto the bus event → activity_log, so the
+  // row is never unattributed (std-32 cl-8; spec-590 t-5 — this was `{channel,
+  // userId}`, and userId is not a RequestCtx field). spec-156 ac-19: the channel
+  // follows the invoking surface (`in_app_agent` for the in-app agent), defaulting
+  // to `mcp`, as reqCtx does.
+  const tagCtx = reqCtx(ctx);
   const appliedTags: string[] = [];
   const removedTags: string[] = [];
+  // spec-590 t-8 (ac-35, std-53): a tag that made the Spec join a milestone whose
+  // post-commit placement failed comes back with a warning; the tag stands.
+  const placementWarnings: string[] = [];
   if (tagsToAdd) {
     for (const raw of tagsToAdd) {
       const tag = await applyTagString(tagCtx, memexId, before.id, raw, ctx.userId);
       appliedTags.push(formatTag(tag));
+      if (tag.placementWarning) placementWarnings.push(tag.placementWarning);
     }
   }
   if (tagsToRemove) {
@@ -223,6 +265,11 @@ export async function updateDocVerb(
   if (appliedTags.length > 0) tagParts.push(`tagged ${appliedTags.join(", ")}`);
   if (removedTags.length > 0) tagParts.push(`removed ${removedTags.join(", ")}`);
   const tagSuffix = tagParts.length > 0 ? ` (${tagParts.join("; ")})` : "";
+  // After the outcome line, never instead of it (std-53 cl-3); absent when clean (cl-7).
+  // spec-593 t-4: after the warnings, and only after tag work; "" when nothing asks.
+  const warningTail =
+    placementWarnings.map((w) => `\n\n${w}`).join("") +
+    (hasTagWork ? await pendingReasonHint(ctx, memexId, before.id, slugs) : "");
 
   if (ctx.verbose) {
     const state = await fullDocState(memexId, before.id);
@@ -231,7 +278,7 @@ export async function updateDocVerb(
     // above; composeGuidanceEnvelope authors it. `tagSuffix` is a FACT
     // (result-reporting), so it rides the body, not the footer.
     const body = await formatState(url, state, ctx);
-    return tagSuffix ? `${body}\n${tagSuffix.trim()}` : body;
+    return (tagSuffix ? `${body}\n${tagSuffix.trim()}` : body) + warningTail;
   }
   const fresh = await getDoc(memexId, before.id);
   // Per dec-1: on a status change include the deterministic phase header so
@@ -245,7 +292,7 @@ export async function updateDocVerb(
   if (statusSettled && title === undefined && !hasTagWork) {
     return `ref: ${freshRef} is already "${fresh.status}" — nothing changed.${phaseSuffix}`;
   }
-  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}`;
+  return `ref: ${freshRef} updated.${tagSuffix}${phaseSuffix}${warningTail}`;
 }
 
 /** Board order for Spec summaries; a summary without a key (never a Spec, by the
@@ -341,6 +388,16 @@ export const docsTools: ToolSpec[] = [
       const docTypeArg = (input.docType as string | undefined) ?? "spec";
       const tagFilter = input.tags as string[] | undefined;
       const memexId = await ctx.resolveMemex(memex);
+      // spec-590 t-12 review (H1; ac-10, ac-38): milestones are listed in priority
+      // order by list({ of: "milestones" }), never here — listDocs would hand back
+      // their titles whatever the Milestones switch says. Switched off, this is the
+      // same fixed refusal every milestone read gives, so it reveals nothing.
+      if (["milestone", "milestones"].includes(docTypeArg.trim().toLowerCase())) {
+        await assertMilestonesEnabled(memexId);
+        throw new ValidationError(
+          'list_docs does not list milestones. List them with list({ of: "milestones" }), in priority order.',
+        );
+      }
 
       // Parse each `scope::value` string into the structured ParsedTag the
       // listDocs facet filter expects (parseTagInput validates + splits on the
@@ -393,6 +450,17 @@ export const docsTools: ToolSpec[] = [
           ? await formatSkillCatalogueAppendix(memexId)
           : "";
 
+      // spec-589 t-6 (ac-18, ac-6, dec-5): the paused rows among those shown, read
+      // from the row's own flag. Counted in the header, so a pause still reaches the
+      // agent when the budget below drops the paused row itself. Who, when and why
+      // come from ONE batched read of these ids only — none when nothing is paused
+      // [std-39]. Both modes need the reason: ac-6 asks for "why" in the listing.
+      const pausedShown = docs.filter((d) => d.pausedAt);
+      const readPauses = () =>
+        pausedShown.length > 0
+          ? latestPauseByDoc(memexId, pausedShown.map((d) => d.id))
+          : Promise.resolve(new Map<string, PauseInfo>());
+
       // spec-521 ac-8 — THE HONEST HEADER. Load-bearing, not decoration: it is the
       // actual fix for the original defect. The response states what it contains AND
       // what it is excluding, so an answer drawn from a filtered set can never again
@@ -400,6 +468,7 @@ export const docsTools: ToolSpec[] = [
       // added here later that hides a row MUST be visible in this line.
       const header = (shown: number): string => {
         const parts = [`${shown} of ${everything.length}`];
+        if (pausedShown.length > 0) parts.push(PAUSED_LIST_PROSE.headerCount(pausedShown.length));
         if (archivedCount > 0) parts.push(`${archivedCount} archived, hidden`);
         if (narrowedOut > 0) {
           parts.push(`${narrowedOut} outside statusIn ${JSON.stringify(statusNarrow)}`);
@@ -414,7 +483,8 @@ export const docsTools: ToolSpec[] = [
 
       if (ctx.verbose) {
         const url = await ctx.workspaceUrl(memexId);
-        return header(docs.length) + formatSpecList(docs, url) + catalogue;
+        const pauses = await readPauses();
+        return header(docs.length) + formatSpecList(docs, url, undefined, pauses) + catalogue;
       }
 
       if (docs.length === 0) {
@@ -429,10 +499,11 @@ export const docsTools: ToolSpec[] = [
       // and is not at several hundred, which is exactly what widening the default set
       // produces — so the N+1 is retired here rather than multiplied.
       const docIds = docs.map((d) => d.id);
-      const [decisionCounts, taskCounts, successorHandles] = await Promise.all([
+      const [decisionCounts, taskCounts, successorHandles, pauses] = await Promise.all([
         decisionCountsByDoc(memexId, docIds),
         taskCountsByDoc(memexId, docIds),
         successorHandlesByDoc(memexId, docs),
+        readPauses(),
       ]);
       // spec-538 dec-5 (ac-20, ac-21) — this list grows with the number of
       // documents in the Memex, which only ever increases and which nothing
@@ -449,16 +520,27 @@ export const docsTools: ToolSpec[] = [
             // be a second silent exclusion — the accretion dec-3 rules out.
             const successor = successorHandles.get(d.id);
             const supersededSeg = successor ? ` · superseded by ${successor}` : "";
+            // spec-589 t-6 (ac-18, ac-6, dec-5): a paused Spec is marked in the same
+            // bracket, after supersession (the order the response header lines take),
+            // with a short reason. A flag with no journal row still shows the pause.
+            const pausedSeg = d.pausedAt
+              ? PAUSED_LIST_PROSE.terseSegment(pauses.get(d.id)?.reason ?? "")
+              : "";
             const decisionCount = decisionCounts.get(d.id) ?? 0;
             const taskCount = taskCounts.get(d.id) ?? 0;
-            return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
+            return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}${pausedSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
           });
 
       // The marker is reserved BEFORE the split, so announcing the omission
       // cannot itself push the response over the line it announces.
+      // spec-589 t-6: plus room to name paused rows the cut leaves out — reserved
+      // at its longest (the longest handles), since which rows fall is not known yet.
       const OMISSION_MARKER_RESERVE = 240;
+      const pausedNoteReserve = PAUSED_LIST_PROSE.omittedPaused(
+        pausedShown.map((d) => d.handle).sort((a, b) => b.length - a.length),
+      ).length;
       const { kept, omitted } = boundRenderedList(entries, {
-        reservedChars: head.length + catalogue.length + OMISSION_MARKER_RESERVE,
+        reservedChars: head.length + catalogue.length + OMISSION_MARKER_RESERVE + pausedNoteReserve,
       });
 
       // A Memex small enough to list comfortably lists exactly as it did before
@@ -472,7 +554,11 @@ export const docsTools: ToolSpec[] = [
       // are real parameters on this tool, not advice invented for the message.
       const note =
         `\n… ${omitted} more not shown — this Memex holds more documents than one response can carry. ` +
-        `Narrow with docType, statusIn or tags, or use search_memex.`;
+        `Narrow with docType, statusIn or tags, or use search_memex.` +
+        // spec-589 t-6: a cut never hides a pause — name the paused rows it dropped.
+        PAUSED_LIST_PROSE.omittedPaused(
+          docs.slice(kept.length).filter((d) => d.pausedAt).map((d) => d.handle),
+        );
       return head + kept.join("\n") + note + catalogue;
     },
   },
@@ -637,6 +723,14 @@ export const docsTools: ToolSpec[] = [
         promoteFromTaskRef?: string;
         promoteFromIssueRef?: string;
       };
+      // spec-590 (ac-36): a milestone is not a generic document. create_doc would mint
+      // it with no tag binding, no milestones row and no history; refused before
+      // anything is read or written [per std-53], naming the path that does it.
+      if (["milestone", "milestones"].includes(args.docType?.trim().toLowerCase() ?? "")) {
+        throw new ValidationError(
+          'create_doc does not create milestones. Create one with milestone(verb: "create", memex, title, owner, tag).',
+        );
+      }
 
       if (args.promoteFromIssueRef) {
         const resolved = await resolveRefArg(ctx, args.promoteFromIssueRef, "promoteFromIssueRef");
@@ -658,7 +752,8 @@ export const docsTools: ToolSpec[] = [
         );
         // Issue → converted, record promoted_doc_id so the child-done hook resolves
         // it later (ac-24). NOT resolved now — only when the child Spec reaches done.
-        await markIssuePromoted(resolved.memexId, resolved.entity.row.id, child.id);
+        // spec-591 dec-8 (std-32): the promotion is attributed like the Spec it created.
+        await markIssuePromoted(resolved.memexId, resolved.entity.row.id, child.id, reqCtx(ctx));
         await stampDocViewFromMcp(resolved.memexId, child.id, child.version, ctx);
         const childRef = buildDocRef(resolved.slugs, child);
         if (ctx.verbose) {
@@ -735,7 +830,7 @@ export const docsTools: ToolSpec[] = [
       // runs for it (like every other Spec-resolving tool), and signal the event
       // — the activation-moment scope-AC / standard-clauses guidance is authored
       // by composeGuidanceEnvelope, not here.
-      ctx.recordCreatedDoc?.(memexId, doc.id);
+      ctx.recordTargetDoc?.(memexId, doc.id);
       if (ctx.footerSlot) {
         ctx.footerSlot.signal = { kind: "doc_created", docRef, docType };
       }

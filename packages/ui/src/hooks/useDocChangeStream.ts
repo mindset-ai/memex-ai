@@ -37,6 +37,9 @@ import { tenantBase, BASE_URL } from '../api/http';
 export interface DocChange {
   entity: string;
   action?: string;
+  /** The document the change is on, when the event names one (spec-590 t-16: a page
+   *  that follows a set of documents on the Memex-wide stream filters by it). */
+  docId?: string;
 }
 
 /** `null` = "something changed, but what is unknown" (a reconnect, or a payload that
@@ -63,8 +66,8 @@ function parseChange(data: string): DocChange | null {
   try {
     const parsed: unknown = JSON.parse(data);
     if (parsed && typeof parsed === 'object' && typeof (parsed as DocChange).entity === 'string') {
-      const { entity, action } = parsed as DocChange;
-      return { entity, action };
+      const { entity, action, docId } = parsed as DocChange;
+      return typeof docId === 'string' ? { entity, action, docId } : { entity, action };
     }
   } catch {
     // Unreadable payload: fall through to "unknown".

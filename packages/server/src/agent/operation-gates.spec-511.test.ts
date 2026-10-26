@@ -123,23 +123,28 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-511 t-13: accept/reject were drift operations before the fold; propose never was.
       ac_supersession: { admitted: ["accept", "reject"], refused: ["propose"] },
       // spec-511 t-15 (dec-12): list_comments folded into list; drift lists comments only.
-      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills"] },
+      // spec-590 t-12: list(of: milestones) is new, and no scoped mode reads milestones.
+      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
+      // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
+      // spec-592 t-6: nor a milestone's burn-up.
+      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history", "burnup"] },
     },
     scaffold: {},
     standards: {
       section: { admitted: ["add", "update", "retitle"], refused: ["edit", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
-      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills"] },
+      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
     },
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
     // content, never the test matrix, an export, the prompt or the roles.
     issues: {
-      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles"] },
+      // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up.
+      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history", "burnup"] },
       // spec-511 t-15 (dec-12): list_issues folded into list.
-      list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills"] },
+      list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones"] },
     },
     // spec-511 t-15 (dec-12): list_skills folded into list.
-    skills: { list: { admitted: ["skills"], refused: ["tasks", "acs", "issues", "comments"] } },
+    skills: { list: { admitted: ["skills"], refused: ["tasks", "acs", "issues", "comments", "milestones"] } },
   };
 
   for (const mode of SCOPED_MODES) {
@@ -207,10 +212,20 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
   // changes this list, decide on purpose whether the creation agent should gain
   // (or lose) each verb, then update it.
   it("matches the pinned operation list", () => {
+    // spec-589 t-3: a tool on this surface may offer only SOME of its verbs (the
+    // verb enum in its definition is narrowed), so the operations are read from
+    // what the definition offers, not from every verb the tool declares.
     const operations = getCreationToolDefinitions()
-      .map((tool) => tool.name)
-      .filter((name) => !name.startsWith("render_"))
-      .flatMap((name) => operationsOf(name))
+      .filter((tool) => !tool.name.startsWith("render_"))
+      .flatMap((tool) => {
+        const offered = (tool.input_schema.properties as Record<string, { enum?: string[] }> | undefined)?.[
+          verbArgOf(tool.name)
+        ]?.enum;
+        const declared = operationsOf(tool.name);
+        return offered && declared.length > 1
+          ? declared.filter((op) => offered.includes(op.split(":")[1]!))
+          : declared;
+      })
       .sort();
     expect(operations).toEqual([
       // spec-511 t-13: create_ac / update_ac / link_ac_to_decision became ac(verb: …) and
@@ -257,6 +272,10 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // Admitted on purpose: it only re-orders the board of the creation agent's own
       // Memex, relative to another Spec, writes no content and deletes nothing, and the
       // same user can make the identical change by dragging a card.
+      // spec-589 t-3: pause / unpause / proceed are verbs on the same tool but are
+      // deliberately NOT here (CREATION_EXCLUDED_OPERATIONS in tools.ts): the creation
+      // agent authors one new Spec and has no business pausing an existing one or
+      // carrying on past someone else's pause. They are neither offered nor runnable.
       "spec:place",
       "spec:supersede",
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became

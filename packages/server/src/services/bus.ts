@@ -116,7 +116,16 @@ export type ChangeEntity =
   // `payload.handles` names the placed Specs. The board's Memex-wide stream
   // refetches on it. Bus yes, feed no: never persisted to activity_log and never
   // a Pulse line (NON_TIMELINE_ENTITIES in @memex/shared).
-  | "spec_placement";
+  | "spec_placement"
+  // spec-590: a milestone (a `documents` row of doc_type 'milestone' plus its 1:1
+  // `milestones` row) — create, update, Start, rank, archive, and the scope changes
+  // (a Spec gaining or losing the bound tag). Scoped via docId = the milestone's
+  // document id, so the milestone page's per-doc stream wakes on every one of them.
+  // milestone_events is the durable record; these are the live signal (std-8, dec-9).
+  | "milestone"
+  // spec-590 dec-10: a milestone AC (a `milestone_acs` row, never an `acs` row), added
+  // or edited. Scoped via docId = its milestone's document id.
+  | "milestone_ac";
 
 export type ChangeAction =
   // Mutation actions — the original bus contract.
@@ -137,7 +146,33 @@ export type ChangeAction =
   // spec-297 dec-2 — emitted alongside the generic "updated" when a decision is
   // RESOLVED, so the activation funnel has an unambiguous step ('decision.resolved'
   // is whitelisted into usage_events; 'decision.updated' is not).
-  | "resolved";
+  | "resolved"
+  // spec-590 — milestone lifecycle and scope actions (entity "milestone"). `started`,
+  // `ranked` and `archived` name the deliberate act, so `milestone.started` and friends
+  // are unambiguous adoption events (std-35); `spec_joined` / `spec_left` are the scope
+  // changes the tag service emits alongside `document/updated`.
+  | "started"
+  | "ranked"
+  | "archived"
+  | "spec_joined"
+  | "spec_left"
+  // spec-591 — sign-off. On entity "milestone": `signed_off` (In progress → Sign off),
+  // `done` (Mark done) and `reopened` (Done → Sign off). On entity "milestone_ac":
+  // `accepted` and `acceptance_withdrawn`. Each names
+  // the deliberate act, so `milestone.signed_off`, `milestone.done` and
+  // `milestone.reopened` are unambiguous adoption events (std-35); milestone_events stays
+  // the durable record (dec-8).
+  | "signed_off"
+  | "done"
+  | "reopened"
+  | "accepted"
+  | "acceptance_withdrawn"
+  // spec-592 (dec-3, dec-5) — pausing a milestone. On entity "milestone": `paused` (a pause,
+  // or a re-pause of a paused milestone) and `unpaused`, each naming the deliberate act, so
+  // `milestone.paused` / `milestone.unpaused` are unambiguous adoption events (std-35). The
+  // Specs paused with it emit their own document/updated; milestone_events stays the record.
+  | "paused"
+  | "unpaused";
 
 export interface ChangeEvent {
   memexId: string;

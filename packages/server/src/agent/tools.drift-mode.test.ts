@@ -32,6 +32,8 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "ac_supersession",
   "search_memex",
   "get_doc",
+  // spec-583 t-15 (issue-6): get(view: content) reads an AC by ref.
+  "get",
   // spec-143: the drift agent can now HANDLE drift, not just report it —
   // list(of: comments) (fetch the c-N ref), section (apply a rule change — the update verb
   // only; spec-511 t-12), comment (resolve a drift / proposal comment — the resolve
@@ -102,7 +104,8 @@ describe("getToolDefinitions — drift mode subset", () => {
         required?: string[];
       }
     ).properties?.kind;
-    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision"]);
+    // spec-590 added `milestone` to the one shared enum; drift mode keeps it too.
+    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision", "milestone"]);
     // kind is optional — omitting it searches every kind.
     expect(
       (search!.input_schema as { required?: string[] }).required ?? [],

@@ -37,6 +37,7 @@ import {
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import { createStandard, proposeStandardChange } from "../services/standards.js";
 import { createClause } from "../services/clauses.js";
 import { proposeAcSupersession } from "../services/ac-supersession.js";
@@ -221,6 +222,34 @@ const SKIPS = new Map<string, string>([
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
   ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
   ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],
+  // spec-590 t-12: every milestone verb and read needs a Memex with Milestones switched
+  // on, org members as owner and assignees, a bound tag and Specs carrying it (two
+  // milestones for rank). mcp/milestones-tools.spec-590.integration builds exactly that
+  // and runs each of these operations through createMcpServer, asserting on every
+  // success that the response carries `ref:` and no UUID (its expectOk). Probing them
+  // here would only duplicate that fixture, as for the skill tools above.
+  ...(
+    [
+      ["milestone:create", "leads with the new ms-N ref:"],
+      ["milestone:update", "leads with the milestone ref:"],
+      ["milestone:ac", "leads with the milestone AC ref:"],
+      ["milestone:order", "leads with the milestone ref:, then the Spec refs in order"],
+      ["milestone:rank", "leads with the milestone ref:"],
+      ["milestone:archive", "leads with the milestone ref:"],
+      ["list:milestones", "milestone listing, a ref: per row"],
+      ["get:history", "a milestone's history page, under its ref:"],
+    ] as const
+  ).map(([op, what]): [string, string] => [op, `${what}; ref:/no-UUID asserted per call in mcp/milestones-tools.spec-590.integration`]),
+  // spec-592 t-6: the burn-up needs a started milestone with a past; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on the rendered view.
+  ["get:burnup", "a started milestone's burn-up page, under its ref:; ref:/no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite
+  // builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:pause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  // spec-593 t-4: reason needs a started milestone with a change needing a reason; its own
+  // MCP suite builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:reason", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
 ]);
 
 interface ProbeCase {
@@ -241,6 +270,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  /** spec-589 t-3: one Spec per pause verb, so no probe depends on another's order. */
+  let pauseDocHandles: { pause: string; unpause: string; proceed: string };
   let supersedePredHandle: string;
   let supersedeSuccHandle: string;
   let rejectSupersessionRef: string;
@@ -418,6 +449,18 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
     const gateDoc = await createDocDraft(memexId, "RefEmit Gate Doc", "x", "spec");
     overrideGateDocHandle = gateDoc.handle;
     cleanup.docs.push(gateDoc.id);
+
+    // spec-589 t-3: `spec(verb: "pause" | "unpause" | "proceed")`, each on its own Spec.
+    // unpause and proceed act on a pause, so theirs start paused; proceed REFUSES on a
+    // Spec that is not.
+    const [pDoc, uDoc, prDoc] = await Promise.all(
+      ["RefEmit Pause", "RefEmit Unpause", "RefEmit Proceed"].map((t) => createDocDraft(memexId, t, "x", "spec")),
+    );
+    cleanup.docs.push(pDoc.id, uDoc.id, prDoc.id);
+    pauseDocHandles = { pause: pDoc.handle, unpause: uDoc.handle, proceed: prDoc.handle };
+    for (const d of [uDoc, prDoc]) {
+      await pauseSpec(memexId, d.id, "refemit fixture pause", { actorUserId: userId, channel: "mcp" });
+    }
     const [gateAc] = await db
       .insert(acs)
       .values({
@@ -929,6 +972,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // spec-455 t-5: spec(verb: place). The Spec goes in as a canonical spec-N ref and
       // the confirmation leads with `ref:` and names no key or UUID.
       ["spec:place", { input: () => ({ verb: "place", ref: refForDoc(slugs, docHandle), top: true }) }],
+      // spec-589 t-3: spec(verb: pause | unpause | proceed), each on its own Spec.
+      ...(["pause", "unpause", "proceed"] as const).map((
+        verb,
+      ): [string, ProbeCase] => [
+        `spec:${verb}`,
+        { input: () => ({ verb, ref: refForDoc(slugs, pauseDocHandles[verb]), reason: `refemit ${verb}` }) },
+      ]),
     ]);
   }
 

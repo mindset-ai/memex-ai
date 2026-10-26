@@ -1,0 +1,56 @@
+// spec-590 (c-29) — the generic document archive / restore refuse a milestone.
+//
+// archiveDoc / restoreDoc act on any document by id, but archiving a milestone that way
+// would skip its history (archiveDoc writes no milestone_events row), and a milestone has
+// no restore in this Spec. So both refuse one, from INSIDE the document service: every
+// caller, today the REST routes and any future one, gets the same refusal.
+//
+// With Milestones switched off the refusal is the switch's own not-found, the same answer
+// every milestone route gives: pointing at a milestone route that would 404 helps no one.
+//
+// A separate file from the barrel (index.ts), as tag-binding.ts is: services/documents.ts
+// imports it directly, and this file reaches nothing but the switch, so no import cycle.
+
+import { MILESTONE_ARCHIVE_ROUTE_CODE } from "@memex/shared";
+import { ValidationError } from "../../types/errors.js";
+import { assertMilestonesEnabled } from "./switch.js";
+
+/** Refuses the generic archive / restore of a milestone; any other document passes. */
+export async function refuseGenericMilestoneArchive(
+  memexId: string,
+  doc: { readonly docType: string; readonly handle: string },
+  verb: "archive" | "restore",
+): Promise<void> {
+  if (doc.docType !== "milestone") return;
+  await assertMilestonesEnabled(memexId);
+  throw new ValidationError(
+    verb === "archive"
+      ? `${doc.handle} is a milestone. Archive it with POST /milestones/${doc.handle}/archive ` +
+          "(or `milestone archive` over MCP), which records it in the milestone's history."
+      : `${doc.handle} is a milestone, and a milestone has no restore.`,
+    MILESTONE_ARCHIVE_ROUTE_CODE,
+  );
+}
+
+/**
+ * spec-603 t-8 (spec-590 issue-16): the generic title / status writes refuse a milestone too.
+ * A milestone's title is changed by its own update (which bumps its revision and announces
+ * it on the milestone's stream), and a milestone has no document status of its own (its
+ * stage lives on the milestones row). Called from INSIDE updateDocTitle / updateDocStatus,
+ * so every caller gets the same refusal. Any other document passes.
+ */
+export async function refuseGenericMilestoneWrite(
+  memexId: string,
+  doc: { readonly docType: string; readonly handle: string },
+  what: "title" | "status",
+): Promise<void> {
+  if (doc.docType !== "milestone") return;
+  await assertMilestonesEnabled(memexId);
+  throw new ValidationError(
+    what === "title"
+      ? `${doc.handle} is a milestone. Rename it with PATCH /milestones/${doc.handle} ` +
+          "(or `milestone update` over MCP)."
+      : `${doc.handle} is a milestone: it has a stage, not a document status. A person moves it on its page.`,
+    MILESTONE_ARCHIVE_ROUTE_CODE,
+  );
+}

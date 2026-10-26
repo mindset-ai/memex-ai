@@ -26,7 +26,8 @@ export function DocumentList() {
     fetchDocs()
       .then((data) => {
         const filtered = data.filter(
-          (d) => d.docType !== 'spec' && d.docType !== 'standard'
+          // spec-590: milestones have their own Milestones page, never this list.
+          (d) => d.docType !== 'spec' && d.docType !== 'standard' && d.docType !== 'milestone'
         );
         const sorted = [...filtered].sort(
           (a, b) =>

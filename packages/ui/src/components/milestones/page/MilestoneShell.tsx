@@ -1,0 +1,158 @@
+// spec-590 t-16 — the milestone page's shell: the header, the stage bar, and the stage's
+// view. Plan → the Plan view (t-16). In progress → the In progress view,
+// `progress/MilestoneProgressView` — the seam t-17 filled by replacing that one file.
+//
+// spec-591 t-10: four stages. Sign off → `signoff/MilestoneSignOffView` (t-11), fed
+// `milestone.signOff`; Done → `done/MilestoneDoneView` (t-13), fed `milestone.done`. A
+// read that lacks the stage's view (it should never) gets a note with Try again, never
+// another stage's view. The "How
+// milestones work" button sits beside the stage bar and opens the guide only when pressed
+// (dec-3).
+//
+// No Assistant tab (dec-7, ac-20): the milestone assistant is a later Spec.
+//
+// t-30 items 13 and 14: the page wears the Spec page's doc-page chrome (AppShell hides
+// the sidebar and shows the doc header bar with "← All milestones"), so the content
+// follows the Spec page's width and alignment (`px-6 py-4`, no centred column), and
+// "Open on board" is a neutral secondary button in that header bar, through the header
+// slot. It stays a link: it navigates to the ordinary filtered board, and Back is the
+// browser's. The document title is the milestone's own, as PageHeader set it before.
+
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import type { MilestoneDetail } from '../../../api/milestones';
+import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
+import { useHeaderSlot } from '../../HeaderSlot';
+import { MilestoneHeader } from './MilestoneHeader';
+import { MilestoneStageBar } from './MilestoneStageBar';
+import { MilestoneDoneView } from './done/MilestoneDoneView';
+import { MilestoneGuideButton } from './guide/MilestoneGuideButton';
+import { boardUrlForTag } from './milestoneLinks';
+import { MilestonePlanView } from './plan/MilestonePlanView';
+import type { NewNeedSection } from './plan/need/NeedSections';
+import { MilestoneProgressView } from './progress/MilestoneProgressView';
+import { MilestoneSignOffView } from './signoff/MilestoneSignOffView';
+
+export interface MilestoneShellProps {
+  milestone: MilestoneDetail;
+  canWrite: boolean;
+  /** Reload the milestone after a write. */
+  onChanged: () => void;
+  /** Pause live refetches; returns the release (for the In progress view's drags). */
+  hold: () => () => void;
+  /** Writes a new need section; the Plan view's chips show only when it is given. */
+  onAddSection?: (section: NewNeedSection) => Promise<void>;
+  /** A background refetch failed; the milestone shown is the last one loaded. */
+  refreshError?: string | null;
+}
+
+/**
+ * Button's secondary variant at the default size, on a link (it navigates). Copied from
+ * components/ui/Button.tsx: its base classes, the `secondary` entry of `variantClasses` and
+ * the `md` entry of `sizeClasses`. Keep the three in step if Button's change.
+ */
+const SECONDARY_BUTTON =
+  'inline-flex items-center rounded-lg bg-btn-secondary px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-btn-secondary-hover';
+
+function useOpenOnBoard(milestone: MilestoneDetail) {
+  const href = boardUrlForTag(milestone.tag);
+  // Memoised on the href: the header slot re-renders its sink for every new element.
+  const action = useMemo(
+    () => (
+      <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
+        Open on board
+      </Link>
+    ),
+    [href],
+  );
+  useHeaderSlot(action);
+}
+
+/** The stage's view did not come with the read: say so, and offer a fresh read. */
+function StageViewMissing({ onChanged }: { onChanged: () => void }) {
+  return (
+    <div
+      role="status"
+      data-testid="milestone-stage-view-missing"
+      className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-xs text-secondary"
+    >
+      <span>Couldn't load this stage of the milestone.</span>
+      <button type="button" onClick={onChanged} className="flex-none font-medium text-accent hover:underline">
+        Try again
+      </button>
+    </div>
+  );
+}
+
+type StageViewProps = Pick<MilestoneShellProps, 'milestone' | 'canWrite' | 'onChanged' | 'hold' | 'onAddSection'>;
+
+/** One view per stage. */
+function StageView({ milestone, canWrite, onChanged, hold, onAddSection }: StageViewProps) {
+  switch (milestone.stage) {
+    case 'plan':
+      return (
+        <MilestonePlanView milestone={milestone} canWrite={canWrite} onChanged={onChanged} onAddSection={onAddSection} />
+      );
+    case 'in_progress':
+      return <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />;
+    case 'sign_off':
+      return milestone.signOff ? (
+        <MilestoneSignOffView
+          milestone={milestone}
+          signOff={milestone.signOff}
+          canWrite={canWrite}
+          onChanged={onChanged}
+          hold={hold}
+        />
+      ) : (
+        <StageViewMissing onChanged={onChanged} />
+      );
+    case 'done':
+      return milestone.done ? (
+        <MilestoneDoneView milestone={milestone} done={milestone.done} canWrite={canWrite} onChanged={onChanged} />
+      ) : (
+        <StageViewMissing onChanged={onChanged} />
+      );
+  }
+}
+
+export function MilestoneShell({
+  milestone,
+  canWrite,
+  onChanged,
+  hold,
+  onAddSection,
+  refreshError = null,
+}: MilestoneShellProps) {
+  useDocumentTitle({ kind: 'page', title: milestone.title });
+  useOpenOnBoard(milestone);
+
+  return (
+    <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
+      {refreshError && (
+        <div
+          role="status"
+          data-testid="milestone-refresh-error"
+          className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-xs text-secondary"
+        >
+          <span>{`Couldn't refresh this milestone, so it may be out of date. ${refreshError}`}</span>
+          <button type="button" onClick={onChanged} className="flex-none font-medium text-accent hover:underline">
+            Try again
+          </button>
+        </div>
+      )}
+      <MilestoneHeader milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      <div data-testid="milestone-stage-row" className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <MilestoneStageBar stage={milestone.stage} />
+        <MilestoneGuideButton stage={milestone.stage} />
+      </div>
+      <StageView
+        milestone={milestone}
+        canWrite={canWrite}
+        onChanged={onChanged}
+        hold={hold}
+        onAddSection={onAddSection}
+      />
+    </div>
+  );
+}

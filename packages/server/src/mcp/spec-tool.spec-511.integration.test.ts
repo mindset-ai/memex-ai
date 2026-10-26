@@ -82,11 +82,12 @@ afterAll(async () => {
 });
 
 describe("the spec tool's surface (ac-21)", () => {
-  it("one `spec` tool with exactly update, supersede, override and place; the four old names alias to it", () => {
+  it("one `spec` tool with exactly update, supersede, override, place, pause, unpause and proceed; the four old names alias to it", () => {
     tagAc(AC_21);
     const entry = toolManifest.find((e) => e.name === "spec");
     // spec-455 t-5 added `place` as a fourth verb (std-54: verbs, not tools).
-    expect(Object.keys(entry!.verbs).sort()).toEqual(["override", "place", "supersede", "update"]);
+    // spec-589 t-3 added pause, unpause and proceed.
+    expect(Object.keys(entry!.verbs).sort()).toEqual(["override", "pause", "place", "proceed", "supersede", "unpause", "update"]);
     expect(toolSpecs.find((s) => s.name === "spec")).toBeDefined();
 
     expect(retiredToolNames.supersede_spec).toMatchObject({ tool: "spec", verb: "supersede" });

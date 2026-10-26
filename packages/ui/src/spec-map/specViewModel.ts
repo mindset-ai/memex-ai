@@ -168,7 +168,7 @@ function partsFor(changes: DocChange[] | null): Set<Part> {
 /** Load and assemble the view model for the Spec at `handle` (the URL's spec-N), and keep
  *  it current: `reload` re-reads it after a write the page made itself; changes made
  *  elsewhere arrive through the Spec's change stream. */
-export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void } {
+export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void; reloadDoc: () => void } {
   const [state, setState] = useState<SpecViewState>({ status: 'loading' });
   const input = useRef<SpecViewInput | null>(null);
   // Per-part request counter: a slower, older read never overwrites a newer one.
@@ -235,7 +235,10 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
   );
 
   const reload = useCallback(() => void refresh(new Set(ALL_PARTS)), [refresh]);
+  // spec-589 t-9: a write that changes only the doc row (pause, unpause) re-reads only
+  // the doc part, not the ACs, issues and comments too (std-39).
+  const reloadDoc = useCallback(() => void refresh(new Set<Part>(['doc'])), [refresh]);
   const docId = state.status === 'ready' ? state.model.doc.id : undefined;
   useDocChangeStream(docId, (changes) => void refresh(partsFor(changes)));
-  return { ...state, reload };
+  return { ...state, reload, reloadDoc };
 }

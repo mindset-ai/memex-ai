@@ -3,6 +3,7 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
+import { MILESTONE_SUGGESTED_SECTIONS } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
 import {
   z,
@@ -22,6 +23,7 @@ import {
   appendQaReport,
 } from "../../services/qa-reports.js";
 import { applyLiteralEdit } from "../../services/section-edit.js";
+import { addMilestoneSection } from "../../services/milestones/index.js";
 import {
   addSectionWithClauses,
   createClause,
@@ -123,7 +125,18 @@ const addVerb: SectionVerb = async (input, ctx) => {
     return `Added "${sectionMut.title ?? sectionType}" section (ref: ${sectionRef}) with ${clauseMut.length} clause(s): ${clauseRefs}.`;
   }
 
-  const section = await addSection(memexId, doc.id, sectionType, content!, title, description, reqCtx(ctx));
+  // spec-603 t-8 (spec-598 issue-2): a milestone's need keeps the page's contract — only the
+  // suggested keys and `custom`, a used suggested key refused by name, repeats numbered — so
+  // it goes through the milestone module's addMilestoneSection, never a bare addSection. A
+  // suggested key with no title takes the chip's own title.
+  const section =
+    doc.docType === "milestone"
+      ? await addMilestoneSection(reqCtx(ctx), memexId, doc.handle, {
+          sectionType,
+          title: title ?? MILESTONE_SUGGESTED_SECTIONS.find((s) => s.sectionType === sectionType)?.title,
+          content,
+        })
+      : await addSection(memexId, doc.id, sectionType, content!, title, description, reqCtx(ctx));
   if (ctx.verbose) {
     const state = await fullDocState(memexId, doc.id);
     const url = await ctx.workspaceUrl(memexId);

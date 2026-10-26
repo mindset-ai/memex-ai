@@ -22,6 +22,9 @@ const facts = (over: Partial<StatusFacts> = {}): StatusFacts => ({
   handle: "spec-249",
   phase: "build",
   supersededBy: null,
+  // spec-589: required since the pause; this fixture is an unpaused Spec.
+  paused: false,
+  pauseOverridden: false,
   decisionsTotal: 0,
   decisionsUnresolved: 0,
   openDecisions: [],

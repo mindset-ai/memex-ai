@@ -13,6 +13,7 @@ import { ShareModal } from '../components/ShareModal';
 import { RenameSpecDialog } from '../components/RenameSpecDialog';
 import { ArchiveSpecDialog } from '../components/ArchiveSpecDialog';
 import { MoveSpecDialog } from '../components/MoveSpecDialog';
+import { PauseReasonDialog, type PauseReasonDialogMode } from '../components/PauseReasonDialog';
 import { parseTenantFromPathname, tenantPath } from '../utils/tenantUrl';
 import { useAuth } from '../components/AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
@@ -30,6 +31,10 @@ import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
 // enum value, and the ids stay the enum values.
+// spec-589 t-8: how long the "refresh to see the latest board" notice stays up,
+// matching useSpecBoard's placement notice.
+const PAUSE_NOTICE_MS = 5000;
+
 const ACTIVE_COLUMNS: { id: ActiveStatus; label: string }[] = [
   { id: 'draft', label: phaseDisplayName('draft') },
   { id: 'specify', label: phaseDisplayName('specify') },
@@ -220,6 +225,18 @@ export function SpecList() {
   // for a reason instead of a bare yes/no.
   const [archiveDoc, setArchiveDoc] = useState<DocSummary | null>(null);
   const [moveDoc_, setMoveDoc] = useState<DocSummary | null>(null);
+  // spec-589 t-8 (dec-2): the Spec awaiting a pause or unpause reason, and which act.
+  const [pauseTarget, setPauseTarget] = useState<{ doc: DocSummary; mode: PauseReasonDialogMode } | null>(null);
+  // spec-589 t-8: a pause or unpause that landed but whose board refetch failed. The
+  // act is done, so the board stays up and says so in the board's notice spot rather
+  // than silently showing a stale card. Cleared after the same 5s the board's own
+  // notice uses.
+  const [pauseNotice, setPauseNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pauseNotice) return;
+    const t = setTimeout(() => setPauseNotice(null), PAUSE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [pauseNotice]);
 
   // spec-303: the Home Canvas "Create your first spec" CTA deep-links here with
   // ?new=1 to open the SAME NewSpecModal the board's "+ New Spec" button uses —
@@ -236,6 +253,53 @@ export function SpecList() {
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams, canWrite]);
+
+  // The one board fetch. A success also clears an earlier load error, so a board
+  // a failed live refetch took down comes back on the next good one.
+  const fetchBoard = useCallback(
+    () =>
+      fetchDocs('spec', {
+        include: ['acHealth', 'assignees', 'tags'],
+        ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+      })
+        // spec-455: no sort here. Each column orders itself at render
+        // (orderColumn): board order, or completion date for Done.
+        .then((data) => {
+          setDocs(data);
+          setError(null);
+        }),
+    [tagFilter],
+  );
+
+  const loadDocs = useCallback(() => {
+    // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
+    // `useDocChangeStream` effect below already refetches `loadDocs` on every
+    // doc event, so health refreshes ride that channel for free. Note: health
+    // changes triggered by `test_events` inserts alone do NOT push a refresh
+    // through this channel — the manager sees the new state on the next doc
+    // event or page reload. Acceptable for v1; a dedicated nudge is out of
+    // scope.
+    // spec-136 t-4/t-7: always request `include: ['tags']` so cards can render
+    // chips (develop attaches tags only under `include=tags` — differs from the
+    // pre-develop unconditional attach). The tag facet is additive to the
+    // docType filter; the server ANDs across scopes / ORs within a scope. Omit
+    // the `tags` opt when no filter is selected so an empty facet never 400s.
+    fetchBoard()
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [fetchBoard]);
+
+  // spec-455: the refetch after a failed placement reports whether it landed and
+  // never sets the page error — a transient failure must not replace the board
+  // with an error screen; the hook restores the card's key instead.
+  const reloadAfterPlacement = useCallback(
+    () =>
+      fetchBoard().then(
+        () => true,
+        () => false,
+      ),
+    [fetchBoard],
+  );
 
   // Default-collapsed Done column (dec-5). Drop targets stay live in the rail.
   // Resets on every mount — leaving Done open across navigations made the board
@@ -265,31 +329,7 @@ export function SpecList() {
     gateBlocked,
     clearGateBlocked,
     completeAfterOverride,
-  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded });
-
-  const loadDocs = useCallback(() => {
-    // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
-    // `useDocChangeStream` effect below already refetches `loadDocs` on every
-    // doc event, so health refreshes ride that channel for free. Note: health
-    // changes triggered by `test_events` inserts alone do NOT push a refresh
-    // through this channel — the manager sees the new state on the next doc
-    // event or page reload. Acceptable for v1; a dedicated nudge is out of
-    // scope.
-    // spec-136 t-4/t-7: always request `include: ['tags']` so cards can render
-    // chips (develop attaches tags only under `include=tags` — differs from the
-    // pre-develop unconditional attach). The tag facet is additive to the
-    // docType filter; the server ANDs across scopes / ORs within a scope. Omit
-    // the `tags` opt when no filter is selected so an empty facet never 400s.
-    fetchDocs('spec', {
-      include: ['acHealth', 'assignees', 'tags'],
-      ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
-    })
-      // spec-455: no sort here. Each column orders itself at render
-      // (orderColumn): board order, or completion date for Done.
-      .then((data) => setDocs(data))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [tagFilter]);
+  } = useSpecBoard({ docs, setDocs, canWrite, setDoneExpanded, reload: reloadAfterPlacement });
 
   useEffect(() => { loadDocs(); }, [loadDocs]);
 
@@ -350,12 +390,23 @@ export function SpecList() {
       const items: SpecMenuItem[] = [
         { label: 'Rename', onClick: () => setRenameDoc(doc) },
         { label: 'Share', onClick: () => setShareDocId(doc.id) },
+        // spec-589 t-8 (dec-2): Pause… or Unpause…, whichever fits the Spec's state.
+        // Both ask for a reason (dec-4). Writers only [spec-596]: the menu itself
+        // renders only for writers, and the item is withheld here too so the rule
+        // does not rest on where the menu happens to be mounted.
+        ...(canWrite
+          ? [
+              doc.pausedAt
+                ? { label: 'Unpause…', onClick: () => setPauseTarget({ doc, mode: 'unpause' }) }
+                : { label: 'Pause…', onClick: () => setPauseTarget({ doc, mode: 'pause' }) },
+            ]
+          : []),
         { label: 'Move to another memex', onClick: () => setMoveDoc(doc), separatorBefore: true },
         { label: 'Archive', onClick: () => setArchiveDoc(doc), danger: true, separatorBefore: true },
       ];
       return items;
     },
-    [],
+    [canWrite],
   );
 
   // spec-482 (dec-4, ac-24): the create modal — shared by the ?new=1 onboarding
@@ -434,6 +485,9 @@ export function SpecList() {
   for (const status of Object.keys(docsByColumn) as SpecKanbanStatus[]) {
     docsByColumn[status] = orderColumn(status, docsByColumn[status]);
   }
+  // The board's one notice spot: a failed placement (useSpecBoard) or a pause whose
+  // refetch failed (spec-589 t-8).
+  const boardNotice = notice ?? pauseNotice;
   const slotIn = (column: SpecKanbanStatus) => (hoverSlot?.column === column ? hoverSlot.index : null);
 
   return (
@@ -451,13 +505,13 @@ export function SpecList() {
       <div role="status" aria-live="polite" className="sr-only" data-testid="board-announcer">
         {announcement}
       </div>
-      {notice && (
+      {boardNotice && (
         <div
           role="alert"
           data-testid="board-notice"
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-edge bg-panel px-4 py-2 text-sm text-primary shadow-2xl"
         >
-          {notice}
+          {boardNotice}
         </div>
       )}
       {showPersonalBanner && <CreateOrgBanner />}
@@ -662,6 +716,25 @@ export function SpecList() {
           title={archiveDoc.title}
           onClose={() => setArchiveDoc(null)}
           onArchived={() => handleArchived(archiveDoc.id)}
+        />
+      )}
+      {/* spec-589 t-8: on success, refetch so the pill appears or goes at once (the
+          live stream refetches too, std-8); the board order is server-held, so the
+          card keeps its place (spec-455). The act has already landed, so a failed
+          refetch must not replace the board with an error screen: the same
+          non-erroring refetch a placement uses. */}
+      {pauseTarget && (
+        <PauseReasonDialog
+          mode={pauseTarget.mode}
+          docId={pauseTarget.doc.id}
+          title={pauseTarget.doc.title}
+          onClose={() => setPauseTarget(null)}
+          onDone={() => {
+            const act = pauseTarget.mode === 'pause' ? 'Paused' : 'Unpaused';
+            void reloadAfterPlacement().then((landed) => {
+              if (!landed) setPauseNotice(`${act} — refresh to see the latest board.`);
+            });
+          }}
         />
       )}
       {renameDoc && (

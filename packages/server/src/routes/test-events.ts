@@ -206,6 +206,19 @@ function specHandleFromAcUid(subjectRef: string): string {
   return parts.length >= 4 && parts[2] === "specs" ? parts[3]! : "";
 }
 
+// spec-590 dec-10 (ac-26): `<namespace>/<memex>/milestones/…` — a milestone or one of its
+// ACs. The third segment is the doc type in the ref grammar [per std-10]. Compared
+// case-insensitively: ingestion does not enforce the grammar's case, so `Milestones/…`
+// would otherwise slip past as a ref the canonical form names (t-21 review).
+function isMilestoneSubjectRef(subjectRef: string): boolean {
+  return subjectRef.split("/")[2]?.toLowerCase() === "milestones";
+}
+
+const MILESTONE_REF_REFUSAL =
+  "Milestone ACs are signed off by people on the milestone page and take no test events. " +
+  "Tag the test to an AC on one of the milestone's Specs instead " +
+  "(<namespace>/<memex>/specs/spec-N/acs/ac-M).";
+
 // spec-489 G1: the maximum number of events one POST /batch may carry. Bounds
 // the memory + DB work a single request can trigger so a batch cannot be used
 // to exhaust an instance (std-39 — reason about cost/growth, not just
@@ -347,6 +360,17 @@ async function processOneEvent(
       Array.isArray(body.metadata))
   ) {
     return { ok: false, code: 400, body: { error: "metadata must be an object when provided" } };
+  }
+
+  // spec-590 dec-10 (ac-26): a milestone ref (the milestone, or one of its ACs) takes no
+  // test events. Milestone ACs are business acceptance that people sign off; stored, an
+  // event would surface on the Insights AC charts (acVerification rolls up by the
+  // `<ns>/<mx>/` prefix, acsOverTime reads ac_first_verified), which ac-26 forbids. Read
+  // from the ref's shape alone, before the Memex is resolved, so the refusal says nothing
+  // about any Memex; and before the Spec-scope gate, so an agent's scoped key hears this
+  // remedy rather than a scope mismatch naming no Spec.
+  if (isMilestoneSubjectRef(subjectRefValue)) {
+    return { ok: false, code: 400, body: { error: "milestone_ref", message: MILESTONE_REF_REFUSAL } };
   }
 
   // spec-90 dec-7 (A1): no server-owned-namespace guard. The ref's namespace is

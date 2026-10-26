@@ -159,7 +159,9 @@ describe("memex__send_discord_message — handler-layer footer construction", ()
     const { userId, memexId, nsSlug } = await setup("discord-h3");
 
     const resolveRef = async (): Promise<ResolvedRef> => ({
-      doc: { title: "Discord Integration", handle: "spec-138" } as any,
+      // docType as the production resolver returns it: the footer links Specs only
+      // (spec-590 t-12 review L2 — a milestone ref gets no /specs/ footer).
+      doc: { title: "Discord Integration", handle: "spec-138", docType: "spec" } as any,
       slugs: { namespace: nsSlug, memex: "main" },
       memexId,
       entity: {} as any,

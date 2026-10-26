@@ -56,7 +56,10 @@ function sameTarget(a: GuidanceTarget, b: GuidanceTarget): boolean {
     // spec-542: included so two blocks differing ONLY by grounding are not
     // treated as the same target. Without it the duplicate check would see the
     // per-state siblings as one target wearing three texts.
-    a.grounding === b.grounding
+    a.grounding === b.grounding &&
+    // spec-589: likewise for pause state — the same text aimed only at paused
+    // Specs is a different circumstance from the unconditional block.
+    a.paused === b.paused
   );
 }
 
@@ -68,7 +71,10 @@ function isUntargeted(t: GuidanceTarget): boolean {
     t.button === undefined &&
     // spec-542: a grounding-only target DOES narrow — it fires in one state
     // rather than on every response — so it is not "untargeted".
-    t.grounding === undefined
+    t.grounding === undefined &&
+    // spec-589: a paused-only target narrows the same way — it fires on paused
+    // Specs only, not on every response.
+    t.paused === undefined
   );
 }
 
