@@ -6,13 +6,18 @@
 -- DEPLOY THE PREVIOUS RELEASE FIRST: the current code reads and writes every column and
 -- table this drops.
 --
--- Run it only while no milestone is in Sign off or Done, or move them back to In progress
--- first: the narrower stage CHECK goes back NOT VALID and is deliberately left
--- unvalidated (the 0169 revert's pattern), so it refuses new sign_off / done writes while
--- a row already there stays — a stage the previous release cannot read. The same for the
--- event kinds: the narrower CHECK goes back NOT VALID, and existing ac_accepted /
+-- REFUSES TO RUN while any milestone is in Sign off or Done (the 0175 revert's pattern):
+-- move them back to In progress first. The narrower stage CHECK is added VALIDATED. It was
+-- NOT VALID before spec-603 t-7 (spec-591 issue-12), which looked harmless but was not:
+-- Postgres checks a NOT VALID CHECK on every UPDATE of a row, including the one an
+-- ON DELETE SET NULL fires, so a sign_off milestone left behind made deleting its owner
+-- fail (23514) and rolled the whole DELETE back.
+--
+-- The event kinds keep the WIDER CHECK, on purpose: existing ac_accepted /
 -- ac_acceptance_withdrawn / spec_archived / spec_restored / issue_settled rows stay as the
--- record of what happened (milestone_events is never swept).
+-- record of what happened (milestone_events is never swept), and a narrower CHECK over
+-- them — valid or not — would fail the SET NULL that deleting their Spec or actor fires.
+-- The previous release never writes those kinds, so nothing is lost by keeping it.
 --
 -- DISCARDS: every covering-Spec link and evidence note (both tables), every AC's
 -- exception, and each Done milestone's done_at and frozen record (each completion's
@@ -22,7 +27,8 @@
 -- table its FKs reference (milestone_acs, documents, memexes, users), because dropping a
 -- FK removes the parent's RI triggers; those locks are held until COMMIT, so documents,
 -- memexes and users are unreadable from the first DROP to the end of this file. The rest
--- is catalogue work on the three small milestone tables. That is milliseconds;
+-- is catalogue work on the three small milestone tables, plus the stage CHECK's scan of
+-- milestones (small, and locked above). That is milliseconds;
 -- lock_timeout bounds every wait. Run it in a quiet window.
 -- Every lock is taken up front, explicitly, in the order live writes take these tables
 -- (documents, memexes, users, then milestones, milestone_acs, milestone_events), so the
@@ -37,6 +43,13 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE "documents", "memexes", "users" IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE "milestones", "milestone_acs", "milestone_events" IN ACCESS EXCLUSIVE MODE;
 
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM "milestones" WHERE "stage" IN ('sign_off', 'done')) THEN
+    RAISE EXCEPTION 'a milestone is still in sign_off or done: move it back to in_progress before reverting 0171'
+      USING ERRCODE = 'P0001';
+  END IF;
+END $$;
+
 DROP TABLE IF EXISTS "milestone_ac_evidence";
 DROP TABLE IF EXISTS "milestone_ac_specs";
 
@@ -44,13 +57,7 @@ ALTER TABLE "milestone_acs" DROP CONSTRAINT IF EXISTS "milestone_acs_id_memex_id
 ALTER TABLE "milestone_acs" DROP CONSTRAINT IF EXISTS "milestone_acs_exception_accepted";
 ALTER TABLE "milestone_acs" DROP COLUMN IF EXISTS "exception";
 
-ALTER TABLE "milestone_events" DROP CONSTRAINT IF EXISTS "milestone_events_kind_valid";
-ALTER TABLE "milestone_events"
-  ADD CONSTRAINT "milestone_events_kind_valid"
-  CHECK ("kind" IN (
-    'created', 'started', 'stage_changed', 'spec_joined', 'spec_left', 'rank_changed',
-    'target_changed', 'owner_changed', 'assignees_changed', 'archived'
-  )) NOT VALID;
+-- milestone_events_kind_valid keeps 0171's wider list (see above).
 
 ALTER TABLE "milestones" DROP CONSTRAINT IF EXISTS "milestones_done_iff_stage_done";
 ALTER TABLE "milestones" DROP COLUMN IF EXISTS "done_record";
@@ -58,6 +65,6 @@ ALTER TABLE "milestones" DROP COLUMN IF EXISTS "done_at";
 ALTER TABLE "milestones" DROP CONSTRAINT IF EXISTS "milestones_stage_valid";
 ALTER TABLE "milestones"
   ADD CONSTRAINT "milestones_stage_valid"
-  CHECK ("stage" IN ('plan', 'in_progress')) NOT VALID;
+  CHECK ("stage" IN ('plan', 'in_progress'));
 
 COMMIT;
