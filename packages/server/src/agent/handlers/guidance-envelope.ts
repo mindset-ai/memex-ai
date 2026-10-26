@@ -585,8 +585,11 @@ export async function composeGuidanceEnvelope(
   // runs after the commit: a failure drops only this footer, logged [per std-53].
   // Only on a `get` of its content and on the `milestone` writes: a page of history or
   // burn-up, the prompt view and any other tool on a milestone ref carry none.
+  // spec-603 t-1 (std-55 cl-12): never on the in-app agent — it has no `milestone` tool
+  // (spec-590 dec-7), and these blocks name milestone(...) verbs.
   if (lead.docType === "milestone") {
-    const footed = ctx.toolName === "milestone" || ctx.toolOperation === "get:content";
+    const footed =
+      ctx.channel !== "in_app_agent" && (ctx.toolName === "milestone" || ctx.toolOperation === "get:content");
     const footer = footed
       ? await afterCommit("milestone footer", () => composeMilestoneFooter(memexId, docId, ctx))
       : undefined;

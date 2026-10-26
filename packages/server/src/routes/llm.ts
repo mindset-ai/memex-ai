@@ -7,7 +7,7 @@ import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resource
 import { getAnthropicClient, LlmNotConfiguredError } from "../agent/anthropic-client.js";
 import { buildDocumentContext, buildDriftContext, buildScaffoldContext, buildStandardsContext, buildIssuesContext, buildSkillsContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
-import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedInMode } from "../agent/tools.js";
+import { getToolDefinitions, getCreationToolDefinitions, executeServerTool, isToolAllowedForReviewer, isReadOnlyTool, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
 import { verbArgOf } from "@memex/shared";
 import { logRequest, logResponse, logError, logToolExecution, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
@@ -548,6 +548,17 @@ llmRouter.post("/tools/execute", async (c) => {
   if (!canWrite && !isReadOnlyTool(toolName)) {
     logToolExecution(toolName, input, { error: READ_ONLY_PUBLIC_MESSAGE });
     return c.json({ error: READ_ONLY_PUBLIC_MESSAGE }, 403);
+  }
+
+  // spec-603 t-1 (spec-590 issue-12): a tool no in-app agent may run (spec-590
+  // dec-7: `milestone`) is refused on EVERY path — bound Spec agent, scoped
+  // modes and creation alike — so a hand-crafted call cannot run what the
+  // definitions never offer. MCP keeps it. [per std-8] a blocked call never
+  // reaches mutate()/the bus.
+  if (!isToolAvailableInApp(toolName)) {
+    const message = `Tool "${toolName}" is not available to the in-app agent. Manage milestones from the milestone page, or from a coding agent connected over MCP.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
   }
 
   // spec-389 t-3 (dec-2): the per-mode surface gate, generalised from the

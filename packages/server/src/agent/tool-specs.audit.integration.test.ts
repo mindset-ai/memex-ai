@@ -481,11 +481,13 @@ describe("audit: catalog count consistency", () => {
     expect(toolSpecs.length).toBe(30);
   });
 
-  it("MCP-only tools is exactly {list_memexes}", () => {
+  // spec-603 t-1: `milestone` joined — spec-590 dec-7 / ac-20, no in-app agent surface
+  // for milestones (agent/tools.ts IN_APP_EXCLUDED_TOOLS).
+  it("MCP-only tools is exactly {list_memexes, milestone}", () => {
     const mcp = liveMcpToolNames();
     const agent = liveAgentToolNames();
     const mcpOnly = [...mcp].filter((n) => !agent.has(n));
-    expect(mcpOnly.sort()).toEqual(["list_memexes"]);
+    expect(mcpOnly.sort()).toEqual(["list_memexes", "milestone"]);
   });
 
   it("agent-only UI tools are exactly the 9 render_* tools; agent-only server tools are the spec-360 scaffold tool", () => {

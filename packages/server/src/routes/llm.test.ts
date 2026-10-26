@@ -66,6 +66,8 @@ vi.mock("../agent/tools.js", () => ({
   // spec-511 t-8: the authoritative gate is now per (tool, verb).
   isOperationAllowedInMode: vi.fn().mockReturnValue(true),
   isOperationAllowedInCreation: vi.fn().mockReturnValue(true),
+  // spec-603 t-1: the every-path in-app exclusion (`milestone`). Default true.
+  isToolAvailableInApp: vi.fn().mockReturnValue(true),
 }));
 
 // spec-126: the /chat + /tools/execute routes resolve the viewer's per-doc role
@@ -137,7 +139,7 @@ import { executeServerTool } from "../agent/tools.js";
 import { buildDocumentContext, buildDriftContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
-import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode } from "../agent/tools.js";
+import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
 import { resolveRole } from "../services/doc-members.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import { readFileSync } from "node:fs";
@@ -558,6 +560,52 @@ describe("POST /llm/tools/execute — the creation path refuses the pause verbs 
     });
     expect(res.status).toBe(200);
     expect(isOperationAllowedInCreation).not.toHaveBeenCalled();
+    expect(executeServerTool).toHaveBeenCalled();
+  });
+});
+
+// spec-603 t-1 (spec-590 issue-12): a tool no in-app agent may run (`milestone`) is
+// refused on every path, not just creation. The predicate itself is unit-tested in
+// agent/tools.in-app-surface.spec-603.test.ts.
+describe("POST /llm/tools/execute — no in-app agent runs `milestone` (spec-603)", () => {
+  const AC_1 = "mindset-prod/memex-building-itself/specs/spec-603/acs/ac-1";
+  const DOC_ID = "00000000-0000-4000-8000-000000000001";
+  const input = { verb: "archive", ref: "ns/mx/milestones/ms-3" };
+  let app: ReturnType<typeof createTestApp>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isOperationAllowedInMode).mockReturnValue(true);
+    vi.mocked(isOperationAllowedInCreation).mockReturnValue(true);
+    vi.mocked(isToolAvailableInApp).mockImplementation((name) => name !== "milestone");
+    vi.mocked(executeServerTool).mockResolvedValue("ok");
+    app = createTestApp();
+  });
+
+  const exec = (body: Record<string, unknown>) =>
+    app.request("/llm/tools/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it.each([
+    ["the bound Spec agent (docId)", { docId: DOC_ID }],
+    ["a scoped mode", { mode: "issues" }],
+    ["the creation path (no docId, no mode)", {}],
+  ])("%s: `milestone` is a 403 and never runs", async (_label, extra) => {
+    tagAc(AC_1);
+    const res = await exec({ toolName: "milestone", input, ...extra });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain('Tool "milestone" is not available to the in-app agent');
+    expect(isToolAvailableInApp).toHaveBeenCalledWith("milestone");
+    expect(executeServerTool).not.toHaveBeenCalled();
+  });
+
+  it("another tool on the bound Spec agent still runs", async () => {
+    tagAc(AC_1);
+    const res = await exec({ toolName: "spec", input: { verb: "update", ref: "ns/mx/specs/spec-1", title: "t" }, docId: DOC_ID });
+    expect(res.status).toBe(200);
     expect(executeServerTool).toHaveBeenCalled();
   });
 });
