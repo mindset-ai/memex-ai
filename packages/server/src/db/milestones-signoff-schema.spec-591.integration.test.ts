@@ -103,6 +103,15 @@ const revertBody = (relPath: string) =>
     .replace(/^\s*BEGIN\s*;/im, "")
     .replace(/COMMIT\s*;\s*$/im, "");
 
+/** spec-603 t-7: the 0171 revert refuses while any milestone is in Sign off or Done; a test
+ *  that runs it moves other files' such rows back to In progress, inside its own rolled-back
+ *  transaction. */
+async function clearSignOffAndDone(tx: Tx): Promise<void> {
+  await tx.execute(sql`
+    UPDATE milestones SET stage = 'in_progress', done_at = NULL, done_record = NULL
+     WHERE stage IN ('sign_off', 'done')`);
+}
+
 /** The quoted values of a CHECK constraint's definition, sorted. */
 async function checkValues(conname: string): Promise<string[]> {
   const [def] = (await db.execute(sql`
@@ -569,7 +578,11 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
     expect(def.def).toMatch(new RegExp(`<= ${MILESTONE_AC_EVIDENCE_MAX}\\)`));
   });
 
-  it("revert 0172 then 0171 removes everything they add, and both then re-apply cleanly", async () => {
+  // spec-603 t-7 (spec-591 issue-12): the 0171 revert refuses while a milestone is in Sign
+  // off or Done, and keeps the wider event-kind CHECK (a narrower one, valid or not, would
+  // fail the SET NULL that deleting a kept row's Spec or actor fires). Rows other files
+  // left in this worker's DB are moved out of the way inside the rolled-back transaction.
+  it("revert 0172 then 0171 removes what they add, keeps the wider event-kind CHECK, and both re-apply cleanly", async () => {
     tagAc(AC_15);
     const newTables = sql`
       SELECT table_name FROM information_schema.tables
@@ -585,6 +598,7 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
       // Re-applying 0171 VALIDATEs its 15-kind CHECK, which a row of spec-592's later kinds
       // (0175) left by another file in this worker would fail; this transaction rolls back.
       await tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+      await clearSignOffAndDone(tx);
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
       expect(await tx.execute(newTables)).toHaveLength(0);
@@ -592,7 +606,12 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
       const [stage] = (await tx.execute(def("milestones_stage_valid"))) as unknown as Array<{ def: string }>;
       expect(stage.def).not.toMatch(/sign_off|done/);
       const [kind] = (await tx.execute(def("milestone_events_kind_valid"))) as unknown as Array<{ def: string }>;
-      expect(kind.def).not.toMatch(/ac_accepted|issue_settled/);
+      expect(kind.def, "the wider kind list is kept").toMatch(/ac_accepted/);
+      expect(kind.def).toMatch(/issue_settled/);
+      const reverted = (await tx.execute(sql`
+        SELECT conname FROM pg_constraint
+         WHERE NOT convalidated AND conname IN ('milestones_stage_valid', 'milestone_events_kind_valid')`)) as unknown as unknown[];
+      expect(reverted, "no NOT VALID CHECK is left behind").toEqual([]);
       expect(await tx.execute(def("milestone_acs_id_memex_id_key"))).toHaveLength(0);
 
       for (const file of [SIGNOFF_MIGRATION, ISSUE_MIGRATION]) {
@@ -612,6 +631,67 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
                            'milestone_events_kind_valid', 'milestone_acs_exception_accepted',
                            'issues_resolution_reason_not_blank')`)) as unknown as unknown[];
       expect(unvalidated).toEqual([]);
+    });
+  });
+
+  // spec-603 t-7 (spec-591 issue-12): what the old revert broke. A history row of a kind
+  // the narrower CHECK did not list, kept by the revert, made deleting its Spec or its
+  // actor fail (23514), because Postgres checks even a NOT VALID CHECK on the UPDATE an
+  // ON DELETE SET NULL fires — rolling the whole DELETE back.
+  it("after the revert, deleting a kept history row's actor and Spec succeeds", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6");
+    const actor = await newUser("revert-actor");
+    const ms = await newMilestone(memexId);
+    seq += 1;
+    const [spec] = await db
+      .insert(documents)
+      .values({ memexId, handle: `spec-${9000 + seq}`, title: "fixture spec", docType: "spec", boardKey: "V" })
+      .returning({ id: documents.id, handle: documents.handle });
+    await inRolledBackTx(async (tx) => {
+      await tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+      await clearSignOffAndDone(tx);
+      await tx.insert(milestoneEvents).values({
+        memexId,
+        milestoneId: ms.id,
+        milestoneHandle: ms.handle,
+        kind: "ac_accepted",
+        specId: spec!.id,
+        specHandle: spec!.handle,
+        actorUserId: actor,
+        actorName: "Fixture actor",
+        channel: "rest_ui",
+      } as MilestoneEventInsert);
+      await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
+      await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
+      await tx.execute(sql`DELETE FROM users WHERE id = ${actor}::uuid`);
+      await tx.execute(sql`DELETE FROM documents WHERE id = ${spec!.id}::uuid`);
+      const [row] = (await tx.execute(sql`
+        SELECT actor_user_id, spec_id FROM milestone_events
+         WHERE milestone_id = ${ms.id}::uuid AND kind = 'ac_accepted'`)) as unknown as Array<{
+        actor_user_id: string | null;
+        spec_id: string | null;
+      }>;
+      expect(row, "the history row stays, its links set null").toEqual({ actor_user_id: null, spec_id: null });
+    });
+  });
+
+  it("the 0171 revert refuses while a milestone is in Sign off, naming the stage", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6");
+    const ms = await newMilestone(memexId);
+    await inRolledBackTx(async (tx) => {
+      await tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+      await clearSignOffAndDone(tx);
+      await tx.execute(sql`
+        UPDATE milestones SET stage = 'sign_off', started_at = now(), target_date = '2026-12-01',
+               original_plan = ${JSON.stringify(PLAN)}::jsonb
+         WHERE document_id = ${ms.id}::uuid`);
+      await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
+      const err = await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT))).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(pgError(err)).toMatchObject({ code: "P0001" });
+      expect(String((err as { cause?: { message?: string } })?.cause?.message ?? err)).toContain("sign_off");
     });
   });
 });
