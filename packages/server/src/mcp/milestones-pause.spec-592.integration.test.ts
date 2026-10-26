@@ -311,7 +311,7 @@ describe("milestone(verb: 'pause')", () => {
     expect(await pauseRows(fx.memexId, ms.id)).toEqual([]);
   });
 
-  it("refuses a Done milestone (Reopen it first) and an archived one (Restore it first)", async () => {
+  it("refuses a Done milestone (Reopen it first) and an archived one (kept as it was, spec-603)", async () => {
     tagAc(AC(16));
     tagAc(AC(3));
     const s = await seedSpec(fx.memexId);
@@ -323,7 +323,7 @@ describe("milestone(verb: 'pause')", () => {
 
     const archived = await milestone([await seedSpec(fx.memexId)]);
     await archiveMilestone(svcCtx(), fx.memexId, archived.handle, "Dropped");
-    expectRefused(await call(fx.actor.id, "milestone", { verb: "pause", ref: archived.ref, reason: REASON }), "is archived", "Restore it first");
+    expectRefused(await call(fx.actor.id, "milestone", { verb: "pause", ref: archived.ref, reason: REASON }), "is archived", "kept as it was");
     expect((await pausedAt(fx.memexId, [done.id, archived.id])).get(archived.id)).toBeNull();
   });
 });

@@ -7,13 +7,15 @@
 -- DISCARDS: every recorded reason channel (whether a reason came from the page or from a
 -- coding agent). The reasons themselves, and their who and when (0168), stay on their rows.
 --
--- The narrower scope-change CHECK goes back NOT VALID and is deliberately left
--- unvalidated (the 0169 / 0171 revert pattern): it refuses a NEW reason on a spec_archived
--- row, while an archive already given one keeps it, as the record of what happened
--- (milestone_events is never swept).
+-- The scope-change CHECK keeps 0176's WIDER form (reasons allowed on spec_archived), on
+-- purpose (spec-603 t-7, spec-593 issue-1): an archive already given a reason keeps it as
+-- the record of what happened (milestone_events is never swept), and a narrower CHECK over
+-- it — even NOT VALID, which Postgres still checks on every UPDATE of the row — would fail
+-- the SET NULL that deleting its Spec or actor fires (23514), rolling the DELETE back. The
+-- previous release never adds a reason to an archive, so nothing is lost by keeping it.
 --
 -- Lock profile: catalogue work on milestone_events alone, under ACCESS EXCLUSIVE taken
--- first (DROP COLUMN is catalogue-only; no CHECK here is validated, so nothing is scanned).
+-- first (DROP COLUMN is catalogue-only; no CHECK is added, so nothing is scanned).
 -- No other table is involved, so no cycle can form; lock_timeout bounds the wait.
 --
 -- Then un-record the file so the runner would apply it again:
@@ -28,12 +30,6 @@ ALTER TABLE "milestone_events" DROP CONSTRAINT IF EXISTS "milestone_events_reaso
 ALTER TABLE "milestone_events" DROP CONSTRAINT IF EXISTS "milestone_events_reason_added_channel_valid";
 ALTER TABLE "milestone_events" DROP COLUMN IF EXISTS "reason_added_channel";
 
-ALTER TABLE "milestone_events" DROP CONSTRAINT IF EXISTS "milestone_events_reason_added_on_scope_change";
-ALTER TABLE "milestone_events"
-  ADD CONSTRAINT "milestone_events_reason_added_on_scope_change"
-  CHECK (
-    "reason_added_at" IS NULL
-    OR ("kind" IN ('spec_joined', 'spec_left') AND "reason" IS NOT NULL)
-  ) NOT VALID;
+-- milestone_events_reason_added_on_scope_change keeps 0176's wider form (see above).
 
 COMMIT;

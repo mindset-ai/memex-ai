@@ -343,3 +343,28 @@ describe("spec-592 t-6: readBurnup", () => {
     expect((await readBurnup(other.memexId, foreign, { now: NOW })).current.inScope).toBe(1);
   });
 });
+
+// spec-603 t-8 (spec-592 issue-3): the Specs read binds ONE id array, so its statement text
+// is the same whatever the milestone's size — one pg_stat_statements fingerprint, not one
+// per size (the fragmentation spec-520 issue-10 removed).
+describe("readBurnup — one statement shape whatever the size (spec-603)", () => {
+  it("a 2-Spec and a 5-Spec milestone read their Specs with the same statement text", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6");
+    const small = await seed(fx.memexId, {
+      specs: { a: { status: "build" }, b: { status: "build" } },
+      planned: ["a", "b"],
+      members: ["a", "b"],
+    });
+    const big = await seed(fx.memexId, {
+      specs: { a: { status: "build" }, b: { status: "build" }, c: { status: "build" }, d: { status: "build" }, e: { status: "build" } },
+      planned: ["a", "b", "c", "d", "e"],
+      members: ["a", "b", "c", "d", "e"],
+    });
+    const specsRead = (s: Captured[]) => s.filter((q) => /= ANY\(/.test(q.query) && /"documents"/.test(q.query) && /"title"/.test(q.query));
+    const one = specsRead((await capture(() => readBurnup(fx.memexId, small, { now: NOW }))).statements);
+    const two = specsRead((await capture(() => readBurnup(fx.memexId, big, { now: NOW }))).statements);
+    expect(one).toHaveLength(1);
+    expect(two).toHaveLength(1);
+    expect(two[0]!.query).toBe(one[0]!.query);
+  });
+});

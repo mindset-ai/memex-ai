@@ -224,7 +224,7 @@ export async function readStageParts(
   return { moves, pauses, signOff: { descoped, settled, issues }, sinceDone: null };
 }
 
-// Member reopens and issues raised on member Specs, strictly after done_at (t-2 sets done_at
+// Member reopens (and restores, spec-603) and issues raised on member Specs, strictly after done_at (t-2 sets done_at
 // to the done row's created_at, so `>` leaves out everything Mark done itself saw). done_at
 // is compared in SQL, at full precision. Bounded (std-39 cl-4): the NEWEST
 // SINCE_DONE_NAMED_MAX changes are read (what a person deciding whether to reopen needs),
@@ -241,6 +241,15 @@ async function readSinceDone(tx: Tx, memexId: string, m: { id: string; tagId: st
         JOIN documents d ON d.id = e.brief_id AND d.memex_id = e.memex_id
        WHERE e.memex_id = ${memexId}::uuid AND e.kind = 'spec_reopened'
          AND e.created_at > ${doneAt} AND e.brief_id IN ${members}
+      UNION ALL
+      -- spec-603 t-8 (spec-591 issue-11): an archived member restored after Mark done is a
+      -- live, not-Done Spec back in the milestone, so it is named as a reopen. Its row is
+      -- this milestone's own spec_restored (archive-history.ts), read by (milestone_id,
+      -- created_at).
+      SELECT 'reopened', e.spec_handle, NULL, NULL, 'restored from the archive', e.actor_name, e.created_at
+        FROM milestone_events e
+       WHERE e.memex_id = ${memexId}::uuid AND e.milestone_id = ${m.id}::uuid
+         AND e.kind = 'spec_restored' AND e.created_at > ${doneAt}
       UNION ALL
       SELECT 'raised', d.handle, 'issue-' || i.seq, i.title, NULL, NULL, i.created_at
         FROM issues i

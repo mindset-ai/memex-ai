@@ -234,7 +234,10 @@ describe("spec-593 ac-11: migration 0176 and its revert", () => {
     });
   });
 
-  it("the revert drops the column and its CHECKs and narrows the scope-change CHECK; the migration re-applies", async () => {
+  // spec-603 t-7 (spec-593 issue-1): the revert keeps the wider scope-change CHECK. A
+  // narrower one — even NOT VALID, which Postgres still checks on every UPDATE of a row —
+  // made deleting a reasoned archive's Spec or actor fail through ON DELETE SET NULL.
+  it("the revert drops the column and its CHECKs, keeps the wider scope-change CHECK validated; the migration re-applies", async () => {
     tagAc(AC_11);
     const column = sql`
       SELECT 1 FROM information_schema.columns
@@ -246,10 +249,14 @@ describe("spec-593 ac-11: migration 0176 and its revert", () => {
       await tx.execute(sql.raw(revertBody(REVERT)));
       expect(await tx.execute(column)).toHaveLength(0);
       expect(await tx.execute(checks)).toHaveLength(0);
-      const [narrow] = (await tx.execute(def("milestone_events_reason_added_on_scope_change"))) as unknown as Array<{
+      const [kept] = (await tx.execute(def("milestone_events_reason_added_on_scope_change"))) as unknown as Array<{
         def: string;
       }>;
-      expect(narrow!.def).not.toMatch(/spec_archived/);
+      expect(kept!.def, "the wider CHECK is kept").toMatch(/spec_archived/);
+      const notValid = (await tx.execute(sql`
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'milestone_events_reason_added_on_scope_change' AND NOT convalidated`)) as unknown as unknown[];
+      expect(notValid, "and stays validated").toEqual([]);
 
       for (const stmt of statements(MIGRATION)) await tx.execute(sql.raw(stmt));
       expect(await tx.execute(column)).toHaveLength(1);

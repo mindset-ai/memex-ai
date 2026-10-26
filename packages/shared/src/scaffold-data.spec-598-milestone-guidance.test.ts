@@ -15,6 +15,7 @@ import {
   MILESTONE_NEXT_STEP_PROSE,
   SPEC_IN_MILESTONE_MAX,
   renderSpecInMilestoneLine,
+  toMilestonesTopic,
 } from './scaffold-data.js';
 import { MILESTONE_PEOPLE_ONLY_TEXT, MILESTONE_STAGES } from './milestones.js';
 
@@ -57,5 +58,29 @@ describe('milestone footer blocks (spec-598 dec-5)', () => {
     tagAc(AC(13));
     const line = renderSpecInMilestoneLine('ms-9999', 'In progress', 'some-namespace/some-memex-name/milestones/ms-9999');
     expect(line.length).toBeLessThanOrEqual(SPEC_IN_MILESTONE_MAX);
+  });
+});
+
+// spec-603 t-9 (spec-598 issue-3): the topic says where the next-step footer appears, and
+// only there — the seat foots `get` of a milestone's content and the `milestone` writes,
+// never its history / burnup / prompt views or `list` (pinned server-side by
+// mcp/milestone-guidance.spec-598). The In progress block is appended to writes too, so it
+// names the read that lists the order instead of saying "this read".
+describe('the milestone guidance claims the footer only where it is (spec-603)', () => {
+  const AC_6 = 'mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6';
+
+  it('names get and the milestone writes, and says the views and list carry none', () => {
+    tagAc(AC_6);
+    const topic = toMilestonesTopic({ verbs: ['create', 'update'], views: ['history', 'burnup', 'prompt'] });
+    expect(topic).not.toContain('Every milestone read and write');
+    expect(topic).toContain('A `get` of a milestone and every `milestone` write end with the next step for its stage');
+    expect(topic).toContain('history, burnup and prompt views and `list` do not');
+  });
+
+  it('the In progress next step does not say "this read"', () => {
+    tagAc(AC_6);
+    const block = MILESTONE_NEXT_BLOCKS.in_progress.text;
+    expect(block).not.toContain('this read');
+    expect(block).toContain('the order of work that a get of the milestone lists');
   });
 });

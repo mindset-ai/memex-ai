@@ -16,7 +16,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_DONE_CODE } from "@memex/shared";
 import { sqlClient } from "../../db/connection.js";
 import type { RequestCtx } from "../mutate.js";
-import { updateDocStatus } from "../documents.js";
+import { restoreDoc, updateDocStatus } from "../documents.js";
 import { createIssue } from "../issues.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import {
@@ -199,6 +199,24 @@ describe("getMilestone on a Done milestone (dec-10)", () => {
     expect(after.sinceDone.text).toBe(
       `Since Done: ${fixture.s.delivered.handle} reopened · issue-${raised.seq} raised on ${fixture.s.added.handle}`,
     );
+  });
+});
+
+// spec-603 t-8 (spec-591 issue-11): restoring an archived member after Mark done brings a
+// live, not-Done Spec back into the Done milestone; the Since Done flag names it, as it
+// names a reopen, so the change is seen before the milestone is reopened.
+describe("a member restored after Done (spec-603)", () => {
+  it("is flagged Since Done as reopened, with why", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6");
+    const fixture = await doneMilestone("restored");
+    expect((await read(fixture.ms.id)).done!.sinceDone.total).toBe(0);
+    await restoreDoc(fx.memexId, fixture.s.wontDo.id, ctx);
+    const since = (await read(fixture.ms.id)).done!.sinceDone;
+    expect(since.reopened).toEqual([
+      expect.objectContaining({ spec: fixture.s.wontDo.handle, reason: "restored from the archive", byName: fx.actor.name }),
+    ]);
+    expect(since.total).toBe(1);
+    expect(since.text).toBe(`Since Done: ${fixture.s.wontDo.handle} reopened`);
   });
 });
 

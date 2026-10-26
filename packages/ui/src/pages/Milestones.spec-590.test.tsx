@@ -94,7 +94,11 @@ vi.mock('../api/org', () => ({
     { userId: 'u-ada', email: 'ada@example.test', name: 'Ada Quill', role: 'member', joinedAt: '2026-01-01' },
   ]),
 }));
-vi.mock('../api/docs', () => ({ fetchMemexTags: vi.fn().mockResolvedValue([]) }));
+vi.mock('../api/docs', () => ({
+  fetchMemexTags: vi.fn().mockResolvedValue([]),
+  // spec-603 t-9: the New milestone dialog reads the catalogue with its bindings.
+  fetchMemexTagsWithCounts: vi.fn().mockResolvedValue([]),
+}));
 
 import { Milestones } from './Milestones';
 import { MilestonesDisabledError } from '../api/milestones';

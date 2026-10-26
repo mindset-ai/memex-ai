@@ -23,7 +23,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createMilestone, type CreatedMilestone } from '../../api/milestones';
-import { fetchMemexTags } from '../../api/docs';
+import { fetchMemexTagsWithCounts } from '../../api/docs';
 import { listTeamMembersApi } from '../../api/org';
 import type { Tag } from '../../api/types';
 import { useAuth } from '../AuthContext';
@@ -83,7 +83,10 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
   const { token, user } = useAuth();
   const { tagGroup } = useMilestonesSwitch();
   const roster = useLoadable(() => listTeamMembersApi(token), token);
-  const catalogue = useLoadable(fetchMemexTags, token);
+  // spec-603 t-9 (spec-591 issue-13): the catalogue WITH each tag's milestone binding, so a
+  // tag a Done or archived milestone holds — neither is on the Priorities list that
+  // `boundTagIds` comes from — reads as held, never as an existing tag to bind.
+  const catalogue = useLoadable(fetchMemexTagsWithCounts, token);
   const [values, setValues] = useState<FormValues>({
     title: '',
     ownerUserId: user?.id ?? '',
@@ -107,8 +110,16 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
         : catalogue.data.filter((t) => t.scope !== null && sameText(t.scope, tagGroup)),
     [catalogue, tagGroup],
   );
-  const group = { groupTags, boundTagIds };
-  const freeTags = (groupTags ?? []).filter((t) => !boundTagIds.has(t.id));
+  const held = useMemo<ReadonlySet<string>>(
+    () =>
+      new Set([
+        ...boundTagIds,
+        ...(catalogue.status === 'ready' ? catalogue.data.filter((t) => t.milestone !== null).map((t) => t.id) : []),
+      ]),
+    [boundTagIds, catalogue],
+  );
+  const group = { groupTags, boundTagIds: held };
+  const freeTags = (groupTags ?? []).filter((t) => !held.has(t.id));
 
   // The people offered: the roster, plus the current person, who is always offered as
   // owner even before the roster arrives.

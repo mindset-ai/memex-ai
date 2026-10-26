@@ -19,7 +19,7 @@ import {
 } from "./spec-reopen.js";
 import { resolveActorColumns } from "./actor.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "./archived-docs.js";
-import { refuseGenericMilestoneArchive } from "./milestones/archive-guard.js";
+import { refuseGenericMilestoneArchive, refuseGenericMilestoneWrite } from "./milestones/archive-guard.js";
 // spec-591 dec-8 — a member Spec's archive / restore is milestone history. See the
 // std-51 note on archiveDoc below.
 import { archiveChangeKeys, recordSpecArchiveChange, type ArchiveVia } from "./milestones/archive-history.js";
@@ -1163,6 +1163,7 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  await refuseGenericMilestoneWrite(memexId, doc, "title");
 
   return mutate(
     {},
@@ -1627,6 +1628,7 @@ export async function updateDocStatus(
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  await refuseGenericMilestoneWrite(memexId, doc, "status");
 
   // spec-449 dec-3: Standards have no status lifecycle — a Standard is in force
   // the moment it exists (born 'approved'; see createDocDraft / createStandard).

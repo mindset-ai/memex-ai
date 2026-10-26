@@ -286,7 +286,12 @@ interface Plan {
 function milestoneRefusal(m: MilestoneState, act: Act): Error | null {
   if (act === "unpause") return null;
   if (m.archived) {
-    return new ValidationError(`${m.handle} is archived, so it can't be paused. Restore it first.`, MILESTONE_ARCHIVED_CODE);
+    // spec-603 t-8 (spec-592 issue-4): a milestone has no restore (archive-guard.ts), so the
+    // refusal says why and asks nothing a person cannot do.
+    return new ValidationError(
+      `${m.handle} is archived, so it can't be paused: an archived milestone is kept as it was.`,
+      MILESTONE_ARCHIVED_CODE,
+    );
   }
   if (m.stage === "done") {
     return new ConflictError(`${m.handle} is Done, so it can't be paused. Reopen it first.`, MILESTONE_DONE_CODE);
@@ -507,7 +512,7 @@ async function runAct(
 /**
  * Pause a milestone, with a reason, and optionally the member Specs named in `specs`
  * (dec-3, dec-5). Refused on a Done milestone ("Reopen it first", 409 MILESTONE_DONE_CODE)
- * and an archived one ("Restore it first", 400 MILESTONE_ARCHIVED_CODE). Pausing a paused
+ * and an archived one ("kept as it was", 400 MILESTONE_ARCHIVED_CODE). Pausing a paused
  * milestone keeps its paused_at and writes a new `paused` row (dec-6's "Pause them").
  */
 export async function pauseMilestone(

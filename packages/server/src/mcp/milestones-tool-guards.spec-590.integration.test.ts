@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { MILESTONE_ASSIGNEES_MAX } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { documents, memexes, orgDiscordWebhooks } from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
@@ -161,12 +162,17 @@ describe("owner and assignee emails are not an account oracle (std-7)", () => {
     expect(outsideAssignee).toBe(unknownAssignee);
   });
 
-  it("the assignee list is capped in the schema", () => {
+  // spec-603 t-8 (spec-590 issue-15): the same cap as REST (MILESTONE_ASSIGNEES_MAX), so a
+  // milestone given more than 50 assignees on the page can still have its list replaced
+  // over MCP.
+  it("the assignee list is capped in the schema, at the cap REST uses", () => {
     tagAc(AC(2));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6");
     const spec = toolSpecs.find((s) => s.name === "milestone")!;
     const field = spec.schema.assignees as unknown as { safeParse: (v: unknown) => { success: boolean } };
-    expect(field.safeParse(Array.from({ length: 50 }, (_, i) => `p${i}@example.com`)).success).toBe(true);
-    expect(field.safeParse(Array.from({ length: 51 }, (_, i) => `p${i}@example.com`)).success).toBe(false);
+    const emails = (n: number) => Array.from({ length: n }, (_, i) => `p${i}@example.com`);
+    expect(field.safeParse(emails(MILESTONE_ASSIGNEES_MAX)).success).toBe(true);
+    expect(field.safeParse(emails(MILESTONE_ASSIGNEES_MAX + 1)).success).toBe(false);
   });
 });
 

@@ -864,6 +864,28 @@ describe("adding a need section", () => {
   });
 });
 
+// spec-603 t-8 (spec-590 issue-16): the generic document title / status routes act on any
+// document by id. A milestone's title is changed through its own update (which announces
+// it on the milestone's stream), and a milestone has no document status of its own: both
+// generic writes refuse it.
+describe("POST /docs/:id/title and /status on a milestone (spec-603)", () => {
+  const AC_6 = "mindset-prod/memex-building-itself/specs/spec-603/acs/ac-6";
+
+  it("refuses both, writing nothing", async () => {
+    tagAc(AC_6);
+    const ms = await createMs(home, owner);
+    const before = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    const title = await call(owner, "POST", at(home, `/docs/${ms.id}/title`), { title: "Renamed around the milestone" });
+    const status = await call(owner, "POST", at(home, `/docs/${ms.id}/status`), { status: "done" });
+    expect([title.status, status.status]).toEqual([400, 400]);
+    expect((await json(title)).error).toContain(ms.handle);
+    const after = await json(await call(owner, "GET", at(home, `/milestones/${ms.handle}`)));
+    expect(after.title).toBe(before.title);
+    const [doc] = await db.select({ status: documents.status }).from(documents).where(eq(documents.id, ms.id));
+    expect(doc!.status).not.toBe("done");
+  });
+});
+
 // spec-603 t-4 (dec-1, ac-7): PATCH carries expectedRevision; a stale one is a 409 with
 // its code and writes nothing; the page read returns the revision to send.
 describe("PATCH /milestones/:handle — expectedRevision (spec-603)", () => {
