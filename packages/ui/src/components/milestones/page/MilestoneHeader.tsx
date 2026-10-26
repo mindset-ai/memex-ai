@@ -28,6 +28,7 @@ import {
   type MilestonePerson,
   type MilestoneUpdate,
 } from '../../../api/milestones';
+import { updateMilestoneList } from '../../../api/milestoneListWrite';
 import { listTeamMembersApi } from '../../../api/org';
 import { useAuth } from '../../AuthContext';
 import { PeoplePicker, type PickerPerson } from '../../PeoplePicker';
@@ -73,27 +74,41 @@ const peopleOf = (m: MilestoneDetail): People => ({
  * stale for a while, and a second quick edit built on it would bring back a person just
  * removed, or drop one just added (as MilestoneReferences does for its list). The
  * server's people win whenever no write is in flight; a refused write rolls back.
+ *
+ * spec-603 dec-1 (spec-590 issue-13): every write carries the revision the people were
+ * read at. On a conflict (someone changed the milestone meanwhile) updateMilestoneList
+ * re-reads it and re-applies only THIS edit to the fresh people, so an assignee someone
+ * else just added is kept.
  */
 function useHeaderPeople(milestone: MilestoneDetail, onChanged: () => void) {
   const [people, setPeople] = useState<People>(() => peopleOf(milestone));
+  const revisionRef = useRef(milestone.revision);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!savingRef.current) setPeople(peopleOf(milestone));
+    if (savingRef.current) return;
+    setPeople(peopleOf(milestone));
+    revisionRef.current = milestone.revision;
   }, [milestone]);
 
   const write = useCallback(
-    async (next: People, patch: MilestoneUpdate) => {
+    async (edit: (from: People) => People, patch: (people: People) => MilestoneUpdate) => {
       if (savingRef.current) return;
       const before = people;
       savingRef.current = true;
       setSaving(true);
       setError(null);
-      setPeople(next);
+      setPeople(edit(people));
       try {
-        await updateMilestone(milestone.handle, patch);
+        const { updated, value } = await updateMilestoneList(
+          milestone.handle,
+          { revision: revisionRef.current, value: people },
+          { apply: edit, read: peopleOf, patch },
+        );
+        setPeople(value);
+        revisionRef.current = updated.revision;
         onChanged();
       } catch (err) {
         setPeople(before);
@@ -184,16 +199,28 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
-    if (picked) void write({ ...people, owner: [picked] }, { ownerUserId: picked.userId });
+    if (picked) void write((from) => ({ ...from, owner: [picked] }), () => ({ ownerUserId: picked.userId }));
   };
   const saveAssignees = (next: readonly PickerPerson[]) => {
     if (next.length > MILESTONE_ASSIGNEES_MAX) {
       setError(`A milestone has at most ${MILESTONE_ASSIGNEES_MAX} assignees.`);
       return;
     }
-    // Keep each person as held (the chip's "(no longer a member)" is display only).
-    const kept = next.map((p) => assignees.find((a) => a.userId === p.userId) ?? p);
-    void write({ ...people, assignees: kept }, { assigneeUserIds: kept.map((p) => p.userId) });
+    // THIS edit as a difference from what was shown, so on a re-read it applies to the
+    // fresh list (spec-603): who was added, who was removed. Each person is kept as held
+    // (the chip's "(no longer a member)" is display only).
+    const nextIds = new Set(next.map((p) => p.userId));
+    const shownIds = new Set(assignees.map((a) => a.userId));
+    const added = next.filter((p) => !shownIds.has(p.userId));
+    const removed = new Set(assignees.filter((a) => !nextIds.has(a.userId)).map((a) => a.userId));
+    void write(
+      (from) => {
+        const kept = from.assignees.filter((a) => !removed.has(a.userId));
+        const keptIds = new Set(kept.map((a) => a.userId));
+        return { ...from, assignees: [...kept, ...added.filter((p) => !keptIds.has(p.userId))] };
+      },
+      (p) => ({ assigneeUserIds: p.assignees.map((a) => a.userId) }),
+    );
   };
 
   return (

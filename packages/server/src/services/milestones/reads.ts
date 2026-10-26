@@ -285,6 +285,8 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "s
   archivedAt: Date | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
+  /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
+  revision: number;
   acs: MilestoneAcView[];
   /** Board order: board_key by bytes, then id (compareBoardOrder). */
   specs: MilestoneSpecView[];
@@ -407,6 +409,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     ),
     sections: parts.sections,
     references: head.references,
+    revision: head.revision,
     acs,
     specs,
     originalPlan: toOriginalPlanView(head),
@@ -446,6 +449,7 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       startedAt: milestones.startedAt,
       originalPlan: milestones.originalPlan,
       references: milestones.references,
+      revision: milestones.revision,
       doneAt: milestones.doneAt,
       doneRecord: milestones.doneRecord,
       pausedAt: documents.pausedAt,

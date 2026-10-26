@@ -33,7 +33,7 @@ const ref = (label: string, url: string, note?: string): MilestoneReference => (
 });
 
 function renderRefs(references: MilestoneReference[] = [], canWrite = true, onChanged = vi.fn()) {
-  render(<MilestoneReferences handle="ms-4" references={references} canWrite={canWrite} onChanged={onChanged} />);
+  render(<MilestoneReferences handle="ms-4" references={references} revision={0} canWrite={canWrite} onChanged={onChanged} />);
   return { onChanged };
 }
 
@@ -151,6 +151,7 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', {
+        expectedRevision: 0,
       references: [existing, { kind: 'document', label: 'Google Doc', url: doc }],
     });
     expect(screen.queryByTestId('milestone-reference-new')).toBeNull();
@@ -174,6 +175,7 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     await user.click(within(row).getByRole('button', { name: 'Add' }));
     await waitFor(() =>
       expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', {
+        expectedRevision: 0,
         references: [{ kind: 'link', label: 'Depot survey notes', url: 'https://example.test/lantern/depot-survey-2' }],
       }),
     );
@@ -206,6 +208,7 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     await user.click(within(row).getByRole('button', { name: 'Add' }));
     await waitFor(() =>
       expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', {
+        expectedRevision: 0,
         references: [{ kind: 'claude_artifact', label: 'research', url: 'https://example.test/research.md' }],
       }),
     );
@@ -250,6 +253,7 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     await user.type(note, 'Story one.{Enter}');
     await waitFor(() =>
       expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', {
+        expectedRevision: 0,
         references: [{ kind: 'link', label: 'proto', url: 'https://example.test/proto', note: 'Story one.' }],
       }),
     );
@@ -435,7 +439,7 @@ describe('removing and the cap', () => {
     let resolveFirst: (v: unknown) => void = () => {};
     api.updateMilestone
       .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
-      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'] });
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'], revision: 2 });
     const a = ref('Alpha', 'https://example.test/a');
     const b = ref('Bravo', 'https://example.test/b');
     const c = ref('Charlie', 'https://example.test/c');
@@ -447,13 +451,14 @@ describe('removing and the cap', () => {
     // While the first write is in flight, every reference write is held back.
     expect(screen.getByRole('button', { name: 'Remove reference Bravo' })).toBeDisabled();
     expect(screen.getByRole('button', { name: ADD_REFERENCE })).toBeDisabled();
-    resolveFirst({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'] });
+    resolveFirst({ id: 'id-4', handle: 'ms-4', title: 'T', changed: ['references'], revision: 1 });
     await waitFor(() => expect(screen.queryByText('Alpha')).toBeNull());
 
     await user.click(screen.getByRole('button', { name: 'Remove reference Bravo' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
-    expect(api.updateMilestone).toHaveBeenNthCalledWith(1, 'ms-4', { references: [b, c] });
-    expect(api.updateMilestone).toHaveBeenNthCalledWith(2, 'ms-4', { references: [c] });
+    // spec-603: the second write builds on the revision the first one returned.
+    expect(api.updateMilestone).toHaveBeenNthCalledWith(1, 'ms-4', { references: [b, c], expectedRevision: 0 });
+    expect(api.updateMilestone).toHaveBeenNthCalledWith(2, 'ms-4', { references: [c], expectedRevision: 1 });
   });
 
   it('stops offering "+ Add a reference" at 50, saying why (ac-17)', () => {

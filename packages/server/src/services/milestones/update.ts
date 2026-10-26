@@ -29,7 +29,8 @@ import {
   type MilestoneEventInsert,
   type MilestoneReference,
 } from "../../db/schema.js";
-import { ValidationError } from "../../types/errors.js";
+import { MILESTONE_STALE_REVISION_CODE } from "@memex/shared";
+import { ConflictError, ValidationError } from "../../types/errors.js";
 import { actorName } from "../actor.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
@@ -44,6 +45,13 @@ export interface MilestoneUpdate {
   /** `YYYY-MM-DD`, or null to clear (refused once started). */
   readonly targetDate?: string | null;
   readonly references?: readonly MilestoneReference[];
+  /**
+   * spec-603 dec-1: the revision this update was built on. When given and no longer the
+   * milestone's, the update is refused (409, MILESTONE_STALE_REVISION_CODE) and writes
+   * nothing: references and assignees are whole lists, so a writer who has not seen
+   * another's change would otherwise erase it. Omitted: last write wins, as before.
+   */
+  readonly expectedRevision?: number;
 }
 
 export type MilestoneField = "title" | "owner" | "assignees" | "target" | "references";
@@ -54,9 +62,12 @@ export interface MilestoneUpdated {
   readonly title: string;
   /** The fields whose value actually changed. */
   readonly changed: readonly MilestoneField[];
+  /** The milestone's revision after this update: bumped only when something changed. */
+  readonly revision: number;
 }
 
 interface CleanPatch {
+  readonly expectedRevision?: number;
   readonly title?: string;
   readonly ownerIds?: string[];
   readonly assigneeIds?: string[];
@@ -64,7 +75,15 @@ interface CleanPatch {
   readonly references?: MilestoneReference[];
 }
 
-const UPDATE_KEYS = new Set(["title", "ownerUserId", "assigneeUserIds", "targetDate", "references"]);
+const UPDATE_KEYS = new Set(["title", "ownerUserId", "assigneeUserIds", "targetDate", "references", "expectedRevision"]);
+
+/** spec-603 dec-1: a revision is a non-negative integer; anything else is refused by name. */
+function validateExpectedRevision(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new ValidationError("expectedRevision must be the milestone's revision: a whole number, 0 or more");
+  }
+  return value;
+}
 
 /** Shape-check the patch: known keys only, at least one, each valid. Throws; writes nothing. */
 function cleanPatch(raw: unknown): CleanPatch {
@@ -79,9 +98,14 @@ function cleanPatch(raw: unknown): CleanPatch {
   }
   const unknownKey = keys.find((k) => !UPDATE_KEYS.has(k));
   if (unknownKey) throw new ValidationError(`A milestone update does not take "${unknownKey}"`);
-  if (keys.length === 0) throw new ValidationError("Nothing to update: name at least one field");
+  // expectedRevision is a precondition, not a field: it alone updates nothing.
+  if (keys.filter((k) => k !== "expectedRevision").length === 0) {
+    throw new ValidationError("Nothing to update: name at least one field");
+  }
+  // `in`, not `!== undefined`: an explicit null is a malformed revision, not an absent one.
   const p = raw as MilestoneUpdate;
   return {
+    ...("expectedRevision" in p ? { expectedRevision: validateExpectedRevision(p.expectedRevision) } : {}),
     ...(p.title !== undefined ? { title: validateTitle(p.title) } : {}),
     ...(p.ownerUserId !== undefined ? { ownerIds: normaliseOwner(p.ownerUserId) } : {}),
     ...(p.assigneeUserIds !== undefined ? { assigneeIds: normaliseUserIds(p.assigneeUserIds, "Assignees") } : {}),
@@ -140,6 +164,14 @@ export async function updateMilestone(
       () =>
         db.transaction(async (tx): Promise<MilestoneUpdated> => {
           const m = await lockMilestone(tx, memexId, handle);
+          // spec-603 dec-1: checked under the row lock, so no write can land between the
+          // check and this one's commit. Before any write [std-53: hoisted].
+          if (clean.expectedRevision !== undefined && clean.expectedRevision !== m.revision) {
+            throw new ConflictError(
+              `${m.handle} has changed since you read it (it is now at revision ${m.revision}, you sent ${clean.expectedRevision}). Read it again and re-apply your change.`,
+              MILESTONE_STALE_REVISION_CODE,
+            );
+          }
           if (clean.targetDate === null && m.startedAt !== null) {
             throw new ValidationError(
               `${m.handle} has started, so its target date can be changed but cannot be cleared.`,
@@ -171,9 +203,6 @@ export async function updateMilestone(
             set.references = clean.references;
             changed.push("references");
           }
-          if (Object.keys(set).length > 0) {
-            await tx.update(milestones).set(set).where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
-          }
           if (assignees) {
             const before = await currentAssignees(tx, m.id);
             if (!sameIds(before, assignees)) {
@@ -197,8 +226,17 @@ export async function updateMilestone(
               changed.push("assignees");
             }
           }
+          // spec-603 dec-1: one write of the row, with the revision bumped, whenever anything
+          // changed (a title or assignees change too, so a list built before it is stale).
+          const revision = changed.length > 0 ? m.revision + 1 : m.revision;
+          if (changed.length > 0) {
+            await tx
+              .update(milestones)
+              .set({ ...set, revision })
+              .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
+          }
           if (events.length > 0) await tx.insert(milestoneEvents).values(events);
-          return { id: m.id, handle: m.handle, title: clean.title ?? m.title, changed };
+          return { id: m.id, handle: m.handle, title: clean.title ?? m.title, changed, revision };
         }),
     );
   });

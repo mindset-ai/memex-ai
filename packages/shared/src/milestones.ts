@@ -142,6 +142,12 @@ export const ARCHIVE_REASON_MAX_LENGTH = 280;
 export const MILESTONE_DONE_CODE = 'milestone_done';
 
 /**
+ * spec-603 dec-1: the code a milestone update built on an older revision is refused with
+ * (a 409). The caller re-reads the milestone and re-applies its change.
+ */
+export const MILESTONE_STALE_REVISION_CODE = 'milestone_stale_revision';
+
+/**
  * spec-592 dec-5: the most member Specs one milestone pause or unpause may name in `specs`
  * (a milestone has a handful; the cap bounds one request, std-39). The server refuses more
  * with MILESTONE_PAUSE_SPECS_CODE; the MCP schema and the page read the same number.
