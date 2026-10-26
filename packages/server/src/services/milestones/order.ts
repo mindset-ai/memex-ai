@@ -39,22 +39,29 @@
 // also filters on memex_id. The Milestones switch is checked first. An absent, archived
 // or other Memex's milestone is the same `Milestone ms-N not found`.
 //
-// LOCKS (std-39 cl-2, cl-8). The milestone row is read, never locked, and no tag-scope
-// advisory lock is taken. Inside the transaction the member Spec rows are locked FOR NO
-// KEY UPDATE in ONE statement ordered by id, BEFORE the membership and keys are re-read
-// and re-checked, so the plan is computed from rows nobody else can move until commit.
+// LOCKS (std-39 cl-2, cl-8). Inside the transaction, in this order: the Memex's tag-scope
+// advisory lock SHARED, then the milestone row (FOR NO KEY UPDATE, spec-591: Mark done
+// holds it while it freezes the record), then the member Spec rows FOR NO KEY UPDATE in
+// ONE statement ordered by id, BEFORE the membership and keys are re-read and re-checked,
+// so the plan is computed from rows nobody else can move until commit. pause.ts's
+// lockAndReplan takes the same order.
 // Why it cannot form a cycle:
 //   - placeSpecs locks its rows FOR NO KEY UPDATE too (spec-590 t-24), also in one
 //     statement ordered by id; the mode conflicts with itself, so they queue, always in
 //     the same order — no cycle.
-//   - the tag path holds ONE Spec row (FOR NO KEY UPDATE), then waits only for the
-//     tag-scope advisory lock, which this write never takes. The holders of that lock
-//     EXCLUSIVE never wait on this write: a rename touches no documents row, Start locks
-//     only its milestones row (which this write does not lock), and createMilestone's FK
-//     checks take KEY SHARE on Specs, which FOR NO KEY UPDATE does not block. That last
-//     point is why the mode is NO KEY UPDATE, not FOR UPDATE (and why t-24 moved
-//     placeSpecs to it as well): with FOR UPDATE, "order holds A and waits for B; the apply holds B and waits for the
-//     advisory lock; the create holds it and waits for KEY SHARE on A" is a cycle.
+//   - the tag-scope lock comes FIRST (spec-603 t-3, spec-591 issue-10). Start and Mark
+//     done take it EXCLUSIVE and then the milestone row; the tag path holds ONE Spec row
+//     and then takes it SHARED. When this write took the milestone row first and the lock
+//     not at all, "order holds M and waits for a Spec row; the tag path holds that row and
+//     waits for the lock; Mark done holds the lock and waits for M" was a cycle. Taking it
+//     shared first, this write never holds M while an exclusive holder wants M, and the
+//     tag path's shared request is compatible with this write's. A shared request queued
+//     behind a waiting exclusive one is a soft edge Postgres's deadlock check reorders,
+//     not a deadlock (pinned in order-deadlock.spec-603.integration.test.ts, both
+//     interleavings).
+//   - createMilestone holds the lock EXCLUSIVE and its FK checks take KEY SHARE on Specs,
+//     which FOR NO KEY UPDATE does not block. That is why the mode is NO KEY UPDATE, not
+//     FOR UPDATE (and why t-24 moved placeSpecs to it as well).
 //   - a phase change or any other single-row writer holds one row — no cycle.
 //   - spec-455's compaction (0165, board_key_compact, run by a Spec insert's trigger)
 //     never waits: it TRIES the Memex's advisory lock and takes the Spec rows NOWAIT, so
@@ -92,6 +99,7 @@ import { documentTags, documents, milestones } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
+import { lockTagScopeShared } from "./tag-binding.js";
 import { assertNotDone, lockMilestone, milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
 
 export interface MilestoneOrdered {
@@ -268,11 +276,11 @@ export async function reorderMilestoneSpecs(
     const actor = await resolveWriteActor(ctx);
     return mutate(ctx, key, () =>
       db.transaction(async (tx): Promise<MilestoneOrdered> => {
-        // The milestone row first (spec-591): Mark done holds it FOR NO KEY UPDATE while it
-        // checks and freezes the record, so an order can't land between that check and its
-        // commit; and a Done milestone is refused under the lock. Lock order: milestone row,
-        // then Spec rows; Mark done locks no Spec row, and the tag path takes only KEY SHARE
-        // on the milestone row (its history FK), which this lock doesn't conflict with.
+        // Lock order (see LOCKS above): the tag-scope lock SHARED, the milestone row, then
+        // the Spec rows. The milestone row (spec-591): Mark done holds it FOR NO KEY UPDATE
+        // while it checks and freezes the record, so an order can't land between that check
+        // and its commit; and a Done milestone is refused under the lock.
+        await lockTagScopeShared(tx, memexId);
         assertNotDone(await lockMilestone(tx, memexId, handle), "the order of its Specs");
         // Lock the members as read, in id order, then re-read under the locks: the list
         // was checked against `seen`, so if membership has changed since, the re-check
