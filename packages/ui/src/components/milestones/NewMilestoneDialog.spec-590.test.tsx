@@ -35,14 +35,15 @@ const listTeamMembersApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/org', () => ({ listTeamMembersApi }));
 
 const catalogue = vi.hoisted(() => [
-  { id: 'tag-free', memexId: 'mx', scope: 'milestone', value: 'harbour', createdAt: '' },
-  { id: 'tag-held', memexId: 'mx', scope: 'milestone', value: 'northwind', createdAt: '' },
-  { id: 'tag-caps', memexId: 'mx', scope: 'Milestone', value: 'quarry', createdAt: '' },
-  { id: 'tag-other', memexId: 'mx', scope: 'priority', value: 'high', createdAt: '' },
-  { id: 'tag-flat', memexId: 'mx', scope: null, value: 'bug', createdAt: '' },
+  { id: 'tag-free', memexId: 'mx', scope: 'milestone', value: 'harbour', createdAt: '', assignedCount: 0, milestone: null },
+  { id: 'tag-held', memexId: 'mx', scope: 'milestone', value: 'northwind', createdAt: '', assignedCount: 0, milestone: null },
+  { id: 'tag-caps', memexId: 'mx', scope: 'Milestone', value: 'quarry', createdAt: '', assignedCount: 0, milestone: null },
+  { id: 'tag-other', memexId: 'mx', scope: 'priority', value: 'high', createdAt: '', assignedCount: 0, milestone: null },
+  { id: 'tag-flat', memexId: 'mx', scope: null, value: 'bug', createdAt: '', assignedCount: 0, milestone: null },
 ]);
 const fetchMemexTags = vi.hoisted(() => vi.fn());
-vi.mock('../../api/docs', () => ({ fetchMemexTags }));
+// spec-603 t-9: the dialog reads the catalogue WITH bindings; same mock, same rows.
+vi.mock('../../api/docs', () => ({ fetchMemexTags, fetchMemexTagsWithCounts: fetchMemexTags }));
 
 vi.mock('../AuthContext', () => ({
   useAuth: () => ({ token: 't', user: { id: 'u-bo', name: 'Bo Lindqvist', email: 'bo@example.test' } }),

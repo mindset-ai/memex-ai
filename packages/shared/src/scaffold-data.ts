@@ -3666,7 +3666,7 @@ export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): strin
     '',
     ...stages,
     '',
-    'It can go back, each time with a reason: Done to Sign off, Sign off to In progress, never to Plan. Every milestone read and write ends with the next step for its stage.',
+    'It can go back, each time with a reason: Done to Sign off, Sign off to In progress, never to Plan. A `get` of a milestone and every `milestone` write end with the next step for its stage; its history, burnup and prompt views and `list` do not.',
     '',
     '## What is for people, and what you can do',
     '',
@@ -3747,7 +3747,7 @@ export const MILESTONE_NEXT_BLOCKS: Readonly<Record<MilestoneStage, GuidanceBloc
   ),
   in_progress: milestoneNextBlock(
     'milestone-next-in-progress',
-    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order this read lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off: ${PEOPLE}.`,
   ),
   sign_off: milestoneNextBlock(
     'milestone-next-sign-off',
