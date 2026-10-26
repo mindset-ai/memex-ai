@@ -272,7 +272,9 @@ milestonesRouter.post("/", async (c) => {
   return c.json(created, 201);
 });
 
-const UPDATE_KEYS = ["title", "ownerUserId", "assigneeUserIds", "targetDate", "references"] as const;
+// spec-603 dec-1: expectedRevision — the service refuses a stale one with 409
+// (MILESTONE_STALE_REVISION_CODE) and validates its shape.
+const UPDATE_KEYS = ["title", "ownerUserId", "assigneeUserIds", "targetDate", "references", "expectedRevision"] as const;
 
 milestonesRouter.patch("/:handle", async (c) => {
   const memexId = await writableMilestonesMemex(c);

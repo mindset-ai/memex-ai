@@ -54,6 +54,7 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     statusText: 'Ready to start',
     sections: [],
     references: [],
+    revision: 0,
     acs: [],
     specs: [memberSpec(11, 'draft'), memberSpec(12, 'specify')],
     originalPlan: null,

@@ -45,6 +45,7 @@ import {
   MILESTONE_SETTINGS_CLASH_CODE,
   MILESTONE_STAGES,
   MILESTONES_DISABLED_CODE,
+  MILESTONE_STALE_REVISION_CODE,
   MOVE_NEEDS_REASON_CODE,
   SCOPE_REASON_EXISTS_CODE,
   type DoneRecord,
@@ -368,6 +369,8 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 's
   archivedAt: string | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
+  /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
+  revision: number;
   acs: MilestoneAcView[];
   /** Board order. */
   specs: MilestoneSpecView[];
@@ -425,6 +428,8 @@ export interface MilestoneUpdate {
   assigneeUserIds?: string[];
   targetDate?: string | null;
   references?: MilestoneReference[];
+  /** spec-603 dec-1: the revision this update was built on; a stale one is a 409. */
+  expectedRevision?: number;
 }
 
 export interface MilestoneUpdated {
@@ -432,6 +437,8 @@ export interface MilestoneUpdated {
   handle: string;
   title: string;
   changed: Array<'title' | 'owner' | 'assignees' | 'target' | 'references'>;
+  /** The milestone's revision after the update. */
+  revision: number;
 }
 
 export interface MilestoneAcWritten {
@@ -611,6 +618,11 @@ export function createMilestone(input: CreateMilestoneInput): Promise<CreatedMil
 
 export function updateMilestone(handle: string, patch: MilestoneUpdate): Promise<MilestoneUpdated> {
   return send<MilestoneUpdated>(one(handle), 'PATCH', patch);
+}
+
+/** spec-603 dec-1: the update was built on an older revision; nothing was written. */
+export function isStaleRevision(err: unknown): boolean {
+  return err instanceof ApiError && err.code === MILESTONE_STALE_REVISION_CODE;
 }
 
 export function addMilestoneAc(handle: string, statement: string): Promise<MilestoneAcWritten> {

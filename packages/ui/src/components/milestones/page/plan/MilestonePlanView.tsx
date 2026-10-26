@@ -58,6 +58,7 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
           <MilestoneReferences
             handle={milestone.handle}
             references={milestone.references}
+            revision={milestone.revision}
             canWrite={canWrite}
             onChanged={onChanged}
           />

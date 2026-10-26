@@ -442,6 +442,8 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     `Milestone ${m.handle} "${m.title}" · ${stageLabel(m.stage)} · tag ${m.tag.scope ? `${m.tag.scope}::` : ""}${m.tag.value}`,
     `Owner: ${personName(m.owner)} · Assignees: ${assignees}`,
     `Status: ${m.statusText} · ${m.targetLabel}`,
+    // spec-603 dec-1: what milestone(verb: "update") takes as expectedRevision.
+    `Revision: ${m.revision}`,
     ...(m.time ? [`Time: ${m.time.text}`] : []),
     ...(m.planWarning ? [`Warning: ${m.planWarning.text}`] : []),
     ...stageHeadLines(m),

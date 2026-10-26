@@ -4600,6 +4600,9 @@ export const milestones = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
     originalPlan: jsonb("original_plan").$type<MilestoneOriginalPlan>(),
     references: jsonb("references").$type<MilestoneReference[]>().notNull().default([]),
+    // spec-603 dec-1 (0177): bumped by every milestone update that changes something; an
+    // update built on an older one is refused (409), so whole-list writes can't erase.
+    revision: integer("revision").notNull().default(0),
     // spec-591 dec-10 (0171): the current completion — when, and the frozen record. Set
     // together by Mark done, only while stage = 'done'; cleared by reopen (dec-9). Earlier
     // completions live in their stage_changed rows. The record's shape is @memex/shared's

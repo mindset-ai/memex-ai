@@ -55,6 +55,8 @@ export interface LockedMilestone {
   readonly stage: MilestoneStage;
   readonly rankKey: string;
   readonly startedAt: Date | null;
+  /** spec-603 dec-1: read under the lock, so update.ts's expectedRevision check is exact. */
+  readonly revision: number;
 }
 
 /** One message for every handle that does not resolve, so nothing about why leaks (std-7). */
@@ -82,6 +84,7 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
       stage: milestones.stage,
       rankKey: milestones.rankKey,
       startedAt: milestones.startedAt,
+      revision: milestones.revision,
     })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
