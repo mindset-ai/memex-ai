@@ -3674,6 +3674,8 @@ export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): strin
     '',
     `Everything else is a verb of the \`milestone\` tool (${verbs.join(', ')}); its description says what each takes. The need is written with \`section\` on the milestone's ref, as on a Spec. Read a milestone with \`get\` on its ref (views: ${views.join(', ')}) and list them with \`list({ of: 'milestones', memex, stage? })\`. Use the \`burnup\` view for a milestone review, and in Plan the \`prompt\` view gives the page's prompt for planning its Specs.`,
     '',
+    "Assignees and references are whole lists, so an update replaces them. Pass the Revision your last `get` showed as `expectedRevision`: if someone changed the milestone since, the update is refused and nothing is written. Then `get` it again and re-apply only your change to the fresh list.",
+    '',
     '## Membership is the tag',
     '',
     "A Spec is in a milestone exactly when it carries the milestone's tag: add it with `spec({ verb: 'update', ref, tags })`, remove the tag to take it out. A Spec is in one milestone at most, so giving it another milestone's tag moves it out of the first. If a Spec that fits is already in another milestone, name both and leave the move to a person on the milestone page, where the reason is recorded.",

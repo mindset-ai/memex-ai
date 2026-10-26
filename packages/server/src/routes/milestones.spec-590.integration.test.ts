@@ -885,3 +885,36 @@ describe("POST /docs/:id/title and /status on a milestone (spec-603)", () => {
     expect(doc!.status).not.toBe("done");
   });
 });
+
+// spec-603 t-4 (dec-1, ac-7): PATCH carries expectedRevision; a stale one is a 409 with
+// its code and writes nothing; the page read returns the revision to send.
+describe("PATCH /milestones/:handle — expectedRevision (spec-603)", () => {
+  const AC_7 = "mindset-prod/memex-building-itself/specs/spec-603/acs/ac-7";
+  const link = (label: string) => ({ kind: "link", label, url: `https://example.com/${label}` });
+
+  it("returns the revision on read, bumps it on a write, and refuses a stale one with 409", async () => {
+    tagAc(AC_7);
+    const ms = await createMs(home, owner);
+    const path = at(home, `/milestones/${ms.handle}`);
+    expect((await json(await call(owner, "GET", path))).revision).toBe(0);
+
+    const ok = await call(owner, "PATCH", path, { references: [link("r1")], expectedRevision: 0 });
+    expect(ok.status).toBe(200);
+    expect((await json(ok)).revision).toBe(1);
+
+    const stale = await call(member, "PATCH", path, { references: [], expectedRevision: 0 });
+    expect(stale.status).toBe(409);
+    expect((await json(stale)).code).toBe("milestone_stale_revision");
+
+    const after = await json(await call(owner, "GET", path));
+    expect(after.revision).toBe(1);
+    expect(after.references).toEqual([link("r1")]);
+  });
+
+  it("refuses a malformed expectedRevision with 400", async () => {
+    tagAc(AC_7);
+    const ms = await createMs(home, owner);
+    const res = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "x", expectedRevision: "1" });
+    expect(res.status).toBe(400);
+  });
+});

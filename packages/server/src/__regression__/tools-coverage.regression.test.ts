@@ -61,6 +61,9 @@ const MCP_ONLY = new Set<string>([
   // so adding these would duplicate context and bloat the prompt.
   "list_docs",
   "get_doc",
+  // spec-590 dec-7 / ac-20: no in-app agent surface for milestones. spec-603 t-1
+  // keeps `milestone` off every in-app definition (agent/tools.ts IN_APP_EXCLUDED_TOOLS).
+  "milestone",
 ]);
 
 const AGENT_ONLY_NON_UI = new Set<string>([

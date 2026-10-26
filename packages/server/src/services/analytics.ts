@@ -924,7 +924,7 @@ export async function specAcVerificationForBriefs(
     return ref ? [{ ref, changedAt: new Date(r.changedAt as string | Date).toISOString() }] : [];
   });
 
-  const rows = await rollupByRef(reader, [...prefixOf.values()], retiredRefs, revised);
+  const rows = await rollupByRef(reader, memexId, [...prefixOf.values()], retiredRefs, revised);
   tallyRollup(out, prefixOf, rows, activeOf);
   return out;
 }
@@ -945,9 +945,13 @@ async function specAcUidPrefixes(
   return new Map(rows.map((r) => [r.id, `${r.ns}/${r.mx}/specs/${r.handle}/acs/`]));
 }
 
-/** Per subject_ref: any latest fail/error, and any counting pass, under the given prefixes. */
+/** Per subject_ref: any latest fail/error, and any counting pass, under the given prefixes.
+ *  spec-603 t-2 (spec-591 issue-9): `memex_id` is an explicit predicate, as in acs.ts —
+ *  `LIKE ANY(...)` gets no btree range of its own, so without it this read scanned every
+ *  tenant's rows; with it the (memex_id, subject_ref) index bounds it to one Memex. */
 async function rollupByRef(
   reader: VerificationReader,
+  memexId: string,
   prefixes: readonly string[],
   retiredRefs: readonly string[],
   revised: ReadonlyArray<{ ref: string; changedAt: string }>,
@@ -972,7 +976,7 @@ async function rollupByRef(
       ${passCounts} AS "hasPass"
     FROM test_event_latest t
     ${revisedJoin}
-    WHERE t.subject_ref LIKE ANY(${sql.param(patterns)}::text[]) ${excludeRetired}
+    WHERE t.memex_id = ${memexId} AND t.subject_ref LIKE ANY(${sql.param(patterns)}::text[]) ${excludeRetired}
     GROUP BY t.subject_ref
   `)) as unknown as Array<{ ref: string; hasFail: boolean; hasPass: boolean }>;
 }

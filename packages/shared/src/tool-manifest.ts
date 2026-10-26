@@ -418,12 +418,12 @@ const TOOL_MANIFEST_ENTRIES = [
     name: 'milestone',
     summary:
       "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
-    // onto the in-app creation agent, so agent/tools.ts CREATION_EXCLUDED_TOOLS
-    // keeps this one off it: this Spec adds no in-app agent surface for milestones
-    // (dec-7, ac-20).
+    // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
+    // keeps this one off it, and off every other in-app surface (spec-603 t-1):
+    // this Spec adds no in-app agent surface for milestones (dec-7, ac-20).
     group: 'planning',
     resource: 'milestone',
     // spec-598 dec-7: the milestones topic explains this tool; the reference check covers it.

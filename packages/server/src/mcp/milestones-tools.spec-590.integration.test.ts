@@ -623,3 +623,40 @@ describe("archive, the tag_delete wording and the search kind", () => {
     expect(kind.safeParse("milestone").success).toBe(true);
   });
 });
+
+// spec-603 t-4 (dec-1, ac-7): over MCP, `get` names the milestone's revision and `update`
+// takes expectedRevision; a stale one is refused naming the conflict and writes nothing.
+describe("milestone update — expectedRevision (spec-603)", () => {
+  const AC_7 = "mindset-prod/memex-building-itself/specs/spec-603/acs/ac-7";
+
+  it("get names the revision; a matching expectedRevision writes; a stale one is refused", async () => {
+    tagAc(AC_7);
+    const created = expectOk(
+      await call(on.actor.id, "milestone", {
+        verb: "create",
+        memex: memexOf(onSlugs),
+        title: "Revision over MCP",
+        owner: actorEmail,
+        tag: { kind: "new", value: "revision-over-mcp" },
+      }),
+    );
+    const ref = created.match(new RegExp(`ref: (${memexOf(onSlugs)}/milestones/ms-\\d+) created`))![1];
+    const revisionOf = async () => {
+      const t = expectOk(await call(on.actor.id, "get", { ref }));
+      const m = t.match(/Revision: (\d+)/);
+      expect(m, t).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(await revisionOf()).toBe(0);
+
+    const link = { kind: "link", label: "R1", url: "https://example.com/r1" };
+    const ok = expectOk(await call(on.actor.id, "milestone", { verb: "update", ref, references: [link], expectedRevision: 0 }));
+    expect(ok).toContain("updated: references");
+    expect(ok).toContain("revision 1");
+    expect(await revisionOf()).toBe(1);
+
+    const stale = await call(on.actor.id, "milestone", { verb: "update", ref, references: [], expectedRevision: 0 });
+    expectRefused(stale, "has changed since you read it", "revision 1");
+    expect(expectOk(await call(on.actor.id, "get", { ref }))).toContain("R1");
+  });
+});

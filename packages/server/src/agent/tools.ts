@@ -633,6 +633,7 @@ export function getToolDefinitions(opts?: {
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
+    .filter((s) => isToolAvailableInApp(s.name))
     .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
     .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
@@ -693,13 +694,22 @@ export function isScaffoldModeTool(name: string): boolean {
 // explicitly rather than via the planning/specify predicate below.
 const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 
-// spec-590 (t-12 follow-up, Will's call 2026-10-21): tools whose manifest group
-// would admit them to the creation surface but which sit outside its job. The
-// creation agent writes one Spec. `milestone` is a planning tool (its group says
-// so, for the Init Prompt's heading), yet managing milestones is not authoring a
-// Spec, and spec-590 adds no in-app agent surface for milestones (dec-7, ac-20).
-// Pinned in tools.creation-surface.spec-590.test.ts.
-const CREATION_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
+// spec-590 (dec-7, ac-20): tools that no in-app agent is offered or may run,
+// whatever its mode — MCP keeps them. `milestone` is a planning tool (its group
+// says so, for the Init Prompt's heading), yet spec-590 adds no in-app agent
+// surface for milestones. spec-590 applied this to the creation surface only;
+// spec-603 t-1 (spec-590 issue-12) extends it to every in-app definition and to
+// /llm/tools/execute. Pinned in tools.creation-surface.spec-590.test.ts and
+// tools.in-app-surface.spec-603.test.ts.
+const IN_APP_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
+
+/** spec-603 t-1: may an in-app agent run this tool at all? False for a tool in
+ *  IN_APP_EXCLUDED_TOOLS, on every path (bound Spec agent, scoped modes, creation).
+ *  /llm/tools/execute consults it so a hand-crafted call cannot run what the
+ *  definitions never offer. */
+export function isToolAvailableInApp(name: string): boolean {
+  return !IN_APP_EXCLUDED_TOOLS.has(name);
+}
 
 // spec-589 t-3 (review MEDIUM-1): single VERBS kept off the creation surface while
 // the rest of their tool stays on it. The creation agent authors one new Spec;
@@ -746,12 +756,12 @@ function withoutCreationExcludedVerbs(tool: Tool): Tool {
  *  ac(verb: "link") out of the 'build' group), plus the read tools above.
  *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
- *  authors a Spec's plan, it does not run the build. CREATION_EXCLUDED_TOOLS
+ *  authors a Spec's plan, it does not run the build. IN_APP_EXCLUDED_TOOLS
  *  names the tools kept off regardless of group (spec-590: `milestone`). */
 function creationServerToolNames(): Set<string> {
   const names = new Set<string>();
   for (const entry of toolManifest) {
-    if (CREATION_EXCLUDED_TOOLS.has(entry.name)) continue;
+    if (!isToolAvailableInApp(entry.name)) continue;
     if (
       entry.group === "planning" ||
       // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode

@@ -34,8 +34,8 @@ export async function refuseGenericMilestoneArchive(
 
 /**
  * spec-603 t-8 (spec-590 issue-16): the generic title / status writes refuse a milestone too.
- * A milestone's title is changed by its own update (which announces it on the milestone's
- * stream), and a milestone has no document status of its own (its
+ * A milestone's title is changed by its own update (which bumps its revision and announces
+ * it on the milestone's stream), and a milestone has no document status of its own (its
  * stage lives on the milestones row). Called from INSIDE updateDocTitle / updateDocStatus,
  * so every caller gets the same refusal. Any other document passes.
  */

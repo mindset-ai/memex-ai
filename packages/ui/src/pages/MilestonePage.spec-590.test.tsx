@@ -298,7 +298,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     await user.type(within(owner).getByRole('textbox', { name: 'Filter people' }), 'cy');
     await user.click(await within(owner).findByRole('option', { name: 'Cy Ferrow' }));
 
-    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { ownerUserId: 'u-cy' }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { ownerUserId: 'u-cy', expectedRevision: 0 }));
     await waitFor(() => expect(api.fetchMilestone).toHaveBeenCalledTimes(2));
     // Single mode: the owner is never removed, only replaced. No radios.
     expect(within(owner).queryByRole('button', { name: /^Remove/ })).toBeNull();
@@ -317,7 +317,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
 
     await waitFor(() =>
-      expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'] }),
+      expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'], expectedRevision: 0 }),
     );
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
@@ -331,7 +331,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
 
     const assignees = await screen.findByTestId('milestone-header-assignees');
     await user.click(within(assignees).getByRole('button', { name: 'Remove Bo Tamsin' }));
-    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: [] }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: [], expectedRevision: 0 }));
     const error = await screen.findByTestId('milestone-header-error');
     expect(error).toHaveTextContent('An assignee must be a member of this org');
     // The refused removal is rolled back: Bo is still a chip.
@@ -350,14 +350,16 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     api.fetchMilestone
       .mockResolvedValueOnce(milestoneDetail({ assignees: [person('u-bo', 'Bo Tamsin'), person('u-cy', 'Cy Ferrow')] }))
       .mockReturnValue(new Promise(() => {}));
-    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
+    api.updateMilestone
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'], revision: 1 })
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'], revision: 2 });
     const user = userEvent.setup();
     renderPage();
 
     const assignees = await screen.findByTestId('milestone-header-assignees');
     await user.click(within(assignees).getByRole('button', { name: 'Remove Bo Tamsin' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(1));
-    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-cy'] });
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-cy'], expectedRevision: 0 });
     await waitFor(() =>
       expect(within(assignees).getByRole('button', { name: 'Remove Cy Ferrow' })).not.toBeDisabled(),
     );
@@ -365,13 +367,15 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
 
     await user.click(within(assignees).getByRole('button', { name: 'Remove Cy Ferrow' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
-    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: [] });
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: [], expectedRevision: 1 });
   });
 
   it('two quick adds each build on the last write (ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValueOnce(milestoneDetail()).mockReturnValue(new Promise(() => {}));
-    api.updateMilestone.mockResolvedValue({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'] });
+    api.updateMilestone
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'], revision: 1 })
+      .mockResolvedValueOnce({ id: 'id-4', handle: 'ms-4', title: 'Spring launch', changed: ['assignees'], revision: 2 });
     const user = userEvent.setup();
     renderPage();
 
@@ -380,7 +384,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     await user.click(pill);
     await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(1));
-    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'] });
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy'], expectedRevision: 0 });
     await waitFor(() => expect(pill).not.toHaveAttribute('aria-disabled'));
 
     await user.click(pill);
@@ -388,7 +392,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     expect(within(assignees).queryByRole('option', { name: 'Cy Ferrow' })).toBeNull();
     await user.click(await within(assignees).findByRole('option', { name: 'Ada Quill' }));
     await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
-    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy', 'u-ada'] });
+    expect(api.updateMilestone).toHaveBeenLastCalledWith('ms-4', { assigneeUserIds: ['u-bo', 'u-cy', 'u-ada'], expectedRevision: 1 });
   });
 
   it('shows a departed assignee as a chip, "no longer a member" once the roster is known, and × removes them (ac-2)', async () => {
@@ -412,7 +416,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     expect(assignees).not.toHaveTextContent('Bo Tamsin (no longer a member)');
 
     await user.click(within(assignees).getByRole('button', { name: 'Remove Dee Former (no longer a member)' }));
-    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo'] }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-bo'], expectedRevision: 0 }));
   });
 
   it('adding while a departed assignee is still there shows the server refusal as returned (ac-2)', async () => {
@@ -426,7 +430,7 @@ describe('header edits (the shared people picker, t-30 item 15)', () => {
     await user.click(within(assignees).getByRole('button', { name: 'Edit assignees' }));
     await user.click(await within(assignees).findByRole('option', { name: 'Cy Ferrow' }));
     await waitFor(() =>
-      expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-gone', 'u-cy'] }),
+      expect(api.updateMilestone).toHaveBeenCalledWith('ms-4', { assigneeUserIds: ['u-gone', 'u-cy'], expectedRevision: 0 }),
     );
     expect(await screen.findByTestId('milestone-header-error')).toHaveTextContent('u-gone is not a member of this org');
     // Rolled back: Cy is not left showing as an assignee.

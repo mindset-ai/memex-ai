@@ -289,12 +289,21 @@ function startTrack(
   const phaseRows = own.filter((r) => r.kind === "spec_phase_changed");
   const left = [...own].reverse().find((r) => r.kind === "spec_left");
   const first = scopeRows[0];
-  const memberAtStart = inPlan || (first ? first.kind === "spec_left" || first.kind === "spec_archived" : spec?.member === true);
+  // Its first scope row since Start takes it OUT, so it was in at Start.
+  const leftFirst = first?.kind === "spec_left" || first?.kind === "spec_archived";
+  const memberAtStart = inPlan || (first ? leftFirst : spec?.member === true);
   const hasPhases = phaseRows.length > 0;
   const fallback = spec?.status ?? valueOf(left?.fromValue, "status");
   // Left out of the original plan while a member at Start ⇒ Done before Start: out until it
-  // moves. With no recorded move, the SQL predicate decides (as the progress meters do).
-  const excluded = hasPhases ? memberAtStart && !inPlan : !inPlan && spec?.doneBeforeStart === true;
+  // moves. The plan holds every member counted at Start (lifecycle.ts, specCountedSql), so
+  // whenever history says it was a member at Start — a phase row, or a first scope row that
+  // takes it OUT (spec_left / spec_archived) — that invariant decides. Otherwise (no row
+  // since Start, or it entered after Start by a join or a restore, when it was no member at
+  // Start) the SQL predicate on its live row decides, as the progress meters do. spec-603
+  // t-5 (spec-592 issue-2): once a member-at-Start has left, its live row may be gone (moved
+  // to another Memex) or no longer Done (reopened), and the predicate would count it from
+  // Start until it left.
+  const excluded = hasPhases || leftFirst ? memberAtStart && !inPlan : !inPlan && spec?.doneBeforeStart === true;
   const handle = spec?.handle ?? plan.find((s) => s.id === key)?.handle ?? own[0]?.specHandle ?? key;
   const title = spec?.title ?? valueOf(left?.fromValue, "title");
   const track = { handle, title, phaseRows, cursor: 0, fallback, member: memberAtStart, excluded, open: null, segments: [] };

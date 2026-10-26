@@ -192,7 +192,7 @@ async function peopleByEmail(
 const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   create: ["memex", "title", "owner", "assignees", "target", "tag"],
   // `stage` rides through so the service can refuse it with the sentence that says why.
-  update: ["ref", "title", "owner", "assignees", "target", "references", "stage"],
+  update: ["ref", "title", "owner", "assignees", "target", "references", "expectedRevision", "stage"],
   ac: ["ref", "statement", "covers", "evidence"],
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
@@ -264,6 +264,7 @@ async function updatePatch(memexId: string, input: Record<string, unknown>): Pro
     ...people,
     ...(input.target !== undefined ? { targetDate: input.target as string | null } : {}),
     ...(input.references !== undefined ? { references: input.references as MilestoneReference[] } : {}),
+    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision as number } : {}),
   };
 }
 
@@ -277,7 +278,7 @@ const updateVerb: VerbHandler = async (input, ctx) => {
   const updated = await updateMilestone(reqCtx(ctx), memexId, ref.docHandle, patch);
   ctx.recordTargetDoc?.(memexId, updated.id);
   const what = updated.changed.length > 0 ? `updated: ${updated.changed.join(", ")}` : "unchanged: every value given was already set";
-  return `ref: ${msRef(ref, updated.handle)} ${what}.`;
+  return `ref: ${msRef(ref, updated.handle)} ${what}. Now at revision ${updated.revision}.`;
 };
 
 const minute = (at: Date) => `${new Date(at).toISOString().slice(0, 16)}Z`;
@@ -634,7 +635,7 @@ export const milestonesTools: ToolSpec[] = [
     description:
       "A milestone is one business outcome delivered by several Specs. What it is for, and when to make one: get_information(topic='milestones'). A Spec is in a milestone when it carries the milestone's tag, so it joins with spec(verb: \"update\") tags. Read with list({ of: \"milestones\" }) and get on its ref (views: history, burnup, prompt). Writes, by verb:\n" +
       "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value in the milestone tag group, or one of its tags no other milestone holds.\n" +
-      "  - **update** (ref; title, owner, assignees, target, references): lists replace; target null clears it (refused once started). No stage change.\n" +
+      "  - **update** (ref; title, owner, assignees, target, references, expectedRevision): lists replace, so pass the Revision you read; target null clears it (refused once started). No stage change.\n" +
       "  - **ac** (ref, statement): a milestone ref adds an AC; an AC ref edits it, and new words on an accepted AC withdraw its acceptance. On an AC ref instead: `covers` (Spec refs) replaces the Specs that cover it; `evidence` appends a note. Refused once Done.\n" +
       "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
       "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
@@ -675,6 +676,14 @@ export const milestonesTools: ToolSpec[] = [
         .optional()
         .describe(
           `update: the whole list of references, each {kind, label, url, note?}. kind: ${MILESTONE_REFERENCE_KINDS.join(" | ")}; url http(s) only; label and note are plain text.`,
+        ),
+      expectedRevision: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          "update: the Revision a get of the milestone showed. Send it with assignees or references: if someone changed the milestone since, the update is refused and nothing is written — get it again and re-apply your change.",
         ),
       statement: z
         .string()

@@ -20,12 +20,15 @@
 // dialog. While it is open the link is not offered again; after a save or a cancel,
 // focus goes back to it.
 
+//
+// spec-603 dec-1 (spec-590 issue-13): every write carries the revision the list was read
+// at. If someone changed the milestone since, the server refuses it (409) and nothing is
+// written; updateMilestoneList re-reads and re-applies only THIS edit (one add, one
+// remove) to the fresh list, so the other person's change survives.
+
 import { useEffect, useRef, useState } from 'react';
-import {
-  MILESTONE_REFERENCE_LIMITS,
-  updateMilestone,
-  type MilestoneReference,
-} from '../../../../../api/milestones';
+import { MILESTONE_REFERENCE_LIMITS, type MilestoneReference } from '../../../../../api/milestones';
+import { updateMilestoneList } from '../../../../../api/milestoneListWrite';
 import { messageOf } from '../../messageOf';
 import { SectionHeading } from '../../SectionHeading';
 import { AddReferenceRow } from './AddReferenceRow';
@@ -36,12 +39,18 @@ const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a 
 export interface MilestoneReferencesProps {
   handle: string;
   references: readonly MilestoneReference[];
+  /** The milestone's revision the references were read at (spec-603 dec-1). */
+  revision: number;
   canWrite: boolean;
   onChanged: () => void;
 }
 
-export function MilestoneReferences({ handle, references, canWrite, onChanged }: MilestoneReferencesProps) {
+const sameReference = (a: MilestoneReference, b: MilestoneReference) =>
+  a.kind === b.kind && a.label === b.label && a.url === b.url && (a.note ?? '') === (b.note ?? '');
+
+export function MilestoneReferences({ handle, references, revision, canWrite, onChanged }: MilestoneReferencesProps) {
   const [list, setList] = useState<readonly MilestoneReference[]>(references);
+  const revisionRef = useRef(revision);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [adding, setAdding] = useState(false);
@@ -53,8 +62,10 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
 
   // The server's list wins whenever nothing of ours is in flight.
   useEffect(() => {
-    if (!savingRef.current) setList(references);
-  }, [references]);
+    if (savingRef.current) return;
+    setList(references);
+    revisionRef.current = revision;
+  }, [references, revision]);
 
   // The add link is back once the row closes: give it focus then. After the save that
   // reaches 50 it is gone, so focus goes to the line saying why instead.
@@ -69,13 +80,19 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
     setAdding(false);
   };
 
-  /** Write `next`, built from the list as last written; throws the server's refusal. */
-  const write = async (next: readonly MilestoneReference[]) => {
+  /** Apply `edit` to the list as last written (or, on a conflict, as re-read) and write
+   *  it on its revision; throws the server's refusal. */
+  const write = async (edit: (from: readonly MilestoneReference[]) => readonly MilestoneReference[]) => {
     savingRef.current = true;
     setSaving(true);
     try {
-      await updateMilestone(handle, { references: [...next] });
-      setList(next);
+      const { updated, value } = await updateMilestoneList(
+        handle,
+        { revision: revisionRef.current, value: list },
+        { apply: edit, read: (m) => m.references, patch: (v) => ({ references: [...v] }) },
+      );
+      setList(value);
+      revisionRef.current = updated.revision;
       onChanged();
     } finally {
       savingRef.current = false;
@@ -86,8 +103,14 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   const remove = async (index: number) => {
     if (savingRef.current) return;
     setError(null);
+    const target = list[index];
+    if (!target) return;
     try {
-      await write(list.filter((_, i) => i !== index));
+      // By value, not index: on a re-read the reference may sit elsewhere in the list.
+      await write((from) => {
+        const at = from.findIndex((r) => sameReference(r, target));
+        return at < 0 ? from : from.filter((_, i) => i !== at);
+      });
     } catch (err) {
       setError(messageOf(err, 'Could not remove the reference.'));
     }
@@ -96,7 +119,7 @@ export function MilestoneReferences({ handle, references, canWrite, onChanged }:
   /** Throws the server's refusal, which the row shows inline. */
   const add = async (reference: MilestoneReference) => {
     if (savingRef.current) return;
-    await write([...list, reference]);
+    await write((from) => [...from, reference]);
     closeRow();
   };
 
