@@ -297,9 +297,11 @@ describe("doc-16 t-11 / spec-156 ac-25: endpoint coverage — every mutation ent
 
   it("every catalogued mutating tool is also wired into the agent (or explicitly MCP-only)", () => {
     const agentNames = new Set(getToolDefinitions().map((t) => t.name));
+    // spec-590 dec-7 / ac-20: no in-app agent surface for milestones (spec-603 t-1).
+    const MCP_ONLY_MUTATING = new Set(["milestone"]);
     const missingFromAgent: string[] = [];
     for (const name of Object.keys(MUTATING_MCP_TOOLS)) {
-      if (!agentNames.has(name)) missingFromAgent.push(name);
+      if (!agentNames.has(name) && !MCP_ONLY_MUTATING.has(name)) missingFromAgent.push(name);
     }
     expect(
       missingFromAgent,
