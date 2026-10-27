@@ -6,7 +6,8 @@
 // come back through the setAcAcceptance pattern (one tx, FOR UPDATE,
 // recordLifecycleEvent, a mandatory RequestCtx) and delete this test on purpose.
 //
-// A source scan, not an import: it stays offline and in test:unit.
+// A source scan, not an import, so it runs in test:unit (the suite's globalSetup
+// still provisions a test DB first; this test itself never touches it).
 
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
