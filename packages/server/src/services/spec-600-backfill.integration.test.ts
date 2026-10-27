@@ -16,9 +16,10 @@ import { db, type Db } from "../db/connection.js";
 import { acs, memexes, specLifecycleEvents } from "../db/schema.js";
 import { makeTestMemex } from "./test-helpers.js";
 import { createDocDraft } from "./documents.js";
-import { createAc, rejectAc } from "./acs.js";
+import { createAc } from "./acs.js";
 
 const AC_4 = "mindset-prod/memex-building-itself/specs/spec-600/acs/ac-4";
+const SPEC_604_AC_2 = "mindset-prod/memex-building-itself/specs/spec-604/acs/ac-2";
 const BACKFILL = readFileSync(
   fileURLToPath(
     new URL("../../drizzle/out-of-band/0171_spec600_admit_hand_accepted_proposed_acs.sql", import.meta.url),
@@ -64,7 +65,7 @@ async function legacyAccept(acId: string) {
   await db.update(acs).set({ acceptedBy: "Test Reviewer", acceptedAt: ACCEPTED_AT }).where(eq(acs.id, acId));
 }
 
-const seed = (statement: string, status?: "proposed") =>
+const seed = (statement: string, status?: "proposed" | "rejected") =>
   createAc({ memexId, briefId, kind: "scope", statement, ...(status ? { status } : {}) });
 const rowIn = async (tx: Db, id: string) => (await tx.select().from(acs).where(eq(acs.id, id)))[0]!;
 const journalIn = (tx: Db, id: string) =>
@@ -76,13 +77,13 @@ const journalIn = (tx: Db, id: string) =>
 describe("the spec-600 backfill", () => {
   it("admits a hand-accepted proposed criterion and journals it at its acceptance time; leaves every other row alone", async () => {
     tagAc(AC_4);
+    tagAc(SPEC_604_AC_2);
     const accepted = await seed("Accepted while proposed", "proposed");
     await legacyAccept(accepted.id);
     const notAccepted = await seed("Still proposed", "proposed");
     const active = await seed("Already active");
     await legacyAccept(active.id);
-    const rejected = await seed("Rejected", "proposed");
-    await rejectAc(memexId, rejected.id);
+    const rejected = await seed("Rejected", "rejected");
     await legacyAccept(rejected.id);
     const activeBefore = (await db.select().from(acs).where(eq(acs.id, active.id)))[0]!;
 

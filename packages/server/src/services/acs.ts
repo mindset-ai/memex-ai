@@ -17,8 +17,6 @@
 //   getAc              — fetch one AC by id
 //   updateAc           — mutate AC statement (kind and status are NOT editable here)
 //   deleteAc           — hard delete (FKs cascade ac_parent_links + task_satisfies_ac)
-//   acceptAc           — transition proposed → active (the agent-flagged-for-review case)
-//   rejectAc           — transition any state → rejected
 //   linkAcToParent     — add a parent link (parent_kind + parent_id)
 //   unlinkAcFromParent — remove a parent link
 
@@ -161,32 +159,6 @@ export async function getAc(memexId: string, acId: string): Promise<Ac> {
   return row;
 }
 
-async function transitionStatus(
-  memexId: string,
-  acId: string,
-  from: AcStatus[],
-  to: AcStatus,
-): Promise<Mutated<Ac>> {
-  const ac = await getAc(memexId, acId);
-  if (!from.includes(ac.status as AcStatus)) {
-    throw new ConflictError(
-      `AC ${acId} is ${ac.status}; cannot transition to ${to} (expected one of ${from.join(", ")})`,
-    );
-  }
-  return mutate(
-    {},
-    { memexId, docId: ac.briefId, entity: "ac", action: "updated" },
-    async () => {
-      const [row] = await db
-        .update(acs)
-        .set({ status: to, updatedAt: new Date() })
-        .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
-        .returning();
-      return row;
-    },
-  );
-}
-
 /**
  * The verification state of ONE criterion, for the guards below.
  *
@@ -307,14 +279,6 @@ export async function deleteAc(memexId: string, acId: string): Promise<Mutated<A
       return ac;
     },
   );
-}
-
-export async function acceptAc(memexId: string, acId: string): Promise<Mutated<Ac>> {
-  return transitionStatus(memexId, acId, ["proposed"], "active");
-}
-
-export async function rejectAc(memexId: string, acId: string): Promise<Mutated<Ac>> {
-  return transitionStatus(memexId, acId, ["proposed", "active"], "rejected");
 }
 
 export async function linkAcToParent(
@@ -915,9 +879,9 @@ function deriveRevisions(
 // ══════════════════════════════════════════════════════════════════════
 //
 // The audited human override for ACs that can't be exercised by a digital
-// test. Distinct from acceptAc/rejectAc above — those transition the AC's
-// lifecycle *status* (proposed → active); these set/clear the *verification*
-// overlay (accepted_by/accepted_at on the acs row).
+// test. These set/clear the *verification* overlay (accepted_by/accepted_at on
+// the acs row); the only lifecycle *status* move here is spec-600's admission of
+// a proposed criterion on acceptance, journalled in the same transaction.
 //
 // Evidence wins: the overlay is suppressed by failing test evidence in
 // deriveVerificationState, never auto-deleted. Un-accept nulls both columns.

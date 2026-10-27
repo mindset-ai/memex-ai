@@ -223,7 +223,7 @@ export async function proposeAcSupersession(
 // Transaction-scoped AC writes (spec-566 t-2)
 // ══════════════════════════════════════════════════════════════════════
 //
-// `createAc` and `transitionStatus` above each open their own `mutate()`, which is
+// `createAc` in acs.ts opens its own `mutate()`, which is
 // right for a standalone act and wrong for accepting a supersession: that accept
 // rewrites (or retires) one criterion, links it to the deciding decision, writes the
 // lifecycle journal row and resolves the proposal, and a partial apply would leave a
