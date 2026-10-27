@@ -17,7 +17,6 @@ import { getUserByEmail } from "./users.js";
 import { createDocDraft, updateDocStatus } from "./documents.js";
 import {
   createAc,
-  rejectAc,
   setAcAcceptance,
   clearAcAcceptance,
   listAcAlignmentOverTime,
@@ -26,6 +25,7 @@ import { assessPhaseTransition } from "./phase-assessment.js";
 import { actorCtx } from "./actor.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-600/acs/ac-${n}`;
+const SPEC_604_AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-604/acs/ac-${n}`;
 const ACTOR = "Test Reviewer";
 
 let memexId: string;
@@ -53,6 +53,7 @@ describe("a hand acceptance on a proposed criterion", () => {
   it("admits it (proposed → active) in the same write, attributed to the person and channel", async () => {
     tagAc(AC(2));
     tagAc(AC(5));
+    tagAc(SPEC_604_AC(3));
     const briefId = await seedSpec();
     const ac = await createAc({ memexId, briefId, kind: "scope", statement: "Proposed", status: "proposed" });
 
@@ -146,9 +147,9 @@ describe("a hand acceptance never moves any other status", () => {
 
   it("a rejected criterion stays rejected", async () => {
     tagAc(AC(5));
+    tagAc(SPEC_604_AC(2));
     const briefId = await seedSpec();
-    const ac = await createAc({ memexId, briefId, kind: "scope", statement: "Rejected", status: "proposed" });
-    await rejectAc(memexId, ac.id);
+    const ac = await createAc({ memexId, briefId, kind: "scope", statement: "Rejected", status: "rejected" });
     await setAcAcceptance(memexId, ac.id, ACTOR, actorCtx(user, "rest_ui"));
     expect((await row(ac.id)).status).toBe("rejected");
   });
@@ -158,6 +159,7 @@ describe("un-accepting a criterion an acceptance admitted", () => {
   it("removes only the certification; the criterion stays in the Spec", async () => {
     tagAc(AC(3));
     tagAc(AC(5));
+    tagAc(SPEC_604_AC(3));
     const briefId = await seedSpec();
     const ac = await createAc({ memexId, briefId, kind: "scope", statement: "Proposed", status: "proposed" });
     await setAcAcceptance(memexId, ac.id, ACTOR, actorCtx(user, "rest_ui"));

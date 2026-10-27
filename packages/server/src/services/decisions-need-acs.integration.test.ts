@@ -9,13 +9,13 @@
 
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { eq } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents, acs, decisions } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { createDecision, resolveDecision } from "./decisions.js";
 import {
   createAc,
-  rejectAc,
   listResolvedDecisionImplAcCoverage,
 } from "./acs.js";
 import { makeTestMemex } from "./test-helpers.js";
@@ -101,6 +101,7 @@ describe("listResolvedDecisionImplAcCoverage", () => {
   });
 
   it("excludes rejected implementation ACs", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-604/acs/ac-2");
     const spec = await seedBrief();
     const d = await createDecision(memexId, spec.id, "Decision with a rejected AC");
     await resolveDecision(memexId, d.id, "resolved");
@@ -108,10 +109,10 @@ describe("listResolvedDecisionImplAcCoverage", () => {
       memexId,
       briefId: spec.id,
       kind: "implementation",
-      statement: "later rejected",
+      statement: "rejected",
+      status: "rejected",
       parent: { kind: "decision", id: d.id },
     });
-    await rejectAc(memexId, ac.id);
     const out = await listResolvedDecisionImplAcCoverage(memexId, spec.id);
     expect(out[0].implementationAcCount).toBe(0);
   });
