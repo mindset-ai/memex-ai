@@ -4,12 +4,13 @@ import { seedOrgTenant, seedStandard, seedComment } from "./helpers/retained.js"
 
 // Journey 117 (spec-605 t-5): a Memex with more open drift than one page holds.
 //
-//   1. Fifty-five open drift observations on one Standard, seeded through the env-gated
-//      test surface. One inbox page is 50 rows, so five sit past the first page.
-//   2. On the Specs board the Drift nav badge reads 55, and the only drift request the
+//   1. Two hundred and five open drift observations on one Standard, seeded through the
+//      env-gated test surface. The page reads 200 rows a request, so five sit past the
+//      first page.
+//   2. On the Specs board the Drift nav badge reads 205, and the only drift request the
 //      browser sent was the count-only route: no page of inbox rows was fetched to
 //      compute it.
-//   3. Following the badge to the Drift page lists all 55 items, oldest included, and
+//   3. Following the badge to the Drift page lists all 205 items, oldest included, and
 //      the page reached them by following the first page's cursor.
 //
 // Seeding goes over the env-gated test surface only [per std-28]; the tenant is this
@@ -39,10 +40,11 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-// Fifty-five seeded comments, then two page loads that each wait on real round trips.
-test.describe.configure({ timeout: 120_000 });
+// 205 comments seeded one after another (so their order is their numbering), then two
+// page loads that each wait on real round trips.
+test.describe.configure({ timeout: 180_000 });
 
-const OPEN_ITEMS = 55;
+const OPEN_ITEMS = 205;
 const FIRST_OPEN_MS = 30_000;
 
 /** Every drift request the browser sends: the list (`…/drift`) or the count (`…/drift/count`). */
@@ -85,14 +87,14 @@ test(T1, async ({ page, resources }) => {
   expect(driftRequests.filter(isCount).length).toBeGreaterThan(0);
   expect(driftRequests.filter(isList).map((u) => u.href)).toStrictEqual([]);
 
-  // 2. Follow the badge to the Drift page: every item, past the first page of 50.
+  // 2. Follow the badge to the Drift page: every item, past the first page of 200.
   const listRequestsBefore = driftRequests.filter(isList).length;
   await badge.click();
   await expect(page).toHaveURL(/\/drift$/);
   const rows = page.getByTestId("drift-inbox-row");
   await expect(rows).toHaveCount(OPEN_ITEMS, { timeout: FIRST_OPEN_MS });
   // Every item exactly once, newest first. The oldest ones are those a single page of
-  // 50 would have left out.
+  // 200 would have left out.
   const handles = await page.getByTestId("drift-comment-handle").allTextContents();
   expect(handles).toStrictEqual(
     Array.from({ length: OPEN_ITEMS }, (_, i) => `#${OPEN_ITEMS - i}`),
@@ -102,6 +104,7 @@ test(T1, async ({ page, resources }) => {
   // (A dev build mounts effects twice, so the first page may be requested twice.)
   const pageRequests = driftRequests.filter(isList).slice(listRequestsBefore);
   expect(pageRequests.length).toBeGreaterThan(0);
+  expect(pageRequests.every((u) => u.searchParams.get("limit") === "200")).toBe(true);
   expect(pageRequests[0].searchParams.get("cursor")).toBeNull();
   expect(pageRequests.filter((u) => u.searchParams.get("cursor")).length).toBeGreaterThan(0);
 
