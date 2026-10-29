@@ -63,9 +63,11 @@ vi.mock('../hooks/useTelemetry', () => ({
 
 // The SSE bus: every subscriber's refresh callback is captured so the test can fire
 // the event the badge reacts to.
-const sseCallbacks = new Set<() => void>();
+// The hook hands its consumer a batch of changes, or null for "unknown, refetch
+// everything" (a reconnect). A live refresh here is the null case.
+const sseCallbacks = new Set<(changes: null) => void>();
 vi.mock('../hooks/useDocChangeStream', () => ({
-  useDocChangeStream: (_docId: unknown, onChange: () => void) => {
+  useDocChangeStream: (_docId: unknown, onChange: (changes: null) => void) => {
     sseCallbacks.add(onChange);
   },
 }));
@@ -152,7 +154,7 @@ describe('spec-605 t-5: the Drift nav badge reads the count-only route', () => {
 
     openCount = 212;
     act(() => {
-      for (const refresh of sseCallbacks) refresh();
+      for (const refresh of sseCallbacks) refresh(null);
     });
 
     await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^212$/));

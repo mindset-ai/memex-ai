@@ -6,21 +6,23 @@
 // and for a proposal what would change. The first page states the true total.
 //
 // Paging must never lose a row. When the response budget cuts a page short, the next
-// cursor resumes after the last row SHOWN (`cursorAfter`), never after the fetched
-// page, so a dropped row is read on the next call instead of being skipped.
+// cursor resumes after the last row SHOWN (the page's `rowCursors`), never after the
+// fetched page, so a dropped row is read on the next call instead of being skipped. A
+// row too large for a response on its own is shown in its short form, so every call
+// shows at least one row and paging always moves forward.
 
 import type { Doc } from "../../db/schema.js";
 import { buildChildRef, memexSlugsById } from "../../mcp/refs.js";
+import { parseRef } from "../../services/refs.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
 import {
   countDriftInbox,
-  cursorAfter,
   listDriftInbox,
   type DriftAssigneeFilter,
   type DriftInboxKind,
   type DriftInboxRow,
 } from "../../services/drift-inbox.js";
-import { resolveMemexMembers } from "../../services/memex-access.js";
+import { memexAccess, resolveMemexMembers } from "../../services/memex-access.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import type { ReadView } from "./tool-contract.js";
 
@@ -30,6 +32,8 @@ type Slugs = { namespace: string; memex: string };
 const BODY_MAX = 400;
 /** Tagged tests named per criterion; the rest are counted. Failures come first. */
 const TESTS_NAMED = 3;
+/** Clause operations shown per proposal; the rest are counted and read with get. */
+const OPS_SHOWN = 8;
 /** Room for the header and the continuation line the bounded list does not see. */
 const RESERVED_CHARS = 600 + ENVELOPE_SEAT_ALLOWANCE_CHARS;
 
@@ -59,7 +63,8 @@ function filedBy(row: DriftInboxRow): string {
   return row.source === "agent" ? `agent (${row.authorName})` : row.authorName;
 }
 
-function assignedTo(row: DriftInboxRow): string {
+function assignedTo(row: DriftInboxRow, showAssignee: boolean): string | null {
+  if (!showAssignee) return null;
   if (!row.assignee) return "unassigned";
   return `assigned to ${row.assignee.name ?? row.assignee.email ?? "a former member"}`;
 }
@@ -78,13 +83,15 @@ function ruleChangeLines(row: DriftInboxRow, ref: string): string[] {
   const out: string[] = [];
   const proposal = row.proposal;
   if (proposal?.kind === "clause-ops") {
-    for (const op of proposal.operations) {
+    for (const op of proposal.operations.slice(0, OPS_SHOWN)) {
       const placement = op.placement ? ` (${op.placement})` : "";
       out.push(`    ${op.op} ${op.clause}${placement}:`);
       if (op.before !== undefined) out.push(`      before: ${quoted(op.before)}`);
       if (op.after !== undefined) out.push(`      after: ${quoted(op.after)}`);
       out.push(`      current: ${op.current === null ? "(the clause no longer exists)" : quoted(op.current)}`);
     }
+    const unshown = proposal.operations.length - OPS_SHOWN;
+    if (unshown > 0) out.push(`    ${unshown} more operation${unshown === 1 ? "" : "s"}: read the whole proposal with get({ ref: '${ref}' })`);
   } else if (proposal?.kind === "legacy") {
     out.push(`    proposed section text: ${quoted(proposal.proposed)}`);
   } else {
@@ -120,12 +127,23 @@ function criterionLines(row: DriftInboxRow, ref: string): string[] {
   return out;
 }
 
-function renderRow(slugs: Slugs, row: DriftInboxRow): string {
+function rowHead(slugs: Slugs, row: DriftInboxRow, showAssignee: boolean): { ref: string; head: string } {
   const ref = commentRef(slugs, row);
-  const head = `- [${row.kind}] ref: ${ref} · ${targetOf(row)} · ${row.createdAt.toISOString().slice(0, 10)} · ${filedBy(row)} · ${assignedTo(row)}`;
+  const parts = [`- [${row.kind}] ref: ${ref}`, targetOf(row), row.createdAt.toISOString().slice(0, 10), filedBy(row), assignedTo(row, showAssignee)];
+  return { ref, head: parts.filter((p): p is string => p !== null).join(" · ") };
+}
+
+function renderRow(slugs: Slugs, row: DriftInboxRow, showAssignee: boolean): string {
+  const { ref, head } = rowHead(slugs, row, showAssignee);
   const body =
     row.kind === "drift" ? driftLines(row, ref) : row.kind === "rule_change" ? ruleChangeLines(row, ref) : criterionLines(row, ref);
   return [head, ...body].join("\n");
+}
+
+/** A row too large for a response on its own: its heading, and where to read the rest. */
+function renderShortRow(slugs: Slugs, row: DriftInboxRow, showAssignee: boolean): string {
+  const { ref, head } = rowHead(slugs, row, showAssignee);
+  return `${head}\n    (too long to show here: read it with get({ ref: '${ref}' }))`;
 }
 
 interface DriftListArgs {
@@ -133,6 +151,26 @@ interface DriftListArgs {
   doc?: string;
   kind?: DriftInboxKind;
   assignee?: string[];
+  limit?: number;
+}
+
+/**
+ * `doc` as the handle the inbox filters on. A canonical document ref is accepted, as
+ * every other argument here takes one, but only one naming this Memex: a ref to another
+ * Memex would otherwise read as "nothing open" on a document that does hold items.
+ */
+function docHandleOf(doc: string | undefined, memexArg: string): string | undefined {
+  if (doc === undefined || !doc.includes("/")) return doc;
+  const parsed = parseRef(doc);
+  if (!parsed.ok || parsed.ref.child) {
+    throw new ValidationError(
+      `\`doc\` takes a Standard or Spec handle (std-N, spec-N) or that document's ref, such as '${memexArg}/standards/std-1'; '${doc}' is neither.`,
+    );
+  }
+  if (`${parsed.ref.namespace}/${parsed.ref.memex}` !== memexArg) {
+    throw new ValidationError(`\`doc\` '${doc}' names a document in another Memex; this list reads ${memexArg}.`);
+  }
+  return parsed.ref.docHandle;
 }
 
 /**
@@ -169,16 +207,20 @@ function filterNote({ doc, kind, assignee }: DriftListArgs): string {
   return parts.length > 0 ? ` ${parts.join(", ")}` : "";
 }
 
+/** A string as a call argument, quoted so a quote inside it cannot end it early. */
+const arg = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+
 function continuation(args: DriftListArgs, cursor: string): string {
   const extra = [
-    args.doc ? `doc: '${args.doc}'` : null,
-    args.kind ? `kind: '${args.kind}'` : null,
-    args.assignee && args.assignee.length > 0 ? `assignee: [${args.assignee.map((a) => `'${a}'`).join(", ")}]` : null,
+    args.doc ? `doc: ${arg(args.doc)}` : null,
+    args.kind ? `kind: ${arg(args.kind)}` : null,
+    args.assignee && args.assignee.length > 0 ? `assignee: [${args.assignee.map(arg).join(", ")}]` : null,
+    args.limit !== undefined ? `limit: ${args.limit}` : null,
   ]
     .filter(Boolean)
     .map((part) => `, ${part}`)
     .join("");
-  return `More: list({ of: 'drift', memex: '${args.memexArg}'${extra}, cursor: '${cursor}' })`;
+  return `More: list({ of: 'drift', memex: ${arg(args.memexArg)}${extra}, cursor: ${arg(cursor)} })`;
 }
 
 export const driftListView: ReadView = {
@@ -186,25 +228,37 @@ export const driftListView: ReadView = {
     const memexId = await ctx.resolveMemex(input.memex as string | undefined);
     const slugs = await memexSlugsById(memexId);
     if (!slugs) throw new NotFoundError("Memex not found");
+    const memexArg = `${slugs.namespace}/${slugs.memex}`;
     const args: DriftListArgs = {
-      memexArg: `${slugs.namespace}/${slugs.memex}`,
-      doc: input.doc as string | undefined,
+      memexArg,
+      doc: docHandleOf(input.doc as string | undefined, memexArg),
       kind: input.kind as DriftInboxKind | undefined,
       assignee: input.assignee as string[] | undefined,
+      limit: input.limit as number | undefined,
     };
-    const assignees = await assigneeFilterOf(memexId, args.memexArg, ctx.userId, args.assignee);
+    // Who an item is assigned to is a member's identity, so only a member sees it or
+    // filters by it; a signed-in reader of a public Memex gets the rows without it.
+    const member = (await (await memexAccess(memexId)).activeAmong([ctx.userId])).has(ctx.userId);
+    if (!member && args.assignee && args.assignee.length > 0) {
+      throw new ValidationError(
+        `\`assignee\` is available to members of ${memexArg} only; list the inbox without it.`,
+      );
+    }
+    const assignees = await assigneeFilterOf(memexId, memexArg, ctx.userId, args.assignee);
     const firstPage = !input.cursor;
+    // "Assigned to you" is counted inside the active filter: a filter that leaves the
+    // caller out has nothing of theirs in it, and the clause is dropped, not misstated.
+    const countMine = member && firstPage && (!assignees || assignees.userIds.includes(ctx.userId));
 
     const [page, mine] = await Promise.all([
       listDriftInbox(memexId, {
-        limit: input.limit as number | undefined,
+        limit: args.limit,
         cursor: (input.cursor as string | undefined) ?? null,
         docHandle: args.doc ?? null,
         kind: args.kind ?? null,
         assignees,
       }),
-      // "Which of it is mine" rides the first page only, over the same document and kind.
-      firstPage
+      countMine
         ? countDriftInbox(memexId, {
             docHandle: args.doc ?? null,
             kind: args.kind ?? null,
@@ -215,21 +269,25 @@ export const driftListView: ReadView = {
 
     if (page.items.length === 0) {
       return input.cursor
-        ? `No more open drift items in ${args.memexArg}${filterNote(args)}.`
-        : `No open drift items in ${args.memexArg}${filterNote(args)}.`;
+        ? `No more open drift items in ${memexArg}${filterNote(args)}.`
+        : `No open drift items in ${memexArg}${filterNote(args)}.`;
     }
 
+    const mineClause = mine === null ? "" : `, ${mine} assigned to you`;
     const head =
       page.total === null
-        ? `Drift inbox for ${args.memexArg}${filterNote(args)}, continued: ${page.items.length} more, newest first.`
-        : `Drift inbox for ${args.memexArg}${filterNote(args)}: ${page.total} open item${page.total === 1 ? "" : "s"}, ${mine} assigned to you, ${page.items.length} on this page, newest first.`;
+        ? `Drift inbox for ${memexArg}${filterNote(args)}, continued: ${page.items.length} more, newest first.`
+        : `Drift inbox for ${memexArg}${filterNote(args)}: ${page.total} open item${page.total === 1 ? "" : "s"}${mineClause}, ${page.items.length} on this page, newest first.`;
 
-    const { kept, omitted } = boundRenderedList(
-      page.items.map((row) => renderRow(slugs, row)),
+    const bounded = boundRenderedList(
+      page.items.map((row) => renderRow(slugs, row, member)),
       { reservedChars: head.length + RESERVED_CHARS },
     );
-    const lastShown = page.items[kept.length - 1];
-    const next = omitted > 0 && lastShown ? cursorAfter(lastShown) : page.nextCursor;
+    // Every call shows at least one row, so a row larger than a response cannot stall
+    // paging or be skipped by it.
+    const kept = bounded.kept.length > 0 ? bounded.kept : [renderShortRow(slugs, page.items[0], member)];
+    const omitted = page.items.length - kept.length;
+    const next = omitted > 0 ? page.rowCursors[kept.length - 1] : page.nextCursor;
     const tail = next
       ? [
           omitted > 0

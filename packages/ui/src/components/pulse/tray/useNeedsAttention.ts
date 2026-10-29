@@ -8,6 +8,7 @@ import {
   type DriftInboxItem,
   type DriftInboxPage,
 } from '../../../api/client';
+import { DRIFT_PAGE_MAX } from '../../../api/drift';
 import type { Decision, Task } from '../../../api/types';
 import { tenantPath } from '../../../utils/tenantUrl';
 
@@ -67,8 +68,6 @@ export interface AttentionSlice {
 
 const EMPTY_SLICE: AttentionSlice = { count: 0, items: [] };
 const EMPTY_DRIFT_PAGE: DriftInboxPage = { items: [], nextCursor: null, total: 0 };
-/** The server's largest drift page (its hard cap). */
-const DRIFT_PAGE_MAX = 200;
 
 export interface NeedsAttentionData {
   unresolvedDecisions: AttentionSlice;

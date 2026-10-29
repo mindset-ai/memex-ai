@@ -66,7 +66,7 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
 }
 
 function page(items: DriftInboxRow[]): DriftInboxPage {
-  return { items, nextCursor: null, total: items.length };
+  return { items, nextCursor: null, total: items.length, rowCursors: [] };
 }
 
 beforeEach(() => {

@@ -285,7 +285,7 @@ describe("a comment is assigned only to a member of the Memex's organisation (sp
     }
     // One refusal for every case, so it cannot tell a stranger's account from no account.
     expect(new Set(refusals).size).toBe(1);
-    expect(refusals[0]).toContain("not a member of the organisation that owns this Memex");
+    expect(refusals[0]).toContain("not a member of this Memex");
     expect(refusals[0]).not.toMatch(UUID_RE);
     expect(refusals[0]).not.toContain(outsider.email);
 
@@ -324,7 +324,7 @@ describe("a comment is assigned only to a member of the Memex's organisation (sp
     const item = await driftItem();
     const viaTool = await call(caller.id, "comment", { verb: "assign", ref: item.ref, user: disabled.email });
     expect(viaTool.isError).toBe(true);
-    expect(text(viaTool)).toContain("not a member of the organisation that owns this Memex");
+    expect(text(viaTool)).toContain("not a member of this Memex");
     const viaService = await assignComment(memexId, item.id, disabled.id, { actorUserId: caller.id, channel: "rest_ui" }).catch(
       (e: unknown) => e,
     );
@@ -361,6 +361,41 @@ describe("a comment is assigned only to a member of the Memex's organisation (sp
     expect(await assigneeOf(comment.id)).toBe(ownerId);
   });
 
+  it("re-assigning the same person writes no second email, so a retried call never emails twice", async () => {
+    tagAc(acRef(24));
+    const item = await driftItem();
+    const first = await call(caller.id, "comment", { verb: "assign", ref: item.ref, user: assignee.email });
+    expect(first.isError, text(first)).toBeFalsy();
+    const retried = await call(caller.id, "comment", { verb: "assign", ref: item.ref, user: assignee.email });
+    expect(retried.isError, text(retried)).toBeFalsy();
+    expect(await assigneeOf(item.id)).toBe(assignee.id);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a user disabled globally is no member, even with an active membership", async () => {
+    tagAc(acRef(25));
+    const locked = await person("locked", "Assign Locked");
+    const orgId = await getOrgIdForMemex(memexId);
+    await db.insert(orgMemberships).values({ userId: locked.id, orgId: orgId!, role: "member" });
+    await db.update(users).set({ status: "disabled" }).where(eq(users.id, locked.id));
+    const item = await driftItem();
+
+    const refused = await call(caller.id, "comment", { verb: "assign", ref: item.ref, user: locked.email });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain("not a member of this Memex");
+    expect(await assigneeOf(item.id)).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a member named by an uppercase user id is assigned", async () => {
+    tagAc(acRef(24));
+    const item = await driftItem();
+    const r = await call(caller.id, "comment", { verb: "assign", ref: item.ref, user: assignee.id.toUpperCase() });
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(await assigneeOf(item.id)).toBe(assignee.id);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("POST /comments/:id/assign refuses a non-member with the service's words and writes nothing", async () => {
     tagAc(acRef(25));
     tagAc(acRef(23));
@@ -380,7 +415,7 @@ describe("a comment is assigned only to a member of the Memex's organisation (sp
     expect(refused.status).toBe(400);
     const body = (await refused.json()) as { error: string; code?: string };
     expect(body.code).toBe(ASSIGNEE_NOT_MEMBER_CODE);
-    expect(body.error).toContain("not a member of the organisation that owns this Memex");
+    expect(body.error).toContain("not a member of this Memex");
     expect(await assigneeOf(item.id)).toBeNull();
     expect(await mentionsOf(item.id)).toStrictEqual([]);
     expect(send).not.toHaveBeenCalled();

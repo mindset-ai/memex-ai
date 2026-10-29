@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useDocChangeStream } from './useDocChangeStream';
+import { useDocChangeStream, type DocChange } from './useDocChangeStream';
 
 /**
  * Shared nav-badge count hook (spec-355 dry-11). Backs the drift-inbox and
@@ -26,10 +26,15 @@ import { useDocChangeStream } from './useDocChangeStream';
  * `[enabled, pathname]`: `reload`'s identity stays stable across renders and the
  * effect re-runs only on mount / enabled change / pathname change / SSE. Callers
  * pass a module-stable thunk.
+ *
+ * `changesCount`, when given, says which live changes can move the number; a batch
+ * it rejects does not refetch, so build traffic that cannot change the count costs
+ * nothing in every open tab. An unknown batch (a reconnect) always refetches.
  */
 export function useBadgeCount(
   fetchCount: () => Promise<number>,
   enabled = true,
+  changesCount?: (change: DocChange) => boolean,
 ): number {
   const [count, setCount] = useState(0);
   // The active tenant lives in the URL path; re-fetch whenever it changes.
@@ -57,7 +62,16 @@ export function useBadgeCount(
   // Same global channel the inbox / issues boards use — entries are flagged or
   // resolved by the agent (often via MCP), so the badge must react without a
   // manual refresh.
-  useDocChangeStream(null, reload);
+  const changesCountRef = useRef(changesCount);
+  changesCountRef.current = changesCount;
+  const onChange = useCallback(
+    (changes: DocChange[] | null) => {
+      const counts = changesCountRef.current;
+      if (changes === null || !counts || changes.some(counts)) reload();
+    },
+    [reload],
+  );
+  useDocChangeStream(null, onChange);
 
   return count;
 }

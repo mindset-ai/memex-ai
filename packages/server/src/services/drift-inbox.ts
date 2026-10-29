@@ -248,6 +248,12 @@ export interface DriftInboxPage {
    * recounting on every page turn.
    */
   total: number | null;
+  /**
+   * `rowCursors[i]` resumes after `items[i]`. A reader that shows only part of the page
+   * (a response budget cut it short) passes the cursor of the last row it SHOWED, so a
+   * row it dropped is read next instead of being skipped.
+   */
+  rowCursors: string[];
 }
 
 /**
@@ -542,40 +548,43 @@ interface RawRow {
   assignee_id: string | null;
   assignee_name: string | null;
   assignee_email: string | null;
+  cursor_ts: string;
 }
 
-function encodeCursor(createdAt: Date | string, commentId: string): string {
-  // base64url so it's URL-safe and opaque to clients (encourages treating it as
-  // a token rather than a structured value). postgres-js returns timestamptz as
-  // a Date for typed Drizzle queries but as an ISO-format string for raw
-  // db.execute(sql`...`) — accept either.
-  const iso =
-    createdAt instanceof Date ? createdAt.toISOString() : new Date(createdAt).toISOString();
-  return Buffer.from(`${iso}|${commentId}`, "utf8").toString("base64url");
+// A cursor holds the row's created_at at the column's full microsecond precision, as
+// text. Through a JavaScript Date it would lose the microseconds, and the next page's
+// `(created_at, id) <` predicate would then skip a row filed within the same millisecond
+// as the page's last row.
+function encodeCursor(createdAtExact: string, commentId: string): string {
+  return Buffer.from(`${createdAtExact}|${commentId}`, "utf8").toString("base64url");
 }
+
+/** created_at at microsecond precision, in UTC, the form `encodeCursor` carries. */
+const CURSOR_TS = sql`to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const CURSOR_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The refusal for a cursor this inbox did not issue, or one that was cut short. */
+export const INVALID_DRIFT_CURSOR_CODE = "invalid_drift_cursor";
 
 /**
- * The cursor that resumes after `row`. A reader that shows only part of a page (a
- * response budget cut it short) must resume after the last row it SHOWED, not after
- * the page's `nextCursor`, or every row it dropped is skipped for good.
+ * Decode a cursor, or refuse it. A cursor that cannot be read is never treated as the
+ * first page: the caller believes it is on a later page, and silently restarting would
+ * hand it page one again under that belief.
  */
-export function cursorAfter(row: Pick<DriftInboxRow, "createdAt" | "commentId">): string {
-  return encodeCursor(row.createdAt, row.commentId);
-}
-
-function decodeCursor(cursor: string): { createdAt: Date; commentId: string } | null {
-  try {
-    const decoded = Buffer.from(cursor, "base64url").toString("utf8");
-    const sepIdx = decoded.lastIndexOf("|");
-    if (sepIdx === -1) return null;
-    const ts = decoded.slice(0, sepIdx);
-    const commentId = decoded.slice(sepIdx + 1);
-    const date = new Date(ts);
-    if (Number.isNaN(date.getTime())) return null;
-    return { createdAt: date, commentId };
-  } catch {
-    return null;
+function decodeCursor(cursor: string): { createdAt: string; commentId: string } {
+  const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+  const sepIdx = decoded.lastIndexOf("|");
+  const createdAt = sepIdx === -1 ? "" : decoded.slice(0, sepIdx);
+  const commentId = sepIdx === -1 ? "" : decoded.slice(sepIdx + 1);
+  if (!CURSOR_TS_RE.test(createdAt) || Number.isNaN(Date.parse(createdAt)) || !UUID_RE.test(commentId)) {
+    throw new ValidationError(
+      "The drift inbox cursor could not be read: pass back the exact cursor the previous page returned, " +
+        "or omit it to start again from the newest item.",
+      INVALID_DRIFT_CURSOR_CODE,
+    );
   }
+  return { createdAt, commentId };
 }
 
 export async function listDriftInbox(
@@ -600,7 +609,7 @@ export async function listDriftInbox(
   // postgres-js doesn't try to bind the Date through its parameter encoder (which
   // chokes on the Bind step here for reasons specific to this SQL shape).
   const cursorClause = cursor
-    ? sql`AND (c.created_at, c.id) < (${cursor.createdAt.toISOString()}::timestamptz, ${cursor.commentId})`
+    ? sql`AND (c.created_at, c.id) < (${cursor.createdAt}::timestamptz, ${cursor.commentId}::uuid)`
     : sql``;
 
   const filter: DriftScopeFilter = {
@@ -623,6 +632,7 @@ export async function listDriftInbox(
       c.author_name     AS author_name,
       c.content         AS content,
       c.created_at      AS created_at,
+      ${CURSOR_TS}      AS cursor_ts,
       dec.seq           AS decision_seq,
       dec.title         AS decision_title,
       dec_spec.handle   AS decision_spec_handle,
@@ -668,7 +678,8 @@ export async function listDriftInbox(
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const last = pageRows[pageRows.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor(last.created_at, last.comment_id) : null;
+  const rowCursors = pageRows.map((r) => encodeCursor(r.cursor_ts, r.comment_id));
+  const nextCursor = hasMore && last ? rowCursors[rowCursors.length - 1] : null;
 
   // One extra query for the whole page, not one per operation [per std-39].
   const proposals = await resolveProposals(
@@ -746,7 +757,7 @@ export async function listDriftInbox(
       : null,
   }));
 
-  return { items, nextCursor, total };
+  return { items, nextCursor, total, rowCursors };
 }
 
 /**

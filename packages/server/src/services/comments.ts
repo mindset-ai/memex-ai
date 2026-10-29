@@ -780,7 +780,9 @@ async function addCommentForTarget(
 
   return mutate(
     ctx,
-    { memexId, docId, entity: "comment", action: "created" },
+    // The comment's type rides the event, so a live consumer that cares about some
+    // types only (the Drift page) can ignore the rest without a read.
+    { memexId, docId, entity: "comment", action: "created", payload: { commentType: norm.commentType } },
     async () =>
       withSeqRetry(
         async () => {
@@ -887,7 +889,7 @@ export async function addAnchoredComment(
   return mutate(
     {},
     [
-      { memexId, docId, entity: "comment", action: "created" },
+      { memexId, docId, entity: "comment", action: "created", payload: { commentType: norm.commentType } },
       { memexId, docId, entity: "section", action: "updated" },
     ],
     async () =>

@@ -210,7 +210,7 @@ export const ASSIGNEE_NOT_MEMBER_CODE = "assignee_not_member";
  *  membership, and it names no one, so it cannot be used to probe for accounts. */
 export function assigneeNotMemberError(): ValidationError {
   return new ValidationError(
-    "The person named is not a member of the organisation that owns this Memex, so the comment " +
+    "The person named is not a member of this Memex, so the comment " +
       "was not assigned and nobody was emailed. Only a member can be assigned a comment: name a " +
       "member by email or user id.",
     ASSIGNEE_NOT_MEMBER_CODE,
@@ -221,7 +221,8 @@ export function assigneeNotMemberError(): ValidationError {
 // AND guarantees the assignee is also a mention row (assignee ⊆ mentions, dec-2) —
 // both in one mutate() so the invariant can never be half-written. Emits
 // comment_assignee created and sends ONE assignment email (not a mention email).
-// Idempotent: re-assigning the same user refreshes assigned_by/at and is harmless.
+// Idempotent: re-assigning the same user refreshes assigned_by/at and sends no second
+// email, so a retried call never emails the assignee twice.
 export async function assignComment(
   memexId: string,
   commentId: string,
@@ -232,7 +233,7 @@ export async function assignComment(
   // Membership first: a refused assignee leaves no mention, no assignment and no email.
   const member =
     isUuid(assigneeUserId) &&
-    (await (await memexAccess(memexId)).activeAmong([assigneeUserId])).has(assigneeUserId);
+    (await (await memexAccess(memexId)).activeAmong([assigneeUserId])).has(assigneeUserId.toLowerCase());
   if (!member) throw assigneeNotMemberError();
 
   const actor = await resolveActorColumns(ctx);
@@ -275,8 +276,10 @@ export async function assignComment(
     },
   );
 
-  // One assignment email to the assignee (never a mention email, never to self).
-  if (assignee.email && assigneeUserId !== assignedBy) {
+  // One assignment email to the assignee (never a mention email, never to self, and
+  // never again for a comment already assigned to them).
+  const alreadyAssigned = comment.assigneeUserId === assignee.id;
+  if (assignee.email && !alreadyAssigned && assignee.id !== assignedBy) {
     const emailCtx = await resolveCommentEmailContext(memexId, comment);
     if (emailCtx) {
       sendEmailSafe(

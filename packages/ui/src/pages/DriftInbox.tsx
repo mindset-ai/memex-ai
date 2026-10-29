@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchDriftInbox, type DriftInboxItem } from '../api/client';
 import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
+import { batchAltersInbox } from '../utils/driftInboxChanges';
 import { useChat } from '../components/ChatContext';
 import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
@@ -48,21 +49,6 @@ import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
  * appears without a manual refresh.
  */
 
-/**
- * The change entities that can alter what the inbox holds or shows: an item is a
- * comment (filed, resolved, assigned, flagged), and a row also shows its criterion,
- * clause, section and document. Anything else on the Memex stream cannot change a row.
- */
-const INBOX_CHANGE_ENTITIES: ReadonlySet<string> = new Set([
-  'comment',
-  'comment_assignee',
-  'standard_drift',
-  'ac',
-  'clause',
-  'section',
-  'document',
-]);
-
 export function DriftInbox() {
   const [items, setItems] = useState<DriftInboxItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,15 +64,23 @@ export function DriftInbox() {
   const docFilter = searchParams.get('doc');
 
   // `fetchDriftInbox` follows `nextCursor` until no page remains (spec-605), so the
-  // page shows every open item, not only the newest 50. A load spans several
+  // page shows every open item, not only the newest page. A load spans several
   // requests, so an SSE refresh or a filter change can start a new load before the
-  // previous one settles: only the LATEST load may write state, or an older filter's
-  // rows could land on top of the current one.
+  // previous one settles: the previous one is aborted, so it reads no further pages,
+  // and only the LATEST load may write state, or an older filter's rows could land
+  // on top of the current one.
   const loadSeq = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
+  // The rows on screen, read by the change filter without re-subscribing per load.
+  const itemsRef = useRef<DriftInboxItem[]>([]);
+  itemsRef.current = items;
   const load = useCallback(() => {
     const seq = ++loadSeq.current;
     const isLatest = () => seq === loadSeq.current;
-    fetchDriftInbox(docFilter ? { doc: docFilter } : undefined)
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    fetchDriftInbox({ ...(docFilter ? { doc: docFilter } : {}), signal: controller.signal })
       .then((next) => {
         if (!isLatest()) return;
         // Success clears any prior error (a transient failure self-heals on the
@@ -95,7 +89,8 @@ export function DriftInbox() {
         setItems(next);
       })
       .catch((err) => {
-        if (!isLatest()) return;
+        // An aborted load was superseded or the page closed: nothing to report.
+        if (!isLatest() || controller.signal.aborted) return;
         // A no-standards / empty workspace must NOT spin and must NOT show the
         // "all clear" empty state on top of a failure: drop stale rows and
         // surface a non-spinner error state instead. `instanceof Error` guards
@@ -112,19 +107,20 @@ export function DriftInbox() {
 
   useEffect(() => {
     load();
+    return () => inFlight.current?.abort();
   }, [load]);
 
   // Same SSE channel the standards / spec boards use — drift comments
   // come from the agent, often via MCP, so we want fresh state without
   // a manual refresh.
   //
-  // A reload fetches EVERY page (one request per 50 items), so it runs only for a
-  // change that can alter what the inbox holds or shows, never for the task,
-  // decision and test-result traffic a build produces (spec-605 ac-29). An unknown
-  // batch (null: a reconnect or an unreadable event) always reloads.
+  // A reload fetches EVERY page, so it runs only for a change that can alter a row
+  // on this page (utils/driftInboxChanges.ts), never for the progress notes, section
+  // edits, task updates and other test results a build produces (spec-605 ac-29).
+  // An unknown batch (null: a reconnect or an unreadable event) always reloads.
   const onChange = useCallback(
     (changes: DocChange[] | null) => {
-      if (changes === null || changes.some((c) => INBOX_CHANGE_ENTITIES.has(c.entity))) load();
+      if (batchAltersInbox(changes, itemsRef.current)) load();
     },
     [load],
   );
@@ -358,11 +354,16 @@ function DriftInboxBody({
                     </span>
                     {/* spec-605 dec-5: who is solving it, so the inbox reads as work
                         already routed versus work nobody has picked up. */}
-                    <span className="text-xs text-muted whitespace-nowrap" data-testid="drift-assignee">
-                      {item.assignee
-                        ? `Assigned to ${item.assignee.name ?? item.assignee.email ?? 'a former member'}`
-                        : 'Unassigned'}
-                    </span>
+                    {/* Absent (not null) when the reader is not a member of the Memex and
+                        may not see who it is assigned to: nothing is shown, rather than a
+                        false "Unassigned". */}
+                    {item.assignee !== undefined && (
+                      <span className="text-xs text-muted whitespace-nowrap" data-testid="drift-assignee">
+                        {item.assignee
+                          ? `Assigned to ${item.assignee.name ?? item.assignee.email ?? 'a former member'}`
+                          : 'Unassigned'}
+                      </span>
+                    )}
                     {/* spec-143 i-2: kicks off the resolution conversation —
                         focuses the agent on the item AND sends the opening
                         "help me resolve this" message (dec-3's no-mutation-

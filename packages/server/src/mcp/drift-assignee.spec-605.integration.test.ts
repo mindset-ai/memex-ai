@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { documents, orgMemberships, users } from "../db/schema.js";
+import { documents, memexes, orgMemberships, users } from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
 import { memexSlugsById } from "./refs.js";
 import { createStandard, flagDrift } from "../services/standards.js";
@@ -134,6 +134,42 @@ describe("list({ of: 'drift', assignee }) (spec-605 t-7)", () => {
 
     const theirView = text(await call(colleague.id, "list", { of: "drift", memex: memexArg }));
     expect(theirView).toContain("4 open items, 1 assigned to you");
+  });
+
+  it("counts the caller's items inside the active filter, and drops the clause when the filter leaves them out", async () => {
+    tagAc(acRef(27));
+    const unassigned = text(await call(me.id, "list", { of: "drift", memex: memexArg, assignee: ["none"] }));
+    expect(unassigned).toContain("1 open item, 1 on this page");
+    expect(unassigned).not.toContain("assigned to you");
+
+    const theirs = text(await call(me.id, "list", { of: "drift", memex: memexArg, assignee: [colleague.email] }));
+    expect(theirs).toContain("1 open item, 1 on this page");
+    expect(theirs).not.toContain("assigned to you");
+
+    const both = text(await call(me.id, "list", { of: "drift", memex: memexArg, assignee: ["me", colleague.email] }));
+    expect(both).toContain("3 open items, 2 assigned to you, 3 on this page");
+  });
+
+  it("a reader who is not a member of a public Memex sees the rows without who they are assigned to", async () => {
+    tagAc(acRef(27));
+    await db.update(memexes).set({ visibility: "public" }).where(eq(memexes.id, memexId));
+    try {
+      const body = text(await call(outsider.id, "list", { of: "drift", memex: memexArg }));
+      const rows = rowsIn(body);
+      expect(rows).toHaveLength(4);
+      for (const row of rows) expect(row).not.toMatch(/assigned to|unassigned/);
+      expect(body).not.toContain("Synthetic");
+      expect(body).not.toContain("assigned to you");
+
+      // Filtering by assignee would test membership, so a non-member cannot.
+      for (const assignee of [["me"], ["none"], [me.email]]) {
+        const refused = await call(outsider.id, "list", { of: "drift", memex: memexArg, assignee });
+        expect(refused.isError).toBe(true);
+        expect(text(refused)).toContain(`\`assignee\` is available to members of ${memexArg} only`);
+      }
+    } finally {
+      await db.update(memexes).set({ visibility: "private" }).where(eq(memexes.id, memexId));
+    }
   });
 
   it("refuses a person who is not a member, without saying whether they exist elsewhere", async () => {

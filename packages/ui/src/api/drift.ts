@@ -99,7 +99,8 @@ export interface DriftInboxItem {
   /** spec-583 t-13: the inbox is filtered to the causing Spec and this is its proposal
    *  on another Spec's criterion — read-only here, decided on the criterion's Spec. */
   awaitingOtherSpec?: boolean;
-  /** spec-605 dec-5: who the item is assigned to for solving; null when nobody is. */
+  /** spec-605 dec-5: who the item is assigned to for solving; null when nobody is.
+   *  Absent when the reader may not see it (not a member of the Memex). */
   assignee?: { userId: string; name: string | null; email: string | null } | null;
   createdAt: string; // ISO timestamp from the JSON wire
   /**
@@ -133,6 +134,9 @@ export interface DriftInboxItem {
   };
 }
 
+/** The largest page `GET …/drift` returns (the server's MAX_LIMIT). */
+export const DRIFT_PAGE_MAX = 200;
+
 /** One page of the inbox, as `GET …/drift` returns it. */
 export interface DriftInboxPage {
   items: DriftInboxItem[];
@@ -147,7 +151,7 @@ export interface DriftInboxPage {
  * carries `total`. `doc` narrows to one Standard or Spec, exactly as on the page.
  */
 export async function fetchDriftInboxPage(
-  opts?: { doc?: string; cursor?: string | null; limit?: number },
+  opts?: { doc?: string; cursor?: string | null; limit?: number; signal?: AbortSignal },
 ): Promise<DriftInboxPage> {
   const params = new URLSearchParams();
   if (opts?.doc) params.set('doc', opts.doc);
@@ -158,7 +162,7 @@ export async function fetchDriftInboxPage(
     items: DriftInboxItem[];
     nextCursor?: string | null;
     total?: number | null;
-  }>(fetchWithRetry, `${tBase()}/drift${qs ? `?${qs}` : ''}`);
+  }>(fetchWithRetry, `${tBase()}/drift${qs ? `?${qs}` : ''}`, opts?.signal ? { signal: opts.signal } : undefined);
   return { items: body.items, nextCursor: body.nextCursor ?? null, total: body.total ?? null };
 }
 
@@ -168,18 +172,28 @@ export async function fetchDriftInboxPage(
  * `{ doc: 'std-N' }` to narrow to one document (the per-standard drift-badge
  * deep-link, `/drift?doc=std-N`); the filter is sent on every page.
  *
- * Each page costs one request, so a caller that only needs a number reads
+ * Each page costs one request, so it asks for the server's largest page
+ * ({@link DRIFT_PAGE_MAX}), and a caller that only needs a number reads
  * {@link fetchDriftInboxCount} instead, and one that needs a sample reads
- * {@link fetchDriftInboxPage}.
+ * {@link fetchDriftInboxPage}. An aborted `signal` stops the paging: a load that has
+ * been superseded does not keep reading pages nobody will show.
  */
 export async function fetchDriftInbox(
-  opts?: { doc?: string },
+  opts?: { doc?: string; signal?: AbortSignal },
 ): Promise<DriftInboxItem[]> {
   const items: DriftInboxItem[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   do {
-    const page: DriftInboxPage = await fetchDriftInboxPage({ doc: opts?.doc, cursor });
+    const page: DriftInboxPage = await fetchDriftInboxPage({
+      doc: opts?.doc,
+      cursor,
+      limit: DRIFT_PAGE_MAX,
+      signal: opts?.signal,
+    });
+    // A page that arrived after the load was aborted is not shown, and no further
+    // page is read for it.
+    if (opts?.signal?.aborted) throw new DOMException('The drift inbox load was superseded.', 'AbortError');
     items.push(...page.items);
     cursor = page.nextCursor;
     // A cursor the server has already handed out would page forever: stop loudly.
