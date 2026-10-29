@@ -689,7 +689,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'comment',
     summary:
-      "Comment by verb. add: on a section, decision, or task; type=question surfaces a knowledge gap to the user, anchorOffset anchors it in a section. resolve: close a comment by its ref, with an optional resolution. assign: make one member (user, by email or id) the comment's owner; they are emailed once. unassign: clear it.",
+      "Comment by verb. add: on a section, decision or task; type=question asks the user, anchorOffset anchors it in a section. resolve: close one by ref. assign (user: a member) / unassign: set or clear its one owner.",
     args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?, user?)',
     group: 'comments',
     resource: 'comment',
