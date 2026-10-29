@@ -119,7 +119,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     drift: {
       section: { admitted: ["update"], refused: ["add", "edit", "retitle", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
-      comment: { admitted: ["resolve"], refused: ["add"] },
+      // spec-605 dec-5: the drift agent assigns an item to the member who will solve it.
+      comment: { admitted: ["resolve", "assign", "unassign"], refused: ["add"] },
       // spec-511 t-13: accept/reject were drift operations before the fold; propose never was.
       ac_supersession: { admitted: ["accept", "reject"], refused: ["propose"] },
       // spec-511 t-15 (dec-12): list_comments folded into list; drift lists comments only.

@@ -34,6 +34,7 @@ import {
   users,
   acs,
   issues,
+  orgMemberships,
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
@@ -44,6 +45,7 @@ import { proposeAcSupersession } from "../services/ac-supersession.js";
 import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
+import { getOrgIdForMemex } from "../services/memexes.js";
 import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
 import { operationsOf, verbArgOf } from "@memex/shared";
 import { parseRef } from "../services/refs.js";
@@ -282,6 +284,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   let taskSeq1: number;
   let taskSeq2: number;
   let commentSeq: number;
+  // spec-605 t-6: the assign / unassign probes work on a comment of their own.
+  let assignCommentSeq: number;
+  let userEmail: string;
   let memexIdForUpd: string;
   let slugsForUpd: { namespace: string; memex: string };
   let docHandleForUpd: string;
@@ -321,6 +326,11 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     cleanup.users.push(u.id);
     userId = u.id;
+    userEmail = (u as { email: string }).email;
+    // An assignee must be a member of the Memex (spec-605 dec-5), so the caller is one.
+    const orgId = await getOrgIdForMemex(memexId);
+    if (!orgId) throw new Error("fixture memex has no org");
+    await db.insert(orgMemberships).values({ userId, orgId, role: "member" });
 
     // Spec in build (for task / list_tasks / etc.).
     const doc = await createDocDraft(memexId, "RefEmit Doc", "x", "spec");
@@ -388,6 +398,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       type: "discussion",
     });
     commentSeq = c.seq;
+    const toAssign = await addComment(memexId, sec.id, "tester", "Probe comment to assign", {
+      type: "discussion",
+    });
+    assignCommentSeq = toAssign.seq;
 
     // Four ACs for get/update/delete/link probes.
     const [ac1] = await db
@@ -782,6 +796,25 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           input: () => ({
             verb: "resolve",
             ref: refForChild(slugs, docHandle, "comments", commentSeq),
+          }),
+        },
+      ],
+      [
+        "comment:assign",
+        {
+          input: () => ({
+            verb: "assign",
+            ref: refForChild(slugs, docHandle, "comments", assignCommentSeq),
+            user: userEmail,
+          }),
+        },
+      ],
+      [
+        "comment:unassign",
+        {
+          input: () => ({
+            verb: "unassign",
+            ref: refForChild(slugs, docHandle, "comments", assignCommentSeq),
           }),
         },
       ],

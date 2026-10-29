@@ -211,6 +211,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
 // guard, keyed `tool:verb`. A verb absent here needs nothing but its ref.
 const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "comment:add": { content: "x" },
+  "comment:assign": { user: "probe@example.test" },
   "section:add": { sectionType: "x", content: "x" },
   "section:update": { content: "x" },
   "section:edit": { oldText: "x", newText: "y" },
