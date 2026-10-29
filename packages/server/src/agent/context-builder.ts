@@ -153,10 +153,14 @@ export async function buildDocumentContext(
   }
 
   // Open comments — referenced by c-N handle (matches mutation-protocol).
+  // spec-605 t-9: the criterion group is part of the same read. An open proposal on
+  // one of this Spec's criteria is a comment on this Spec, so the agent is told of it.
+  const acComments = openComments.acs ?? [];
   const hasOpenComments =
     openComments.sections.length > 0 ||
     openComments.decisions.length > 0 ||
-    openComments.tasks.length > 0;
+    openComments.tasks.length > 0 ||
+    acComments.length > 0;
 
   if (hasOpenComments) {
     lines.push("## Open Comments");
@@ -174,6 +178,12 @@ export async function buildDocumentContext(
     }
     for (const entry of openComments.tasks) {
       lines.push(`### On t-${entry.task.seq}: ${entry.task.title}`);
+      for (const c of entry.comments) {
+        lines.push(`- [${c.authorName}] c-${c.seq}: ${c.content}`);
+      }
+    }
+    for (const entry of acComments) {
+      lines.push(`### On ac-${entry.ac.seq}: ${entry.ac.statement}`);
       for (const c of entry.comments) {
         lines.push(`- [${c.authorName}] c-${c.seq}: ${c.content}`);
       }

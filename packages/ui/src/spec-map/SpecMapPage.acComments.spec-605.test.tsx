@@ -63,14 +63,15 @@ describe('spec-605 t-9: the Spec map counts comments on criteria', () => {
       id: 'doc', handle: 'spec-7', title: 'A Spec', docType: 'spec', status: 'build',
       createdAt: '2026-09-01T00:00:00Z', tags: [], sections: [], decisions: [], tasks: [],
     } as unknown as DocWithGraph;
-    const acs = [
-      { ac: { id: 'ac-uuid-3', seq: 3, statement: 'One row per invoice.' }, parents: [], supersession: null },
-    ] as unknown as AcWithVerification[];
+    // The index is built from the comments read alone, so no criterion nodes are needed
+    // for the page to count a criterion's comment; none are rendered here.
+    const acs: AcWithVerification[] = [];
+    const criterion = { id: 'ac-uuid-3', seq: 3, statement: 'One row per invoice.' };
     const comments = {
       sections: [],
       decisions: [],
       tasks: [],
-      acs: [{ ac: acs[0].ac, comments: [comment(1), comment(2, { resolvedAt: '2026-10-02T00:00:00Z' })] }],
+      acs: [{ ac: criterion, comments: [comment(1), comment(2, { resolvedAt: '2026-10-02T00:00:00Z' })] }],
     } as unknown as DocCommentsResult;
 
     const model = buildSpecViewModel({ doc, acs, issues: [], comments });
