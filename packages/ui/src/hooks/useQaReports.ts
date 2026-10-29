@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { tenantBase, fetchWithRetry } from '../api/http';
-import { useDocChangeStream } from './useDocChangeStream';
+import { useListChangeStream } from './useListChangeStream';
 
 const DEFAULT_LIMIT = 50;
 
@@ -227,7 +227,7 @@ export function useQaReportTagFacets(
   }, [refresh]);
 
   // Live: a freshly written report rides the std-8 bus → recompute counts.
-  useDocChangeStream(null, refresh);
+  useListChangeStream(refresh);
 
   return { facets, loading, error, refresh };
 }
@@ -320,7 +320,7 @@ export function useQaReportsUnreadCount(enabled = true): number {
 
   // A freshly written report rides the std-8 bus as a section event — refresh
   // the count without a reload (the Issues/Drift badge pattern).
-  useDocChangeStream(null, reload);
+  useListChangeStream(reload);
 
   return count;
 }

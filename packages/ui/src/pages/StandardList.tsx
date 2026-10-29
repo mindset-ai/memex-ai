@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { tenantPath, getCurrentTenant } from '../utils/tenantUrl';
@@ -85,7 +85,7 @@ export function StandardList() {
 
   // Keep standard counts live as the agent flags drift — same SSE channel as
   // the spec board (per-account global stream).
-  useDocChangeStream(null, loadStandards);
+  useListChangeStream(loadStandards);
 
   // Same matcher the map uses for hit-highlighting (handle + title substring).
   const visibleDocs = docs.filter((d) => matchesQuery(query, d.handle, d.title));

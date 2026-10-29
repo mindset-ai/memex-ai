@@ -13,7 +13,7 @@ import { Button } from '../components/ui';
 import { tenantPath } from '../utils/tenantUrl';
 import { CapabilityChips } from '../components/skills/CapabilityChips';
 import { CreateSkillModal } from '../components/skills/CreateSkillModal';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
@@ -61,7 +61,7 @@ export function SkillList() {
   // spec-300 issue-9: keep the list live — a skill created via the in-app agent, MCP,
   // or another session appears as a card immediately (same account-wide doc-change SSE
   // stream StandardList uses; skills flow through mutate()/the unified bus, std-8).
-  useDocChangeStream(null, load);
+  useListChangeStream(load);
 
   const visible = useMemo(
     () => skills.filter((s) => matchesQuery(query, s)),
