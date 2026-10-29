@@ -227,6 +227,25 @@ describe('useNeedsAttention — scoped (briefId set)', () => {
     expect(result.current.driftSignals.count).toBe(1);
   });
 
+  it("counts a Spec's own drift beyond the Memex-wide first page, by narrowing on the server", async () => {
+    fetchDocs.mockResolvedValue([spec({ id: 'doc-9', handle: 'spec-9' })]);
+    const own = Array.from({ length: 60 }, () => driftItem({ id: 'doc-9', handle: 'spec-9', docType: 'spec' }));
+    // Narrowed to spec-9, the server also returns a proposal spec-9 filed on another
+    // Spec's criterion; it lives on that Spec, so it is not spec-9's own drift.
+    const filedElsewhere = driftItem({ id: 'doc-4', handle: 'spec-4', docType: 'spec' });
+    fetchDriftInboxPage.mockImplementation(async (opts?: { doc?: string }) =>
+      opts?.doc === 'spec-9'
+        ? page([...own, filedElsewhere])
+        : page(Array.from({ length: 50 }, () => driftItem()), 140),
+    );
+
+    const { result } = renderHook(() => useNeedsAttention('spec-9'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(fetchDriftInboxPage).toHaveBeenCalledWith({ doc: 'spec-9', limit: 200 });
+    expect(result.current.driftSignals.count).toBe(60);
+  });
+
   it('uses a null specHandle when the doc is not found', async () => {
     fetchDocs.mockResolvedValue([]);
     fetchDecisions.mockResolvedValue([decision({ status: 'open' })]);

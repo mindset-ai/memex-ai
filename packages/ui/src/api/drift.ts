@@ -147,11 +147,12 @@ export interface DriftInboxPage {
  * carries `total`. `doc` narrows to one Standard or Spec, exactly as on the page.
  */
 export async function fetchDriftInboxPage(
-  opts?: { doc?: string; cursor?: string | null },
+  opts?: { doc?: string; cursor?: string | null; limit?: number },
 ): Promise<DriftInboxPage> {
   const params = new URLSearchParams();
   if (opts?.doc) params.set('doc', opts.doc);
   if (opts?.cursor) params.set('cursor', opts.cursor);
+  if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
   const qs = params.toString();
   const body = await fetchJsonRaw<{
     items: DriftInboxItem[];

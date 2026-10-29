@@ -67,6 +67,8 @@ export interface AttentionSlice {
 
 const EMPTY_SLICE: AttentionSlice = { count: 0, items: [] };
 const EMPTY_DRIFT_PAGE: DriftInboxPage = { items: [], nextCursor: null, total: 0 };
+/** The server's largest drift page (its hard cap). */
+const DRIFT_PAGE_MAX = 200;
 
 export interface NeedsAttentionData {
   unresolvedDecisions: AttentionSlice;
@@ -119,8 +121,15 @@ async function fetchScoped(briefId: string): Promise<NeedsAttentionData> {
     fetchDecisions(resolvedBriefId).catch(() => [] as Decision[]),
     fetchDocComments(resolvedBriefId, ['question']).catch(() => null),
     fetchTasks(resolvedBriefId).catch(() => [] as Task[]),
-    // Drift is memex-wide; narrow to this Spec client-side below.
-    fetchDriftInboxPage().catch(() => EMPTY_DRIFT_PAGE),
+    // Narrowed on the server to this Spec, so its items are never cut off by other
+    // documents' newer drift on the Memex-wide first page. The server's Spec filter
+    // also returns the proposals this Spec filed on other Specs' criteria; those live
+    // on the other Spec and are filtered out below. One page of the largest size
+    // holds every open item a single Spec realistically carries.
+    (specHandle
+      ? fetchDriftInboxPage({ doc: specHandle, limit: DRIFT_PAGE_MAX })
+      : fetchDriftInboxPage()
+    ).catch(() => EMPTY_DRIFT_PAGE),
   ]);
 
   // Unresolved decisions: status === 'open' (candidate/resolved/rejected excluded).
@@ -179,7 +188,6 @@ async function fetchScoped(briefId: string): Promise<NeedsAttentionData> {
   // Drift signals scoped to this Spec: drift comments whose owning doc IS this
   // Spec. (Drift usually targets Standards memex-wide, so this is often empty
   // for a Spec scope — that's correct.)
-  // This narrows the first page only, so a Spec's count stops at what that page holds.
   const scopedDrift = drift.items.filter((item) => item.doc.id === resolvedBriefId);
   const driftSignals = driftSliceFrom(scopedDrift, scopedDrift.length);
 
