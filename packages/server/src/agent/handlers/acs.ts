@@ -313,9 +313,18 @@ const supersessionRejectVerb: AcVerb = async (input, ctx) => {
 // cannot tell which verb an argument belongs to: an argument another verb owns would
 // otherwise reach a verb that drops it in silence. update_ac and link_ac_to_decision each
 // required their two arguments; create_ac required ref, kind and statement.
-// `why` follows the refusal when the reason is not obvious from the argument's name.
+// `why` maps a forbidden argument to the reason that follows its refusal, for the ones
+// whose reason is not obvious from the name.
 type VerbTable = Readonly<
-  Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[]; why?: string }>
+  Record<
+    string,
+    {
+      run: AcVerb;
+      needs: readonly string[];
+      forbids: readonly string[];
+      why?: Readonly<Record<string, string>>;
+    }
+  >
 >;
 
 const AC_VERBS: VerbTable = {
@@ -328,10 +337,12 @@ const AC_VERBS: VerbTable = {
     run: acCreateVerb,
     needs: ["ref", "kind", "statement"],
     forbids: ["decision_ref", "status"],
-    why:
-      "a criterion is always created active. To flag one for review, add " +
-      "comment({ verb: 'add', type: 'question' }) on its parent decision or on the relevant " +
-      "section, or raise it in the conversation.",
+    why: {
+      status:
+        "a criterion is always created active. To flag one for review, add " +
+        "comment({ verb: 'add', type: 'question' }) on its parent decision or on the relevant " +
+        "section, or raise it in the conversation.",
+    },
   },
   update: {
     run: acUpdateVerb,
@@ -391,9 +402,13 @@ function runVerb(
   }
   const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
   if (supplied.length > 0) {
+    const reasons = supplied.flatMap((arg) => {
+      const why = verb.why?.[arg];
+      return why ? [why] : [];
+    });
     throw new ValidationError(
       `\`${tool}(verb: "${name}")\` does not take ${supplied.map(asCode).join(", ")}` +
-        (verb.why ? `: ${verb.why}` : "."),
+        (reasons.length > 0 ? `: ${reasons.join(" ")}` : "."),
     );
   }
   return verb.run(input, ctx);

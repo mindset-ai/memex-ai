@@ -149,20 +149,25 @@ describe("the spec-606 conversion", () => {
     tagAc(AC(9));
     const stuck = await seed(openSpec, "Converted twice over", "proposed");
 
+    // Counted within this test's own Memex: other workers commit journal rows between the
+    // transaction's statements, so an unscoped count would move for reasons not ours [std-37].
+    const journalled = async (tx: Db) => {
+      const [{ n }] = (await tx.execute(
+        sql`SELECT count(*)::int AS n FROM spec_lifecycle_events WHERE memex_id = ${memexId} AND kind = 'ac_status_changed'`,
+      )) as unknown as Array<{ n: number }>;
+      return n;
+    };
+
     await inRolledBackConversion(async (tx, run) => {
       await run();
       const once = await rowIn(tx, stuck.id);
-      const [{ n: journalled }] = (await tx.execute(
-        sql`SELECT count(*)::int AS n FROM spec_lifecycle_events WHERE kind = 'ac_status_changed'`,
-      )) as unknown as Array<{ n: number }>;
+      const before = await journalled(tx);
+      expect(before).toBeGreaterThan(0);
 
       await run();
 
       expect(await rowIn(tx, stuck.id)).toEqual(once);
-      const [{ n: after }] = (await tx.execute(
-        sql`SELECT count(*)::int AS n FROM spec_lifecycle_events WHERE kind = 'ac_status_changed'`,
-      )) as unknown as Array<{ n: number }>;
-      expect(after).toBe(journalled);
+      expect(await journalled(tx)).toBe(before);
     });
   });
 

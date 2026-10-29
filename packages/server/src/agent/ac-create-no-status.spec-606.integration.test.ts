@@ -89,6 +89,16 @@ describe("in-app agent: ac create", () => {
     expect(await acCount(briefId)).toBe(before);
   });
 
+  it("keeps the status reason to the status refusal: decision_ref is refused on its own terms", async () => {
+    tagAc(AC(5));
+    const err = await create({ decision_ref: `${specRef}/decisions/dec-1` }).then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err!.message).toMatch(/does not take `decision_ref`\.$/);
+    expect(err!.message).not.toMatch(/always created active/);
+  });
+
   it("creates the criterion active when no status is passed", async () => {
     tagAc(AC(7));
     await create({});
