@@ -1,5 +1,7 @@
 // GET /api/drift — Standards Drift Inbox endpoint (t-10 of doc-8; scoped to
 // Standards in b-63). Optional `?doc=std-N` narrows to a single standard.
+// GET /api/drift/count answers `{ count }` for the same filter without reading rows;
+// it is what the nav badge reads (spec-605 dec-2).
 //
 // The inbox returns every open `drift` and `plan_revision` typed comment on a
 // Standard, with parent doc + section context attached so the React UI can
@@ -24,12 +26,42 @@ import { Hono } from "hono";
 import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
-import { listDriftInbox } from "../services/drift-inbox.js";
+import {
+  countDriftInbox,
+  DRIFT_INBOX_KINDS,
+  listDriftInbox,
+  type DriftInboxKind,
+} from "../services/drift-inbox.js";
 import { ValidationError } from "../types/errors.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 const drift = new Hono<Env>();
 drift.use("/*", sessionMiddleware);
+
+/**
+ * `?kind=` narrows to one kind of item. An unknown value is refused here, at the
+ * boundary, naming the accepted ones, rather than surfacing from the query builder.
+ */
+function parseKind(raw: string | undefined): DriftInboxKind | null {
+  if (raw === undefined || raw === "") return null;
+  if ((DRIFT_INBOX_KINDS as readonly string[]).includes(raw)) return raw as DriftInboxKind;
+  throw new ValidationError(
+    `Unknown drift kind '${raw}'. Pass one of: ${DRIFT_INBOX_KINDS.join(", ")}.`,
+    "invalid_drift_kind",
+  );
+}
+
+// The nav badge's read (spec-605 dec-2): one aggregate over the same filter the list
+// uses, with no row fetch, clause lookup or tagged-test read. It refreshes on every
+// relevant SSE event in every open tab, so it must never run the page query.
+// Registered before any parameterised route so a future `/:id` cannot swallow it.
+drift.get("/count", async (c) => {
+  const memexId = requireMemexId(c);
+  const docHandle = c.req.query("doc") ?? null;
+  const kind = parseKind(c.req.query("kind"));
+  const count = await countDriftInbox(memexId, { docHandle, kind });
+  return c.json({ count });
+});
 
 drift.get("/", async (c) => {
   const memexId = requireMemexId(c);
@@ -38,12 +70,15 @@ drift.get("/", async (c) => {
   // `?doc=std-N` narrows the inbox to a single standard (the drift-badge
   // deep-link). Unknown handles match nothing — empty page, no leak (std-7).
   const docHandle = c.req.query("doc") ?? null;
+  const kind = parseKind(c.req.query("kind"));
   const limit = limitParam ? Number.parseInt(limitParam, 10) : undefined;
   if (limitParam !== undefined && (limit === undefined || Number.isNaN(limit))) {
     throw new ValidationError(`Invalid limit '${limitParam}' — must be a positive integer.`);
   }
-  const page = await listDriftInbox(memexId, { limit, cursor, docHandle });
-  return c.json({ items: page.items, nextCursor: page.nextCursor });
+  const page = await listDriftInbox(memexId, { limit, cursor, docHandle, kind });
+  // `total` is set on the first page only (null on later pages): every open item
+  // matching the filter, independent of `limit`.
+  return c.json({ items: page.items, nextCursor: page.nextCursor, total: page.total });
 });
 
 export default drift;
