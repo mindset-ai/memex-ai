@@ -1,0 +1,187 @@
+// list({ of: 'drift' }) — a Memex's open Drift Inbox, read by an agent (spec-605 dec-1).
+//
+// The same rows the Drift page shows (`listDriftInbox`), rendered so an agent can
+// decide each one without a second lookup: every row carries the canonical comment
+// ref the deciding verb takes, what the item targets, when and by whom it was filed,
+// and for a proposal what would change. The first page states the true total.
+//
+// Paging must never lose a row. When the response budget cuts a page short, the next
+// cursor resumes after the last row SHOWN (`cursorAfter`), never after the fetched
+// page, so a dropped row is read on the next call instead of being skipped.
+
+import type { Doc } from "../../db/schema.js";
+import { buildChildRef, memexSlugsById } from "../../mcp/refs.js";
+import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
+import {
+  cursorAfter,
+  listDriftInbox,
+  type DriftInboxKind,
+  type DriftInboxRow,
+} from "../../services/drift-inbox.js";
+import { NotFoundError } from "../../types/errors.js";
+import type { ReadView } from "./tool-contract.js";
+
+type Slugs = { namespace: string; memex: string };
+
+/** A body excerpt long enough to judge the item by, short enough that a page fits. */
+const BODY_MAX = 400;
+/** Tagged tests named per criterion; the rest are counted. Failures come first. */
+const TESTS_NAMED = 3;
+/** Room for the header and the continuation line the bounded list does not see. */
+const RESERVED_CHARS = 600 + ENVELOPE_SEAT_ALLOWANCE_CHARS;
+
+const excerpt = (text: string | null | undefined) => {
+  const flat = (text ?? "").replace(/\s+/g, " ").trim();
+  return flat.length <= BODY_MAX ? flat : `${flat.slice(0, BODY_MAX).trimEnd()}…`;
+};
+
+const quoted = (text: string | null | undefined) => `"${excerpt(text)}"`;
+
+function commentRef(slugs: Slugs, row: DriftInboxRow): string {
+  const seq = Number.parseInt(row.commentHandle.replace(/^c-/, ""), 10);
+  return buildChildRef(
+    slugs,
+    { docType: row.doc.docType as Doc["docType"], handle: row.doc.handle },
+    { type: "comments", seq },
+  );
+}
+
+function targetOf(row: DriftInboxRow): string {
+  if (row.ac) return `on ${row.ac.handle} of ${row.doc.handle} (${row.doc.status})`;
+  const section = row.section ? ` § ${row.section.title ?? row.section.sectionType}` : "";
+  return `on ${row.doc.handle} "${row.doc.title}"${section}`;
+}
+
+function filedBy(row: DriftInboxRow): string {
+  return row.source === "agent" ? `agent (${row.authorName})` : row.authorName;
+}
+
+function driftLines(row: DriftInboxRow, ref: string): string[] {
+  const out = [`    observation: ${quoted(row.content)}`];
+  if (row.decision) {
+    const where = row.decision.specHandle ? `${row.decision.specHandle}/` : "";
+    out.push(`    linked decision: ${where}${row.decision.handle} "${row.decision.title}"`);
+  }
+  out.push(`    decide: comment({ verb: 'resolve', ref: '${ref}', resolution: '<what was done>' })`);
+  return out;
+}
+
+function ruleChangeLines(row: DriftInboxRow, ref: string): string[] {
+  const out: string[] = [];
+  const proposal = row.proposal;
+  if (proposal?.kind === "clause-ops") {
+    for (const op of proposal.operations) {
+      const placement = op.placement ? ` (${op.placement})` : "";
+      out.push(`    ${op.op} ${op.clause}${placement}:`);
+      if (op.before !== undefined) out.push(`      before: ${quoted(op.before)}`);
+      if (op.after !== undefined) out.push(`      after: ${quoted(op.after)}`);
+      out.push(`      current: ${op.current === null ? "(the clause no longer exists)" : quoted(op.current)}`);
+    }
+  } else if (proposal?.kind === "legacy") {
+    out.push(`    proposed section text: ${quoted(proposal.proposed)}`);
+  } else {
+    out.push("    (the proposal's body could not be read; open the comment with get({ ref }))");
+  }
+  out.push(
+    `    decide: standard({ verb: 'accept-change', ref: '${ref}' }), or reject with comment({ verb: 'resolve', ref: '${ref}', resolution: 'rejected' })`,
+  );
+  return out;
+}
+
+function criterionLines(row: DriftInboxRow, ref: string): string[] {
+  const ac = row.ac!;
+  const proposal = row.proposal?.kind === "ac-supersession" ? row.proposal : null;
+  const out = [`    live: ${quoted(ac.statement)}`];
+  out.push(proposal?.after ? `    proposed: ${quoted(proposal.after)}` : "    proposed: retire the criterion with no replacement");
+  if (proposal && proposal.before !== ac.statement) {
+    out.push(`    note: the criterion changed after this was proposed (written against ${quoted(proposal.before)}), so accept will refuse`);
+  }
+  if (row.cause) {
+    out.push(
+      `    filed under: ${row.cause.specHandle}/${row.cause.decisionHandle}${row.cause.crossSpec ? " (another Spec's decision)" : " (this Spec's decision)"}`,
+    );
+  }
+  if (ac.tests.length === 0) {
+    out.push("    tagged tests: none");
+  } else {
+    const failing = ac.tests.filter((t) => t.latestStatus !== "pass").length;
+    out.push(`    tagged tests: ${ac.tests.length} (${ac.tests.length - failing} passing, ${failing} failing or erroring)`);
+    for (const t of ac.tests.slice(0, TESTS_NAMED)) out.push(`      ${t.latestStatus} · ${t.testIdentifier ?? "(unnamed test)"}`);
+  }
+  out.push(`    decide: ac_supersession({ verb: 'accept', ref: '${ref}' }) or verb 'reject'`);
+  return out;
+}
+
+function renderRow(slugs: Slugs, row: DriftInboxRow): string {
+  const ref = commentRef(slugs, row);
+  const head = `- [${row.kind}] ref: ${ref} · ${targetOf(row)} · ${row.createdAt.toISOString().slice(0, 10)} · ${filedBy(row)}`;
+  const body =
+    row.kind === "drift" ? driftLines(row, ref) : row.kind === "rule_change" ? ruleChangeLines(row, ref) : criterionLines(row, ref);
+  return [head, ...body].join("\n");
+}
+
+interface DriftListArgs {
+  memexArg: string;
+  doc?: string;
+  kind?: DriftInboxKind;
+}
+
+function filterNote({ doc, kind }: DriftListArgs): string {
+  const parts = [doc ? `on ${doc}` : null, kind ? `of kind ${kind}` : null].filter(Boolean);
+  return parts.length > 0 ? ` ${parts.join(", ")}` : "";
+}
+
+function continuation(args: DriftListArgs, cursor: string): string {
+  const extra = [args.doc ? `doc: '${args.doc}'` : null, args.kind ? `kind: '${args.kind}'` : null]
+    .filter(Boolean)
+    .map((part) => `, ${part}`)
+    .join("");
+  return `More: list({ of: 'drift', memex: '${args.memexArg}'${extra}, cursor: '${cursor}' })`;
+}
+
+export const driftListView: ReadView = {
+  async handler(input, ctx) {
+    const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+    const slugs = await memexSlugsById(memexId);
+    if (!slugs) throw new NotFoundError("Memex not found");
+    const args: DriftListArgs = {
+      memexArg: `${slugs.namespace}/${slugs.memex}`,
+      doc: input.doc as string | undefined,
+      kind: input.kind as DriftInboxKind | undefined,
+    };
+
+    const page = await listDriftInbox(memexId, {
+      limit: input.limit as number | undefined,
+      cursor: (input.cursor as string | undefined) ?? null,
+      docHandle: args.doc ?? null,
+      kind: args.kind ?? null,
+    });
+
+    if (page.items.length === 0) {
+      return input.cursor
+        ? `No more open drift items in ${args.memexArg}${filterNote(args)}.`
+        : `No open drift items in ${args.memexArg}${filterNote(args)}.`;
+    }
+
+    const head =
+      page.total === null
+        ? `Drift inbox for ${args.memexArg}${filterNote(args)}, continued: ${page.items.length} more, newest first.`
+        : `Drift inbox for ${args.memexArg}${filterNote(args)}: ${page.total} open item${page.total === 1 ? "" : "s"}, ${page.items.length} on this page, newest first.`;
+
+    const { kept, omitted } = boundRenderedList(
+      page.items.map((row) => renderRow(slugs, row)),
+      { reservedChars: head.length + RESERVED_CHARS },
+    );
+    const lastShown = page.items[kept.length - 1];
+    const next = omitted > 0 && lastShown ? cursorAfter(lastShown) : page.nextCursor;
+    const tail = next
+      ? [
+          omitted > 0
+            ? `${omitted} more on this page did not fit in one response; they come first on the next call.`
+            : null,
+          continuation(args, next),
+        ].filter((line): line is string => line !== null)
+      : [];
+    return [head, ...kept, ...tail].join("\n");
+  },
+};

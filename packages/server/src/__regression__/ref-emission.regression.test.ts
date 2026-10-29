@@ -219,6 +219,8 @@ const SKIPS = new Map<string, string>([
   // so a dedicated probe here would only duplicate a fixture-heavy setup.
   // spec-511 t-15 (dec-12): list_skills is list(of: skills); skipped per operation.
   ["list:skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
+  // spec-605 t-2: the drift listing needs a Memex holding every kind of inbox item.
+  ["list:drift", "drift listing, a comment ref: per row; ref: and no-UUID asserted in mcp/drift-list.spec-605.integration"],
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
   ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
   ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],

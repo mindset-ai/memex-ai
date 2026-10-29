@@ -50,8 +50,10 @@ async function call(userId: string, tool: string, args: Record<string, unknown>)
   return registry[tool].handler(args, {} as unknown);
 }
 
-/** Every proposal / drift comment ref a list response carries, in order. */
-const refsIn = (body: string) => [...body.matchAll(/ref: (\S+\/comments\/c-\d+)/g)].map((m) => m[1]);
+/** The ref of every row a list response carries, in order. Anchored on the row's own
+ *  heading line, because each row repeats its ref inside its "decide:" instruction. */
+const refsIn = (body: string) =>
+  [...body.matchAll(/^- \[[a-z_]+\] ref: (\S+\/comments\/c-\d+)/gm)].map((m) => m[1]);
 const cursorIn = (body: string) => /cursor: '([A-Za-z0-9_-]+)'/.exec(body)?.[1] ?? null;
 
 const createdDocIds: string[] = [];

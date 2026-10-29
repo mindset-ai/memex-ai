@@ -206,9 +206,11 @@ const TOOL_MANIFEST_ENTRIES = [
     // Memex-scoped like skills, a new `of` rather than a tool [per std-54].
     // spec-591 (dec-10): `stage` filters milestones by stage; with none, Done is left
     // out and counted. An argument on the existing tool, no new verb [per std-54].
+    // spec-605 (dec-1): `drift` lists a Memex's open Drift Inbox, paged, with a true
+    // total — Memex-scoped like skills and milestones, a new `of` [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true: every Memex; ask if names collide), or milestones (not Done; stage filters).",
-    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?)',
+      "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true: every Memex; ask if names collide), milestones (not Done; stage filters), or drift (the Memex's open Drift Inbox, paged; doc and kind narrow).",
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, doc?, cursor?, limit?)',
     group: 'read',
     resource: 'list',
     verbArg: 'of',
@@ -219,6 +221,7 @@ const TOOL_MANIFEST_ENTRIES = [
       comments: { homePhase: null, readOnly: true, destructive: false },
       skills: { homePhase: null, readOnly: true, destructive: false },
       milestones: { homePhase: null, readOnly: true, destructive: false },
+      drift: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {

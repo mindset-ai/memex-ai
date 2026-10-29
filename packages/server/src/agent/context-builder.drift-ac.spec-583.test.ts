@@ -12,7 +12,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 
-vi.mock("../services/drift-inbox.js", () => ({
+// Partial: only the read is replaced. The module's vocabulary (DRIFT_INBOX_KINDS)
+// stays real, because the tool surface imports it at load.
+vi.mock("../services/drift-inbox.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/drift-inbox.js")>()),
   listDriftInbox: vi.fn(),
 }));
 vi.mock("../mcp/refs.js", async (importOriginal) => {

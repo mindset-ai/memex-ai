@@ -526,6 +526,15 @@ function encodeCursor(createdAt: Date | string, commentId: string): string {
   return Buffer.from(`${iso}|${commentId}`, "utf8").toString("base64url");
 }
 
+/**
+ * The cursor that resumes after `row`. A reader that shows only part of a page (a
+ * response budget cut it short) must resume after the last row it SHOWED, not after
+ * the page's `nextCursor`, or every row it dropped is skipped for good.
+ */
+export function cursorAfter(row: Pick<DriftInboxRow, "createdAt" | "commentId">): string {
+  return encodeCursor(row.createdAt, row.commentId);
+}
+
 function decodeCursor(cursor: string): { createdAt: Date; commentId: string } | null {
   try {
     const decoded = Buffer.from(cursor, "base64url").toString("utf8");

@@ -850,6 +850,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
       "get:history",
     ] as const
   ).map((op): [string, string] => [op, "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-tools.spec-590.integration"]),
+  // spec-605 t-2: the same skip as ref-emission.regression's, for the same mixed-inbox fixture.
+  ["list:drift", "emits a comment ref: per row; ref-emission + no-UUID asserted in mcp/drift-list.spec-605.integration"],
   // spec-592 t-6: the same skip as ref-emission.regression's, for the same started-milestone fixture.
   ["get:burnup", "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
   // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite builds one.
