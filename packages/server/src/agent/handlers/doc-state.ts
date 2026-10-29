@@ -47,7 +47,9 @@ export async function fullDocState(memexId: string, docIdOrHandle: string): Prom
   const [decs, tasksList, comments, docTags] = await Promise.all([
     listDecisions(memexId, doc.id),
     listTasks(memexId, doc.id),
-    listCommentsForDoc(memexId, doc.id),
+    // The full state renders task comment counts only, so it does not pay for the
+    // criteria read on every mutation [per std-39].
+    listCommentsForDoc(memexId, doc.id, { criteria: false }),
     listDocTags(memexId, doc.id),
   ]);
   // spec-445 dec-2 — attach each decision's/task's stored true facet keys so get_doc

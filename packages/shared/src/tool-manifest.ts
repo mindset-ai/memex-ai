@@ -209,7 +209,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-605 (dec-1): `drift` lists a Memex's open Drift Inbox, paged, with a true
     // total, Memex-scoped like skills and milestones: a new `of` [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (sub-refs list the parent doc), comments, skills (all_memexes: every Memex; ask on name clashes), milestones (not Done; stage filters), or drift (open Drift Inbox, paged).",
+      "List by `of`: a Spec's tasks/acs/issues (sub-refs list the parent doc), comments, skills (all_memexes: every Memex; ask if names collide), milestones (not Done; stage filters), or drift (open Drift Inbox, paged).",
     args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, doc?, assignee?, cursor?, limit?)',
     group: 'read',
     resource: 'list',

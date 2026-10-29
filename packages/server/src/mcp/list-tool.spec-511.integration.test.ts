@@ -88,8 +88,8 @@ describe("the list tool's surface (ac-29)", () => {
     tagAc(AC_FOLD);
     const list = toolManifest.find((e) => e.name === "list")!;
     // The fold's five `of` values, plus those later Specs added to this same tool
-    // instead of minting one (std-54): spec-590 t-12's `milestones`.
-    const addedLater = ["milestones"];
+    // instead of minting one (std-54): spec-590 t-12's `milestones`, spec-605 t-2's `drift`.
+    const addedLater = ["milestones", "drift"];
     expect(Object.keys(list.verbs).filter((v) => !addedLater.includes(v)).sort()).toEqual(["acs", "comments", "issues", "skills", "tasks"]);
     expect(Object.keys(list.verbs)).toEqual(expect.arrayContaining(addedLater));
     expect(list).toMatchObject({ verbArg: "of", readOnlyHint: true, destructiveHint: false });
@@ -177,7 +177,7 @@ describe("an argument another `of` takes is refused before any lookup (ac-29)", 
   const missing = () => specRef.replace(/spec-\d+$/, "spec-999");
 
   it.each([
-    [{ of: "tasks", kind: "scope" }, /`list\(of: "tasks"\)` does not take `kind`; it belongs to of: acs\./],
+    [{ of: "tasks", kind: "scope" }, /`list\(of: "tasks"\)` does not take `kind`; it belongs to of: acs \| drift\./],
     [{ of: "acs", readyOnly: true }, /does not take `readyOnly`; it belongs to of: tasks\./],
     [{ of: "comments", status: "open" }, /does not take `status`; it belongs to of: acs \| issues\./],
     [{ of: "acs", status: "open" }, /`list\(of: "acs"\)` has no status "open"\. Statuses: proposed, active, rejected, superseded\./],

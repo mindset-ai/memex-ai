@@ -645,6 +645,12 @@ export interface ListCommentsOptions {
    * by the typed-comment UI tabs, and by drift / question / readiness queries.
    */
   typeFilter?: CommentType | CommentType[];
+  /**
+   * Include the group of comments on the document's acceptance criteria (default
+   * true). It costs a read of the document's criteria, so a caller that renders no
+   * criterion comments passes false and the result carries no `acs` group.
+   */
+  criteria?: boolean;
 }
 
 function matchesTypeFilter(
@@ -1176,10 +1182,13 @@ async function getDocCommentsGrouped(
   // A criterion's comments (a supersession proposal among them) name the criterion
   // and nothing else, so without this group a Spec reads as having no comments while
   // one sits open on its criteria.
-  const docAcs = await db.query.acs.findMany({
-    where: and(eq(acs.briefId, docId), eq(acs.memexId, memexId), isNull(acs.retiredAtVersion)),
-    orderBy: (a, { asc }) => [asc(a.seq)],
-  });
+  const withCriteria = opts.criteria !== false;
+  const docAcs = withCriteria
+    ? await db.query.acs.findMany({
+        where: and(eq(acs.briefId, docId), eq(acs.memexId, memexId), isNull(acs.retiredAtVersion)),
+        orderBy: (a, { asc }) => [asc(a.seq)],
+      })
+    : [];
 
   const [sectionGroups, decisionGroups, taskGroups, acGroups] = await Promise.all([
     fetchGroup(sections, docComments.sectionId, (c) => c.sectionId),
@@ -1192,7 +1201,7 @@ async function getDocCommentsGrouped(
     sections: sectionGroups.map(({ parent, comments }) => ({ section: parent, comments })),
     decisions: decisionGroups.map(({ parent, comments }) => ({ decision: parent, comments })),
     tasks: taskGroups.map(({ parent, comments }) => ({ task: parent, comments })),
-    acs: acGroups.map(({ parent, comments }) => ({ ac: parent, comments })),
+    ...(withCriteria ? { acs: acGroups.map(({ parent, comments }) => ({ ac: parent, comments })) } : {}),
   };
 }
 
