@@ -3,8 +3,10 @@
 // A reload reads every page of the inbox, so it must run only for a change that can
 // add, remove or alter a row, and never for the traffic a build produces: progress
 // comments, edits to Spec sections, task updates, test results on other criteria.
-// Anything this cannot classify reloads, so a change it does not recognise can never
-// leave the page stale.
+// Within an entity that can alter a row, what cannot be classified reloads: a comment
+// event that does not name its type, a document edit that names no document. The
+// entities listed as changing no row (tasks, reads, the chat transcript, a decision
+// other than its deletion) never reload.
 
 import type { DriftInboxItem } from '../api/drift';
 import type { DocChange } from '../hooks/useDocChangeStream';
@@ -23,14 +25,21 @@ export function changeAltersInbox(change: DocChange, items: readonly DriftInboxI
     }
     case 'comment_assignee':
     case 'standard_drift':
+    // A document change can bring a document's items INTO the inbox (restoring an
+    // archived Standard, moving one into this Memex) as well as alter its rows, and
+    // such changes are rare, so every one reloads.
+    case 'document':
       return true;
+    case 'decision':
+      // Deleting a decision can close a criterion-rewrite row filed under it. A
+      // decision retitled elsewhere shows on a drift row from the next reload.
+      return change.action === 'deleted';
     case 'ac':
     case 'clause':
     case 'section':
-    case 'document':
-      // A row shows its document, section, clause and criterion, so an edit to one
-      // matters only on a document that already has a row. Filing a new item is a
-      // comment event, classified above.
+      // A row shows its section, clause and criterion, so an edit to one matters only
+      // on a document that already has a row. Filing a new item is a comment event,
+      // classified above.
       return change.docId === undefined || items.some((item) => item.doc.id === change.docId);
     case 'test_event': {
       // A criterion-rewrite row shows its criterion's tagged-test results.
@@ -39,8 +48,7 @@ export function changeAltersInbox(change: DocChange, items: readonly DriftInboxI
       return items.some((item) => item.ac && ref.endsWith(`/specs/${item.doc.handle}/acs/${item.ac.handle}`));
     }
     default:
-      // Tasks, decisions, reads and the chat transcript change no row. A decision
-      // retitled elsewhere shows on a drift row from the next reload.
+      // Tasks, reads and the chat transcript change no row.
       return false;
   }
 }
@@ -59,6 +67,8 @@ export function changeAltersDriftCount(change: DocChange): boolean {
     case 'document':
     case 'ac':
       return true;
+    case 'decision':
+      return change.action === 'deleted';
     case 'section':
     case 'clause':
       return change.action !== 'updated';

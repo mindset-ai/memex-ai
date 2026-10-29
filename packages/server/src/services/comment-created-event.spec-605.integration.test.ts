@@ -11,7 +11,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { documents } from "../db/schema.js";
 import { bus, type ChangeEvent } from "./bus.js";
-import { addComment, addTaskComment } from "./comments.js";
+import { addAnchoredComment, addComment, addTaskComment } from "./comments.js";
 import { createDocDraft } from "./documents.js";
 import { createTask } from "./tasks.js";
 import { createStandard, flagDrift } from "./standards.js";
@@ -52,9 +52,13 @@ describe("comment-created events carry the comment type (spec-605 ac-29)", () =>
     const progress = await createdEvents(() => addTaskComment(memexId, task.id, "Agent", "step one done", { type: "progress" }));
     const discussion = await createdEvents(() => addComment(memexId, spec.sections[0]!.id, "Author", "a thought"));
     const drift = await createdEvents(() => flagDrift(memexId, std.sections[0].id, "it diverged"));
+    const anchored = await createdEvents(() =>
+      addAnchoredComment(memexId, spec.sections[0]!.id, "Author", "about this sentence", 0, { type: "question" }),
+    );
 
     expect(progress.map((e) => e.payload)).toStrictEqual([{ commentType: "progress" }]);
     expect(discussion.map((e) => e.payload)).toStrictEqual([{ commentType: "discussion" }]);
     expect(drift.map((e) => e.payload?.commentType)).toStrictEqual(["drift"]);
+    expect(anchored.map((e) => e.payload)).toStrictEqual([{ commentType: "question" }]);
   });
 });

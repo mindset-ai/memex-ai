@@ -105,6 +105,27 @@ describe('spec-605 t-8: the Drift page', () => {
     expect(within(unassigned).getByTestId('drift-assignee')).toHaveTextContent('Unassigned');
   });
 
+  it('shows no assignee at all on a row that comes without one (a reader who may not see it)', async () => {
+    tagAc(AC_ROW_NAMES_ASSIGNEE);
+    // The server omits the field for a caller who is not a member; null would mean
+    // "unassigned", so an absent field must not read as unassigned.
+    const { assignee: _withheld, ...withheld } = row(3, null);
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      new Response(JSON.stringify({ items: [withheld], nextCursor: null, total: 1 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/drift']}>
+        <DriftInbox />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(1));
+    expect(screen.queryByTestId('drift-assignee')).toBeNull();
+    expect(screen.queryByText('Unassigned')).toBeNull();
+  });
+
   it('does not reload for changes that cannot alter the inbox', async () => {
     tagAc(AC_RELOADS_ONLY_ON_INBOX_CHANGES);
     await mounted();

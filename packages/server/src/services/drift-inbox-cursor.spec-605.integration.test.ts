@@ -62,6 +62,8 @@ describe("the drift inbox cursor (spec-605 ac-10)", () => {
       "not-a-cursor",
       Buffer.from("2031-01-01T00:00:00.000Z|not-a-uuid", "utf8").toString("base64url"),
       Buffer.from("yesterday|00000000-0000-0000-0000-000000000000", "utf8").toString("base64url"),
+      // Well-formed but off the calendar: JavaScript rolls it over to 2 March.
+      Buffer.from("2031-02-30T00:00:00.100000Z|00000000-0000-0000-0000-000000000000", "utf8").toString("base64url"),
     ];
     for (const cursor of forged) {
       const refused = await listDriftInbox(memexId, { cursor }).catch((e: unknown) => e);

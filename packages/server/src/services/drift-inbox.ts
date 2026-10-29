@@ -577,7 +577,11 @@ function decodeCursor(cursor: string): { createdAt: string; commentId: string } 
   const sepIdx = decoded.lastIndexOf("|");
   const createdAt = sepIdx === -1 ? "" : decoded.slice(0, sepIdx);
   const commentId = sepIdx === -1 ? "" : decoded.slice(sepIdx + 1);
-  if (!CURSOR_TS_RE.test(createdAt) || Number.isNaN(Date.parse(createdAt)) || !UUID_RE.test(commentId)) {
+  // A date off the calendar (Feb 30) parses in JavaScript by rolling over, then fails
+  // the database's cast; requiring the same calendar day back refuses it here instead.
+  const parsed = Date.parse(createdAt);
+  const onCalendar = !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === createdAt.slice(0, 10);
+  if (!CURSOR_TS_RE.test(createdAt) || !onCalendar || !UUID_RE.test(commentId)) {
     throw new ValidationError(
       "The drift inbox cursor could not be read: pass back the exact cursor the previous page returned, " +
         "or omit it to start again from the newest item.",

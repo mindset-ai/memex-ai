@@ -28,9 +28,9 @@ describe('changeAltersInbox (spec-605 ac-29)', () => {
     expect(changeAltersInbox({ entity: 'comment', action: 'updated', payload: { commentType: 'progress' } }, [])).toBe(true);
   });
 
-  it('an edit to a document alters the inbox only when that document has a row on the page', () => {
+  it('an edit to a section, clause or criterion alters the inbox only when its document has a row on the page', () => {
     tagAc(AC_29);
-    for (const entity of ['section', 'document', 'clause', 'ac']) {
+    for (const entity of ['section', 'clause', 'ac']) {
       expect(changeAltersInbox({ entity, action: 'updated', docId: 'd-spec' }, onPage), entity).toBe(true);
       expect(changeAltersInbox({ entity, action: 'updated', docId: 'd-other' }, onPage), entity).toBe(false);
       expect(changeAltersInbox({ entity, action: 'updated' }, onPage), entity).toBe(true);
@@ -47,12 +47,24 @@ describe('changeAltersInbox (spec-605 ac-29)', () => {
     expect(changeAltersInbox(result(), [])).toBe(false);
   });
 
-  it('assignments and drift flags always alter it; tasks and decisions never do; an unknown batch always does', () => {
+  it('any document change alters it, since one can bring a document\'s items into the inbox', () => {
+    tagAc(AC_29);
+    // Restoring an archived Standard, or moving one into this Memex, adds its open
+    // items although no row on the page names that document yet.
+    for (const action of ['updated', 'created', 'deleted']) {
+      expect(changeAltersInbox({ entity: 'document', action, docId: 'd-other' }, onPage), action).toBe(true);
+      expect(changeAltersInbox({ entity: 'document', action, docId: 'd-other' }, []), action).toBe(true);
+    }
+  });
+
+  it('assignments and drift flags always alter it; tasks and decision edits never do; an unknown batch always does', () => {
     tagAc(AC_29);
     expect(changeAltersInbox({ entity: 'comment_assignee', action: 'created' }, [])).toBe(true);
     expect(changeAltersInbox({ entity: 'standard_drift', action: 'created' }, [])).toBe(true);
     expect(changeAltersInbox({ entity: 'task', action: 'updated', docId: 'd-spec' }, onPage)).toBe(false);
     expect(changeAltersInbox({ entity: 'decision', action: 'updated', docId: 'd-spec' }, onPage)).toBe(false);
+    // Deleting a decision can close a criterion-rewrite row filed under it.
+    expect(changeAltersInbox({ entity: 'decision', action: 'deleted', docId: 'd-other' }, onPage)).toBe(true);
     expect(batchAltersInbox(null, [])).toBe(true);
     expect(batchAltersInbox([{ entity: 'task' }, { entity: 'standard_drift' }], [])).toBe(true);
     expect(batchAltersInbox([{ entity: 'task' }], [])).toBe(false);
@@ -70,6 +82,7 @@ describe('changeAltersDriftCount (spec-605 ac-29)', () => {
       { entity: 'ac', action: 'updated' },
       { entity: 'section', action: 'deleted' },
       { entity: 'clause', action: 'created' },
+      { entity: 'decision', action: 'deleted' },
     ];
     const still: DocChange[] = [
       { entity: 'comment', action: 'created', payload: { commentType: 'progress' } },
@@ -77,6 +90,7 @@ describe('changeAltersDriftCount (spec-605 ac-29)', () => {
       { entity: 'clause', action: 'updated' },
       { entity: 'task', action: 'updated' },
       { entity: 'decision', action: 'resolved' },
+      { entity: 'decision', action: 'updated' },
       { entity: 'test_event', action: 'created' },
       { entity: 'comment_assignee', action: 'created' },
     ];

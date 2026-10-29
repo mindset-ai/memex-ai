@@ -266,7 +266,7 @@ const LIST_SCHEMA = {
     .string()
     .optional()
     .describe(
-      "drift: narrow to one document by handle: a Standard (`std-N`), or a Spec (`spec-N`), which also brings in the proposals that Spec filed on other Specs' criteria. An unknown handle is an empty page.",
+      "drift: narrow to one document by its handle or its canonical ref: a Standard (`std-N`), or a Spec (`spec-N`), which also brings in the proposals that Spec filed on other Specs' criteria. An unknown handle is an empty page; a ref to another Memex is refused.",
     ),
   assignee: z
     .array(z.string())

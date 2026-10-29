@@ -56,13 +56,14 @@ export async function memexAccess(memexId: string) {
                 eq(orgMemberships.orgId, orgId),
                 eq(orgMemberships.role, "administrator"),
                 eq(orgMemberships.status, "active"),
+                eq(users.status, "active"),
               ),
             )
         : ownerUserId
           ? await db
               .select({ id: users.id, name: users.name, email: users.email })
               .from(users)
-              .where(eq(users.id, ownerUserId))
+              .where(and(eq(users.id, ownerUserId), eq(users.status, "active")))
           : [];
       return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
     },

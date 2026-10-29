@@ -121,8 +121,8 @@ describe('spec-605 ac-29: what reloads the Drift page', () => {
       [{ entity: 'comment', action: 'created', docId: 'd-spec', payload: { commentType: 'progress' } }],
       [{ entity: 'comment', action: 'created', docId: 'd-other', payload: { commentType: 'discussion' } }],
       [{ entity: 'section', action: 'updated', docId: 'd-other' }],
-      [{ entity: 'document', action: 'updated', docId: 'd-other' }],
       [{ entity: 'ac', action: 'created', docId: 'd-other' }],
+      [{ entity: 'decision', action: 'updated', docId: 'd-spec' }],
       [{ entity: 'test_event', action: 'created', payload: { subjectRef: 'ns/mx/specs/spec-4/acs/ac-3' } }],
       [{ entity: 'task', action: 'updated', docId: 'd-spec' }],
     ];
@@ -142,6 +142,8 @@ describe('spec-605 ac-29: what reloads the Drift page', () => {
       [{ entity: 'comment', action: 'created', docId: 'd-other' }],
       [{ entity: 'comment', action: 'updated', docId: 'd-std' }],
       [{ entity: 'section', action: 'updated', docId: 'd-std' }],
+      // A document restored or moved in brings its items into the inbox.
+      [{ entity: 'document', action: 'updated', docId: 'd-other' }],
       [{ entity: 'ac', action: 'updated', docId: 'd-spec' }],
       [{ entity: 'test_event', action: 'created', payload: { subjectRef: 'ns/mx/specs/spec-9/acs/ac-3' } }],
     ];
