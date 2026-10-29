@@ -4,11 +4,10 @@
 // (how many grounding COUNTs ran, how many test_event_latest rows came back), and a
 // mocked db would only prove the code counts what the mock returns.
 //
-// The expected grounding count is derived from isGroundingStale's two-step shape: one
-// decision COUNT per grounded Spec, plus an AC COUNT for each Spec the decision check
-// did NOT already find stale. Three grounded Specs below — one stale by a decision, two
-// fresh — so 3 + 2 = 5 queries. t-2 replaces this N+1; when it lands, this expectation
-// changes to the batched constant, which is the point of measuring it.
+// The grounding count is ONE whatever the number of grounded Specs: t-2 replaced the
+// per-Spec isGroundingStale N+1 (which ran 3 + 2 = 5 queries for these fixtures — one
+// decision COUNT each, plus an AC COUNT for each not already stale) with a single batched
+// query. The counter is what lets prod show that drop.
 
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
@@ -92,7 +91,7 @@ describe("listDocs — per-step timing (spec-610 ac-8)", () => {
 
     expect(result.find((d) => d.id === staleByDecision.id)?.groundedStale).toBe(true);
     expect(snap.counts.groundingSpecs).toBe(3);
-    expect(snap.counts.groundingQueries).toBe(5);
+    expect(snap.counts.groundingQueries).toBe(1);
     expect(snap.counts.acHealthRows).toBe(2);
     expect(snap.counts.acHealthBytes).toBeGreaterThan(0);
     // review M1: the AC-health read is split so the fetch and the derivation are separable.
