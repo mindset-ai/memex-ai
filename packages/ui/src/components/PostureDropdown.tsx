@@ -10,7 +10,7 @@ export const HEADER_PILL_CLASS =
 // spec-252: the posture trigger now sits inside the coloured phase container,
 // so it uses a transparent fill with a subtle outline (matching the Figma mock)
 // rather than the filled header pill — it reads as a selector over the tint.
-const POSTURE_TRIGGER_CLASS =
+export const POSTURE_TRIGGER_CLASS =
   'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-transparent border border-edge hover:bg-overlay text-sm text-primary transition-colors';
 
 interface PostureDropdownProps {

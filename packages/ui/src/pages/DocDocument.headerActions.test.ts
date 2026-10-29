@@ -48,7 +48,8 @@ describe('spec-123 t-4 — top-bar headerActions disposition (dec-6)', () => {
     expect(SOURCE).not.toMatch(/<PhaseDropdown[\s/>]/);
     expect(SOURCE).toMatch(/<PhaseTabBar[\s/>]/);
     expect(SOURCE).toMatch(/<TransitionSentence[\s/>]/);
-    expect(SOURCE).toMatch(/<SpecMenu[\s/>]/);
+    // spec-609: the menu is the SpecManageMenu both Spec pages share.
+    expect(SOURCE).toMatch(/<SpecManageMenu[\s/>]/);
     expect(SOURCE).toMatch(/>\s*Share\s*</);
     expect(SOURCE).toMatch(/aria-label="Download Spec"/);
   });
