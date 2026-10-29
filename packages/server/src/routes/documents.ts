@@ -16,6 +16,7 @@ import { placeSpecs, type PlacementTarget } from "../services/board-placement.js
 import { canWriteMemex } from "../mcp/auth.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+import { startListTiming, logDocsListTiming } from "../observability/docs-list-timing.js";
 // spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
 // batched who-and-why lookup the board read attaches to paused rows.
 import {
@@ -219,83 +220,133 @@ function parseCurationTagBody(
   return parseTagInput(tag);
 }
 
+// spec-610 t-1 review L1: the include tokens the timing line may carry — the known ones
+// only, so a client string never reaches the log verbatim.
+const LOGGED_INCLUDE_TOKENS = new Set([
+  "driftCount",
+  "acHealth",
+  "assignees",
+  "tags",
+  "taskProgress",
+  "lastActivity",
+]);
+
+// `x-cloud-trace-context: TRACE_ID/SPAN_ID;o=1` → TRACE_ID (hex), else null.
+function cloudTraceId(header: string | undefined): string | null {
+  const id = header?.split("/")[0];
+  return id && /^[0-9a-f]{1,32}$/i.test(id) ? id : null;
+}
+
 docs.get("/", async (c) => {
-  const memexId = await resolveReadableMemexId(c);
-  const docType = c.req.query("type");
-  // ?include=<token>[,<token>...] — comma-separated set. Known tokens are
-  // `driftCount` (t-19 W2), `acHealth` (b-66 t-2), `assignees` (spec-118 ac-18),
-  // and `tags` (spec-136 t-4). Unknown tokens are ignored so callers can pass
-  // extras forward-compatibly without 400s.
-  const includeRaw = c.req.query("include");
-  const includes = (includeRaw ?? "")
-    .split(",")
-    .map((s) => s.trim());
-  const includeDriftCount = includes.includes("driftCount");
-  const includeAcHealth = includes.includes("acHealth");
-  const includeAssignees = includes.includes("assignees");
-  const includeTags = includes.includes("tags");
-  // spec-529 (ac-10): `taskProgress` feeds the reference card's task split. It rides the same
-  // opt-in `?include=` convention as acHealth so a caller that doesn't ask doesn't
-  // pay for the aggregation.
-  const includeTaskProgress = includes.includes("taskProgress");
-  // spec-529 (ac-2): the card's "last activity" line.
-  const includeLastActivity = includes.includes("lastActivity");
-  // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
-  // document body mentions, in ONE request. Deliberately a filter on the EXISTING
-  // list route rather than a new endpoint (dec-2): the board card, the reference pill
-  // and any future consumer then read one server-side description of a Spec's status
-  // and cannot drift into reporting different numbers for the same Spec. The cap
-  // lives in listDocs, where the query is built.
-  const handleFilter = parseHandleFilter(c.req.queries("handles"));
-  // spec-136 t-4: optional tag facet filter (repeated or CSV `?tags=`). Additive to
-  // docType — the Specs view keeps passing its own docType, so it stays the source of
-  // truth for what counts as a Spec. listDocs runs the indexed (scope,value) join.
-  const tagFilter = parseTagFilter(c.req.queries("tags"));
-  // spec-521 (ac-5): `?includeArchived=true` powers the archive view — the one place
-  // in the app that deliberately wants archived Specs. The board never passes it, so
-  // it keeps hiding them unconditionally. This is a WEB read path and does NOT go
-  // through the canonical resolver, so the dec-1 agent guard does not apply to it —
-  // that separation is exactly why the guard needed no opt-in parameter (ac-11).
-  const includeArchived = c.req.query("includeArchived") === "true";
-  const result = await listDocs(memexId, {
-    docType: docType || undefined,
-    includeDriftCount,
-    includeAcHealth,
-    includeAssignees,
-    includeArchived,
-    includeTaskProgress,
-    includeLastActivity,
-    ...(tagFilter ? { tags: tagFilter } : {}),
-    ...(handleFilter ? { handles: handleFilter } : {}),
-  });
+  // spec-610 t-1 (ac-8): one timing record per read, written in `finally` so a read that
+  // throws is still recorded (error:true). totalMs covers the handler including JSON
+  // serialisation — not middleware or queueing before it; join `traceId` to the request
+  // log's httpRequest.latency for that remainder.
+  const timing = startListTiming();
+  let loggedMemexId: string | null = null;
+  let loggedDocType: string | null = null;
+  let loggedInclude: string[] = [];
+  let docCount: number | null = null;
+  let failed = true;
+  try {
+    const memexId = await resolveReadableMemexId(c);
+    loggedMemexId = memexId;
+    const docType = c.req.query("type");
+    loggedDocType = docType || null;
+    // ?include=<token>[,<token>...] — comma-separated set. Known tokens are
+    // `driftCount` (t-19 W2), `acHealth` (b-66 t-2), `assignees` (spec-118 ac-18),
+    // and `tags` (spec-136 t-4). Unknown tokens are ignored so callers can pass
+    // extras forward-compatibly without 400s.
+    const includeRaw = c.req.query("include");
+    const includes = (includeRaw ?? "")
+      .split(",")
+      .map((s) => s.trim());
+    loggedInclude = [...new Set(includes.filter((t) => LOGGED_INCLUDE_TOKENS.has(t)))];
+    const includeDriftCount = includes.includes("driftCount");
+    const includeAcHealth = includes.includes("acHealth");
+    const includeAssignees = includes.includes("assignees");
+    const includeTags = includes.includes("tags");
+    // spec-529 (ac-10): `taskProgress` feeds the reference card's task split. It rides the same
+    // opt-in `?include=` convention as acHealth so a caller that doesn't ask doesn't
+    // pay for the aggregation.
+    const includeTaskProgress = includes.includes("taskProgress");
+    // spec-529 (ac-2): the card's "last activity" line.
+    const includeLastActivity = includes.includes("lastActivity");
+    // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
+    // document body mentions, in ONE request. Deliberately a filter on the EXISTING
+    // list route rather than a new endpoint (dec-2): the board card, the reference pill
+    // and any future consumer then read one server-side description of a Spec's status
+    // and cannot drift into reporting different numbers for the same Spec. The cap
+    // lives in listDocs, where the query is built.
+    const handleFilter = parseHandleFilter(c.req.queries("handles"));
+    // spec-136 t-4: optional tag facet filter (repeated or CSV `?tags=`). Additive to
+    // docType — the Specs view keeps passing its own docType, so it stays the source of
+    // truth for what counts as a Spec. listDocs runs the indexed (scope,value) join.
+    const tagFilter = parseTagFilter(c.req.queries("tags"));
+    // spec-521 (ac-5): `?includeArchived=true` powers the archive view — the one place
+    // in the app that deliberately wants archived Specs. The board never passes it, so
+    // it keeps hiding them unconditionally. This is a WEB read path and does NOT go
+    // through the canonical resolver, so the dec-1 agent guard does not apply to it —
+    // that separation is exactly why the guard needed no opt-in parameter (ac-11).
+    const includeArchived = c.req.query("includeArchived") === "true";
+    const result = await listDocs(memexId, {
+      docType: docType || undefined,
+      includeDriftCount,
+      includeAcHealth,
+      includeAssignees,
+      includeArchived,
+      includeTaskProgress,
+      includeLastActivity,
+      ...(tagFilter ? { tags: tagFilter } : {}),
+      ...(handleFilter ? { handles: handleFilter } : {}),
+      timing,
+    });
 
-  // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
-  // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
-  // batched query for the PAUSED rows only, and not at all when none is paused, so an
-  // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
-  // paused — so the client never reads `undefined` as "not paused" by accident.
-  const pauses = await latestPauseByDoc(
-    memexId,
-    result.filter((d) => d.pausedAt).map((d) => d.id),
-  );
-  const withPause = result.map((d) => ({
-    ...d,
-    ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
-  }));
-
-  // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
-  // batch round-trip (mirrors includeAssignees) so the React cards render tags
-  // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
-  // paying for the join.
-  if (includeTags && withPause.length > 0) {
-    const tagsByDoc = await listDocTagsForDocs(
-      memexId,
-      withPause.map((d) => d.id),
+    // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
+    // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
+    // batched query for the PAUSED rows only, and not at all when none is paused, so an
+    // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
+    // paused — so the client never reads `undefined` as "not paused" by accident.
+    const pauses = await timing.step("pauses", () =>
+      latestPauseByDoc(
+        memexId,
+        result.filter((d) => d.pausedAt).map((d) => d.id),
+      ),
     );
-    const withTags = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
-    return c.json(withTags);
+    const withPause = result.map((d) => ({
+      ...d,
+      ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+    }));
+
+    // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
+    // batch round-trip (mirrors includeAssignees) so the React cards render tags
+    // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
+    // paying for the join.
+    let body: typeof withPause = withPause;
+    if (includeTags && withPause.length > 0) {
+      const tagsByDoc = await timing.step("tags", () =>
+        listDocTagsForDocs(
+          memexId,
+          withPause.map((d) => d.id),
+        ),
+      );
+      body = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
+    }
+    docCount = body.length;
+    const response = c.json(body);
+    failed = false;
+    return response;
+  } finally {
+    logDocsListTiming({
+      memexId: loggedMemexId,
+      docType: loggedDocType,
+      include: loggedInclude,
+      docCount,
+      error: failed,
+      traceId: cloudTraceId(c.req.header("x-cloud-trace-context")),
+      ...timing.finish(),
+    });
   }
-  return c.json(withPause);
 });
 
 // spec-136 t-4: the Memex's whole tag catalogue, for the picker type-ahead.

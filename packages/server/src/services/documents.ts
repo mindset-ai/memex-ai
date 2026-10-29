@@ -33,6 +33,7 @@ import { docAttribution } from "./shared/doc-attribution.js";
 import { ATTRIBUTION_BEARING_ACTIONS } from "./activity-log.js";
 import { embedAndStoreSection, embedAndStoreDecision } from "./memex-embeddings.js";
 import { aggregateAcHealthForBriefs } from "./acs.js";
+import { NO_TIMING, type ListTiming } from "../observability/docs-list-timing.js";
 import { maybeAutoResolveIssuesForPromotedDoc } from "./issues.js";
 import { seedCreatorAsEditor } from "./doc-members.js";
 import { listAssigneesForDocs } from "./doc-assignees.js";
@@ -588,6 +589,9 @@ export interface ListDocsOptions {
   // Specs view still passes its own docType, so develop's finalised 'spec' value stays
   // the single source of truth for what counts as a Spec (ac-14) — never hardcoded here.
   tags?: ParsedTag[];
+  // spec-610 t-1 (ac-8): when given, each step of the read reports its duration and
+  // counters into it — the docs list route passes one and logs it. Omitted = no timing.
+  timing?: ListTiming;
 }
 
 // spec-136 t-3: append tag-filter conditions to a listDocs WHERE clause.
@@ -652,6 +656,7 @@ export async function listDocs(
 ): Promise<DocSummary[]> {
   const opts: ListDocsOptions =
     typeof docTypeOrOpts === "string" ? { docType: docTypeOrOpts } : docTypeOrOpts ?? {};
+  const timing = opts.timing ?? NO_TIMING;
   const conditions = [eq(documents.memexId, memexId)];
   if (opts.docType) conditions.push(eq(documents.docType, opts.docType));
   if (!opts.includeArchived) conditions.push(isNull(documents.archivedAt));
@@ -680,7 +685,7 @@ export async function listDocs(
     await appendTagConditions(conditions, memexId, opts.tags);
   }
 
-  const rows = await db
+  const rows = await timing.step("base", () => db
     .select({
       id: documents.id,
       memexId: documents.memexId,
@@ -732,7 +737,7 @@ export async function listDocs(
     .leftJoin(users, eq(documents.createdByUserId, users.id))
     .where(and(...conditions))
     .groupBy(documents.id, users.id)
-    .orderBy(desc(documents.createdAt));
+    .orderBy(desc(documents.createdAt)));
 
   const summaries: DocSummary[] = rows.map((row) => {
     const { creatorName, creatorEmail, ...rest } = row;
@@ -753,7 +758,7 @@ export async function listDocs(
     new Set(summaries.map((s) => s.parentDocId).filter((id): id is string => !!id)),
   );
   if (parentIds.length > 0) {
-    const parents = await db
+    const parents = await timing.step("parents", () => db
       .select({
         id: documents.id,
         handle: documents.handle,
@@ -763,7 +768,7 @@ export async function listDocs(
       .from(documents)
       .where(
         and(eq(documents.memexId, memexId), inArray(documents.id, parentIds)),
-      );
+      ));
     const parentById = new Map(parents.map((p) => [p.id, p]));
     for (const s of summaries) {
       if (s.parentDocId) {
@@ -778,11 +783,14 @@ export async function listDocs(
   // never mutated; groundedStale is derived only.
   const groundedSummaries = summaries.filter((s) => s.groundedInCode);
   if (groundedSummaries.length > 0) {
-    await Promise.all(
+    timing.add("groundingSpecs", groundedSummaries.length);
+    await timing.step("grounding", () => Promise.all(
       groundedSummaries.map(async (s) => {
-        s.groundedStale = await isGroundingStale(s.id, true, s.groundedAt ?? null);
+        const { stale, queries } = await groundingStaleness(s.id, s.groundedAt ?? null);
+        timing.add("groundingQueries", queries);
+        s.groundedStale = stale;
       }),
-    );
+    ));
   }
 
   if (opts.includeAcHealth && summaries.length > 0) {
@@ -794,7 +802,9 @@ export async function listDocs(
       .filter((s) => s.docType === "spec")
       .map((s) => s.id);
     if (briefDocIds.length > 0) {
-      const healthByBrief = await aggregateAcHealthForBriefs(memexId, briefDocIds);
+      const healthByBrief = await timing.step("acHealth", () =>
+        aggregateAcHealthForBriefs(memexId, briefDocIds, timing),
+      );
       for (const s of summaries) {
         if (s.docType !== "spec") continue;
         const h = healthByBrief.get(s.id);
@@ -821,7 +831,7 @@ export async function listDocs(
     // `taskProgress` unset — absence is the signal, exactly as it is for acHealth.
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
     if (specIds.length > 0) {
-      const byDoc = await taskProgressByDoc(memexId, specIds);
+      const byDoc = await timing.step("taskProgress", () => taskProgressByDoc(memexId, specIds));
       for (const s of summaries) {
         const p = byDoc.get(s.id);
         if (p && p.total > 0) s.taskProgress = p;
@@ -832,7 +842,7 @@ export async function listDocs(
   if (opts.includeLastActivity && summaries.length > 0) {
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
     if (specIds.length > 0) {
-      const byDoc = await lastActivityByDoc(memexId, specIds);
+      const byDoc = await timing.step("lastActivity", () => lastActivityByDoc(memexId, specIds));
       for (const s of summaries) {
         const a = byDoc.get(s.id);
         if (a) s.lastActivity = a;
@@ -846,7 +856,7 @@ export async function listDocs(
     // least one assignee; Specs with none leave `assignees` unset so the card's
     // "Unassigned" branch trips.
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
-    const byDoc = await listAssigneesForDocs(memexId, specIds);
+    const byDoc = await timing.step("assignees", () => listAssigneesForDocs(memexId, specIds));
     for (const s of summaries) {
       const a = byDoc.get(s.id);
       if (a && a.length > 0) {
@@ -873,7 +883,7 @@ export async function listDocs(
     if (standardDocIds.length > 0) {
       // Single grouped count over doc_sections → doc_comments, scoped to this account and
       // open drift comments. O(matching rows), no per-doc round-trip.
-      const driftRows = await db
+      const driftRows = await timing.step("driftCount", () => db
         .select({
           docId: docSections.docId,
           c: sql<number>`count(${docComments.id})::int`,
@@ -888,7 +898,7 @@ export async function listDocs(
             inArray(docSections.docId, standardDocIds),
           ),
         )
-        .groupBy(docSections.docId);
+        .groupBy(docSections.docId));
       const byDoc = new Map<string, number>();
       for (const r of driftRows) byDoc.set(r.docId, Number(r.c));
       for (const s of summaries) {
@@ -1539,7 +1549,17 @@ export async function isGroundingStale(
   groundedInCode: boolean,
   groundedAt: Date | null,
 ): Promise<boolean> {
-  if (!groundedInCode || !groundedAt) return false;
+  if (!groundedInCode) return false;
+  return (await groundingStaleness(docId, groundedAt)).stale;
+}
+
+// spec-610 t-1 (ac-8): isGroundingStale's body, also reporting how many queries it ran
+// (1 when a decision already proves it stale, else 2) so listDocs can log the N+1's size.
+async function groundingStaleness(
+  docId: string,
+  groundedAt: Date | null,
+): Promise<{ stale: boolean; queries: number }> {
+  if (!groundedAt) return { stale: false, queries: 0 };
   const [d] = await db
     .select({ c: count() })
     .from(decisions)
@@ -1549,12 +1569,12 @@ export async function isGroundingStale(
         or(gt(decisions.createdAt, groundedAt), gt(decisions.resolvedAt, groundedAt)),
       ),
     );
-  if (Number(d.c) > 0) return true;
+  if (Number(d.c) > 0) return { stale: true, queries: 1 };
   const [a] = await db
     .select({ c: count() })
     .from(acs)
     .where(and(eq(acs.briefId, docId), gt(acs.updatedAt, groundedAt)));
-  return Number(a.c) > 0;
+  return { stale: Number(a.c) > 0, queries: 2 };
 }
 
 // Re-export from the central enum (types/roles.ts) so the admin / route surface
