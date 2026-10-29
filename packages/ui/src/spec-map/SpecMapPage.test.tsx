@@ -7,6 +7,7 @@ import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 
 // spec-578 t-4 — the new Spec page shell: the level bar, the gate line and the Spec bar.
 const AC = 'mindset-prod/memex-building-itself/specs/spec-578/acs';
+const AC609 = 'mindset-prod/memex-building-itself/specs/spec-609/acs';
 
 const state = vi.hoisted(() => ({ current: null as unknown as SpecViewState, reload: vi.fn() }));
 vi.mock('./specViewModel', async (orig) => ({
@@ -19,7 +20,8 @@ vi.mock('../components/TagPicker', () => ({ TagPicker: () => <span>+ Tag</span> 
 vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>Sensitive</span> }));
 // The handoff lines' Org prompt additions are fetched on mount; that hook is pinned by its own tests.
 vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
-vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: true }) }));
+const access = vi.hoisted(() => ({ canWrite: true }));
+vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => access }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
 vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
@@ -66,6 +68,7 @@ const level = (name: RegExp) => within(levelBar()).getByRole('button', { name })
 
 beforeEach(() => {
   state.reload.mockReset();
+  access.canWrite = true;
 });
 
 describe('spec-578 ac-23: the level bar changes the view, never the phase', () => {
@@ -567,3 +570,62 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
   });
 });
 
+
+describe('spec-609: the Manage spec menu, the tabbed page\'s Spec actions on the new page', () => {
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Manage spec' }));
+  const itemNames = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+
+  it('sits right of the phase and posture switches, at the end of the Spec bar', () => {
+    tagAc(`${AC609}/ac-1`);
+    tagAc(`${AC609}/ac-6`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    const menu = screen.getByRole('button', { name: 'Manage spec' });
+    expect(menu).toHaveTextContent('Manage spec');
+    const posture = screen.getByRole('button', { name: /you are reviewing/i });
+    expect(menu.closest('[data-byline-end]')).toContainElement(posture);
+    expect(posture.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('lists the same actions as the tabbed page\'s menu, in the same order', () => {
+    tagAc(`${AC609}/ac-2`);
+    tagAc(`${AC609}/ac-6`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    expect(itemNames()).toEqual([
+      'Rename', 'Share', 'Download MD', 'Spec Coding Agent', 'Create new version', 'Move to another memex', 'Archive',
+    ]);
+  });
+
+  it('Archive asks why, through the archive dialog, never a bare confirm (spec-521)', () => {
+    tagAc(`${AC609}/ac-4`);
+    tagAc(`${AC609}/ac-7`);
+    const confirm = vi.spyOn(window, 'confirm');
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    expect(screen.getByRole('dialog', { name: 'Archive spec' })).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('Create new version opens the version dialog', () => {
+    tagAc(`${AC609}/ac-2`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create new version' }));
+    expect(screen.getByRole('button', { name: 'Create version' })).toBeInTheDocument();
+  });
+
+  it('a reader without write access gets only Download MD, as on the tabbed page', () => {
+    tagAc(`${AC609}/ac-3`);
+    tagAc(`${AC609}/ac-6`);
+    access.canWrite = false;
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    expect(itemNames()).toEqual(['Download MD']);
+  });
+});

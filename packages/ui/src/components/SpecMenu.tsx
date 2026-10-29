@@ -16,6 +16,8 @@ interface SpecMenuProps {
   size?: 'sm' | 'md';
   buttonClassName?: string;
   ariaLabel?: string;
+  /** A text trigger (a select-styled pill with a chevron) instead of the ⋯ icon. */
+  label?: string;
 }
 
 // Reusable ⋯ dropdown used for Spec-level actions on both the Kanban card and the
@@ -31,6 +33,7 @@ export function SpecMenu({
   size = 'md',
   buttonClassName,
   ariaLabel = 'Spec actions',
+  label,
 }: SpecMenuProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -85,11 +88,20 @@ export function SpecMenu({
           `inline-flex items-center justify-center rounded-md text-muted hover:text-primary hover:bg-overlay transition-colors ${sizeClass}`
         }
       >
-        <svg className={iconSize} viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
+        {label ? (
+          <>
+            {label}
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </>
+        ) : (
+          <svg className={iconSize} viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="1.75" />
+            <circle cx="12" cy="12" r="1.75" />
+            <circle cx="19" cy="12" r="1.75" />
+          </svg>
+        )}
       </button>
 
       {open &&

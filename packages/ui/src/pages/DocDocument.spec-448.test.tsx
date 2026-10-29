@@ -263,3 +263,33 @@ describe('spec-448 t-11 — catch-up-on-reopen dialog', () => {
     expect(await screen.findByTestId('diff-overlay')).toBeInTheDocument();
   });
 });
+
+describe('spec-609 — the tabbed page shares the new page\'s Spec actions menu', () => {
+  const AC609 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-609/acs/ac-${n}`;
+
+  it('lists the same actions, in the same order, as the new page\'s Manage spec menu', async () => {
+    tagAc(AC609(5));
+    mockDoc = makeDoc({ docType: 'spec' });
+    const user = userEvent.setup();
+    renderAt('/n/m/specs/spec-448');
+
+    await user.click(await screen.findByRole('button', { name: /Actions for Document versioning/i }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+      'Rename', 'Share', 'Download MD', 'Spec Coding Agent', 'Create new version', 'Move to another memex', 'Archive',
+    ]);
+  });
+
+  it('Archive asks why through the archive dialog, never a bare confirm (spec-521)', async () => {
+    tagAc(AC609(4));
+    tagAc(AC609(7));
+    const confirm = vi.spyOn(window, 'confirm');
+    mockDoc = makeDoc({ docType: 'spec' });
+    const user = userEvent.setup();
+    renderAt('/n/m/specs/spec-448');
+
+    await user.click(await screen.findByRole('button', { name: /Actions for Document versioning/i }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+    expect(await screen.findByRole('dialog', { name: 'Archive spec' })).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
