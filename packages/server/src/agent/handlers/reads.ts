@@ -39,6 +39,8 @@ import { docsTools, exportView, promptView } from "./docs.js";
 import { issueContentView, issuesListView } from "./issues.js";
 import { rolesView } from "./roles.js";
 import { skillsListView } from "./skills.js";
+import { driftListView } from "./drift-reads.js";
+import { DRIFT_INBOX_KINDS } from "../../services/drift-inbox.js";
 import { tasksListView } from "./tasks.js";
 import {
   milestoneAcContentView,
@@ -133,7 +135,7 @@ function refKindOf(ref: string): RefKind {
   return kindOf(parsedRefOf(ref));
 }
 
-const LIST_OFS = ["tasks", "acs", "issues", "comments", "skills", "milestones"] as const;
+const LIST_OFS = ["tasks", "acs", "issues", "comments", "skills", "milestones", "drift"] as const;
 type ListOf = (typeof LIST_OFS)[number];
 
 const LIST_VIEWS: Readonly<Record<ListOf, ReadView>> = {
@@ -143,6 +145,7 @@ const LIST_VIEWS: Readonly<Record<ListOf, ReadView>> = {
   comments: commentsListView,
   skills: skillsListView,
   milestones: milestonesListView,
+  drift: driftListView,
 };
 
 /** The arguments each `of` reads. Another `of`'s argument is refused, not dropped. */
@@ -153,10 +156,11 @@ const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
   comments: ["ref", "types", "mode"],
   skills: ["memex", "all_memexes"],
   milestones: ["memex", "stage"],
+  drift: ["memex", "doc", "kind", "assignee", "cursor", "limit"],
 };
 
 /** The ofs that list a Memex's rows, not a document's: they take `memex`, never a ref. */
-const MEMEX_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["skills", "milestones"]);
+const MEMEX_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["skills", "milestones", "drift"]);
 
 /** Each filter's vocabulary, per `of` (`status` has two). The schema declares these
  *  arguments as plain strings and the vocabulary is checked here, because the MCP SDK
@@ -164,7 +168,7 @@ const MEMEX_OFS: ReadonlySet<ListOf> = new Set<ListOf>(["skills", "milestones"])
  *  ("done" on tasks) was refused by the SDK listing the AC and Issue statuses, and
  *  never reached the refusal naming the `of` that owns the filter. */
 const LIST_VALUES: Readonly<Record<string, { label: string; of: Partial<Record<ListOf, readonly string[]>> }>> = {
-  kind: { label: "Kinds", of: { acs: ["scope", "implementation"] } },
+  kind: { label: "Kinds", of: { acs: ["scope", "implementation"], drift: DRIFT_INBOX_KINDS } },
   status: {
     label: "Statuses",
     of: { acs: ["proposed", "active", "rejected", "superseded"], issues: ["open", "converted", "resolved", "wont_fix"] },
@@ -219,18 +223,21 @@ function assertListArgs(of: ListOf, input: Record<string, unknown>): void {
 }
 
 const LIST_SCHEMA = {
-  of: z.enum(LIST_OFS).describe("tasks | acs | issues | comments | skills | milestones."),
+  of: z.enum(LIST_OFS).describe("tasks | acs | issues | comments | skills | milestones | drift."),
   ref: z
     .string()
     .optional()
     .describe(
-      "Canonical ref, NOT a UUID. tasks / acs / issues: the Spec (or doc), e.g. `<ns>/<mx>/specs/spec-N`; a section, decision or task ref lists its parent document. comments: a doc, section, decision or task ref. Not used by skills or milestones.",
+      "Canonical ref, NOT a UUID. tasks / acs / issues: the Spec (or doc), e.g. `<ns>/<mx>/specs/spec-N`; a section, decision or task ref lists its parent document. comments: a doc, section, decision or task ref. Not used by skills, milestones or drift.",
     ),
   readyOnly: z
     .boolean()
     .optional()
     .describe("tasks: only not_started tasks with no open blockers."),
-  kind: z.string().optional().describe("acs: filter by AC flavour — scope | implementation."),
+  kind: z
+    .string()
+    .optional()
+    .describe(`acs: filter by AC flavour — scope | implementation. drift: one kind of item — ${DRIFT_INBOX_KINDS.join(" | ")}.`),
   status: z
     .string()
     .optional()
@@ -244,7 +251,7 @@ const LIST_SCHEMA = {
     .string()
     .optional()
     .describe("comments: default | review | task_notes. 'review' is doc-scoped review output (excludes agent `progress` notes); 'task_notes' is a task's agent notes."),
-  memex: z.string().optional().describe(`skills, milestones: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
+  memex: z.string().optional().describe(`skills, milestones, drift: ${MEMEX_DESC} Ignored by the ofs that take a ref.`),
   all_memexes: z
     .boolean()
     .optional()
@@ -255,6 +262,27 @@ const LIST_SCHEMA = {
     .describe(
       `milestones: only the milestones in this stage — ${MILESTONE_STAGES.map((s) => s.key).join(" | ")}. Without it, every milestone not Done, in priority order, then a count of the Done ones; "done" lists those, newest first.`,
     ),
+  doc: z
+    .string()
+    .optional()
+    .describe(
+      "drift: narrow to one document by its handle or its canonical ref: a Standard (`std-N`), or a Spec (`spec-N`), which also brings in the proposals that Spec filed on other Specs' criteria. An unknown handle is an empty page; a ref to another Memex is refused.",
+    ),
+  assignee: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "drift: only the items assigned to any of these people: 'me', a member's email or user id, or 'none' for unassigned items. ['me'] answers \"which of the open items are mine\".",
+    ),
+  cursor: z
+    .string()
+    .optional()
+    .describe("drift: continue from the `cursor` the previous page's last line gave. Omit for the first page, which states the total."),
+  limit: z
+    .number()
+    .int()
+    .optional()
+    .describe("drift: rows per page, default 50, clamped to 1..200."),
   verbose: VERBOSE_FIELD,
 };
 
@@ -326,6 +354,7 @@ export const readsTools: ToolSpec[] = [
       "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
       "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
       "  - **milestones**: the milestones of `memex` that are not Done, in priority order, with stage, Specs done, target and status, then how many are Done; `stage` lists one stage only, and `stage: 'done'` the Done ones, newest first. Read one with get on its ref.\n" +
+      "  - **drift**: the open Drift Inbox of `memex`, newest first, a page at a time (`cursor`, `limit`); the first page states the total. Each row is a drift observation, a rule-change proposal or a criterion-rewrite proposal, with the comment ref the deciding verb takes and what would change. `doc` narrows to one Standard or Spec, `kind` to one kind, `assignee` to the items assigned to the listed people ('me', an email, a user id, or 'none'); the first page also says how many items are yours.\n" +
       "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
     schema: LIST_SCHEMA,
     async handler(input, ctx) {

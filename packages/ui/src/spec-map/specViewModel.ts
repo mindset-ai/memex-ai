@@ -85,6 +85,9 @@ function indexComments(comments: DocCommentsResult): Map<string, Comment[]> {
   for (const g of comments.sections) add(g.section.id, g.comments);
   for (const g of comments.decisions) add(g.decision.id, g.comments);
   for (const g of comments.tasks) add(g.task.id, g.comments);
+  // spec-605 t-9: a comment on a criterion (a criterion-rewrite proposal) is indexed
+  // under the criterion, so it counts and links like any other open comment.
+  for (const g of comments.acs ?? []) add(g.ac.id, g.comments);
   return out;
 }
 

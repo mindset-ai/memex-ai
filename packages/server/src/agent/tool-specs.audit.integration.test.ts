@@ -32,6 +32,7 @@ import {
   users,
   acs,
   issues,
+  orgMemberships,
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
@@ -42,6 +43,7 @@ import { proposeAcSupersession } from "../services/ac-supersession.js";
 import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
+import { getOrgIdForMemex } from "../services/memexes.js";
 import { ValidationError } from "../types/errors.js";
 import { toolSpecs, AGENT_ONLY_SERVER_TOOLS, type ToolCtx } from "./tool-specs.js";
 
@@ -850,6 +852,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
       "get:history",
     ] as const
   ).map((op): [string, string] => [op, "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-tools.spec-590.integration"]),
+  // spec-605 t-2: the same skip as ref-emission.regression's, for the same mixed-inbox fixture.
+  ["list:drift", "emits a comment ref: per row; ref-emission + no-UUID asserted in mcp/drift-list.spec-605.integration"],
   // spec-592 t-6: the same skip as ref-emission.regression's, for the same started-milestone fixture.
   ["get:burnup", "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
   // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite builds one.
@@ -873,6 +877,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   let taskSeq1: number;
   let taskSeq2: number;
   let commentSeq: number;
+  // spec-605 t-6: the assign / unassign probes work on a comment of their own, assigned
+  // to a member of the Memex (an assignee must be one).
+  let assignCommentSeq: number;
+  let assigneeId: string;
   let acSeqForGet: number;
   let acSeqForUpdate: number;
   let acSeqForDelete: number;
@@ -991,6 +999,14 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       type: "discussion",
     });
     commentSeq = c.seq;
+    const toAssign = await addComment(memexId, sec.id, "tester", "Probe comment to assign", {
+      type: "discussion",
+    });
+    assignCommentSeq = toAssign.seq;
+    assigneeId = await makeUser("probe-assignee");
+    const orgId = await getOrgIdForMemex(memexId);
+    if (!orgId) throw new Error("fixture memex has no org");
+    await db.insert(orgMemberships).values({ userId: assigneeId, orgId, role: "member" });
 
     // Four ACs for get/update/delete/link probes. Each test gets a fresh row
     // so the destructive cases don't break the read-only ones.
@@ -1408,6 +1424,25 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           input: () => ({
             verb: "resolve",
             ref: childRef(slugs, docHandle, "comments", commentSeq),
+          }),
+        },
+      ],
+      [
+        "comment:assign",
+        {
+          input: () => ({
+            verb: "assign",
+            ref: childRef(slugs, docHandle, "comments", assignCommentSeq),
+            user: assigneeId,
+          }),
+        },
+      ],
+      [
+        "comment:unassign",
+        {
+          input: () => ({
+            verb: "unassign",
+            ref: childRef(slugs, docHandle, "comments", assignCommentSeq),
           }),
         },
       ],

@@ -284,6 +284,27 @@ describe('useDocChangeStream', () => {
       ]);
     });
 
+    // spec-605 ac-29: the Drift page tells a progress note from a drift filing, and a
+    // test result on its own criteria from one on another, by the event's payload. A
+    // parser that dropped it would make every progress note reload the whole inbox.
+    it('carries the payload when the event has one, and adds no key when it does not', async () => {
+      tagAc('mindset-prod/memex-building-itself/specs/spec-605/acs/ac-29');
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream(null, onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"comment","action":"created","docId":"d-1","payload":{"commentType":"progress"}}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"test_event","action":"created","payload":{"subjectRef":"ns/mx/specs/spec-9/acs/ac-3","status":"pass"}}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"task","action":"updated","payload":"not an object"}\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith([
+        { entity: 'comment', action: 'created', docId: 'd-1', payload: { commentType: 'progress' } },
+        { entity: 'test_event', action: 'created', payload: { subjectRef: 'ns/mx/specs/spec-9/acs/ac-3', status: 'pass' } },
+        { entity: 'task', action: 'updated' },
+      ]);
+    });
+
     it('passes null after a reconnect — events may have been missed, refetch everything', async () => {
       const onEvent = vi.fn();
       renderHook(() => useDocChangeStream('doc-1', onEvent));

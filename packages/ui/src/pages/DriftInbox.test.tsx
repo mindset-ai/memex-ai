@@ -109,7 +109,8 @@ describe('DriftInbox', () => {
     expect(handleLink).toHaveAttribute('href', '/standards/std-100');
     // No filter chip without ?doc, and the API is called unfiltered.
     expect(screen.queryByTestId('drift-filter-chip')).not.toBeInTheDocument();
-    expect(fetchDriftInboxMock).toHaveBeenCalledWith(undefined);
+    // The load carries only its abort signal: no `doc`.
+    expect(fetchDriftInboxMock).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
   });
 
   it('passes ?doc=std-N to the API and shows a clearable filter chip (b-63)', async () => {
@@ -125,7 +126,7 @@ describe('DriftInbox', () => {
     // chip by testid rather than by ambiguous text.
     const chip = await screen.findByTestId('drift-filter-chip');
     expect(chip).toHaveTextContent('std-100');
-    expect(fetchDriftInboxMock).toHaveBeenCalledWith({ doc: 'std-100' });
+    expect(fetchDriftInboxMock).toHaveBeenCalledWith({ doc: 'std-100', signal: expect.any(AbortSignal) });
   });
 
 });

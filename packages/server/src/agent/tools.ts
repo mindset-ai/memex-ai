@@ -498,8 +498,14 @@ const DRIFT_SERVER_TOOLS = operationSet([
   // …and the full tagged-test list behind the context's "+N more".
   "get:tests",
   "list:comments",
+  // spec-605 t-2 (dec-1): the whole inbox, paged, through the same handler an MCP
+  // client reads, so the agent's picture is never capped at the context's first page.
+  "list:drift",
   "section:update",
   "comment:resolve",
+  // spec-605 dec-5: the drift agent routes an item to the member who will solve it.
+  "comment:assign",
+  "comment:unassign",
   "clause:add",
   "clause:edit",
   "clause:delete",

@@ -84,7 +84,8 @@ const NO_REF_FIELD = new Set<string>([
 // spec-590 t-12: list(of: "milestones") is memex-scoped the same way. (milestone:create
 // takes no ref either, but its handler refuses a UUID ref before the verb, so it stays
 // probed here.)
-const NO_REF_OPERATIONS = new Set<string>(["list:skills", "list:milestones"]);
+// spec-605 t-2: list(of: "drift") is memex-scoped the same way.
+const NO_REF_OPERATIONS = new Set<string>(["list:skills", "list:milestones", "list:drift"]);
 
 // All shared tool specs that take a `ref` arg — derived dynamically from the
 // catalogue so additions are automatically caught.
@@ -211,6 +212,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
 // guard, keyed `tool:verb`. A verb absent here needs nothing but its ref.
 const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "comment:add": { content: "x" },
+  "comment:assign": { user: "probe@example.test" },
   "section:add": { sectionType: "x", content: "x" },
   "section:update": { content: "x" },
   "section:edit": { oldText: "x", newText: "y" },
