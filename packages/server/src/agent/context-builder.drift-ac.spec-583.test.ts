@@ -37,6 +37,7 @@ function acProposal(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     commentId: "uuid-c3",
     commentHandle: "c-3",
     commentType: "plan_revision",
+    kind: "criterion_rewrite",
     source: "agent",
     authorName: "Agent",
     content: `**Proposed supersession**\n\nPR merged.\n\n~~~proposed-statement\n{"v":1,"before":"x","after":"y","decisionId":"d"}\n~~~`,
@@ -66,7 +67,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("spec-583 t-15 — the drift context renders an AC proposal as a criterion (ac-35)", () => {
   it("names the Spec, the criterion, its live statement, the replacement, the cause and the tagged tests", async () => {
     tagAc(AC_35);
-    vi.mocked(listDriftInbox).mockResolvedValueOnce({ items: [acProposal()], nextCursor: null });
+    vi.mocked(listDriftInbox).mockResolvedValueOnce({ items: [acProposal()], nextCursor: null, total: 1 });
 
     const { context } = await buildDriftContext("mx");
 
@@ -101,6 +102,7 @@ describe("spec-583 t-15 — the drift context renders an AC proposal as a criter
         }),
       ],
       nextCursor: null,
+      total: 1,
     });
 
     const { context } = await buildDriftContext("mx");
@@ -128,6 +130,7 @@ describe("spec-583 t-15 — the drift context renders an AC proposal as a criter
     vi.mocked(listDriftInbox).mockResolvedValueOnce({
       items: [acProposal({ ac: { handle: "ac-3", kind: "implementation", statement: BEFORE, tests } })],
       nextCursor: null,
+      total: 1,
     });
 
     const { context } = await buildDriftContext("mx");

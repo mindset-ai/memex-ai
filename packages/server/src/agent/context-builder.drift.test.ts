@@ -42,6 +42,7 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     commentId: "c-1",
     commentHandle: "c-1",
     commentType: "drift",
+    kind: "drift",
     source: "agent",
     authorName: "Agent",
     content: "Repo no longer does X.",
@@ -64,7 +65,7 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
 }
 
 function page(items: DriftInboxRow[]): DriftInboxPage {
-  return { items, nextCursor: null };
+  return { items, nextCursor: null, total: items.length };
 }
 
 beforeEach(() => {
