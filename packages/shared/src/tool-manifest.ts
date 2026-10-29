@@ -689,13 +689,15 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'comment',
     summary:
-      "Comment by verb. add: on a section, decision, or task; type=question surfaces a knowledge gap to the user, anchorOffset anchors it in a section. resolve: close a comment by its ref, with an optional resolution.",
-    args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?)',
+      "Comment by verb. add: on a section, decision, or task; type=question surfaces a knowledge gap to the user, anchorOffset anchors it in a section. resolve: close a comment by its ref, with an optional resolution. assign: make one member (user, by email or id) the comment's owner; they are emailed once. unassign: clear it.",
+    args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?, user?)',
     group: 'comments',
     resource: 'comment',
     verbs: {
       add: { homePhase: null, readOnly: false, destructive: false },
       resolve: { homePhase: null, readOnly: false, destructive: false },
+      assign: { homePhase: null, readOnly: false, destructive: false },
+      unassign: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   // spec-511 t-11: folded from memex__send_slack_message / memex__send_discord_message

@@ -28,6 +28,13 @@ import {
   type ListCommentsOptions,
 } from "../../services/comments.js";
 import {
+  assignComment,
+  unassignComment,
+  assigneeNotMemberError,
+} from "../../services/comment-mentions.js";
+import { getUserByEmail, getUserById } from "../../services/users.js";
+import { isUuid } from "../../services/shared/identifiers.js";
+import {
   COMMENT_TYPES,
   type CommentType,
 } from "../../types/roles.js";
@@ -245,42 +252,131 @@ const resolveVerb: CommentVerb = async (input, ctx) => {
   return `Comment resolved (ref: ${commentRef}).`;
 };
 
-// What each verb cannot do without, and what it refuses rather than ignores, checked
-// before any lookup or write: the folded schema leaves each verb's arguments optional. An
-// argument meant for the other verb is refused — silently dropping a `content` on resolve, or a
-// `resolution` on add, would let an agent report text that was never stored.
+// The person `assign` names, by email or user id. Anyone who is not a member of the
+// Memex, an unknown account included, gets the service's one refusal, so a reply never
+// says whether an address has an account somewhere else.
+async function resolveAssignee(value: string): Promise<{ id: string; email: string }> {
+  const trimmed = value.trim();
+  if (!trimmed.includes("@") && !isUuid(trimmed)) {
+    throw new ValidationError(
+      `\`user\` is an email address or a user id; got ${JSON.stringify(trimmed)}.`,
+    );
+  }
+  const user = trimmed.includes("@") ? await getUserByEmail(trimmed) : await getUserById(trimmed);
+  if (!user) throw assigneeNotMemberError();
+  return { id: user.id, email: user.email };
+}
+
+const assignVerb: CommentVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "comment") {
+    throw new ValidationError(
+      `comment(verb: "assign") expects a comment ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const assignee = await resolveAssignee(input.user as string);
+  const comment = await assignComment(memexId, entity.row.id, assignee.id, reqCtx(ctx));
+  const commentRef = buildChildRef(slugs, doc, { type: "comments", seq: comment.seq });
+  if (ctx.verbose) {
+    return `${formatDocStatusHeader(doc)}\n\nComment assigned to ${assignee.email} (ref: ${commentRef}).\n${formatComment(comment)}`;
+  }
+  return `Comment assigned to ${assignee.email} (ref: ${commentRef}).`;
+};
+
+const unassignVerb: CommentVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "comment") {
+    throw new ValidationError(
+      `comment(verb: "unassign") expects a comment ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const commentRef = buildChildRef(slugs, doc, { type: "comments", seq: entity.row.seq });
+  // Nothing to clear is said, not recorded: an unassignment event for a comment that
+  // had no assignee would put a change on the activity feed that never happened.
+  if (!entity.row.assigneeUserId) {
+    return `Comment had no assignee; nothing changed (ref: ${commentRef}).`;
+  }
+  const previous = await getUserById(entity.row.assigneeUserId);
+  const comment = await unassignComment(memexId, entity.row.id, reqCtx(ctx));
+  const from = previous?.email ?? "its assignee";
+  if (ctx.verbose) {
+    return `${formatDocStatusHeader(doc)}\n\nComment unassigned from ${from} (ref: ${commentRef}).\n${formatComment(comment)}`;
+  }
+  return `Comment unassigned from ${from} (ref: ${commentRef}).`;
+};
+
+// Which verb each optional argument belongs to. A verb refuses every argument that
+// belongs to another verb, before any lookup or write: the folded schema leaves each
+// verb's arguments optional, and silently dropping a `content` on resolve, a
+// `resolution` on add or a `user` on unassign would let an agent report something that
+// never happened.
+const ARG_OWNER: Readonly<Record<string, string>> = {
+  authorName: "add",
+  content: "add",
+  type: "add",
+  referenceRef: "add",
+  anchorOffset: "add",
+  resolution: "resolve",
+  status: "resolve",
+  user: "assign",
+};
+
+function verbEntry(run: CommentVerb, verb: string, needs: readonly string[]) {
+  return { run, needs, forbids: Object.keys(ARG_OWNER).filter((arg) => ARG_OWNER[arg] !== verb) };
+}
+
 const COMMENT_VERBS: Readonly<
   Record<string, { run: CommentVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  add: { run: addVerb, needs: ["ref", "content"], forbids: ["resolution", "status"] },
-  resolve: {
-    run: resolveVerb,
-    needs: ["ref"],
-    forbids: ["content", "authorName", "type", "referenceRef", "anchorOffset"],
-  },
+  add: verbEntry(addVerb, "add", ["ref", "content"]),
+  resolve: verbEntry(resolveVerb, "resolve", ["ref"]),
+  assign: verbEntry(assignVerb, "assign", ["ref", "user"]),
+  unassign: verbEntry(unassignVerb, "unassign", ["ref"]),
 };
+
+const COMMENT_VERB_NAMES = Object.keys(COMMENT_VERBS) as [string, ...string[]];
+
+/** "`content` and `type` belong to comment(verb: "add")", one clause per owning verb. */
+function ownersOf(args: readonly string[]): string {
+  const byVerb = new Map<string, string[]>();
+  for (const arg of args) byVerb.set(ARG_OWNER[arg], [...(byVerb.get(ARG_OWNER[arg]) ?? []), arg]);
+  return [...byVerb]
+    .map(([verb, owned]) => {
+      const names = owned.map((a) => `\`${a}\``).join(" and ");
+      return `${names} ${owned.length === 1 ? "belongs" : "belong"} to \`comment(verb: "${verb}")\``;
+    })
+    .join("; ");
+}
 
 export const commentsTools: ToolSpec[] = [
   {
     // spec-511 t-12: folded from add_comment / update_comment (now MCP aliases).
-    // A reviewer's allowance names both verbs (comment:add, comment:resolve); the
-    // drift mode names only comment:resolve — both are checked per (tool, verb).
+    // Allowances are checked per (tool, verb): a reviewer's names comment:add and
+    // comment:resolve; drift mode names resolve, assign and unassign, never add.
     name: "comment",
     annotations: { title: "Comment", readOnlyHint: false, destructiveHint: false },
     description:
-      "Comment on a Spec's sections, decisions, and tasks (verb one of add, resolve).\n" +
+      "Comment on a Spec's sections, decisions, and tasks, and assign a comment to one person (verb one of add, resolve, assign, unassign).\n" +
       "- add: post a comment. `ref` is a canonical ref to a section, decision, or task. When called via MCP the " +
       "comment is stamped `source='agent'` automatically. **Use type=`question` when you hit a knowledge gap the " +
       "codebase can't answer** — surface it to the user this way rather than producing plausible-looking code. " +
       "e.g. comment({ verb: 'add', ref: '<ns>/<mx>/specs/spec-N/sections/s-M', content, type: 'question' }).\n" +
       "- resolve: close a comment after addressing it. `ref` is the comment's canonical ref; include a " +
-      "`resolution` describing what was done. e.g. comment({ verb: 'resolve', ref: '<ns>/<mx>/specs/spec-N/comments/c-K', resolution }).",
+      "`resolution` describing what was done. e.g. comment({ verb: 'resolve', ref: '<ns>/<mx>/specs/spec-N/comments/c-K', resolution }).\n" +
+      "- assign: make one person the comment's owner, e.g. a drift item to whoever will solve it. `ref` is the comment's " +
+      "canonical ref; `user` is their email or user id, and they must be a member of the Memex. They are emailed once. " +
+      "e.g. comment({ verb: 'assign', ref: '<ns>/<mx>/standards/std-N/comments/c-K', user: 'dev@example.com' }).\n" +
+      "- unassign: clear the comment's owner. e.g. comment({ verb: 'unassign', ref: '<ns>/<mx>/specs/spec-N/comments/c-K' }).",
     schema: {
-      verb: z.enum(["add", "resolve"]).describe("add: post a comment. resolve: close one by its ref."),
+      verb: z
+        .enum(COMMENT_VERB_NAMES)
+        .describe("add: post a comment. resolve: close one by its ref. assign / unassign: set or clear its one owner."),
       ref: z
         .string()
         .describe(
-          "add: the comment's target — a section, decision, or task (e.g. `mindset/main/specs/spec-N/sections/s-N`, `.../decisions/dec-N`, `.../tasks/t-N`). resolve: the comment itself (`.../comments/c-N`).",
+          "add: the comment's target — a section, decision, or task (e.g. `mindset/main/specs/spec-N/sections/s-N`, `.../decisions/dec-N`, `.../tasks/t-N`). resolve, assign, unassign: the comment itself (`.../comments/c-N`).",
         ),
       authorName: z
         .string()
@@ -313,6 +409,10 @@ export const commentsTools: ToolSpec[] = [
         .optional()
         .describe("Not needed: resolve always resolves. Accepted only as 'resolved', for old update_comment calls."),
       resolution: z.string().optional().describe("resolve: optional note describing what was done to resolve the comment."),
+      user: z
+        .string()
+        .optional()
+        .describe("assign (required): the person to assign, by email (e.g. `dev@example.com`) or user id. Must be a member of the Memex."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
@@ -323,7 +423,7 @@ export const commentsTools: ToolSpec[] = [
           : undefined;
       if (!verb) {
         throw new ValidationError(
-          `Unknown verb ${JSON.stringify(input.verb)} for \`comment\` — use one of add, resolve.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`comment\`: use one of ${COMMENT_VERB_NAMES.join(", ")}.`,
         );
       }
       const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");
@@ -335,10 +435,8 @@ export const commentsTools: ToolSpec[] = [
       const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
       if (supplied.length > 0) {
         throw new ValidationError(
-          `\`comment(verb: "${input.verb as string}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")} — ` +
-            (input.verb === "add"
-              ? `to close a comment, call \`comment(verb: "resolve")\` with its ref.`
-              : `to post a new comment, call \`comment(verb: "add")\` on the section, decision, or task.`),
+          `\`comment(verb: "${input.verb as string}")\` does not take ${supplied.map((a) => `\`${a}\``).join(", ")}: ` +
+            `${ownersOf(supplied)}.`,
         );
       }
       if (input.status !== undefined && input.status !== "resolved") {
