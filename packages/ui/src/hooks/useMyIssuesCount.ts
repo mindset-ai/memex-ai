@@ -2,8 +2,9 @@ import { fetchMemexIssues } from '../api/client';
 import { useBadgeCount } from './useBadgeCount';
 
 // Module-stable thunk so the reference handed to useBadgeCount never changes
-// across renders (mirrors useDriftInboxCount passing the bare fetch fn).
-const fetchMine = () => fetchMemexIssues({ scope: 'mine' });
+// across renders. The issues list has no count-only read, so the badge is the
+// length of the caller's own open issues.
+const fetchMine = () => fetchMemexIssues({ scope: 'mine' }).then((issues) => issues.length);
 
 /**
  * Open-issue count for the Issues nav badge (spec-158) — scoped to MY issues

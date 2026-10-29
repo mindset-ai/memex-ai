@@ -147,4 +147,36 @@ describe('spec-605 t-5: the Drift page loads every open item', () => {
     await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(TOTAL));
     expect(new Set(renderedHandles()).size).toBe(TOTAL);
   });
+
+  it('a load that settles after a newer one never overwrites the newer rows', async () => {
+    tagAc(AC_PAGE_FOLLOWS_CURSOR);
+    // The first request hangs until released and then answers an older, smaller
+    // inbox; every later request answers the current two-page inbox.
+    let releaseStale: (() => void) | null = null;
+    const realFetch = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let calls = 0;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          releaseStale = resolve;
+        });
+        return jsonResponse({ items: ALL_ROWS.slice(0, 3), nextCursor: null, total: 3 });
+      }
+      return realFetch(input, init);
+    });
+
+    mountAt('/drift');
+    await waitFor(() => expect(releaseStale).not.toBeNull());
+    act(() => {
+      for (const refresh of sseCallbacks) refresh();
+    });
+    await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(TOTAL));
+
+    await act(async () => {
+      releaseStale!();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(TOTAL);
+  });
 });
