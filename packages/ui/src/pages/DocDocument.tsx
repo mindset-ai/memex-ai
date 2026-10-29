@@ -6,7 +6,6 @@ import {
   fetchAcsForBrief,
   fetchIssues,
   fetchDocAssignees,
-  archiveDoc,
   updateDocStatus,
   NotFoundError,
   type AcWithVerification,
@@ -29,8 +28,6 @@ import { TransitionSentence } from '../components/TransitionSentence';
 import { DoneSummary } from '../components/DoneSummary';
 import { Badge, Tabs } from '../components/ui';
 import { DownloadMdDialog } from '../components/DownloadMdDialog';
-import { InitPromptDialog } from '../components/InitPromptDialog';
-import { CreateVersionDialog } from '../components/CreateVersionDialog';
 import { VersionSwitcher } from '../components/VersionSwitcher';
 import { DiffOverlay } from '../components/DiffOverlay';
 import { CatchUpDialog } from '../components/CatchUpDialog';
@@ -46,14 +43,10 @@ import { QaReportCard, selectQaReports } from '../components/QaReportCard';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
 import { COMMENT_PARAM, commentHandle, parseCommentParam } from '../utils/commentDeepLink';
 import { PhaseDirective, phaseGate, phaseGateFacts } from '../components/PhaseDirective';
-import { ShareModal } from '../components/ShareModal';
 import { ShareSpecDialog } from '../components/ShareSpecDialog';
+import { SpecManageMenu } from '../components/SpecManageMenu';
 import { useHeaderSlot } from '../components/HeaderSlot';
-import { SpecMenu, type SpecMenuItem } from '../components/SpecMenu';
-import { RenameSpecDialog } from '../components/RenameSpecDialog';
-import { MoveSpecDialog } from '../components/MoveSpecDialog';
 import { specToMarkdown, downloadMarkdown, type MarkdownOptions } from '../utils/specMarkdown';
-import { renderSpecInitPrompt, type InitPromptMode } from '../utils/specInitPrompt';
 import { formatDate, docSeq } from '../utils/format';
 import { tenantPath } from '../utils/tenantUrl';
 import { PhaseHandoffLines, specHandoffContext } from '../components/PhaseHandoffLines';
@@ -143,18 +136,12 @@ export function DocDocument() {
   // navigation handlers now live in useDocTabs. It's called below once the doc +
   // sub-tab inventory facts (qaReports) are in hand — before any early return so
   // hook order stays stable.
-  const [shareOpen, setShareOpen] = useState(false);
   // spec-448 t-9/t-10: version-compare renders INLINE in the narrative view (not
   // a modal). The switcher lifts the chosen pair up here; the narrative view
   // shows the diff above its sections until dismissed.
   const [diffPair, setDiffPair] = useState<{ from: SnapshotToken; to: SnapshotToken } | null>(null);
   const [shareLinkOpen, setShareLinkOpen] = useState(false);
-  const [renameOpen, setRenameOpen] = useState(false);
-  const [moveOpen, setMoveOpen] = useState(false);
   const [showDownloadDialog, setShowDownloadDialog] = useState(false);
-  const [showInitPromptDialog, setShowInitPromptDialog] = useState(false);
-  // spec-448 t-8: the create-version dialog, opened from the ⋯ menu.
-  const [createVersionOpen, setCreateVersionOpen] = useState(false);
   // spec-100: collapse the comment gutters doc-wide (leaving only inline bubbles).
   const [commentsCollapsed, setCommentsCollapsed] = useState(false);
   // spec-448 t-9 (ac-16): the cut-version history, fetched alongside the doc —
@@ -511,39 +498,16 @@ export function DocDocument() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 11l5 5 5-5M12 4v12" />
           </svg>
         </button>
-        <SpecMenu
-          items={[
-            { label: 'Rename', onClick: () => setRenameOpen(true) },
-            { label: 'Share', onClick: () => setShareOpen(true) },
-            { label: 'Download MD', onClick: () => setShowDownloadDialog(true), separatorBefore: true },
-            { label: 'Spec Coding Agent', onClick: () => setShowInitPromptDialog(true) },
-            /* spec-448 t-8 (ac-33): versioning UI is spec-only in v1 — gated on
-               docType here in addition to the write-gating this whole SpecMenu
-               already sits behind (the block above returns early for !canWrite). */
-            ...(doc.docType === 'spec'
-              ? [{ label: 'Create new version', onClick: () => setCreateVersionOpen(true), separatorBefore: true }]
-              : []),
-            { label: 'Move to another memex', onClick: () => setMoveOpen(true), separatorBefore: true },
-            {
-              label: 'Archive',
-              danger: true,
-              separatorBefore: true,
-              onClick: async () => {
-                if (!window.confirm(`Archive "${doc.title}"? It'll be hidden from the board.`)) return;
-                try {
-                  await archiveDoc(doc.id);
-                  navigate(tenantPath('/specs'));
-                } catch (err) {
-                  window.alert(err instanceof Error ? err.message : 'Failed to archive spec');
-                }
-              },
-            },
-          ] satisfies SpecMenuItem[]}
-          ariaLabel={`Actions for ${doc.title}`}
+        <SpecManageMenu
+          doc={doc}
+          canWrite={canWrite}
+          comments={{ bySection: commentsBySection, byDecision: commentsByDecision, byTask: commentsByTask }}
+          openCommentCount={totalCommentCount}
+          onChanged={reloadDoc}
         />
       </>
     );
-  }, [doc, reloadDoc, navigate, totalCommentCount, canWrite, canEdit]);
+  }, [doc, reloadDoc, totalCommentCount, canWrite, canEdit, commentsBySection, commentsByDecision, commentsByTask]);
 
   useHeaderSlot(headerActions);
 
@@ -558,12 +522,6 @@ export function DocDocument() {
     downloadMarkdown(`${doc.handle}${slug ? `-${slug}` : ''}.md`, md);
     setShowDownloadDialog(false);
   }, [doc, commentsBySection, commentsByDecision, commentsByTask]);
-
-  const handleInitPromptCopy = useCallback(async (mode: InitPromptMode) => {
-    if (!doc) return;
-    const prompt = renderSpecInitPrompt(doc, totalCommentCount, mode);
-    await navigator.clipboard.writeText(prompt);
-  }, [doc, totalCommentCount]);
 
   if (loading) {
     return (
@@ -1066,29 +1024,10 @@ export function DocDocument() {
             rendered here. */}
       </div>
 
-      {shareOpen && <ShareModal docId={doc.id} onClose={() => setShareOpen(false)} />}
       {/* The header Share pill — the Spec's canonical URL with a Copy button
           (guest share-link management stays in ShareModal via the ⋯ menu). */}
       {shareLinkOpen && (
         <ShareSpecDialog url={handoffContext.url} onClose={() => setShareLinkOpen(false)} />
-      )}
-      {renameOpen && (
-        <RenameSpecDialog
-          docId={doc.id}
-          currentTitle={doc.title}
-          onClose={() => setRenameOpen(false)}
-          onRenamed={reloadDoc}
-        />
-      )}
-      {moveOpen && (
-        <MoveSpecDialog
-          docId={doc.id}
-          title={doc.title}
-          decisionCount={decs.length}
-          taskCount={ts.length}
-          commentCount={totalCommentCount}
-          onClose={() => setMoveOpen(false)}
-        />
       )}
 
       {/* spec-521 dec-5 (ac-14) — supersession, DISPLAY-ONLY. Above the phase block
@@ -1209,21 +1148,6 @@ export function DocDocument() {
         <DownloadMdDialog
           onConfirm={handleDownloadConfirm}
           onClose={() => setShowDownloadDialog(false)}
-        />
-      )}
-
-      {showInitPromptDialog && (
-        <InitPromptDialog
-          onCopy={handleInitPromptCopy}
-          onClose={() => setShowInitPromptDialog(false)}
-        />
-      )}
-
-      {createVersionOpen && (
-        <CreateVersionDialog
-          docId={doc.id}
-          onClose={() => setCreateVersionOpen(false)}
-          onCreated={() => reloadDoc()}
         />
       )}
 

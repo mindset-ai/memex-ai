@@ -8,7 +8,7 @@
 //
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
 // reads the QA reports and stats (t-8); done reads the Spec's record (t-9).
-import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, SpecStatus, Tag } from '../api/types';
@@ -33,7 +33,8 @@ import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { useDocRole } from '../hooks/useDocRole';
 import { useSwitchPosture } from '../hooks/useSwitchPosture';
-import { PostureDropdown } from '../components/PostureDropdown';
+import { PostureDropdown, POSTURE_TRIGGER_CLASS } from '../components/PostureDropdown';
+import { SpecManageMenu } from '../components/SpecManageMenu';
 import { usePresence } from '../hooks/usePresence';
 import { useChat } from '../components/ChatContext';
 import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
@@ -176,6 +177,11 @@ function LoadedSpec({
     chat.setDoc(doc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
+  // Section, decision and task ids never collide, so one map serves all three lookups.
+  const commentMaps = useMemo(() => {
+    const byId = Object.fromEntries(model.commentsByItemId);
+    return { bySection: byId, byDecision: byId, byTask: byId };
+  }, [model.commentsByItemId]);
   const openComments = [...model.commentsByItemId.values()].reduce((n, l) => n + l.filter((c) => !c.resolvedAt).length, 0);
   useEffect(() => {
     chat.setOpenCommentCount(openComments);
@@ -237,8 +243,9 @@ function LoadedSpec({
         reload={reload}
         reloadDoc={reloadDoc}
         end={
-          canWrite && !roleLoading ? (
-            <span className="inline-flex items-center gap-2">
+          <span className="inline-flex items-center gap-2">
+            {canWrite && !roleLoading && (
+              <>
               {/* dec-18 (ac-54): the one control that writes the phase — an editor's,
                   confirmed with the tabbed page's warnings. A done Spec is reopened
                   from its record instead. */}
@@ -260,8 +267,20 @@ function LoadedSpec({
                 />
               )}
               <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
-            </span>
-          ) : null
+              </>
+            )}
+            {/* The tabbed page's Spec actions (rename, share, versions, move, archive…),
+                right of the phase and posture switches. */}
+            <SpecManageMenu
+              doc={doc}
+              canWrite={canWrite}
+              comments={commentMaps}
+              openCommentCount={openComments}
+              onChanged={reload}
+              label="Manage spec"
+              buttonClassName={POSTURE_TRIGGER_CLASS}
+            />
+          </span>
         }
       />
       {/* t-14: the gate line on the left, the levels at the right, on one line. */}
