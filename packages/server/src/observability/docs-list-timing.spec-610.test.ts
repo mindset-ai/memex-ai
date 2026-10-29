@@ -55,10 +55,45 @@ describe("startListTiming", () => {
   });
 });
 
+describe("record / finish (review round 1: M1, M2)", () => {
+  it("records a measured duration under a name, alongside stepped ones", () => {
+    tagAc(AC_8);
+    const timing = startListTiming(steppedClock(0, 9));
+    timing.record("acHealthFetch", 3.14159);
+    timing.record("acHealthFetch", 1);
+    expect(timing.snapshot().steps).toEqual({ acHealthFetch: 4.1 });
+  });
+
+  it("reports how many OTHER reads were in flight when this one started, and releases its slot on finish", () => {
+    tagAc(AC_8);
+    // The counter is module-wide; earlier tests' recorders may still hold slots, so
+    // measure against a baseline rather than from zero.
+    const base = startListTiming(steppedClock(0)).finish().concurrentReads;
+    const a = startListTiming(steppedClock(0));
+    const b = startListTiming(steppedClock(0));
+    const c = startListTiming(steppedClock(0));
+    expect(c.finish().concurrentReads).toBe(base + 2);
+    expect(b.finish().concurrentReads).toBe(base + 1);
+    a.finish();
+    // finish is idempotent: a second call must not release a slot twice.
+    a.finish();
+    const d = startListTiming(steppedClock(0));
+    expect(d.finish().concurrentReads).toBe(base);
+  });
+
+  it("reports the event-loop utilisation over the read as a 0..1 fraction", () => {
+    const t = startListTiming();
+    const u = t.finish().eventLoopUtilization;
+    expect(u).toBeGreaterThanOrEqual(0);
+    expect(u).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("NO_TIMING", () => {
   it("runs the step and records nothing", async () => {
     await expect(NO_TIMING.step("base", async () => "ok")).resolves.toBe("ok");
     NO_TIMING.add("groundingQueries", 3); // must not throw
+    NO_TIMING.record("acHealthFetch", 3);
   });
 });
 
@@ -71,6 +106,10 @@ describe("logDocsListTiming", () => {
       docType: "spec",
       include: ["acHealth", "tags"],
       docCount: 3,
+      error: false,
+      traceId: "abc123",
+      concurrentReads: 2,
+      eventLoopUtilization: 0.5,
       totalMs: 55,
       steps: { base: 12, grounding: 28 },
       counts: { groundingQueries: 4, acHealthRows: 10, acHealthBytes: 900 },
@@ -85,6 +124,9 @@ describe("logDocsListTiming", () => {
       docType: "spec",
       include: ["acHealth", "tags"],
       docCount: 3,
+      error: false,
+      traceId: "abc123",
+      concurrentReads: 2,
       totalMs: 55,
       steps: { base: 12, grounding: 28 },
       counts: { groundingQueries: 4, acHealthRows: 10, acHealthBytes: 900 },

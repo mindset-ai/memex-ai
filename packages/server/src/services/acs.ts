@@ -1641,8 +1641,12 @@ export async function aggregateAcHealthForBriefs(
   briefIds: readonly string[],
   // spec-610 t-1 (ac-8): reports how many test_event_latest rows (and roughly how many
   // bytes of them) this read pulled into Node — the cost dec-3 is decided on.
-  timing?: Pick<ListTiming, "add">,
+  timing?: Pick<ListTiming, "add" | "record">,
 ): Promise<Map<string, AcHealth>> {
+  // spec-610 t-1 review M1: the read splits into prep (the AC/supersession queries), the
+  // test_event_latest fetch, and the synchronous bucketing + deriveVerificationState —
+  // s-5 names that last one as unmeasured, so it gets its own number.
+  const startedAt = performance.now();
   const result = new Map<string, AcHealth>();
   // Seed every requested Spec with the empty payload up-front so the
   // caller can iterate the input list and always find a value. Callers
@@ -1776,6 +1780,8 @@ export async function aggregateAcHealthForBriefs(
   // (dec-1): they are all read today anyway, since the seq scan touches every row. The
   // bucketing below drops them, so the map stays bounded by the requested universe and
   // parity is exact by construction rather than by argument.
+  const fetchStart = performance.now();
+  timing?.record("acHealthPrep", fetchStart - startedAt);
   const summaryRows = await db
     .select({
       subjectRef: testEventLatest.subjectRef,
@@ -1786,6 +1792,7 @@ export async function aggregateAcHealthForBriefs(
     })
     .from(testEventLatest)
     .where(eq(testEventLatest.memexId, memexId));
+  timing?.record("acHealthFetch", performance.now() - fetchStart);
   if (timing) {
     // Approximate decoded size: the two strings plus the fixed-width status, timestamp
     // and count. A proxy for what Node allocates per read, not the wire bytes.
@@ -1794,6 +1801,7 @@ export async function aggregateAcHealthForBriefs(
     timing.add("acHealthRows", summaryRows.length);
     timing.add("acHealthBytes", bytes);
   }
+  const deriveStart = performance.now();
 
   // Bucket the summary rows into per-AC snapshots in the same shape the AC tab
   // consumes, so deriveVerificationState gets identical input — card colour and
@@ -1859,6 +1867,7 @@ export async function aggregateAcHealthForBriefs(
       health.revised += 1;
     }
   }
+  timing?.record("acHealthDerive", performance.now() - deriveStart);
   return result;
 }
 

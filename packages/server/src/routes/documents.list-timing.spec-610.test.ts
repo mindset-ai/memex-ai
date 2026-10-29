@@ -104,6 +104,34 @@ describe("GET /api/docs — spec-610 timing line", () => {
     expect(rec.totalMs).toBeTypeOf("number");
     expect(Object.keys(rec.steps).sort()).toEqual(["base", "pauses", "tags"]);
     expect(rec.counts).toEqual({ groundingQueries: 4 });
+    expect((rec as unknown as { error: boolean }).error).toBe(false);
+  });
+
+  it("logs only known include tokens, never raw client strings (review L1)", async () => {
+    await app.request("/api/docs?type=spec&include=acHealth,<script>,tags,acHealth");
+    const [rec] = timingLines() as { include: string[] }[];
+    expect(rec.include).toEqual(["acHealth", "tags"]);
+  });
+
+  it("carries the Cloud trace id so httpRequest.latency can be joined to the line (review M3)", async () => {
+    tagAc(AC_8);
+    await app.request("/api/docs?type=spec", {
+      headers: { "x-cloud-trace-context": "105445aa7843bc8bf206b12000100000/1;o=1" },
+    });
+    const [rec] = timingLines() as { traceId: string | null; concurrentReads: number }[];
+    expect(rec.traceId).toBe("105445aa7843bc8bf206b12000100000");
+    expect(rec.concurrentReads).toBeTypeOf("number");
+  });
+
+  it("still logs a read that throws, marked error:true (review L2)", async () => {
+    tagAc(AC_8);
+    (listDocs as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("db down"));
+    const res = await app.request("/api/docs?type=spec");
+    expect(res.status).toBe(500);
+    const lines = timingLines() as { error: boolean; traceId: string | null }[];
+    expect(lines).toHaveLength(1);
+    expect(lines[0].error).toBe(true);
+    expect(lines[0].traceId).toBeNull();
   });
 
   it("reports no tags step when tags were not asked for", async () => {

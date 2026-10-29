@@ -95,7 +95,8 @@ describe("listDocs — per-step timing (spec-610 ac-8)", () => {
     expect(snap.counts.groundingQueries).toBe(5);
     expect(snap.counts.acHealthRows).toBe(2);
     expect(snap.counts.acHealthBytes).toBeGreaterThan(0);
-    for (const step of ["base", "grounding", "acHealth"]) {
+    // review M1: the AC-health read is split so the fetch and the derivation are separable.
+    for (const step of ["base", "grounding", "acHealth", "acHealthPrep", "acHealthFetch", "acHealthDerive"]) {
       expect(snap.steps[step], step).toBeTypeOf("number");
     }
     // Steps the caller did not ask for are not reported as zero-cost runs.
