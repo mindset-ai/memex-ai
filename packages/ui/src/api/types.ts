@@ -427,10 +427,18 @@ export interface TaskComments {
   comments: Comment[];
 }
 
+/** spec-605 t-4: comments attached to one of the Spec's acceptance criteria. */
+export interface AcComments {
+  ac: { id: string; seq: number; statement: string };
+  comments: Comment[];
+}
+
 export interface DocCommentsResult {
   sections: SectionComments[];
   decisions: DecisionComments[];
   tasks: TaskComments[];
+  /** Absent from servers that predate it, so readers default it to none. */
+  acs?: AcComments[];
 }
 
 // Per t-1 / dec-8 / dec-21: decisions can carry structured `options` (JSONB

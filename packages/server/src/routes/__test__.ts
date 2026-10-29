@@ -1303,7 +1303,7 @@ const seedAcSchema = z.object({
   statement: z.string().min(1),
   // spec-578 t-5: hang the AC off a decision, through the real createAc parent link.
   parentDecisionId: z.string().uuid().optional(),
-  // spec-600: seed an agent-proposed criterion, as `ac` create with status 'proposed' does.
+  // spec-600: seed an agent-proposed criterion, as `ac` create could until spec-606 removed its status argument.
   status: z.enum(["proposed", "active"]).optional(),
 });
 testOnlyRouter.post("/seed-ac", async (c) => {

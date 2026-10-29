@@ -98,7 +98,6 @@ const acCreateVerb: AcVerb = async (input, ctx) => {
   const ref = input.ref as string;
   const kind = input.kind as AcKind;
   const statement = input.statement as string;
-  const status = (input.status as AcStatus | undefined) ?? "active";
   const parentDecisionRef = input.parent_decision_ref as string | undefined;
 
   const resolved = await resolveRefArg(ctx, ref);
@@ -132,7 +131,6 @@ const acCreateVerb: AcVerb = async (input, ctx) => {
     briefId: doc.id,
     kind,
     statement,
-    status,
     parent,
   }, reqCtx(ctx));
 
@@ -179,10 +177,10 @@ const acCreateVerb: AcVerb = async (input, ctx) => {
 
   const acRef = buildChildRef(slugs, doc, { type: "acs", seq: ac.seq });
   if (ctx.verbose) {
-    return `Created AC ${acRef} (${kind}, status=${status}): "${statement}"` +
+    return `Created AC ${acRef} (${kind}, status=${ac.status}): "${statement}"` +
       (parent ? ` linked to ${parent.kind}` : "");
   }
-  return `ref: ${acRef} [${kind}, ${status}]`;
+  return `ref: ${acRef} [${kind}, ${ac.status}]`;
 };
 
 const acUpdateVerb: AcVerb = async (input, ctx) => {
@@ -315,10 +313,37 @@ const supersessionRejectVerb: AcVerb = async (input, ctx) => {
 // cannot tell which verb an argument belongs to: an argument another verb owns would
 // otherwise reach a verb that drops it in silence. update_ac and link_ac_to_decision each
 // required their two arguments; create_ac required ref, kind and statement.
-const AC_VERBS: Readonly<
-  Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>
-> = {
-  create: { run: acCreateVerb, needs: ["ref", "kind", "statement"], forbids: ["decision_ref"] },
+// `why` maps a forbidden argument to the reason that follows its refusal, for the ones
+// whose reason is not obvious from the name.
+type VerbTable = Readonly<
+  Record<
+    string,
+    {
+      run: AcVerb;
+      needs: readonly string[];
+      forbids: readonly string[];
+      why?: Readonly<Record<string, string>>;
+    }
+  >
+>;
+
+const AC_VERBS: VerbTable = {
+  // spec-606 dec-1: `status` left the schema — a criterion is always created active.
+  // `proposed` was the spike's queue for an exceptional flag, but nothing ever admitted
+  // a proposed criterion without certifying it, so agents' "review these" criteria sat
+  // outside coverage forever. The schema is loose on both surfaces, so a caller still
+  // sending `status` reaches this refusal instead of having it dropped in silence.
+  create: {
+    run: acCreateVerb,
+    needs: ["ref", "kind", "statement"],
+    forbids: ["decision_ref", "status"],
+    why: {
+      status:
+        "a criterion is always created active. To flag one for review, add " +
+        "comment({ verb: 'add', type: 'question' }) on its parent decision or on the relevant " +
+        "section, or raise it in the conversation.",
+    },
+  },
   update: {
     run: acUpdateVerb,
     needs: ["ref", "statement"],
@@ -333,9 +358,7 @@ const AC_VERBS: Readonly<
 
 // propose names the AC and the superseding decision; accept and reject take the
 // proposal's comment ref "and nothing else, so what lands is exactly what was reviewed".
-const SUPERSESSION_VERBS: Readonly<
-  Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>
-> = {
+const SUPERSESSION_VERBS: VerbTable = {
   propose: { run: supersessionProposeVerb, needs: ["ref", "decision_ref"], forbids: [] },
   accept: {
     run: supersessionAcceptVerb,
@@ -357,7 +380,7 @@ const asCode = (arg: string): string => ["`", arg, "`"].join("");
  *  argument present and non-empty, no `forbids` argument supplied. */
 function runVerb(
   tool: string,
-  table: Readonly<Record<string, { run: AcVerb; needs: readonly string[]; forbids: readonly string[] }>>,
+  table: VerbTable,
   input: Record<string, unknown>,
   ctx: ToolCtx,
 ): Promise<string> {
@@ -379,8 +402,13 @@ function runVerb(
   }
   const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
   if (supplied.length > 0) {
+    const reasons = supplied.flatMap((arg) => {
+      const why = verb.why?.[arg];
+      return why ? [why] : [];
+    });
     throw new ValidationError(
-      `\`${tool}(verb: "${name}")\` does not take ${supplied.map(asCode).join(", ")}.`,
+      `\`${tool}(verb: "${name}")\` does not take ${supplied.map(asCode).join(", ")}` +
+        (reasons.length > 0 ? `: ${reasons.join(" ")}` : "."),
     );
   }
   return verb.run(input, ctx);
@@ -409,10 +437,6 @@ export const acsTools: ToolSpec[] = [
       statement: z.string().optional().describe(
         "create / update (required): the forward-facing statement of what the system must do. " +
         "Plain English for scope; technical/mechanism-shaped for implementation. Must be non-empty.",
-      ),
-      status: z.enum(["proposed", "active"]).optional().describe(
-        "create: initial status. Default 'active' (the auto-accept path). Use 'proposed' " +
-        "for ACs that need explicit human review before they take effect.",
       ),
       parent_decision_ref: z.string().optional().describe(
         "create: optional canonical ref to a parent Decision (for Implementation ACs), " +

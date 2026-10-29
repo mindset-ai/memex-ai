@@ -3,10 +3,12 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 
-// The count fetch resolves the tenant from the URL path inside `fetchDriftInbox`
+// The count fetch resolves the tenant from the URL path inside `fetchDriftInboxCount`
 // (via `tBase()`), so we don't exercise the real fetch here — we assert the hook
 // re-invokes it on a Memex switch (client-side navigation) and reflects the new
-// tenant's count. Each tenant pathname maps to a distinct item list.
+// tenant's count. Each tenant pathname maps to a distinct count. That the badge
+// reads the count route and never the list is pinned by the mounted
+// AppShell.drift-badge.spec-605 test.
 const driftByTenant: Record<string, number> = {
   '/barrie/personal/standards': 3,
   '/main/main/standards': 0,
@@ -15,13 +17,12 @@ const driftByTenant: Record<string, number> = {
 let lastFetchPath: string | null = null;
 
 vi.mock('../api/client', () => ({
-  fetchDriftInbox: vi.fn(() => {
+  fetchDriftInboxCount: vi.fn(() => {
     // The hook itself doesn't pass the path; the real client reads
     // window.location. We mirror that here so the mock returns the count for
     // whatever route the hook is currently mounted under.
     const path = lastFetchPath ?? window.location.pathname;
-    const n = driftByTenant[path] ?? 0;
-    return Promise.resolve(Array.from({ length: n }, (_, i) => ({ commentId: `c-${i}` })));
+    return Promise.resolve(driftByTenant[path] ?? 0);
   }),
 }));
 
@@ -34,9 +35,9 @@ vi.mock('./useDocChangeStream', () => ({
 // eslint-disable-next-line import/first
 import { useDriftInboxCount } from './useDriftInboxCount';
 // eslint-disable-next-line import/first
-import { fetchDriftInbox } from '../api/client';
+import { fetchDriftInboxCount } from '../api/client';
 
-const fetchMock = vi.mocked(fetchDriftInbox);
+const fetchMock = vi.mocked(fetchDriftInboxCount);
 
 /**
  * Renders the hook under a MemoryRouter at `initialPath` and hands back a

@@ -33,10 +33,11 @@
 // "every proposal under decision X", that is the moment to promote it to a column,
 // not before.
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, acParentLinks, decisions, docComments, documents, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
+import { acs, acParentLinks, decisions, docComments, documents, users } from "../db/schema.js";
 import { listEditors } from "./doc-members.js";
+import { memexAccess } from "./memex-access.js";
 import type { DocComment } from "../db/schema.js";
 // Type-only, so it is erased at runtime and closes no import cycle back onto the
 // AC service (which queries this module's proposals directly for the same reason).
@@ -223,7 +224,7 @@ export async function proposeAcSupersession(
 // Transaction-scoped AC writes (spec-566 t-2)
 // ══════════════════════════════════════════════════════════════════════
 //
-// `createAc` and `transitionStatus` above each open their own `mutate()`, which is
+// `createAc` in acs.ts opens its own `mutate()`, which is
 // right for a standalone act and wrong for accepting a supersession: that accept
 // rewrites (or retires) one criterion, links it to the deciding decision, writes the
 // lifecycle journal row and resolves the proposal, and a partial apply would leave a
@@ -356,59 +357,6 @@ async function assertMayAcceptCrossSpec(
   throw new ValidationError(
     `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor who is still a member. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
   );
-}
-
-/**
- * Who can act in a Memex, for the cross-Spec accept: an org Memex's active members
- * and administrators, or a personal Memex's owner alone.
- */
-async function memexAccess(memexId: string) {
-  const [ns] = await db
-    .select({ ownerOrgId: namespaces.ownerOrgId, ownerUserId: namespaces.ownerUserId })
-    .from(memexes)
-    .innerJoin(namespaces, eq(namespaces.id, memexes.namespaceId))
-    .where(eq(memexes.id, memexId))
-    .limit(1);
-  const orgId = ns?.ownerOrgId ?? null;
-  const ownerUserId = ns?.ownerUserId ?? null;
-  return {
-    async activeAmong(ids: string[]): Promise<Set<string>> {
-      if (ids.length === 0) return new Set();
-      if (!orgId) return new Set(ids.filter((id) => id === ownerUserId));
-      const rows = await db
-        .select({ userId: orgMemberships.userId })
-        .from(orgMemberships)
-        .where(
-          and(
-            eq(orgMemberships.orgId, orgId),
-            eq(orgMemberships.status, "active"),
-            inArray(orgMemberships.userId, ids),
-          ),
-        );
-      return new Set(rows.map((r) => r.userId));
-    },
-    async admins(): Promise<Array<{ id: string; label: string }>> {
-      const rows = orgId
-        ? await db
-            .select({ id: users.id, name: users.name, email: users.email })
-            .from(orgMemberships)
-            .innerJoin(users, eq(users.id, orgMemberships.userId))
-            .where(
-              and(
-                eq(orgMemberships.orgId, orgId),
-                eq(orgMemberships.role, "administrator"),
-                eq(orgMemberships.status, "active"),
-              ),
-            )
-        : ownerUserId
-          ? await db
-              .select({ id: users.id, name: users.name, email: users.email })
-              .from(users)
-              .where(eq(users.id, ownerUserId))
-          : [];
-      return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
-    },
-  };
 }
 
 function movedUnderneath(): ValidationError {

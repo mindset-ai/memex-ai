@@ -119,12 +119,14 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     drift: {
       section: { admitted: ["update"], refused: ["add", "edit", "retitle", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
-      comment: { admitted: ["resolve"], refused: ["add"] },
+      // spec-605 dec-5: the drift agent assigns an item to the member who will solve it.
+      comment: { admitted: ["resolve", "assign", "unassign"], refused: ["add"] },
       // spec-511 t-13: accept/reject were drift operations before the fold; propose never was.
       ac_supersession: { admitted: ["accept", "reject"], refused: ["propose"] },
       // spec-511 t-15 (dec-12): list_comments folded into list; drift lists comments only.
       // spec-590 t-12: list(of: milestones) is new, and no scoped mode reads milestones.
-      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
+      // spec-605 t-2: the drift agent reads the whole inbox, paged.
+      list: { admitted: ["comments", "drift"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
       // spec-592 t-6: nor a milestone's burn-up.
       get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history", "burnup"] },
@@ -133,7 +135,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     standards: {
       section: { admitted: ["add", "update", "retitle"], refused: ["edit", "delete", "restore"] },
       clause: { admitted: ["add", "edit", "delete"], refused: ["restore"] },
-      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
+      list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones", "drift"] },
     },
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
     // content, never the test matrix, an export, the prompt or the roles.
@@ -141,10 +143,10 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up.
       get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history", "burnup"] },
       // spec-511 t-15 (dec-12): list_issues folded into list.
-      list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones"] },
+      list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones", "drift"] },
     },
     // spec-511 t-15 (dec-12): list_skills folded into list.
-    skills: { list: { admitted: ["skills"], refused: ["tasks", "acs", "issues", "comments", "milestones"] } },
+    skills: { list: { admitted: ["skills"], refused: ["tasks", "acs", "issues", "comments", "milestones", "drift"] } },
   };
 
   for (const mode of SCOPED_MODES) {

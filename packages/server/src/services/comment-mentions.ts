@@ -21,16 +21,24 @@
 // user; an assignment sends ONE assignment email to the assignee (never both — the
 // assignee, being mention+ownership, gets only the stronger assignment signal).
 // Emails are fire-and-forget and can never break the write.
+//
+// An assignee must be a member of the comment's Memex (memexAccess: an org Memex's
+// ACTIVE memberships, a personal Memex's owner). The check runs before the mention,
+// the assignment and the email, so nothing reaches a person outside the Memex. Every
+// way of naming a person who is not a member (no account, an account elsewhere, a
+// suspended membership) gets the one refusal, so the refusal is not an account oracle.
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { commentMentions, docComments, documents, users } from "../db/schema.js";
 import type { CommentMention, DocComment } from "../db/schema.js";
-import { NotFoundError } from "../types/errors.js";
+import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { actorName, resolveActorColumns } from "./actor.js";
 import { getEmailSender } from "./email/sender.js";
 import { buildMentionEmail, buildAssignmentEmail } from "./email/templates.js";
+import { memexAccess } from "./memex-access.js";
+import { isUuid } from "./shared/identifiers.js";
 
 // Same default as routes/auth/helpers.ts — read directly so this service doesn't
 // depend on the route layer for an env value.
@@ -194,11 +202,27 @@ export async function addMentions(
 
 // ── Assignment (dec-2, ac-2) ─────────────────────────────────────────────────
 
+/** The machine-readable code on the refusal to assign a comment to a non-member. */
+export const ASSIGNEE_NOT_MEMBER_CODE = "assignee_not_member";
+
+/** The one refusal for an assignee who is not a member of the Memex. The same words
+ *  whether the person has no account, an account outside the Memex or a suspended
+ *  membership, and it names no one, so it cannot be used to probe for accounts. */
+export function assigneeNotMemberError(): ValidationError {
+  return new ValidationError(
+    "The person named is not a member of this Memex, so the comment " +
+      "was not assigned and nobody was emailed. Only a member can be assigned a comment: name a " +
+      "member by email or user id.",
+    ASSIGNEE_NOT_MEMBER_CODE,
+  );
+}
+
 // Assign a comment to a single owner. Sets assignee_user_id/assigned_by/assigned_at
 // AND guarantees the assignee is also a mention row (assignee ⊆ mentions, dec-2) —
 // both in one mutate() so the invariant can never be half-written. Emits
 // comment_assignee created and sends ONE assignment email (not a mention email).
-// Idempotent: re-assigning the same user refreshes assigned_by/at and is harmless.
+// Idempotent: re-assigning the same user refreshes assigned_by/at and sends no second
+// email, so a retried call never emails the assignee twice.
 export async function assignComment(
   memexId: string,
   commentId: string,
@@ -206,6 +230,12 @@ export async function assignComment(
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocComment>> {
   const comment = await loadComment(memexId, commentId);
+  // Membership first: a refused assignee leaves no mention, no assignment and no email.
+  const member =
+    isUuid(assigneeUserId) &&
+    (await (await memexAccess(memexId)).activeAmong([assigneeUserId])).has(assigneeUserId.toLowerCase());
+  if (!member) throw assigneeNotMemberError();
+
   const actor = await resolveActorColumns(ctx);
   const assignedBy = actor.actorUserId ?? null;
 
@@ -213,9 +243,7 @@ export async function assignComment(
     where: eq(users.id, assigneeUserId),
     columns: { id: true, name: true, email: true },
   });
-  if (!assignee) {
-    throw new NotFoundError(`User ${assigneeUserId} not found`);
-  }
+  if (!assignee) throw assigneeNotMemberError();
   const who = actorName(assignee);
   const doc = await db.query.documents.findFirst({
     where: and(eq(documents.id, comment.docId), eq(documents.memexId, memexId)),
@@ -248,8 +276,10 @@ export async function assignComment(
     },
   );
 
-  // One assignment email to the assignee (never a mention email, never to self).
-  if (assignee.email && assigneeUserId !== assignedBy) {
+  // One assignment email to the assignee (never a mention email, never to self, and
+  // never again for a comment already assigned to them).
+  const alreadyAssigned = comment.assigneeUserId === assignee.id;
+  if (assignee.email && !alreadyAssigned && assignee.id !== assignedBy) {
     const emailCtx = await resolveCommentEmailContext(memexId, comment);
     if (emailCtx) {
       sendEmailSafe(

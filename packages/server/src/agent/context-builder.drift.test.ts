@@ -39,9 +39,11 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     // spec-583 t-13: no proposal cause on these rows.
     cause: null,
     awaitingOtherSpec: false,
+    assignee: null,
     commentId: "c-1",
     commentHandle: "c-1",
     commentType: "drift",
+    kind: "drift",
     source: "agent",
     authorName: "Agent",
     content: "Repo no longer does X.",
@@ -64,7 +66,7 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
 }
 
 function page(items: DriftInboxRow[]): DriftInboxPage {
-  return { items, nextCursor: null };
+  return { items, nextCursor: null, total: items.length, rowCursors: [] };
 }
 
 beforeEach(() => {

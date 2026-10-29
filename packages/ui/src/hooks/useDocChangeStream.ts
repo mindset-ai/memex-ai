@@ -40,6 +40,9 @@ export interface DocChange {
   /** The document the change is on, when the event names one (spec-590 t-16: a page
    *  that follows a set of documents on the Memex-wide stream filters by it). */
   docId?: string;
+  /** The event's structured detail, when it carries one (a comment's type, a test
+   *  result's criterion ref), so a consumer can tell which changes concern it. */
+  payload?: Record<string, unknown>;
 }
 
 /** `null` = "something changed, but what is unknown" (a reconnect, or a payload that
@@ -66,8 +69,13 @@ function parseChange(data: string): DocChange | null {
   try {
     const parsed: unknown = JSON.parse(data);
     if (parsed && typeof parsed === 'object' && typeof (parsed as DocChange).entity === 'string') {
-      const { entity, action, docId } = parsed as DocChange;
-      return typeof docId === 'string' ? { entity, action, docId } : { entity, action };
+      const { entity, action, docId, payload } = parsed as DocChange;
+      return {
+        entity,
+        action,
+        ...(typeof docId === 'string' ? { docId } : {}),
+        ...(payload && typeof payload === 'object' ? { payload } : {}),
+      };
     }
   } catch {
     // Unreadable payload: fall through to "unknown".

@@ -14,20 +14,23 @@
 // authored on a specific doc and read in-context — they don't need a global
 // inbox view.
 //
-// Scoped to Standards only (b-63): drift is a standards-only concept. The write
-// path (flagDrift / proposeStandardChange in services/standards.ts) already
-// rejects non-standard sections, so this read-side filter (`d.doc_type =
-// 'standard'`) is belt-and-braces — it keeps the inbox honest even if a stray
-// drift / plan_revision comment is ever forced onto another docType. Every row
-// returned is therefore anchored to a Standard. An optional `docHandle` narrows
-// the inbox to a single standard (the per-standard drift-badge deep-link).
+// Two homes for a row (b-63, spec-566 t-9): a drift or proposal comment on a
+// Standard, or an AC supersession proposal attached to a criterion (`ac_id`) on
+// a Spec. A drift / plan_revision comment forced onto any other document is
+// excluded. An optional `docHandle` narrows to one Standard or one Spec, and
+// `kind` to one of DRIFT_INBOX_KINDS.
+//
+// ONE FILTER, THREE READERS (spec-605 dec-2). `openDriftScope` is the only
+// definition of what counts as an open inbox item. The page, the page's `total`
+// and `countDriftInbox` (the nav badge) all read it, so the badge and the list
+// cannot disagree about how many items exist.
 //
 // Pagination: cursor on `(created_at, id)` descending. The id tiebreaker keeps
 // pagination stable when several comments share a millisecond-precision
-// created_at (idempotent drift scans can produce bursts). Migration 0033 adds a
-// supporting index on `(account_id, created_at DESC) WHERE resolved_at IS NULL
-// AND comment_type IN ('drift', 'plan_revision')` so the query stays O(limit)
-// regardless of total comment count.
+// created_at (idempotent drift scans can produce bursts). The supporting index is
+// `doc_comments_drift_inbox_idx` on `(memex_id, comment_type, created_at, id)`
+// (migration 0038). It is NOT partial, so `resolved_at IS NULL` is applied after
+// the index narrows to this Memex's drift and plan_revision comments.
 
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
@@ -35,6 +38,7 @@ import { memexes, namespaces, standardClauses, testEventLatest } from "../db/sch
 import { buildAcRef } from "./acs.js";
 import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 import { parseProposedChangeBody } from "./standards.js";
+import { ValidationError } from "../types/errors.js";
 
 /**
  * One clause operation of a proposal, as the Drift Inbox row renders it (spec-530 t-7).
@@ -116,6 +120,8 @@ export interface DriftInboxRow {
    */
   commentHandle: string;
   commentType: "drift" | "plan_revision";
+  /** Which of the three things this row is, and so which verb decides it. */
+  kind: DriftInboxKind;
   source: "human" | "agent" | null;
   authorName: string;
   content: string;
@@ -179,6 +185,8 @@ export interface DriftInboxRow {
   };
   /** spec-566 t-9 — set when the row is an AC supersession proposal. */
   ac: DriftInboxAc | null;
+  /** Who the item is assigned to for solving (spec-605 dec-5); null when nobody is. */
+  assignee: { userId: string; name: string | null; email: string | null } | null;
   /**
    * spec-583 t-13 (dec-6 points 3 and 5, ac-28): the decision an AC supersession
    * proposal was filed under, from the 0161 column, and whether it belongs to
@@ -204,17 +212,156 @@ export interface ListDriftInboxOptions {
    */
   cursor?: string | null;
   /**
-   * Narrow the inbox to a single Standard by its `std-N` handle. Unknown or
-   * out-of-memex handles simply match nothing (empty page) — no existence leak
-   * (std-7). Used by the per-standard drift-badge deep-link (`/drift?doc=std-N`).
+   * Narrow the inbox to one document by handle: a Standard (`std-N`), or a Spec
+   * (`spec-N`), which also brings in the proposals that Spec filed on other Specs'
+   * criteria. Unknown or out-of-memex handles simply match nothing (empty page) —
+   * no existence leak (std-7). Used by the per-standard drift-badge deep-link
+   * (`/drift?doc=std-N`).
    */
   docHandle?: string | null;
+  /** Narrow to one kind of item. */
+  kind?: DriftInboxKind | null;
+  /** Narrow to the items assigned to any of these people, and/or the unassigned ones. */
+  assignees?: DriftAssigneeFilter | null;
 }
+
+/**
+ * Who an item must be assigned to (spec-605 dec-5): any of `userIds`, or nobody when
+ * `unassigned` is set. Both together widen, never narrow. Ids are already resolved
+ * against the Memex's members by the caller; an empty filter matches nothing.
+ */
+export interface DriftAssigneeFilter {
+  userIds: string[];
+  unassigned: boolean;
+}
+
+/** The filters that decide which open items match: shared by the page, its total and the count. */
+export type DriftScopeFilter = Pick<ListDriftInboxOptions, "docHandle" | "kind" | "assignees">;
 
 export interface DriftInboxPage {
   items: DriftInboxRow[];
   /** When non-null, more rows exist — pass this back as `cursor`. */
   nextCursor: string | null;
+  /**
+   * Every open item matching the filter, independent of `limit` (spec-605 ac-17).
+   * Computed on the first page only (no cursor); later pages carry null rather than
+   * recounting on every page turn.
+   */
+  total: number | null;
+  /**
+   * `rowCursors[i]` resumes after `items[i]`. A reader that shows only part of the page
+   * (a response budget cut it short) passes the cursor of the last row it SHOWED, so a
+   * row it dropped is read next instead of being skipped.
+   */
+  rowCursors: string[];
+}
+
+/**
+ * The three things the inbox holds, each decided by a different verb:
+ *   - `drift`              an observation that code diverged from a rule — resolved
+ *   - `rule_change`        a proposed rewording of a Standard's clauses — accept-change
+ *   - `criterion_rewrite`  a proposed rewrite of an acceptance criterion — ac_supersession
+ */
+export const DRIFT_INBOX_KINDS = ["drift", "rule_change", "criterion_rewrite"] as const;
+export type DriftInboxKind = (typeof DRIFT_INBOX_KINDS)[number];
+
+/** The kind of a row, from the two columns `kindFilter` below narrows on. */
+function rowKind(commentType: "drift" | "plan_revision", acId: string | null): DriftInboxKind {
+  if (commentType === "drift") return "drift";
+  return acId ? "criterion_rewrite" : "rule_change";
+}
+
+function kindFilter(kind: DriftInboxKind | null | undefined) {
+  if (!kind) return sql``;
+  switch (kind) {
+    case "drift":
+      return sql`AND c.comment_type = 'drift'`;
+    case "rule_change":
+      return sql`AND c.comment_type = 'plan_revision' AND c.ac_id IS NULL`;
+    case "criterion_rewrite":
+      return sql`AND c.comment_type = 'plan_revision' AND c.ac_id IS NOT NULL`;
+    default:
+      throw new ValidationError(
+        `Unknown drift kind '${String(kind)}'. Kinds: ${DRIFT_INBOX_KINDS.join(", ")}.`,
+      );
+  }
+}
+
+/**
+ * THE definition of an open inbox item (see the file header). Returns the joins
+ * and the WHERE body that the page, its total and the count-only read share; the
+ * page adds only display joins that cannot change which rows match.
+ */
+function assigneeFilter(filter: DriftAssigneeFilter | null | undefined) {
+  if (!filter) return sql``;
+  const clauses = [
+    ...(filter.userIds.length > 0
+      ? [sql`c.assignee_user_id IN (${sql.join(filter.userIds.map((id) => sql`${id}`), sql`, `)})`]
+      : []),
+    ...(filter.unassigned ? [sql`c.assignee_user_id IS NULL`] : []),
+  ];
+  // An empty filter names nobody, so it matches nothing rather than everything.
+  if (clauses.length === 0) return sql`AND FALSE`;
+  return sql`AND (${sql.join(clauses, sql` OR `)})`;
+}
+
+function openDriftScope(memexId: string, opts: DriftScopeFilter) {
+  // spec-583 t-13: filtered to a Spec, the inbox also shows the proposals that Spec
+  // FILED on other Specs' criteria (read-only there, awaiting the other Spec).
+  const docFilter = opts.docHandle
+    ? sql`AND (d.handle = ${opts.docHandle} OR cause_doc.handle = ${opts.docHandle})`
+    : sql``;
+
+  const joins = sql`
+    LEFT JOIN doc_sections s ON s.id = c.section_id
+    LEFT JOIN acs a ON a.id = c.ac_id
+    -- Same-Memex on both hops: the FK and the propose path already make a foreign
+    -- cause impossible, but this query is the last line [std-7, std-36].
+    LEFT JOIN decisions cause ON cause.id = c.supersession_decision_id AND cause.memex_id = c.memex_id
+    LEFT JOIN documents cause_doc ON cause_doc.id = cause.doc_id AND cause_doc.memex_id = c.memex_id
+    -- spec-566 t-9 adds a.brief_id. A supersession proposal hangs off ac_id,
+    -- which matches none of the three other target columns, so without it the
+    -- row would resolve no parent doc and this INNER JOIN would drop it.
+    -- (No backticks in here: this is inside a sql template literal.)
+    INNER JOIN documents d ON d.id = COALESCE(
+      s.doc_id,
+      (SELECT doc_id FROM decisions WHERE id = c.decision_id),
+      (SELECT doc_id FROM tasks WHERE id = c.task_id),
+      a.brief_id
+    )`;
+
+  const where = sql`
+    c.memex_id = ${memexId}
+      AND c.resolved_at IS NULL
+      AND c.comment_type IN ('drift', 'plan_revision')
+      -- spec-566 t-9 (dec-1): standards proposals, OR a comment that targets a
+      -- CRITERION. Deliberately not "any Spec comment": widening that far would
+      -- put every review note on every Spec into the queue, and an inbox nobody
+      -- can use is a worse outcome than the row being missing.
+      AND (d.doc_type = 'standard' OR c.ac_id IS NOT NULL)
+      AND d.archived_at IS NULL
+      ${docFilter}
+      ${kindFilter(opts.kind)}
+      ${assigneeFilter(opts.assignees)}`;
+
+  return { joins, where };
+}
+
+/**
+ * How many open items match the filter (spec-605 dec-2): one aggregate over
+ * `openDriftScope`, no rows, no clause or tagged-test lookups. This backs the nav
+ * badge, which refreshes on every relevant SSE event in every open tab, so it must
+ * stay a single query.
+ */
+export async function countDriftInbox(memexId: string, opts: DriftScopeFilter = {}): Promise<number> {
+  const scope = openDriftScope(memexId, opts);
+  const rows = (await db.execute(sql`
+    SELECT count(*)::int AS n
+    FROM doc_comments c
+    ${scope.joins}
+    WHERE ${scope.where}
+  `)) as unknown as Array<{ n: number }>;
+  return Number(rows[0]?.n ?? 0);
 }
 
 const DEFAULT_LIMIT = 50;
@@ -398,31 +545,50 @@ interface RawRow {
   cause_seq: number | null;
   cause_doc_id: string | null;
   cause_doc_handle: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  assignee_email: string | null;
+  cursor_ts: string;
 }
 
-function encodeCursor(createdAt: Date | string, commentId: string): string {
-  // base64url so it's URL-safe and opaque to clients (encourages treating it as
-  // a token rather than a structured value). postgres-js returns timestamptz as
-  // a Date for typed Drizzle queries but as an ISO-format string for raw
-  // db.execute(sql`...`) — accept either.
-  const iso =
-    createdAt instanceof Date ? createdAt.toISOString() : new Date(createdAt).toISOString();
-  return Buffer.from(`${iso}|${commentId}`, "utf8").toString("base64url");
+// A cursor holds the row's created_at at the column's full microsecond precision, as
+// text. Through a JavaScript Date it would lose the microseconds, and the next page's
+// `(created_at, id) <` predicate would then skip a row filed within the same millisecond
+// as the page's last row.
+function encodeCursor(createdAtExact: string, commentId: string): string {
+  return Buffer.from(`${createdAtExact}|${commentId}`, "utf8").toString("base64url");
 }
 
-function decodeCursor(cursor: string): { createdAt: Date; commentId: string } | null {
-  try {
-    const decoded = Buffer.from(cursor, "base64url").toString("utf8");
-    const sepIdx = decoded.lastIndexOf("|");
-    if (sepIdx === -1) return null;
-    const ts = decoded.slice(0, sepIdx);
-    const commentId = decoded.slice(sepIdx + 1);
-    const date = new Date(ts);
-    if (Number.isNaN(date.getTime())) return null;
-    return { createdAt: date, commentId };
-  } catch {
-    return null;
+/** created_at at microsecond precision, in UTC, the form `encodeCursor` carries. */
+const CURSOR_TS = sql`to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const CURSOR_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The refusal for a cursor this inbox did not issue, or one that was cut short. */
+export const INVALID_DRIFT_CURSOR_CODE = "invalid_drift_cursor";
+
+/**
+ * Decode a cursor, or refuse it. A cursor that cannot be read is never treated as the
+ * first page: the caller believes it is on a later page, and silently restarting would
+ * hand it page one again under that belief.
+ */
+function decodeCursor(cursor: string): { createdAt: string; commentId: string } {
+  const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+  const sepIdx = decoded.lastIndexOf("|");
+  const createdAt = sepIdx === -1 ? "" : decoded.slice(0, sepIdx);
+  const commentId = sepIdx === -1 ? "" : decoded.slice(sepIdx + 1);
+  // A date off the calendar (Feb 30) parses in JavaScript by rolling over, then fails
+  // the database's cast; requiring the same calendar day back refuses it here instead.
+  const parsed = Date.parse(createdAt);
+  const onCalendar = !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === createdAt.slice(0, 10);
+  if (!CURSOR_TS_RE.test(createdAt) || !onCalendar || !UUID_RE.test(commentId)) {
+    throw new ValidationError(
+      "The drift inbox cursor could not be read: pass back the exact cursor the previous page returned, " +
+        "or omit it to start again from the newest item.",
+      INVALID_DRIFT_CURSOR_CODE,
+    );
   }
+  return { createdAt, commentId };
 }
 
 export async function listDriftInbox(
@@ -447,19 +613,21 @@ export async function listDriftInbox(
   // postgres-js doesn't try to bind the Date through its parameter encoder (which
   // chokes on the Bind step here for reasons specific to this SQL shape).
   const cursorClause = cursor
-    ? sql`AND (c.created_at, c.id) < (${cursor.createdAt.toISOString()}::timestamptz, ${cursor.commentId})`
+    ? sql`AND (c.created_at, c.id) < (${cursor.createdAt}::timestamptz, ${cursor.commentId}::uuid)`
     : sql``;
 
-  // Optional single-standard filter (the drift-badge deep-link). The handle
-  // column carries the full prefixed form (`std-N`); equality is enough and an
-  // unknown handle yields no rows — empty page, no existence leak (std-7).
-  // spec-583 t-13: filtered to a Spec, the inbox also shows the proposals that Spec
-  // FILED on other Specs' criteria (read-only there, awaiting the other Spec).
-  const docFilter = opts.docHandle
-    ? sql`AND (d.handle = ${opts.docHandle} OR cause_doc.handle = ${opts.docHandle})`
-    : sql``;
+  const filter: DriftScopeFilter = {
+    docHandle: opts.docHandle ?? null,
+    kind: opts.kind ?? null,
+    assignees: opts.assignees ?? null,
+  };
+  const scope = openDriftScope(memexId, filter);
 
-  const rows = (await db.execute(sql`
+  // The total is a first-page fact: counting again on every page turn would make
+  // paging through N items cost N/limit extra aggregates for a number already shown.
+  const totalPromise = cursor ? Promise.resolve(null) : countDriftInbox(memexId, filter);
+
+  const rowsPromise = db.execute(sql`
     SELECT
       c.id              AS comment_id,
       c.seq             AS comment_seq,
@@ -468,6 +636,7 @@ export async function listDriftInbox(
       c.author_name     AS author_name,
       c.content         AS content,
       c.created_at      AS created_at,
+      ${CURSOR_TS}      AS cursor_ts,
       dec.seq           AS decision_seq,
       dec.title         AS decision_title,
       dec_spec.handle   AS decision_spec_handle,
@@ -488,47 +657,33 @@ export async function listDriftInbox(
       -- spec-583 t-13: the decision a supersession proposal was filed under (0161).
       cause.seq         AS cause_seq,
       cause_doc.id      AS cause_doc_id,
-      cause_doc.handle  AS cause_doc_handle
+      cause_doc.handle  AS cause_doc_handle,
+      -- spec-605 dec-5: who the item is assigned to for solving.
+      assignee.id       AS assignee_id,
+      assignee.name     AS assignee_name,
+      assignee.email    AS assignee_email
     FROM doc_comments c
-    LEFT JOIN doc_sections s ON s.id = c.section_id
-    LEFT JOIN acs a ON a.id = c.ac_id
+    ${scope.joins}
+    -- Display-only joins below: each is a LEFT JOIN on a primary key, so neither
+    -- can change which rows match the shared scope.
     LEFT JOIN decisions dec ON dec.id = c.drift_decision_id
-    -- Same-Memex on both hops: the FK and the propose path already make a foreign
-    -- cause impossible, but this query is the last line [std-7, std-36].
-    LEFT JOIN decisions cause ON cause.id = c.supersession_decision_id AND cause.memex_id = c.memex_id
-    LEFT JOIN documents cause_doc ON cause_doc.id = cause.doc_id AND cause_doc.memex_id = c.memex_id
     -- The decision's owning SPEC (for the canonical /specs/:h/decisions/:h URL).
     -- Gated to doc_type='spec' so a decision on a non-spec doc degrades to no-link.
     LEFT JOIN documents dec_spec ON dec_spec.id = dec.doc_id AND dec_spec.doc_type = 'spec'
-    -- spec-566 t-9 adds a.brief_id. A supersession proposal hangs off ac_id,
-    -- which matched none of the three existing target columns, so before this
-    -- the row resolved no parent doc at all and the INNER JOIN dropped it.
-    -- (No backticks in here: this is inside a sql template literal.)
-    INNER JOIN documents d ON d.id = COALESCE(
-      s.doc_id,
-      (SELECT doc_id FROM decisions WHERE id = c.decision_id),
-      (SELECT doc_id FROM tasks WHERE id = c.task_id),
-      a.brief_id
-    )
-    WHERE c.memex_id = ${memexId}
-      AND c.resolved_at IS NULL
-      AND c.comment_type IN ('drift', 'plan_revision')
-      -- spec-566 t-9 (dec-1): standards proposals, OR a comment that targets a
-      -- CRITERION. Deliberately not "any Spec comment": widening that far would
-      -- put every review note on every Spec into the queue, and an inbox nobody
-      -- can use is a worse outcome than the row being missing.
-      AND (d.doc_type = 'standard' OR c.ac_id IS NOT NULL)
-      AND d.archived_at IS NULL
-      ${docFilter}
+    LEFT JOIN users assignee ON assignee.id = c.assignee_user_id
+    WHERE ${scope.where}
       ${cursorClause}
     ORDER BY c.created_at DESC, c.id DESC
     LIMIT ${limit + 1}
-  `)) as unknown as RawRow[];
+  `) as unknown as Promise<RawRow[]>;
+
+  const [rows, total] = await Promise.all([rowsPromise, totalPromise]);
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const last = pageRows[pageRows.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor(last.created_at, last.comment_id) : null;
+  const rowCursors = pageRows.map((r) => encodeCursor(r.cursor_ts, r.comment_id));
+  const nextCursor = hasMore && last ? rowCursors[rowCursors.length - 1] : null;
 
   // One extra query for the whole page, not one per operation [per std-39].
   const proposals = await resolveProposals(
@@ -549,6 +704,7 @@ export async function listDriftInbox(
     // derive the canonical form here so every consumer gets the same string.
     commentHandle: `c-${r.comment_seq}`,
     commentType: r.comment_type,
+    kind: rowKind(r.comment_type, r.ac_id),
     source: r.source,
     authorName: r.author_name,
     content: r.content,
@@ -600,9 +756,12 @@ export async function listDriftInbox(
         : null,
     awaitingOtherSpec:
       !!opts.docHandle && r.cause_doc_handle === opts.docHandle && r.cause_doc_id !== r.doc_id,
+    assignee: r.assignee_id
+      ? { userId: r.assignee_id, name: r.assignee_name, email: r.assignee_email }
+      : null,
   }));
 
-  return { items, nextCursor };
+  return { items, nextCursor, total, rowCursors };
 }
 
 /**

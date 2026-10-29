@@ -154,12 +154,15 @@ describe("comment service events (via bus)", () => {
     });
 
     expect(events).toHaveLength(1);
+    // spec-605: a comment-created event names the comment's type, so a live consumer
+    // (the Drift page) can tell a filing it holds from one it never does.
     expect(events[0]).toEqual({
       memexId: memexId,
       docId,
       entity: "comment",
       action: "created",
       narrative: expect.any(String),
+      payload: { commentType: "discussion" },
     });
   });
 
