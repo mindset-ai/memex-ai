@@ -24,9 +24,11 @@ vi.mock('../components/ChatContext', () => ({
   }),
 }));
 
-const sseCallbacks = new Set<() => void>();
+// The hook hands its consumer a batch of changes, or null for "unknown, refetch
+// everything" (a reconnect). A live refresh here is the null case.
+const sseCallbacks = new Set<(changes: null) => void>();
 vi.mock('../hooks/useDocChangeStream', () => ({
-  useDocChangeStream: (_docId: unknown, onChange: () => void) => {
+  useDocChangeStream: (_docId: unknown, onChange: (changes: null) => void) => {
     sseCallbacks.add(onChange);
   },
 }));
@@ -134,7 +136,7 @@ describe('spec-605 t-5: the Drift page loads every open item', () => {
     expect(sseCallbacks.size).toBeGreaterThan(0);
 
     act(() => {
-      for (const refresh of sseCallbacks) refresh();
+      for (const refresh of sseCallbacks) refresh(null);
     });
 
     await waitFor(() => expect(listRequests).toHaveLength(4));
@@ -169,7 +171,7 @@ describe('spec-605 t-5: the Drift page loads every open item', () => {
     mountAt('/drift');
     await waitFor(() => expect(releaseStale).not.toBeNull());
     act(() => {
-      for (const refresh of sseCallbacks) refresh();
+      for (const refresh of sseCallbacks) refresh(null);
     });
     await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(TOTAL));
 

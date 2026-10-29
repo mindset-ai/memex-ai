@@ -99,6 +99,8 @@ export interface DriftInboxItem {
   /** spec-583 t-13: the inbox is filtered to the causing Spec and this is its proposal
    *  on another Spec's criterion — read-only here, decided on the criterion's Spec. */
   awaitingOtherSpec?: boolean;
+  /** spec-605 dec-5: who the item is assigned to for solving; null when nobody is. */
+  assignee?: { userId: string; name: string | null; email: string | null } | null;
   createdAt: string; // ISO timestamp from the JSON wire
   /**
    * The source DECISION a `drift` finding contradicts (spec-498 dec-4) — its

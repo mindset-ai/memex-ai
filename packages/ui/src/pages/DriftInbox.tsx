@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchDriftInbox, type DriftInboxItem } from '../api/client';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
 import { useChat } from '../components/ChatContext';
 import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
@@ -47,6 +47,21 @@ import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
  * Live updates: re-fetches on every doc-change event so newly-flagged drift
  * appears without a manual refresh.
  */
+
+/**
+ * The change entities that can alter what the inbox holds or shows: an item is a
+ * comment (filed, resolved, assigned, flagged), and a row also shows its criterion,
+ * clause, section and document. Anything else on the Memex stream cannot change a row.
+ */
+const INBOX_CHANGE_ENTITIES: ReadonlySet<string> = new Set([
+  'comment',
+  'comment_assignee',
+  'standard_drift',
+  'ac',
+  'clause',
+  'section',
+  'document',
+]);
 
 export function DriftInbox() {
   const [items, setItems] = useState<DriftInboxItem[]>([]);
@@ -102,7 +117,18 @@ export function DriftInbox() {
   // Same SSE channel the standards / spec boards use — drift comments
   // come from the agent, often via MCP, so we want fresh state without
   // a manual refresh.
-  useDocChangeStream(null, load);
+  //
+  // A reload fetches EVERY page (one request per 50 items), so it runs only for a
+  // change that can alter what the inbox holds or shows, never for the task,
+  // decision and test-result traffic a build produces (spec-605 ac-29). An unknown
+  // batch (null: a reconnect or an unreadable event) always reloads.
+  const onChange = useCallback(
+    (changes: DocChange[] | null) => {
+      if (changes === null || changes.some((c) => INBOX_CHANGE_ENTITIES.has(c.entity))) load();
+    },
+    [load],
+  );
+  useDocChangeStream(null, onChange);
 
   // spec-143 dec-3: clicking a drift row focuses the agent on that item via a
   // minimal context chip — the identical affordance to clicking a section
@@ -329,6 +355,13 @@ function DriftInboxBody({
                   <div className="flex items-center gap-3 flex-none">
                     <span className="text-xs text-muted whitespace-nowrap">
                       opened {timeAgo(item.createdAt)}
+                    </span>
+                    {/* spec-605 dec-5: who is solving it, so the inbox reads as work
+                        already routed versus work nobody has picked up. */}
+                    <span className="text-xs text-muted whitespace-nowrap" data-testid="drift-assignee">
+                      {item.assignee
+                        ? `Assigned to ${item.assignee.name ?? item.assignee.email ?? 'a former member'}`
+                        : 'Unassigned'}
                     </span>
                     {/* spec-143 i-2: kicks off the resolution conversation —
                         focuses the agent on the item AND sends the opening
