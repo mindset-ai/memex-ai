@@ -216,6 +216,12 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "skill:edit",
   "skill:restore",
   "comment:add",
+  // spec-605 t-6: services/comment-mentions.ts assignComment inserts a comment_mentions
+  // row (on conflict, nothing) and sets doc_comments' assignee columns; unassignComment
+  // clears those columns and keeps the mention. Neither deletes a row, and each is
+  // undone by the other verb.
+  "comment:assign",
+  "comment:unassign",
   "notify:slack",
   "notify:discord",
   // spec-590 t-12: the milestone service (services/milestones/) inserts or updates

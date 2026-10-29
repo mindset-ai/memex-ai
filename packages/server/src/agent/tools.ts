@@ -503,6 +503,9 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "list:drift",
   "section:update",
   "comment:resolve",
+  // spec-605 dec-5: the drift agent routes an item to the member who will solve it.
+  "comment:assign",
+  "comment:unassign",
   "clause:add",
   "clause:edit",
   "clause:delete",

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { documents, docSections, docComments, decisions, tasks, acs } from "../db/schema.js";
 import type { Doc, DocComment, DocSection, Decision, Task } from "../db/schema.js";
+import type { Ac } from "./acs.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import {
   COMMENT_TYPES,
@@ -1098,6 +1099,10 @@ export interface DocCommentsResult {
   sections: { section: DocSection; comments: DocComment[] }[];
   decisions: { decision: Decision; comments: DocComment[] }[];
   tasks: { task: Task; comments: DocComment[] }[];
+  // Comments attached to the document's acceptance criteria (ac_id set), such as a
+  // criterion-rewrite proposal. Additive: a reader that predates it, or a hand-built
+  // value without it, reads absent as no criterion comments.
+  acs?: { ac: Ac; comments: DocComment[] }[];
 }
 
 async function getDocCommentsGrouped(
@@ -1118,7 +1123,7 @@ async function getDocCommentsGrouped(
     return byOpen.filter((c) => matchesTypeFilter(c, opts.typeFilter));
   };
 
-  // spec-375 dry-7: the three target groups share one shape — fetch the parents
+  // spec-375 dry-7: the target groups share one shape: fetch the parents
   // ordered by seq, batch-fetch their comments via an unscoped `inArray` on the
   // target FK column (ordered by createdAt), then attach + open/type-filter and
   // drop empty entries. `fetchGroup` runs that once per target; the unscoped
@@ -1130,7 +1135,8 @@ async function getDocCommentsGrouped(
     listColumn:
       | typeof docComments.sectionId
       | typeof docComments.decisionId
-      | typeof docComments.taskId,
+      | typeof docComments.taskId
+      | typeof docComments.acId,
     fkOf: (c: DocComment) => string | null,
   ): Promise<{ parent: P; comments: DocComment[] }[]> {
     const ids = parents.map((p) => p.id);
@@ -1167,17 +1173,26 @@ async function getDocCommentsGrouped(
     where: and(eq(tasks.docId, docId), isNull(tasks.retiredAtVersion)),
     orderBy: (w, { asc }) => [asc(w.seq)],
   });
+  // A criterion's comments (a supersession proposal among them) name the criterion
+  // and nothing else, so without this group a Spec reads as having no comments while
+  // one sits open on its criteria.
+  const docAcs = await db.query.acs.findMany({
+    where: and(eq(acs.briefId, docId), eq(acs.memexId, memexId), isNull(acs.retiredAtVersion)),
+    orderBy: (a, { asc }) => [asc(a.seq)],
+  });
 
-  const [sectionGroups, decisionGroups, taskGroups] = await Promise.all([
+  const [sectionGroups, decisionGroups, taskGroups, acGroups] = await Promise.all([
     fetchGroup(sections, docComments.sectionId, (c) => c.sectionId),
     fetchGroup(docDecisions, docComments.decisionId, (c) => c.decisionId),
     fetchGroup(docTasks, docComments.taskId, (c) => c.taskId),
+    fetchGroup(docAcs, docComments.acId, (c) => c.acId),
   ]);
 
   return {
     sections: sectionGroups.map(({ parent, comments }) => ({ section: parent, comments })),
     decisions: decisionGroups.map(({ parent, comments }) => ({ decision: parent, comments })),
     tasks: taskGroups.map(({ parent, comments }) => ({ task: parent, comments })),
+    acs: acGroups.map(({ parent, comments }) => ({ ac: parent, comments })),
   };
 }
 
