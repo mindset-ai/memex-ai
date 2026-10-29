@@ -56,6 +56,9 @@ export interface DriftInboxAc {
   tests: Array<{ testIdentifier: string | null; latestStatus: 'pass' | 'fail' | 'error'; latestRunAt: string }>;
 }
 
+/** The three kinds of inbox item; mirrors `DRIFT_INBOX_KINDS` in the server's drift-inbox service. */
+export type DriftInboxKind = 'drift' | 'rule_change' | 'criterion_rewrite';
+
 /**
  * Drift Inbox row — open `drift` or `plan_revision` typed comment with parent
  * doc + section context attached. See packages/server/src/services/drift-inbox.ts
@@ -68,6 +71,9 @@ export interface DriftInboxItem {
    *  actionable ref without a list_comments round-trip. */
   commentHandle: string;
   commentType: 'drift' | 'plan_revision';
+  /** Which of the three things the row is, and so which verb decides it. Always sent
+   *  by the server; optional only so older fixtures still type-check. */
+  kind?: DriftInboxKind;
   source: 'human' | 'agent' | null;
   authorName: string;
   content: string;
@@ -125,17 +131,80 @@ export interface DriftInboxItem {
   };
 }
 
+/** One page of the inbox, as `GET …/drift` returns it. */
+export interface DriftInboxPage {
+  items: DriftInboxItem[];
+  /** Non-null while more rows exist: pass it back as `cursor` for the next page. */
+  nextCursor: string | null;
+  /** Every open item matching the filter, on the first page only; null on later pages. */
+  total: number | null;
+}
+
 /**
- * Fetch the Standards Drift Inbox. Pass `{ doc: 'std-N' }` to narrow to a
- * single standard (the per-standard drift-badge deep-link → `/drift?doc=std-N`).
+ * Fetch ONE page of the inbox. Without a `cursor` this is the first page, which also
+ * carries `total`. `doc` narrows to one Standard or Spec, exactly as on the page.
+ */
+export async function fetchDriftInboxPage(
+  opts?: { doc?: string; cursor?: string | null },
+): Promise<DriftInboxPage> {
+  const params = new URLSearchParams();
+  if (opts?.doc) params.set('doc', opts.doc);
+  if (opts?.cursor) params.set('cursor', opts.cursor);
+  const qs = params.toString();
+  const body = await fetchJsonRaw<{
+    items: DriftInboxItem[];
+    nextCursor?: string | null;
+    total?: number | null;
+  }>(fetchWithRetry, `${tBase()}/drift${qs ? `?${qs}` : ''}`);
+  return { items: body.items, nextCursor: body.nextCursor ?? null, total: body.total ?? null };
+}
+
+/**
+ * Fetch EVERY open inbox item, following `nextCursor` until no page remains, so an
+ * inbox larger than one page is never silently cut off at the newest page. Pass
+ * `{ doc: 'std-N' }` to narrow to one document (the per-standard drift-badge
+ * deep-link, `/drift?doc=std-N`); the filter is sent on every page.
+ *
+ * Each page costs one request, so a caller that only needs a number reads
+ * {@link fetchDriftInboxCount} instead, and one that needs a sample reads
+ * {@link fetchDriftInboxPage}.
  */
 export async function fetchDriftInbox(
   opts?: { doc?: string },
 ): Promise<DriftInboxItem[]> {
-  const qs = opts?.doc ? `?doc=${encodeURIComponent(opts.doc)}` : '';
-  const body = await fetchJsonRaw<{ items: DriftInboxItem[] }>(
+  const items: DriftInboxItem[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page: DriftInboxPage = await fetchDriftInboxPage({ doc: opts?.doc, cursor });
+    items.push(...page.items);
+    cursor = page.nextCursor;
+    // A cursor the server has already handed out would page forever: stop loudly.
+    if (cursor !== null) {
+      if (seen.has(cursor)) {
+        throw new Error('The drift inbox returned a page cursor twice, so loading stopped.');
+      }
+      seen.add(cursor);
+    }
+  } while (cursor !== null);
+  return items;
+}
+
+/**
+ * How many open items the inbox holds (`GET …/drift/count`): one aggregate on the
+ * server, no rows. This is what the nav badge reads, so a badge refresh never fetches
+ * a page of inbox items.
+ */
+export async function fetchDriftInboxCount(
+  opts?: { doc?: string; kind?: DriftInboxKind },
+): Promise<number> {
+  const params = new URLSearchParams();
+  if (opts?.doc) params.set('doc', opts.doc);
+  if (opts?.kind) params.set('kind', opts.kind);
+  const qs = params.toString();
+  const body = await fetchJsonRaw<{ count: number }>(
     fetchWithRetry,
-    `${tBase()}/drift${qs}`,
+    `${tBase()}/drift/count${qs ? `?${qs}` : ''}`,
   );
-  return body.items;
+  return body.count;
 }

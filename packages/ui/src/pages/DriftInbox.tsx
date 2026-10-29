@@ -62,15 +62,25 @@ export function DriftInbox() {
   // cannot show anything else.
   const docFilter = searchParams.get('doc');
 
+  // `fetchDriftInbox` follows `nextCursor` until no page remains (spec-605), so the
+  // page shows every open item, not only the newest 50. A load spans several
+  // requests, so an SSE refresh or a filter change can start a new load before the
+  // previous one settles: only the LATEST load may write state, or an older filter's
+  // rows could land on top of the current one.
+  const loadSeq = useRef(0);
   const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    const isLatest = () => seq === loadSeq.current;
     fetchDriftInbox(docFilter ? { doc: docFilter } : undefined)
       .then((next) => {
+        if (!isLatest()) return;
         // Success clears any prior error (a transient failure self-heals on the
         // next SSE-driven refetch) and seeds the rows.
         setError(null);
         setItems(next);
       })
       .catch((err) => {
+        if (!isLatest()) return;
         // A no-standards / empty workspace must NOT spin and must NOT show the
         // "all clear" empty state on top of a failure: drop stale rows and
         // surface a non-spinner error state instead. `instanceof Error` guards
@@ -78,9 +88,11 @@ export function DriftInbox() {
         setItems([]);
         setError(err instanceof Error ? err.message : String(err));
       })
-      // ALWAYS resolve loading — success AND error paths — so the page can never
-      // hang on the spinner (the bug this guards against).
-      .finally(() => setLoading(false));
+      // The latest load ALWAYS resolves loading, on success AND error, so the page
+      // can never hang on the spinner. A superseded load leaves it to its successor.
+      .finally(() => {
+        if (isLatest()) setLoading(false);
+      });
   }, [docFilter]);
 
   useEffect(() => {
