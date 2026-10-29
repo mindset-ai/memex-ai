@@ -460,7 +460,7 @@ const RETIRED_TOOL_DECLARATIONS = {
   create_ac: {
     tool: 'ac',
     verb: 'create',
-    note: "Use `ac({ verb: 'create', ref, kind, statement, status?, parent_decision_ref? })` with the parent Spec's canonical ref.",
+    note: "Use `ac({ verb: 'create', ref, kind, statement, parent_decision_ref? })` with the parent Spec's canonical ref.",
   },
   update_ac: {
     tool: 'ac',

@@ -580,7 +580,7 @@ const TOOL_MANIFEST_ENTRIES = [
     name: 'ac',
     summary:
       "An acceptance criterion by verb. create (Spec ref, kind, statement): scope, or implementation with parent_decision_ref. update (AC ref): the statement, refused once verified. link: add a parent decision.",
-    args: 'ac(verb, ref, kind?, statement?, status?, parent_decision_ref?, decision_ref?)',
+    args: 'ac(verb, ref, kind?, statement?, parent_decision_ref?, decision_ref?)',
     group: 'build',
     resource: 'ac',
     verbs: {
