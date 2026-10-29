@@ -1,4 +1,4 @@
-// spec-605 t-4 — a Spec's comment listing includes the comments attached to its
+// spec-605 t-4: a Spec's comment listing includes the comments attached to its
 // acceptance criteria, so a criterion-rewrite proposal is listed with its ref instead
 // of the Spec reading as having no comments.
 //

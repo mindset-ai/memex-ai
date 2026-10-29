@@ -1,4 +1,4 @@
-// spec-605 t-6 — a comment (a drift item included) is assigned to one person and
+// spec-605 t-6: a comment (a drift item included) is assigned to one person and
 // unassigned from the agent surfaces, and only ever to a member of the Memex.
 //
 //   ac-24  comment({ verb: 'assign', ref, user }) sets the assignee through assignComment,

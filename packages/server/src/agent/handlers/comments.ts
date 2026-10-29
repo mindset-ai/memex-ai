@@ -386,7 +386,7 @@ export const commentsTools: ToolSpec[] = [
       ref: z
         .string()
         .describe(
-          "add: the comment's target — a section, decision, or task (e.g. `mindset/main/specs/spec-N/sections/s-N`, `.../decisions/dec-N`, `.../tasks/t-N`). resolve, assign, unassign: the comment itself (`.../comments/c-N`).",
+          "add: the comment's target, a section, decision, or task (e.g. `mindset/main/specs/spec-N/sections/s-N`, `.../decisions/dec-N`, `.../tasks/t-N`). resolve, assign, unassign: the comment itself (`.../comments/c-N`).",
         ),
       authorName: z
         .string()

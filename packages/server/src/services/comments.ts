@@ -1123,7 +1123,7 @@ async function getDocCommentsGrouped(
     return byOpen.filter((c) => matchesTypeFilter(c, opts.typeFilter));
   };
 
-  // spec-375 dry-7: the target groups share one shape — fetch the parents
+  // spec-375 dry-7: the target groups share one shape: fetch the parents
   // ordered by seq, batch-fetch their comments via an unscoped `inArray` on the
   // target FK column (ordered by createdAt), then attach + open/type-filter and
   // drop empty entries. `fetchGroup` runs that once per target; the unscoped
