@@ -13,12 +13,15 @@ import type { Doc } from "../../db/schema.js";
 import { buildChildRef, memexSlugsById } from "../../mcp/refs.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
 import {
+  countDriftInbox,
   cursorAfter,
   listDriftInbox,
+  type DriftAssigneeFilter,
   type DriftInboxKind,
   type DriftInboxRow,
 } from "../../services/drift-inbox.js";
-import { NotFoundError } from "../../types/errors.js";
+import { resolveMemexMembers } from "../../services/memex-access.js";
+import { NotFoundError, ValidationError } from "../../types/errors.js";
 import type { ReadView } from "./tool-contract.js";
 
 type Slugs = { namespace: string; memex: string };
@@ -54,6 +57,11 @@ function targetOf(row: DriftInboxRow): string {
 
 function filedBy(row: DriftInboxRow): string {
   return row.source === "agent" ? `agent (${row.authorName})` : row.authorName;
+}
+
+function assignedTo(row: DriftInboxRow): string {
+  if (!row.assignee) return "unassigned";
+  return `assigned to ${row.assignee.name ?? row.assignee.email ?? "a former member"}`;
 }
 
 function driftLines(row: DriftInboxRow, ref: string): string[] {
@@ -114,7 +122,7 @@ function criterionLines(row: DriftInboxRow, ref: string): string[] {
 
 function renderRow(slugs: Slugs, row: DriftInboxRow): string {
   const ref = commentRef(slugs, row);
-  const head = `- [${row.kind}] ref: ${ref} · ${targetOf(row)} · ${row.createdAt.toISOString().slice(0, 10)} · ${filedBy(row)}`;
+  const head = `- [${row.kind}] ref: ${ref} · ${targetOf(row)} · ${row.createdAt.toISOString().slice(0, 10)} · ${filedBy(row)} · ${assignedTo(row)}`;
   const body =
     row.kind === "drift" ? driftLines(row, ref) : row.kind === "rule_change" ? ruleChangeLines(row, ref) : criterionLines(row, ref);
   return [head, ...body].join("\n");
@@ -124,15 +132,49 @@ interface DriftListArgs {
   memexArg: string;
   doc?: string;
   kind?: DriftInboxKind;
+  assignee?: string[];
 }
 
-function filterNote({ doc, kind }: DriftListArgs): string {
-  const parts = [doc ? `on ${doc}` : null, kind ? `of kind ${kind}` : null].filter(Boolean);
+/**
+ * The `assignee` argument as a filter: 'me' is the caller, 'none' is unassigned, and
+ * every other entry must name a member of the Memex. A non-member is refused with the
+ * same words whether or not the person exists elsewhere.
+ */
+async function assigneeFilterOf(
+  memexId: string,
+  memexArg: string,
+  callerId: string,
+  entries: string[] | undefined,
+): Promise<DriftAssigneeFilter | null> {
+  if (!entries || entries.length === 0) return null;
+  const people = entries.filter((e) => e !== "me" && e !== "none");
+  const resolved = await resolveMemexMembers(memexId, people);
+  const missing = people.find((e) => resolved.get(e) === null);
+  if (missing !== undefined) {
+    throw new ValidationError(
+      `No member of ${memexArg} matches '${missing}'. \`assignee\` takes 'me', 'none', or a member's email or user id.`,
+    );
+  }
+  const userIds = new Set(people.map((e) => resolved.get(e) as string));
+  if (entries.includes("me")) userIds.add(callerId);
+  return { userIds: [...userIds], unassigned: entries.includes("none") };
+}
+
+function filterNote({ doc, kind, assignee }: DriftListArgs): string {
+  const parts = [
+    doc ? `on ${doc}` : null,
+    kind ? `of kind ${kind}` : null,
+    assignee && assignee.length > 0 ? `assigned to ${assignee.join(" or ")}` : null,
+  ].filter(Boolean);
   return parts.length > 0 ? ` ${parts.join(", ")}` : "";
 }
 
 function continuation(args: DriftListArgs, cursor: string): string {
-  const extra = [args.doc ? `doc: '${args.doc}'` : null, args.kind ? `kind: '${args.kind}'` : null]
+  const extra = [
+    args.doc ? `doc: '${args.doc}'` : null,
+    args.kind ? `kind: '${args.kind}'` : null,
+    args.assignee && args.assignee.length > 0 ? `assignee: [${args.assignee.map((a) => `'${a}'`).join(", ")}]` : null,
+  ]
     .filter(Boolean)
     .map((part) => `, ${part}`)
     .join("");
@@ -148,14 +190,28 @@ export const driftListView: ReadView = {
       memexArg: `${slugs.namespace}/${slugs.memex}`,
       doc: input.doc as string | undefined,
       kind: input.kind as DriftInboxKind | undefined,
+      assignee: input.assignee as string[] | undefined,
     };
+    const assignees = await assigneeFilterOf(memexId, args.memexArg, ctx.userId, args.assignee);
+    const firstPage = !input.cursor;
 
-    const page = await listDriftInbox(memexId, {
-      limit: input.limit as number | undefined,
-      cursor: (input.cursor as string | undefined) ?? null,
-      docHandle: args.doc ?? null,
-      kind: args.kind ?? null,
-    });
+    const [page, mine] = await Promise.all([
+      listDriftInbox(memexId, {
+        limit: input.limit as number | undefined,
+        cursor: (input.cursor as string | undefined) ?? null,
+        docHandle: args.doc ?? null,
+        kind: args.kind ?? null,
+        assignees,
+      }),
+      // "Which of it is mine" rides the first page only, over the same document and kind.
+      firstPage
+        ? countDriftInbox(memexId, {
+            docHandle: args.doc ?? null,
+            kind: args.kind ?? null,
+            assignees: { userIds: [ctx.userId], unassigned: false },
+          })
+        : Promise.resolve(null),
+    ]);
 
     if (page.items.length === 0) {
       return input.cursor
@@ -166,7 +222,7 @@ export const driftListView: ReadView = {
     const head =
       page.total === null
         ? `Drift inbox for ${args.memexArg}${filterNote(args)}, continued: ${page.items.length} more, newest first.`
-        : `Drift inbox for ${args.memexArg}${filterNote(args)}: ${page.total} open item${page.total === 1 ? "" : "s"}, ${page.items.length} on this page, newest first.`;
+        : `Drift inbox for ${args.memexArg}${filterNote(args)}: ${page.total} open item${page.total === 1 ? "" : "s"}, ${mine} assigned to you, ${page.items.length} on this page, newest first.`;
 
     const { kept, omitted } = boundRenderedList(
       page.items.map((row) => renderRow(slugs, row)),

@@ -61,6 +61,7 @@ function acProposal(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     },
     cause: { specHandle: "spec-727", decisionHandle: "dec-29", crossSpec: false },
     awaitingOtherSpec: false,
+    assignee: null,
     ...overrides,
   };
 }

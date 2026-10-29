@@ -210,7 +210,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // total — Memex-scoped like skills and milestones, a new `of` [per std-54].
     summary:
       "List by `of`: a Spec's tasks/acs/issues (a sub-ref lists its parent doc), comments on a doc/section/decision/task, skills (all_memexes:true: every Memex; ask if names collide), milestones (not Done; stage filters), or drift (the Memex's open Drift Inbox, paged; doc and kind narrow).",
-    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, doc?, cursor?, limit?)',
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, doc?, assignee?, cursor?, limit?)',
     group: 'read',
     resource: 'list',
     verbArg: 'of',

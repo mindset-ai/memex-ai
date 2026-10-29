@@ -185,6 +185,8 @@ export interface DriftInboxRow {
   };
   /** spec-566 t-9 — set when the row is an AC supersession proposal. */
   ac: DriftInboxAc | null;
+  /** Who the item is assigned to for solving (spec-605 dec-5); null when nobody is. */
+  assignee: { userId: string; name: string | null; email: string | null } | null;
   /**
    * spec-583 t-13 (dec-6 points 3 and 5, ac-28): the decision an AC supersession
    * proposal was filed under, from the 0161 column, and whether it belongs to
@@ -219,7 +221,22 @@ export interface ListDriftInboxOptions {
   docHandle?: string | null;
   /** Narrow to one kind of item. */
   kind?: DriftInboxKind | null;
+  /** Narrow to the items assigned to any of these people, and/or the unassigned ones. */
+  assignees?: DriftAssigneeFilter | null;
 }
+
+/**
+ * Who an item must be assigned to (spec-605 dec-5): any of `userIds`, or nobody when
+ * `unassigned` is set. Both together widen, never narrow. Ids are already resolved
+ * against the Memex's members by the caller; an empty filter matches nothing.
+ */
+export interface DriftAssigneeFilter {
+  userIds: string[];
+  unassigned: boolean;
+}
+
+/** The filters that decide which open items match: shared by the page, its total and the count. */
+export type DriftScopeFilter = Pick<ListDriftInboxOptions, "docHandle" | "kind" | "assignees">;
 
 export interface DriftInboxPage {
   items: DriftInboxRow[];
@@ -269,10 +286,20 @@ function kindFilter(kind: DriftInboxKind | null | undefined) {
  * and the WHERE body that the page, its total and the count-only read share; the
  * page adds only display joins that cannot change which rows match.
  */
-function openDriftScope(
-  memexId: string,
-  opts: { docHandle?: string | null; kind?: DriftInboxKind | null },
-) {
+function assigneeFilter(filter: DriftAssigneeFilter | null | undefined) {
+  if (!filter) return sql``;
+  const clauses = [
+    ...(filter.userIds.length > 0
+      ? [sql`c.assignee_user_id IN (${sql.join(filter.userIds.map((id) => sql`${id}`), sql`, `)})`]
+      : []),
+    ...(filter.unassigned ? [sql`c.assignee_user_id IS NULL`] : []),
+  ];
+  // An empty filter names nobody, so it matches nothing rather than everything.
+  if (clauses.length === 0) return sql`AND FALSE`;
+  return sql`AND (${sql.join(clauses, sql` OR `)})`;
+}
+
+function openDriftScope(memexId: string, opts: DriftScopeFilter) {
   // spec-583 t-13: filtered to a Spec, the inbox also shows the proposals that Spec
   // FILED on other Specs' criteria (read-only there, awaiting the other Spec).
   const docFilter = opts.docHandle
@@ -308,7 +335,8 @@ function openDriftScope(
       AND (d.doc_type = 'standard' OR c.ac_id IS NOT NULL)
       AND d.archived_at IS NULL
       ${docFilter}
-      ${kindFilter(opts.kind)}`;
+      ${kindFilter(opts.kind)}
+      ${assigneeFilter(opts.assignees)}`;
 
   return { joins, where };
 }
@@ -319,10 +347,7 @@ function openDriftScope(
  * badge, which refreshes on every relevant SSE event in every open tab, so it must
  * stay a single query.
  */
-export async function countDriftInbox(
-  memexId: string,
-  opts: { docHandle?: string | null; kind?: DriftInboxKind | null } = {},
-): Promise<number> {
+export async function countDriftInbox(memexId: string, opts: DriftScopeFilter = {}): Promise<number> {
   const scope = openDriftScope(memexId, opts);
   const rows = (await db.execute(sql`
     SELECT count(*)::int AS n
@@ -514,6 +539,9 @@ interface RawRow {
   cause_seq: number | null;
   cause_doc_id: string | null;
   cause_doc_handle: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  assignee_email: string | null;
 }
 
 function encodeCursor(createdAt: Date | string, commentId: string): string {
@@ -575,7 +603,11 @@ export async function listDriftInbox(
     ? sql`AND (c.created_at, c.id) < (${cursor.createdAt.toISOString()}::timestamptz, ${cursor.commentId})`
     : sql``;
 
-  const filter = { docHandle: opts.docHandle ?? null, kind: opts.kind ?? null };
+  const filter: DriftScopeFilter = {
+    docHandle: opts.docHandle ?? null,
+    kind: opts.kind ?? null,
+    assignees: opts.assignees ?? null,
+  };
   const scope = openDriftScope(memexId, filter);
 
   // The total is a first-page fact: counting again on every page turn would make
@@ -611,7 +643,11 @@ export async function listDriftInbox(
       -- spec-583 t-13: the decision a supersession proposal was filed under (0161).
       cause.seq         AS cause_seq,
       cause_doc.id      AS cause_doc_id,
-      cause_doc.handle  AS cause_doc_handle
+      cause_doc.handle  AS cause_doc_handle,
+      -- spec-605 dec-5: who the item is assigned to for solving.
+      assignee.id       AS assignee_id,
+      assignee.name     AS assignee_name,
+      assignee.email    AS assignee_email
     FROM doc_comments c
     ${scope.joins}
     -- Display-only joins below: each is a LEFT JOIN on a primary key, so neither
@@ -620,6 +656,7 @@ export async function listDriftInbox(
     -- The decision's owning SPEC (for the canonical /specs/:h/decisions/:h URL).
     -- Gated to doc_type='spec' so a decision on a non-spec doc degrades to no-link.
     LEFT JOIN documents dec_spec ON dec_spec.id = dec.doc_id AND dec_spec.doc_type = 'spec'
+    LEFT JOIN users assignee ON assignee.id = c.assignee_user_id
     WHERE ${scope.where}
       ${cursorClause}
     ORDER BY c.created_at DESC, c.id DESC
@@ -704,6 +741,9 @@ export async function listDriftInbox(
         : null,
     awaitingOtherSpec:
       !!opts.docHandle && r.cause_doc_handle === opts.docHandle && r.cause_doc_id !== r.doc_id,
+    assignee: r.assignee_id
+      ? { userId: r.assignee_id, name: r.assignee_name, email: r.assignee_email }
+      : null,
   }));
 
   return { items, nextCursor, total };

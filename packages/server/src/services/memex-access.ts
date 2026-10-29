@@ -4,7 +4,7 @@
 // here" reads this, so a suspended membership or a personal Memex is never handled
 // one way in one path and another way in the next.
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { memexes, namespaces, orgMemberships, users } from "../db/schema.js";
 
@@ -56,4 +56,40 @@ export async function memexAccess(memexId: string) {
       return rows.map((r) => ({ id: r.id, label: r.name ?? r.email }));
     },
   };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolve people named by email or user id to the MEMBERS of `memexId`. Each entry
+ * maps to its member's user id, or to null when no member matches it, whether or not
+ * such a user exists elsewhere: the caller learns membership and nothing more.
+ */
+export async function resolveMemexMembers(
+  memexId: string,
+  entries: readonly string[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>(entries.map((e) => [e, null]));
+  const emails = entries.filter((e) => e.includes("@")).map((e) => e.trim().toLowerCase());
+  const ids = entries.filter((e) => !e.includes("@") && UUID_RE.test(e.trim())).map((e) => e.trim());
+  if (emails.length === 0 && ids.length === 0) return out;
+
+  const found = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(
+      or(
+        ...(emails.length > 0 ? [inArray(sql`lower(${users.email})`, emails)] : []),
+        ...(ids.length > 0 ? [inArray(users.id, ids)] : []),
+      ),
+    );
+  const members = await (await memexAccess(memexId)).activeAmong(found.map((u) => u.id));
+  for (const entry of entries) {
+    const key = entry.trim();
+    const user = key.includes("@")
+      ? found.find((u) => u.email?.toLowerCase() === key.toLowerCase())
+      : found.find((u) => u.id === key);
+    out.set(entry, user && members.has(user.id) ? user.id : null);
+  }
+  return out;
 }
