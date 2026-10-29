@@ -16,6 +16,7 @@ import { placeSpecs, type PlacementTarget } from "../services/board-placement.js
 import { canWriteMemex } from "../mcp/auth.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+import { startListTiming, logDocsListTiming } from "../observability/docs-list-timing.js";
 // spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
 // batched who-and-why lookup the board read attaches to paused rows.
 import {
@@ -220,6 +221,9 @@ function parseCurationTagBody(
 }
 
 docs.get("/", async (c) => {
+  // spec-610 t-1 (ac-8): one timing record per read — started before tenancy resolution
+  // so totalMs is the handler's whole cost, logged just before the response.
+  const timing = startListTiming();
   const memexId = await resolveReadableMemexId(c);
   const docType = c.req.query("type");
   // ?include=<token>[,<token>...] — comma-separated set. Known tokens are
@@ -267,6 +271,7 @@ docs.get("/", async (c) => {
     includeLastActivity,
     ...(tagFilter ? { tags: tagFilter } : {}),
     ...(handleFilter ? { handles: handleFilter } : {}),
+    timing,
   });
 
   // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
@@ -274,9 +279,11 @@ docs.get("/", async (c) => {
   // batched query for the PAUSED rows only, and not at all when none is paused, so an
   // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
   // paused — so the client never reads `undefined` as "not paused" by accident.
-  const pauses = await latestPauseByDoc(
-    memexId,
-    result.filter((d) => d.pausedAt).map((d) => d.id),
+  const pauses = await timing.step("pauses", () =>
+    latestPauseByDoc(
+      memexId,
+      result.filter((d) => d.pausedAt).map((d) => d.id),
+    ),
   );
   const withPause = result.map((d) => ({
     ...d,
@@ -287,15 +294,24 @@ docs.get("/", async (c) => {
   // batch round-trip (mirrors includeAssignees) so the React cards render tags
   // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
   // paying for the join.
+  let body: typeof withPause = withPause;
   if (includeTags && withPause.length > 0) {
-    const tagsByDoc = await listDocTagsForDocs(
-      memexId,
-      withPause.map((d) => d.id),
+    const tagsByDoc = await timing.step("tags", () =>
+      listDocTagsForDocs(
+        memexId,
+        withPause.map((d) => d.id),
+      ),
     );
-    const withTags = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
-    return c.json(withTags);
+    body = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
   }
-  return c.json(withPause);
+  logDocsListTiming({
+    memexId,
+    docType: docType || null,
+    include: includes.filter((s) => s.length > 0),
+    docCount: body.length,
+    ...timing.snapshot(),
+  });
+  return c.json(body);
 });
 
 // spec-136 t-4: the Memex's whole tag catalogue, for the picker type-ahead.

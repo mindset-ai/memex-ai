@@ -47,6 +47,7 @@ import { countReopensForBriefs } from "./spec-reopen.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
 import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 import { servingTasksByAc } from "./task-ac-links.js";
+import type { ListTiming } from "../observability/docs-list-timing.js";
 
 export type Ac = InferSelectModel<typeof acs>;
 export type AcParentLink = InferSelectModel<typeof acParentLinks>;
@@ -1638,6 +1639,9 @@ const EMPTY_HEALTH: AcHealth = {
 export async function aggregateAcHealthForBriefs(
   memexId: string,
   briefIds: readonly string[],
+  // spec-610 t-1 (ac-8): reports how many test_event_latest rows (and roughly how many
+  // bytes of them) this read pulled into Node — the cost dec-3 is decided on.
+  timing?: Pick<ListTiming, "add">,
 ): Promise<Map<string, AcHealth>> {
   const result = new Map<string, AcHealth>();
   // Seed every requested Spec with the empty payload up-front so the
@@ -1782,6 +1786,14 @@ export async function aggregateAcHealthForBriefs(
     })
     .from(testEventLatest)
     .where(eq(testEventLatest.memexId, memexId));
+  if (timing) {
+    // Approximate decoded size: the two strings plus the fixed-width status, timestamp
+    // and count. A proxy for what Node allocates per read, not the wire bytes.
+    let bytes = 0;
+    for (const r of summaryRows) bytes += r.subjectRef.length + r.testIdentifier.length + 20;
+    timing.add("acHealthRows", summaryRows.length);
+    timing.add("acHealthBytes", bytes);
+  }
 
   // Bucket the summary rows into per-AC snapshots in the same shape the AC tab
   // consumes, so deriveVerificationState gets identical input — card colour and
