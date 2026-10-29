@@ -111,10 +111,10 @@ describe("a Spec's comments include those on its acceptance criteria (spec-605 t
     expect(review).toContain(commentRef);
     expect(review).toMatch(new RegExp(`on ac-${criterion.seq}$`, "m"));
 
-    // The verbose listing names the criterion by its ref and carries the comment.
+    // The verbose listing groups the proposal under its criterion.
     const verbose = text(await call(userId, "list", { of: "comments", ref: specRef, verbose: true }));
-    expect(verbose).toContain(`${specRef}/acs/ac-${criterion.seq}`);
-    expect(verbose).toContain(commentRef);
+    expect(verbose).toContain(`## Criterion: ac-${criterion.seq}`);
+    expect(verbose).toContain("The exporter writes one row per line item.");
     expect(verbose).not.toContain("No comments on this document.");
 
     // A type filter still narrows, the criterion group included.

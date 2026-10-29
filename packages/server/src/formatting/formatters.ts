@@ -20,7 +20,7 @@ import type {
   StandardWithSections,
   AffectedStandardMatch,
 } from "../services/standards.js";
-import { buildChildRef, buildDocRef, docTypeForUrl } from "../mcp/refs.js";
+import { buildChildRef, buildDocRef, CHILD_PREFIX_BY_KIND, docTypeForUrl } from "../mcp/refs.js";
 import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import { formatRef } from "../services/refs.js";
 import {
@@ -81,13 +81,10 @@ function maybeDocRef(
 function maybeChildRef(
   slugs: FormatterRefContext | undefined,
   doc: Pick<Doc, "docType" | "handle"> | undefined,
-  type: "sections" | "decisions" | "tasks" | "comments",
+  type: "sections" | "decisions" | "tasks" | "comments" | "acs",
   seq: number,
 ): string {
-  if (!slugs || !doc) {
-    const prefix = type === "sections" ? "s" : type === "decisions" ? "dec" : type === "tasks" ? "t" : "c";
-    return `${prefix}-${seq}`;
-  }
+  if (!slugs || !doc) return `${CHILD_PREFIX_BY_KIND[type]}-${seq}`;
   return buildChildRef(slugs, doc, { type, seq });
 }
 
@@ -853,16 +850,19 @@ export function formatComment(
   return headerLines.join("\n");
 }
 
+/** Every comment a grouped result holds, across its target groups. */
+function groupedCommentCount(result: DocCommentsResult): number {
+  const groups = [result.sections, result.decisions, result.tasks, result.acs ?? []];
+  return groups.reduce((n, group) => n + group.reduce((m, e) => m + e.comments.length, 0), 0);
+}
+
 export function formatDocComments(
   result: DocCommentsResult,
   slugs?: FormatterRefContext,
   parentDoc?: Pick<Doc, "docType" | "handle">,
 ): string {
   const { sections, decisions, tasks } = result;
-  const total =
-    sections.reduce((n, e) => n + e.comments.length, 0) +
-    decisions.reduce((n, e) => n + e.comments.length, 0) +
-    tasks.reduce((n, e) => n + e.comments.length, 0);
+  const total = groupedCommentCount(result);
 
   if (total === 0) return "No comments on this document.";
 
@@ -940,6 +940,16 @@ export function formatDocComments(
     for (const c of comments) pushComment(c);
   }
 
+  for (const { ac, comments } of result.acs ?? []) {
+    pushGroupHeader(
+      `## Criterion: ac-${ac.seq}`,
+      ...(parentDoc ? [`Criterion ref: ${maybeChildRef(slugs, parentDoc, "acs", ac.seq)}`] : []),
+      `Statement: ${ac.statement}`,
+      "",
+    );
+    for (const c of comments) pushComment(c);
+  }
+
   // A Spec whose comments fit is rendered exactly as before — no marker, same
   // bytes (ac-26).
   if (omitted > 0) {
@@ -957,10 +967,7 @@ export function formatReviewComments(
   parentDoc?: Pick<Doc, "docType" | "handle">,
 ): string {
   const { sections, decisions, tasks } = result;
-  const total =
-    sections.reduce((n, e) => n + e.comments.length, 0) +
-    decisions.reduce((n, e) => n + e.comments.length, 0) +
-    tasks.reduce((n, e) => n + e.comments.length, 0);
+  const total = groupedCommentCount(result);
 
   if (total === 0) return "No open comments to review.";
 
@@ -1022,6 +1029,24 @@ export function formatReviewComments(
     lines.push("");
     lines.push("### Description");
     lines.push(task.description);
+    lines.push("");
+    lines.push(`### Open comments (${comments.length})`);
+    for (const c of comments) {
+      lines.push(formatComment(c, slugs, parentDoc));
+      lines.push("");
+    }
+  }
+
+  for (const { ac, comments } of result.acs ?? []) {
+    lines.push("---");
+    lines.push("");
+    lines.push(`## Criterion: ac-${ac.seq} [${ac.status.toUpperCase()}]`);
+    if (parentDoc) {
+      lines.push(`Criterion ref: ${maybeChildRef(slugs, parentDoc, "acs", ac.seq)}`);
+    }
+    lines.push("");
+    lines.push("### Current statement");
+    lines.push(ac.statement);
     lines.push("");
     lines.push(`### Open comments (${comments.length})`);
     for (const c of comments) {

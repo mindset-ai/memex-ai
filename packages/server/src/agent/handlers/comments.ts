@@ -109,6 +109,10 @@ function formatDocCommentsTerse(
       task: { seq: number };
       comments: { seq: number; commentType: string; resolvedAt: Date | null; content: string }[];
     }[];
+    acs?: {
+      ac: { seq: number };
+      comments: { seq: number; commentType: string; resolvedAt: Date | null; content: string }[];
+    }[];
   },
   slugs: { namespace: string; memex: string } | null,
   doc: import("../../db/schema.js").Doc,
@@ -129,6 +133,12 @@ function formatDocCommentsTerse(
   for (const tg of result.tasks) {
     const label = `t-${tg.task.seq}`;
     for (const c of tg.comments) {
+      lines.push(`- ${formatTerseComment(c, slugs, doc)} on ${label}`);
+    }
+  }
+  for (const ag of result.acs ?? []) {
+    const label = `ac-${ag.ac.seq}`;
+    for (const c of ag.comments) {
       lines.push(`- ${formatTerseComment(c, slugs, doc)} on ${label}`);
     }
   }
