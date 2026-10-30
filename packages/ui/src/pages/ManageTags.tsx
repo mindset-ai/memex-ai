@@ -7,7 +7,8 @@
 // dialogs (create / rename / delete), the full UX state set (empty / loading
 // skeleton / optimistic-with-revert / server-error / named post-delete toast),
 // keyboard/focus a11y, and LIVE refresh: the surface subscribes to the shared
-// useDocChangeStream so a rename/delete anywhere (per-Spec `document` events,
+// useDocChangeStream (via useListChangeStream, which drops test-event-only
+// batches — spec-610) so a rename/delete anywhere (per-Spec `document` events,
 // dec-4) refreshes it with no manual reload — the hook's 200ms debounce coalesces
 // a fan-out burst into ONE refetch (proven in useDocChangeStream.test.tsx).
 //
@@ -33,7 +34,7 @@ import {
   isTagMilestoneBound,
   type TagWithCount,
 } from '../api/docs';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui';
 import { TagChip } from '../components/TagChip';
@@ -132,7 +133,7 @@ export function ManageTags() {
   // hook's 200ms debounce collapses the burst into this ONE silent refetch — the
   // surface never refetches per-event.
   const refetch = useCallback(() => load({ silent: true }), [load]);
-  useDocChangeStream(null, refetch);
+  useListChangeStream(refetch);
 
   // Auto-dismiss the post-delete confirmation toast.
   useEffect(() => {
