@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { tenantPath } from '../utils/tenantUrl';
@@ -43,7 +43,7 @@ export function DocumentList() {
     loadDocs();
   }, [loadDocs]);
 
-  useDocChangeStream(null, loadDocs);
+  useListChangeStream(loadDocs);
 
   if (loading) {
     return (

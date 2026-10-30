@@ -22,7 +22,7 @@ import { Link } from 'react-router-dom';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { fetchArchivedDocs, restoreDoc } from '../api/client';
 import { type DocSummary } from '../api/types';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { Button } from '../components/ui';
@@ -52,9 +52,9 @@ export function SpecArchive() {
   useEffect(load, [load]);
   // std-8/std-39 cl-26: archive and restore emit `document.updated` on the unified
   // bus, so this list refreshes off the existing SSE stream rather than polling.
-  // First arg is the doc to subscribe to; this page watches the Memex-wide stream
-  // rather than one document, so it passes null.
-  useDocChangeStream(null, load);
+  // It watches the Memex-wide stream; test-event-only batches are dropped (spec-610),
+  // since an archived Spec's row shows no AC health.
+  useListChangeStream(load);
 
   const handleRestore = useCallback(
     async (doc: DocSummary) => {

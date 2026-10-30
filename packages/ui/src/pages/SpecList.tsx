@@ -3,7 +3,7 @@ import { Link, useSearchParams, useLocation } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
 import { statusTextClass } from '../utils/statusStyles';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useBoardChangeStream } from '../hooks/useListChangeStream';
 import { Spinner } from '../components/Spinner';
 import { Button } from '../components/ui';
 import { NewSpecModal } from '../components/NewSpecModal';
@@ -273,12 +273,11 @@ export function SpecList() {
 
   const loadDocs = useCallback(() => {
     // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
-    // `useDocChangeStream` effect below already refetches `loadDocs` on every
-    // doc event, so health refreshes ride that channel for free. Note: health
-    // changes triggered by `test_events` inserts alone do NOT push a refresh
-    // through this channel — the manager sees the new state on the next doc
-    // event or page reload. Acceptable for v1; a dedicated nudge is out of
-    // scope.
+    // `useBoardChangeStream` subscription below refetches `loadDocs` from the live
+    // stream. Test emissions DO reach it (spec-156 ac-16 routes ingestion through
+    // mutate()), but each one rebuilds the whole board, so spec-610 dec-1 bounds them:
+    // a batch of only test events refetches at most once per 30 s window (+ jitter);
+    // any other change, and a reconnect, refetches at once.
     // spec-136 t-4/t-7: always request `include: ['tags']` so cards can render
     // chips (develop attaches tags only under `include=tags` — differs from the
     // pre-develop unconditional attach). The tag facet is additive to the
@@ -333,7 +332,7 @@ export function SpecList() {
 
   useEffect(() => { loadDocs(); }, [loadDocs]);
 
-  useDocChangeStream(null, loadDocs);
+  useBoardChangeStream(loadDocs);
 
   // Build a quick lookup so we can render parent specs on cards without
   // a second round trip. Specs-promoted-from-specs hit this path
