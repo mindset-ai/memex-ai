@@ -385,9 +385,16 @@ build:
 ## ("drop unused imports the voice removal orphaned (production-build gate)").
 ## `tsc -b` follows the reference into tsconfig.app.json, which carries
 ## noUnusedLocals/noUnusedParameters — matching what CI's `build` job runs.
+##
+## The checker is TypeScript 7 (native, the root `typescript-native` alias), called
+## by path: this recipe went 161s → 46s on 6.0.3 vs 7.0.2 (peak RSS 2.1 → 2.9 GB),
+## with identical diagnostics on planted errors. Everything else stays on 6.0.3 —
+## TS7 drops the `import ts from "typescript"` API the spec-511 guards load — so
+## CI's `build` job (`pnpm build`, TS 6) still cross-checks PRODUCTION sources.
+## Server test files are excluded from tsconfig.build.json: TS7 is their only checker.
 typecheck:
-	pnpm --filter @memex/server exec tsc --noEmit
-	pnpm --filter @memex/ui exec tsc -b
+	pnpm --filter @memex/server exec ../../node_modules/typescript-native/bin/tsc --noEmit
+	pnpm --filter @memex/ui exec ../../node_modules/typescript-native/bin/tsc -b
 
 ## Lint (Biome — curated baseline per spec-356; no reformat)
 lint:

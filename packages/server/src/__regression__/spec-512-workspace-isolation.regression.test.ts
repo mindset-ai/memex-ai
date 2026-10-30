@@ -420,6 +420,7 @@ describe("spec-512: the wiring cannot be quietly removed", () => {
 
   it("the UI type gate actually checks files — never the no-op form (ac-11)", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-512/acs/ac-11");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-612/acs/ac-4");
 
     // THE DEFECT THIS PINS (live on develop until spec-512, proven empirically):
     // packages/ui/tsconfig.json is `{"files": [], "references": [tsconfig.app.json]}`.
@@ -454,8 +455,10 @@ describe("spec-512: the wiring cannot be quietly removed", () => {
 
     expect(typecheckBlock.length).toBeGreaterThan(20); // denominator: we found the recipe
 
+    // `\S*` admits a path to the binary (make typecheck calls TS7 by path);
+    // what this pins is `-b`, not which compiler version runs it.
     expect(
-      /@memex\/ui exec tsc -b/.test(typecheckBlock),
+      /@memex\/ui exec \S*tsc -b/.test(typecheckBlock),
       `\`make typecheck\` must run \`tsc -b\` for the UI, not \`tsc --noEmit\`.\n` +
         `\n` +
         `  Observed recipe:\n${typecheckBlock}\n` +
