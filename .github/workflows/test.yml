@@ -57,7 +57,13 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15, for the reason `ui` documents below: a limit at the observed maximum is a
+    # coin flip. Measured 2026-10-29/30: develop's three runs took 13-14 minutes per shard,
+    # and five shard runs across #912 and release #913 were killed at 15 with every test so
+    # far green (310 files done, 0 failed) — `cancelled` fails the deploy gate closed. Prod
+    # bursts make it worse: the AC emitter's batch POSTs to memex.ai abort at 5s each
+    # (spec-610 s-12). If a shard nears 20 minutes, add a shard rather than raise this again.
+    timeout-minutes: 25
 
     # Postgres side-car. Same major version we run locally (schema.ts uses features
     # introduced in 13+; production is Cloud SQL 16). Health check blocks `steps` from
@@ -344,7 +350,7 @@ jobs:
   ui:
     runs-on: ubuntu-latest
     # 20, not 10, and the asymmetry it corrects is the point: `server` runs across THREE
-    # shards at 15 minutes each, `e2e` across three — and `ui` is a SINGLE job running the
+    # shards at 15 minutes each (25 since 2026-10-30), `e2e` across three — and `ui` is a SINGLE job running the
     # whole UI suite plus the coverage gate, on the tightest budget in the file. It had the
     # least parallelism and the smallest allowance.
     #
