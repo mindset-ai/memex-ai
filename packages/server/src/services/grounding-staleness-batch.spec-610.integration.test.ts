@@ -109,7 +109,17 @@ describe("staleGroundedDocIds — parity with isGroundingStale (spec-610 t-2)", 
   });
 
   it("returns an empty set for no ids without querying", async () => {
-    expect((await staleGroundedDocIds(memexId, [])).size).toBe(0);
+    const timing = startListTiming();
+    expect((await staleGroundedDocIds(memexId, [], timing)).size).toBe(0);
+    expect(timing.snapshot().counts.groundingQueries ?? 0).toBe(0);
+  });
+
+  it("counts the query it runs, at the call — a per-Spec loop would report N", async () => {
+    const timing = startListTiming();
+    const ids = Object.values(cases).map((c) => c.id);
+    await staleGroundedDocIds(memexId, ids, timing);
+    await staleGroundedDocIds(memexId, ids.slice(0, 1), timing);
+    expect(timing.snapshot().counts.groundingQueries).toBe(2);
   });
 
   it("listDocs marks the same Specs stale with ONE grounding query, whatever the grounded count", async () => {
@@ -124,5 +134,18 @@ describe("staleGroundedDocIds — parity with isGroundingStale (spec-610 t-2)", 
       const expected = c.groundedInCode ? await isGroundingStale(c.id, true, c.groundedAt) : undefined;
       expect(row.groundedStale, name).toBe(expected);
     }
+  });
+
+  it("listDocs still runs ONE grounding query at a different grounded count", async () => {
+    tagAc(AC(2));
+    // 6 grounded above; 12 here. A count that tracked the Specs would differ.
+    const mx = await makeTestMemex("s610c");
+    const groundedAt = new Date(Date.now() - HOUR);
+    for (let i = 0; i < 12; i++) await spec(mx, `grounded ${i}`, true, groundedAt);
+    const timing = startListTiming();
+    await listDocs(mx, { docType: "spec", timing });
+    const snap = timing.snapshot();
+    expect(snap.counts.groundingSpecs).toBe(12);
+    expect(snap.counts.groundingQueries).toBe(1);
   });
 });

@@ -787,9 +787,12 @@ export async function listDocs(
     // isGroundingStale through Promise.all — ~307 COUNTs per board read on the largest
     // Memex, queued on a 4-connection pool, on every docs list read [per std-39].
     timing.add("groundingSpecs", groundedSummaries.length);
-    timing.add("groundingQueries", 1);
     const stale = await timing.step("grounding", () =>
-      staleGroundedDocIds(memexId, groundedSummaries.map((s) => s.id)),
+      staleGroundedDocIds(
+        memexId,
+        groundedSummaries.map((s) => s.id),
+        timing,
+      ),
     );
     for (const s of groundedSummaries) s.groundedStale = stale.has(s.id);
   }
@@ -1573,12 +1576,16 @@ export async function isGroundingStale(
 // created or resolved after groundedAt, else an AC updated after it. Scoped to the
 // Memex, so another tenant's ids answer nothing. Each EXISTS is carried by the
 // (doc_id, seq) unique index on decisions and acs_brief_id_idx; the outer scan is
-// bounded by the ids passed in.
+// bounded by the ids passed in. Each query it runs is counted on `timing` as
+// groundingQueries, at the call itself, so the board's timing line reports what
+// actually ran (one per call — a caller looping per Spec shows up as N).
 export async function staleGroundedDocIds(
   memexId: string,
   docIds: readonly string[],
+  timing: Pick<ListTiming, "add"> = NO_TIMING,
 ): Promise<Set<string>> {
   if (docIds.length === 0) return new Set();
+  timing.add("groundingQueries", 1);
   const rows = await db
     .select({ id: documents.id })
     .from(documents)
