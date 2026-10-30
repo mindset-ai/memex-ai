@@ -4,7 +4,8 @@
 #   lint        → the `lint` job (biome ci)
 #   typecheck   → server `tsc --noEmit` (base config, tests INCLUDED — a superset of
 #                 the deploy's tsconfig.build.json gate, which excludes tests) PLUS
-#                 ui `tsc -b`.
+#                 ui `tsc -b`. Both run on TypeScript 7 (native); CI's `build`
+#                 job stays on 6.0.3 — see the Makefile's typecheck recipe.
 #
 #                 The ui half MUST stay `tsc -b`. packages/ui/tsconfig.json is a
 #                 solution-style config with `files: []`, so plain `tsc --noEmit`
