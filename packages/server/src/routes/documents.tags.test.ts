@@ -125,6 +125,8 @@ describe("GET /api/docs (tag filter)", () => {
       includeTaskProgress: false,
       includeLastActivity: false,
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
       tags: [
         { scope: "priority", value: "high" },
         { scope: null, value: "bug" },
@@ -144,6 +146,8 @@ describe("GET /api/docs (tag filter)", () => {
       includeTaskProgress: false,
       includeLastActivity: false,
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
       tags: [
         { scope: "priority", value: "low" },
         { scope: null, value: "flat" },
@@ -165,6 +169,8 @@ describe("GET /api/docs (tag filter)", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 });
