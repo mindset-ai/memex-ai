@@ -19,8 +19,15 @@ import { useDocChangeStream, type DocChange } from './useDocChangeStream';
 //
 // Both refetch at once for anything else and for a `null` batch (a reconnect or an
 // unreadable event) — std-8 cl-46/cl-79's reconnect guarantee is unchanged.
+//
+// Both also cap the stream's debounce at 200 ms (STREAM_MAX_WAIT_MS). The debounce
+// restarts on every event, so in a burst with gaps under 200 ms no batch would arrive
+// at all: the board's window would never open and a user's edit would wait for the
+// burst to end (review H1 on #911). Each capped batch is only classified here, so
+// receiving one every 200 ms costs nothing; only the refetches are rationed.
 
 const TEST_EVENT = 'test_event';
+const STREAM_MAX_WAIT_MS = 200;
 
 function isTestEventsOnly(changes: DocChange[] | null): boolean {
   return Array.isArray(changes) && changes.length > 0 && changes.every((c) => c.entity === TEST_EVENT);
@@ -34,7 +41,7 @@ export function useListChangeStream(refetch: () => void): void {
     },
     [refetch],
   );
-  useDocChangeStream(null, onChange);
+  useDocChangeStream(null, onChange, { maxWaitMs: STREAM_MAX_WAIT_MS });
 }
 
 const BOARD_WINDOW_MS = 30_000;
@@ -78,5 +85,5 @@ export function useBoardChangeStream(
     },
     [cancelWindow],
   );
-  useDocChangeStream(null, onChange);
+  useDocChangeStream(null, onChange, { maxWaitMs: STREAM_MAX_WAIT_MS });
 }
