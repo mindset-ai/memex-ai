@@ -42,7 +42,7 @@ jobs:
       # The runner's preinstalled Node is whatever the image ships; read the
       # repo's declared one instead (spec-613). Cone-mode sparse checkout always
       # includes root files, so .nvmrc is present.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
 
