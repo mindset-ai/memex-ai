@@ -86,7 +86,7 @@
   "devDependencies": {
     "@memex-ai-ac/vitest": "workspace:*",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^26.0.0",
+    "@types/node": "24.19.2",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^4.1.8",
     "drizzle-kit": "^0.31.10",
