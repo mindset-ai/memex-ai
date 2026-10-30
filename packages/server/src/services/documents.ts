@@ -783,14 +783,18 @@ export async function listDocs(
   // never mutated; groundedStale is derived only.
   const groundedSummaries = summaries.filter((s) => s.groundedInCode);
   if (groundedSummaries.length > 0) {
+    // spec-610 t-2: ONE query for every grounded Spec on the page. This was a per-Spec
+    // isGroundingStale through Promise.all — ~307 COUNTs per board read on the largest
+    // Memex, queued on a 4-connection pool, on every docs list read [per std-39].
     timing.add("groundingSpecs", groundedSummaries.length);
-    await timing.step("grounding", () => Promise.all(
-      groundedSummaries.map(async (s) => {
-        const { stale, queries } = await groundingStaleness(s.id, s.groundedAt ?? null);
-        timing.add("groundingQueries", queries);
-        s.groundedStale = stale;
-      }),
-    ));
+    const stale = await timing.step("grounding", () =>
+      staleGroundedDocIds(
+        memexId,
+        groundedSummaries.map((s) => s.id),
+        timing,
+      ),
+    );
+    for (const s of groundedSummaries) s.groundedStale = stale.has(s.id);
   }
 
   if (opts.includeAcHealth && summaries.length > 0) {
@@ -1549,17 +1553,7 @@ export async function isGroundingStale(
   groundedInCode: boolean,
   groundedAt: Date | null,
 ): Promise<boolean> {
-  if (!groundedInCode) return false;
-  return (await groundingStaleness(docId, groundedAt)).stale;
-}
-
-// spec-610 t-1 (ac-8): isGroundingStale's body, also reporting how many queries it ran
-// (1 when a decision already proves it stale, else 2) so listDocs can log the N+1's size.
-async function groundingStaleness(
-  docId: string,
-  groundedAt: Date | null,
-): Promise<{ stale: boolean; queries: number }> {
-  if (!groundedAt) return { stale: false, queries: 0 };
+  if (!groundedInCode || !groundedAt) return false;
   const [d] = await db
     .select({ c: count() })
     .from(decisions)
@@ -1569,12 +1563,63 @@ async function groundingStaleness(
         or(gt(decisions.createdAt, groundedAt), gt(decisions.resolvedAt, groundedAt)),
       ),
     );
-  if (Number(d.c) > 0) return { stale: true, queries: 1 };
+  if (Number(d.c) > 0) return true;
   const [a] = await db
     .select({ c: count() })
     .from(acs)
     .where(and(eq(acs.briefId, docId), gt(acs.updatedAt, groundedAt)));
-  return { stale: Number(a.c) > 0, queries: 2 };
+  return Number(a.c) > 0;
+}
+
+// spec-610 t-2: isGroundingStale for many Specs in ONE query — the ids of the given
+// Specs that are grounded and stale, by exactly isGroundingStale's rule: a decision
+// created or resolved after groundedAt, else an AC updated after it. Scoped to the
+// Memex, so another tenant's ids answer nothing. Each EXISTS is carried by the
+// (doc_id, seq) unique index on decisions and acs_brief_id_idx; the outer scan is
+// bounded by the ids passed in. Each query it runs is counted on `timing` as
+// groundingQueries, at the call itself, so the board's timing line reports what
+// actually ran (one per call — a caller looping per Spec shows up as N).
+export async function staleGroundedDocIds(
+  memexId: string,
+  docIds: readonly string[],
+  timing: Pick<ListTiming, "add"> = NO_TIMING,
+): Promise<Set<string>> {
+  if (docIds.length === 0) return new Set();
+  timing.add("groundingQueries", 1);
+  const rows = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        inArray(documents.id, docIds as string[]),
+        eq(documents.groundedInCode, true),
+        isNotNull(documents.groundedAt),
+        or(
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(decisions)
+              .where(
+                and(
+                  eq(decisions.docId, documents.id),
+                  or(
+                    gt(decisions.createdAt, documents.groundedAt),
+                    gt(decisions.resolvedAt, documents.groundedAt),
+                  ),
+                ),
+              ),
+          ),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(acs)
+              .where(and(eq(acs.briefId, documents.id), gt(acs.updatedAt, documents.groundedAt))),
+          ),
+        ),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
 }
 
 // Re-export from the central enum (types/roles.ts) so the admin / route surface
