@@ -31,7 +31,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
           # Writes an .npmrc scoping @mindset-ai to GitHub Packages and reading
           # the token from NODE_AUTH_TOKEN (set below to the built-in token).

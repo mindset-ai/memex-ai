@@ -1,4 +1,4 @@
-FROM node:22-alpine AS base
+FROM node:24.22.2-alpine AS base
 RUN corepack enable && corepack prepare pnpm@latest --activate
 
 # Install dependencies
@@ -14,7 +14,7 @@ COPY src ./src
 RUN pnpm run build
 
 # Production image
-FROM node:22-alpine AS production
+FROM node:24.22.2-alpine AS production
 RUN corepack enable && corepack prepare pnpm@latest --activate
 WORKDIR /app
 COPY package.json ./
