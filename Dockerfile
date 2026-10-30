@@ -1,7 +1,7 @@
 # Built with the repo root as the Cloud Build context so the @memex/server
 # workspace dep on @memex/shared can resolve. See packages/server/deploy.sh.
 
-FROM node:24.20.0-alpine AS base
+FROM node:24.22.2-alpine AS base
 RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 WORKDIR /app
 
