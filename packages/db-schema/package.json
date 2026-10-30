@@ -32,11 +32,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.2"
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "@memex-ai-ac/vitest": "workspace:*",
-    "@types/node": "26.0.0",
+    "@types/node": "26.6.5",
     "postgres": "^3.4.5",
     "tsup": "^8.3.5",
     "typescript": "6.0.3",
