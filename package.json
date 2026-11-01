@@ -3,6 +3,9 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "private": true,
   "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev:server": "pnpm --filter @memex/server dev",
     "dev:ui": "pnpm --filter @memex/ui dev",
@@ -23,7 +26,7 @@
     "overrides": {
       "vitest": "4.1.8",
       "@vitest/coverage-v8": "4.1.8",
-      "@types/node": "26.0.0",
+      "@types/node": "24.19.2",
       "react": "19.2.7",
       "react-dom": "19.2.7",
       "typescript": "6.0.3",
@@ -40,6 +43,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.1",
-    "husky": "^9.1.7"
+    "husky": "^9.1.7",
+    "typescript-native": "npm:typescript@7.0.2"
   }
 }
