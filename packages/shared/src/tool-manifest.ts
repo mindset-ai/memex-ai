@@ -131,7 +131,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'get_information',
     summary:
-      "Fetch on-demand operating guidance. Call with no args for the topic index; call with topic='<slug>' for depth. Most operating guidance lives here (session-init prompt is intentionally tiny).",
+      "Reference documentation on Memex concepts (phases, ACs, milestones…). Call with no args for the topic index; call with topic='<slug>' for one topic's full body (session-init prompt is intentionally tiny).",
     args: 'get_information(topic?)',
     group: 'read',
     resource: 'information',
