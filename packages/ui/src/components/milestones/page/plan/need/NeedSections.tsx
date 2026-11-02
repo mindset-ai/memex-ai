@@ -18,19 +18,27 @@
 //
 // spec-608 t-8 (dec-4): each section is edited in place, one at a time, at every stage
 // before Done. "Edit <title>" opens NeedSectionEditor where the card was; Save goes
-// through the generic section write (updateMilestoneNeedSection), then the page reloads
+// through the generic section write (updateSectionContent), then the page reloads
 // through `onChanged`, so Scope changes and the reasons banner show what the server
 // recorded. Nothing here decides whether an edit needs a reason: t-4's milestone hook
-// does. Until the reload lands, the section shows the text just saved.
+// does.
 //
-// Done is read-only (dec-4 narrows spec-591 dec-9): no Edit and no chips. A visitor who
-// cannot write, and an archived milestone (spec-599 hands it over with canWrite off),
-// get neither either. The server refuses all of these on every route regardless.
+// Until the reload brings the saved text, the section shows it; the overlay lifts once
+// the section's text moves off what it was before the save (our text arrived, or someone
+// else's newer one did), so the old text never flashes back. If the section being edited
+// disappears (deleted or split elsewhere), the editor closes and Edit comes back for the
+// rest.
+//
+// Done is read-only (dec-4 narrows spec-591 dec-9): no Edit and no chips, and a visitor
+// who cannot write gets neither either. Today an archived milestone never reaches this
+// view (useMilestoneDetail reads it as not found); spec-599 t-4 will show it through the
+// shell with canWrite off, which this already honours. The server refuses Done and
+// archived edits on every route regardless.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MilestoneStage } from '@memex/shared';
+import { updateSectionContent } from '../../../../../api/docs';
 import type { MilestoneSection, NewMilestoneSection } from '../../../../../api/milestones';
-import { updateMilestoneNeedSection } from '../../../../../api/milestoneNeed';
 import type { DocSection } from '../../../../../api/types';
 import { SectionCard } from '../../../../SectionCard';
 import { Button } from '../../../../ui/Button';
@@ -51,6 +59,13 @@ export interface NeedSectionsProps {
   onAddSection?: (section: NewNeedSection) => Promise<void>;
 }
 
+/** Text just saved, shown until the reload moves the section off `before`. */
+interface SavedText {
+  id: string;
+  content: string;
+  before: string;
+}
+
 function asDocSection(s: MilestoneSection): DocSection {
   return { id: s.id, sectionType: s.sectionType, title: s.title, content: s.content, seq: s.seq, createdAt: '', updatedAt: '' };
 }
@@ -60,31 +75,43 @@ const sectionTitle = (s: MilestoneSection) => s.title || s.sectionType;
 export function NeedSections({ sections, canWrite, stage, onChanged, onAddSection }: NeedSectionsProps) {
   const [choice, setChoice] = useState<SuggestedSection | 'own' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ id: string; content: string } | null>(null);
+  const [saved, setSaved] = useState<SavedText | null>(null);
   const editable = canWrite && stage !== 'done';
   const showChips = editable && onAddSection !== undefined;
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnFocusTo = useRef<string | null>(null);
+  // The open editor belongs to a section still on the page, or to none.
+  const openId = editable && sections.some((s) => s.id === editingId) ? editingId : null;
 
-  // The reload brings the server's sections: they win over the text just saved.
-  useEffect(() => setSaved(null), [sections]);
+  // The overlay lifts once the section's text is no longer what it was before the save.
+  useEffect(() => {
+    if (saved === null) return;
+    const now = sections.find((s) => s.id === saved.id);
+    if (now === undefined || now.content !== saved.before) setSaved(null);
+  }, [sections, saved]);
+
+  // An editor whose section went away (or whose milestone went Done) is closed for good,
+  // so the section coming back later does not reopen it.
+  useEffect(() => {
+    if (editingId !== null && openId === null) setEditingId(null);
+  }, [editingId, openId]);
 
   // After Cancel or Save, focus goes back to the section's Edit.
   useEffect(() => {
-    if (editingId !== null || returnFocusTo.current === null) return;
+    if (openId !== null || returnFocusTo.current === null) return;
     editButtons.current.get(returnFocusTo.current)?.focus();
     returnFocusTo.current = null;
-  }, [editingId]);
+  }, [openId]);
 
   const close = (id: string) => {
     returnFocusTo.current = id;
     setEditingId(null);
   };
 
-  const save = async (id: string, content: string) => {
-    await updateMilestoneNeedSection(id, content);
-    setSaved({ id, content });
-    close(id);
+  const save = async (s: MilestoneSection, content: string) => {
+    await updateSectionContent(s.id, content);
+    setSaved({ id: s.id, content, before: s.content });
+    close(s.id);
     onChanged();
   };
 
@@ -99,13 +126,13 @@ export function NeedSections({ sections, canWrite, stage, onChanged, onAddSectio
         const shown = saved?.id === s.id ? { ...s, content: saved.content } : s;
         const title = sectionTitle(s);
         return (
-          <div key={s.id} className="relative" data-testid={`milestone-need-section-${s.id}`}>
-            {editingId === s.id ? (
+          <div key={s.id} data-testid={`milestone-need-section-${s.id}`}>
+            {openId === s.id ? (
               <NeedSectionEditor
                 sectionId={s.id}
                 title={title}
                 content={shown.content}
-                onSave={(content) => save(s.id, content)}
+                onSave={(content) => save(s, content)}
                 onCancel={() => close(s.id)}
               />
             ) : (
@@ -117,19 +144,21 @@ export function NeedSections({ sections, canWrite, stage, onChanged, onAddSectio
                   canEdit={false}
                   chatFocus={false}
                 />
-                {editable && editingId === null && (
-                  <button
-                    type="button"
-                    ref={(el) => {
-                      if (el) editButtons.current.set(s.id, el);
-                      else editButtons.current.delete(s.id);
-                    }}
-                    aria-label={`Edit ${title}`}
-                    onClick={() => setEditingId(s.id)}
-                    className="absolute right-5 top-5 rounded-sm px-1 text-xs font-medium text-accent hover:underline"
-                  >
-                    Edit
-                  </button>
+                {editable && openId === null && (
+                  <div className="flex justify-end px-5">
+                    <button
+                      type="button"
+                      ref={(el) => {
+                        if (el) editButtons.current.set(s.id, el);
+                        else editButtons.current.delete(s.id);
+                      }}
+                      aria-label={`Edit ${title}`}
+                      onClick={() => setEditingId(s.id)}
+                      className="rounded-sm px-1 text-xs font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      Edit
+                    </button>
+                  </div>
                 )}
               </>
             )}
