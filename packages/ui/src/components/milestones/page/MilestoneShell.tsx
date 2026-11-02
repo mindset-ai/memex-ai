@@ -29,7 +29,8 @@
 // A Done milestone's read carries no Sign off view (the server drops it at Done), and its
 // acts (Mark done, Back to In progress) belong to a milestone in Sign off. So Sign off,
 // opened from Done, points to the Done view, which holds the record of what was signed
-// off, rather than rendering a load error or acts that no longer apply.
+// off, rather than rendering a load error or acts that no longer apply (the owner's call,
+// 2026-11-02).
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -37,7 +38,7 @@ import type { MilestoneDetail, MilestoneStage } from '../../../api/milestones';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useHeaderSlot } from '../../HeaderSlot';
 import { MilestoneHeader } from './MilestoneHeader';
-import { MilestoneStageBar } from './MilestoneStageBar';
+import { MilestoneStageBar, STAGE_PANEL_ID, stageTabId } from './MilestoneStageBar';
 import { MilestoneDoneView } from './done/MilestoneDoneView';
 import { MilestoneGuideButton } from './guide/MilestoneGuideButton';
 import { boardUrlForTag } from './milestoneLinks';
@@ -97,16 +98,20 @@ function StageViewMissing({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-/** Sign off, opened from a Done milestone: the record is on the Done view. */
+/** Sign off, opened from a Done milestone: the record is on the Done view. Open Done moves
+ *  focus to the Done tab, so it never falls back to the page when this note goes away. */
 function SignOffAfterDone({ onOpenDone }: { onOpenDone: () => void }) {
+  const open = () => {
+    onOpenDone();
+    document.getElementById(stageTabId('done'))?.focus();
+  };
   return (
     <div
-      role="status"
       data-testid="milestone-signoff-after-done"
       className="flex items-center justify-between gap-3 rounded-md border border-edge-subtle bg-overlay px-3 py-2 text-xs text-secondary"
     >
-      <span>This milestone is Done. What was signed off is in its record on the Done view.</span>
-      <button type="button" onClick={onOpenDone} className="flex-none font-medium text-accent hover:underline">
+      <p>This milestone is Done. What was signed off is in its record on the Done view.</p>
+      <button type="button" onClick={open} className="flex-none font-medium text-accent hover:underline">
         Open Done
       </button>
     </div>
@@ -129,7 +134,7 @@ function StageView({ milestone, viewed, onView, canWrite, onChanged, hold, onAdd
     case 'in_progress':
       return <MilestoneProgressView milestone={milestone} canWrite={canWrite} onChanged={onChanged} hold={hold} />;
     case 'sign_off':
-      if (milestone.stage === 'done' && !milestone.signOff) return <SignOffAfterDone onOpenDone={() => onView('done')} />;
+      if (milestone.stage === 'done') return <SignOffAfterDone onOpenDone={() => onView('done')} />;
       return milestone.signOff ? (
         <MilestoneSignOffView
           milestone={milestone}
@@ -160,11 +165,17 @@ export function MilestoneShell({
 }: MilestoneShellProps) {
   useDocumentTitle({ kind: 'page', title: milestone.title });
   useOpenOnBoard(milestone);
-  // The viewed stage, kept with the stage it was chosen at: when the milestone's stage
-  // changes, the choice no longer applies and the view is the current stage again.
-  const [choice, setChoice] = useState<{ at: MilestoneStage; viewed: MilestoneStage } | null>(null);
-  const viewed = choice && choice.at === milestone.stage ? choice.viewed : milestone.stage;
-  const onView = (stage: MilestoneStage) => setChoice({ at: milestone.stage, viewed: stage });
+  // The viewed stage. Any change of the milestone's stage clears the choice, so the view is
+  // the current stage again, even when the stage later comes back (A → B → A). The seen
+  // stage is state, adjusted while rendering (React's pattern for a prop change; no effect).
+  const [seen, setSeen] = useState<MilestoneStage>(milestone.stage);
+  const [choice, setChoice] = useState<MilestoneStage | null>(null);
+  if (seen !== milestone.stage) {
+    setSeen(milestone.stage);
+    setChoice(null);
+  }
+  const viewed = seen === milestone.stage && choice ? choice : milestone.stage;
+  const onView = (stage: MilestoneStage) => setChoice(stage);
 
   return (
     <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
@@ -185,7 +196,7 @@ export function MilestoneShell({
         <MilestoneStageBar stage={milestone.stage} viewed={viewed} onView={onView} />
         <MilestoneGuideButton stage={milestone.stage} />
       </div>
-      <div role="tabpanel" aria-labelledby={`milestone-stage-tab-${viewed}`}>
+      <div id={STAGE_PANEL_ID} role="tabpanel" aria-labelledby={stageTabId(viewed)} tabIndex={0}>
         <StageView
           milestone={milestone}
           viewed={viewed}

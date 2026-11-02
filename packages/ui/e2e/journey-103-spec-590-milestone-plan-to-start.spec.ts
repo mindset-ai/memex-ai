@@ -432,9 +432,9 @@ test(T1, async ({ page, resources }) => {
 
     await page
       .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: "Copy prompt: find and draft the Specs: show the prompt to copy into a coding agent" })
+      .getByRole("button", { name: "Copy prompt: find and draft the Specs with a coding agent" })
       .click();
-    const dialog = page.getByRole("dialog", { name: "Copy prompt: find and draft the Specs" });
+    const dialog = page.getByRole("dialog", { name: "Prompt to find and draft the Specs" });
     await expect(dialog).toBeVisible();
     const prompt = dialog.locator("pre");
     await expect(prompt).toContainText(`Milestone: ${fullRef}`);

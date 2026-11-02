@@ -66,12 +66,16 @@ describe('spec-608 — plain copy on the Plan view (ac-7)', () => {
     expect(box).toHaveAccessibleName(BOX_TITLE);
     expect(box).toHaveTextContent(BOX_TEXT);
     expect(box).not.toHaveTextContent("Specs that don't exist yet are written by the people who build them");
-    const button = within(box).getByRole('button', { name: new RegExp(`^${BUTTON}`) });
+    // The label, the button's name and the dialog's title are the Scaffold node's own
+    // (std-23), never page props; the name opens with the label (WCAG 2.5.3) and neither
+    // says "prompt" twice.
+    const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === MILESTONE_PROMPT_BUTTON_ID)!;
+    expect(node.label).toBe(BUTTON);
+    expect(node.openName).toBe(`${BUTTON} with a coding agent`);
+    expect(node.dialogTitle).toBe('Prompt to find and draft the Specs');
+    const button = within(box).getByRole('button', { name: `${BUTTON} with a coding agent` });
     expect(button).toHaveTextContent(BUTTON);
-    // The label is the Scaffold node's own (std-23), never a page prop.
-    expect(BASE_SCAFFOLD.promptButtons.find((b) => b.id === MILESTONE_PROMPT_BUTTON_ID)?.label).toBe(BUTTON);
-    // Its dialog is titled with the label, without a second "prompt".
     await user.click(button);
-    expect(await screen.findByRole('dialog', { name: BUTTON })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Prompt to find and draft the Specs' })).toBeInTheDocument();
   });
 });

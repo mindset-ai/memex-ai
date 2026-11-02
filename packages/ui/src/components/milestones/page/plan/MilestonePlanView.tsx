@@ -19,8 +19,10 @@
 //
 // spec-608 t-6 (dec-3): the Plan view opens at every stage, from the stage bar, so the
 // need, references and ACs are read and edited here after Start too. Its edit gate is
-// still the one `canWrite`. The Start box is the only part tied to the stage: Start is the
-// act that moves a milestone out of Plan, so it shows only while the milestone is in Plan.
+// still the one `canWrite`. Two parts are tied to the stage, and show only while the
+// milestone is in Plan: the Start box (Start is the act that moves a milestone out of
+// Plan) and the coding-agent box (spec-598: outside Plan the page offers no prompt, as
+// get(view: 'prompt') says over MCP).
 //
 // spec-608 t-9 (ac-7): the owner's plain copy (2026-11-02). Each helper describes only its
 // own section: the Need's says what the milestone is for, and the References carry their
@@ -85,7 +87,7 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
       <div className="min-w-0 space-y-6" data-testid="milestone-plan-right">
         {milestone.stage === 'plan' && <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />}
         <SpecsInOrder milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
-        {canWrite && (
+        {canWrite && milestone.stage === 'plan' && (
           <AgentHandoffBox
             milestoneRef={milestoneCanonicalRef(tenant, milestone.handle)}
             tag={milestoneTagText(milestone.tag)}

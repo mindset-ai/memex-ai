@@ -31,14 +31,25 @@ function isReached(stage: MilestoneStage, candidate: MilestoneStage): boolean {
 const SEGMENT =
   'relative flex min-h-[38px] flex-col justify-center px-4 py-1.5 text-left text-[13px] font-semibold uppercase leading-none tracking-wider transition-colors [clip-path:polygon(8px_0,100%_0,calc(100%_-_8px)_100%,0_100%)]';
 
-/** The underline a viewed, non-current stage wears: the accent, inside the clipped segment. */
-const VIEWING_UNDERLINE = 'shadow-[inset_0_-2px_0_rgb(var(--ch-accent))]';
+/** The underline a viewed, non-current stage wears: the accent token, inside the clipped
+ *  segment (std-49: the shipped token layer, never the raw channel). */
+const VIEWING_UNDERLINE = 'shadow-[inset_0_-2px_0_var(--color-accent)]';
 
+/** The tabpanel the shell renders the viewed stage into. */
+export const STAGE_PANEL_ID = 'milestone-stage-panel';
+
+/** A stage's tab id, which labels the tabpanel while that stage is viewed. */
+export function stageTabId(stage: MilestoneStage): string {
+  return `milestone-stage-tab-${stage}`;
+}
+
+// bg-overlay is a baked token, so it takes no /alpha (index.css): a later stage is told
+// apart by its muted ink and the not-allowed cursor, on the same fill.
 function segmentLook(current: boolean, viewing: boolean, reached: boolean): string {
   if (current) return 'bg-accent text-on-accent';
   if (viewing) return `bg-overlay text-heading ${VIEWING_UNDERLINE}`;
   if (reached) return 'cursor-pointer bg-overlay text-secondary hover:text-heading';
-  return 'cursor-not-allowed bg-overlay/40 text-muted';
+  return 'cursor-not-allowed bg-overlay text-muted';
 }
 
 export interface MilestoneStageBarProps {
@@ -95,7 +106,8 @@ export function MilestoneStageBar({ stage, viewed, onView }: MilestoneStageBarPr
             }}
             type="button"
             role="tab"
-            id={`milestone-stage-tab-${key}`}
+            id={stageTabId(key)}
+            aria-controls={STAGE_PANEL_ID}
             aria-selected={viewing}
             aria-current={current ? 'step' : undefined}
             data-stage={key}

@@ -174,16 +174,26 @@ describe('spec-608 — the shell shows the viewed stage (ac-10, ac-8, ac-3)', ()
     for (const fn of Object.values(writes)) expect(fn).not.toHaveBeenCalled();
   });
 
-  it('the Plan view of an In progress milestone keeps the page’s one canWrite switch', async () => {
+  it('a Plan milestone offers the coding-agent box to a writer only', () => {
     tagAc(AC(10));
-    const user = userEvent.setup();
-    const { rerender } = render(shell(at('in_progress'), true));
-    await user.click(tab('Plan'));
+    const { rerender } = render(shell(at('plan'), true));
     expect(screen.getByTestId('milestone-agent-handoff')).toBeInTheDocument();
-    rerender(shell(at('in_progress'), false));
+    rerender(shell(at('plan'), false));
     expect(screen.getByTestId('milestone-plan-view')).toBeInTheDocument();
     expect(screen.queryByTestId('milestone-agent-handoff')).toBeNull();
   });
+
+  it.each(['in_progress', 'sign_off', 'done'] as const)(
+    'Plan viewed on a %s milestone offers no coding-agent prompt, even to a writer (spec-598)',
+    async (stage) => {
+      tagAc(AC(10));
+      const user = userEvent.setup();
+      render(shell(at(stage), true));
+      await user.click(tab('Plan'));
+      expectPlanContent();
+      expect(screen.queryByTestId('milestone-agent-handoff')).toBeNull();
+    },
+  );
 
   it('a Plan milestone still shows the Start box in its Plan view', () => {
     tagAc(AC(10));
@@ -216,6 +226,20 @@ describe('spec-608 — the shell shows the viewed stage (ac-10, ac-8, ac-3)', ()
     expect(screen.queryByText('Viewing')).toBeNull();
   });
 
+  it('a choice made before a stage change does not come back when the stage returns (A, B, A)', async () => {
+    tagAc(AC(10));
+    const user = userEvent.setup();
+    const { rerender } = render(shell(at('sign_off')));
+    await user.click(tab('Plan'));
+    expect(screen.getByTestId('milestone-plan-view')).toBeInTheDocument();
+    rerender(shell(at('in_progress')));
+    expect(screen.getByTestId('stub-progress-view')).toBeInTheDocument();
+    rerender(shell(at('sign_off')));
+    expect(screen.getByTestId('stub-signoff-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('milestone-plan-view')).toBeNull();
+    expect(tab('Sign off')).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('a Done milestone opens Sign off as a pointer to its record: no sign-off acts, no load error', async () => {
     tagAc(AC(10));
     tagAc(AC(8));
@@ -225,9 +249,21 @@ describe('spec-608 — the shell shows the viewed stage (ac-10, ac-8, ac-3)', ()
     expect(screen.queryByTestId('stub-signoff-view')).toBeNull();
     expect(screen.queryByTestId('milestone-stage-view-missing')).toBeNull();
     const note = screen.getByTestId('milestone-signoff-after-done');
+    expect(note).not.toHaveAttribute('role');
     await user.click(within(note).getByRole('button', { name: 'Open Done' }));
     expect(screen.getByTestId('stub-done-view')).toBeInTheDocument();
+    // Focus lands on the Done tab, not on the page.
+    expect(tab('Done')).toHaveFocus();
     for (const fn of Object.values(writes)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('a Done milestone shows the note for Sign off even if a Sign off view came with the read', async () => {
+    tagAc(AC(10));
+    const user = userEvent.setup();
+    render(shell(at('done', { signOff: milestoneSignOff() })));
+    await user.click(tab('Sign off'));
+    expect(screen.getByTestId('milestone-signoff-after-done')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-signoff-view')).toBeNull();
   });
 
   it('the viewed stage is a tab panel labelled by its tab', async () => {
@@ -237,6 +273,9 @@ describe('spec-608 — the shell shows the viewed stage (ac-10, ac-8, ac-3)', ()
     await user.click(tab('Plan'));
     const panel = screen.getByRole('tabpanel');
     expect(panel).toHaveAttribute('aria-labelledby', tab('Plan').id);
+    expect(panel).toHaveAttribute('id', 'milestone-stage-panel');
+    expect(panel).toHaveAttribute('tabindex', '0');
+    expect(tab('Plan')).toHaveAttribute('aria-controls', panel.id);
     expect(within(panel).getByTestId('milestone-plan-view')).toBeInTheDocument();
   });
 });

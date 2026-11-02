@@ -52,7 +52,8 @@ const ORG_BLOCK = {
 } as unknown as GuidanceBlock;
 
 /** The button's name: the node's label first (std-23, WCAG 2.5.3), then PromptButton's own wording. */
-const OPEN = 'Copy prompt: find and draft the Specs: show the prompt to copy into a coding agent';
+// spec-608 t-9: the node names its own button form name (openName), opening with the label.
+const OPEN = 'Copy prompt: find and draft the Specs with a coding agent';
 
 const CONTEXT = {
   milestoneRef: 'acme/launchpad/milestones/ms-4',

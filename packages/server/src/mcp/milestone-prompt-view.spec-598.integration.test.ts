@@ -1,7 +1,7 @@
 // spec-598 t-7 (dec-4) — get(view: 'prompt') on a milestone ref, driven through
 // createMcpServer's registered handlers so the production resolver (and its switched-off
 // not-found), the Org-additions getter and the MCP error rendering are the ones in play:
-//   - in Plan it returns the milestone page's "Plan this milestone's Specs" prompt: the
+//   - in Plan it returns the milestone page's "Copy prompt: find and draft the Specs" prompt: the
 //     `plan-milestone-specs` node through toButtonPrompt with the page's context
 //     (AgentHandoffBox: { milestoneRef, tag, memex }) and the Org's additions for that
 //     button, byte for byte (std-23) — ac-15, ac-4;

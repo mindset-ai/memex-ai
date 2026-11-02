@@ -14,8 +14,8 @@
 // t-30 item 24: the box takes the prototype's styling, which follows std-23's violet agent
 // accent: a dashed agent-tinted border and a faint agent wash, the bold line, then the
 // explanation, then the PromptButton in its button form, as a dashed agent outline
-// (Button's 'agent-outline'). Its visible label is the node's own, "Plan this
-// milestone's Specs" (std-23: the label is template metadata, never a page prop), so the
+// (Button's 'agent-outline'). Its visible label is the node's own, "Copy prompt: find and
+// draft the Specs" (std-23: the label is template metadata, never a page prop), so the
 // highlighted words name the action and the handover wording stays plain prose (std-34).
 //
 // spec-608 t-9 (ac-7): the owner's plain copy (2026-11-02). The bold line is the box's

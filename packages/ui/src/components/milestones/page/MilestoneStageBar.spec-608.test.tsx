@@ -73,6 +73,7 @@ describe('spec-608 — the stage bar opens the stages a milestone has reached (a
       else {
         expect(s).toBeDisabled();
         expect(s.className).toContain('cursor-not-allowed');
+        expect(s.className).toContain('text-muted');
       }
     }
   });
@@ -127,10 +128,9 @@ describe('spec-608 — the stage bar opens the stages a milestone has reached (a
   });
 });
 
-describe('spec-608 — a legible second line (ac-12, ac-7)', () => {
+describe('spec-608 — a legible second line (ac-12)', () => {
   it('names are 13px; the current stage reads "Current stage" at 11px, on the accent, at full opacity', () => {
     tagAc(AC(12));
-    tagAc(AC(7));
     const { steps } = renderBar('in_progress');
     for (const s of steps) {
       expect(s.className).toContain('text-[13px]');
@@ -151,7 +151,9 @@ describe('spec-608 — a legible second line (ac-12, ac-7)', () => {
     const { steps } = renderBar('done', 'plan');
     const plan = step(steps, 'Plan');
     expect(plan).toHaveAttribute('data-viewing', 'true');
-    expect(plan.className).toContain('shadow-[inset_0_-2px_0_rgb(var(--ch-accent))]');
+    // The accent token layer (std-49), never the raw channel.
+    expect(plan.className).toContain('shadow-[inset_0_-2px_0_var(--color-accent)]');
+    expect(plan.className).not.toContain('--ch-');
     expect(plan.className).not.toContain('bg-accent');
     const line = within(plan).getByText('Viewing');
     expect(line.className).toContain('text-[11px]');
@@ -162,9 +164,18 @@ describe('spec-608 — a legible second line (ac-12, ac-7)', () => {
     expect(screen.getAllByText('Viewing')).toHaveLength(1);
   });
 
-  it('keeps the slanted segments', () => {
+  it('keeps the slanted segments, with no /alpha on the baked overlay token', () => {
     tagAc(AC(12));
     const { steps } = renderBar('sign_off');
-    for (const s of steps) expect(s.className).toContain('clip-path:polygon');
+    for (const s of steps) {
+      expect(s.className).toContain('clip-path:polygon');
+      expect(s.className).not.toMatch(/bg-overlay\//);
+    }
+  });
+
+  it('every tab controls the one stage panel', () => {
+    tagAc(AC(10));
+    const { steps } = renderBar('done');
+    for (const s of steps) expect(s).toHaveAttribute('aria-controls', 'milestone-stage-panel');
   });
 });

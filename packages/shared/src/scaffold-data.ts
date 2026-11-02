@@ -2703,11 +2703,15 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
     // milestone's Specs with a coding agent", the text "Copy this prompt into a coding
     // agent connected to Memex. It reads the need and the code, finds the Specs that
     // already exist, and drafts the ones still missing for you to review.", and this
-    // node's label as the button. The prompt text below already says the same thing in
-    // its own words (find, then draft, asking first), so it is unchanged.
+    // node's label as the button. The label already says "Copy prompt", so the node names
+    // its own dialog title and button name rather than having "prompt" doubled. The prompt
+    // text below already says the same thing in its own words (find, then draft, asking
+    // first), so it is unchanged.
     kind: 'prompt_button',
     id: 'plan-milestone-specs',
     label: 'Copy prompt: find and draft the Specs',
+    dialogTitle: 'Prompt to find and draft the Specs',
+    openName: 'Copy prompt: find and draft the Specs with a coding agent',
     text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
 
 Milestone: {milestoneRef}
