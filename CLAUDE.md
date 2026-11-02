@@ -91,6 +91,13 @@ make test         # full server suite
 
 `make affected` is the **local loop while you build** — it maps your diff to the suites worth
 running, which is seconds instead of the ~12 minutes `make test-server` + `make test-ui` cost.
+Inside `@memex/server` and `@memex/ui` it goes down to the test **files** your diff can reach,
+read from vitest's static import graph (spec-616 dec-5). It needs no seed, so it works on a
+fresh worktree, and it costs ~5 s (ui) / ~10 s (server) to compute. It never picks more test
+files than the directory rule: when the hubs (`app.ts`, `mcp/tools.ts`) make the per-file set
+larger, the directory command stands. Every blind spot widens instead: tests that read files always
+run, and a non-module, config or setup-file change runs the package whole. `--whole` turns it
+off.
 Run the full matrix **once, before opening the PR**, not per iteration: CI is the backstop, not
 where you should learn a suite is red. The full matrix is **derived** from
 `scripts/ci/package-test-coverage.mjs`, so every workspace package with a `test` script is in it —

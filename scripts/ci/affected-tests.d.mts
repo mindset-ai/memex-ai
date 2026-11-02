@@ -26,6 +26,10 @@ export interface Plan {
   commands: string[];
   unmatched: string[];
   matched: Array<{ file: string; why: string }>;
+  /** --json only: 2 since spec-616 added `packages`. */
+  schemaVersion?: number;
+  /** spec-616 dec-5: how each touched server/ui suite was narrowed (absent when full). */
+  packages?: Array<{ pkg: string; mode: 'per-file' | 'today' | 'whole'; reason: string; files?: string[] }>;
 }
 
 /** Map changed paths to a test plan. An unrecognised path widens to the full
