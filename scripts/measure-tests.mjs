@@ -213,6 +213,13 @@ function timed(outDir, label, cmd) {
   });
 }
 
+/**
+ * Every command runs even when one fails, and the exit is the last non-zero one. A `&&`
+ * chain stopped at the first red suite, so a lane timed one command of three and its
+ * wall read as a speed-up.
+ */
+export const runAll = (commands) => ["rc=0", ...commands.map((c) => `( ${c} ) || rc=$?`), "exit $rc"].join("; ");
+
 /** `make affected` on one sample diff: plan it (the graph build is part of the loop), then run it. */
 async function affectedLane(outDir, lane, r) {
   const plan = await timed(outDir, `${lane.name}.plan.r${r}`, `node scripts/ci/affected-tests.mjs --json --files ${lane.file}`);
@@ -220,7 +227,7 @@ async function affectedLane(outDir, lane, r) {
   // The log holds stdout and stderr: the plan is the JSON object between them.
   const text = readFileSync(plan.log, "utf8");
   const { commands } = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-  const exec = await timed(outDir, `${lane.name}.run.r${r}`, commands.join(" && "));
+  const exec = await timed(outDir, `${lane.name}.run.r${r}`, runAll(commands));
   return {
     code: exec.code,
     wall: +(plan.wall + exec.wall).toFixed(1),
