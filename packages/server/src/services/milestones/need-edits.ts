@@ -42,6 +42,17 @@
 // no write of its own. One mutate() per write: a mutate() here would double-emit and let
 // the history commit while the section rolled back.
 //
+// ARCHIVE RACE. The milestones row is locked in a statement of its own, and its stage and
+// archive are read AFTER it in a fresh one. archiveMilestone locks the milestones row and
+// writes only documents.archived_at; a write queued behind it resumes with the locked row
+// re-checked (EvalPlanQual) but a joined documents row from its old snapshot, so reading
+// archived_at in the locking statement would let it write onto a just-archived milestone.
+//
+// ORDERING EDGE. need_edited's created_at is the transaction's start time (now()), as every
+// milestone_events row's is, so an edit that waited on the lock can sort before a row the
+// write it waited for recorded. Readers order by (created_at, id); the pending rule takes
+// a section's latest by that order.
+//
 // GROWTH (std-39 cl-4): one row per section write on a started, not-Done milestone, a
 // deliberate act by a person or an agent, kept for the life of the milestone like every
 // milestone_events row, through milestone_events_milestone_id_created_at_idx.
@@ -97,12 +108,20 @@ export function needEditKeys(memexId: string, doc: NeedDoc): ChangeKey[] {
 
 /** Lock the milestone, refuse an archived or Done one, and say what this write records. */
 async function openNeedEdit(tx: Tx, memexId: string, doc: NeedDoc, ctx: RequestCtx): Promise<NeedEdit> {
+  const ofThisMilestone = and(eq(milestones.memexId, memexId), eq(milestones.documentId, doc.id));
+  // The lock first, alone; then a FRESH statement for the stage and the archive (see
+  // ARCHIVE RACE in the header: a joined documents row is not re-read after a lock wait).
+  const [locked] = await tx
+    .select({ id: milestones.documentId })
+    .from(milestones)
+    .where(ofThisMilestone)
+    .for("no key update");
+  if (!locked) throw milestoneNotFound(doc.handle);
   const [m] = await tx
     .select({ id: milestones.documentId, handle: documents.handle, stage: milestones.stage, archivedAt: documents.archivedAt })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, doc.id)))
-    .for("no key update", { of: milestones });
+    .where(ofThisMilestone);
   if (!m) throw milestoneNotFound(doc.handle);
   if (m.archivedAt !== null) {
     throw new ValidationError(`${m.handle} is archived. Restore it to change it.`, MILESTONE_ARCHIVED_CODE);

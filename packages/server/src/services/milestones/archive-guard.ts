@@ -54,3 +54,24 @@ export async function refuseGenericMilestoneWrite(
     MILESTONE_ARCHIVE_ROUTE_CODE,
   );
 }
+
+/**
+ * spec-608 dec-4 (ac-17): a document version cut or rollback refuses a milestone. Both
+ * rewrite the live sections wholesale (versioning.ts's materialiseGraph), which would
+ * change a milestone's need with no need_edited row and no Done or archived refusal: the
+ * one route around need-edits.ts. A milestone has no document versions; its history is
+ * milestone_events. Called from INSIDE cutVersion / restoreVersion, so every caller gets
+ * the same refusal. Any other document passes.
+ */
+export async function refuseMilestoneVersion(
+  memexId: string,
+  doc: { readonly docType: string; readonly handle: string },
+): Promise<void> {
+  if (doc.docType !== "milestone") return;
+  await assertMilestonesEnabled(memexId);
+  throw new ValidationError(
+    `${doc.handle} is a milestone, and a milestone has no document versions: its history is kept on the milestone. ` +
+      "Edit its need section by section instead.",
+    MILESTONE_ARCHIVE_ROUTE_CODE,
+  );
+}

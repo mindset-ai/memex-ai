@@ -70,12 +70,12 @@ export function milestoneNotFound(handle: string): NotFoundError {
  * the locked and the unlocked read can never disagree about which milestone that is.
  */
 function liveMilestoneByHandle(memexId: string, handle: string) {
-  return and(
-    eq(milestones.memexId, memexId),
-    eq(documents.docType, "milestone"),
-    eq(documents.handle, handle),
-    isNull(documents.archivedAt),
-  );
+  return and(milestoneByHandle(memexId, handle), isNull(documents.archivedAt));
+}
+
+/** The milestone `handle` names in this Memex, archived or not: what lockMilestone locks. */
+function milestoneByHandle(memexId: string, handle: string) {
+  return and(eq(milestones.memexId, memexId), eq(documents.docType, "milestone"), eq(documents.handle, handle));
 }
 
 const milestoneDocJoin = and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
@@ -107,8 +107,24 @@ export async function readMilestoneStage(
  * locked — never its documents row — so no milestone write ever holds a documents row
  * lock it did not need (std-39 cl-2). Absent, archived and another Memex's milestones
  * are the same not-found.
+ *
+ * TWO STATEMENTS, ON PURPOSE (spec-608 review). The lock is taken first, by handle, archived
+ * or not; everything else is read AFTER it, in a fresh statement. A write queued behind
+ * another milestone write resumes once that one commits, but Postgres re-checks only the
+ * LOCKED row (EvalPlanQual), never the joined documents row, which keeps the waiting
+ * statement's old snapshot. archiveMilestone locks the milestones row and updates only
+ * documents.archived_at, so a single locking statement filtering on archived_at would let
+ * the queued write through onto a milestone archived a moment ago. Under READ COMMITTED
+ * the second statement sees everything committed before it, archived_at and title included.
  */
 export async function lockMilestone(tx: Tx, memexId: string, handle: string): Promise<LockedMilestone> {
+  const [locked] = await tx
+    .select({ id: milestones.documentId })
+    .from(milestones)
+    .innerJoin(documents, milestoneDocJoin)
+    .where(milestoneByHandle(memexId, handle))
+    .for("no key update", { of: milestones });
+  if (!locked) throw milestoneNotFound(handle);
   const [row] = await tx
     .select({
       id: milestones.documentId,
@@ -124,8 +140,7 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
     })
     .from(milestones)
     .innerJoin(documents, milestoneDocJoin)
-    .where(liveMilestoneByHandle(memexId, handle))
-    .for("no key update", { of: milestones });
+    .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, locked.id), isNull(documents.archivedAt)));
   if (!row) throw milestoneNotFound(handle);
   return row;
 }

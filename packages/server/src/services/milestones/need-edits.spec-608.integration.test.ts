@@ -14,17 +14,20 @@
 //
 // TAGGED with tagAc → emits to the PROD memex.
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type postgres from "postgres";
 import { and, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_ARCHIVED_CODE, MILESTONE_DONE_CODE, SCOPE_REASON_EXISTS_CODE, type DoneRecord } from "@memex/shared";
-import { db, runWithMemexId } from "../../db/connection.js";
+import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
 import { docSections, milestoneEvents, milestones } from "../../db/schema.js";
 import { createMcpServer } from "../../mcp/tools.js";
 import { memexSlugsById } from "../../mcp/refs.js";
 import { bus, type ChangeEvent } from "../bus.js";
 import type { RequestCtx } from "../mutate.js";
 import { addSection, deleteSection, restoreSection, retitleSection, splitSection, updateSection } from "../sections.js";
+import { addAnchoredComment } from "../comments.js";
+import { applyCommentAction, undoCommentAction } from "../comment-actions.js";
 import {
   addMilestoneSection,
   addScopeChangeReason,
@@ -39,6 +42,8 @@ import { readPendingReasons } from "./pending-reasons.js";
 import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-608/acs/ac-${n}`;
+/** spec-599's own AC for the archived refusal, which spec-608's hook carries (spec-599 s-2). */
+const SPEC_599_AC_17 = "mindset-prod/memex-building-itself/specs/spec-599/acs/ac-17";
 const TARGET = "2027-03-01";
 // Bodies with a heading, so a split reaches the hook rather than stopping at "no headings".
 const FROZEN = "Frozen.\n\n## More\nText.";
@@ -56,6 +61,36 @@ let person: RequestCtx;
 let captured: ChangeEvent[] = [];
 let unsubscribe: () => void = () => {};
 let n = 0;
+
+/**
+ * Runs `fn` and captures every statement that reaches Postgres while it runs, and how many
+ * transactions it opens (the spy pending-reasons-index.spec-593 uses). Called with no tenant
+ * context in force, so the RLS seam opens no micro-transaction of its own.
+ */
+async function capture<T>(fn: () => Promise<T>): Promise<{ statements: string[]; begins: number }> {
+  const statements: string[] = [];
+  let begins = 0;
+  type Unsafe = (...args: unknown[]) => unknown;
+  type Tx = postgres.TransactionSql;
+  const originalBegin = sqlClient.begin.bind(sqlClient) as unknown as (cb: (tx: Tx) => unknown) => Promise<unknown>;
+  const originalUnsafe = sqlClient.unsafe.bind(sqlClient) as Unsafe;
+  const begin = vi.spyOn(sqlClient, "begin").mockImplementation(((cb: (tx: Tx) => unknown) => {
+    begins += 1;
+    return originalBegin(cb);
+  }) as never);
+  const unsafe = vi.spyOn(sqlClient, "unsafe").mockImplementation(((...args: unknown[]) => {
+    statements.push(String(args[0]));
+    return originalUnsafe(...args);
+  }) as never);
+  try {
+    await fn();
+    return { statements: [...statements], begins };
+  } finally {
+    // std-37 cl-5: restore what the test replaced.
+    begin.mockRestore();
+    unsafe.mockRestore();
+  }
+}
 
 const text = (r: ToolResult) => r.content.map((c) => c.text).join("\n");
 
@@ -273,6 +308,34 @@ describe("spec-608 ac-11: the page's edit after Start is on the record, in In pr
     );
   });
 
+  it("a comment's Address action and its undo, with the caller's ctx, each record a need edit", async () => {
+    tagAc(AC(17));
+    tagAc(AC(11));
+    const ms = await milestone("in_progress");
+    const s = await section(ms, "Who", "Thin section. Tail stays.");
+    const comment = await runWithMemexId(fx.memexId, async () =>
+      addAnchoredComment(fx.memexId, s.id, "Memex", "Say more.", "Thin section.".length, {
+        source: "agent",
+        type: "issue",
+        actions: [{ label: "Address", kind: "agent", prompt: "Expand it." }],
+      }),
+    );
+    const before = (await needRows(ms)).length;
+    const agent: RequestCtx = { actorUserId: fx.actor.id, channel: "in_app_agent" };
+    await runWithMemexId(fx.memexId, async () =>
+      applyCommentAction(fx.memexId, comment.id, "Address", {
+        runEdit: async () => "Thin section, now expanded. Tail stays.",
+        ctx: agent,
+      }),
+    );
+    await runWithMemexId(fx.memexId, async () => undoCommentAction(fx.memexId, comment.id, person));
+    const added = (await needRows(ms)).slice(before);
+    expect(added.map((r) => [r.channel, (r.toValue as { sectionId: string }).sectionId, (r.toValue as { action: string }).action])).toEqual([
+      ["in_app_agent", s.id, "edited"],
+      ["rest_ui", s.id, "edited"],
+    ]);
+  });
+
   it("a write that threads no channel is refused inside its transaction and changes nothing (std-32)", async () => {
     tagAc(AC(17));
     const ms = await milestone("in_progress");
@@ -334,7 +397,7 @@ describe("spec-608 ac-11: a Done milestone's need is read-only on every route", 
 
 describe("spec-599 ac-17 (through spec-608's hook): an archived milestone's need is refused", () => {
   it("refuses every section write with MILESTONE_ARCHIVED_CODE and the restore wording, writing nothing", async () => {
-    tagAc(AC(17));
+    tagAc(SPEC_599_AC_17);
     const ms = await milestone("in_progress");
     const s = await section(ms, "Problem", ARCHIVED_TEXT);
     await archiveMilestone(person, fx.memexId, ms.handle, "No longer needed");
@@ -370,21 +433,37 @@ describe("spec-608 ac-17: a document that is not a milestone is untouched by the
     await restoreSection(fx.memexId, s.id, person);
     expect((await sectionRow(s.id)).content).toBe("Edited.");
     expect(captured.some((e) => e.entity === "milestone")).toBe(false);
-    const all = await runWithMemexId(fx.memexId, async () =>
-      db.select({ c: sql<number>`count(*)::int` }).from(milestoneEvents).where(eq(milestoneEvents.kind, "need_edited")),
+    // Every need_edited row in this Memex belongs to a milestone and names one of its
+    // sections; none names the Spec's section.
+    const rows = await runWithMemexId(fx.memexId, async () =>
+      db
+        .select({ milestoneId: milestoneEvents.milestoneId, toValue: milestoneEvents.toValue })
+        .from(milestoneEvents)
+        .where(and(eq(milestoneEvents.memexId, fx.memexId), eq(milestoneEvents.kind, "need_edited"))),
     );
-    const onMs = (await needRows(ms)).length;
-    expect(all[0].c).toBeGreaterThanOrEqual(onMs);
-    expect(
-      (
-        await runWithMemexId(fx.memexId, async () =>
-          db
-            .select()
-            .from(milestoneEvents)
-            .where(sql`${milestoneEvents.kind} = 'need_edited' AND ${milestoneEvents.toValue}->>'sectionId' = ${s.id}`),
-        )
-      ).length,
-    ).toBe(0);
+    expect(rows.filter((r) => (r.toValue as { sectionId: string }).sectionId === s.id)).toEqual([]);
+    expect(rows.filter((r) => r.milestoneId === spec.id)).toEqual([]);
+    expect(await needRows(ms)).toEqual([]);
+  });
+
+  it("a Spec's section edit runs the same statements as before: no transaction, no milestone query", async () => {
+    tagAc(AC(17));
+    const spec = await seedSpec(fx.memexId);
+    const s = await runWithMemexId(fx.memexId, async () => addSection(fx.memexId, spec.id, "notes", "Spec text.", "Notes", undefined, person));
+    const { statements, begins } = await capture(() => updateSection(fx.memexId, s.id, "Edited.", {}, person));
+    expect(begins).toBe(0);
+    expect(statements.some((q) => /milestone/i.test(q))).toBe(false);
+    // Up to the write, exactly what updateSection always ran: the section read, the parent
+    // read (which already says the docType), resolveActorColumns' user read, the UPDATE.
+    // Anything after it is the fire-and-forget embed (best-effort, not the hook's).
+    const write = statements.findIndex((q) => /^update "doc_sections"/.test(q));
+    const tableOf = (q: string) => /^update "(\w+)"/.exec(q)?.[1] ?? /\bfrom "(\w+)"/.exec(q)?.[1];
+    expect(statements.slice(0, write + 1).map(tableOf)).toEqual([
+      "doc_sections",
+      "documents",
+      "users",
+      "doc_sections",
+    ]);
   });
 });
 
