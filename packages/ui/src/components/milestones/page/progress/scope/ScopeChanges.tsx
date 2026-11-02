@@ -11,6 +11,9 @@
 // page says so — visibly and through the live region — adding "The list now shows
 // theirs." only when the re-read brought that change back with its reason.
 //
+// spec-608 t-7 (dec-4): the helper reads "Every change since Start, with who, when and why":
+// the list now carries AC removals and need edits as well as Specs.
+//
 // t-31 item 29: a ruled list as in the prototype, not a boxed card: no outer border, each
 // entry a row under a thin rule (ScopeChangeEntry), under t-30's section heading.
 //
@@ -169,7 +172,7 @@ export function ScopeChanges({ milestone, canWrite, onChanged, showPending = fal
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
         <SectionHeading
           id={SCOPE_CHANGES_HEADING_ID}
-          helper="Every Spec that joined, left or moved, with who, when and why"
+          helper="Every change since Start, with who, when and why"
           helperTestId="milestone-scope-changes-helper"
         >
           Scope changes

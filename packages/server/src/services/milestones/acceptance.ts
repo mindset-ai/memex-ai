@@ -22,7 +22,10 @@
 //
 // REFUSED, before anything is written (std-53: validation hoisted): invalid input; the
 // switch off; a milestone that is absent or another Memex's, or an AC it lacks (std-7: one
-// not-found); an archived milestone (MILESTONE_ARCHIVED_CODE, spec-599); a Done milestone (assertNotDone, dec-9); accepting an AC that
+// not-found); an archived milestone (MILESTONE_ARCHIVED_CODE, spec-599); a Done milestone
+// (assertNotDone, dec-9); a milestone still in Plan (spec-608 t-1, issue-1: acceptance opens
+// at Start, so In progress and Sign off accept and withdraw, MILESTONE_NOT_STARTED_CODE
+// otherwise); accepting an AC that
 // is already accepted (withdraw it first, so each acceptance is its own history row); and
 // withdrawing one that is not.
 //
@@ -30,7 +33,12 @@
 // milestone_acs row. Never a documents row (std-39 cl-2).
 
 import { and, eq, sql } from "drizzle-orm";
-import { AC_ALREADY_ACCEPTED_CODE, AC_NOT_ACCEPTED_CODE, MILESTONE_AC_EXCEPTION_MAX } from "@memex/shared";
+import {
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_NOT_STARTED_CODE,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { milestoneAcs, milestoneEvents, type MilestoneAc } from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
@@ -162,6 +170,14 @@ export async function setMilestoneAcAcceptance(
           const m = await lockMilestone(tx, memexId, handle);
           const ac = await findMilestoneAc(tx, memexId, m, acSeq);
           assertNotDone(m, "its ACs' acceptance");
+          // spec-608 t-1: read under the row lock, so a Start racing this write is seen.
+          // No unlocked pre-read of the stage exists to hoist this above.
+          if (m.stage === "plan") {
+            throw new ConflictError(
+              `${m.handle} hasn't started, so its ACs can't be accepted yet. ACs are accepted once the milestone is In progress.`,
+              MILESTONE_NOT_STARTED_CODE,
+            );
+          }
           const ref = { id: m.id, handle: m.handle };
           const where = and(eq(milestoneAcs.id, ac.id), eq(milestoneAcs.memexId, memexId));
           const stamp = { actorUserId: actor.actorUserId, actorName: actor.actorName, channel: actor.channel };

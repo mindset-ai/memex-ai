@@ -2,8 +2,9 @@
 // Milestone acceptance; dec-2, dec-5, dec-7):
 //
 //   ac-4   the status is a text pill (Open / Accepted / Accepted with exception) with the
-//          glyph aria-hidden; an exception stays on the row; Review and accept, and a
-//          quiet Withdraw, in Sign off only.
+//          glyph aria-hidden; an exception stays on the row; Accept and Withdraw
+//          acceptance on the row's ⋯ menu (spec-608 t-1 moved them there and opened them
+//          to In progress too: MilestoneAcsAccept.spec-608.test.tsx).
 //   ac-10  the evidence lines are the server's: each covering Spec, its phase and AC
 //          counts, "left the milestone", the notes, or "No evidence yet".
 //   ac-30  Covered by · Edit and + Add evidence at every stage before Done, never in Done;
@@ -137,6 +138,12 @@ const rowOf = (handle: string) =>
   screen.getAllByTestId('milestone-ac').find((r) => within(r).getByTestId('milestone-ac-sub').textContent?.startsWith(handle))!;
 
 beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
+
+/** spec-608 t-1: a row's acts are on its ⋯ menu. */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, handle: string, item: string) {
+  await user.click(screen.getByRole('button', { name: `Actions for ${handle}` }));
+  await user.click(screen.getByRole('menuitem', { name: item }));
+}
 
 describe('Milestone AC rows: status pill', () => {
   it('carries the status in a text pill, the glyph hidden from assistive tech (ac-4)', () => {
@@ -340,15 +347,15 @@ describe('Milestone AC rows: Covered by and + Add evidence', () => {
 });
 
 describe('Milestone AC rows: acceptance actions', () => {
-  it('offers Review and accept and Withdraw in Sign off only, to a writer only (ac-4)', () => {
+  it('offers Accept and Withdraw acceptance on the row menu, to a writer only (ac-4)', async () => {
     tagAc(AC(4));
-    const { unmount } = renderAcs([mac(3), acceptedWithException], 'in_progress');
-    expect(screen.queryByRole('button', { name: /Review and accept/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Withdraw/ })).toBeNull();
-    unmount();
+    const user = userEvent.setup();
     const signOff = renderAcs([mac(3), acceptedWithException], 'sign_off');
-    expect(within(rowOf('ac-3')).getByRole('button', { name: 'Review and accept ac-3' })).toBeInTheDocument();
-    expect(within(rowOf('ac-2')).getByRole('button', { name: 'Withdraw the acceptance of ac-2' })).toBeInTheDocument();
+    await user.click(within(rowOf('ac-3')).getByRole('button', { name: 'Actions for ac-3' }));
+    expect(screen.getByRole('menuitem', { name: 'Accept' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(within(rowOf('ac-2')).getByRole('button', { name: 'Actions for ac-2' }));
+    expect(screen.getByRole('menuitem', { name: 'Withdraw acceptance' })).toBeInTheDocument();
     signOff.unmount();
     renderAcs([mac(3), acceptedWithException], 'sign_off', false);
     expect(screen.queryByRole('button')).toBeNull();
@@ -359,7 +366,7 @@ describe('Milestone AC rows: acceptance actions', () => {
     api.withdrawMilestoneAcAcceptance.mockResolvedValue({ acceptance: null });
     const user = userEvent.setup();
     const { onChanged } = renderAcs([acceptedWithException]);
-    await user.click(screen.getByRole('button', { name: 'Withdraw the acceptance of ac-2' }));
+    await chooseFromMenu(user, 'ac-2', 'Withdraw acceptance');
     await waitFor(() => expect(api.withdrawMilestoneAcAcceptance).toHaveBeenCalledWith('ms-4', 'ac-2'));
     expect(onChanged).toHaveBeenCalled();
   });
@@ -371,7 +378,7 @@ describe('Milestone AC rows: acceptance actions', () => {
     );
     const user = userEvent.setup();
     const { onChanged } = renderAcs([acceptedWithException]);
-    await user.click(screen.getByRole('button', { name: 'Withdraw the acceptance of ac-2' }));
+    await chooseFromMenu(user, 'ac-2', 'Withdraw acceptance');
     expect(await screen.findByRole('alert')).toHaveTextContent('ac-2 on ms-4 is not accepted, so there is nothing to withdraw.');
     expect(onChanged).toHaveBeenCalled();
   });
@@ -384,20 +391,21 @@ describe('Milestone AC rows: acceptance actions', () => {
     const user = userEvent.setup();
     const props = { handle: 'ms-4', canWrite: true, onChanged: vi.fn(), stage: 'sign_off' as const, specs: SPECS, currentUserId: 'u-me' };
     const { rerender } = render(<MilestoneAcs {...props} acs={[acceptedWithException]} />);
-    await user.click(screen.getByRole('button', { name: 'Withdraw the acceptance of ac-2' }));
+    await chooseFromMenu(user, 'ac-2', 'Withdraw acceptance');
     await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
     // The reload: someone else had already withdrawn it, so the row is open again.
     rerender(<MilestoneAcs {...props} acs={[mac(2)]} />);
-    expect(screen.queryByRole('button', { name: /Withdraw/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for ac-2' }));
+    expect(screen.queryByRole('menuitem', { name: 'Withdraw acceptance' })).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('ac-2 on ms-4 is not accepted, so there is nothing to withdraw.');
   });
 
-  it('moves focus to the statement after an accept, as the trigger gives way to Withdraw (ac-4)', async () => {
+  it('moves focus to the statement after an accept, the AC that changed (ac-4)', async () => {
     tagAc(AC(4));
     api.acceptMilestoneAc.mockResolvedValue({ acceptance: { by: 'Pat Example' } });
     const user = userEvent.setup();
     renderAcs([mac(3)]);
-    await user.click(screen.getByRole('button', { name: 'Review and accept ac-3' }));
+    await chooseFromMenu(user, 'ac-3', 'Accept');
     await user.click(within(screen.getByTestId('milestone-ac-accept-dialog')).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(screen.queryByTestId('milestone-ac-accept-dialog')).toBeNull());
     expect(within(rowOf('ac-3')).getByTestId('milestone-ac-statement')).toHaveFocus();

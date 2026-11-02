@@ -72,6 +72,7 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
           <MilestoneAcs
             handle={milestone.handle}
             acs={milestone.acs}
+            removedAcs={milestone.removedAcs}
             canWrite={canWrite}
             onChanged={onChanged}
             stage={milestone.stage}

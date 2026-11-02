@@ -250,7 +250,9 @@ test(T1, async ({ page, resources }) => {
   // ── 8. Accept ac-1, and ac-2 with an exception ────────────────────────────
   const acRow = (statement: string) => page.getByTestId("milestone-ac").filter({ hasText: statement });
   {
-    await page.getByRole("button", { name: `Review and accept ${ac1.handle}`, exact: true }).click();
+    // spec-608 t-1: Accept is on the AC row's ⋯ menu.
+    await page.getByRole("button", { name: `Actions for ${ac1.handle}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Accept", exact: true }).click();
     const d = await dialog(page, "milestone-ac-accept-dialog");
     await expect(d.getByTestId("milestone-ac-accept-evidence")).toContainText(
       `From Specs: ${specs.done.handle} ${specs.done.title} · Done`,
@@ -259,7 +261,9 @@ test(T1, async ({ page, resources }) => {
     await expect(acRow(ac1.statement).getByTestId("milestone-ac-accepted")).toHaveText("Accepted", { timeout: WRITE_MS });
   }
   {
-    await page.getByRole("button", { name: `Review and accept ${ac2.handle}`, exact: true }).click();
+    // spec-608 t-1: Accept is on the AC row's ⋯ menu.
+    await page.getByRole("button", { name: `Actions for ${ac2.handle}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Accept", exact: true }).click();
     const d = await dialog(page, "milestone-ac-accept-dialog");
     await d.getByRole("radio", { name: "Accept with an exception" }).check();
     await d.getByLabel("Exception", { exact: true }).fill(EXCEPTION);

@@ -61,7 +61,9 @@ const written = (acceptanceWithdrawn: boolean) => ({
 
 async function editTo(statement: string) {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Edit ac-1' }));
+  // spec-608 t-1: Edit is on the row's ⋯ menu.
+  await user.click(screen.getByRole('button', { name: 'Actions for ac-1' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
   const box = screen.getByLabelText('Edit ac-1');
   await user.clear(box);
   await user.type(box, statement);
