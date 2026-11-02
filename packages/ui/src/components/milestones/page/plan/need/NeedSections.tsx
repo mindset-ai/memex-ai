@@ -15,13 +15,27 @@
 // plus "Start with a suggested section, or add your own." for someone who can. The chips
 // read as optional adds: dashed, with a "+ " the accessible name leaves out, so each
 // chip is still named for its section.
+//
+// spec-608 t-8 (dec-4): each section is edited in place, one at a time, at every stage
+// before Done. "Edit <title>" opens NeedSectionEditor where the card was; Save goes
+// through the generic section write (updateMilestoneNeedSection), then the page reloads
+// through `onChanged`, so Scope changes and the reasons banner show what the server
+// recorded. Nothing here decides whether an edit needs a reason: t-4's milestone hook
+// does. Until the reload lands, the section shows the text just saved.
+//
+// Done is read-only (dec-4 narrows spec-591 dec-9): no Edit and no chips. A visitor who
+// cannot write, and an archived milestone (spec-599 hands it over with canWrite off),
+// get neither either. The server refuses all of these on every route regardless.
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { MilestoneStage } from '@memex/shared';
 import type { MilestoneSection, NewMilestoneSection } from '../../../../../api/milestones';
+import { updateMilestoneNeedSection } from '../../../../../api/milestoneNeed';
 import type { DocSection } from '../../../../../api/types';
 import { SectionCard } from '../../../../SectionCard';
 import { Button } from '../../../../ui/Button';
 import { messageOf } from '../../messageOf';
+import { NeedSectionEditor } from './NeedSectionEditor';
 import { OWN_SECTION_TYPE, unusedSuggestions, type SuggestedSection } from './suggestedSections';
 
 export type NewNeedSection = NewMilestoneSection;
@@ -29,6 +43,10 @@ export type NewNeedSection = NewMilestoneSection;
 export interface NeedSectionsProps {
   sections: readonly MilestoneSection[];
   canWrite: boolean;
+  /** The milestone's stage: on Done the need is read-only. */
+  stage: MilestoneStage;
+  /** Reload the milestone after an edit, so Scope changes and the banner catch up. */
+  onChanged: () => void;
   /** Writes a new section on the milestone. Absent → no chips. */
   onAddSection?: (section: NewNeedSection) => Promise<void>;
 }
@@ -37,9 +55,38 @@ function asDocSection(s: MilestoneSection): DocSection {
   return { id: s.id, sectionType: s.sectionType, title: s.title, content: s.content, seq: s.seq, createdAt: '', updatedAt: '' };
 }
 
-export function NeedSections({ sections, canWrite, onAddSection }: NeedSectionsProps) {
+const sectionTitle = (s: MilestoneSection) => s.title || s.sectionType;
+
+export function NeedSections({ sections, canWrite, stage, onChanged, onAddSection }: NeedSectionsProps) {
   const [choice, setChoice] = useState<SuggestedSection | 'own' | null>(null);
-  const showChips = canWrite && onAddSection !== undefined;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ id: string; content: string } | null>(null);
+  const editable = canWrite && stage !== 'done';
+  const showChips = editable && onAddSection !== undefined;
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const returnFocusTo = useRef<string | null>(null);
+
+  // The reload brings the server's sections: they win over the text just saved.
+  useEffect(() => setSaved(null), [sections]);
+
+  // After Cancel or Save, focus goes back to the section's Edit.
+  useEffect(() => {
+    if (editingId !== null || returnFocusTo.current === null) return;
+    editButtons.current.get(returnFocusTo.current)?.focus();
+    returnFocusTo.current = null;
+  }, [editingId]);
+
+  const close = (id: string) => {
+    returnFocusTo.current = id;
+    setEditingId(null);
+  };
+
+  const save = async (id: string, content: string) => {
+    await updateMilestoneNeedSection(id, content);
+    setSaved({ id, content });
+    close(id);
+    onChanged();
+  };
 
   return (
     <div className="space-y-3" data-testid="milestone-need-sections">
@@ -48,16 +95,47 @@ export function NeedSections({ sections, canWrite, onAddSection }: NeedSectionsP
           {showChips ? 'Nothing written yet. Start with a suggested section, or add your own.' : 'Nothing written yet.'}
         </p>
       )}
-      {sections.map((s, i) => (
-        <SectionCard
-          key={s.id}
-          section={asDocSection(s)}
-          sectionNumber={i + 1}
-          canWrite={false}
-          canEdit={false}
-          chatFocus={false}
-        />
-      ))}
+      {sections.map((s, i) => {
+        const shown = saved?.id === s.id ? { ...s, content: saved.content } : s;
+        const title = sectionTitle(s);
+        return (
+          <div key={s.id} className="relative" data-testid={`milestone-need-section-${s.id}`}>
+            {editingId === s.id ? (
+              <NeedSectionEditor
+                sectionId={s.id}
+                title={title}
+                content={shown.content}
+                onSave={(content) => save(s.id, content)}
+                onCancel={() => close(s.id)}
+              />
+            ) : (
+              <>
+                <SectionCard
+                  section={asDocSection(shown)}
+                  sectionNumber={i + 1}
+                  canWrite={false}
+                  canEdit={false}
+                  chatFocus={false}
+                />
+                {editable && editingId === null && (
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      if (el) editButtons.current.set(s.id, el);
+                      else editButtons.current.delete(s.id);
+                    }}
+                    aria-label={`Edit ${title}`}
+                    onClick={() => setEditingId(s.id)}
+                    className="absolute right-5 top-5 rounded-sm px-1 text-xs font-medium text-accent hover:underline"
+                  >
+                    Edit
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
       {showChips && choice === null && <SectionChips sections={sections} onChoose={setChoice} />}
       {showChips && choice !== null && (
         <NewSectionForm choice={choice} onAdd={onAddSection} onDone={() => setChoice(null)} />

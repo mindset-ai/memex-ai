@@ -34,7 +34,14 @@ const section = (seq: number, sectionType: string, title: string, content: strin
 function renderNeed(props: Partial<React.ComponentProps<typeof NeedSections>> = {}) {
   return render(
     <MemoryRouter>
-      <NeedSections sections={[]} canWrite onAddSection={vi.fn().mockResolvedValue(undefined)} {...props} />
+      <NeedSections
+        sections={[]}
+        canWrite
+        stage="plan"
+        onChanged={vi.fn()}
+        onAddSection={vi.fn().mockResolvedValue(undefined)}
+        {...props}
+      />
     </MemoryRouter>,
   );
 }
