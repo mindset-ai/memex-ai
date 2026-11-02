@@ -64,12 +64,18 @@
 // imports it directly, and it reaches nothing that imports sections.ts, so no import cycle.
 
 import { and, eq } from "drizzle-orm";
-import { MILESTONE_ARCHIVED_CODE } from "@memex/shared";
 import { db, runWithMemexId, type Db } from "../../db/connection.js";
 import { documents, milestones, type DocSection, type MilestoneEventInsert } from "../../db/schema.js";
-import { ValidationError } from "../../types/errors.js";
 import type { ChangeKey, RequestCtx } from "../mutate.js";
-import { assertNotDone, eventRow, milestoneNotFound, resolveWriteActor, type Tx, type WriteActor } from "./write-context.js";
+import {
+  assertNotDone,
+  eventRow,
+  milestoneArchived,
+  milestoneNotFound,
+  resolveWriteActor,
+  type Tx,
+  type WriteActor,
+} from "./write-context.js";
 
 /** What a section write did, named in the history row (never its text). */
 export type NeedEditAction = "added" | "edited" | "retitled" | "deleted" | "restored" | "split";
@@ -123,9 +129,7 @@ async function openNeedEdit(tx: Tx, memexId: string, doc: NeedDoc, ctx: RequestC
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
     .where(ofThisMilestone);
   if (!m) throw milestoneNotFound(doc.handle);
-  if (m.archivedAt !== null) {
-    throw new ValidationError(`${m.handle} is archived. Restore it to change it.`, MILESTONE_ARCHIVED_CODE);
-  }
+  if (m.archivedAt !== null) throw milestoneArchived(m.handle);
   assertNotDone(m, "its need");
   if (m.stage === "plan") return NOTHING;
   const actor: WriteActor = await resolveWriteActor(ctx);

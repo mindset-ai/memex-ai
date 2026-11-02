@@ -16,8 +16,9 @@
 // neighbours at the drop point (archived milestones included, so keys never collide).
 // It never touches a Spec, and a move to where the milestone already sits writes nothing.
 // A Done milestone is never re-ranked (spec-591 dec-9), on the no-op path too: it keeps its
-// key while Done, so a reopen returns it to its place. The Memex's milestone-rank advisory lock is taken first, so
-// two re-ranks (or a re-rank and a create) never read the same neighbours.
+// key while Done, so a reopen returns it to its place. The Memex's milestone-rank advisory
+// lock is taken first, so no two of a re-rank, a create and a restore (spec-599) ever read
+// the same neighbours.
 //
 // ARCHIVE (spec-599) stamps the milestone's documents row (archived_at, reason, who), as
 // archiveDoc does for any document, archives its bound tag, and records `archived`, all in
@@ -29,8 +30,11 @@
 // RESTORE (spec-599 dec-5) is archive's inverse: it clears the documents row's archive
 // columns, restores the bound tag, and places the milestone at the BOTTOM of the ranking the
 // way createMilestone does (a new key below every milestone, under lockMilestoneRank), the
-// move recorded as `rank_changed` beside the `restored` row, both carrying the reason. It
-// never orders Specs (placeSpecs is std-55 cl-10's order of work, not the ranking).
+// move recorded as `rank_changed` beside the `restored` row, both carrying the reason. A
+// restored Done milestone takes the bottom key too but has no place in Priorities (Done
+// milestones are listed by done_at), so it records `restored` only: a rank_changed with no
+// position on either side would say nothing. It never orders Specs (placeSpecs is std-55
+// cl-10's order of work, not the ranking).
 //
 // LOCK ORDER (std-39 cl-2), stated once for both:
 //   archive: the milestone row (lockMilestone), then the tag row (archiveOrRestoreTagWithin).
@@ -384,18 +388,21 @@ export async function archiveMilestone(
         db.transaction(async (tx): Promise<MilestoneArchived> => {
           // The milestone row first (an archived one is refused here), then the tag row.
           const m = await lockMilestone(tx, memexId, handle);
-          const archivedAt = new Date();
+          // The database clock (now(), the transaction's start), the same instant the
+          // `archived` row's created_at defaults to, so the page's banner (archived_at) and
+          // the burn-up's Archived line (the event) always name the same day.
           const [row] = await tx
             .update(documents)
             .set({
-              archivedAt,
+              archivedAt: sql`now()`,
               archiveReason: why,
               archivedByUserId: actor.actorUserId,
               archivedByName: actor.actorName,
             })
             .where(and(eq(documents.id, m.id), eq(documents.memexId, memexId), sql`${documents.archivedAt} IS NULL`))
-            .returning({ id: documents.id });
+            .returning({ id: documents.id, archivedAt: documents.archivedAt });
           if (!row) throw milestoneArchived(m.handle);
+          const archivedAt = row.archivedAt as Date;
           await archiveOrRestoreTagWithin(tx, memexId, m.tagId, actor, "archive");
           await tx.insert(milestoneEvents).values(eventRow(memexId, m, actor, "archived", { to: { archivedAt }, reason: why }));
           return { id: m.id, handle: m.handle, archivedAt, tagId: m.tagId };
@@ -464,7 +471,9 @@ export async function restoreMilestone(
           const position = at < 0 ? null : at + 1;
           await tx.insert(milestoneEvents).values([
             eventRow(memexId, m, actor, "restored", { from: { archived: true }, to: { stage: m.stage }, reason: why }),
-            eventRow(memexId, m, actor, "rank_changed", { from: { position: null }, to: { position }, reason: why }),
+            ...(position === null
+              ? []
+              : [eventRow(memexId, m, actor, "rank_changed", { from: { position: null }, to: { position }, reason: why })]),
           ]);
           return { id: m.id, handle: m.handle, stage: m.stage, rankKey, position, tagId: m.tagId };
         }),

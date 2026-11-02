@@ -37,7 +37,7 @@ import { PLAIN_TEXT_CONTROL_CHARS } from "../issues.js";
 import { addSpecToMilestone, cleanMoveReason, findMilestone, type MilestoneHead } from "./membership.js";
 import { assertFromMilestonePage } from "./ac-write-context.js";
 import { assertMilestonesEnabled } from "./switch.js";
-import { resolveWriteActor } from "./write-context.js";
+import { milestoneArchived, resolveWriteActor } from "./write-context.js";
 
 /** A trimmed, non-blank, plain-text reason of at most `max` characters; refused otherwise. */
 export function requiredReason(raw: unknown, what: string, max: number): string {
@@ -80,9 +80,13 @@ async function stageOf(memexId: string, milestoneId: string): Promise<MilestoneS
   return row.stage;
 }
 
-/** The live milestone `handle` names, refused unless it is in Sign off. */
+/**
+ * The live milestone `handle` names, refused unless it is in Sign off. An archived one is
+ * refused as archived (spec-599 ac-17); an absent or other-Memex one is not found (std-7).
+ */
 export async function signOffMilestone(memexId: string, handle: string): Promise<MilestoneHead> {
-  const milestone = await findMilestone(memexId, handle);
+  const milestone = await findMilestone(memexId, handle, { includeArchived: true });
+  if (milestone.archived) throw milestoneArchived(milestone.handle);
   const stage = await stageOf(memexId, milestone.id);
   if (stage !== "sign_off") {
     throw new ConflictError(
@@ -211,6 +215,16 @@ export async function settleLeftoverSpec(
     // channel but the milestone page's too, before either write path runs.
     assertFromMilestonePage(actor, "Settling a leftover Spec");
     const actorCtx: RequestCtx = actor.actorName !== null ? { ...ctx, actorName: actor.actorName } : ctx;
+    // ARCHIVE RACE (spec-599 ac-17). This read is unlocked, so an archive of the milestone can
+    // commit before the write below. Each act's own history step closes what is left:
+    //   - won't do: recordSpecArchiveChange (archive-history.ts) locks the milestone's tag row
+    //     FOR SHARE, the row archiveMilestone writes in its transaction, and refuses a
+    //     `wont_do` archive of a Spec whose milestone is archived (milestoneArchived), so the
+    //     Spec's archive rolls back with it;
+    //   - move: nothing to close. The move takes the Spec out of this milestone, which is
+    //     exactly what removing an archived milestone's tag from a Spec does on any route, and
+    //     that removal is allowed and recorded as spec_left (spec-599 dec-1), as leaving a Done
+    //     milestone is (spec-591 dec-9). The destination is re-checked by the tag service.
     const milestone = await signOffMilestone(memexId, handle);
     const spec = await memberSpec(memexId, milestone, specHandle);
     if (spec.status === "done") {

@@ -36,8 +36,9 @@
 // and the one event still goes out, as rankMilestone's does.
 //
 // TENANCY (std-7, std-36). Runs under the named Memex's RLS context, and every statement
-// also filters on memex_id. The Milestones switch is checked first. An absent, archived
-// or other Memex's milestone is the same `Milestone ms-N not found`.
+// also filters on memex_id. The Milestones switch is checked first. An absent or other
+// Memex's milestone is the same `Milestone ms-N not found`; an archived one is refused as
+// archived (MILESTONE_ARCHIVED_CODE, spec-599 ac-17).
 //
 // LOCKS (std-39 cl-2, cl-8). Inside the transaction, in this order: the Memex's tag-scope
 // advisory lock SHARED, then the milestone row (FOR NO KEY UPDATE, spec-591: Mark done
@@ -248,9 +249,9 @@ function narrativeOf(ms: string, moved: readonly string[]): string {
 /**
  * Re-order a milestone's not-Done Specs within the board places they already hold.
  * `specHandles` is the full new list. Throws ValidationError for a list that is not
- * exactly those Specs (showing the current list), NotFoundError for a milestone that is
- * absent, archived or another Memex's, and the Milestones-off refusal while the switch
- * is off. Never refuses because of keys.
+ * exactly those Specs (showing the current list) or an archived milestone (spec-599),
+ * NotFoundError for a milestone that is absent or another Memex's, and the Milestones-off
+ * refusal while the switch is off. Never refuses because of keys.
  */
 export async function reorderMilestoneSpecs(
   ctx: RequestCtx,

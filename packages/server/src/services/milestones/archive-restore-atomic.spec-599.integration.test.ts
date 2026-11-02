@@ -15,7 +15,10 @@ import { db } from "../../db/connection.js";
 import { documents, milestoneEvents, milestones, tags } from "../../db/schema.js";
 import type { RequestCtx } from "../mutate.js";
 
-const injected = vi.hoisted(() => ({ failNext: false, calls: 0 }));
+// failNext: throw INSTEAD of the tag step (it never writes). failAfterNext: run the real tag
+// step (its UPDATE lands in the transaction), THEN throw, so the rollback must undo a tag
+// write that really happened.
+const injected = vi.hoisted(() => ({ failNext: false, failAfterNext: false, calls: 0 }));
 
 vi.mock("../tag-archive.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../tag-archive.js")>();
@@ -27,7 +30,13 @@ vi.mock("../tag-archive.js", async (importOriginal) => {
         injected.failNext = false;
         throw new Error("injected: the tag step failed");
       }
-      return real.archiveOrRestoreTagWithin(...args);
+      const result = await real.archiveOrRestoreTagWithin(...args);
+      if (injected.failAfterNext) {
+        injected.failAfterNext = false;
+        if (!result.changed) throw new Error("injected: expected the real tag step to write");
+        throw new Error("injected: failed after the tag step wrote");
+      }
+      return result;
     },
   };
 });
@@ -97,5 +106,30 @@ describe("spec-599 t-2: archive and restore are one transaction with the tag (ac
     const [tag] = await db.select().from(tags).where(eq(tags.id, ms.tagId));
     expect(doc.archivedAt).toBeNull();
     expect(tag.archivedAt).toBeNull();
+  });
+
+  it("a failure AFTER the tag step wrote rolls back the tag too: archive leaves the tag live, its stamps clear", async () => {
+    tagAc(AC18);
+    const ms = await seedAcceptanceMilestone(fx, "atom-a2");
+    const before = await state(ms);
+    injected.failAfterNext = true;
+    await expect(archiveMilestone(ctx, fx.memexId, ms.handle, "Parked")).rejects.toThrow("injected: failed after the tag step wrote");
+    expect(await state(ms)).toBe(before);
+    const [tag] = await db.select().from(tags).where(eq(tags.id, ms.tagId));
+    expect(tag).toMatchObject({ archivedAt: null, archivedByUserId: null, archivedByName: null });
+  });
+
+  it("a failure AFTER the tag step wrote rolls back the tag too: restore leaves the tag archived, its stamps kept", async () => {
+    tagAc(AC18);
+    const ms = await seedAcceptanceMilestone(fx, "atom-r2");
+    await archiveMilestone(ctx, fx.memexId, ms.handle, "Parked");
+    const [archivedTag] = await db.select().from(tags).where(eq(tags.id, ms.tagId));
+    const before = await state(ms);
+    injected.failAfterNext = true;
+    await expect(restoreMilestone(ctx, fx.memexId, ms.handle, "Back")).rejects.toThrow("injected: failed after the tag step wrote");
+    expect(await state(ms)).toBe(before);
+    const [tag] = await db.select().from(tags).where(eq(tags.id, ms.tagId));
+    expect(tag.archivedAt).toEqual(archivedTag.archivedAt);
+    expect(tag).toMatchObject({ archivedByUserId: fx.actor.id, archivedByName: fx.actor.name });
   });
 });

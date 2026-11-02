@@ -58,6 +58,9 @@
 //      archive on it; a create that starts after waits for this commit and reads the
 //      Spec as archived. Either way the history has no gap. Shared, so two archives, or
 //      an archive and a tag apply, never wait on each other.
+//   3. a won't do only (spec-599 ac-17): the bound tags' rows FOR SHARE, in id order, the
+//      lock a tag apply takes after the tag-scope lock, so a milestone archive in flight
+//      (which writes its tag's row) is serialised against it (refuseWontDoOnArchived).
 //   The INSERT's FK checks take KEY SHARE on the milestone's documents and milestones
 //   rows, compatible with the FOR NO KEY UPDATE every milestone write takes. No cycle:
 //   nothing takes the tag-scope lock and then a Spec row this transaction holds.
@@ -69,11 +72,12 @@
 // services/documents.ts imports it directly, and it reaches nothing that imports
 // documents.ts, so no import cycle.
 
+import { and, eq, inArray } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { milestoneEvents } from "../../db/schema.js";
+import { milestoneEvents, tags } from "../../db/schema.js";
 import type { ChangeKey, RequestCtx } from "../mutate.js";
-import { bindingsOfSpec, lockTagScopeShared } from "./tag-binding.js";
-import { eventRow, type Tx } from "./write-context.js";
+import { bindingsOfSpec, lockTagScopeShared, type BoundMilestone } from "./tag-binding.js";
+import { eventRow, milestoneArchived, type Tx } from "./write-context.js";
 
 /** How a Spec was archived: the generic archive (Spec page, Specs list) or won't do. */
 export type ArchiveVia = "archive" | "wont_do";
@@ -120,6 +124,38 @@ export async function archiveChangeKeys(
 }
 
 /**
+ * spec-599 ac-17: won't do is a sign-off act on the milestone, so it is refused once the
+ * milestone is archived, even when the archive committed after settleLeftoverSpec's
+ * unlocked read. The bound tags' rows are locked FOR SHARE, in id order: archiveMilestone
+ * writes its tag's row (FOR NO KEY UPDATE) in the archive's own transaction, so an archive
+ * in flight commits first and the fresh read below sees it, or starts after and waits for
+ * this commit. Same order as a tag apply (the Spec row, the tag-scope lock SHARED, then the
+ * tag row FOR SHARE), and nothing locks a tag row and then a Spec row or the tag-scope lock,
+ * so no cycle (std-39 cl-2). A generic archive (`via: 'archive'`) is not a milestone write
+ * and is still recorded on an archived milestone (the contract above).
+ */
+async function refuseWontDoOnArchived(
+  tx: Tx,
+  memexId: string,
+  specId: string,
+  seen: readonly BoundMilestone[],
+): Promise<readonly BoundMilestone[]> {
+  const tagIds = [...new Set(seen.map((b) => b.tagId))].sort();
+  if (tagIds.length > 0) {
+    await tx
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.memexId, memexId), inArray(tags.id, tagIds)))
+      .orderBy(tags.id)
+      .for("share");
+  }
+  const bound = await bindingsOfSpec(tx, memexId, specId);
+  const archived = bound.find((b) => b.archived);
+  if (archived) throw milestoneArchived(archived.handle);
+  return bound;
+}
+
+/**
  * Record a member Spec's archive or restore in its milestones' history, in the caller's
  * transaction (see the contract above).
  */
@@ -129,8 +165,11 @@ export async function recordSpecArchiveChange(
 ): Promise<readonly ArchiveRecordedFor[]> {
   if (record.doc.docType !== "spec") return [];
   await lockTagScopeShared(tx, record.memexId);
-  const bound: readonly ArchiveRecordedFor[] = await bindingsOfSpec(tx, record.memexId, record.doc.id);
+  let bound: readonly BoundMilestone[] = await bindingsOfSpec(tx, record.memexId, record.doc.id);
   if (bound.length === 0) return [];
+  if (record.change.kind === "archived" && record.change.via === "wont_do") {
+    bound = await refuseWontDoOnArchived(tx, record.memexId, record.doc.id, bound);
+  }
   if (!record.ctx.channel) {
     // Thrown inside the transaction, so the archive rolls back with it: an unattributed
     // history row is a defect, never a silent 'server' (std-32), as in recordScopeChange.

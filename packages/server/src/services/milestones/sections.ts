@@ -25,6 +25,7 @@ import { addSection } from "../sections.js";
 import { validateSectionContent, validateSectionTitle } from "./input.js";
 import { findMilestone } from "./membership.js";
 import { assertMilestonesEnabled } from "./switch.js";
+import { milestoneArchived } from "./write-context.js";
 
 const SUGGESTED_KEYS: readonly string[] = MILESTONE_SUGGESTED_SECTIONS.map((s) => s.sectionType);
 const ALLOWED_KEYS: readonly string[] = [...SUGGESTED_KEYS, MILESTONE_OWN_SECTION_TYPE];
@@ -62,7 +63,11 @@ export async function addMilestoneSection(
   const content = validateSectionContent(input.content);
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
-    const milestone = await findMilestone(memexId, milestoneHandle);
+    // spec-599 ac-17: an archived milestone's need is read-only, said as such (std-7: an
+    // absent or other-Memex handle stays not-found). need-edits.ts re-checks it under the
+    // milestone's lock inside addSection, so an archive racing this read is refused too.
+    const milestone = await findMilestone(memexId, milestoneHandle, { includeArchived: true });
+    if (milestone.archived) throw milestoneArchived(milestone.handle);
     const rows = await db
       .select({ sectionType: docSections.sectionType, status: docSections.status })
       .from(docSections)

@@ -70,6 +70,10 @@ export function milestoneNotFound(handle: string): NotFoundError {
  * says how to change it: a 400 with MILESTONE_ARCHIVED_CODE, the words need-edits.ts's need
  * refusal uses. An absent handle, or another Memex's, stays the plain not-found (std-7): the
  * lookups are scoped by the Memex, so another Memex's archived milestone is simply absent.
+ *
+ * A 400 (ValidationError), unlike assertNotDone's 409 (ConflictError, MILESTONE_DONE_CODE):
+ * the archived refusal was already a shipped 400 (pause.ts, need-edits.ts, the routes' and
+ * the UI's mapping), so every archived refusal keeps that status. Surfaces map both by code.
  */
 export function milestoneArchived(handle: string): ValidationError {
   return new ValidationError(`${handle} is archived. Restore it to change it.`, MILESTONE_ARCHIVED_CODE);

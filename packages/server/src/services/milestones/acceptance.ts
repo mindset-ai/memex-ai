@@ -21,8 +21,8 @@
 // MCP included, recorded with that channel. Accepting again still needs a person here.
 //
 // REFUSED, before anything is written (std-53: validation hoisted): invalid input; the
-// switch off; a milestone that is absent, archived or another Memex's, or an AC it lacks
-// (std-7: one not-found); a Done milestone (assertNotDone, dec-9); accepting an AC that
+// switch off; a milestone that is absent or another Memex's, or an AC it lacks (std-7: one
+// not-found); an archived milestone (MILESTONE_ARCHIVED_CODE, spec-599); a Done milestone (assertNotDone, dec-9); accepting an AC that
 // is already accepted (withdraw it first, so each acceptance is its own history row); and
 // withdrawing one that is not.
 //

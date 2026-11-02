@@ -22,13 +22,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { MILESTONE_ARCHIVED_CODE } from "@memex/shared";
+import { MILESTONE_ARCHIVED_CODE, MILESTONE_OWN_SECTION_TYPE } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import { documentTags, documents, milestoneAcs, milestoneEvents, milestones, tags } from "../../db/schema.js";
 import { NotFoundError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import {
   addMilestoneAc,
+  addMilestoneSection,
   archiveMilestone,
   changeMilestoneStage,
   createMilestone,
@@ -44,6 +45,8 @@ import {
   reorderMilestoneSpecs,
   restoreMilestone,
   setMilestoneAcAcceptance,
+  settleIssue,
+  settleLeftoverSpec,
   startMilestone,
   updateMilestone,
 } from "./index.js";
@@ -160,6 +163,7 @@ describe("spec-599 t-2: archive and restore at every stage, the tag with it (ac-
       tagAc(AC(1));
       tagAc(AC(2));
       tagAc(AC(5));
+      tagAc(AC(10));
       const ms = await milestoneAt(stage);
       const historyBefore = await events(ms);
 
@@ -179,6 +183,8 @@ describe("spec-599 t-2: archive and restore at every stage, the tag with it (ac-
       const afterArchive = await events(ms);
       const archivedRow = afterArchive.find((e) => e.kind === "archived");
       expect(archivedRow).toMatchObject({ reason: REASON, actorUserId: fx.actor.id, actorName: fx.actor.name, channel: "rest_ui" });
+      // One clock: the banner's archived_at and the burn-up's Archived line (the event) agree.
+      expect(doc.archivedAt).toEqual(archivedRow?.createdAt);
       // The stage is untouched, and the Specs keep the tag.
       const [m] = await db.select().from(milestones).where(eq(milestones.documentId, ms.milestoneId));
       expect(m.stage).toBe(stage);
@@ -194,10 +200,11 @@ describe("spec-599 t-2: archive and restore at every stage, the tag with it (ac-
       expect(await db.select().from(documentTags).where(eq(documentTags.tagId, ms.tagId))).toHaveLength(1);
 
       // The history is kept whole: every row from before is still there, then archived,
-      // restored and rank_changed, each attributed.
+      // restored and (unless Done, which has no place in Priorities) rank_changed.
       const history = await events(ms);
       expect(history.map((e) => e.id)).toEqual(expect.arrayContaining(historyBefore.map((e) => e.id)));
-      expect(history).toHaveLength(historyBefore.length + 3);
+      const added = history.slice(historyBefore.length).map((e) => e.kind).sort();
+      expect(added).toEqual(stage === "done" ? ["archived", "restored"] : ["archived", "rank_changed", "restored"]);
       const restoredRow = history.find((e) => e.kind === "restored");
       expect(restoredRow).toMatchObject({
         reason: "Back on the roadmap",
@@ -251,12 +258,13 @@ describe("spec-599 t-2: restore lands at the bottom of the ranking (ac-13)", () 
     expect((await listMilestones(memex.memexId)).map((m) => m.handle)).toEqual([first.handle, second.handle, third.handle]);
   });
 
-  it("a restored Done milestone gets the bottom key too, with no Priorities position", async () => {
+  it("a restored Done milestone gets the bottom key too, with no Priorities position and no rank row", async () => {
     tagAc(AC(13));
     const ms = await milestoneAt("done");
     await archiveMilestone(ctx, fx.memexId, ms.handle, REASON);
     const restored = await restoreMilestone(ctx, fx.memexId, ms.handle, "Record wanted back");
     expect(restored.position).toBeNull();
+    expect((await events(ms)).filter((e) => e.kind === "rank_changed")).toEqual([]);
     const [mine] = await db.select({ key: milestones.rankKey }).from(milestones).where(eq(milestones.documentId, ms.milestoneId));
     const all = await db.select({ key: milestones.rankKey }).from(milestones).where(eq(milestones.memexId, fx.memexId));
     expect(all.every((r) => Buffer.compare(Buffer.from(r.key), Buffer.from(mine.key)) <= 0)).toBe(true);
@@ -288,6 +296,10 @@ describe("spec-599 t-2: an archived milestone is read-only (ac-17)", () => {
       ["pause", () => pauseMilestone(fx.memexId, h, { reason: "Waiting on legal" }, ctx)],
       ["start", () => startMilestone(ctx, fx.memexId, h)],
       ["archive again", () => archiveMilestone(ctx, fx.memexId, h, "Twice")],
+      ["need section", () => addMilestoneSection(ctx, fx.memexId, h, { sectionType: MILESTONE_OWN_SECTION_TYPE, title: "Risks", content: "None" })],
+      ["leftover: won't do", () => settleLeftoverSpec(ctx, fx.memexId, h, ms.member.handle, { wontDo: { reason: "Dropped" } })],
+      ["leftover: move", () => settleLeftoverSpec(ctx, fx.memexId, h, ms.member.handle, { moveTo: { milestone: "ms-1", reason: "Fits there" } })],
+      ["issue settle", () => settleIssue(ctx, fx.memexId, h, { spec: ms.member.handle, issue: "issue-1" }, { wontFix: { reason: "Not needed" } })],
     ];
     for (const [what, write] of writes) {
       const err = await refusal(write());
@@ -400,40 +412,103 @@ describe("spec-599 t-2: archived reads (ac-5, ac-19)", () => {
   });
 });
 
+// ── lock order and the leftover race ───────────────────────────────────────
+
+type Holder = { pid: number; release: () => void; done: Promise<void> };
+
+/** A transaction that runs `take` (its locks), reports its backend pid, and holds until released. */
+async function hold(take: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<unknown>): Promise<Holder> {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let ready: (pid: number) => void = () => {};
+  const isReady = new Promise<number>((r) => (ready = r));
+  const done = db.transaction(async (tx) => {
+    const [{ pid }] = (await tx.execute(sql`SELECT pg_backend_pid() AS pid`)) as unknown as Array<{ pid: number }>;
+    await take(tx);
+    ready(pid);
+    await held;
+  });
+  return { pid: await isReady, release, done };
+}
+
+/** The backend in THIS test database that `holder` blocks, once one is (polled, 5s cap). */
+async function blockedBy(holderPid: number): Promise<number | null> {
+  for (let i = 0; i < 250; i += 1) {
+    const rows = (await db.execute(
+      sql`SELECT pid FROM pg_stat_activity
+           WHERE datname = current_database() AND ${holderPid}::int = ANY(pg_blocking_pids(pid))`,
+    )) as unknown as Array<{ pid: number }>;
+    if (rows.length > 0) return rows[0].pid;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return null;
+}
+
+/** True when a third transaction can lock the tag row at once (no one holds it). */
+async function tagRowFree(tagId: string): Promise<boolean> {
+  return db
+    .transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '200ms'`);
+      await tx.select({ id: tags.id }).from(tags).where(eq(tags.id, tagId)).for("no key update");
+      return true;
+    })
+    .catch(() => false);
+}
+
 describe("spec-599 t-2: the milestone row is locked before the tag row (ac-18)", () => {
-  it("an archive queued on the milestone row holds no lock on the tag row", async () => {
+  it("archive: queued on the milestone row, it holds no lock on the tag row", async () => {
     tagAc(AC(18));
     const ms = await milestoneAt("in_progress");
-    let release: () => void = () => {};
-    const held = new Promise<void>((r) => (release = r));
-    let locked: () => void = () => {};
-    const isLocked = new Promise<void>((r) => (locked = r));
-    // A holder takes the milestones row as every milestone write does, and keeps it.
-    const holder = db.transaction(async (tx) => {
-      await tx.select().from(milestones).where(eq(milestones.documentId, ms.milestoneId)).for("no key update");
-      locked();
-      await held;
-    });
-    await isLocked;
+    const holder = await hold((tx) => tx.select().from(milestones).where(eq(milestones.documentId, ms.milestoneId)).for("no key update"));
     const archive = archiveMilestone(ctx, fx.memexId, ms.handle, REASON);
-    // Wait until the archive is queued on the milestone row.
-    for (let i = 0; i < 100; i += 1) {
-      const waiting = (await db.execute(
-        sql`SELECT count(*)::int AS n FROM pg_stat_activity
-             WHERE wait_event_type = 'Lock' AND query ILIKE '%no key update of "milestones"%'`,
-      )) as unknown as Array<{ n: number }>;
-      if (waiting[0]?.n > 0) break;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    // The tag row is free: a third transaction locks it without waiting.
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL lock_timeout = '200ms'`);
-      const rows = await tx.select().from(tags).where(eq(tags.id, ms.tagId)).for("no key update");
-      expect(rows).toHaveLength(1);
-    });
-    release();
-    await holder;
+    const waiter = await blockedBy(holder.pid);
+    expect(waiter, "the archive waits on the holder's milestone row").not.toBeNull();
+    expect(await tagRowFree(ms.tagId)).toBe(true);
+    holder.release();
+    await holder.done;
     await archive;
     expect((await tagRow(ms)).archivedAt).not.toBeNull();
+  });
+
+  it("restore: the rank lock first, then the milestone row; the tag row is untouched while it waits", async () => {
+    tagAc(AC(18));
+    const ms = await milestoneAt("in_progress");
+    await archiveMilestone(ctx, fx.memexId, ms.handle, REASON);
+    const holder = await hold((tx) => tx.select().from(milestones).where(eq(milestones.documentId, ms.milestoneId)).for("no key update"));
+    const restore = restoreMilestone(ctx, fx.memexId, ms.handle, "Back");
+    const waiter = await blockedBy(holder.pid);
+    expect(waiter, "the restore waits on the holder's milestone row").not.toBeNull();
+    const advisory = (await db.execute(
+      sql`SELECT count(*)::int AS n FROM pg_locks WHERE pid = ${waiter as number}::int AND locktype = 'advisory' AND granted`,
+    )) as unknown as Array<{ n: number }>;
+    expect(advisory[0].n, "the milestone-rank lock is already held").toBeGreaterThan(0);
+    expect(await tagRowFree(ms.tagId)).toBe(true);
+    holder.release();
+    await holder.done;
+    await restore;
+    expect((await tagRow(ms)).archivedAt).toBeNull();
+  });
+});
+
+describe("spec-599 t-2: a leftover's won't do can't land on a just-archived milestone (ac-17)", () => {
+  it("an archive committing after the leftover's read refuses the won't do, writing nothing", async () => {
+    tagAc(AC(17));
+    const ms = await milestoneAt("sign_off");
+    // Hold the leftover Spec's row, so the won't do passes its unlocked read and then waits.
+    const holder = await hold((tx) => tx.select().from(documents).where(eq(documents.id, ms.member.id)).for("update"));
+    const settle = settleLeftoverSpec(ctx, fx.memexId, ms.handle, ms.member.handle, { wontDo: { reason: "Dropped" } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(await blockedBy(holder.pid), "the won't do waits on the Spec row").not.toBeNull();
+    // The milestone is archived meanwhile (it touches no Spec row), then the Spec is let go.
+    await archiveMilestone(ctx, fx.memexId, ms.handle, REASON);
+    holder.release();
+    await holder.done;
+
+    expect(await settle).toMatchObject({ code: MILESTONE_ARCHIVED_CODE, message: archivedWords(ms.handle) });
+    const [spec] = await db.select().from(documents).where(eq(documents.id, ms.member.id));
+    expect(spec.archivedAt).toBeNull();
+    expect((await events(ms)).filter((e) => e.kind === "spec_archived")).toEqual([]);
   });
 });
