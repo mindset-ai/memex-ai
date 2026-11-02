@@ -478,15 +478,21 @@ const PENDING_WHAT: Readonly<Record<PendingChangeKind, string>> = {
   spec_left: "left the milestone",
   spec_joined: "joined the milestone",
   spec_archived: "was archived",
+  // spec-608 dec-4: a need section edited after Start; the line names the section, not a Spec.
+  need_edited: "was edited",
 };
 
 /** What a pending change did, in the words the block and the `reason` verb's reply share. */
 export const pendingWhat = (kind: PendingChangeKind): string => PENDING_WHAT[kind];
 
-/** One pending change: its Spec (by ref; by handle once deleted), what happened, who, how and when. */
+/** One pending change: its Spec (by ref; by handle once deleted) or need section (by title), what happened, who, how and when. */
 function pendingLine(slugs: Slugs, p: PendingChange): string {
-  const spec = p.specId ? `ref: ${specRefOf(slugs, p.specHandle)}` : `${p.specHandle} (a deleted Spec)`;
-  return `- ${spec} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
+  const what = p.section
+    ? `need section ${quoted(p.section.title)}`
+    : p.specId
+      ? `ref: ${specRefOf(slugs, p.specHandle)}`
+      : `${p.specHandle} (a deleted Spec)`;
+  return `- ${what} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
 }
 
 /** The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id (std-10). */
