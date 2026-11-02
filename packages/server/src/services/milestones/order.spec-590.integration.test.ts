@@ -337,10 +337,10 @@ describe("reorderMilestoneSpecs — not found", () => {
       handles([other.before, other.m1, other.m2, other.between, other.done, other.m3, other.m4, other.after]),
     );
 
-    await archiveMilestone(s.mctx, s.memex.memexId, s.ms.handle);
+    await archiveMilestone(s.mctx, s.memex.memexId, s.ms.handle, "Archived in a test");
+    // spec-599 ac-17: the caller can read this Memex, so an archived milestone says so.
     const archived = await refusal(reorderMilestoneSpecs(s.mctx, s.memex.memexId, s.ms.handle, list));
-    expect(archived).toBeInstanceOf(NotFoundError);
-    expect(archived.message).toBe(`Milestone ${s.ms.handle} not found`);
+    expect(archived).toMatchObject({ code: "milestone_archived", message: `${s.ms.handle} is archived. Restore it to change it.` });
   });
 
   it("is refused with the Milestones-off sentence while the switch is off, writing nothing", async () => {

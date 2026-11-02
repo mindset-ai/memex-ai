@@ -85,7 +85,7 @@ beforeAll(async () => {
   await rankMilestone(ctx, fx.memexId, second.handle, { top: true });
   // Not an adoption event: emitted on the bus, never whitelisted.
   await updateMilestone(ctx, fx.memexId, second.handle, { title: `${TITLE} renamed` });
-  await archiveMilestone(ctx, fx.memexId, first.handle);
+  await archiveMilestone(ctx, fx.memexId, first.handle, "Archived in a test");
 });
 
 afterAll(async () => {

@@ -83,7 +83,7 @@ describe("boundMilestoneFor", () => {
     tagAc(AC(44));
     const a = await bound();
     const b = await bound();
-    await archiveMilestone(ctx, fx.memexId, b.ms.handle);
+    await archiveMilestone(ctx, fx.memexId, b.ms.handle, "Archived in a test");
     const loose = await seedTag(fx.memexId, `loose-${++valueSeq}`);
 
     const map = await boundMilestoneFor(fx.memexId, [a.tag.id, b.tag.id, loose]);
@@ -218,7 +218,7 @@ describe("assertTagChangeAllowed", () => {
     tagAc(AC(44));
     const live = await bound();
     const parked = await bound();
-    await archiveMilestone(ctx, fx.memexId, parked.ms.handle);
+    await archiveMilestone(ctx, fx.memexId, parked.ms.handle, "Archived in a test");
     for (const { ms, tag } of [live, parked]) {
       const err = await refusal(assertTagChangeAllowed(tag, { kind: "delete" }));
       expect(err).toBeInstanceOf(ValidationError);

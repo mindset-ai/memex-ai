@@ -326,11 +326,11 @@ describe("update", () => {
     }
   });
 
-  it("refuses an archived milestone as not found", async () => {
+  it("refuses an archived milestone as archived (spec-599 ac-17)", async () => {
     tagAc(AC(2));
     const ms = await newMilestone();
-    await archiveMilestone(ctx, fx.memexId, ms.handle);
-    expect(await refusal(updateMilestone(ctx, fx.memexId, ms.handle, { title: "x" }))).toBeInstanceOf(NotFoundError);
+    await archiveMilestone(ctx, fx.memexId, ms.handle, "Archived in a test");
+    expect(await refusal(updateMilestone(ctx, fx.memexId, ms.handle, { title: "x" }))).toMatchObject({ code: "milestone_archived", message: `${ms.handle} is archived. Restore it to change it.` });
   });
 });
 
@@ -695,7 +695,7 @@ describe("archive", () => {
     expect(captured.filter((e) => e.entity === "milestone").map((e) => [e.action, e.docId])).toEqual([
       ["archived", ms.id],
     ]);
-    expect(await refusal(archiveMilestone(ctx, fx.memexId, ms.handle))).toBeInstanceOf(NotFoundError);
+    expect(await refusal(archiveMilestone(ctx, fx.memexId, ms.handle, "Archived in a test"))).toMatchObject({ code: "milestone_archived", message: `${ms.handle} is archived. Restore it to change it.` });
   });
 });
 
@@ -718,7 +718,7 @@ describe("tenancy", () => {
       () => addMilestoneAc(emptyCtx, empty.memexId, theirs.handle, "Mine"),
       () => rankMilestone(emptyCtx, empty.memexId, theirs.handle, { top: true }),
       () => startMilestone(emptyCtx, empty.memexId, theirs.handle),
-      () => archiveMilestone(emptyCtx, empty.memexId, theirs.handle),
+      () => archiveMilestone(emptyCtx, empty.memexId, theirs.handle, "Archived in a test"),
     ];
     for (const write of writes) {
       expect(await refusal(write())).toBeInstanceOf(NotFoundError);

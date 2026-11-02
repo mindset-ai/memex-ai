@@ -95,7 +95,7 @@ describe("milestone writes under memex_app", () => {
     const started = await startMilestone(ctxA, a.memexId, first.handle);
     expect(started.originalPlan.specs.map((s) => s.handle)).toEqual([spec.handle]);
     await rankMilestone(ctxA, a.memexId, second.handle, { top: true });
-    await archiveMilestone(ctxA, a.memexId, second.handle);
+    await archiveMilestone(ctxA, a.memexId, second.handle, "Archived in a test");
 
     const bound = await boundMilestoneFor(a.memexId, [tagId]);
     expect(bound.get(tagId)?.handle).toBe(first.handle);

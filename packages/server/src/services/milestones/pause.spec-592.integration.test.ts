@@ -607,9 +607,9 @@ describe("a pause beside the stage (ac-19)", () => {
     expect(await snapshot(a.memexId, ms)).toEqual(before);
   });
 
-  // spec-603 t-8 (spec-592 issue-4): a milestone has no restore, so the refusal never says
-  // "Restore it first" — it says why, and nothing a person cannot do.
-  it("refuses to pause an archived milestone, saying an archive is kept as it is, writing nothing", async () => {
+  // spec-599 ac-17: an archived milestone can be restored now, so the refusal is every
+  // milestone write's: "ms-N is archived. Restore it to change it."
+  it("refuses to pause an archived milestone with the archived words, writing nothing", async () => {
     tagAc(AC(19));
     const ms = await milestone({ count: 1 });
     await archiveMilestone(ctx, a.memexId, ms.handle, "Superseded");
@@ -617,8 +617,7 @@ describe("a pause beside the stage (ac-19)", () => {
     const err = await pauseMilestone(a.memexId, ms.handle, { reason: REASON }, ctx).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).code).toBe(MILESTONE_ARCHIVED_CODE);
-    expect((err as Error).message).toMatch(/is archived[\s\S]*kept as it was/);
-    expect((err as Error).message).not.toMatch(/Restore/);
+    expect((err as Error).message).toBe(`${ms.handle} is archived. Restore it to change it.`);
     expect(await snapshot(a.memexId, ms)).toEqual(before);
   });
 

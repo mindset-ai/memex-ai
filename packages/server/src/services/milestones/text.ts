@@ -331,6 +331,29 @@ export function milestonePauseText(pause: { at: Date; byName: string | null; rea
   return `Paused ${formatShortDate(pause.at, now)}${by}${why}`;
 }
 
+/**
+ * spec-599 dec-4: an archived milestone's line, "Archived 14 Oct by <name>: <reason>" (the
+ * banner on its page and its row in the Archived view). The year only outside `now`'s UTC
+ * year; "by <name>" only when a name is recorded, ": <reason>" only when a reason is (a
+ * milestone archived before spec-599 may have none).
+ */
+export function milestoneArchiveText(archive: { at: Date; byName: string | null; reason: string | null }, now: Date): string {
+  const by = archive.byName ? ` by ${archive.byName}` : "";
+  const why = archive.reason ? `: ${archive.reason}` : "";
+  return `Archived ${formatShortDate(archive.at, now)}${by}${why}`;
+}
+
+/**
+ * spec-599 dec-4: the Target tile of a milestone archived while started, "Archived 3 days
+ * before target" / "Archived 1 day after target" / "Archived on its target date", in whole
+ * UTC calendar days (spec-590 dec-6), as doneHeadline words a delivery.
+ */
+export function archivedAgainstTargetText(targetDate: string, archivedAt: Date): string {
+  const d = daysToTarget(targetDate, archivedAt);
+  if (d === 0) return "Archived on its target date";
+  return `Archived ${plural(Math.abs(d), "day", "days")} ${d > 0 ? "before" : "after"} target`;
+}
+
 export type OutOfScopeKind = "wont_do" | "archived" | "moved" | "removed";
 
 /**

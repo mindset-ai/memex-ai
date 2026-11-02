@@ -39,7 +39,7 @@
 import type { MilestoneOriginalPlan, MilestoneStage } from "../../db/schema.js";
 import type { PhaseValue } from "./phase-history.js";
 import { computeMilestoneTime, pauseIntervalsOf } from "./done-record.js";
-import { daysToTarget } from "./text.js";
+import { archivedAgainstTargetText, daysToTarget } from "./text.js";
 
 const DAY_MS = 86_400_000;
 
@@ -75,6 +75,10 @@ export const BURNUP_EVENT_KINDS = [
   "paused",
   "unpaused",
   "stage_changed",
+  // spec-599 (ac-19): the milestone's own archive and restore, read whatever their date, so
+  // the Archived line and tile are derived on read and a restore clears them.
+  "archived",
+  "restored",
 ] as const;
 export type BurnupEventKind = (typeof BURNUP_EVENT_KINDS)[number];
 
@@ -184,13 +188,31 @@ export interface BurnupSpecTimeline extends BurnupSpecRef {
   readonly daysByPhase: Readonly<Record<string, number>>;
 }
 
+/**
+ * spec-599 dec-4 (ac-19): the milestone is archived now. Its latest `archived` row with no
+ * `restored` row after it; the series stops there (the "Archived" line).
+ */
+export interface BurnupArchived {
+  readonly at: Date;
+  /** The Archived line's day, YYYY-MM-DD (UTC). */
+  readonly date: string;
+  readonly byName: string | null;
+  readonly reason: string | null;
+  /** Whole UTC days from the archive day to the target: positive before, negative after; null with no target. */
+  readonly daysBeforeTarget: number | null;
+  /** The Target tile: "Archived 3 days before target" (archivedAgainstTargetText); null with no target. */
+  readonly targetText: string | null;
+}
+
 export interface MilestoneBurnup {
   readonly handle: string;
   readonly stage: MilestoneStage;
   readonly startedAt: Date;
   readonly doneAt: Date | null;
-  /** The instant the last point is read at: done_at for a Done milestone, else now. */
+  /** The instant the last point is read at: done_at for a Done milestone, else now; never after an archive. */
   readonly until: Date;
+  /** spec-599: the archive the series stops at, while the milestone is archived; null otherwise. */
+  readonly archived: BurnupArchived | null;
   /** The chart's x-axis: Start's day → the later of today and the target (Done: done_at's day). */
   readonly range: { readonly start: string; readonly end: string; readonly today: string };
   readonly originalPlan: { readonly date: string; readonly specCount: number; readonly targetDate: string };
@@ -456,12 +478,32 @@ function timelinesOf(tracks: Iterable<Track>): BurnupSpecTimeline[] {
     .sort((a, b) => a.handle.localeCompare(b.handle, "en", { numeric: true }));
 }
 
+/**
+ * spec-599 (ac-19): the archive in force, from the rows alone (std-55 cl-6): the latest
+ * `archived` row, unless a `restored` row follows it. Nothing about it is stored.
+ */
+function archivedOf(rows: readonly BurnupEventRow[], targetDate: string | null): BurnupArchived | null {
+  const last = [...rows].reverse().find((r) => r.kind === "archived" || r.kind === "restored");
+  if (!last || last.kind !== "archived") return null;
+  return {
+    at: last.createdAt,
+    date: dayOf(last.createdAt.getTime()),
+    byName: last.actorName,
+    reason: last.reason,
+    daysBeforeTarget: targetDate ? daysToTarget(targetDate, last.createdAt) : null,
+    targetText: targetDate ? archivedAgainstTargetText(targetDate, last.createdAt) : null,
+  };
+}
+
 /** The burn-up of a started milestone, from its rows (see the rules at the top). */
 export function buildBurnup(input: BurnupInput): MilestoneBurnup {
   const m = input.milestone;
   const startMs = m.startedAt.getTime();
   const nowMs = input.now.getTime();
-  const untilMs = Math.max(startMs, m.stage === "done" && m.doneAt ? m.doneAt.getTime() : nowMs);
+  const archived = archivedOf(ordered(input.events), m.targetDate);
+  const endMs = m.stage === "done" && m.doneAt ? m.doneAt.getTime() : nowMs;
+  // An archived milestone's series stops at its archive (dec-4's "Archived" line).
+  const untilMs = Math.max(startMs, archived ? Math.min(endMs, archived.at.getTime()) : endMs);
   const rows = ordered(input.events).filter((r) => r.createdAt.getTime() <= untilMs);
   const inWindow = (r: BurnupEventRow) => r.createdAt.getTime() >= startMs;
   const scopeAndPhase = rows.filter((r) => inWindow(r) && (r.kind === "spec_phase_changed" || SCOPE_KIND[r.kind]));
@@ -503,6 +545,7 @@ export function buildBurnup(input: BurnupInput): MilestoneBurnup {
     startedAt: m.startedAt,
     doneAt: m.doneAt,
     until: new Date(untilMs),
+    archived,
     range: { start: dayOf(startMs), end: axisEnd, today },
     originalPlan: { date: dayOf(startMs), specCount: m.originalPlan.specs.length, targetDate: m.originalPlan.targetDate },
     target: { date: target, daysToTarget: target ? daysToTarget(target, input.now) : null },

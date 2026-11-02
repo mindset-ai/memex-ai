@@ -16,15 +16,38 @@
 // neighbours at the drop point (archived milestones included, so keys never collide).
 // It never touches a Spec, and a move to where the milestone already sits writes nothing.
 // A Done milestone is never re-ranked (spec-591 dec-9), on the no-op path too: it keeps its
-// key while Done, so a reopen returns it to its place. The Memex's milestone-rank advisory lock is taken first, so
-// two re-ranks (or a re-rank and a create) never read the same neighbours.
+// key while Done, so a reopen returns it to its place. The Memex's milestone-rank advisory
+// lock is taken first, so no two of a re-rank, a create and a restore (spec-599) ever read
+// the same neighbours.
 //
-// ARCHIVE stamps the milestone's documents row (archived_at, reason, who), as archiveDoc
-// does for any document, and records `archived`. Nothing is hard-deleted; the bound tag
-// stays bound (dec-12: a deleted tag would erase an archived milestone's record).
+// ARCHIVE (spec-599) stamps the milestone's documents row (archived_at, reason, who), as
+// archiveDoc does for any document, archives its bound tag, and records `archived`, all in
+// ONE transaction: the milestone and its tag change together or not at all (s-2). It is
+// allowed from every stage and needs a reason (ac-10). Nothing is hard-deleted; the bound
+// tag stays bound (spec-590 dec-12: a deleted tag would erase an archived milestone's
+// record), it is only archived, so it is no longer offered or applied.
+//
+// RESTORE (spec-599 dec-5) is archive's inverse: it clears the documents row's archive
+// columns, restores the bound tag, and places the milestone at the BOTTOM of the ranking the
+// way createMilestone does (a new key below every milestone, under lockMilestoneRank), the
+// move recorded as `rank_changed` beside the `restored` row, both carrying the reason. A
+// restored Done milestone takes the bottom key too but has no place in Priorities (Done
+// milestones are listed by done_at), so it records `restored` only: a rank_changed with no
+// position on either side would say nothing. It never orders Specs (placeSpecs is std-55
+// cl-10's order of work, not the ranking).
+//
+// LOCK ORDER (std-39 cl-2), stated once for both:
+//   archive: the milestone row (lockMilestone), then the tag row (archiveOrRestoreTagWithin).
+//   restore: the Memex's milestone-rank advisory lock, then the milestone row
+//            (lockArchivedMilestone), then the tag row.
+// The rank lock comes first, before any row, exactly as rankMilestone takes it, and after
+// the tag-scope lock in the one writer that takes both (createMilestone); neither archive nor
+// restore takes the tag-scope lock. The tag row comes last: a tag apply holds its row FOR
+// SHARE and then only KEY SHARE on the milestones row (recordScopeChange's event FK), which
+// FOR NO KEY UPDATE never blocks, so no cycle closes (tag-archive.ts's header).
 
-import { and, asc, eq, sql } from "drizzle-orm";
-import { MILESTONE_DONE_CODE, keyBetween } from "@memex/shared";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { ARCHIVE_REASON_MAX_LENGTH, MILESTONE_DONE_CODE, keyBetween } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
 import {
   documentTags,
@@ -34,9 +57,10 @@ import {
   milestones,
   type MilestoneOriginalPlan,
 } from "../../db/schema.js";
-import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
-import { ARCHIVE_REASON_MAX_LENGTH } from "../archived-docs.js";
-import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
+import { ConflictError, ValidationError } from "../../types/errors.js";
+import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "../mutate.js";
+import { archiveOrRestoreTagWithin } from "../tag-archive.js";
+import { requiredReason } from "./leftovers.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { specCountedSql } from "./reads.js";
 import { milestoneStartBlockers } from "./text.js";
@@ -44,8 +68,10 @@ import { lockTagScopeExclusive } from "./tag-binding.js";
 import {
   assertNotDone,
   eventRow,
+  lockArchivedMilestone,
   lockMilestone,
   lockMilestoneRank,
+  milestoneArchived,
   milestoneNotFound,
   resolveWriteActor,
   type LockedMilestone,
@@ -246,9 +272,11 @@ function anchorRefusal(order: readonly RankRow[], handle: string): Error {
   );
 }
 
+/** The milestone being ranked: not found when absent, the archived refusal when archived (ac-17). */
 function liveRow(order: readonly RankRow[], handle: string): RankRow {
-  const row = order.find((r) => r.handle === handle && !r.archived);
+  const row = order.find((r) => r.handle === handle);
   if (!row) throw milestoneNotFound(handle);
+  if (row.archived) throw milestoneArchived(row.handle);
   return row;
 }
 
@@ -308,48 +336,146 @@ export async function rankMilestone(
   });
 }
 
-// ── Archive ─────────────────────────────────────────────────────────────────
+// ── Archive and restore ─────────────────────────────────────────────────────
 
 export interface MilestoneArchived {
   readonly id: string;
   readonly handle: string;
   readonly archivedAt: Date;
+  /** The bound tag, archived with it in the same transaction. */
+  readonly tagId: string;
 }
 
-/** Archive a live milestone (never a hard delete), with an optional reason. */
+export interface MilestoneRestored {
+  readonly id: string;
+  readonly handle: string;
+  /** The stage it comes back in: the one it was archived in. */
+  readonly stage: LockedMilestone["stage"];
+  /** Its new key, below every other milestone (dec-5). */
+  readonly rankKey: string;
+  /** 1-based position in Priorities, the bottom; null for a Done milestone (not in Priorities). */
+  readonly position: number | null;
+  /** The bound tag, restored with it in the same transaction. */
+  readonly tagId: string;
+}
+
+/** The tag catalogue's key for a tag whose archive state changed (tags.ts's tagArchiveKey shape). */
+function tagKey(memexId: string, tagId: string, archived: boolean): ChangeKey {
+  return { memexId, entity: "tag", action: "updated", payload: { tagId, archived } };
+}
+
+/**
+ * Archive a live milestone at any stage (never a hard delete), with a required reason, and
+ * its bound tag with it, in one transaction (see ARCHIVE and LOCK ORDER above).
+ */
 export async function archiveMilestone(
   ctx: RequestCtx,
   memexId: string,
   handle: string,
-  reason?: string,
+  reason: string | null | undefined,
 ): Promise<Mutated<MilestoneArchived>> {
-  const why = reason?.trim() || null;
-  if (why && why.length > ARCHIVE_REASON_MAX_LENGTH) {
-    throw new ValidationError(`An archive reason must be ${ARCHIVE_REASON_MAX_LENGTH} characters or fewer.`);
-  }
+  const why = requiredReason(reason, "Archiving a milestone", ARCHIVE_REASON_MAX_LENGTH);
   return runWithMemexId(memexId, async () => {
     await assertMilestonesEnabled(memexId);
     const actor = await resolveWriteActor(ctx);
     return mutate(
       ctx,
-      (r: MilestoneArchived) => ({ memexId, docId: r.id, entity: "milestone", action: "archived", payload: { handle: r.handle } }),
+      [
+        (r: MilestoneArchived) => ({ memexId, docId: r.id, entity: "milestone", action: "archived", payload: { handle: r.handle } }),
+        (r: MilestoneArchived) => tagKey(memexId, r.tagId, true),
+      ],
       () =>
         db.transaction(async (tx): Promise<MilestoneArchived> => {
+          // The milestone row first (an archived one is refused here), then the tag row.
           const m = await lockMilestone(tx, memexId, handle);
-          const archivedAt = new Date();
+          // The database clock (now(), the transaction's start), the same instant the
+          // `archived` row's created_at defaults to, so the page's banner (archived_at) and
+          // the burn-up's Archived line (the event) always name the same day.
           const [row] = await tx
             .update(documents)
             .set({
-              archivedAt,
+              archivedAt: sql`now()`,
               archiveReason: why,
               archivedByUserId: actor.actorUserId,
               archivedByName: actor.actorName,
             })
             .where(and(eq(documents.id, m.id), eq(documents.memexId, memexId), sql`${documents.archivedAt} IS NULL`))
-            .returning({ id: documents.id });
-          if (!row) throw new NotFoundError(`Milestone ${m.handle} not found`);
+            .returning({ id: documents.id, archivedAt: documents.archivedAt });
+          if (!row) throw milestoneArchived(m.handle);
+          const archivedAt = row.archivedAt as Date;
+          await archiveOrRestoreTagWithin(tx, memexId, m.tagId, actor, "archive");
           await tx.insert(milestoneEvents).values(eventRow(memexId, m, actor, "archived", { to: { archivedAt }, reason: why }));
-          return { id: m.id, handle: m.handle, archivedAt };
+          return { id: m.id, handle: m.handle, archivedAt, tagId: m.tagId };
+        }),
+    );
+  });
+}
+
+/** The key below every OTHER milestone of the Memex (archived ones too, so keys never collide). */
+async function keyBelowOthers(tx: Tx, memexId: string, milestoneId: string): Promise<string> {
+  const [last] = await tx
+    .select({ key: milestones.rankKey })
+    .from(milestones)
+    .where(and(eq(milestones.memexId, memexId), ne(milestones.documentId, milestoneId)))
+    .orderBy(desc(sql`${milestones.rankKey} COLLATE "C"`))
+    .limit(1);
+  return keyBetween(last?.key ?? null, null);
+}
+
+/**
+ * Restore an archived milestone of this Memex, with a required reason: it comes back in the
+ * stage it was archived in, at the bottom of the ranking, with its tag (dec-5). A live,
+ * absent or other-Memex handle is not found (std-7). See RESTORE and LOCK ORDER above.
+ */
+export async function restoreMilestone(
+  ctx: RequestCtx,
+  memexId: string,
+  handle: string,
+  reason: string | null | undefined,
+): Promise<Mutated<MilestoneRestored>> {
+  const why = requiredReason(reason, "Restoring a milestone", ARCHIVE_REASON_MAX_LENGTH);
+  return runWithMemexId(memexId, async () => {
+    await assertMilestonesEnabled(memexId);
+    const actor = await resolveWriteActor(ctx);
+    return mutate(
+      ctx,
+      [
+        (r: MilestoneRestored) => ({
+          memexId,
+          docId: r.id,
+          entity: "milestone",
+          action: "updated",
+          payload: { handle: r.handle, changed: ["archive", "rank"], restored: true },
+          narrative: `restored ${r.handle}`,
+        }),
+        (r: MilestoneRestored) => tagKey(memexId, r.tagId, false),
+      ],
+      () =>
+        db.transaction(async (tx): Promise<MilestoneRestored> => {
+          await lockMilestoneRank(tx, memexId);
+          const m = await lockArchivedMilestone(tx, memexId, handle);
+          const [row] = await tx
+            .update(documents)
+            .set({ archivedAt: null, archiveReason: null, archivedByUserId: null, archivedByName: null })
+            .where(and(eq(documents.id, m.id), eq(documents.memexId, memexId), sql`${documents.archivedAt} IS NOT NULL`))
+            .returning({ id: documents.id });
+          if (!row) throw milestoneNotFound(handle);
+          await archiveOrRestoreTagWithin(tx, memexId, m.tagId, actor, "restore");
+          const rankKey = await keyBelowOthers(tx, memexId, m.id);
+          await tx
+            .update(milestones)
+            .set({ rankKey })
+            .where(and(eq(milestones.documentId, m.id), eq(milestones.memexId, memexId)));
+          const live = (await rankOrder(tx, memexId)).filter((r) => !r.archived && r.stage !== "done");
+          const at = live.findIndex((r) => r.id === m.id);
+          const position = at < 0 ? null : at + 1;
+          await tx.insert(milestoneEvents).values([
+            eventRow(memexId, m, actor, "restored", { from: { archived: true }, to: { stage: m.stage }, reason: why }),
+            ...(position === null
+              ? []
+              : [eventRow(memexId, m, actor, "rank_changed", { from: { position: null }, to: { position }, reason: why })]),
+          ]);
+          return { id: m.id, handle: m.handle, stage: m.stage, rankKey, position, tagId: m.tagId };
         }),
     );
   });

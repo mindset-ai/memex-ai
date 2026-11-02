@@ -11,7 +11,8 @@
 //      kinds (spec_joined, spec_left, spec_archived, spec_restored), spec_phase_changed and
 //      stage_changed at or after started_at — compared in SQL at timestamptz precision — plus
 //      the milestone's paused / unpaused rows whatever their date (a handful; a pause opened in
-//      Plan is still open at Start), ordered by (created_at, id). stage_changed is read beside
+//      Plan is still open at Start), and its archived / restored rows likewise (spec-599 ac-19:
+//      the Archived line and tile, derived here, never stored), ordered by (created_at, id). stage_changed is read beside
 //      the kinds dec-4 names for the time header's active days (Done-to-reopen intervals are
 //      dead time, dec-9), in the same statement, so it costs no query of its own;
 //   3. the Specs the series can mention — the original plan's, those the rows name, and the
@@ -41,6 +42,7 @@ import {
 } from "./burnup-series.js";
 
 export type {
+  BurnupArchived,
   BurnupChange,
   BurnupChangeDay,
   BurnupChangeKind,
@@ -55,7 +57,10 @@ export type {
   MilestoneBurnup,
 } from "./burnup-series.js";
 
-const SCOPE_AND_PHASE = BURNUP_EVENT_KINDS.filter((k) => k !== "paused" && k !== "unpaused");
+// Read whatever their date: the pause rows (a pause opened in Plan is still open at Start)
+// and spec-599's archive / restore rows (an archive is the milestone's, at any stage).
+const ANY_DATE = ["paused", "unpaused", "archived", "restored"] as const;
+const SCOPE_AND_PHASE = BURNUP_EVENT_KINDS.filter((k) => !(ANY_DATE as readonly string[]).includes(k));
 
 /** The sentence a burn-up read of a milestone not started gets, on the page and over MCP. */
 function burnupNotStartedText(handle: string): string {
@@ -141,7 +146,7 @@ async function readBurnupEvents(tx: Db, memexId: string, milestoneId: string): P
             inArray(milestoneEvents.kind, SCOPE_AND_PHASE),
             gte(milestoneEvents.createdAt, startedAtOf(memexId, milestoneId)),
           ),
-          inArray(milestoneEvents.kind, ["paused", "unpaused"]),
+          inArray(milestoneEvents.kind, [...ANY_DATE]),
         ),
       ),
     )

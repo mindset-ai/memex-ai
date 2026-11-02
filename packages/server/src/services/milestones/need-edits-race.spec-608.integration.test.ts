@@ -103,13 +103,14 @@ describe("spec-608 ac-17: an archive that commits while a write waits on the mil
     expect(after[0].c).toBe(before[0].c);
   });
 
-  it("any milestone write through lockMilestone queued behind the archive is refused as not found", async () => {
+  // spec-599 ac-17: refused as archived (not as not-found), still never written.
+  it("any milestone write through lockMilestone queued behind the archive is refused as archived", async () => {
     tagAc(AC_17);
     const { ms } = await startedWithSection();
     const outcome = await archiveWhileQueued(ms.id, () =>
       updateMilestone(person, fx.memexId, ms.handle, { title: "Renamed after archive" }),
     );
-    expect(outcome).toMatchObject({ message: `Milestone ${ms.handle} not found` });
+    expect(outcome).toMatchObject({ code: MILESTONE_ARCHIVED_CODE, message: `${ms.handle} is archived. Restore it to change it.` });
     const [doc] = await sqlClient`SELECT title FROM documents WHERE id = ${ms.id}`;
     expect(doc.title).toBe(`Race ${n}`);
   });

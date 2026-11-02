@@ -9,8 +9,8 @@
 //   - After Start (In progress, Sign off): a person on the milestone page only, like
 //     accepting. assertFromMilestonePage refuses mcp, in_app_agent and server BEFORE the
 //     transaction opens (std-53: hoisted), and the reason is required (non-blank).
-//   - Done: refused (assertNotDone, MILESTONE_DONE_CODE). Archived: not found
-//     (lockMilestone, std-7).
+//   - Done: refused (assertNotDone, MILESTONE_DONE_CODE). Archived: refused as archived
+//     (readMilestoneStage and lockMilestone, MILESTONE_ARCHIVED_CODE, spec-599).
 //   - An AC already removed is refused (AC_ALREADY_REMOVED_CODE) by findMilestoneAc, the
 //     same refusal every other write on it meets.
 // The stage that decides the rules is read once before the transaction, for the hoisted
