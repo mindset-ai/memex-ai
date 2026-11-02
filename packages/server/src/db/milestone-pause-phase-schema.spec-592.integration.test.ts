@@ -86,7 +86,7 @@ const def = (conname: string) => sql`
 // Other files in this worker may have left rows of the new kinds behind; the revert refuses
 // while any exist, so a revert proof clears them first, inside its own rolled-back transaction.
 const clearNewKinds = (tx: Tx) =>
-  tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+  tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed', 'ac_removed', 'need_edited', 'restored')`);
 
 const runId = `${process.env.VITEST_POOL_ID ?? "0"}-${Date.now().toString(36)}`;
 let seq = 0;
