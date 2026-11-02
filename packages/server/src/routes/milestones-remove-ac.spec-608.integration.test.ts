@@ -1,4 +1,4 @@
-// spec-608 t-5 (dec-1; ac-13, ac-5) — POST /:handle/acs/:ac/removal, the page's path to
+// spec-608 t-5 (dec-1; ac-13) — POST /:handle/acs/:ac/removal, the page's path to
 // removeMilestoneAc, driven through the full Hono app against a real Postgres:
 // memexResolver → session → canWriteMemex → the switch → the strict body → the service.
 // The service's own rules are proven in services/milestones/remove-ac.spec-608; this file
@@ -165,7 +165,6 @@ const removedEvents = (ms: Ms) =>
 describe("spec-608 ac-13: POST /:handle/acs/:ac/removal removes as a person on the page", () => {
   it("in Plan, with no body: 200, the AC removed by that member on rest_ui, no reason", async () => {
     tagAc(AC(13));
-    tagAc(AC(5));
     const ms = await milestoneIn(home, "plan");
     const res = await call(member, removal(home, ms.handle, `ac-${ms.seq}`));
     expect(res.status).toBe(200);

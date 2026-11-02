@@ -205,6 +205,15 @@ describe("spec-608 ac-14, ac-5: after Start the verb hands the removal to a pers
     expect((await acRow(ms, ms.seq)).status).toBe("removed");
   });
 
+  it("with no reason it is still the hand-to-a-person refusal, never the give-a-reason one", async () => {
+    tagAc(AC(14));
+    tagAc(AC(5));
+    const ms = await milestoneWithAc("in_progress");
+    const t = expectRefused(await removeAc(fx.actor.id, ms.acRef(ms.seq)), "a person", "milestone page");
+    expect(t).not.toContain("Give a reason");
+    expect((await acRow(ms, ms.seq)).status).toBe("active");
+  });
+
   it("a Done milestone is refused, with reopening named as a person's act", async () => {
     tagAc(AC(5));
     const ms = await milestoneWithAc("done");
@@ -227,6 +236,8 @@ describe("spec-608 ac-5: refusals with guidance", () => {
     const ms = await milestoneWithAc("plan");
     expectRefused(await removeAc(fx.actor.id, ms.ref), "…/milestones/ms-N/acs/ac-N");
     expectRefused(await removeAc(fx.actor.id, ms.acRef(999)), "ac-999");
+    // A number past the integer column is the same not-found, never a database error.
+    expectRefused(await removeAc(fx.actor.id, ms.acRef(99999999999)), "not found", "ac-99999999999");
     const r = await call(fx.actor.id, "milestone", { verb: "remove-ac", ref: ms.acRef(ms.seq), statement: "x" });
     expectRefused(r, "does not take `statement`");
     expect((await acRow(ms, ms.seq)).status).toBe("active");
@@ -241,7 +252,7 @@ describe("spec-608 ac-5: refusals with guidance", () => {
   });
 
   it("rides the existing tool: soft and additive (destructiveHint false), and the tool count is unchanged (std-54)", async () => {
-    tagAc(AC(14));
+    tagAc(AC(5));
     const entry = toolManifest.find((e) => e.name === "milestone")!;
     expect(entry.verbs["remove-ac"]).toEqual({ homePhase: null, readOnly: false, destructive: false });
     expect(entry.args).toContain("reason?");

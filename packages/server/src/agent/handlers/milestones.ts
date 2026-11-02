@@ -231,6 +231,22 @@ function assertArgsForVerb(verb: Verb, input: Record<string, unknown>): void {
 }
 
 const msRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/milestones/${handle}`;
+
+// spec-608 t-5 review: a child handle's number is bounded to nine digits, as the REST routes'
+// MILESTONE_AC_HANDLE is: seq is an integer column, so a longer number is a plain not-found,
+// never a database range error.
+const BOUNDED_AC_HANDLE = /^ac-[1-9][0-9]{0,8}$/;
+
+/** The seq of the milestone AC an `…/acs/ac-N` ref names, or the not-found an absent AC gets. */
+function acSeqOf(ref: ParsedRef & { child: NonNullable<ParsedRef["child"]> }): number {
+  if (!BOUNDED_AC_HANDLE.test(ref.child.handle)) {
+    throw new NotFoundError(`Milestone AC ${oneLine(ref.child.handle)} not found on ${ref.docHandle}`);
+  }
+  return Number(ref.child.handle.slice("ac-".length));
+}
+
+/** The longest Spec or section ref `reason` reads (and the zod cap on both arguments). */
+const REF_ARG_MAX = 512;
 const specRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/specs/${handle}`;
 
 // ── Verbs ───────────────────────────────────────────────────────────────────
@@ -339,9 +355,9 @@ function coveringSpecHandle(raw: unknown, argName: string, slugs: Slugs): string
   if (typeof raw !== "string" || raw.length === 0) throw new ValidationError(`${argName} must be a canonical Spec ref.`);
   assertRefNotUuid(raw, argName);
   const parsed = parseRef(raw);
-  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} "${raw}": ${parsed.reason}`);
+  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} ${quoted(raw)}: ${parsed.reason}`);
   const { ref } = parsed;
-  if (ref.docType !== "specs" || ref.child) throw new ValidationError(`${argName} must be a Spec ref; got "${raw}".`);
+  if (ref.docType !== "specs" || ref.child) throw new ValidationError(`${argName} must be a Spec ref; got ${quoted(raw)}.`);
   if (ref.namespace !== slugs.namespace || ref.memex !== slugs.memex) {
     throw new NotFoundError(`Spec ${ref.docHandle} not found`);
   }
@@ -374,7 +390,7 @@ async function acEvidenceVerb(
       : {}),
     ...(input.evidence !== undefined ? { add: input.evidence as string } : {}),
   };
-  const seq = Number(ref.child.handle.slice("ac-".length));
+  const seq = acSeqOf({ ...ref, child: ref.child });
   const edited = await editMilestoneAcEvidence(reqCtx(ctx), memexId, ref.docHandle, seq, edit);
   ctx.recordTargetDoc?.(memexId, edited.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: edited.handle } });
@@ -396,7 +412,7 @@ const acVerb: VerbHandler = async (input, ctx) => {
   }
   const statement = input.statement as string;
   const written = ref.child
-    ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
+    ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, acSeqOf({ ...ref, child: ref.child }), statement)
     : await addMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, statement);
   ctx.recordTargetDoc?.(memexId, written.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
@@ -419,7 +435,7 @@ const removeAcVerb: VerbHandler = async (input, ctx) => {
   if (!ref.child) {
     throw new ValidationError("remove-ac removes one milestone AC: pass its ref, `…/milestones/ms-N/acs/ac-N`, not the milestone's.");
   }
-  const seq = Number(ref.child.handle.slice("ac-".length));
+  const seq = acSeqOf({ ...ref, child: ref.child });
   const removed = await removeMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, seq, {
     reason: input.reason as string | null | undefined,
   });
@@ -583,6 +599,7 @@ const SPEC_HANDLE = /^spec-[1-9][0-9]*$/;
 
 /** The Spec a `reason` names: its handle, or its canonical ref in this Memex (another Memex's is not-found, std-7). */
 function reasonSpecHandle(raw: unknown, slugs: Slugs): string {
+  if (typeof raw === "string" && raw.length > REF_ARG_MAX) throw new ValidationError(`spec is at most ${REF_ARG_MAX} characters.`);
   if (typeof raw === "string" && SPEC_HANDLE.test(raw)) return raw;
   return coveringSpecHandle(raw, "spec", slugs);
 }
@@ -630,7 +647,13 @@ async function nothingPending(ctx: ToolCtx, ref: ParsedRef, milestoneHandle: str
   );
 }
 
-const SECTION_HANDLE = /^s-[1-9][0-9]*$/;
+const SECTION_HANDLE = /^s-[0-9]+$/;
+// Bounded as BOUNDED_AC_HANDLE: a longer number is the not-found, never a database error.
+const BOUNDED_SECTION_HANDLE = /^s-[1-9][0-9]{0,8}$/;
+
+function sectionNotFound(handle: string, milestoneHandle: string): NotFoundError {
+  return new NotFoundError(`Need section ${oneLine(handle)} not found on ${milestoneHandle}`);
+}
 
 /** A need section a `reason` names, resolved: its id (what a pending need edit carries), `s-N` and its canonical ref. */
 interface ReasonSection {
@@ -645,21 +668,26 @@ interface ReasonSection {
  * milestone's section is refused by name, so a reason never lands on the wrong milestone.
  */
 function needSectionRef(raw: unknown, ref: ParsedRef, milestoneHandle: string): string {
-  if (typeof raw === "string" && SECTION_HANDLE.test(raw)) return `${msRef(ref, milestoneHandle)}/sections/${raw}`;
   if (typeof raw !== "string") throw new ValidationError("section is the need section's 's-N' or its canonical ref.");
+  if (raw.length > REF_ARG_MAX) throw new ValidationError(`section is at most ${REF_ARG_MAX} characters.`);
+  if (SECTION_HANDLE.test(raw)) {
+    if (!BOUNDED_SECTION_HANDLE.test(raw)) throw sectionNotFound(raw, milestoneHandle);
+    return `${msRef(ref, milestoneHandle)}/sections/${raw}`;
+  }
   assertRefNotUuid(raw, "section");
   const parsed = parseRef(raw);
-  if (!parsed.ok) throw new ValidationError(`Invalid section "${raw}": ${parsed.reason}`);
+  if (!parsed.ok) throw new ValidationError(`Invalid section ${quoted(raw)}: ${parsed.reason}`);
   const s = parsed.ref;
-  if (s.namespace !== ref.namespace || s.memex !== ref.memex) throw new NotFoundError(`Section "${raw}" not found`);
+  if (s.namespace !== ref.namespace || s.memex !== ref.memex) throw new NotFoundError(`Section ${quoted(raw)} not found`);
   if (s.docType !== "milestones" || s.child?.type !== "sections") {
-    throw new ValidationError(`section must be a need section, 's-N' or \`…/milestones/ms-N/sections/s-N\`; got "${raw}".`);
+    throw new ValidationError(`section must be a need section, 's-N' or \`…/milestones/ms-N/sections/s-N\`; got ${quoted(raw)}.`);
   }
   if (s.docHandle !== milestoneHandle) {
     throw new ValidationError(
-      `section "${raw}" is a section of ${s.docHandle}, not of ${milestoneHandle}: name a need section of the milestone in ref.`,
+      `section ${quoted(raw)} is a section of ${s.docHandle}, not of ${milestoneHandle}: name a need section of the milestone in ref.`,
     );
   }
+  if (!BOUNDED_SECTION_HANDLE.test(s.child.handle)) throw sectionNotFound(s.child.handle, milestoneHandle);
   return formatRef(s);
 }
 
@@ -667,7 +695,7 @@ function needSectionRef(raw: unknown, ref: ParsedRef, milestoneHandle: string): 
 async function reasonSection(ctx: ToolCtx, raw: unknown, ref: ParsedRef, milestoneHandle: string): Promise<ReasonSection> {
   const sectionRef = needSectionRef(raw, ref, milestoneHandle);
   const resolved = await resolveRefArg(ctx, sectionRef, "section");
-  if (resolved.entity.kind !== "section") throw new ValidationError(`section must name a need section; got "${String(raw)}".`);
+  if (resolved.entity.kind !== "section") throw new ValidationError(`section must name a need section; got ${quoted(String(raw))}.`);
   return { id: resolved.entity.row.id, handle: `s-${resolved.entity.row.seq}`, ref: sectionRef };
 }
 
@@ -825,10 +853,12 @@ export const milestonesTools: ToolSpec[] = [
         ),
       spec: z
         .string()
+        .max(REF_ARG_MAX)
         .optional()
         .describe("reason: the Spec whose change you are explaining, 'spec-N' or its canonical ref. Send it or section, not both. Never an event id."),
       section: z
         .string()
+        .max(REF_ARG_MAX)
         .optional()
         .describe(
           "reason: the need section whose edit you are explaining, 's-N' or its canonical ref `…/milestones/ms-N/sections/s-N`, as get on the milestone lists it. Send it or spec, not both. Never an event id.",

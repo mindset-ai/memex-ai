@@ -207,6 +207,16 @@ describe("spec-608 ac-6: milestone(verb: 'reason') answers a need edit by its se
       `get({ ref: "${ms.ref}" })`,
     );
     expectRefused(await reason(ms, { section: "s-9999", reason: "Why" }), "s-9999");
+    // A number past the integer column is the not-found, never a database error.
+    expectRefused(await reason(ms, { section: "s-99999999999", reason: "Why" }), "not found", "s-99999999999");
+    expectRefused(await reason(ms, { section: `${ms.ref}/sections/s-99999999999`, reason: "Why" }), "not found");
+    // Another Memex's section ref is the not-found (std-7); a Spec's section is not a need section.
+    expectRefused(await reason(ms, { section: "elsewhere/other/milestones/ms-1/sections/s-1", reason: "Why" }), "not found");
+    expectRefused(
+      await reason(ms, { section: `${slugs.namespace}/${slugs.memex}/specs/${ms.member.handle}/sections/s-1`, reason: "Why" }),
+      "section must be a need section",
+    );
+    expectRefused(await reason(ms, { section: "x".repeat(513), reason: "Why" }), "at most 512 characters");
     expect((await pending(ms)).map((p) => p.section?.id)).toEqual([s.id]);
   });
 
