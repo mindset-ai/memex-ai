@@ -497,7 +497,7 @@ export const tasksTools: ToolSpec[] = [
       "  - **removeBlockerRef**: canonical ref to a decision or task in the same parent doc.\n" +
       "  - **title / description / acceptanceCriteria / sectionRef**: in-place edits.\n" +
       "Multiple fields can be set in one call (e.g. status + acceptanceCriteria for verification).\n" +
-      "When transitioning to `status: 'in_progress'` on a Spec in build, MUST call `get_information(topic='ac-emission')` first if you haven't already this session — that's the moment you're about to write code + tests, and the AC tagging mechanic is non-obvious.\n" +
+      "Moving a task to `status: 'in_progress'` on a Spec in build is usually when code and tests get written; `get_information(topic='ac-emission')` explains how those tests are tagged to the Spec's ACs.\n" +
       "Deleting a task is a separate tool, task_delete.",
     schema: {
       verb: z.enum(["create", "update"]).describe("create | update."),
