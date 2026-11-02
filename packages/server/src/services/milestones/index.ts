@@ -18,6 +18,10 @@
 //     shapes; spec-591 t-6 adds getMilestoneList (the stage-filtered list with the Done
 //     count) and the Sign off / Done views on getMilestone; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
 //     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//   Removing an AC (spec-608 t-3, remove-ac.ts): removeMilestoneAc keeps the row as
+//     `removed` with who, when and why; any channel in Plan, a person on the page with a
+//     reason after Start, refused once Done. Every read counts active ACs only; getMilestone
+//     carries the removed ones apart (removedAcs) for the page's "Removed (n)" group.
 //   Membership (t-13, membership.ts): findMilestone, addSpecToMilestone ("Move here" needs
 //     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
 //     The generic archive / restore refusal (archive-guard.ts) is imported by
@@ -79,6 +83,7 @@ export {
 } from "./create.js";
 export { updateMilestone, type MilestoneField, type MilestoneUpdate, type MilestoneUpdated } from "./update.js";
 export { addMilestoneAc, editMilestoneAc, type MilestoneAcEdited, type MilestoneAcWritten } from "./acs.js";
+export { removeMilestoneAc, type MilestoneAcRemovalInput, type MilestoneAcRemoved } from "./remove-ac.js";
 export {
   archiveMilestone,
   rankMilestone,
@@ -112,6 +117,7 @@ export {
   type MilestoneSinceDone,
   type MilestoneTimeView,
   type MilestoneAcView,
+  type MilestoneRemovedAcView,
   type MilestoneDetail,
   type MilestoneHistoryEvent,
   type MilestoneHistoryPage,
