@@ -414,6 +414,9 @@ export const issuesTools: ToolSpec[] = [
         includeArchived,
         limit,
         provider,
+        // spec-522 dec-5: opt in — formatSearchResults renders the open-comment
+        // indicator, so this is one of the two paths that still needs it.
+        withOpenComments: true,
       });
       return formatSearchResults(query, hits, { verbose: ctx.verbose });
     },

@@ -367,7 +367,11 @@ describe("a routed call's query count is unchanged by the timers (spec-567 t-4, 
       const result = await routeFacets(
         memexId,
         ["zt-security"],
-        "the auth guard on the write path",
+        // A query no other test in this file routes: spec-522's process-local
+        // query-vector cache keys on (provider.name, query), and every countingProvider
+        // shares the name "stub:embed" — a repeated query would be a cache hit, skip the
+        // embed, and leave the vacuity guard below reading queryEmbedding = 0.
+        "the auth guard on the write path (query-count probe)",
         SLOW_RERANKER,
         countingProvider(),
       );

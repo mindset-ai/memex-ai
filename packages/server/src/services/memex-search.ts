@@ -25,9 +25,9 @@
 //
 //   2. Full-text search via Postgres tsvector. For sections,
 //      `doc_sections.content_tsv` (generated column added in
-//      0027_v2_deferral_fixes). For decisions, an inline
-//      `to_tsvector('english', title || context || resolution)` since the
-//      `decisions` table doesn't carry a generated tsvector column.
+//      0027_v2_deferral_fixes). For decisions and issues, `content_tsv` — a
+//      trigger-maintained tsvector with a GIN index (0179, spec-522). Never build
+//      `to_tsvector(...)` at query time here: it scans every row (spec-522 s-11).
 //
 //   2b. Spec title (spec-590 dec-17). A case-insensitive part of a Spec's
 //      TITLE finds that Spec, through the same query as ⌘K's Jump-to lane
@@ -77,6 +77,10 @@ import { listSpecsAssignedToUser } from "./doc-assignees.js";
 import { buildDocPath, kindForDocType } from "./memex-search/refs.js";
 import { mergeWithRrf } from "./memex-search/ranking.js";
 import {
+  resolveQueryVector,
+  type ResolvedQueryVector,
+} from "./memex-search/query-vector.js";
+import {
   attachOpenComments,
   attachSupersession,
   inScopeDocTypes,
@@ -114,6 +118,7 @@ export type {
   SearchStrategy,
 } from "./memex-search/types.js";
 export { formatSearchResults } from "./memex-search/formatting.js";
+export { loadMemexSlugs } from "./memex-search/retrieval.js";
 
 import type { SearchMemexOptions } from "./memex-search/types.js";
 
@@ -237,8 +242,14 @@ export async function searchMemex(
   // out of the doc-level arms BEFORE the cap, so they never take a place in the result.
   const excludeDocIds = options.excludeDocIds ?? [];
 
-  const slugs = await loadMemexSlugs(memexId);
+  // spec-522 dec-5: the route resolves the slugs once and passes them to every
+  // lane it runs. Falling back to our own load keeps every other caller unchanged.
+  const slugs = options.slugs ?? (await loadMemexSlugs(memexId));
   if (!slugs) return [];
+
+  // spec-522 dec-5: opt-in, default off. Only the agent-facing markdown formatter
+  // renders this; the ⌘K palette discarded it on every keystroke burst.
+  const withOpenComments = options.withOpenComments === true;
 
   // 1. Handle short-circuit — exact lookup wins. Direct lookups bypass
   //    the self-filter: if you explicitly named the doc, you want it back.
@@ -251,7 +262,7 @@ export async function searchMemex(
     if (direct && (milestonesEnabled || direct.kind !== "milestone")) {
       // The caller already lists the named doc (⌘K's Jump to), so there is nothing to add.
       if (excludeDocIds.includes(direct.id)) return [];
-      return attachOpenComments([direct]);
+      return withOpenComments ? attachOpenComments([direct]) : [direct];
     }
     // Fall through to fuzzy search if nothing matched (the user might have
     // typed a handle that doesn't exist; better to show paraphrase candidates
@@ -297,6 +308,32 @@ export async function searchMemex(
   const disableVector = options.disableVector === true || provider === null;
   const maxVectorDistance = resolveMaxVectorDistance(options.maxVectorDistance);
 
+  // spec-522 dec-1 — ONE embed per search, shared by all three vector arms.
+  // Previously each arm embedded the same string independently: three external
+  // round-trips per search, and every search waited on the slowest of three
+  // independent samples (measured p50 810 ms / p90 1153 ms — s-2).
+  //
+  // DELIBERATELY NOT AWAITED HERE. Awaiting before the arms are built would put
+  // the embed round-trip in front of the FTS arms as well, turning
+  // `max(fts, embed + vector)` into `embed + max(fts, vector)`. Instead the
+  // promise is created once and every vector arm awaits the same one, so the FTS
+  // arms still start immediately and the three vector arms share one round-trip.
+  const queryVectorPromise: Promise<ResolvedQueryVector | null> =
+    disableVector || !provider ? Promise.resolve(null) : resolveQueryVector(provider, trimmed);
+
+  /** Run a vector arm once the shared query vector resolves. Yields no rows when
+   *  it could not be resolved — no provider, provider error, or timeout — so the
+   *  handle + FTS lanes still answer and search degrades rather than failing
+   *  (ac-4). The per-arm try/catch that used to live in each `run*Vector` now has
+   *  its single home here. */
+  async function vectorArm<T>(
+    run: (queryVec: ResolvedQueryVector) => Promise<T[]>,
+  ): Promise<T[]> {
+    const queryVec = await queryVectorPromise;
+    if (!queryVec) return [];
+    return run(queryVec);
+  }
+
   const sectionDocTypes = inScopeDocTypes(options.kind, { milestonesEnabled });
   const includeDecisions =
     options.kind === undefined || options.kind === "decision";
@@ -316,49 +353,46 @@ export async function searchMemex(
   const sectionTasks = sectionDocTypes
     ? [
         runSectionFts(memexId, trimmed, sectionDocTypes, includeArchived, excludedDocs),
-        disableVector || !provider
-          ? Promise.resolve<SectionRow[]>([])
-          : runSectionVector(
-              memexId,
-              trimmed,
-              sectionDocTypes,
-              includeArchived,
-              provider,
-              maxVectorDistance,
-              excludedDocs,
-            ),
+        vectorArm<SectionRow>((queryVec) =>
+          runSectionVector(
+            memexId,
+            sectionDocTypes,
+            includeArchived,
+            queryVec,
+            maxVectorDistance,
+            excludedDocs,
+          ),
+        ),
       ]
     : [Promise.resolve<SectionRow[]>([]), Promise.resolve<SectionRow[]>([])];
 
   const decisionTasks = includeDecisions
     ? [
         runDecisionFts(memexId, trimmed, includeArchived, excludeDocId),
-        disableVector || !provider
-          ? Promise.resolve<DecisionRow[]>([])
-          : runDecisionVector(
-              memexId,
-              trimmed,
-              includeArchived,
-              provider,
-              maxVectorDistance,
-              excludeDocId,
-            ),
+        vectorArm<DecisionRow>((queryVec) =>
+          runDecisionVector(
+            memexId,
+            includeArchived,
+            queryVec,
+            maxVectorDistance,
+            excludeDocId,
+          ),
+        ),
       ]
     : [Promise.resolve<DecisionRow[]>([]), Promise.resolve<DecisionRow[]>([])];
 
   const issueTasks = includeIssues
     ? [
         runIssueFts(memexId, trimmed, includeArchived, excludeDocId),
-        disableVector || !provider
-          ? Promise.resolve<IssueRow[]>([])
-          : runIssueVector(
-              memexId,
-              trimmed,
-              includeArchived,
-              provider,
-              maxVectorDistance,
-              excludeDocId,
-            ),
+        vectorArm<IssueRow>((queryVec) =>
+          runIssueVector(
+            memexId,
+            includeArchived,
+            queryVec,
+            maxVectorDistance,
+            excludeDocId,
+          ),
+        ),
       ]
     : [Promise.resolve<IssueRow[]>([]), Promise.resolve<IssueRow[]>([])];
 
@@ -398,7 +432,9 @@ export async function searchMemex(
   // indicators in one grouped query — batched over the result docs, never N+1.
   // spec-521 ac-7: the supersession pointer rides the same post-merge seat, for the
   // same reason and at the same cost — one batched query over the capped set.
-  return attachSupersession(await attachOpenComments(capped));
+  // spec-522 dec-5: the open-comment indicator is opt-in. Only the agent-facing
+  // markdown formatter renders it; the ⌘K palette never displayed it.
+  return attachSupersession(withOpenComments ? await attachOpenComments(capped) : capped);
 }
 
 // ── Jump-to lane (spec-64 t-2) ─────────────────────────
@@ -432,11 +468,15 @@ const JUMP_TITLE_LIMIT = 5;
 export async function resolveJumpTo(
   memexId: string,
   query: string,
+  /** Pre-resolved slugs from the caller (spec-522 dec-5). The search route used to
+   *  load the same single row once per lane. Omit to load our own, so every other
+   *  caller is unaffected. */
+  slugsHint?: MemexSlugs,
 ): Promise<MemexSearchHit[]> {
   const trimmed = (query ?? "").trim();
   if (trimmed.length === 0) return [];
 
-  const slugs = await loadMemexSlugs(memexId);
+  const slugs = slugsHint ?? (await loadMemexSlugs(memexId));
   if (!slugs) return [];
 
   const hits: MemexSearchHit[] = [];
@@ -522,10 +562,13 @@ export async function resolveJumpTo(
 export async function resolveAssignedSpecs(
   memexId: string,
   userIds: string[],
+  /** Pre-resolved slugs (spec-522 dec-5) — an `@name` query used to make this the
+   *  THIRD identical slug load in one request. */
+  slugsHint?: MemexSlugs,
 ): Promise<MemexSearchHit[]> {
   if (userIds.length === 0) return [];
 
-  const slugs = await loadMemexSlugs(memexId);
+  const slugs = slugsHint ?? (await loadMemexSlugs(memexId));
   if (!slugs) return [];
 
   // spec-178 t-11 / dec-11 (ac-36): a demo spec must not surface in the
