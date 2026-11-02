@@ -58,7 +58,7 @@ SHELL := /bin/bash
 ## The sub-minute guard battery: no database, no network. This is what replaces
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
-check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-node-pins check-comment-citations check-journey-milestone-vocab check-guidance-refs lint standards-check
+check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-node-pins check-comment-citations check-journey-milestone-vocab check-guidance-refs check-isolation lint standards-check
 	@test -n "$$(node scripts/ci/workspace-alloc.mjs --all)" || \
 		{ echo "✗ workspace allocator failed or printed nothing — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
@@ -169,6 +169,12 @@ check-journey-milestone-vocab:
 ## `make check` runs in no CI job.
 check-guidance-refs:
 	node scripts/ci/check-guidance-refs.mjs
+
+## spec-616 t-4 (dec-3, ac-11) — per-file module isolation stays on: no vitest
+## config or command turns it off (forms listed in the script). The twin runs in
+## the @memex/shared suite, because `make check` runs in no CI job.
+check-isolation:
+	node scripts/ci/check-isolation.mjs
 
 ## Server: unit tests only (mocked, no DB required)
 test-unit:
