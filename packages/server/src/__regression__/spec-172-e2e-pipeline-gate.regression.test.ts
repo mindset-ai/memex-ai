@@ -42,12 +42,20 @@ function jobBlock(name: string): string {
 }
 
 describe("spec-172 ac-4 — the e2e job cannot be quietly skipped", () => {
-  it("the e2e job has no job-level `if:` gate", () => {
+  it("the e2e job has no job-level `if:` gate except the draft-PR skip", () => {
     tagAc(`${SPEC}/acs/ac-4`);
     const e2e = jobBlock("e2e");
     // Job-level keys sit at exactly 4 spaces; step-level `if:` (failure(),
     // cache-hit) sits deeper and is legitimate.
-    expect(e2e).not.toMatch(/^    if:/m);
+    //
+    // spec-616 dec-6: the ONE allowed job-level condition skips e2e while the PR is a
+    // draft. GitHub refuses to merge a draft, and ready_for_review triggers the full
+    // run (pinned by spec-616-draft-gate), so the journeys still run before every
+    // merge [per std-28]. Any other condition is still a quiet skip and fails here.
+    const ifs = e2e.match(/^    if:.*$/gm) ?? [];
+    for (const line of ifs) {
+      expect(line).toMatch(/^    if:\s*github\.event\.pull_request\.draft\s*!=\s*true\s*(#.*)?$/);
+    }
   });
 
   it("the workflow triggers on push + pull_request for develop and main, unfiltered", () => {
@@ -83,7 +91,10 @@ describe("spec-172 ac-4 — the e2e job cannot be quietly skipped", () => {
     expect(agg).toMatch(/^    needs:\s*e2e\s*$/m);
     // `if: always()` is what makes a SKIPPED e2e read as a RED e2e-result rather
     // than a skipped (and therefore green-ish) one.
-    expect(agg).toMatch(/^    if:\s*always\(\)\s*$/m);
+    // spec-616: on a DRAFT PR the whole heavy tier is skipped on purpose, aggregator
+    // included, and the full run happens on ready_for_review. Outside drafts the
+    // aggregator still runs always().
+    expect(agg).toMatch(/^    if:\s*always\(\)(\s*&&\s*github\.event\.pull_request\.draft\s*!=\s*true)?\s*$/m);
     expect(agg).toMatch(/needs\.e2e\.result/);
     expect(agg).toMatch(/!=\s*"success"/);
     expect(agg).toMatch(/exit 1/);
