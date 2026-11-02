@@ -1,12 +1,15 @@
 // spec-608 t-7 (dec-1, dec-2) — removing a milestone AC from its ⋯ menu, and the
 // "Removed (n)" group at the foot of Milestone acceptance.
 //
-//   ac-1   a removed AC keeps what it said, who removed it, when and why, on the page.
+//   ac-1   an AC can be removed from the page (the dialog, the reason, an accepted AC
+//          directly), and the record keeps what it said, who removed it, when and why.
 //   ac-2   a removed AC is out of the AC list and not counted (no Accept, no "Review and
 //          accept n ACs" for it).
+//   ac-9   the AC's own menu holds Accept / Withdraw acceptance in In progress and Sign off,
+//          beside Edit and Remove; none on Done.
 //   ac-16  the "Removed (n)" group: its words and the server's "ac-N · Removed [date] by
-//          [person]: [reason]" sub-line, no status pill; the menu (Edit, Accept or Withdraw
-//          acceptance, Remove) at the right stages and none on Done.
+//          [person]: [reason]" sub-line, no status pill.
+// The menu's keyboard contract and the focus returns are pinned untagged (no AC states them).
 //
 // The Remove dialog's copy is the owner's, exactly: "Remove ac-N", "A removed AC no longer
 // counts toward Done.", "Removal reason", Cancel and Remove AC. The reason is optional in
@@ -14,7 +17,7 @@
 // Made-up people (std-31).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { MilestoneAcView, MilestoneRemovedAcView, MilestoneStage } from '../../../../../api/milestones';
@@ -38,7 +41,11 @@ vi.mock('../../../../../api/milestones', async (importOriginal) => {
 });
 
 import { ApiError } from '../../../../../api/errors';
-import { AC_ALREADY_REMOVED_CODE, AC_REMOVAL_NEEDS_REASON_CODE } from '../../../../../api/milestones';
+import {
+  AC_ALREADY_REMOVED_CODE,
+  AC_REMOVAL_NEEDS_REASON_CODE,
+  MILESTONE_DONE_CODE,
+} from '../../../../../api/milestones';
 import { MilestoneAcs } from './MilestoneAcs';
 
 function mac(seq: number, overrides: Partial<MilestoneAcView> = {}): MilestoneAcView {
@@ -90,19 +97,23 @@ function renderAcs(
   canWrite = true,
 ) {
   const onChanged = vi.fn();
-  const view = render(
+  const ui = (a: MilestoneAcView[], r: MilestoneRemovedAcView[], s: MilestoneStage) => (
     <MilestoneAcs
       handle="ms-4"
-      acs={acs}
-      removedAcs={removedAcs}
+      acs={a}
+      removedAcs={r}
       canWrite={canWrite}
       onChanged={onChanged}
-      stage={stage}
+      stage={s}
       specs={[memberSpec(11, 'build')]}
       currentUserId="u-me"
-    />,
+    />
   );
-  return { ...view, onChanged };
+  const view = render(ui(acs, removedAcs, stage));
+  /** The reload: the page's refetch with what the server now holds. */
+  const reload = (a: MilestoneAcView[], r: MilestoneRemovedAcView[], s: MilestoneStage = stage) =>
+    view.rerender(ui(a, r, s));
+  return { ...view, onChanged, reload };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -124,9 +135,8 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('the AC row menu, by stage (ac-16, ac-9)', () => {
-  it('holds Edit and Remove in Plan; Edit, Accept or Withdraw acceptance, and Remove after Start', async () => {
-    tagAc(AC(16));
+describe('the AC row menu, by stage', () => {
+  it('holds Edit and Remove in Plan; Edit, Accept or Withdraw acceptance, and Remove after Start (ac-9)', async () => {
     tagAc(AC(9));
     const user = userEvent.setup();
     const plan = renderAcs([mac(1), accepted], 'plan');
@@ -140,8 +150,8 @@ describe('the AC row menu, by stage (ac-16, ac-9)', () => {
     }
   });
 
-  it('shows no menu on Done, nor to a visitor who cannot write', () => {
-    tagAc(AC(16));
+  it('shows no menu on Done, nor to a visitor who cannot write (ac-9)', () => {
+    tagAc(AC(9));
     const done = renderAcs([mac(1), accepted], 'done', [removed(3, 'Moved on')]);
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     done.unmount();
@@ -150,7 +160,6 @@ describe('the AC row menu, by stage (ac-16, ac-9)', () => {
   });
 
   it('moves through the menu by keyboard and returns focus to its button on Escape', async () => {
-    tagAc(AC(16));
     const user = userEvent.setup();
     renderAcs([mac(1)], 'in_progress');
     const trigger = screen.getByRole('button', { name: 'Actions for ac-1' });
@@ -164,17 +173,45 @@ describe('the AC row menu, by stage (ac-16, ac-9)', () => {
     expect(screen.getByRole('menuitem', { name: 'Accept' })).toHaveFocus();
     await user.keyboard('{End}');
     expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveFocus();
+    // Remove is set apart by a separator assistive tech can read.
+    expect(within(screen.getByRole('menu')).getAllByRole('separator')).toHaveLength(1);
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
   });
+
+  it('keeps focus on the same item when a reload turns Accept into Withdraw acceptance, and Escape still closes', async () => {
+    const user = userEvent.setup();
+    const { reload } = renderAcs([mac(1)], 'in_progress');
+    const trigger = screen.getByRole('button', { name: 'Actions for ac-1' });
+    trigger.focus();
+    await user.keyboard('{Enter}{ArrowDown}');
+    const item = screen.getByRole('menuitem', { name: 'Accept' });
+    expect(item).toHaveFocus();
+    // A live refetch: someone else accepted ac-1 meanwhile.
+    reload([mac(1, { acceptedAt: '2026-11-02T09:00:00.000Z', acceptance: 'accepted', acceptanceLabel: 'Accepted' })], []);
+    expect(item).toHaveTextContent('Withdraw acceptance');
+    expect(item).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes when focus leaves it', async () => {
+    const user = userEvent.setup();
+    renderAcs([mac(1), mac(2)], 'in_progress');
+    await user.click(screen.getByRole('button', { name: 'Actions for ac-1' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Actions for ac-2' }).focus());
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
 });
 
-describe('the Remove dialog (ac-1, ac-16)', () => {
-  it('reads exactly as settled: title, one line, a Removal reason field, Cancel and Remove AC', async () => {
-    tagAc(AC(16));
+describe('the Remove dialog', () => {
+  it('reads exactly as settled: title, one line, a Removal reason field, Cancel and Remove AC (ac-1)', async () => {
+    tagAc(AC(1));
     const user = userEvent.setup();
     renderAcs([mac(1)], 'in_progress');
     const dialog = await openRemove(user, 'ac-1');
@@ -201,7 +238,6 @@ describe('the Remove dialog (ac-1, ac-16)', () => {
 
   it('after Start sends the reason, and shows the server refusal when none was given (ac-1)', async () => {
     tagAc(AC(1));
-    tagAc(AC(16));
     api.removeMilestoneAc
       .mockRejectedValueOnce(
         new ApiError(
@@ -243,21 +279,54 @@ describe('the Remove dialog (ac-1, ac-16)', () => {
     expect(api.withdrawMilestoneAcAcceptance).not.toHaveBeenCalled();
   });
 
-  it('reloads the page when the AC was already removed by someone else', async () => {
-    tagAc(AC(16));
+  it('treats "already removed" as done: closes, reloads, says so on the section and focuses it', async () => {
     api.removeMilestoneAc.mockRejectedValue(
-      new ApiError(409, 'ac-1 on ms-4 was removed, so it can\'t change.', AC_ALREADY_REMOVED_CODE),
+      new ApiError(409, "ac-1 on ms-4 was removed, so it can't change.", AC_ALREADY_REMOVED_CODE),
     );
+    const user = userEvent.setup();
+    const { onChanged, reload } = renderAcs([mac(1), mac(4)], 'plan');
+    const dialog = await openRemove(user, 'ac-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove AC' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onChanged).toHaveBeenCalled();
+    // The reload: the server holds ac-1 as removed.
+    reload([mac(4)], [removed(1, null)]);
+    expect(screen.getByTestId('milestone-acs-notice')).toHaveTextContent('ac-1 was already removed.');
+    expect(screen.getByTestId('milestone-acs')).toHaveFocus();
+    expect(within(screen.getByTestId('milestone-acs-removed')).getByText('Removed statement 1')).toBeInTheDocument();
+  });
+
+  it('on a milestone that went Done, closes and puts the refusal on the section, not in the dialog', async () => {
+    const message = "ms-4 is Done, so its ACs can't change. Reopen the milestone to change this.";
+    api.removeMilestoneAc.mockRejectedValue(new ApiError(409, message, MILESTONE_DONE_CODE));
+    const user = userEvent.setup();
+    const { onChanged, reload } = renderAcs([mac(1)], 'sign_off');
+    const dialog = await openRemove(user, 'ac-1');
+    await user.type(within(dialog).getByLabelText('Removal reason'), 'Out of scope');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove AC' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onChanged).toHaveBeenCalled();
+    reload([mac(1)], [], 'done');
+    expect(screen.getByTestId('milestone-acs-notice')).toHaveTextContent(message);
+    expect(screen.getByTestId('milestone-acs')).toHaveFocus();
+  });
+
+  it("can't be closed while the removal is in flight", async () => {
+    let finish: (v: unknown) => void = () => {};
+    api.removeMilestoneAc.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const user = userEvent.setup();
     const { onChanged } = renderAcs([mac(1)], 'plan');
     const dialog = await openRemove(user, 'ac-1');
     await user.click(within(dialog).getByRole('button', { name: 'Remove AC' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('ac-1 on ms-4 was removed');
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => finish({ handle: 'ac-1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onChanged).toHaveBeenCalled();
   });
 
   it('returns focus to the menu button when cancelled', async () => {
-    tagAc(AC(16));
     const user = userEvent.setup();
     renderAcs([mac(1)], 'plan');
     const dialog = await openRemove(user, 'ac-1');

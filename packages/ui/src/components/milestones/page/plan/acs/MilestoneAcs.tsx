@@ -29,6 +29,9 @@
 // menu. Removed ACs leave the list for the "Removed (n)" group at the foot (RemovedAcs),
 // from `removedAcs`; nothing here counts them. After a removal the row is gone, so focus
 // goes to the section; after an Edit closes, focus goes back to that row's menu button.
+// A removal someone else made first stands, with "ac-N was already removed." in the
+// section's live note; a removal refused because the page is behind (the milestone went
+// Done) closes its dialog and says so in the same note, as the rows reload.
 //
 // Callers: Plan and In progress pass `stage={milestone.stage} specs={milestone.specs}
 // currentUserId={user?.id ?? null}`; Sign off (t-11) the same; Done (t-13) `stage="done"`.
@@ -110,6 +113,15 @@ export function MilestoneAcs({
   const sectionRef = useRef<HTMLElement>(null);
   const [refocus, setRefocus] = useState(false);
   const [focusSection, setFocusSection] = useState(false);
+  // The section's live note after a removal that did not go as asked (already removed, Done).
+  const [notice, setNotice] = useState<string | null>(null);
+  const leaveRow = (note: string | null) => {
+    setNotice(note);
+    // The row (and its menu button, where the dialog hands focus back) is leaving or
+    // changing with the reload, so focus goes to the section.
+    setFocusSection(true);
+    onChanged();
+  };
   useEffect(() => {
     if (!focusSection) return;
     setFocusSection(false);
@@ -147,6 +159,11 @@ export function MilestoneAcs({
       <SectionHeading id="milestone-acs-heading" helper={acs.length > 0 ? helper : undefined}>
         Milestone acceptance
       </SectionHeading>
+      {notice && (
+        <p role="status" data-testid="milestone-acs-notice" className="text-sm text-secondary">
+          {notice}
+        </p>
+      )}
       {acs.length === 0 && removedAcs.length === 0 && <p className="text-sm text-secondary">{NONE_YET}</p>}
       {reviewAll && (
         <Button type="button" variant="secondary" onClick={() => setReviewing(true)} aria-haspopup="dialog">
@@ -188,12 +205,8 @@ export function MilestoneAcs({
                 evidence={evidence}
                 accept={accept}
                 removal={removal}
-                onRemoved={() => {
-                  // The row (and its menu button, where the dialog hands focus back) is
-                  // leaving with the reload, so focus goes to the section.
-                  setFocusSection(true);
-                  onChanged();
-                }}
+                onRemoved={(note) => leaveRow(note ?? null)}
+                onRemoveStale={(message) => leaveRow(message)}
               />
               {showWithdrawn(ac) && (
                 <li className="py-1.5">

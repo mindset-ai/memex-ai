@@ -2,7 +2,6 @@
 // well as Specs:
 //
 //   ac-1   "ac-N was removed", by whom, and the reason: the removal is on the record.
-//   ac-16  the removal shows in Scope changes after Start (with its sub-line on the page).
 //   ac-11  (list half) a need edit after Start reads "Need edited: <section>", with "Reason
 //          needed" and Add reason while the server marks it pending; Add reason answers it
 //          through the same reason route a Spec's change uses, by the event's id.
@@ -62,7 +61,7 @@ const acRemoved = (ac: string, reason: string | null) =>
   });
 
 const needEdited = (title: string, pending: boolean) =>
-  event({ kind: 'need_edited', toValue: { sectionId: `sec-${seq}`, title, action: 'updated' }, pending });
+  event({ kind: 'need_edited', toValue: { sectionId: `sec-${seq}`, title, action: 'edited' }, pending });
 
 function renderScope(events: MilestoneHistoryEvent[], pendingReasonCount = 0) {
   const onChanged = vi.fn();
@@ -90,10 +89,9 @@ beforeEach(() => {
   api.addScopeChangeReason.mockReset();
 });
 
-describe('Scope changes: AC removals (ac-1, ac-16)', () => {
+describe('Scope changes: AC removals (ac-1)', () => {
   it('reads "ac-N was removed" with who and the reason, the handle in mono', () => {
     tagAc(AC(1));
-    tagAc(AC(16));
     renderScope([acRemoved('ac-11', 'Moved to phase 2 with its Specs')]);
     const [entry] = entries();
     expect(entry).toHaveAttribute('data-kind', 'ac_removed');
@@ -139,8 +137,8 @@ describe('Scope changes: need edits (ac-11)', () => {
 });
 
 describe('Scope changes: the helper', () => {
+  // Untagged: copy the owner settled (spec-608 dec-4); no AC states it.
   it('says the list covers every change since Start', () => {
-    tagAc(AC(16));
     renderScope([acRemoved('ac-2', 'Done elsewhere')]);
     expect(screen.getByTestId('milestone-scope-changes-helper')).toHaveTextContent(
       /^Every change since Start, with who, when and why$/,

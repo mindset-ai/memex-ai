@@ -8,26 +8,26 @@
 // (remove-ac.ts, AC_REMOVAL_NEEDS_REASON_CODE), so the page sends what was typed and shows
 // the refusal as said, tied to the field (std-50: the rule lives in one place). After
 // Start the field is marked required for assistive tech; a reason over the shared cap
-// (MILESTONE_AC_REMOVAL_REASON_MAX) is stopped here before a round trip. A refusal that
-// means the page is behind (already removed, or the milestone went Done) also reloads it.
-// The reason is plain text, sent trimmed. An accepted AC is removed directly: its
-// acceptance goes with it on the server, nothing to withdraw first.
+// (MILESTONE_AC_REMOVAL_REASON_MAX) is stopped here before a round trip. The reason is
+// plain text, sent trimmed. An accepted AC is removed directly: its acceptance goes with
+// it on the server, nothing to withdraw first.
+//
+// A refusal that means the page is behind is the shared rule (acceptanceText refusalOf):
+//   - already removed (someone else got there first): what was asked for stands, so it
+//     is the success path, with a note saying so (`onRemoved(note)`);
+//   - any other stale refusal (the milestone went Done): the dialog closes and the
+//     message goes to the section (`onStale`), since the row is about to change under it.
+// While a removal is in flight the dialog can't be closed (Cancel disabled, Escape and the
+// backdrop ignored), so no late result lands on a dialog that is gone.
 //
 // On the focus-trapped TagDialogShell, which hands focus back to the menu button that
 // opened it on Cancel; after a removal the row is gone, and the caller places focus.
 
 import { useRef, useState, type FormEvent } from 'react';
-import {
-  AC_ALREADY_REMOVED_CODE,
-  MILESTONE_AC_REMOVAL_REASON_MAX,
-  MILESTONE_DONE_CODE,
-  removeMilestoneAc,
-} from '../../../../../api/milestones';
-import { ApiError } from '../../../../../api/errors';
+import { MILESTONE_AC_REMOVAL_REASON_MAX, removeMilestoneAc } from '../../../../../api/milestones';
 import { TagDialogShell } from '../../../../TagDialogShell';
 import { Button } from '../../../../ui/Button';
-import { overCap } from '../../acceptance/acceptanceText';
-import { messageOf } from '../../messageOf';
+import { isAlreadyRemoved, overCap, refusalOf } from '../../acceptance/acceptanceText';
 
 export interface RemoveAcDialogProps {
   milestoneHandle: string;
@@ -36,17 +36,16 @@ export interface RemoveAcDialogProps {
   /** After Start the server requires a reason; the field says so to assistive tech. */
   reasonRequired: boolean;
   onClose: () => void;
-  /** Reload the milestone after a stale refusal. */
-  onStale: () => void;
-  /** The removal committed; the caller closes the dialog and reloads. */
-  onRemoved: () => void;
+  /** The removal stands (with a note when someone else made it first): close and reload. */
+  onRemoved: (note?: string) => void;
+  /** A stale refusal other than "already removed": close, show `message` on the section, reload. */
+  onStale: (message: string) => void;
 }
 
-const STALE: ReadonlySet<string> = new Set([AC_ALREADY_REMOVED_CODE, MILESTONE_DONE_CODE]);
 const INPUT =
   'w-full min-h-16 rounded-md border border-edge bg-surface px-2.5 py-1.5 text-sm text-primary focus:outline-2 focus:outline-accent';
 
-export function RemoveAcDialog({ milestoneHandle, acHandle, reasonRequired, onClose, onStale, onRemoved }: RemoveAcDialogProps) {
+export function RemoveAcDialog({ milestoneHandle, acHandle, reasonRequired, onClose, onRemoved, onStale }: RemoveAcDialogProps) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -72,11 +71,16 @@ export function RemoveAcDialog({ milestoneHandle, acHandle, reasonRequired, onCl
       await removeMilestoneAc(milestoneHandle, acHandle, trimmed);
     } catch (err) {
       setSaving(false);
-      refuse(messageOf(err, 'Could not remove the AC.'));
-      if (err instanceof ApiError && err.code !== undefined && STALE.has(err.code)) onStale();
-      return;
+      if (isAlreadyRemoved(err)) return onRemoved(`${acHandle} was already removed.`);
+      const refusal = refusalOf(err, 'Could not remove the AC.');
+      if (refusal.stale) return onStale(refusal.message);
+      return refuse(refusal.message);
     }
     onRemoved();
+  };
+
+  const close = () => {
+    if (!saving) onClose();
   };
 
   return (
@@ -84,10 +88,10 @@ export function RemoveAcDialog({ milestoneHandle, acHandle, reasonRequired, onCl
       title={`Remove ${acHandle}`}
       testId="milestone-ac-remove-dialog"
       nowrapFooter
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button type="submit" form={formId} variant="danger" disabled={saving}>

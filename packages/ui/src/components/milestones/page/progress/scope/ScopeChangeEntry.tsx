@@ -112,7 +112,7 @@ export function ScopeChangeEntry({ event, canWrite, onAddReason }: ScopeChangeEn
           )}
         </div>
         {asks && (
-          <p data-testid="milestone-scope-change-reason-needed" className="text-xs text-status-warning-text/70">
+          <p data-testid="milestone-scope-change-reason-needed" className="text-xs text-status-warning-text">
             Reason needed
           </p>
         )}

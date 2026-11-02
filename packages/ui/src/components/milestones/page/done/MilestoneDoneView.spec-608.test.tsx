@@ -1,16 +1,15 @@
 // spec-608 t-7 (dec-2) — Done's Acceptance row adds "n removed" when any milestone AC was
-// removed, then each removed AC with its words, who, when and why (ac-16, ac-1). The lines
-// are the server's (services/milestones/text.ts acceptanceRow), shown exactly as sent, so
-// the page and MCP `get ms-N` read the same record. Made-up people (std-31).
+// removed, then each removed AC with its words, who, when and why. The lines are the
+// server's (services/milestones/text.ts acceptanceRow, proven there), shown exactly as
+// sent, so the page and MCP `get ms-N` read the same record. Untagged: this view gained no
+// code for it; the test guards that it keeps printing the server's lines as sent.
+// Made-up people (std-31).
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { tagAc } from '@memex-ai-ac/vitest';
 import { milestoneDetail, milestoneDone } from '../../../../test/milestoneFixtures';
 import { MilestoneDoneView } from './MilestoneDoneView';
-
-const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-608/acs/ac-${n}`;
 
 function renderDone(acceptance: string[]) {
   const done = milestoneDone({
@@ -31,9 +30,7 @@ function renderDone(acceptance: string[]) {
 }
 
 describe("Done's Acceptance row", () => {
-  it('adds "n removed" and each removed AC with who, when and why (ac-16, ac-1)', () => {
-    tagAc(AC(16));
-    tagAc(AC(1));
+  it('adds "n removed" and each removed AC with who, when and why ', () => {
     const lines = [
       'ac-1: Refunds work end to end · Accepted by Ada Quill, 23 Oct 2026',
       '2 removed',
@@ -44,7 +41,6 @@ describe("Done's Acceptance row", () => {
   });
 
   it('says nothing about removals when none was removed', () => {
-    tagAc(AC(16));
     const lines = ['ac-1: Refunds work end to end · Accepted by Ada Quill, 23 Oct 2026'];
     expect(renderDone(lines)).toEqual(lines);
   });

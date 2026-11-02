@@ -16,12 +16,16 @@
 //             one: In progress and Sign off (spec-608 t-1, issue-1; was Sign off only).
 //   onEdit    spec-590's statement Edit.
 //   removal   spec-608 t-7: Remove (RemoveAcDialog), in Plan ('optional' reason) and after
-//             Start ('required'); `onRemoved` runs once the removal commits.
+//             Start ('required'); `onRemoved` runs once the removal stands (with a note
+//             when someone else made it first), `onRemoveStale` on any other stale refusal.
 // Done is read-only: the caller passes none of them.
 //
 // spec-608 t-1 / t-7 (dec-1): the row's actions — Edit, Accept or Withdraw acceptance, and
-// Remove after a rule — sit in its ⋯ menu (AcMenu), not as inline buttons; no actions, no
-// menu. The evidence actions stay on the row.
+// Remove after a separator — sit in its ⋯ menu (the shared in-place RowMenu, which the
+// Milestones list's re-order menu uses too), not as inline buttons; no actions, no menu.
+// Each item keeps its slot as its key (edit / acceptance / remove), so a live refetch that
+// turns Accept into Withdraw acceptance under an open menu keeps the focused element. The
+// evidence actions stay on the row.
 //
 // Focus: after an accept the dialog's way back is the menu trigger, but the statement is
 // what changed, so focus moves there instead. A withdrawal runs straight from the menu
@@ -37,7 +41,7 @@ import { refusalOf } from '../../acceptance/acceptanceText';
 import { AddEvidence } from '../../acceptance/AddEvidence';
 import { CoversDialog, type CoverableSpec } from '../../acceptance/CoversDialog';
 import { EvidenceLines } from '../../acceptance/EvidenceLines';
-import { AcMenu, type AcMenuItem } from './AcMenu';
+import { RowMenu, type RowMenuItem } from '../../../RowMenu';
 import { RemoveAcDialog } from './RemoveAcDialog';
 
 export interface AcRowEvidence {
@@ -58,8 +62,10 @@ export interface AcRowProps {
   accept?: boolean;
   /** spec-608: Remove, its reason optional (Plan) or required (after Start); omitted, no Remove. */
   removal?: 'optional' | 'required';
-  /** The removal committed (the caller reloads and places focus: this row is leaving). */
-  onRemoved?: () => void;
+  /** The removal stands (the caller reloads and places focus: this row is leaving). */
+  onRemoved?: (note?: string) => void;
+  /** A stale refusal of the removal (the milestone went Done): the caller shows `message`. */
+  onRemoveStale?: (message: string) => void;
 }
 
 const PILL = 'rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
@@ -75,6 +81,7 @@ export function AcRow({
   accept = false,
   removal,
   onRemoved,
+  onRemoveStale,
 }: AcRowProps) {
   const open = ac.acceptedAt === null;
   const [dialog, setDialog] = useState<'accept' | 'covers' | 'remove' | null>(null);
@@ -103,11 +110,16 @@ export function AcRow({
     }
   };
 
-  const items: AcMenuItem[] = [
-    ...(onEdit ? [{ label: 'Edit', onSelect: onEdit }] : []),
-    ...(accept && open ? [{ label: 'Accept', onSelect: () => setDialog('accept') }] : []),
-    ...(accept && !open ? [{ label: 'Withdraw acceptance', onSelect: () => void withdraw() }] : []),
-    ...(removal ? [{ label: 'Remove', danger: true, onSelect: () => setDialog('remove') }] : []),
+  const items: RowMenuItem[] = [
+    ...(onEdit ? [{ key: 'edit', text: 'Edit', pick: onEdit }] : []),
+    ...(accept
+      ? [
+          open
+            ? { key: 'acceptance', text: 'Accept', pick: () => setDialog('accept') }
+            : { key: 'acceptance', text: 'Withdraw acceptance', pick: () => void withdraw() },
+        ]
+      : []),
+    ...(removal ? [{ key: 'remove', text: 'Remove', danger: true, pick: () => setDialog('remove') }] : []),
   ];
 
   // Runs after the dialog has unmounted (and restored focus to its trigger), so it wins.
@@ -180,7 +192,7 @@ export function AcRow({
       </div>
       <div className="flex flex-none flex-wrap items-center justify-end gap-2">
         <StatusPill ac={ac} open={open} />
-        {items.length > 0 && <AcMenu acHandle={ac.handle} items={items} />}
+        <RowMenu label={`Actions for ${ac.handle}`} items={items} widthClass="w-[200px]" />
       </div>
       {dialog === 'accept' && (
         <AcceptDialog
@@ -202,10 +214,15 @@ export function AcRow({
           acHandle={ac.handle}
           reasonRequired={removal === 'required'}
           onClose={close}
-          onStale={onChanged}
-          onRemoved={() => {
+          onRemoved={(note) => {
             close();
-            (onRemoved ?? onChanged)();
+            if (onRemoved) onRemoved(note);
+            else onChanged();
+          }}
+          onStale={(message) => {
+            close();
+            if (onRemoveStale) onRemoveStale(message);
+            else onChanged();
           }}
         />
       )}
