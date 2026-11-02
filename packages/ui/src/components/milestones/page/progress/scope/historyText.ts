@@ -56,6 +56,21 @@ function acOf(value: unknown): string {
   return typeof ac === 'string' ? ac : 'a milestone AC';
 }
 
+/**
+ * spec-608 dec-2: the AC an ac_removed row names — its to_value (`{ ac, seq, status }`), or
+ * the from_value it keeps of the AC as it stood.
+ */
+export function removedAcOf(e: MilestoneHistoryEvent): string {
+  const to = (e.toValue as { ac?: unknown } | null)?.ac;
+  return typeof to === 'string' ? to : acOf(e.fromValue);
+}
+
+/** spec-608 dec-4: the need section a need_edited row names (`{ sectionId, title, action }`). */
+function needSectionOf(e: MilestoneHistoryEvent): string {
+  const title = (e.toValue as { title?: unknown } | null)?.title;
+  return typeof title === 'string' && title.trim().length > 0 ? title : 'a section';
+}
+
 /** An ac_accepted row: "Milestone AC ac-3 accepted", and its exception when it has one. */
 function acceptedText(e: MilestoneHistoryEvent): string {
   const exception = (e.toValue as { exception?: unknown } | null)?.exception;
@@ -165,12 +180,13 @@ export function eventText(e: MilestoneHistoryEvent): string {
       return pauseText(e.kind, e);
     case 'spec_phase_changed':
       return `${e.specHandle ?? 'A deleted Spec'} changed phase`;
-    // spec-608 / spec-599 (0178): the kinds land with the migration; spec-608 t-7 and spec-599
-    // t-4 give them their full words (which AC, which section) when their rows are written.
+    // spec-608 t-7 (dec-1, dec-4; the owner's words): "ac-11 was removed", who and the reason
+    // on the entry's own lines; "Need edited: Who it's for" (the section, never its text).
     case 'ac_removed':
-      return 'Milestone AC removed';
+      return `${removedAcOf(e)} was removed`;
     case 'need_edited':
-      return 'Need edited';
+      return `Need edited: ${needSectionOf(e)}`;
+    // spec-599 t-4 gives the restore its full words.
     case 'restored':
       return 'Milestone restored';
     default: {

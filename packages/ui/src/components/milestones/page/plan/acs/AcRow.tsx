@@ -12,25 +12,37 @@
 //   showEvidence  the evidence lines; off for spec-590's stage-less Plan rows.
 //   evidence  "Covered by · Edit" (CoversDialog) and "+ Add evidence", plus Remove on the
 //             signed-in person's own notes: every stage before Done.
-//   accept    "Review and accept" on an open AC (AcceptDialog), a quiet Withdraw on an
-//             accepted one: Sign off only.
+//   accept    Accept on an open AC (AcceptDialog), Withdraw acceptance on an accepted
+//             one: In progress and Sign off (spec-608 t-1, issue-1; was Sign off only).
 //   onEdit    spec-590's statement Edit.
+//   removal   spec-608 t-7: Remove (RemoveAcDialog), in Plan ('optional' reason) and after
+//             Start ('required'); `onRemoved` runs once the removal stands (with a note
+//             when someone else made it first), `onRemoveStale` on any other stale refusal.
 // Done is read-only: the caller passes none of them.
 //
-// Focus: after an accept the row's "Review and accept" gives way to Withdraw, so the
-// dialog's trigger is gone; focus moves to the statement instead of dropping to the page.
-// A refused Withdraw's message lives here, not in WithdrawButton, because a stale refusal
-// reloads the row and Withdraw may be gone when the message needs reading.
+// spec-608 t-1 / t-7 (dec-1): the row's actions — Edit, Accept or Withdraw acceptance, and
+// Remove after a separator — sit in its ⋯ menu (the shared in-place RowMenu, which the
+// Milestones list's re-order menu uses too), not as inline buttons; no actions, no menu.
+// Each item keeps its slot as its key (edit / acceptance / remove), so a live refetch that
+// turns Accept into Withdraw acceptance under an open menu keeps the focused element. The
+// evidence actions stay on the row.
+//
+// Focus: after an accept the dialog's way back is the menu trigger, but the statement is
+// what changed, so focus moves there instead. A withdrawal runs straight from the menu
+// item, which leaves focus on the trigger. A refused withdrawal's message lives on the
+// row, because a stale refusal reloads it and the menu item may be gone when the message
+// needs reading.
 
 import { useEffect, useRef, useState } from 'react';
-import type { MilestoneAcView } from '../../../../../api/milestones';
+import { withdrawMilestoneAcAcceptance, type MilestoneAcView } from '../../../../../api/milestones';
 import { MapGlyph } from '../../../../../spec-map/MapGlyph';
-import { Button } from '../../../../ui/Button';
 import { AcceptDialog } from '../../acceptance/AcceptDialog';
+import { refusalOf } from '../../acceptance/acceptanceText';
 import { AddEvidence } from '../../acceptance/AddEvidence';
 import { CoversDialog, type CoverableSpec } from '../../acceptance/CoversDialog';
 import { EvidenceLines } from '../../acceptance/EvidenceLines';
-import { WithdrawButton } from '../../acceptance/WithdrawButton';
+import { RowMenu, type RowMenuItem } from '../../../RowMenu';
+import { RemoveAcDialog } from './RemoveAcDialog';
 
 export interface AcRowEvidence {
   /** The milestone's Specs, for the covering-Spec picker. */
@@ -48,6 +60,12 @@ export interface AcRowProps {
   showEvidence?: boolean;
   evidence?: AcRowEvidence;
   accept?: boolean;
+  /** spec-608: Remove, its reason optional (Plan) or required (after Start); omitted, no Remove. */
+  removal?: 'optional' | 'required';
+  /** The removal stands (the caller reloads and places focus: this row is leaving). */
+  onRemoved?: (note?: string) => void;
+  /** A stale refusal of the removal (the milestone went Done): the caller shows `message`. */
+  onRemoveStale?: (message: string) => void;
 }
 
 const PILL = 'rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
@@ -61,14 +79,48 @@ export function AcRow({
   showEvidence = false,
   evidence,
   accept = false,
+  removal,
+  onRemoved,
+  onRemoveStale,
 }: AcRowProps) {
   const open = ac.acceptedAt === null;
-  const [dialog, setDialog] = useState<'accept' | 'covers' | null>(null);
+  const [dialog, setDialog] = useState<'accept' | 'covers' | 'remove' | null>(null);
   const [coversDiff, setCoversDiff] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [focusStatement, setFocusStatement] = useState(false);
   const statementRef = useRef<HTMLParagraphElement>(null);
+  const withdrawing = useRef(false);
   const close = () => setDialog(null);
+
+  // One write: the server copies what it clears into the history row first, so nothing
+  // is lost. A refusal is the server's words; one that means the page is behind reloads it.
+  const withdraw = async () => {
+    if (withdrawing.current) return;
+    withdrawing.current = true;
+    setActionError(null);
+    try {
+      await withdrawMilestoneAcAcceptance(milestoneHandle, ac.handle);
+      onChanged();
+    } catch (err) {
+      const refusal = refusalOf(err, 'Could not withdraw the acceptance.');
+      setActionError(refusal.message);
+      if (refusal.stale) onChanged();
+    } finally {
+      withdrawing.current = false;
+    }
+  };
+
+  const items: RowMenuItem[] = [
+    ...(onEdit ? [{ key: 'edit', text: 'Edit', pick: onEdit }] : []),
+    ...(accept
+      ? [
+          open
+            ? { key: 'acceptance', text: 'Accept', pick: () => setDialog('accept') }
+            : { key: 'acceptance', text: 'Withdraw acceptance', pick: () => void withdraw() },
+        ]
+      : []),
+    ...(removal ? [{ key: 'remove', text: 'Remove', danger: true, pick: () => setDialog('remove') }] : []),
+  ];
 
   // Runs after the dialog has unmounted (and restored focus to its trigger), so it wins.
   useEffect(() => {
@@ -140,31 +192,7 @@ export function AcRow({
       </div>
       <div className="flex flex-none flex-wrap items-center justify-end gap-2">
         <StatusPill ac={ac} open={open} />
-        {accept && open && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setDialog('accept')}
-            aria-label={`Review and accept ${ac.handle}`}
-            aria-haspopup="dialog"
-          >
-            Review and accept
-          </Button>
-        )}
-        {accept && !open && (
-          <WithdrawButton
-            milestoneHandle={milestoneHandle}
-            acHandle={ac.handle}
-            onChanged={onChanged}
-            onResult={setActionError}
-          />
-        )}
-        {onEdit && (
-          <button type="button" onClick={onEdit} aria-label={`Edit ${ac.handle}`} className={QUIET}>
-            Edit
-          </button>
-        )}
+        <RowMenu label={`Actions for ${ac.handle}`} items={items} widthClass="w-[200px]" />
       </div>
       {dialog === 'accept' && (
         <AcceptDialog
@@ -177,6 +205,24 @@ export function AcRow({
             setActionError(null);
             setFocusStatement(true);
             onChanged();
+          }}
+        />
+      )}
+      {dialog === 'remove' && removal && (
+        <RemoveAcDialog
+          milestoneHandle={milestoneHandle}
+          acHandle={ac.handle}
+          reasonRequired={removal === 'required'}
+          onClose={close}
+          onRemoved={(note) => {
+            close();
+            if (onRemoved) onRemoved(note);
+            else onChanged();
+          }}
+          onStale={(message) => {
+            close();
+            if (onRemoveStale) onRemoveStale(message);
+            else onChanged();
           }}
         />
       )}

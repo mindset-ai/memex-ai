@@ -25,7 +25,7 @@ import {
   seedSpec,
   type MilestoneFixtureMemex,
 } from "./milestones/__test__/fixtures.js";
-import { seedAcceptanceMilestone } from "./milestones/__test__/acceptance-fixtures.js";
+import { seedAcceptanceMilestone, startAcceptanceMilestone } from "./milestones/__test__/acceptance-fixtures.js";
 
 const AC37 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-37";
 
@@ -49,6 +49,8 @@ describe("moving a covering Spec to another Memex (dec-13)", () => {
   it("succeeds, deletes the Spec's covering links, and leaves the milestone AC and its acceptance unchanged", async () => {
     tagAc(AC37);
     const ms = await seedAcceptanceMilestone(source, "move");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(source, ms);
     await editMilestoneAcEvidence(pageCtx, source.memexId, ms.handle, ms.seq, { covers: [ms.member.handle] });
     await setMilestoneAcAcceptance(pageCtx, source.memexId, ms.handle, ms.seq, {
       kind: "accept",

@@ -182,6 +182,7 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
       <MilestoneAcs
         handle={milestone.handle}
         acs={milestone.acs}
+        removedAcs={milestone.removedAcs}
         canWrite={canWrite}
         onChanged={onChanged}
         stage="sign_off"

@@ -15,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { toolManifest, type DoneRecord } from "@memex/shared";
+import { MILESTONE_NOT_STARTED_CODE, toolManifest, type DoneRecord } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { milestoneAcs, milestoneEvents, milestones } from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
@@ -25,6 +25,7 @@ import {
   addMilestoneAc,
   createMilestone,
   removeMilestoneAc,
+  setMilestoneAcAcceptance,
   startMilestone,
 } from "../services/milestones/index.js";
 import {
@@ -178,6 +179,17 @@ describe("spec-608 ac-14, ac-5: an agent removes a milestone AC in Plan", () => 
     const t = expectOk(await removeAc(fx.actor.id, ms.acRef(ms.seq), 'Covered by "billing"\nlater'));
     expect(t).toContain(`reason: "Covered by 'billing' later"`);
     expect((await acRow(ms, ms.seq)).removalReason).toBe('Covered by "billing"\nlater');
+  });
+
+  it("an AC in Plan is never accepted (spec-608 t-1), so a Plan removal never reports an acceptance", async () => {
+    tagAc(AC(14));
+    const ms = await milestoneWithAc("plan");
+    await expect(
+      setMilestoneAcAcceptance(page, fx.memexId, ms.handle, ms.seq, { kind: "accept" }),
+    ).rejects.toMatchObject({ code: MILESTONE_NOT_STARTED_CODE });
+    const t = expectOk(await removeAc(fx.actor.id, ms.acRef(ms.seq)));
+    expect(t).not.toContain("Its acceptance went with it.");
+    expect((await acRow(ms, ms.seq)).status).toBe("removed");
   });
 });
 

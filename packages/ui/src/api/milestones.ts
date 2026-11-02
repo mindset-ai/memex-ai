@@ -261,6 +261,24 @@ export interface MilestoneAcView {
   exceptionText: string | null;
 }
 
+/**
+ * spec-608 dec-2: a removed milestone AC, for the page's "Removed (n)" group (no pill, not
+ * counted anywhere). Its words as they stood, and who removed it, when and why.
+ */
+export interface MilestoneRemovedAcView {
+  id: string;
+  seq: number;
+  /** `ac-N`, never reused. */
+  handle: string;
+  statement: string;
+  removedAt: string;
+  removedByName: string | null;
+  /** Plain text; null for a removal in Plan without one. */
+  removalReason: string | null;
+  /** The server's sub-line, "ac-N · Removed 2 Nov 2026 by <name>: <reason>". */
+  text: string;
+}
+
 export interface MilestoneSpecView {
   id: string;
   handle: string;
@@ -383,7 +401,10 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 's
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
   revision: number;
+  /** The active ACs: every count (ACs accepted, Mark done) reads these. */
   acs: MilestoneAcView[];
+  /** spec-608 dec-2: the removed ACs, apart, in seq order. */
+  removedAcs: MilestoneRemovedAcView[];
   /** Board order. */
   specs: MilestoneSpecView[];
   originalPlan: MilestoneOriginalPlan | null;
