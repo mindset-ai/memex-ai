@@ -20,8 +20,9 @@
 -- Rows are not HOT-updated (a wide new value), so each batch also inserts into every index
 -- on the table, the HNSW one included. Measure the first batches on int before prod.
 --
--- §1–§2 are byte-identical to 0179's §1–§2, so the in-band file later finds them in place.
--- Keep them identical: 0179 replaces the function bodies with its own copy.
+-- §1–§2 create exactly the objects 0179's §1–§2 create (same column, same function
+-- bodies, same triggers), so the in-band file later finds them in place and skips them
+-- without taking a table lock. Keep the function bodies identical: 0179 replaces them.
 
 \set ON_ERROR_STOP on
 \timing on
@@ -73,40 +74,72 @@ CREATE OR REPLACE TRIGGER issues_content_tsv_refresh
 RESET lock_timeout;
 
 \echo '══ §3 backfill — 500 rows per transaction ══'
+-- `SET title = title` fires `UPDATE OF title`, so the trigger computes the value: the
+-- expression lives in one place. SKIP LOCKED steps around rows a live transaction holds;
+-- the loop then comes back for them (it exits only when NO NULL row remains), because a
+-- write that does not touch a source column does NOT fire the trigger and would leave
+-- the row NULL.
 DO $$
 DECLARE
-  n     integer;
-  total integer := 0;
+  n       integer;
+  total   integer := 0;
+  stalls  integer := 0;
 BEGIN
   LOOP
-    -- `SET title = title` fires `UPDATE OF title`, so the trigger computes the value:
-    -- the expression lives in one place. SKIP LOCKED steps around a row a live
-    -- write holds — that write fires the trigger and fills it anyway.
     UPDATE decisions SET title = title
      WHERE id IN (SELECT id FROM decisions WHERE content_tsv IS NULL
                   LIMIT 500 FOR UPDATE SKIP LOCKED);
     GET DIAGNOSTICS n = ROW_COUNT;
-    EXIT WHEN n = 0;
-    total := total + n;
     COMMIT;
-    RAISE NOTICE 'decisions: % filled', total;
+    IF n > 0 THEN
+      total := total + n;
+      stalls := 0;
+      RAISE NOTICE 'decisions: % filled', total;
+    ELSIF NOT EXISTS (SELECT 1 FROM decisions WHERE content_tsv IS NULL) THEN
+      EXIT;
+    ELSE
+      -- Every remaining NULL row is locked by a live transaction. Wait for it rather
+      -- than exit: an UPDATE that does not touch a source column (status, embedding)
+      -- does NOT fire the trigger, so that row would otherwise stay NULL.
+      stalls := stalls + 1;
+      IF stalls > 60 THEN
+        RAISE EXCEPTION 'spec-522: % rows of decisions stayed locked for 60 s — re-run the prep.',
+          (SELECT count(*) FROM decisions WHERE content_tsv IS NULL);
+      END IF;
+      PERFORM pg_sleep(1);
+    END IF;
   END LOOP;
 END $$;
 
 DO $$
 DECLARE
-  n     integer;
-  total integer := 0;
+  n       integer;
+  total   integer := 0;
+  stalls  integer := 0;
 BEGIN
   LOOP
     UPDATE issues SET title = title
      WHERE id IN (SELECT id FROM issues WHERE content_tsv IS NULL
                   LIMIT 500 FOR UPDATE SKIP LOCKED);
     GET DIAGNOSTICS n = ROW_COUNT;
-    EXIT WHEN n = 0;
-    total := total + n;
     COMMIT;
-    RAISE NOTICE 'issues: % filled', total;
+    IF n > 0 THEN
+      total := total + n;
+      stalls := 0;
+      RAISE NOTICE 'issues: % filled', total;
+    ELSIF NOT EXISTS (SELECT 1 FROM issues WHERE content_tsv IS NULL) THEN
+      EXIT;
+    ELSE
+      -- Every remaining NULL row is locked by a live transaction. Wait for it rather
+      -- than exit: an UPDATE that does not touch a source column (status, embedding)
+      -- does NOT fire the trigger, so that row would otherwise stay NULL.
+      stalls := stalls + 1;
+      IF stalls > 60 THEN
+        RAISE EXCEPTION 'spec-522: % rows of issues stayed locked for 60 s — re-run the prep.',
+          (SELECT count(*) FROM issues WHERE content_tsv IS NULL);
+      END IF;
+      PERFORM pg_sleep(1);
+    END IF;
   END LOOP;
 END $$;
 

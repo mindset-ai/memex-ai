@@ -143,6 +143,34 @@ describe("spec-522 dec-6 — content_tsv without a table rewrite", () => {
     });
   });
 
+  it("on a prepared database 0179 takes no table lock that blocks readers, and bounds its waits", async () => {
+    tagAc(AC(23));
+
+    // PR #938 review H1: `ADD COLUMN IF NOT EXISTS` takes ACCESS EXCLUSIVE even when the
+    // column exists, and the runner holds every lock until COMMIT. This test's database
+    // is already prepared (column, triggers, indexes in place) — exactly prod's state
+    // after out-of-band/0179 — so 0179 must leave behind nothing stronger than the row
+    // locks of its (empty) remainder backfill.
+    await inRolledBackTx(async (tx) => {
+      await applyMigration(tx);
+      const locks = (await tx.execute(sql`
+        SELECT c.relname, l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+         WHERE l.pid = pg_backend_pid() AND c.relname IN ('decisions', 'issues')
+      `)) as unknown as { relname: string; mode: string }[];
+      // Vacuity guard: the migration did touch both tables.
+      expect(new Set(locks.map((l) => l.relname))).toEqual(new Set(["decisions", "issues"]));
+      const blocking = locks.filter(
+        (l) => !["AccessShareLock", "RowShareLock", "RowExclusiveLock"].includes(l.mode),
+      );
+      expect(blocking).toEqual([]);
+
+      const timeout = (await tx.execute(sql`SHOW lock_timeout`)) as unknown as {
+        lock_timeout: string;
+      }[];
+      expect(timeout[0].lock_timeout).toBe("5s");
+    });
+  });
+
   it("the trigger keeps content_tsv equal to the dec-4 expression on INSERT and on each source column's UPDATE", async () => {
     tagAc(AC(20));
     tagAc(AC(9));

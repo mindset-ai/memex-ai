@@ -45,10 +45,34 @@
 -- ones they replace (same coalesce, same ' ' separators, same field order, 'english').
 -- Any drift reorders ts_rank. Guarded by search-fts-index.spec-522.integration.test.ts.
 
--- ── 1. The columns — catalog-only, no rewrite (nullable, no default) ────────────────────
-ALTER TABLE decisions ADD COLUMN IF NOT EXISTS content_tsv tsvector;
+-- ── 0. Bound every lock wait (as 0161–0177) ─────────────────────────────────────────────
+-- The runner holds ONE transaction for this whole file, so any table lock taken below is
+-- held until COMMIT. lock_timeout bounds the WAIT behind a long reader — without it, every
+-- read of decisions would queue behind our pending ACCESS EXCLUSIVE with no limit. The e2e
+-- cold-template build runs each statement alone in autocommit, where SET LOCAL only warns.
+SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
-ALTER TABLE issues ADD COLUMN IF NOT EXISTS content_tsv tsvector;
+
+-- ── 1. The columns — catalog-only, no rewrite (nullable, no default) ────────────────────
+-- ⚠ `ADD COLUMN IF NOT EXISTS` takes ACCESS EXCLUSIVE EVEN WHEN THE COLUMN EXISTS (measured
+-- on pg16, spec-522 PR #938 review H1), and the runner would then hold it through §3–§5.
+-- On a database out-of-band/0179 already prepared (int, prod) that would make this
+-- "no-op" file block every read of decisions for its whole duration. So the ALTER only
+-- runs when the column is genuinely missing (fresh / test / dev databases): on a prepared
+-- database this section takes no table lock at all.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['decisions', 'issues'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_attribute
+       WHERE attrelid = t::regclass AND attname = 'content_tsv' AND NOT attisdropped
+    ) THEN
+      EXECUTE format('ALTER TABLE %I ADD COLUMN content_tsv tsvector', t);
+    END IF;
+  END LOOP;
+END $$;
 --> statement-breakpoint
 
 -- ── 2. Keep them current — fire only when a SOURCE column changes ───────────────────────
@@ -74,13 +98,26 @@ BEGIN
   RETURN NEW;
 END $$;
 --> statement-breakpoint
-CREATE OR REPLACE TRIGGER decisions_content_tsv_refresh
-  BEFORE INSERT OR UPDATE OF title, context, resolution ON decisions
-  FOR EACH ROW EXECUTE FUNCTION decisions_content_tsv_refresh();
---> statement-breakpoint
-CREATE OR REPLACE TRIGGER issues_content_tsv_refresh
-  BEFORE INSERT OR UPDATE OF title, body ON issues
-  FOR EACH ROW EXECUTE FUNCTION issues_content_tsv_refresh();
+-- CREATE [OR REPLACE] TRIGGER takes SHARE ROW EXCLUSIVE on the table (blocks writes), so it
+-- too runs only when the trigger is missing. Replacing the FUNCTION bodies above takes no
+-- table lock, which is how an expression change would reach a prepared database.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'decisions'::regclass
+                    AND tgname = 'decisions_content_tsv_refresh' AND NOT tgisinternal) THEN
+    CREATE TRIGGER decisions_content_tsv_refresh
+      BEFORE INSERT OR UPDATE OF title, context, resolution ON decisions
+      FOR EACH ROW EXECUTE FUNCTION decisions_content_tsv_refresh();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'issues'::regclass
+                    AND tgname = 'issues_content_tsv_refresh' AND NOT tgisinternal) THEN
+    CREATE TRIGGER issues_content_tsv_refresh
+      BEFORE INSERT OR UPDATE OF title, body ON issues
+      FOR EACH ROW EXECUTE FUNCTION issues_content_tsv_refresh();
+  END IF;
+END $$;
 --> statement-breakpoint
 
 -- ── 3. Backfill — only a SMALL remainder; refuse a large one ────────────────────────────
@@ -108,10 +145,19 @@ BEGIN
 END $$;
 --> statement-breakpoint
 
--- ── 4. The indexes — a no-op where out-of-band/0179 already built them ──────────────────
-CREATE INDEX IF NOT EXISTS decisions_content_tsv_idx ON decisions USING gin (content_tsv);
---> statement-breakpoint
-CREATE INDEX IF NOT EXISTS issues_content_tsv_idx ON issues USING gin (content_tsv);
+-- ── 4. The indexes — skipped (no table lock) where out-of-band/0179 already built them ───
+-- A plain CREATE INDEX takes SHARE (blocks writes) for the build, so it only runs when the
+-- name is free: fresh / test / dev databases, where the table is tiny. §5 then checks that
+-- whatever holds the name is the index we meant.
+DO $$
+BEGIN
+  IF to_regclass('decisions_content_tsv_idx') IS NULL THEN
+    CREATE INDEX decisions_content_tsv_idx ON decisions USING gin (content_tsv);
+  END IF;
+  IF to_regclass('issues_content_tsv_idx') IS NULL THEN
+    CREATE INDEX issues_content_tsv_idx ON issues USING gin (content_tsv);
+  END IF;
+END $$;
 --> statement-breakpoint
 
 -- ── 5. Assert what §1–§4 left behind — never trust a skip ───────────────────────────────

@@ -60,7 +60,11 @@ export interface RankedStandard {
 // accepts as an option — nothing inside memex-search/retrieval.ts is instrumented.
 export interface RoutingTimings {
   generateCandidates: number;
-  /** The `provider.embed` round trip, measured exactly (dec-4, ac-10). */
+  /** The `provider.embed` round trip, measured exactly (dec-4, ac-10) — when it
+   *  completes in time. Two cases read near 0 by design: a spec-522 query-vector
+   *  cache hit (no embed is issued), and an embed that hits spec-522's timeout,
+   *  which is recorded only when the provider finally settles — after these
+   *  timings are read — so the wait shows up in `semanticRemainder` instead. */
   queryEmbedding: number;
   /**
    * What is left of the `searchMemex` arm once the embedding is taken out. NOT the

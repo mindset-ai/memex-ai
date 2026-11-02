@@ -140,11 +140,12 @@ class OpenAIEmbeddingProvider implements EmbeddingProvider {
 //     MUTATED AT RUNTIME BY TESTS. routes/search.integration.test.ts sets
 //     EMBEDDING_DISABLED=1 inside vi.hoisted(); agent/decision-related-issues
 //     .integration.test.ts leans on env-driven resolution too.
-//   * vitest runs with fileParallelism: true and test FILES SHARE A WORKER
-//     PROCESS — so module state populated by one file is still there when the
-//     next file in that worker imports the same module. A bare singleton would
-//     let an earlier file's provider (or its `null`) leak into a later file and
-//     fail ORDER-DEPENDENTLY — the classic fixture-isolation trap [per std-37].
+//   * Within ONE test file, tests run in order against the same module state, and
+//     some flip those env vars between tests. A bare singleton would let an
+//     earlier test's provider (or its `null`) leak into a later one and fail
+//     ORDER-DEPENDENTLY — the classic fixture-isolation trap [per std-37]. (Across
+//     files there is no leak: vitest per-file isolation is on and guarded since
+//     spec-616 523538af, so each file gets fresh module state.)
 //   * Keying on the resolved inputs makes the memo a cache in the strict sense:
 //     same inputs → same instance; different inputs → recomputed. No reset call
 //     is required for correctness, so nothing can forget to make one.

@@ -241,10 +241,17 @@ export async function resolveQueryVector(
   let vector: number[] | undefined;
   try {
     vector = await embedWithTimeout(provider, query, timeoutMs);
-  } catch {
-    // Swallowed on purpose — both the provider's own error and our timeout take
-    // this path, so slow and unavailable degrade identically. The arms used to
-    // swallow provider errors individually; that behaviour moves here intact.
+  } catch (err) {
+    // Degraded on purpose — both the provider's own error and our timeout take
+    // this path, so slow and unavailable degrade identically (ac-4). But never in
+    // silence: with the timeout, a provider outage turns every ⌘K search FTS-only,
+    // and without this line nothing would say so. The original error OBJECT is
+    // logged, not a message string [per std-14, std-53]. The query text is NOT
+    // logged — it is user-typed [per std-35 cl-5].
+    console.warn(
+      `[memex-search] query embedding unavailable (provider=${provider.name}) — vector arms skipped, handle + FTS still answer:`,
+      err,
+    );
     return null;
   }
   if (!vector) return null;

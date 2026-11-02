@@ -185,16 +185,15 @@ describe(`public smoke @ ${SMOKE_BASE_URL}`, () => {
       `${SMOKE_BASE_URL}/api/${SEARCH_TARGET}/search?q=${encodeURIComponent("search latency")}`,
     );
 
-    // A 5xx here is the migration-not-applied signature. 404 is legitimate only
-    // if the memex is private on this env; anything else is a real failure.
-    expect(res.status).toBeLessThan(500);
-    expect([200, 404]).toContain(res.status);
+    // A 5xx here is the migration-not-applied signature (the FTS arms have no catch,
+    // so a missing column 500s). Exactly 200 is required: accepting 404 would let this
+    // pass silently — exercising nothing — the day the target Memex goes private. If
+    // that happens, point SMOKE_CANONICAL_REF at a public Memex rather than relaxing this.
+    expect(res.status).toBe(200);
 
-    if (res.status === 200) {
-      const body = (await res.json()) as Record<string, unknown>;
-      for (const lane of ["jumpTo", "assigned", "content"]) {
-        expect(Array.isArray(body[lane])).toBe(true);
-      }
+    const body = (await res.json()) as Record<string, unknown>;
+    for (const lane of ["jumpTo", "assigned", "content"]) {
+      expect(Array.isArray(body[lane])).toBe(true);
     }
   });
 
@@ -206,7 +205,6 @@ describe(`public smoke @ ${SMOKE_BASE_URL}`, () => {
     const res = await fetch(
       `${SMOKE_BASE_URL}/api/${SEARCH_TARGET}/search?q=${encodeURIComponent("cache")}&kind=decision`,
     );
-    expect(res.status).toBeLessThan(500);
-    expect([200, 404]).toContain(res.status);
+    expect(res.status).toBe(200);
   });
 });
