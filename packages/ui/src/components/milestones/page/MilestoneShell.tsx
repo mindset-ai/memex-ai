@@ -190,9 +190,16 @@ export function MilestoneShell({
   }
   const viewed = seen === milestone.stage && choice ? choice : milestone.stage;
   const onView = (stage: MilestoneStage) => setChoice(stage);
-  // spec-599: archived → read-only; the banner focuses itself after an archive made here.
+  // spec-599: archived → read-only. After an archive made here, the banner takes focus once
+  // the next read lands, and only if that read shows the milestone archived; any read clears
+  // the request, so an archive made elsewhere later never steals focus.
   const editable = canWrite && !milestone.archived;
-  const [justArchived, setJustArchived] = useState(false);
+  const [archivedFrom, setArchivedFrom] = useState<MilestoneDetail | null>(null);
+  const [focusBanner, setFocusBanner] = useState(false);
+  if (archivedFrom && archivedFrom !== milestone) {
+    setArchivedFrom(null);
+    setFocusBanner(Boolean(milestone.archived));
+  }
 
   return (
     <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
@@ -214,15 +221,16 @@ export function MilestoneShell({
           archive={milestone.archived}
           canRestore={canWrite}
           onChanged={onChanged}
-          focusOnMount={justArchived}
-          onFocused={() => setJustArchived(false)}
+          focusOnMount={focusBanner}
+          onFocused={() => setFocusBanner(false)}
         />
       )}
       <MilestoneHeader
         milestone={milestone}
         canWrite={editable}
+        canUnpauseArchived={canWrite}
         onChanged={onChanged}
-        onArchived={() => setJustArchived(true)}
+        onArchived={() => setArchivedFrom(milestone)}
       />
       <div data-testid="milestone-stage-row" className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <MilestoneStageBar stage={milestone.stage} viewed={viewed} onView={onView} />

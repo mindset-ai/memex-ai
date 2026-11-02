@@ -8,7 +8,8 @@
 // count, and a milestone with no Specs drops the "keep the tag" sentence, which would name
 // Specs that do not exist (std-34: never claim what isn't so).
 
-import { MILESTONE_STAGES, type MilestoneStage, type MilestoneTagRef } from '../../../api/milestones';
+import { milestoneStageLabel } from '@memex/shared';
+import type { MilestoneStage, MilestoneTagRef } from '../../../api/milestones';
 import { formatTagString } from '../../TagDialogShell';
 
 /** What an Archive dialog needs to know about the milestone. */
@@ -27,11 +28,6 @@ export interface ArchiveSubject {
 export type RestoreSubject = Pick<ArchiveSubject, 'handle' | 'title' | 'stage' | 'tag'>;
 
 const specs = (n: number) => `${n} ${n === 1 ? 'Spec' : 'Specs'}`;
-
-/** "Plan", "In progress", "Sign off", "Done": the stage bar's own labels. */
-export function stageLabel(stage: MilestoneStage): string {
-  return MILESTONE_STAGES.find((s) => s.key === stage)?.label ?? stage;
-}
 
 /** "Archive ms-N: [title]". */
 export function archiveTitle(m: Pick<ArchiveSubject, 'handle' | 'title'>): string {
@@ -77,7 +73,7 @@ export function archiveNotDoneText(m: ArchiveSubject): string | null {
  */
 export function restoreText(m: RestoreSubject): string {
   if (m.stage === 'done') return `It comes back Done, on the Done tab, with its tag ${tagText(m.tag)}.`;
-  return `It comes back ${stageLabel(m.stage)}, at the bottom of the Milestones list, with its tag ${tagText(m.tag)}.`;
+  return `It comes back ${milestoneStageLabel(m.stage)}, at the bottom of the Milestones list, with its tag ${tagText(m.tag)}.`;
 }
 
 /** The archive line split for the banner: the leading "Archived" (shown strong) and the rest. */

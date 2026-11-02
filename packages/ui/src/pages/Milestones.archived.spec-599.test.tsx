@@ -290,9 +290,11 @@ describe('spec-599 t-4: the Archived tab', () => {
 
 // ── where archived milestones show (ac-4) ───────────────────────────────────
 
+// A pin, not ac-4's proof: the lists render what the (mocked) server sends, so this only
+// shows the page adds no archived row of its own. ac-4 is proven by the server's list tests
+// and spec-599 t-6's e2e journey; untagged on purpose.
 describe('spec-599 t-4: archived milestones show only in the Archived view', () => {
-  it('Priorities and Done list what the server lists, and the archived ones only under Archived (ac-4)', async () => {
-    tagAc(AC(4));
+  it('Priorities and Done list what the server lists, and the archived ones only under Archived', async () => {
     const user = userEvent.setup();
     renderPage();
     const priorities = await screen.findByRole('tabpanel', { name: 'Priorities' });
@@ -395,6 +397,28 @@ describe('spec-599 t-4: Restore from the Archived tab', () => {
 });
 
 // ── archive from a Priorities row (ac-1, dec-4) ─────────────────────────────
+
+describe('spec-599 t-4: the Done list is read again after an archive or restore made here', () => {
+  it('a Done listing already read is read again on its next open after an archive', async () => {
+    tagAc(AC(1));
+    const user = userEvent.setup();
+    api.archiveMilestone.mockResolvedValueOnce({ id: 'id-2', handle: 'ms-2', archivedAt: '2026-11-02T10:00:00.000Z' });
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'Done · 1' }));
+    await screen.findAllByTestId('done-milestone-row');
+    const doneReads = () => api.fetchMilestoneList.mock.calls.filter(([stage]) => stage === 'done').length;
+    expect(doneReads()).toBe(1);
+    await user.click(screen.getByRole('tab', { name: 'Priorities' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour billing' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Reason'), 'Never started');
+    await user.click(within(dialog).getByRole('button', { name: 'Archive milestone' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    await waitFor(() => expect(doneReads()).toBe(2));
+  });
+});
 
 describe("spec-599 t-4: Archive from a Priorities row's ⋯ menu", () => {
   it('offers Archive after the other acts and archives a milestone that is not Done, with a reason (ac-1)', async () => {

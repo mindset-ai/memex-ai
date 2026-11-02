@@ -101,6 +101,11 @@ export function MilestoneArchiveDialog({ request, onClose, onDone }: MilestoneAr
   const fieldId = `milestone-${mode}-reason`;
   const errorId = `${fieldId}-error`;
   const countId = `${fieldId}-count`;
+  // While the act is in flight the dialog stays: Cancel, Esc and the close button would shut
+  // it over a write that may still land, leaving the page to say nothing about it.
+  const close = () => {
+    if (!saving) onClose();
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -127,10 +132,10 @@ export function MilestoneArchiveDialog({ request, onClose, onDone }: MilestoneAr
     <TagDialogShell
       title={mode === 'archive' ? archiveTitle(milestone) : restoreTitle(milestone)}
       testId={`milestone-${mode}-dialog`}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={saving}>

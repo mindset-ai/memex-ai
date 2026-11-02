@@ -77,12 +77,15 @@ export function ArchivedList({ items, canWrite, onRestored }: ArchivedListProps)
   );
   if (items.length === 0) {
     return (
-      <p
-        data-testid="archived-milestones-empty"
-        className="rounded-lg border border-dashed border-edge-subtle px-6 py-10 text-center text-sm text-secondary"
-      >
-        {EMPTY}
-      </p>
+      <>
+        <p
+          data-testid="archived-milestones-empty"
+          className="rounded-lg border border-dashed border-edge-subtle px-6 py-10 text-center text-sm text-secondary"
+        >
+          {EMPTY}
+        </p>
+        {restore.dialog}
+      </>
     );
   }
   return (

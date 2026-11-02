@@ -28,7 +28,9 @@
 //
 // spec-599 t-4 (dec-4): for an ARCHIVED milestone in In progress or Sign off, the Target
 // tile reads the burn-up's server words ("Archived n days before target"), so the view
-// holds the one burn-up read and hands it to both the chart and the tile.
+// holds the one burn-up read and hands it to both the chart and the tile; a failed read
+// leaves the tile a Try again. Nothing live-only shows while archived (std-34): no reasons
+// banner and no advance strip, since neither can be acted on until a restore.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { useAuth } from '../../../AuthContext';
@@ -56,9 +58,13 @@ export interface MilestoneProgressViewProps {
   hold: () => () => void;
 }
 
-/** The archived Target tile's words, once the burn-up is read; null before, or with no target. */
-function archivedTargetText(load: MilestoneBurnupLoad): string | null {
-  return load.state.status === 'ready' ? (load.state.burnup.archived?.targetText ?? null) : null;
+/** The archived Target tile: its words once the burn-up is read, or a retry if the read failed. */
+function archivedTarget(load: MilestoneBurnupLoad) {
+  const { state, retry } = load;
+  return {
+    targetText: state.status === 'ready' ? (state.burnup.archived?.targetText ?? null) : null,
+    onRetry: state.status === 'error' ? retry : null,
+  };
 }
 
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
@@ -68,16 +74,17 @@ export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: 
   const archivedTile = Boolean(milestone.archived) && (milestone.stage === 'in_progress' || milestone.stage === 'sign_off');
   // The milestone object is the read's version: a page refetch re-reads the burn-up.
   const burnup = useMilestoneBurnup(milestone.handle, milestone, showsBurnup || archivedTile);
+  const archived = Boolean(milestone.archived);
   const { user } = useAuth();
   const show = useShowPending();
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
-      <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={show.request} />
-      {milestone.stage === 'in_progress' && (
+      {!archived && <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={show.request} />}
+      {milestone.stage === 'in_progress' && !archived && (
         <MoveToSignOffStrip handle={milestone.handle} canWrite={canWrite} onChanged={onChanged} />
       )}
       <div className="space-y-2">
-        <FactTiles facts={milestone.facts} archived={archivedTile ? { targetText: archivedTargetText(burnup) } : null} />
+        <FactTiles facts={milestone.facts} archived={archivedTile ? archivedTarget(burnup) : null} />
         <OriginalPlanLine plan={milestone.originalPlan} />
       </div>
       {showsBurnup && <MilestoneBurnupPanel load={burnup} />}

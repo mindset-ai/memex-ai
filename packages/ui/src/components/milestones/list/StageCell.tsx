@@ -3,8 +3,8 @@
 // so the Archived tab's rows draw the stage the same way (dec-4: the Priorities list's pips
 // and label, never a pill).
 
+import { milestoneStageLabel } from '@memex/shared';
 import { MILESTONE_STAGES, type MilestoneStage } from '../../../api/milestones';
-import { stageLabel } from '../archive/archiveCopy';
 
 /**
  * One pip per stage in MILESTONE_STAGES (the stage bar's list), filled up to the current
@@ -32,7 +32,7 @@ export function StageCell({ stage }: { stage: MilestoneStage }) {
     <span className="flex flex-col gap-1">
       <StagePips stage={stage} />
       <span className="text-xs text-secondary" data-testid="milestone-row-stage">
-        {stageLabel(stage)}
+        {milestoneStageLabel(stage)}
       </span>
     </span>
   );

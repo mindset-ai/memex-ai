@@ -30,6 +30,11 @@ export interface DoneMilestones {
   state: DoneMilestonesState;
   /** Fetch the Done listing again; a reply overtaken by a later request is dropped. */
   reload: () => void;
+  /**
+   * spec-599 t-4: the page itself archived or restored a milestone: read now if the Done tab
+   * is open, else on its next open, without waiting for the bus's echo.
+   */
+  refresh: () => void;
 }
 
 /** A reconnect (unknown change) or any milestone change can change the Done listing. */
@@ -67,11 +72,14 @@ export function useDoneMilestones(open: boolean): DoneMilestones {
     if (open && stale.current) reload();
   }, [open, reload]);
 
-  useDocChangeStream(null, (changes) => {
-    if (!affectsDone(changes)) return;
+  const refresh = useCallback(() => {
     if (isOpen.current) reload();
     else stale.current = true;
+  }, [reload]);
+
+  useDocChangeStream(null, (changes) => {
+    if (affectsDone(changes)) refresh();
   });
 
-  return { state, reload };
+  return { state, reload, refresh };
 }

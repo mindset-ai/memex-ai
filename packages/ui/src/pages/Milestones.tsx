@@ -223,11 +223,13 @@ export function Milestones() {
 
   const onArchived = (handle: string) => {
     archived.refresh();
+    done.refresh();
     setArchiveNote(`${handle} archived. It is on the Archived tab.`);
     focusPanel('priorities');
   };
   const onRestored = ({ handle, stage }: { handle: string; stage: MilestoneStage }) => {
     archived.refresh();
+    done.refresh();
     reload();
     // A Done milestone comes back to the Done tab; any other to the bottom of Priorities (dec-5).
     setArchiveNote(

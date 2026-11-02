@@ -24,8 +24,10 @@
 // page and shows it read-only: the page re-reads, the shell turns editing off and puts the
 // Archived banner above this header, and `onArchived` lets the shell focus that banner. An
 // archived milestone's header has no ⋯ menu (the shell passes canWrite off) and no countdown
-// pill: an archive stops the clock, and the Target tile says how it stood (dec-4). The title
-// carries MILESTONE_TITLE_ID, where focus goes after a restore.
+// pill: an archive stops the clock, and the Target tile says how it stood (dec-4). Unpause is
+// the one act it keeps for a writer (`canUnpauseArchived`, the visitor's own access): unpause
+// is never refused, so a pause can always be cleared (spec-592 dec-5 §3). The title carries
+// MILESTONE_TITLE_ID, where focus goes after a restore.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
@@ -57,6 +59,11 @@ export interface MilestoneHeaderProps {
   onChanged: () => void;
   /** spec-599: the milestone was archived from this header's ⋯ menu (after the dialog closed). */
   onArchived?: () => void;
+  /**
+   * spec-599: the visitor may write to the Memex. An archived page passes canWrite off, but a
+   * writer keeps Unpause there (spec-592 dec-5 §3). Defaults to canWrite.
+   */
+  canUnpauseArchived?: boolean;
 }
 
 const LABEL = 'text-xs text-muted';
@@ -200,7 +207,13 @@ function archiveSubject(m: MilestoneDetail) {
   };
 }
 
-export function MilestoneHeader({ milestone, canWrite, onChanged, onArchived }: MilestoneHeaderProps) {
+export function MilestoneHeader({
+  milestone,
+  canWrite,
+  onChanged,
+  onArchived,
+  canUnpauseArchived = canWrite,
+}: MilestoneHeaderProps) {
   const { token, user } = useAuth();
   const [editingTarget, setEditingTarget] = useState(false);
   const { people, saving, error, setError, write } = useHeaderPeople(milestone, onChanged);
@@ -212,7 +225,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged, onArchived }: 
   const { owner, assignees } = people;
   const errorProps = { describedBy: error ? ERROR_ID : undefined, invalid: error !== null };
   const canPause = canWrite && offersPause(milestone);
-  const canUnpause = canWrite && offersUnpause(milestone);
+  const canUnpause = (canWrite || (Boolean(milestone.archived) && canUnpauseArchived)) && offersUnpause(milestone);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
   // After an act, focus a target that survives the re-read: the Pause / Unpause button where a
