@@ -197,6 +197,26 @@ describe("spec-599 ac-14, ac-21: archived milestones are read where asked for", 
     expect((list.milestones as Array<{ handle: string }>).map((m) => m.handle)).not.toContain(shelved.handle);
   });
 
+  // spec-599 t-4: the Milestones page's "Archived · n" tab reads n from the Priorities reply,
+  // a count in the same statement as doneCount, so the page still loads with one request.
+  it("GET /milestones carries archivedCount, this Memex's archived milestones only (ac-9)", async () => {
+    tagAc(AC(9));
+    const own = await seedMilestoneMemex("s599t4count");
+    const s = (await memexSlugsById(own.memexId))!;
+    const ownBase = `/${s.namespace}/${s.memex}`;
+    const empty = await json(await call(own.actor, "GET", `${ownBase}/milestones`));
+    expect(empty).toMatchObject({ milestones: [], doneCount: 0, archivedCount: 0 });
+
+    await milestone(own);
+    await milestone(own, { archived: true });
+    await milestone(own, { archived: true });
+    await milestone(other, { archived: true });
+    const list = await json(await call(own.actor, "GET", `${ownBase}/milestones`));
+    expect(list.archivedCount).toBe(2);
+    expect(list.doneCount).toBe(0);
+    expect((list.milestones as unknown[]).length).toBe(1);
+  });
+
   it("GET /:handle, /history and /burnup read an archived milestone; another Memex's path is a 404", async () => {
     tagAc(AC(14));
     tagAc(AC(21));

@@ -216,7 +216,12 @@ milestonesRouter.get("/", async (c) => {
   const memexId = await readableMilestonesMemex(c);
   const stage = listStageQuery(c.req.query("stage"));
   const list = await getMilestoneList(memexId, stage ? { stage } : {});
-  return c.json({ milestones: list.items, stage: list.stage, doneCount: list.doneCount });
+  return c.json({
+    milestones: list.items,
+    stage: list.stage,
+    doneCount: list.doneCount,
+    archivedCount: list.archivedCount,
+  });
 });
 
 // spec-599 t-3 (dec-4): the Archived tab. Registered before `/:handle` so the literal

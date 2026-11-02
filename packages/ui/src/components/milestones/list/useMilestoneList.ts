@@ -26,7 +26,7 @@ import { useDocChangeStream, type DocChange } from '../../../hooks/useDocChangeS
 export type MilestoneListState =
   | { status: 'loading' }
   /** `doneCount`: the Done milestones the same reply counted (spec-591 dec-10), for the Done tab. */
-  | { status: 'ready'; items: MilestoneListItem[]; doneCount: number }
+  | { status: 'ready'; items: MilestoneListItem[]; doneCount: number; archivedCount: number }
   /** The server says Milestones is off for this Memex (MilestonesDisabledError). */
   | { status: 'off' }
   | { status: 'error'; message: string };
@@ -67,7 +67,9 @@ export function useMilestoneList(): MilestoneList {
     const n = ++latest.current;
     fetchMilestoneList()
       .then((list) => {
-        if (n === latest.current) setState({ status: 'ready', items: list.items, doneCount: list.doneCount });
+        if (n === latest.current) {
+          setState({ status: 'ready', items: list.items, doneCount: list.doneCount, archivedCount: list.archivedCount });
+        }
       })
       .catch((err: unknown) => {
         if (n !== latest.current) return;
@@ -99,7 +101,12 @@ export function useMilestoneList(): MilestoneList {
   const replaceItems = useCallback((items: MilestoneListItem[]) => {
     // A reply already in flight was read before this order; it must not overwrite it.
     latest.current += 1;
-    setState((prev) => ({ status: 'ready', items, doneCount: prev.status === 'ready' ? prev.doneCount : 0 }));
+    setState((prev) => ({
+      status: 'ready',
+      items,
+      doneCount: prev.status === 'ready' ? prev.doneCount : 0,
+      archivedCount: prev.status === 'ready' ? prev.archivedCount : 0,
+    }));
   }, []);
 
   const hold = useCallback(() => {

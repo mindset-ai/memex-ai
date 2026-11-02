@@ -113,6 +113,10 @@ export function TagDialogShell({
   );
 }
 
+/** spec-599 dec-2: the refusal for a name an archived tag holds — the server's words
+ *  (TAG_ARCHIVED_NAME_RESERVED), shown by the Create and Rename dialogs alike. */
+export const ARCHIVED_NAME_RESERVED = 'An archived tag has this name: restore it or choose another.';
+
 /** Split a `scope::value` / flat string into its parts — the client mirror of the
  *  server's parseTagInput, used by the create/rename dialogs to run the duplicate
  *  pre-check (case-insensitive) so the confirm can disable BEFORE a round-trip.

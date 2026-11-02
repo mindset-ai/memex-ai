@@ -31,12 +31,20 @@
 // opened from Done, points to the Done view, which holds the record of what was signed
 // off, rather than rendering a load error or acts that no longer apply (the owner's call,
 // 2026-11-02).
+//
+// spec-599 t-4 (dec-4; ac-9): an ARCHIVED milestone is the normal page at its stage with
+// editing off: every view and the header get `canWrite` false, whatever the visitor's
+// access, and the Archived banner sits above the header with Restore (offered on the
+// visitor's own access). The stage bar is unchanged, so it still opens every stage reached.
+// No Open on board while archived (dec-1).
+// After an archive from the header the banner takes focus when it appears.
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { MilestoneDetail, MilestoneStage } from '../../../api/milestones';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useHeaderSlot } from '../../HeaderSlot';
+import { ArchivedBanner } from '../archive/ArchivedBanner';
 import { MilestoneHeader } from './MilestoneHeader';
 import { MilestoneStageBar, STAGE_PANEL_ID, stageTabId } from './MilestoneStageBar';
 import { MilestoneDoneView } from './done/MilestoneDoneView';
@@ -68,16 +76,22 @@ export interface MilestoneShellProps {
 const SECONDARY_BUTTON =
   'inline-flex items-center rounded-lg bg-btn-secondary px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-btn-secondary-hover';
 
+/**
+ * spec-599 t-4 (dec-1): none while archived. An archived tag is offered as a board filter
+ * only from Manage Tags' Archived section, so the archived page has no Open on board.
+ */
 function useOpenOnBoard(milestone: MilestoneDetail) {
   const href = boardUrlForTag(milestone.tag);
+  const archived = Boolean(milestone.archived);
   // Memoised on the href: the header slot re-renders its sink for every new element.
   const action = useMemo(
-    () => (
-      <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
-        Open on board
-      </Link>
-    ),
-    [href],
+    () =>
+      archived ? null : (
+        <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
+          Open on board
+        </Link>
+      ),
+    [href, archived],
   );
   useHeaderSlot(action);
 }
@@ -176,6 +190,16 @@ export function MilestoneShell({
   }
   const viewed = seen === milestone.stage && choice ? choice : milestone.stage;
   const onView = (stage: MilestoneStage) => setChoice(stage);
+  // spec-599: archived → read-only. After an archive made here, the banner takes focus once
+  // the next read lands, and only if that read shows the milestone archived; any read clears
+  // the request, so an archive made elsewhere later never steals focus.
+  const editable = canWrite && !milestone.archived;
+  const [archivedFrom, setArchivedFrom] = useState<MilestoneDetail | null>(null);
+  const [focusBanner, setFocusBanner] = useState(false);
+  if (archivedFrom && archivedFrom !== milestone) {
+    setArchivedFrom(null);
+    setFocusBanner(Boolean(milestone.archived));
+  }
 
   return (
     <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
@@ -191,7 +215,23 @@ export function MilestoneShell({
           </button>
         </div>
       )}
-      <MilestoneHeader milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      {milestone.archived && (
+        <ArchivedBanner
+          milestone={milestone}
+          archive={milestone.archived}
+          canRestore={canWrite}
+          onChanged={onChanged}
+          focusOnMount={focusBanner}
+          onFocused={() => setFocusBanner(false)}
+        />
+      )}
+      <MilestoneHeader
+        milestone={milestone}
+        canWrite={editable}
+        canUnpauseArchived={canWrite}
+        onChanged={onChanged}
+        onArchived={() => setArchivedFrom(milestone)}
+      />
       <div data-testid="milestone-stage-row" className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <MilestoneStageBar stage={milestone.stage} viewed={viewed} onView={onView} />
         <MilestoneGuideButton stage={milestone.stage} />
@@ -201,7 +241,7 @@ export function MilestoneShell({
           milestone={milestone}
           viewed={viewed}
           onView={onView}
-          canWrite={canWrite}
+          canWrite={editable}
           onChanged={onChanged}
           hold={hold}
           onAddSection={onAddSection}

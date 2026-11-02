@@ -48,6 +48,8 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     targetLabel: 'Due 30 Oct',
     startedAt: null,
     archivedAt: null,
+    // spec-599: live.
+    archived: null,
     owner: person('u-ada', 'Ada Quill'),
     assignees: [person('u-bo', 'Bo Tamsin')],
     tag: { id: 'tag-4', scope: 'milestone', value: 'spring-launch' },

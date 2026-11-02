@@ -9,7 +9,8 @@
 //          and hands it `hold`.
 //   ac-15  the need's chips appear on the page and create an ordinary section through
 //          the real client call (POST …/milestones/ms-N/sections).
-// Plus: switched off → the switched-off page; unknown or archived ms-N → not found;
+// Plus: switched off → the switched-off page; unknown ms-N → not found (an archived one renders
+// read-only since spec-599 t-4: MilestonePage.archived.spec-599.test.tsx);
 // read-only visitors get no write affordances; live over the milestone's own stream and
 // over the Memex stream for member Specs only, one fetch per burst; a failed background
 // refetch keeps the page with a note; no "Focus chat" on the need (dec-7).
@@ -490,17 +491,11 @@ describe('what the page shows instead', () => {
     expect(await screen.findByTestId('milestones-switched-off')).toHaveTextContent(MILESTONES_DISABLED_MESSAGE);
   });
 
-  it('shows the ordinary not-found for an unknown ms-N and for an archived one', async () => {
+  it('shows the ordinary not-found for an unknown ms-N', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockRejectedValue(new NotFoundError('Not found'));
-    const { unmount } = renderPage('ms-99');
+    renderPage('ms-99');
     expect(await screen.findByTestId('milestone-not-found')).toHaveTextContent('Milestone not found');
-    unmount();
-
-    api.fetchMilestone.mockReset();
-    api.fetchMilestone.mockResolvedValue(milestoneDetail({ archivedAt: '2026-10-12T10:00:00.000Z' }));
-    renderPage();
-    expect(await screen.findByTestId('milestone-not-found')).toBeInTheDocument();
     expect(screen.queryByTestId('milestone-header')).toBeNull();
   });
 

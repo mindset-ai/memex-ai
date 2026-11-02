@@ -221,6 +221,8 @@ export interface MilestoneList {
   /** Priority order; for `done`, newest first. */
   items: MilestoneListItem[];
   doneCount: number;
+  /** spec-599 t-4: archived milestones in the Memex, whatever the listing (the Archived tab's n). */
+  archivedCount: number;
 }
 
 export interface MilestoneSection {
@@ -397,6 +399,12 @@ export interface MilestoneHistoryEvent {
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
   archivedAt: string | null;
+  /**
+   * spec-599 dec-4: while archived, who archived it, when and why, and the banner's line
+   * (services/milestones/reads.ts); null while live. The rest of the read is the page at the
+   * stage it was archived in, which the page shows read-only.
+   */
+  archived: MilestoneArchive | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
@@ -627,8 +635,13 @@ function sendOnce<T>(url: string, method: Exclude<Method, 'GET'>, body?: unknown
  */
 export async function fetchMilestoneList(stage?: MilestoneStage): Promise<MilestoneList> {
   const url = stage ? `${base()}?${new URLSearchParams({ stage })}` : base();
-  const out = await send<{ milestones: MilestoneListItem[]; stage: MilestoneStage | null; doneCount: number }>(url, 'GET');
-  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
+  const out = await send<{
+    milestones: MilestoneListItem[];
+    stage: MilestoneStage | null;
+    doneCount: number;
+    archivedCount: number;
+  }>(url, 'GET');
+  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount, archivedCount: out.archivedCount };
 }
 
 /** spec-599 dec-4: the Archived tab: the Memex's archived milestones, newest first. */
