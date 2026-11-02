@@ -13,8 +13,12 @@
 // change what a provider embeds (different model, different dim, different
 // input shape), bump the `name` so new rows don't collide with old ones.
 
-import OpenAI from "openai";
-import { CohereClient } from "cohere-ai";
+// Both SDKs load on the first embed call, not at import: this module is reached from
+// the `mcp/tools.ts` hub, so a static import made most of the server suite load them
+// (spec-616 dec-3, guarded by `make check-lazy-sdks`). The client is built once per
+// provider and reused.
+import type OpenAI from "openai";
+import type { CohereClient } from "cohere-ai";
 
 export interface EmbeddingProvider {
   readonly name: string;
@@ -32,10 +36,13 @@ class CohereEmbeddingProvider implements EmbeddingProvider {
   readonly name = "cohere-embed-v4-1536";
   readonly dim = 1536;
   readonly maxBatchSize = 96; // Cohere's embed endpoint: up to 96 inputs/call
-  private client: CohereClient;
+  private client: Promise<CohereClient> | undefined;
 
-  constructor(apiKey: string) {
-    this.client = new CohereClient({ token: apiKey });
+  constructor(private readonly apiKey: string) {}
+
+  private getClient(): Promise<CohereClient> {
+    this.client ??= import("cohere-ai").then(({ CohereClient }) => new CohereClient({ token: this.apiKey }));
+    return this.client;
   }
 
   async embed(texts: string[], kind: "document" | "query"): Promise<number[][]> {
@@ -44,7 +51,8 @@ class CohereEmbeddingProvider implements EmbeddingProvider {
       kind === "document" ? "search_document" : "search_query";
     // `client.v2.embed` (not `client.embed`) is the newer endpoint that
     // supports `outputDimension` for matryoshka-style dim selection.
-    const resp = await this.client.v2.embed({
+    const client = await this.getClient();
+    const resp = await client.v2.embed({
       model: "embed-v4.0",
       texts,
       inputType,
@@ -72,17 +80,21 @@ class OpenAIEmbeddingProvider implements EmbeddingProvider {
   readonly name = "openai-text-embedding-3-large-1536";
   readonly dim = 1536;
   readonly maxBatchSize = 96;
-  private client: OpenAI;
+  private client: Promise<OpenAI> | undefined;
 
-  constructor(apiKey: string) {
-    this.client = new OpenAI({ apiKey });
+  constructor(private readonly apiKey: string) {}
+
+  private getClient(): Promise<OpenAI> {
+    this.client ??= import("openai").then(({ default: OpenAI }) => new OpenAI({ apiKey: this.apiKey }));
+    return this.client;
   }
 
   async embed(texts: string[], _kind: "document" | "query"): Promise<number[][]> {
     // OpenAI embeddings are symmetric; `kind` is ignored here but accepted
     // for interface parity with the asymmetric Cohere provider.
     if (texts.length === 0) return [];
-    const resp = await this.client.embeddings.create({
+    const client = await this.getClient();
+    const resp = await client.embeddings.create({
       model: "text-embedding-3-large",
       input: texts,
       dimensions: this.dim,

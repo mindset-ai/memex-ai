@@ -15,7 +15,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { WebClient } from "@slack/web-api";
+// The SDK loads at first use, not at import: this module is reached from the
+// `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
+import type { WebClient } from "@slack/web-api";
 import { db } from "../../../db/connection.js";
 import { userSlackTokens } from "../../../db/schema.js";
 import { encryptToken, decryptToken } from "./crypto.js";
@@ -106,6 +108,7 @@ export async function exchangeOAuthCode(code: string): Promise<SlackOAuthResult>
 
   // oauth.v2.access is the bootstrap endpoint — pass client_id/secret in the body,
   // no auth header. The SDK accepts a tokenless WebClient for this exact case.
+  const { WebClient } = await import("@slack/web-api");
   const client = new WebClient();
   const response = await client.oauth.v2.access({
     client_id: clientId,
@@ -155,6 +158,7 @@ export async function exchangeOAuthCode(code: string): Promise<SlackOAuthResult>
  */
 export async function revokeOnSlack(accessToken: string): Promise<boolean> {
   try {
+    const { WebClient } = await import("@slack/web-api");
     const client = new WebClient(accessToken);
     const response = await client.auth.revoke();
     return response.ok === true;
@@ -249,6 +253,7 @@ export async function getSlackConnectionStatus(userId: string, orgId: string | n
   if (!accessToken) return { connected: false };
 
   try {
+    const { WebClient } = await import("@slack/web-api");
     const client = new WebClient(accessToken);
     const result = await client.auth.test();
     return {

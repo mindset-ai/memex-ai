@@ -15,7 +15,9 @@
 //   network / 5xx                → throw "transient" (token NOT marked revoked)
 
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { WebClient } from "@slack/web-api";
+// The SDK loads at first use, not at import: this module is reached from the
+// `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
+import type { WebClient } from "@slack/web-api";
 import { db } from "../../../db/connection.js";
 import { userSlackTokens } from "../../../db/schema.js";
 import { decryptToken } from "./crypto.js";
@@ -76,6 +78,7 @@ export async function getSlackClientForUser(userId: string, orgId: string | null
     iv: row.iv,
     wrappedDek: row.wrappedDek,
   });
+  const { WebClient } = await import("@slack/web-api");
   return wrapWebClient(new WebClient(accessToken), userId, orgId);
 }
 
