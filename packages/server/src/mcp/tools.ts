@@ -73,14 +73,14 @@ This orientation is intentionally tiny. Operating depth — the five phases, pha
 3. **Before every forward phase move:** call \`assess_spec({mode:'phase', target:<phase>})\` and walk its rubric against the facts. Surface the verdict to the user.
 4. **Ground decisions in code.** Read the source a code-touching decision names before resolving it — don't lean on CLAUDE.md or prior knowledge.
 
-## Two non-negotiable rules
+## Two lifecycle rules
 
-1. **Tasks only in \`build\`.** A task in draft/specify is a guess pretending to be a commitment. Resolve decisions first.
-2. **\`complete\` only when verification actually runs** — tests + type checks + exercising the path, not vibes. Closing a Spec (\`done\`) is the user's call, never the agent's.
+1. **Tasks only in \`build\`.** Memex accepts tasks only on Specs in \`build\`; decisions are resolved before then.
+2. **\`complete\` means verified** — tests and type checks have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
 
 ## Skills
 
-Memex also hosts reusable **Skills**. If the user names a skill you don't have locally, \`list({of: 'skills', all_memexes:true})\` to find it across your Memexes, then \`get_skill(ref)\` and follow it — ask only if the name collides.`;
+Memex also hosts reusable **Skills**: \`list({of: 'skills', all_memexes:true})\` finds a Skill by name across the user's Memexes, and \`get_skill(ref)\` returns the Skill's content for the user's task. If a name collides across Memexes, the user picks which one.`;
 
 function errorResult(message: string) {
   return {

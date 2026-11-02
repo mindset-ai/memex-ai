@@ -53,9 +53,9 @@ const REQUIRED_BEFORE_CAP: ReadonlyArray<{ token: string; reason: string }> = [
   { token: "list_memexes", reason: "First move — agent must know to discover memexes" },
   { token: "assess_spec", reason: "Phase-gate verb the agent runs before forward transitions" },
   { token: "get_information", reason: "Pointer to the on-demand guidance tool (depth lives there)" },
-  { token: "non-negotiable", reason: "Heading for the rules section the agent must read" },
-  { token: "Tasks only in `build`", reason: "Non-negotiable rule #1" },
-  { token: "complete", reason: "Non-negotiable rule on task completion (verification must run)" },
+  { token: "lifecycle rules", reason: "Heading for the rules section the agent must read" },
+  { token: "Tasks only in `build`", reason: "Lifecycle rule #1" },
+  { token: "complete", reason: "Lifecycle rule on task completion (verification must run)" },
   // spec-598 dec-2: the only connect-time word about milestones; the topic carries the rest.
   { token: "milestones (`ms-N`)", reason: "Tells the agent milestones exist and that get_information explains them" },
 ];
