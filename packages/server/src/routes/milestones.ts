@@ -224,6 +224,8 @@ milestonesRouter.get("/", async (c) => {
 // Memex only, each with its stage, Spec count and archive line (who, when, why).
 milestonesRouter.get("/archived", async (c) => {
   const memexId = await readableMilestonesMemex(c);
+  // Unbounded for now (std-39): one statement over this Memex's archived milestones, which
+  // only grow; page it when the Archived tab needs to.
   return c.json({ milestones: await listArchivedMilestones(memexId) });
 });
 
