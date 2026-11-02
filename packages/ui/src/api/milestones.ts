@@ -513,6 +513,40 @@ export interface MilestoneArchived {
   archivedAt: string;
 }
 
+/** spec-599 dec-4: who archived a milestone, when and why; `text` is the row's / banner's line. */
+export interface MilestoneArchive {
+  at: string;
+  byName: string | null;
+  reason: string | null;
+  /** "Archived 14 Oct by <name>: <reason>". */
+  text: string;
+}
+
+/** spec-599 dec-4: a row of the Archived tab (services/milestones/list-reads.ts ArchivedMilestoneItem). */
+export interface ArchivedMilestoneItem {
+  id: string;
+  handle: string;
+  title: string;
+  /** The stage it was archived in, drawn with the Priorities list's stage pips. */
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag: MilestoneTagRef;
+  /** Live Specs carrying its tag. */
+  specCount: number;
+  archive: MilestoneArchive;
+}
+
+/** spec-599 dec-5: what a restore answers: its stage, and its place at the bottom of the ranking. */
+export interface MilestoneRestored {
+  id: string;
+  handle: string;
+  stage: MilestoneStage;
+  rankKey: string;
+  /** 1-based place in Priorities (the bottom); null for a Done milestone. */
+  position: number | null;
+  tagId: string;
+}
+
 export interface MilestoneSpecJoined {
   spec: { handle: string; title: string };
   milestone: string;
@@ -597,7 +631,16 @@ export async function fetchMilestoneList(stage?: MilestoneStage): Promise<Milest
   return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
 }
 
-/** One milestone by handle (`ms-N`). An archived milestone is a 404 (spec-593 ac-12). */
+/** spec-599 dec-4: the Archived tab: the Memex's archived milestones, newest first. */
+export async function fetchArchivedMilestones(): Promise<ArchivedMilestoneItem[]> {
+  const out = await send<{ milestones: ArchivedMilestoneItem[] }>(`${base()}/archived`, 'GET');
+  return out.milestones;
+}
+
+/**
+ * One milestone by handle (`ms-N`). spec-599 t-3: an archived one reads too, with its
+ * `archived` block, so its read-only page opens; another Memex's is a 404 (std-7).
+ */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');
 }
@@ -686,8 +729,18 @@ export function rankMilestone(handle: string, target: MilestoneRankTarget): Prom
   return send<MilestoneRanked>(`${one(handle)}/rank`, 'POST', target);
 }
 
-export function archiveMilestone(handle: string, reason?: string): Promise<MilestoneArchived> {
-  return send<MilestoneArchived>(`${one(handle)}/archive`, 'POST', reason ? { reason } : {});
+/** Archive milestone `handle` with its tag. spec-599 dec-4: the reason is required (a 400 without one). */
+export function archiveMilestone(handle: string, reason: string): Promise<MilestoneArchived> {
+  return sendOnce<MilestoneArchived>(`${one(handle)}/archive`, 'POST', { reason });
+}
+
+/**
+ * spec-599 dec-5: restore archived milestone `handle`, with a reason (a 400 without one): it
+ * comes back in its stage, at the bottom of the ranking, with its tag. A live, unknown or
+ * other-Memex handle is a 404.
+ */
+export function restoreMilestone(handle: string, reason: string): Promise<MilestoneRestored> {
+  return sendOnce<MilestoneRestored>(`${one(handle)}/restore`, 'POST', { reason });
 }
 
 /** Add a Spec not in any milestone. A Spec in another milestone needs moveSpecToMilestone. */

@@ -660,15 +660,16 @@ describe("archiving a milestone", () => {
 
     const restore = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
     expect(restore.status).toBe(400);
-    expect((await json(restore)).error).toBe(`${ms.handle} is a milestone, and a milestone has no restore.`);
+    // spec-599 t-3: a milestone has its own restore now; the generic route points at it.
+    expect((await json(restore)).error).toBe(`${ms.handle} is a milestone. Restore it with POST /milestones/${ms.handle}/restore (or milestone(verb: 'restore') over MCP), with a reason, which brings back its tag and records it in the milestone's history.`);
 
-    // Archived: gone from the list, and by handle the same 404 as an unknown milestone
-    // (spec-593 t-3, std-7; the page already showed its ordinary not-found for it).
+    // Archived: gone from the list. By handle it still reads (spec-599 t-3: the archived
+    // page opens read-only), carrying its archive; another Memex's stays a 404 (std-7).
     const list = (await json(await call(owner, "GET", at(home, "/milestones")))).milestones as Array<{ handle: string }>;
     expect(list.map((m) => m.handle)).not.toContain(ms.handle);
     const read = await call(owner, "GET", at(home, `/milestones/${ms.handle}`));
-    expect(read.status).toBe(404);
-    expect(await json(read)).toEqual({ error: `Milestone ${ms.handle} not found` });
+    expect(read.status).toBe(200);
+    expect(((await json(read)).archived as { reason: string }).reason).toBe("Folded into another");
     // spec-599 ac-17: a write reaching the archived milestone is told it is archived and how to
     // change it (the caller can read this Memex); the read routes above stay as they were.
     const write = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "Back again" });
@@ -680,7 +681,7 @@ describe("archiving a milestone", () => {
     const ms = await createMs(home, owner);
     const res = await call(owner, "POST", at(home, `/docs/${ms.id}/restore`));
     expect(res.status).toBe(400);
-    expect(await json(res)).toEqual({ error: `${ms.handle} is a milestone, and a milestone has no restore.`, code: "milestone_archive_route" });
+    expect(await json(res)).toEqual({ error: `${ms.handle} is a milestone. Restore it with POST /milestones/${ms.handle}/restore (or milestone(verb: 'restore') over MCP), with a reason, which brings back its tag and records it in the milestone's history.`, code: "milestone_archive_route" });
   });
 
   it("with Milestones off, the generic archive and restore of a milestone are the switch's not-found", async () => {

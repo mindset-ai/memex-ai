@@ -46,6 +46,8 @@ import {
   createTag,
   renameTag,
   deleteTag,
+  archiveTag,
+  restoreTag,
   type ParsedTag,
 } from "../services/tags.js";
 import { milestonesEnabled } from "../services/milestones/index.js";
@@ -353,8 +355,23 @@ docs.get("/", async (c) => {
 // Registered BEFORE `/:id` so the literal `/tags` segment isn't swallowed by the
 // param route. Returns every `{scope, value}` coined in this Memex so the UI can
 // offer existing tags before the user mints a near-duplicate.
+// spec-599 (dec-1, dec-6): archived tags are left out (listMemexTags reads live rows only),
+// unless `?archived=true` asks for them: then ONLY the archived ones, each as Manage Tags
+// sees it (archivedAt, archivedByName, its count and milestone; never archivedByUserId).
+// Anything else for `archived` is a 400, never read as false.
 docs.get("/tags", async (c) => {
   const memexId = await resolveReadableMemexId(c);
+  const archived = c.req.query("archived");
+  if (archived !== undefined && archived !== "true" && archived !== "false") {
+    throw new ValidationError("'archived' must be true or false");
+  }
+  if (archived === "true") {
+    // Unbounded like the Manage Tags read beside it (std-39): the archived set only grows,
+    // and nothing pages it yet; filtered in the query, never in memory.
+    return c.json(
+      await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId), archivedOnly: true }),
+    );
+  }
   const all = await listMemexTags(memexId);
   return c.json(all);
 });
@@ -438,6 +455,28 @@ docs.delete("/tags/:tagId", async (c) => {
   const result = await deleteTag(restCtx(c), memexId, tagId);
   return c.json(result);
 });
+
+// spec-599 t-3 (dec-1, dec-4, dec-6): archive / restore a catalogue tag. No reason (dec-4:
+// a reason only means something for a milestone's tag, recorded on the milestone). The same
+// auth as the curation routes above (strict session, std-4; std-7 404s). The tag stays on
+// every Spec that carries it and leaves the pickers and filters; restore offers it again.
+// A milestone's tag is refused (400 TAG_MILESTONE_BOUND_CODE, naming the milestone): it is
+// archived with its milestone. Who and how come from the session (restCtx), never from the
+// body, which must be empty; a tag of another Memex, or an id that is not one, is a 404.
+// Returns { tag, changed }: changed false when it was already in that state.
+async function tagArchiveAct(c: Context<Env>, act: typeof archiveTag): Promise<Response> {
+  const memexId = requireMemexId(c);
+  const tagId = c.req.param("tagId") ?? "";
+  if (!isUuid(tagId)) throw new NotFoundError("Tag not found in this Memex");
+  const body = await parseJsonBodyOrNull<unknown>(c);
+  if (body !== null && body !== undefined && (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0)) {
+    throw new ValidationError("Archiving or restoring a tag takes no body: who and when are recorded from your session.");
+  }
+  return c.json(await act(restCtx(c), memexId, tagId));
+}
+
+docs.post("/tags/:tagId/archive", (c) => tagArchiveAct(c, archiveTag));
+docs.post("/tags/:tagId/restore", (c) => tagArchiveAct(c, restoreTag));
 
 // std-5 exemption: when this route is hit at the flat `/api/docs/:id` (UUID),
 // the memex is determined by the entity FK, not the caller's membership set.

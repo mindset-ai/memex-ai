@@ -38,8 +38,28 @@ export class ValidationError extends DomainError {
 // so the agent stops rather than retries. That is the same sentence, so it is the
 // same error. CHILD refs never reach this class — they resolve to a plain
 // not-found, indistinguishable from a ref that never existed.
+//
+// spec-599 t-3: it also carries WHICH document it is (archivedDoc), taken from the row the
+// resolver already read, so a reader that serves an archived document of its own kind (a
+// milestone's read-only page: agent/handlers/milestone-reads.ts resolveMilestoneRead) can
+// branch on the row's docType instead of re-parsing the ref. The resolver keeps no opt-in:
+// every surface still gets this error for every archived doc ref (spec-521 dec-1).
+export interface ArchivedDocIdentity {
+  readonly memexId: string;
+  readonly docId: string;
+  readonly docType: string;
+  readonly handle: string;
+  readonly archivedAt: Date | null;
+  readonly archivedByName: string | null;
+  readonly archiveReason: string | null;
+}
+
 export class ArchivedDocError extends DomainError {
-  constructor(message: string, code?: string) {
+  constructor(
+    message: string,
+    code?: string,
+    readonly archivedDoc?: ArchivedDocIdentity,
+  ) {
     super(message, code);
   }
 }

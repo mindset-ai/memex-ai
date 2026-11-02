@@ -15,6 +15,23 @@
 // copying the stub would repeat the mistake in a new place.
 
 import type { Doc } from "../db/schema.js";
+import type { ArchivedDocIdentity } from "../types/errors.js";
+
+/**
+ * spec-599 t-3: the archived document's identity, for ArchivedDocError to carry beside the
+ * stub. The same facts the stub prints, plus the ids, from the row the resolver already read.
+ */
+export function archivedDocIdentity(doc: Doc): ArchivedDocIdentity {
+  return {
+    memexId: doc.memexId,
+    docId: doc.id,
+    docType: doc.docType,
+    handle: doc.handle,
+    archivedAt: doc.archivedAt,
+    archivedByName: doc.archivedByName,
+    archiveReason: doc.archiveReason,
+  };
+}
 
 /**
  * spec-521 ac-12 / ac-2 — the archive reason is capped so the stub cannot become a

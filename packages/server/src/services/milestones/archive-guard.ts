@@ -1,9 +1,11 @@
 // spec-590 (c-29) — the generic document archive / restore refuse a milestone.
 //
 // archiveDoc / restoreDoc act on any document by id, but archiving a milestone that way
-// would skip its history (archiveDoc writes no milestone_events row), and a milestone has
-// no restore in this Spec. So both refuse one, from INSIDE the document service: every
-// caller, today the REST routes and any future one, gets the same refusal.
+// would skip its history (archiveDoc writes no milestone_events row) and its tag, and so
+// would restoring one. So both refuse one, from INSIDE the document service: every caller,
+// today the REST routes and any future one, gets the same refusal, pointing at the
+// milestone's own archive or restore (spec-599 t-3: a milestone is restored with its tag,
+// a reason and a rank, through POST /milestones/:handle/restore or milestone(verb: 'restore')).
 //
 // With Milestones switched off the refusal is the switch's own not-found, the same answer
 // every milestone route gives: pointing at a milestone route that would 404 helps no one.
@@ -27,7 +29,8 @@ export async function refuseGenericMilestoneArchive(
     verb === "archive"
       ? `${doc.handle} is a milestone. Archive it with POST /milestones/${doc.handle}/archive ` +
           "(or `milestone archive` over MCP), which records it in the milestone's history."
-      : `${doc.handle} is a milestone, and a milestone has no restore.`,
+      : `${doc.handle} is a milestone. Restore it with POST /milestones/${doc.handle}/restore ` +
+          "(or milestone(verb: 'restore') over MCP), with a reason, which brings back its tag and records it in the milestone's history.",
     MILESTONE_ARCHIVE_ROUTE_CODE,
   );
 }

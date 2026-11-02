@@ -354,16 +354,17 @@ describe("people-only acts have no MCP verb or argument (ac-32)", () => {
   // spec-592 dec-5 added pause and unpause, which agents may do (a pause is reversible in one act);
   // spec-593 dec-5 added reason, which explains a scope change and changes nothing else.
   // spec-608 t-5 (dec-1): remove-ac joins, an agent's act in Plan only (the service refuses it after Start).
+  // spec-599 t-3 (dec-6): restore joins, the way back from archive (archive needs a reason).
   it("the verb list stays exactly these, and no people-only act is a verb", () => {
     tagAc(AC(32));
     const spec = toolSpecs.find((t) => t.name === "milestone")!;
     const verbs = (spec.schema.verb as unknown as { options: string[] }).options;
-    expect([...verbs].sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "reason", "remove-ac", "unpause", "update"]);
+    expect([...verbs].sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "reason", "remove-ac", "restore", "unpause", "update"]);
     for (const people of ["start", "sign_off", "sign-off", "signoff", "mark_done", "done", "reopen", "back", "accept", "withdraw"]) {
       expect(verbs).not.toContain(people);
     }
     const manifest = toolManifest.find((t) => t.name === "milestone")!;
-    expect(Object.keys(manifest.verbs ?? {}).sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "reason", "remove-ac", "unpause", "update"]);
+    expect(Object.keys(manifest.verbs ?? {}).sort()).toEqual(["ac", "archive", "create", "order", "pause", "rank", "reason", "remove-ac", "restore", "unpause", "update"]);
   });
 
   it("no argument accepts, withdraws, sets an exception or removes evidence", async () => {
@@ -510,7 +511,8 @@ describe("list(of: milestones) with stage (ac-25)", () => {
     expect(Object.keys(spec.schema)).toContain("stage");
     const manifest = toolManifest.find((t) => t.name === "list")!;
     expect(manifest.args).toContain("stage?");
-    expect(manifest.summary).toContain("milestones (not Done; stage filters)");
+    // spec-599 t-3: `archived` joined `stage` as a milestones filter.
+    expect(manifest.summary).toContain("milestones (not Done; stage, archived)");
   });
 
   it("a reopened Done milestone with an exception reads 'reopened once' and its exception count", async () => {
