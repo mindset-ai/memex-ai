@@ -32,6 +32,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:seed-reviewer": "tsx src/db/seed-reviewer.ts",
     "db:seed-smoke": "tsx src/db/seed-smoke.ts",
+    "db:seed-smoke-fixtures": "tsx src/db/seed-smoke-fixtures.ts",
     "db:backfill-default-standards": "tsx scripts/backfill-default-standards.ts",
     "db:backfill-mixpanel-profiles": "tsx scripts/backfill-mixpanel-profiles.ts",
     "db:generate-whats-new": "tsx scripts/generate-whats-new.ts",
