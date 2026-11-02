@@ -504,14 +504,15 @@ describe("PATCH /api/docs/tags/:tagId (rename catalogue tag)", () => {
 describe("DELETE /api/docs/tags/:tagId (delete catalogue tag)", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("deletes via deleteTag(ctx, memexId, tagId) and returns the blast radius", async () => {
-    vi.mocked(deleteTag).mockResolvedValue({ removed: 1, affectedDocIds: ["uuid-1"] } as never);
+  it("deletes via deleteTag(ctx, memexId, tagId) and returns its result", async () => {
+    // spec-599 dec-3: only a tag no Spec carries is deleted, so nothing was unlinked.
+    vi.mocked(deleteTag).mockResolvedValue({ removed: 1, affectedDocIds: [] } as never);
 
     const res = await app.request("/api/docs/tags/tag-123", { method: "DELETE" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.removed).toBe(1);
-    expect(body.affectedDocIds).toEqual(["uuid-1"]);
+    expect(body.affectedDocIds).toEqual([]);
     expect(deleteTag).toHaveBeenCalledWith(
       expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,

@@ -340,10 +340,10 @@ export async function findTag(
   memexId: string,
   scope: string | null,
   value: string,
-): Promise<Tag | null> {
+): Promise<TagView | null> {
   const scopePred = scope === null ? isNull(tags.scope) : eq(tags.scope, scope);
   const [existing] = await db
-    .select()
+    .select(tagViewColumns())
     .from(tags)
     .where(and(eq(tags.memexId, memexId), scopePred, eq(tags.value, value)))
     .limit(1);
@@ -363,12 +363,21 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 async function withActorName(ctx: RequestCtx): Promise<RequestCtx> {
   if (!ctx.actorUserId || ctx.actorName !== undefined) return ctx;
-  const actor = await resolveActorColumns(ctx);
+  return attributedCtx(ctx, await resolveActorColumns(ctx));
+}
+
+/**
+ * The ctx a tag write's bus event carries, given the actor columns already resolved for
+ * it — the one home of withActorName's rule: an actor id that names no user is DROPPED;
+ * a known actor gets the resolved display name unless the ctx already carries one.
+ */
+function attributedCtx(ctx: RequestCtx, actor: { actorUserId: string | null; actorName: string | null }): RequestCtx {
+  if (!ctx.actorUserId) return ctx;
   if (actor.actorUserId === null) {
     const { actorUserId: _phantom, ...rest } = ctx;
     return rest;
   }
-  return actor.actorName === null ? ctx : { ...ctx, actorName: actor.actorName };
+  return actor.actorName === null || ctx.actorName !== undefined ? ctx : { ...ctx, actorName: actor.actorName };
 }
 
 /**
@@ -413,6 +422,15 @@ async function committedTag(
 function archivedTagNotApplicable(tag: { scope: string | null; value: string }): ValidationError {
   return new ValidationError(
     `The tag "${formatTag(tag)}" is archived, so it can't be added to a Spec. Restore it to use it again.`,
+    TAG_ARCHIVED_NAME_RESERVED_CODE,
+  );
+}
+
+/** spec-599: an archived tag can't be bound to a new milestone (services/milestones/create.ts):
+ *  bound, it could be neither restored on its own nor joined. Same code, restore-first words. */
+export function archivedTagNotBindable(tag: { scope: string | null; value: string }): ValidationError {
+  return new ValidationError(
+    `The tag "${formatTag(tag)}" is archived, so a milestone can't take it. Restore it first, or choose another tag.`,
     TAG_ARCHIVED_NAME_RESERVED_CODE,
   );
 }
@@ -975,11 +993,11 @@ export async function findTagCI(
   memexId: string,
   scope: string | null,
   value: string,
-): Promise<Tag | null> {
+): Promise<TagView | null> {
   const ciScopePred =
     scope === null ? isNull(tags.scope) : sql`lower(${tags.scope}) = lower(${scope})`;
   const [row] = await db
-    .select()
+    .select(tagViewColumns())
     .from(tags)
     .where(
       and(eq(tags.memexId, memexId), ciScopePred, sql`lower(${tags.value}) = lower(${value})`),
@@ -1053,7 +1071,7 @@ export async function createTag(
 }
 
 /** The refusal for a name another tag holds: archived (spec-599 dec-2) or live. */
-function nameTaken(holder: Tag): ValidationError {
+function nameTaken(holder: TagView): ValidationError {
   return holder.archivedAt !== null ? archivedTagNameReserved() : duplicateBlock(formatTag(holder));
 }
 
@@ -1309,17 +1327,28 @@ async function changeTagArchive(
   action: TagArchiveAction,
 ): Promise<Mutated<TagArchived>> {
   const actor = await resolveActorColumns(ctx);
-  const actorCtx = actorCtxOf(ctx, actor);
-  return runWithMemexId(memexId, async () =>
-    mutate(
+  const actorCtx = attributedCtx(ctx, actor);
+  return runWithMemexId(memexId, async () => {
+    // Already in the asked-for state: nothing to write, nothing to emit (archiveDoc's
+    // idempotence). The bound refusal still comes first, so re-archiving a milestone's
+    // tag on its own is refused, never a silent success.
+    const [current] = await db
+      .select()
+      .from(tags)
+      .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+      .limit(1);
+    if (!current) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+    await assertTagChangeAllowed(current, { kind: action });
+    if ((current.archivedAt !== null) === (action === "archive")) {
+      const unchanged: TagArchived = { tag: toCatalogueTag(current), changed: false };
+      return mutate(actorCtx, tagArchiveKey(memexId, action), async () => unchanged, { silent: true });
+    }
+    // The transaction re-reads under its locks: a concurrent archive that committed first
+    // makes this one a no-op that still emits its key (mutate() can't turn silent
+    // mid-flight) — a redundant refetch, accepted as archiveDoc accepts it.
+    return mutate(
       actorCtx,
-      (r: TagArchived): ChangeKey => ({
-        memexId,
-        entity: "tag",
-        action: "updated",
-        payload: { tagId: r.tag.id, archived: r.tag.archivedAt !== null },
-        narrative: `${action === "archive" ? "archived" : "restored"} tag ${formatTag(r.tag)}`,
-      }),
+      tagArchiveKey(memexId, action),
       () =>
         db.transaction(async (tx) => {
           await shareTagScopeLock(tx, memexId);
@@ -1333,19 +1362,19 @@ async function changeTagArchive(
           const done = await archiveOrRestoreTagWithin(tx, memexId, tagId, actor, action);
           return { tag: toCatalogueTag(done.tag), changed: done.changed };
         }),
-    ),
-  );
+    );
+  });
 }
 
-/** The ctx the bus event carries: withActorName's result, from the columns already read
- *  (an actor id that names no user is dropped, as resolveActorColumns drops it). */
-function actorCtxOf(ctx: RequestCtx, actor: { actorUserId: string | null; actorName: string | null }): RequestCtx {
-  if (!ctx.actorUserId) return ctx;
-  if (actor.actorUserId === null) {
-    const { actorUserId: _phantom, ...rest } = ctx;
-    return rest;
-  }
-  return actor.actorName === null || ctx.actorName !== undefined ? ctx : { ...ctx, actorName: actor.actorName };
+/** The one `tag` updated event an archive or restore emits: the tag and its new state. */
+function tagArchiveKey(memexId: string, action: TagArchiveAction): (r: TagArchived) => ChangeKey {
+  return (r) => ({
+    memexId,
+    entity: "tag",
+    action: "updated",
+    payload: { tagId: r.tag.id, archived: r.tag.archivedAt !== null },
+    narrative: `${action === "archive" ? "archived" : "restored"} tag ${formatTag(r.tag)}`,
+  });
 }
 
 /** True when a driver error is the milestones.tag_id RESTRICT FK refusing a delete. */
@@ -1493,7 +1522,7 @@ export async function removeTagString(
   memexId: string,
   docId: string,
   raw: string,
-): Promise<Mutated<Tag> | null> {
+): Promise<Mutated<TagView> | null> {
   await assertDocInMemex(memexId, docId);
   const { scope, value } = parseTagInput(raw);
   const tag = await findTag(memexId, scope, value);

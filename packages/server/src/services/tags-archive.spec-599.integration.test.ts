@@ -156,14 +156,21 @@ describe("ac-3: a tag no milestone holds is archived and restored, with no reaso
     await archiveTag(ctx, fx.memexId, id);
     const first = await readTag(id);
 
-    const again = await archiveTag({ actorUserId: fx.member.id, channel: "mcp" }, fx.memexId, id);
-    expect(again.changed).toBe(false);
+    // A no-op writes nothing and emits nothing: no tag event, so no activity row.
+    const againEvents = await busEvents(fx.memexId, async () => {
+      const again = await archiveTag({ actorUserId: fx.member.id, channel: "mcp" }, fx.memexId, id);
+      expect(again.changed).toBe(false);
+    });
+    expect(againEvents.filter((e) => e.entity === "tag")).toEqual([]);
     expect(await readTag(id)).toEqual(first);
 
     await restoreTag(ctx, fx.memexId, id);
-    const live = await restoreTag(ctx, fx.memexId, id);
-    expect(live.changed).toBe(false);
-    expect(live.tag.archivedAt).toBeNull();
+    const liveEvents = await busEvents(fx.memexId, async () => {
+      const live = await restoreTag(ctx, fx.memexId, id);
+      expect(live.changed).toBe(false);
+      expect(live.tag.archivedAt).toBeNull();
+    });
+    expect(liveEvents.filter((e) => e.entity === "tag")).toEqual([]);
   });
 
   it("an actor id naming no user archives unattributed, never failing the write", async () => {

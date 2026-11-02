@@ -26,6 +26,7 @@
 // parity regression test.
 
 import { z } from "zod";
+import { TAG_CARRIED_BY_SPECS_CODE } from "@memex/shared";
 import {
   createTag,
   renameTag,
@@ -122,10 +123,11 @@ export const tagsTools: ToolSpec[] = [
     name: "tag_delete",
     annotations: { title: "Delete tag", readOnlyHint: false, destructiveHint: true },
     description:
-      "Delete a tag from the catalogue. Identify it by its `scope::value` or flat string. The tag is " +
-      "removed from every Spec that carried it, leaving those Specs otherwise untouched; other tags are " +
-      "unaffected. This is irreversible. It deletes exactly one tag — there is no bulk form. A tag bound to " +
-      "a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.",
+      "Delete a tag from the catalogue: for a tag no Spec carries and no milestone holds, such as a typo. " +
+      "Identify it by its `scope::value` or flat string. This is irreversible. It deletes exactly one tag — " +
+      "there is no bulk form. A tag any Spec carries is refused with how many carry it: archive it instead, " +
+      "which takes it out of pickers while those Specs keep it. A tag bound to a milestone is refused, " +
+      "naming the milestone: a milestone's tag is archived with its milestone.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       tag: z.string().describe(`${TAG_ARG_DESC} This is the tag to delete.`),
@@ -140,10 +142,19 @@ export const tagsTools: ToolSpec[] = [
       if (!existing) {
         throw new NotFoundError(`Tag "${tagStr}" not found in this Memex`);
       }
-      const result = await deleteTag(reqCtx(ctx), memexId, existing.id);
-      const n = result.affectedDocIds.length;
-      const from = n > 0 ? ` (removed from ${n} Spec${n === 1 ? "" : "s"})` : "";
-      return `Deleted tag ${formatTag(existing)}${from}.`;
+      try {
+        await deleteTag(reqCtx(ctx), memexId, existing.id);
+      } catch (err) {
+        // spec-599 dec-3: over MCP the carried-tag refusal also names the agent's next step.
+        if (err instanceof ValidationError && err.code === TAG_CARRIED_BY_SPECS_CODE) {
+          throw new ValidationError(
+            `${err.message} Next step: archive "${formatTag(existing)}" with the tag tool's archive verb.`,
+            TAG_CARRIED_BY_SPECS_CODE,
+          );
+        }
+        throw err;
+      }
+      return `Deleted tag ${formatTag(existing)}.`;
     },
   },
 ];

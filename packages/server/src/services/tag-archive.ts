@@ -23,6 +23,10 @@
 // milestone row, then the tag row). A tag apply (services/tags.ts setTagOnDoc) reads the
 // row FOR SHARE, so an apply and an archive of one tag queue on this row and the apply
 // sees the committed state: it never links a tag archived under it.
+// A caller that also takes the Memex's tag-scope advisory lock (lockTagScopeShared /
+// lockTagScopeExclusive) must take it BEFORE calling this, never after: a tag apply holds
+// that lock while it waits for this row, so asking for the lock while holding the row
+// would close a cycle.
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type { db } from "../db/connection.js";
