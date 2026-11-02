@@ -184,18 +184,18 @@ describe('No descriptive dialog sub-headers (ac-24)', () => {
     expect(ps[0]).toHaveAttribute('data-testid', 'tag-dialog-block');
   });
 
-  it('the delete dialog shows only load-bearing text (blast radius), no sub-header', async () => {
+  // spec-599 dec-3: a tag Specs carry is no longer deleted; its Delete opens the refusal
+  // that offers Archive instead, and that dialog's text is load-bearing too.
+  it('the refused Delete of a carried tag shows only load-bearing text, no sub-header', async () => {
     tagAc(`${AC}/ac-24`);
     const user = userEvent.setup();
     renderPage();
     await screen.findAllByTestId('tag-chip');
 
-    // "bug" is on 5 Specs — the confirm names the blast radius.
+    // "bug" is on 5 Specs — the dialog says so, and why it can't be deleted.
     await user.click(screen.getByRole('button', { name: 'Delete bug' }));
-    const dialog = screen.getByTestId('tag-delete-dialog');
-    expect(within(dialog).getByTestId('tag-delete-blast')).toHaveTextContent(
-      /Still in use on 5 Specs/i,
-    );
+    const dialog = screen.getByTestId('tag-carried-dialog');
+    expect(within(dialog).getByTestId('tag-carried-text')).toHaveTextContent(/5 Specs carry it/);
     // Every paragraph in the dialog is load-bearing (carries a testid) — no stray
     // descriptive sub-header slipped in.
     for (const p of Array.from(dialog.querySelectorAll('p'))) {
@@ -203,7 +203,7 @@ describe('No descriptive dialog sub-headers (ac-24)', () => {
     }
   });
 
-  it('a 0-Spec delete drops the warning and reads simply "Delete"', async () => {
+  it('a 0-Spec delete shows only its one load-bearing line and reads "Delete tag"', async () => {
     tagAc(`${AC}/ac-24`);
     const user = userEvent.setup();
     renderPage();
@@ -212,8 +212,10 @@ describe('No descriptive dialog sub-headers (ac-24)', () => {
     // "api" is on 0 Specs.
     await user.click(screen.getByRole('button', { name: 'Delete api' }));
     const dialog = screen.getByTestId('tag-delete-dialog');
-    expect(within(dialog).queryByTestId('tag-delete-blast')).not.toBeInTheDocument();
-    expect(within(dialog).getByTestId('tag-dialog-confirm')).toHaveTextContent(/^Delete$/);
+    for (const p of Array.from(dialog.querySelectorAll('p'))) {
+      expect(p).toHaveAttribute('data-testid');
+    }
+    expect(within(dialog).getByTestId('tag-dialog-confirm')).toHaveTextContent(/^Delete tag$/);
   });
 });
 
@@ -243,7 +245,8 @@ describe('UX states + keyboard (ac-34)', () => {
     renderPage();
     await screen.findAllByTestId('tag-chip');
 
-    await user.click(screen.getByRole('button', { name: 'Delete bug' }));
+    // spec-599 dec-3: only a tag no Spec carries reaches the Delete confirm.
+    await user.click(screen.getByRole('button', { name: 'Delete api' }));
     await user.click(screen.getByTestId('tag-dialog-confirm'));
 
     // Dialog stays open with the server's plain reason inline.
@@ -253,9 +256,9 @@ describe('UX states + keyboard (ac-34)', () => {
     expect(screen.getByTestId('tag-dialog-block')).toHaveTextContent(
       /Row-level security prevented this delete/,
     );
-    // Reverted: the "bug" row is back on the list.
+    // Reverted: the "api" row is back on the list.
     expect(
-      screen.getAllByTestId('tag-chip').some((c) => c.textContent?.includes('bug')),
+      screen.getAllByTestId('tag-chip').some((c) => c.textContent?.includes('api')),
     ).toBe(true);
   });
 
@@ -295,22 +298,21 @@ describe('Optimistic update + named toast (ac-36)', () => {
   it('removes the row optimistically and raises a NAMED post-delete toast', async () => {
     tagAc(`${AC}/ac-36`);
     const user = userEvent.setup();
-    deleteMock.mockResolvedValue({ removed: 1, affectedDocIds: ['d1', 'd2', 'd3', 'd4', 'd5'] });
+    deleteMock.mockResolvedValue({ removed: 1, affectedDocIds: [] });
     renderPage();
     await screen.findAllByTestId('tag-chip');
 
-    await user.click(screen.getByRole('button', { name: 'Delete bug' }));
+    await user.click(screen.getByRole('button', { name: 'Delete api' }));
     await user.click(screen.getByTestId('tag-dialog-confirm'));
 
-    // Named confirmation names the exact tag + its blast radius.
+    // Named confirmation names the exact tag. spec-599 dec-3: only a tag no Spec carries
+    // is deleted, so there is no blast radius to name.
     await waitFor(() =>
-      expect(screen.getByTestId('manage-tags-toast')).toHaveTextContent(
-        "Deleted 'bug' from 5 Specs",
-      ),
+      expect(screen.getByTestId('manage-tags-toast')).toHaveTextContent("Deleted 'api'"),
     );
     // The row is gone.
     expect(
-      screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'bug'),
+      screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'api'),
     ).toBe(false);
   });
 });
@@ -456,13 +458,13 @@ describe('Optimistic intermediate state, all three handlers (ac-36)', () => {
     renderPage();
     await screen.findAllByTestId('tag-chip');
 
-    await user.click(screen.getByRole('button', { name: 'Delete bug' }));
+    await user.click(screen.getByRole('button', { name: 'Delete api' }));
     await user.click(screen.getByTestId('tag-dialog-confirm'));
 
-    // PENDING: 'bug' is already gone, but the confirmation toast has NOT fired —
+    // PENDING: 'api' is already gone, but the confirmation toast has NOT fired —
     // proving the removal is optimistic, not a post-success rerender.
     await waitFor(() =>
-      expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'bug')).toBe(false),
+      expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'api')).toBe(false),
     );
     expect(screen.queryByTestId('manage-tags-toast')).not.toBeInTheDocument();
     expect(screen.getByTestId('tag-delete-dialog')).toBeInTheDocument();
@@ -470,9 +472,7 @@ describe('Optimistic intermediate state, all three handlers (ac-36)', () => {
     // RESOLVE: the named post-delete toast fires and the dialog closes.
     d.resolve({ removed: 1, affectedDocIds: [] });
     await waitFor(() =>
-      expect(screen.getByTestId('manage-tags-toast')).toHaveTextContent(
-        "Deleted 'bug' from 5 Specs",
-      ),
+      expect(screen.getByTestId('manage-tags-toast')).toHaveTextContent("Deleted 'api'"),
     );
     expect(screen.queryByTestId('tag-delete-dialog')).not.toBeInTheDocument();
   });
@@ -485,12 +485,12 @@ describe('Optimistic intermediate state, all three handlers (ac-36)', () => {
     renderPage();
     await screen.findAllByTestId('tag-chip');
 
-    await user.click(screen.getByRole('button', { name: 'Delete bug' }));
+    await user.click(screen.getByRole('button', { name: 'Delete api' }));
     await user.click(screen.getByTestId('tag-dialog-confirm'));
 
     // PENDING: optimistic removal.
     await waitFor(() =>
-      expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'bug')).toBe(false),
+      expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'api')).toBe(false),
     );
 
     // REJECT: the row comes back AND the reason shows; no toast (nothing was deleted).
@@ -501,7 +501,7 @@ describe('Optimistic intermediate state, all three handlers (ac-36)', () => {
       ),
     );
     expect(screen.getByTestId('tag-delete-dialog')).toBeInTheDocument();
-    expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'bug')).toBe(true);
+    expect(screen.getAllByTestId('tag-chip').some((c) => c.textContent === 'api')).toBe(true);
     expect(screen.queryByTestId('manage-tags-toast')).not.toBeInTheDocument();
   });
 });
