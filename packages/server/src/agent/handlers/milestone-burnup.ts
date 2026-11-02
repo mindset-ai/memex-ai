@@ -38,7 +38,7 @@ import { milestoneStageLabel as stageLabel } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
 import { type ReadView, type ResolvedRef } from "./tool-contract.js";
 // spec-599 t-3: the read that also opens an archived milestone (its burn-up stops at Archived).
-import { resolveMilestoneRead } from "./milestone-reads.js";
+import { archiveLeadFor, resolveMilestoneRead } from "./milestone-reads.js";
 
 type Slugs = ResolvedRef["slugs"];
 
@@ -152,10 +152,13 @@ export const milestoneBurnupView: ReadView = {
     const burnup = await readBurnup(resolved.memexId, resolved.doc);
     // The page count in the header changes its length by a few digits at most; the
     // reserve absorbs that, so the cut is made once against the widest header.
-    const widest = headerLines(ref, burnup, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).join("\n");
+    // spec-599: an archived milestone's burn-up opens with its archive line, as its content
+    // does; it is part of the header the budget reserves for.
+    const lead = archiveLeadFor(resolved.slugs, resolved.doc.handle, resolved.archive);
+    const widest = [...lead, ...headerLines(ref, burnup, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)].join("\n");
     const pages = pagesOf(bodyLines(resolved.slugs, burnup), widest.length);
     const pageCount = Math.max(1, pages.length);
-    const head = headerLines(ref, burnup, page, pageCount);
+    const head = [...lead, ...headerLines(ref, burnup, page, pageCount)];
     const lines = pages[page - 1];
     if (!lines) return [...head, "No lines on this page."].join("\n");
     const next = page < pageCount ? [`Next: get({ ref: "${ref}", view: "burnup", page: ${page + 1} })`] : [];

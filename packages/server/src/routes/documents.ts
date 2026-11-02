@@ -366,8 +366,11 @@ docs.get("/tags", async (c) => {
     throw new ValidationError("'archived' must be true or false");
   }
   if (archived === "true") {
-    const catalogue = await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId) });
-    return c.json(catalogue.filter((t) => t.archivedAt !== null));
+    // Unbounded like the Manage Tags read beside it (std-39): the archived set only grows,
+    // and nothing pages it yet; filtered in the query, never in memory.
+    return c.json(
+      await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId), archivedOnly: true }),
+    );
   }
   const all = await listMemexTags(memexId);
   return c.json(all);

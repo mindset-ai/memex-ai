@@ -959,6 +959,9 @@ export interface TagCatalogueOpts {
   /** Whether Milestones is switched on for the Memex — the caller reads the switch, which
    *  this file cannot (ac-44). Off: a bound tag carries only `{ bound: true }`. */
   readonly milestonesVisible: boolean;
+  /** spec-599 t-3: only the archived tags (GET /docs/tags?archived=true), filtered in the
+   *  query, so the live rows' counts are never computed for it (std-39). */
+  readonly archivedOnly?: boolean;
 }
 
 function catalogueMilestone(bound: BoundMilestone | undefined, visible: boolean): TagMilestone | null {
@@ -1407,7 +1410,7 @@ export async function listMemexTagsWithCounts(
     })
     .from(tags)
     .leftJoin(documentTags, eq(documentTags.tagId, tags.id))
-    .where(eq(tags.memexId, memexId))
+    .where(opts.archivedOnly ? and(eq(tags.memexId, memexId), isNotNull(tags.archivedAt)) : eq(tags.memexId, memexId))
     .groupBy(tags.id)
     .orderBy(tags.scope, tags.value);
   const bound = await boundMilestoneFor(memexId, rows.map((r) => r.id));
