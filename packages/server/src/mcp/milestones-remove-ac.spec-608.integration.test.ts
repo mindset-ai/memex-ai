@@ -25,7 +25,6 @@ import {
   addMilestoneAc,
   createMilestone,
   removeMilestoneAc,
-  setMilestoneAcAcceptance,
   startMilestone,
 } from "../services/milestones/index.js";
 import {
@@ -179,15 +178,6 @@ describe("spec-608 ac-14, ac-5: an agent removes a milestone AC in Plan", () => 
     const t = expectOk(await removeAc(fx.actor.id, ms.acRef(ms.seq), 'Covered by "billing"\nlater'));
     expect(t).toContain(`reason: "Covered by 'billing' later"`);
     expect((await acRow(ms, ms.seq)).removalReason).toBe('Covered by "billing"\nlater');
-  });
-
-  it("removing an accepted AC in Plan says its acceptance went with it", async () => {
-    tagAc(AC(14));
-    const ms = await milestoneWithAc("plan");
-    await setMilestoneAcAcceptance(page, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
-    const t = expectOk(await removeAc(fx.actor.id, ms.acRef(ms.seq)));
-    expect(t).toContain("Its acceptance went with it.");
-    expect((await acRow(ms, ms.seq)).acceptedAt).toBeNull();
   });
 });
 

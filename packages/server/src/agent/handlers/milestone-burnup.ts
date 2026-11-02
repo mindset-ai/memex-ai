@@ -36,7 +36,9 @@ import {
 } from "../../services/milestones/index.js";
 import { milestoneStageLabel as stageLabel } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
-import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
+import { type ReadView, type ResolvedRef } from "./tool-contract.js";
+// spec-599 t-3: the read that also opens an archived milestone (its burn-up stops at Archived).
+import { resolveMilestoneRead } from "./milestone-reads.js";
 
 type Slugs = ResolvedRef["slugs"];
 
@@ -61,6 +63,8 @@ const signed = (n: number) => (n > 0 ? ` (+${n})` : n < 0 ? ` (−${-n})` : "");
 // ── header ──────────────────────────────────────────────────────────────────
 
 function targetLine(b: MilestoneBurnup): string {
+  // spec-599 (dec-4): an archived milestone's Target tile, in the page's words.
+  if (b.archived) return `Target: ${b.target.date ?? "none"} · ${b.archived.targetText ?? "archived"}`;
   if (b.stage === "done" && b.doneAt) return `Done ${dateOf(b.doneAt)}${b.target.date ? ` · target ${b.target.date}` : ""}`;
   if (!b.target.date || b.target.daysToTarget === null) return "Target: none";
   const d = b.target.daysToTarget;
@@ -80,6 +84,8 @@ function headerLines(ref: string, b: MilestoneBurnup, page: number, pageCount: n
     // The last point's day: today, or done_at's day for a Done milestone.
     `Series: one point a day, ${b.range.start} → ${b.points[b.points.length - 1]?.date ?? b.range.start}; the axis runs to ${b.range.end}.`,
     ...(b.empty ? ["No Specs in scope on any day."] : []),
+    // spec-599 (dec-4, ac-19): the series stops at the Archived line while it is archived.
+    ...(b.archived ? [`Archived ${b.archived.date}: the series stops there.`] : []),
   ];
 }
 
@@ -142,7 +148,7 @@ export const milestoneBurnupView: ReadView = {
     const page = (input.page as number | undefined) ?? 1;
     if (!Number.isInteger(page) || page < 1) throw new ValidationError("page is a whole number from 1.");
     const ref = input.ref as string;
-    const resolved = await resolveRefArg(ctx, ref);
+    const resolved = await resolveMilestoneRead(ctx, ref);
     const burnup = await readBurnup(resolved.memexId, resolved.doc);
     // The page count in the header changes its length by a few digits at most; the
     // reserve absorbs that, so the cut is made once against the widest header.

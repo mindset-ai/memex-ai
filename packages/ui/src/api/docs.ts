@@ -298,6 +298,37 @@ export async function deleteCatalogueTag(tagId: string): Promise<DeletedTagResul
   return res.json();
 }
 
+/** spec-599 t-3: what a tag archive or restore answers: the tag, and whether it changed. */
+export interface TagArchiveResult {
+  tag: Tag & { archivedAt: string | null; archivedByName: string | null };
+  /** False when it was already archived (archive) or already live (restore). */
+  changed: boolean;
+}
+
+/**
+ * spec-599 t-3 (dec-4): archive a catalogue tag, with no reason. It stays on every Spec that
+ * carries it and leaves pickers and filters. POST /api/docs/tags/:tagId/archive. A
+ * milestone's tag is refused (400 TAG_MILESTONE_BOUND, naming the milestone: see
+ * isTagMilestoneBound). Single-shot: a failure surfaces in the dialog.
+ */
+export function archiveCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/archive`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3: restore an archived catalogue tag. POST /api/docs/tags/:tagId/restore. */
+export function restoreCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/restore`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3 (dec-6): only the archived tags, each as Manage Tags sees it. GET /api/docs/tags?archived=true. */
+export function fetchArchivedTags(): Promise<TagWithCount[]> {
+  return fetchJsonRaw<TagWithCount[]>(fetchWithRetry, `${tBase()}/docs/tags?archived=true`);
+}
+
 /** True when a tag write was refused because a milestone is bound to the tag (spec-590
  *  t-37). Any other failure — a network error, a 5xx — is worth retrying. */
 export function isTagMilestoneBound(err: unknown): boolean {

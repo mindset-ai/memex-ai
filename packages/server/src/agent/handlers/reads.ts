@@ -155,7 +155,7 @@ const LIST_ARGS: Readonly<Record<ListOf, readonly string[]>> = {
   issues: ["ref", "type", "status"],
   comments: ["ref", "types", "mode"],
   skills: ["memex", "all_memexes"],
-  milestones: ["memex", "stage"],
+  milestones: ["memex", "stage", "archived"],
   drift: ["memex", "doc", "kind", "assignee", "cursor", "limit"],
 };
 
@@ -262,6 +262,12 @@ const LIST_SCHEMA = {
     .describe(
       `milestones: only the milestones in this stage — ${MILESTONE_STAGES.map((s) => s.key).join(" | ")}. Without it, every milestone not Done, in priority order, then a count of the Done ones; "done" lists those, newest first.`,
     ),
+  archived: z
+    .boolean()
+    .optional()
+    .describe(
+      "milestones: true lists only the archived milestones, newest first, each with who archived it, when and why; without it they are left out. Not with stage.",
+    ),
   doc: z
     .string()
     .optional()
@@ -353,7 +359,7 @@ export const readsTools: ToolSpec[] = [
       "  - **issues** (Spec ref): the Issues, filtered by `type` or `status`, by `issue-N`.\n" +
       "  - **comments**: by target (a section, decision or task ref) or by document (a doc ref); `types` filters, `mode: 'review'` (doc ref) excludes agent progress notes, `mode: 'task_notes'` (task ref) returns a task's agent notes.\n" +
       "  - **skills**: the active Skills of `memex`, metadata only (get_skill reads one); `all_memexes: true` searches every Memex you can access.\n" +
-      "  - **milestones**: the milestones of `memex` that are not Done, in priority order, with stage, Specs done, target and status, then how many are Done; `stage` lists one stage only, and `stage: 'done'` the Done ones, newest first. Read one with get on its ref.\n" +
+      "  - **milestones**: the milestones of `memex` that are not Done, in priority order, with stage, Specs done, target and status, then how many are Done; `stage` lists one stage only, and `stage: 'done'` the Done ones, newest first; `archived: true` the archived ones. Read one with get on its ref.\n" +
       "  - **drift**: the open Drift Inbox of `memex`, newest first, a page at a time (`cursor`, `limit`); the first page states the total. Each row is a drift observation, a rule-change proposal or a criterion-rewrite proposal, with the comment ref the deciding verb takes and what would change. `doc` narrows to one Standard or Spec, `kind` to one kind, `assignee` to the items assigned to the listed people ('me', an email, a user id, or 'none'); the first page also says how many items are yours.\n" +
       "For tasks, acs and issues, a section, decision or task ref lists its parent document's rows. An argument another `of` takes is refused; `memex` is ignored when a ref names the Memex.",
     schema: LIST_SCHEMA,
