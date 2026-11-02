@@ -15,7 +15,7 @@ import type {
 import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
-import { TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
+import { TAG_CARRIED_BY_SPECS_CODE, TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
 import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
@@ -131,6 +131,8 @@ export type TagMilestone =
 export interface TagWithCount extends Tag {
   /** spec-599: set when the tag is archived (Manage tags lists archived tags too). */
   archivedAt?: string | null;
+  /** spec-599: who archived it, by name, for the archive line; null while live. */
+  archivedByName?: string | null;
   assignedCount: number;
   /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
   milestone: TagMilestone | null;
@@ -333,6 +335,12 @@ export function fetchArchivedTags(): Promise<TagWithCount[]> {
  *  t-37). Any other failure — a network error, a 5xx — is worth retrying. */
 export function isTagMilestoneBound(err: unknown): boolean {
   return err instanceof ApiError && err.code === TAG_MILESTONE_BOUND_CODE;
+}
+
+/** spec-599 dec-3: true when a delete was refused because Specs carry the tag (archive it
+ *  instead). Told by the code, never the wording. */
+export function isTagCarriedBySpecs(err: unknown): boolean {
+  return err instanceof ApiError && err.code === TAG_CARRIED_BY_SPECS_CODE;
 }
 
 // ── spec-118: per-Spec roles + assignment ───────────────────────────────────

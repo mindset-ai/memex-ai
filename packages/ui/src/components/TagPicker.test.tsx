@@ -16,6 +16,8 @@ const removeDocTagMock = vi.fn();
 
 vi.mock('../api/client', () => ({
   fetchMemexTags: () => fetchMemexTagsMock(),
+  // spec-599: the picker also reads the archived names, for its exact-match note.
+  fetchArchivedTags: () => Promise.resolve([]),
   setDocTags: (docId: string, tags: string[]) => setDocTagsMock(docId, tags),
   removeDocTag: (docId: string, tagId: string) => removeDocTagMock(docId, tagId),
 }));

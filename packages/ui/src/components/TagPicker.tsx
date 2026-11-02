@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Tag } from '../api/types';
-import { fetchMemexTags, setDocTags, removeDocTag } from '../api/client';
+import { fetchMemexTags, fetchArchivedTags, setDocTags, removeDocTag } from '../api/client';
 import { TagChip } from './TagChip';
 import { parseTagInput, formatTagInput, tagKey, tagMatchesQuery } from '../utils/tagInput';
 
@@ -37,6 +37,14 @@ interface TagPickerProps {
  * All writes ride the existing REST surface (setDocTags / removeDocTag); the
  * picker never constructs tag rows — it sends `scope::value`/flat strings and
  * renders the resolved Tag objects the server returns.
+ *
+ * spec-599 (dec-1, dec-2, dec-4): an archived tag is never offered — the live catalogue
+ * read (GET /tags) leaves it out — and its name stays reserved. When the typed text
+ * EXACTLY matches an archived tag (in any casing, as the server compares names), the
+ * dropdown says "[tag] is archived. Restore it to use it." and offers no Create, since the
+ * server would refuse it; a partial match shows no note. The archived names are read once,
+ * with the catalogue, when the dropdown first opens; a failed read only loses the note.
+ * A Spec's chip for an archived tag is unchanged and can still be removed (dec-1).
  */
 export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' }: TagPickerProps) {
   const [open, setOpen] = useState(false);
@@ -44,6 +52,7 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
   const [catalogue, setCatalogue] = useState<Tag[]>([]);
   const [catalogueLoaded, setCatalogueLoaded] = useState(false);
   const [catalogueError, setCatalogueError] = useState(false);
+  const [archived, setArchived] = useState<Tag[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,6 +93,18 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
     };
   }, [open, catalogueLoaded]);
 
+  // spec-599: the archived names, read once on the first open, drive only the exact-match
+  // note: a failed read loses the note, never the picker. Its own effect, so the catalogue
+  // landing first (which re-runs the effect above) cannot cancel it.
+  const archivedRequested = useRef(false);
+  useEffect(() => {
+    if (!open || archivedRequested.current) return;
+    archivedRequested.current = true;
+    fetchArchivedTags()
+      .then(setArchived)
+      .catch(() => {});
+  }, [open]);
+
   // Close on outside click / Escape (mirrors SpecMenu / PhaseDropdown).
   useEffect(() => {
     if (!open) return;
@@ -122,7 +143,15 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
     return catalogue.some((t) => tagKey(t) === key);
   }, [parsed, appliedKeys, catalogue]);
 
-  const canCreate = parsed !== null && !exactExists;
+  // spec-599: the archived tag the typed text names exactly, compared as the server
+  // compares names (scope and value, case-insensitively). Partial matches don't count.
+  const archivedMatch = useMemo(() => {
+    if (!parsed) return null;
+    const key = tagKey(parsed).toLowerCase();
+    return archived.find((t) => tagKey(t).toLowerCase() === key) ?? null;
+  }, [parsed, archived]);
+
+  const canCreate = parsed !== null && !exactExists && archivedMatch === null;
 
   const handleApply = useCallback(
     async (raw: string) => {
@@ -271,7 +300,17 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
               </button>
             )}
 
-            {suggestions.length === 0 && !canCreate && (
+            {archivedMatch && (
+              <p
+                role="status"
+                data-testid="tag-picker-archived-note"
+                className="px-2 py-1.5 text-xs text-secondary"
+              >
+                {formatTagInput(archivedMatch)} is archived. Restore it to use it.
+              </p>
+            )}
+
+            {suggestions.length === 0 && !canCreate && !archivedMatch && (
               <div className="px-2 py-2 text-xs text-muted text-center">
                 {!catalogueLoaded
                   ? 'Loading tags…'

@@ -18,20 +18,38 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //           that carried it (proven on the board cards, not just the catalogue).
 //   ac-3  — a rename that would DUPLICATE an existing tag is refused with a plain
 //           reason and makes no change.
-//   ac-4  — a member can DELETE a tag; it is removed from every carrying Spec and
-//           those Specs are otherwise untouched.
+//
+// spec-599 t-5 rewrote step 5 and added step 6 (dec-1 to dec-4). A tag Specs carry is no
+// longer deleted: Delete opens "[tag] can't be deleted" and "Archive instead" archives
+// it, so spec-418 ac-4 ("deleting removes it from every carrying Spec") is no longer
+// emitted here — the deletable case is a tag no Spec carries, and step 5 deletes one.
+//   spec-599 ac-3  — a person archives and restores a tag no milestone holds; the Specs
+//                    that carry it keep it (proven on the board and the Spec page).
+//   spec-599 ac-4  — an archived tag appears only in the Archived view: not in the live
+//                    list, not offered by the Spec's tag picker.
+//   spec-599 ac-11 — the archived tag's chip stays on its Specs; the picker leaves it out.
+//   spec-599 ac-12 — typing its exact name in the picker says it is archived, and offers
+//                    no Create.
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-418";
 const AC_RENAME = `${SPEC}/acs/ac-2`;
 const AC_DUP_REFUSED = `${SPEC}/acs/ac-3`;
-const AC_DELETE = `${SPEC}/acs/ac-4`;
 const AC_CREATE = `${SPEC}/acs/ac-25`;
+const SPEC_599 = "mindset-prod/memex-building-itself/specs/spec-599";
 
 const TITLE =
-  "a member creates, renames (and is blocked on a duplicate), and deletes tags across the carrying Specs";
+  "a member creates, renames (and is blocked on a duplicate), archives a carried tag instead of deleting it, deletes an unused one, and restores the archived one";
 
 installAcEmission(test, import.meta.url, {
-  [TITLE]: [AC_CREATE, AC_RENAME, AC_DUP_REFUSED, AC_DELETE],
+  [TITLE]: [
+    AC_CREATE,
+    AC_RENAME,
+    AC_DUP_REFUSED,
+    `${SPEC_599}/acs/ac-3`,
+    `${SPEC_599}/acs/ac-4`,
+    `${SPEC_599}/acs/ac-11`,
+    `${SPEC_599}/acs/ac-12`,
+  ],
 });
 
 test(TITLE, async ({ page, resources }) => {
@@ -133,24 +151,73 @@ test(TITLE, async ({ page, resources }) => {
   await expect(tagRow("renamed").getByTestId("tag-count")).toHaveText("2");
   await expect(tagRow("keeper").getByTestId("tag-count")).toHaveText("1");
 
-  // ── 5) DELETE a tag; removed from every carrying Spec, Specs intact (ac-4). ─
+  // ── 5a) DELETE a carried tag is refused; "Archive instead" archives it (spec-599 dec-3).
   await tagRow("renamed").getByTestId("tag-delete").click();
-  const deleteDialog = page.getByTestId("tag-delete-dialog");
-  await expect(deleteDialog).toBeVisible();
-  // The confirm states the blast radius (2 Specs) before the action.
-  await expect(deleteDialog.getByTestId("tag-delete-blast")).toContainText("2 Spec");
-  await deleteDialog.getByTestId("tag-dialog-confirm").click();
-  await expect(deleteDialog).toBeHidden();
-  // Named post-delete confirmation, and the catalogue row is gone.
-  await expect(page.getByTestId("manage-tags-toast")).toContainText("renamed");
+  const carriedDialog = page.getByRole("dialog", { name: "renamed can't be deleted" });
+  await expect(carriedDialog).toBeVisible();
+  await expect(carriedDialog).toContainText("2 Specs carry it. Archive it instead: those Specs keep it.");
+  const archived = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/archive"),
+    { timeout: 15_000 },
+  );
+  await carriedDialog.getByRole("button", { name: "Archive instead" }).click();
+  expect((await archived).ok(), "the archive succeeded").toBe(true);
+  await expect(carriedDialog).toBeHidden();
+  // It leaves the live list for the collapsed Archived section (spec-599 ac-4).
   await expect(tagRow("renamed")).toHaveCount(0);
+  const archivedToggle = page.getByRole("button", { name: "Archived (1)" });
+  await expect(archivedToggle).toHaveAttribute("aria-expanded", "false");
+  await archivedToggle.click();
+  const archivedRow = page
+    .getByTestId("archived-tag-row")
+    .filter({ has: page.getByTestId("tag-chip-value").getByText("renamed", { exact: true }) });
+  await expect(archivedRow).toContainText("2 Specs");
+  await expect(archivedRow).toContainText(/Archived \d{1,2} \w{3} \d{4}/);
 
-  // On the board, the deleted tag is gone from every Spec that carried it, but
-  // the Specs themselves — and their other tags — are untouched.
+  // ── 5b) DELETE a tag no Spec carries: "Delete [tag]", then it is gone. ──────
+  await tagRow("fresh").getByTestId("tag-delete").click();
+  const deleteDialog = page.getByRole("dialog", { name: "Delete fresh" });
+  await expect(deleteDialog).toContainText("No Spec carries it. This can't be undone.");
+  await deleteDialog.getByRole("button", { name: "Delete tag" }).click();
+  await expect(deleteDialog).toBeHidden();
+  await expect(page.getByTestId("manage-tags-toast")).toContainText("fresh");
+  await expect(tagRow("fresh")).toHaveCount(0);
+
+  // On the board, the archived tag stays on every Spec that carries it (spec-599 dec-1),
+  // and their other tags are untouched.
   await page.goto(boardUrl);
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Curation Alpha")).toBeVisible();
   await expect(page.getByText("Curation Beta")).toBeVisible();
-  await expect(cardTagChips("renamed")).toHaveCount(0);
+  await expect(cardTagChips("renamed")).toHaveCount(2);
   await expect(cardTagChips("keeper")).toHaveCount(1);
+
+  // ── 6) The archived tag leaves the Spec's picker but stays on the Spec; restore it. ─
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${alpha.handle}`));
+  const picker = page.getByTestId("tag-picker");
+  await expect(picker).toBeVisible({ timeout: 15_000 });
+  await expect(
+    picker.getByTestId("tag-chip").filter({ has: page.getByTestId("tag-chip-value").getByText("renamed", { exact: true }) }),
+    "the chip stays on the Spec, unchanged",
+  ).toHaveCount(1);
+  // Typing its exact name says it is archived and offers neither the tag nor a Create.
+  await picker.getByTestId("tag-picker-add").click();
+  const pickerInput = picker.getByTestId("tag-picker-input");
+  await pickerInput.fill("renamed");
+  await expect(picker.getByTestId("tag-picker-archived-note")).toHaveText("renamed is archived. Restore it to use it.");
+  await expect(picker.getByTestId("tag-picker-create")).toHaveCount(0);
+  await expect(picker.getByTestId("tag-picker-option")).toHaveCount(0);
+  await pickerInput.fill("rename");
+  await expect(picker.getByTestId("tag-picker-archived-note"), "no note on a partial match").toHaveCount(0);
+
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs/tags"));
+  await page.getByRole("button", { name: "Archived (1)" }).click({ timeout: 15_000 });
+  const restored = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/restore"),
+    { timeout: 15_000 },
+  );
+  await page.getByRole("button", { name: "Restore renamed", exact: true }).click();
+  expect((await restored).ok(), "the restore succeeded").toBe(true);
+  await expect(tagRow("renamed").getByTestId("tag-count")).toHaveText("2");
+  await expect(page.getByTestId("archived-tags")).toHaveCount(0);
 });
