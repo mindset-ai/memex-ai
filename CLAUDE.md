@@ -98,8 +98,12 @@ files than the directory rule: when the hubs (`app.ts`, `mcp/tools.ts`) make the
 larger, the directory command stands. Every blind spot widens instead: tests that read files always
 run, and a non-module, config or setup-file change runs the package whole. `--whole` turns it
 off.
-Run the full matrix **once, before opening the PR**, not per iteration: CI is the backstop, not
-where you should learn a suite is red. The full matrix is **derived** from
+Open every PR as a **draft** (`gh pr create --draft`) and mark it ready once, after the local
+loop: the commands `make affected` prints, typecheck, and the journeys your diff touches, one at
+a time with `make e2e-cold`. A push to a draft runs only lint, build, the small package suites,
+semgrep and CodeQL; marking it ready runs the full matrix (server and e2e shards, ui), and every
+later push to a ready PR runs it again. That run is the merge gate. Red? `gh pr ready --undo`
+while you fix it, then mark it ready again. The full matrix is **derived** from
 `scripts/ci/package-test-coverage.mjs`, so every workspace package with a `test` script is in it —
 until spec-570 it was five hardcoded commands that contained neither `@memex/shared` nor
 `@memex/extractor`, and "run everything" ran neither. One caveat the tool still cannot fix for
