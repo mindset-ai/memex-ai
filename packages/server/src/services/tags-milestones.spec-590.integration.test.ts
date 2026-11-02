@@ -376,6 +376,9 @@ describe("bound-tag guards (ac-30, ac-11)", () => {
     await setTagOnDoc(ctx, fx.memexId, spec.id, loose);
 
     await renameTag(ctx, fx.memexId, loose.id, "area", loose.value);
+    // spec-599 dec-3: a tag a Spec carries is not deleted (archive it instead), so the
+    // unbound tag comes off its Spec first; the milestone guard is still not in the way.
+    await removeTagFromDoc(ctx, fx.memexId, spec.id, loose.id);
     const res = await deleteTag(ctx, fx.memexId, loose.id);
     expect(res.removed).toBe(1);
   });

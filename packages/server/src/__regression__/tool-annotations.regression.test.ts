@@ -117,7 +117,7 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "ac_discontinue_events", verb: "discontinue-events", effect: "hard",
     evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
   { tool: "tag_delete", verb: "delete", effect: "hard",
-    evidence: "services/tags.ts deleteTag → delete(tags); cascade drops every document_tags assignment" },
+    evidence: "services/tags.ts deleteTag → delete(tags), only for a tag no document carries (spec-599 dec-3)" },
   { tool: "decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
     recovery: "decision({ verb: 'update', status }) → restoreDecision" },

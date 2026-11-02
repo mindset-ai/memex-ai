@@ -275,7 +275,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag_delete',
     summary:
-      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, one tag per call. Refused for a tag bound to a milestone.',
+      'Delete a tag no Spec carries (a typo) from the vocabulary. Irreversible, one tag per call. Refused for a tag any Spec carries (archive it instead: its Specs keep it) and for a tag bound to a milestone.',
     args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
