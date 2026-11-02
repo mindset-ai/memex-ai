@@ -70,6 +70,12 @@ check: check-url-shape check-portable-surface check-no-detector check-pg-declara
 affected:
 	@node scripts/ci/affected-tests.mjs $(ARGS)
 
+## spec-616 t-1 (dec-1, ac-17) — time the local test lanes, median of 3, refusing a
+## busy machine unless ARGS=--force. Results in .measurements/ (git-ignored). Slow: a
+## full run takes tens of minutes. Lanes and flags: see the script's header.
+measure-tests:
+	@node scripts/measure-tests.mjs $(ARGS)
+
 ## Prove two working copies run concurrently without collisions (spec-512 ac-1).
 ## PROVE_E2E=1 adds the two-full-suite tier.
 prove-concurrent:
