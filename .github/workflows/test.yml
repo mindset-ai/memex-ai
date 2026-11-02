@@ -665,7 +665,11 @@ jobs:
     # spec-616: pinned off ubuntu-latest (now 26.04, where Playwright 1.60 cannot
     # install chromium; only a browser-cache hit hid it). Same 2-vCPU class and price.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 25, not 15 — the same reasoning as `server` above: a limit at the observed
+    # maximum is a coin flip. Measured 2026-11-02 on #930: with Chromium cached, shard 1
+    # ran its journeys in ~13 min; on a cache miss the browser install adds ~3 min, and
+    # the first attempt was killed at 15:00 mid-run with no test failing.
+    timeout-minutes: 25
 
     services:
       postgres:
