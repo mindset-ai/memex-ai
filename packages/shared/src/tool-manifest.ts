@@ -265,7 +265,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag',
     summary:
-      "Tag vocabulary (`scope::value` or flat). create: coin a tag (refuses a duplicate). rename (+ newTag): lands on every carrying Spec, or nothing changes. archive / restore: out of pickers and back; Specs keep it.",
+      "Tag vocabulary (`scope::value` or flat). create: coin a tag; refuses a case-insensitive duplicate. rename (+ newTag): lands on every carrying Spec, or nothing changes. archive / restore: out of pickers; Specs keep it.",
     args: 'tag(verb, memex?, tag, newTag?)',
     group: 'planning',
     resource: 'tag',

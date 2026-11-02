@@ -55,8 +55,11 @@
 //   - get on an archived ms-N (content, prompt, history, burn-up) reads it: the ref resolver
 //     answers an archived doc ref with its Spec-shaped stub, so resolveMilestoneRead catches
 //     that stub for a milestone ref only, AFTER the resolver's read gate and switch check,
-//     and reads the milestone by handle in that Memex (another Memex's is still not-found,
-//     std-7). Its content opens with the archive line and how to restore it.
+//     and reads the milestone the error names (ArchivedDocError.archivedDoc, the resolver's
+//     own row: another Memex's is still not-found, std-7). Every view opens with the archive
+//     line and how to restore it; the prompt view gives only that (no planning prompt for an
+//     archived milestone); the content read says its AC and section refs open after restore
+//     (the resolver answers a child of an archived document with not-found, spec-521 ac-12).
 //
 // spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
 //   - in Plan, the page's "Copy prompt: find and draft the Specs" prompt: the `plan-milestone-specs`
@@ -74,7 +77,6 @@ import {
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   assertMilestonesEnabled,
   getMilestone,
-  findMilestone,
   getMilestoneList,
   listArchivedMilestones,
   listMilestoneHistory,
@@ -503,17 +505,35 @@ function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
+/** Who archived a milestone, when and why, as a read carries it. */
+export interface ArchiveFacts {
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+}
+
 /**
- * spec-599 (dec-6, ac-14): the lines an archived milestone's read OPENS with, its archive
- * line (who, when, why: the reason quoted on one line) and how to restore it. [] while live.
+ * spec-599 (dec-6, ac-14): the lines every read of an archived milestone OPENS with, its
+ * archive line (who, when, why: the reason quoted on one line) and how to restore it. [] while
+ * live. Shared by the content, prompt, history and burn-up views.
  */
-function archiveLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
-  if (!m.archived) return [];
-  const ref = msRefOf(slugs, m.handle);
+export function archiveLeadFor(slugs: Slugs, handle: string, archive: ArchiveFacts | null): string[] {
+  if (!archive) return [];
+  const ref = msRefOf(slugs, handle);
   return [
-    archiveLine(m.archived),
+    archiveLine(archive),
     `Read-only while archived: every write on it is refused. Restore it with milestone(verb: 'restore', ref: "${ref}", reason: "…"); ` +
       "it comes back in its stage, at the bottom of the ranking, with its tag.",
+  ];
+}
+
+function archiveLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (!m.archived) return [];
+  return [
+    ...archiveLeadFor(slugs, m.handle, m.archived),
+    // std-34 / spec-521 ac-12: a child of an archived document reads as not-found, so the
+    // refs below are named for after a restore, and everything they hold is shown here.
+    "Its AC and section refs below open again once it is restored; until then, this read holds what they say.",
   ];
 }
 
@@ -683,29 +703,34 @@ export interface MilestoneRead {
   memexId: string;
   slugs: Slugs;
   doc: { id: string; handle: string };
+  /** spec-599: who archived it, when and why, while it is archived; null for a live milestone. */
+  archive: ArchiveFacts | null;
 }
 
 /**
  * A milestone ref resolved for a READ, an archived milestone included (spec-599 dec-6). The
- * ref resolver answers an archived doc ref with ArchivedDocError (spec-521's stub) only past
- * its read gate and, for a milestone, the Milestones switch (resolveRefArg turns a hidden one
- * into the plain not-found first). So a stub for a milestone DOC ref means a readable,
- * switched-on Memex: read the milestone by handle there, archived included. Any other ref
- * keeps the resolver's answer; a child of an archived milestone stays its not-found.
+ * ref resolver answers an archived doc ref with ArchivedDocError (spec-521's stub, no opt-in)
+ * only past its read gate and, for a milestone, the Milestones switch (resolveRefArg turns a
+ * hidden one into the plain not-found first). The error names the document from the row the
+ * resolver read (archivedDoc): when that row is a MILESTONE, serve it, archived; any other
+ * archived document (a Spec, a Standard, a doc, whatever path named it) keeps the resolver's
+ * stub, re-thrown untouched. A child of an archived milestone never reaches here as this
+ * error: it is the resolver's not-found. The ref is parsed only for its Memex slugs.
  */
 export async function resolveMilestoneRead(ctx: Parameters<ReadView["handler"]>[1], ref: string): Promise<MilestoneRead> {
   try {
     const resolved = await resolveRefArg(ctx, ref);
-    return { memexId: resolved.memexId, slugs: resolved.slugs, doc: resolved.doc };
+    return { memexId: resolved.memexId, slugs: resolved.slugs, doc: resolved.doc, archive: null };
   } catch (err) {
-    if (!(err instanceof ArchivedDocError)) throw err;
+    const archived = err instanceof ArchivedDocError ? err.archivedDoc : undefined;
     const parsed = parseRef(ref);
-    if (!parsed.ok || parsed.ref.docType !== "milestones" || parsed.ref.child) throw err;
-    const { namespace, memex, docHandle } = parsed.ref;
-    const memexId = await ctx.resolveMemex(`${namespace}/${memex}`);
-    await assertMilestonesEnabled(memexId);
-    const head = await findMilestone(memexId, docHandle, { includeArchived: true });
-    return { memexId, slugs: { namespace, memex }, doc: { id: head.id, handle: head.handle } };
+    if (!archived || archived.docType !== "milestone" || !archived.archivedAt || !parsed.ok) throw err;
+    return {
+      memexId: archived.memexId,
+      slugs: { namespace: parsed.ref.namespace, memex: parsed.ref.memex },
+      doc: { id: archived.docId, handle: archived.handle },
+      archive: { at: archived.archivedAt, byName: archived.archivedByName, reason: archived.archiveReason },
+    };
   }
 }
 
@@ -749,6 +774,9 @@ const MILESTONE_PROMPT_BUTTON_ID = "plan-milestone-specs";
 export const milestonePromptView: ReadView = {
   async handler(input, ctx) {
     const { resolved, detail } = await readMilestone(ctx, input.ref as string);
+    // spec-599: no planning prompt for an archived milestone (it would ask for Specs carrying
+    // an archived tag); the archive line and how to restore it instead, in every stage.
+    if (detail.archived) return archiveLeadFor(resolved.slugs, detail.handle, detail.archived).join("\n");
     if (detail.stage !== "plan") {
       return MILESTONE_PROMPT_PROSE.notInPlan(detail.handle, stageLabel(detail.stage), MILESTONE_NEXT_STEP_PROSE[detail.stage]);
     }
@@ -780,8 +808,10 @@ export const milestoneHistoryView: ReadView = {
       page: page ?? 1,
       pageSize: MILESTONE_HISTORY_PAGE_SIZE_MAX,
     });
+    // spec-599: an archived milestone's history opens with its archive line, as its content does.
+    const lead = archiveLeadFor(resolved.slugs, resolved.doc.handle, resolved.archive);
     const head =
-      `ref: ${ref}\nHistory: page ${history.page} of ${Math.max(history.pageCount, 1)} ` +
+      `${lead.map((l) => `${l}\n`).join("")}ref: ${ref}\nHistory: page ${history.page} of ${Math.max(history.pageCount, 1)} ` +
       `(${history.total} events, newest first):`;
     const next = history.hasMore ? [`Next: get({ ref: "${ref}", view: "history", page: ${history.page + 1} })`] : [];
     const lines = history.events.map((e) => eventLine(resolved.slugs, e));

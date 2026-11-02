@@ -208,7 +208,8 @@ describe("spec-599 ac-6, ac-10, ac-21: an agent archives and restores a mileston
   it("another Memex's ms-N, an unknown one and a non-member are each not-found, and nothing is restored", async () => {
     tagAc(AC(21));
     const elsewhere = await milestone(other, otherSlugs, { archived: true });
-    // The same handle named in fx's Memex: absent there (or another milestone), never other's.
+    // fx's member names other's archived milestone by its own canonical ref: they can't read
+    // that Memex, so it is the not-found (std-7), and nothing in it is restored.
     const crossRef = `${memexOf(otherSlugs)}/milestones/${elsewhere.handle}`;
     expectRefused(await call(fx.actor.id, "milestone", { verb: "restore", ref: crossRef, reason: "Why" }), "not found");
     expectRefused(
@@ -265,9 +266,33 @@ describe("spec-599 ac-6, ac-14: archived milestones are seen only when asked for
     expect(got).toContain(`ref: ${shelved.ref}`);
     expect(got).toContain(shelved.title);
     expect(got).not.toContain("Content withheld");
-    expectOk(await call(fx.actor.id, "get", { ref: shelved.ref, view: "history" }));
-    const burnup = expectOk(await call(fx.actor.id, "get", { ref: shelved.ref, view: "burnup" }));
-    expect(burnup).toContain("Archived");
+    // std-34: its child refs read as not-found while archived (spec-521 ac-12), and it says so.
+    expect(got).toContain("Its AC and section refs below open again once it is restored");
+    // Every view opens with the archive line, first.
+    for (const view of ["history", "burnup"]) {
+      const t = expectOk(await call(fx.actor.id, "get", { ref: shelved.ref, view }));
+      expect(t.split("\n")[0], view).toContain(`Archived`);
+      expect(t.split("\n")[0], view).toContain(`by ${fx.actor.name}: "Shelved for next year"`);
+    }
+  });
+
+  it("the prompt view on an archived milestone gives the archive line and the restore, never the planning prompt", async () => {
+    tagAc(AC(6));
+    n += 1;
+    const ctx: RequestCtx = { actorUserId: fx.actor.id, channel: "rest_ui" };
+    const ms = await createMilestone(ctx, fx.memexId, {
+      title: `Planned then shelved ${n}`,
+      ownerUserId: fx.actor.id,
+      tag: { kind: "new", value: `planned-shelved-${n}-${Date.now().toString(36)}` },
+    });
+    await archiveMilestone(ctx, fx.memexId, ms.handle, "Not this year");
+    const ref = `${memexOf(slugs)}/milestones/${ms.handle}`;
+    const t = expectOk(await call(fx.actor.id, "get", { ref, view: "prompt" }));
+    expect(t.split("\n")[0]).toContain("Archived");
+    expect(t).toContain(`milestone(verb: 'restore', ref: "${ref}"`);
+    // Nothing of the planning prompt, which names the milestone's tag for the Specs it drafts.
+    expect(t).not.toContain(`${ms.tag.scope}::${ms.tag.value}`);
+    expect(t).not.toContain("Plan this milestone");
   });
 
   it("an archived ms-N in another Memex, or for a non-member, is the not-found", async () => {
@@ -293,6 +318,7 @@ describe("spec-599 ac-6, ac-14: archived milestones are seen only when asked for
 
 describe("spec-599 ac-6, ac-21, ac-3: an agent archives and restores a tag", () => {
   it("archives a carried tag with no reason, stamped with the caller; the Spec keeps it; restore brings it back", async () => {
+    tagAc(AC(3));
     tagAc(AC(6));
     tagAc(AC(21));
     tagAc(AC(10));
@@ -309,6 +335,7 @@ describe("spec-599 ac-6, ac-21, ac-3: an agent archives and restores a tag", () 
 
   it("a milestone's tag is refused on its own, naming the milestone", async () => {
     tagAc(AC(10));
+    tagAc(AC(3));
     const ms = await milestone(fx, slugs);
     expectRefused(await call(fx.actor.id, "tag", { verb: "archive", memex: memexOf(slugs), tag: ms.tagString }), ms.handle);
     expect((await tagRow(fx.memexId, ms.tagId)).archivedAt).toBeNull();
@@ -318,7 +345,7 @@ describe("spec-599 ac-6, ac-21, ac-3: an agent archives and restores a tag", () 
     tagAc(AC(21));
     const { tag, name } = await carriedTag(other, "elsewhere");
     expectRefused(await call(fx.actor.id, "tag", { verb: "archive", memex: memexOf(slugs), tag: name }), "not found");
-    expectRefused(await call(fx.outsider.id, "tag", { verb: "archive", memex: memexOf(otherSlugs), tag: name }));
+    expectRefused(await call(fx.outsider.id, "tag", { verb: "archive", memex: memexOf(otherSlugs), tag: name }), "not found");
     expect((await tagRow(other.memexId, tag.id)).archivedAt).toBeNull();
   });
 
