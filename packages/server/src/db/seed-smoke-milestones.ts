@@ -110,7 +110,12 @@ async function ensureMilestone(
 
 /** One milestone AC, added when the milestone has none. */
 async function ensureAc(ctx: RequestCtx, memexId: string, m: FixtureMilestone, statement: string): Promise<void> {
-  const [ac] = await db.select({ seq: milestoneAcs.seq }).from(milestoneAcs).where(eq(milestoneAcs.milestoneId, m.id)).limit(1);
+  // spec-608 dec-2: a removed AC counts nowhere, so it is not one the milestone has.
+  const [ac] = await db
+    .select({ seq: milestoneAcs.seq })
+    .from(milestoneAcs)
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.status, "active")))
+    .limit(1);
   if (!ac) await addMilestoneAc(ctx, memexId, m.handle, statement);
 }
 
@@ -170,7 +175,7 @@ async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone
   const pending = await db
     .select({ seq: milestoneAcs.seq })
     .from(milestoneAcs)
-    .where(and(eq(milestoneAcs.milestoneId, m.id), isNull(milestoneAcs.acceptedAt)));
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.status, "active"), isNull(milestoneAcs.acceptedAt)));
   for (const { seq } of pending) {
     await setMilestoneAcAcceptance(ctx, memexId, m.handle, seq, { kind: "accept" });
   }

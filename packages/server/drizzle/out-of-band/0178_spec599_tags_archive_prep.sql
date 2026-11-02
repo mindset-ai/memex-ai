@@ -41,13 +41,17 @@
 
 SET lock_timeout = '5s';
 
--- 1. Columns and FK (as 0178 §3).
+-- 1. Columns and FK (as 0178 §3). users first, then tags — 0178's order — so no cycle can form
+-- with a transaction that writes users and then reads tags.
+BEGIN;
+LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE;
 ALTER TABLE "tags"
   ADD COLUMN IF NOT EXISTS "archived_at" timestamptz,
   ADD COLUMN IF NOT EXISTS "archived_by_user_id" uuid
     CONSTRAINT "tags_archived_by_user_id_users_id_fk"
     REFERENCES "users"("id") ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS "archived_by_name" text;
+COMMIT;
 
 -- 2. The CHECK, NOT VALID, then VALIDATE under SHARE UPDATE EXCLUSIVE.
 DO $$ BEGIN

@@ -125,7 +125,8 @@ export async function startMilestone(
           const acs = await tx
             .select({ id: milestoneAcs.id, statement: milestoneAcs.statement })
             .from(milestoneAcs)
-            .where(eq(milestoneAcs.milestoneId, m.id))
+            // spec-608 dec-2: an AC removed in Plan is not part of the plan Start records.
+            .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.status, "active")))
             .orderBy(asc(milestoneAcs.seq));
           const originalPlan: MilestoneOriginalPlan = { targetDate: m.targetDate as string, specs, acs };
 

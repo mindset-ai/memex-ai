@@ -1,15 +1,17 @@
-// spec-591 t-3 — what the two milestone-AC sign-off writes share, inside the module
-// only: acceptance.ts (accept / withdraw) and evidence.ts (covering Specs, notes). The
-// plain-text and seq checks they hoist above their writes (std-53), the AC they act on
-// (read under the milestone's row lock), the rule that each act names a person, and the
-// rule that the people-only acts come from the milestone page.
+// spec-591 t-3 — what the milestone-AC writes share, inside the module only:
+// acceptance.ts (accept / withdraw), evidence.ts (covering Specs, notes), acs.ts (edit) and
+// spec-608's remove-ac.ts. The plain-text and seq checks they hoist above their writes
+// (std-53), the AC they act on (read under the milestone's row lock, a removed one refused),
+// the rule that each act names a person, and the rule that the people-only acts come from
+// the milestone page.
 //
 // Nothing here writes. Every INSERT / UPDATE stays lexically inside its writer's
 // mutate() callback, where the std-8 static scan can see it.
 
 import { and, eq } from "drizzle-orm";
+import { AC_ALREADY_REMOVED_CODE } from "@memex/shared";
 import { milestoneAcs, type MilestoneAc } from "../../db/schema.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import type { Tx, WriteActor } from "./write-context.js";
 
 // C0 controls other than tab / newline / carriage return, and DEL: never in plain text.
@@ -38,7 +40,19 @@ export function cleanAcSeq(seq: unknown): number {
   return seq;
 }
 
-/** The milestone AC `seq` names on milestone `m`, read under m's row lock. */
+/** spec-608 dec-2: the refusal every write on a removed milestone AC meets (a 409). */
+function acRemovedRefusal(m: { readonly handle: string }, seq: number): ConflictError {
+  return new ConflictError(
+    `ac-${seq} on ${m.handle} was removed, so it can't change. Its record keeps what it said when it was removed.`,
+    AC_ALREADY_REMOVED_CODE,
+  );
+}
+
+/**
+ * The milestone AC `seq` names on milestone `m`, read under m's row lock. spec-608 dec-2: a
+ * removed AC is refused (AC_ALREADY_REMOVED_CODE), so no edit, acceptance, evidence write or
+ * second removal ever changes its record.
+ */
 export async function findMilestoneAc(
   tx: Tx,
   memexId: string,
@@ -51,6 +65,7 @@ export async function findMilestoneAc(
     .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.seq, seq)))
     .limit(1);
   if (!row) throw new NotFoundError(`Milestone AC ac-${seq} not found on ${m.handle}`);
+  if (row.status === "removed") throw acRemovedRefusal(m, seq);
   return row;
 }
 

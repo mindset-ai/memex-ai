@@ -65,6 +65,42 @@ export function milestoneNotFound(handle: string): NotFoundError {
 }
 
 /**
+ * The one rule for "the live (not archived) milestone `handle` names in this Memex", over
+ * milestones joined to its documents row. lockMilestone and readMilestoneStage share it, so
+ * the locked and the unlocked read can never disagree about which milestone that is.
+ */
+function liveMilestoneByHandle(memexId: string, handle: string) {
+  return and(
+    eq(milestones.memexId, memexId),
+    eq(documents.docType, "milestone"),
+    eq(documents.handle, handle),
+    isNull(documents.archivedAt),
+  );
+}
+
+const milestoneDocJoin = and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
+
+/**
+ * The live milestone's handle and stage, read WITHOUT a lock, under the caller's tenant
+ * context: for a refusal a write hoists above its transaction (std-53) that depends on the
+ * stage. The write re-checks under lockMilestone, which the stage may have changed since.
+ * Absent, archived and another Memex's milestones are the same not-found (std-7).
+ */
+export async function readMilestoneStage(
+  memexId: string,
+  handle: string,
+): Promise<Pick<LockedMilestone, "handle" | "stage">> {
+  const [row] = await db
+    .select({ handle: documents.handle, stage: milestones.stage })
+    .from(milestones)
+    .innerJoin(documents, milestoneDocJoin)
+    .where(liveMilestoneByHandle(memexId, handle))
+    .limit(1);
+  if (!row) throw milestoneNotFound(handle);
+  return row;
+}
+
+/**
  * Find a live (not archived) milestone by handle in the named Memex and lock its
  * `milestones` row FOR NO KEY UPDATE for the rest of the transaction, so two writes to
  * one milestone queue rather than act on a stale view. Only the milestones row is
@@ -87,15 +123,8 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
       revision: milestones.revision,
     })
     .from(milestones)
-    .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(
-      and(
-        eq(milestones.memexId, memexId),
-        eq(documents.docType, "milestone"),
-        eq(documents.handle, handle),
-        isNull(documents.archivedAt),
-      ),
-    )
+    .innerJoin(documents, milestoneDocJoin)
+    .where(liveMilestoneByHandle(memexId, handle))
     .for("no key update", { of: milestones });
   if (!row) throw milestoneNotFound(handle);
   return row;
