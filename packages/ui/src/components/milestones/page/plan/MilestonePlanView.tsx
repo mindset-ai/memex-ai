@@ -16,6 +16,11 @@
 //
 // spec-591 t-12: Milestone acceptance gets the stage, the milestone's Specs and the
 // signed-in person, so covering Specs and evidence notes gather from Plan on (s-2).
+//
+// spec-608 t-6 (dec-3): the Plan view opens at every stage, from the stage bar, so the
+// need, references and ACs are read and edited here after Start too. Its edit gate is
+// still the one `canWrite`. The Start box is the only part tied to the stage: Start is the
+// act that moves a milestone out of Plan, so it shows only while the milestone is in Plan.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { getCurrentTenant } from '../../../../utils/tenantUrl';
@@ -74,7 +79,7 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
         />
       </div>
       <div className="min-w-0 space-y-6" data-testid="milestone-plan-right">
-        <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />
+        {milestone.stage === 'plan' && <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />}
         <SpecsInOrder milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
         {canWrite && (
           <AgentHandoffBox

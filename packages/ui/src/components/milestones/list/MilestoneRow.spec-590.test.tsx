@@ -113,9 +113,9 @@ describe('spec-590 t-28: stage pips', () => {
   it('the pips and the milestone page stage bar read the same stage list', () => {
     tagAc(AC_7);
     renderRow();
-    render(<MilestoneStageBar stage="plan" />);
+    render(<MilestoneStageBar stage="plan" viewed="plan" onView={() => undefined} />);
     const bar = screen.getByTestId('milestone-stage-bar');
-    expect(within(bar).getAllByRole('listitem').map((li) => within(li).getByTestId('milestone-stage-name').textContent)).toEqual(
+    expect(within(bar).getAllByRole('tab').map((li) => within(li).getByTestId('milestone-stage-name').textContent)).toEqual(
       MILESTONE_STAGES.map((s) => s.label),
     );
     expect(screen.getAllByTestId('milestone-stage-pip')).toHaveLength(MILESTONE_STAGES.length);

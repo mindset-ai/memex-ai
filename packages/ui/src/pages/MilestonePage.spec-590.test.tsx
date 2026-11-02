@@ -226,8 +226,8 @@ describe('the milestone page shell', () => {
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const steps = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const steps = within(bar).getAllByRole('tab');
     expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual([
       'Plan',
       'In progress',
@@ -238,18 +238,18 @@ describe('the milestone page shell', () => {
     expect(steps[1]).not.toHaveAttribute('aria-current');
   });
 
-  it('draws the stages as slanted segments, the current one filled and labelled "current stage" (t-30 item 16, ac-2)', async () => {
+  it('draws the stages as slanted segments, the current one filled and labelled "Current stage" (t-30 item 16, ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(
       milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z' }),
     );
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const [plan, inProgress] = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const [plan, inProgress] = within(bar).getAllByRole('tab');
     expect(inProgress).toHaveAttribute('aria-current', 'step');
-    expect(within(inProgress!).getByText('current stage')).toBeInTheDocument();
-    expect(within(plan!).queryByText('current stage')).toBeNull();
+    expect(within(inProgress!).getByText('Current stage')).toBeInTheDocument();
+    expect(within(plan!).queryByText('Current stage')).toBeNull();
     expect(inProgress!.className).toContain('bg-accent');
     expect(plan!.className).not.toContain('bg-accent');
     for (const step of [plan!, inProgress!]) expect(step.className).toContain('clip-path:polygon');
