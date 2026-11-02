@@ -186,7 +186,7 @@ export function MilestonePicker({ id, label, value, onChange, destinations, erro
                 // Keep focus in the field, so the click lands before its blur closes the list.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose(d)}
-                className={`cursor-pointer truncate px-2.5 py-1.5 text-sm ${
+                className={`cursor-pointer px-2.5 py-1.5 text-sm wrap-break-word ${
                   d === activeOption ? 'bg-overlay text-primary' : 'text-secondary hover:bg-overlay hover:text-primary'
                 }`}
               >

@@ -1,8 +1,9 @@
 // spec-591 t-10 — four stages, everywhere (Design & UX § Stages, everywhere): the milestone
 // page's stage bar and the Milestones list's pips both read the one stage list from
 // @memex/shared, so Sign off and Done appear in both from one place. In Sign off and in
-// Done the current segment carries "current stage" (aria-current="step"), and the pips
-// fill up to it. Every spec-590 data-testid is kept.
+// Done the current segment carries "Current stage" (aria-current="step"), and the pips
+// fill up to it. Every spec-590 data-testid is kept. (spec-608 t-6: the stages are tabs
+// now, and the line reads "Current stage".)
 //
 //   ac-29  a milestone can be in Sign off and in Done (and move between them and back to
 //          In progress): the bar and the pips show those stages as the current one.
@@ -49,14 +50,14 @@ describe('spec-591 — the four stages in the stage bar and the pips (ac-29)', (
     ['done', 'Done'],
   ] as const)('the stage bar has four stages and marks %s as the current one', (stage, label) => {
     tagAc(AC29);
-    render(<MilestoneStageBar stage={stage} />);
+    render(<MilestoneStageBar stage={stage} viewed={stage} onView={() => undefined} />);
     const bar = screen.getByTestId('milestone-stage-bar');
-    const steps = within(bar).getAllByRole('listitem');
+    const steps = within(bar).getAllByRole('tab');
     expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual(LABELS);
     const current = steps.filter((s) => s.getAttribute('aria-current') === 'step');
     expect(current).toHaveLength(1);
     expect(within(current[0]).getByTestId('milestone-stage-name')).toHaveTextContent(label);
-    expect(within(current[0]).getByText('current stage')).toBeInTheDocument();
+    expect(within(current[0]).getByText('Current stage')).toBeInTheDocument();
   });
 
   it.each([

@@ -14,9 +14,14 @@
 // t-30 item 24: the box takes the prototype's styling, which follows std-23's violet agent
 // accent: a dashed agent-tinted border and a faint agent wash, the bold line, then the
 // explanation, then the PromptButton in its button form, as a dashed agent outline
-// (Button's 'agent-outline'). Its visible label is the node's own, "Plan this
-// milestone's Specs" (std-23: the label is template metadata, never a page prop), so the
+// (Button's 'agent-outline'). Its visible label is the node's own, "Copy prompt: find and
+// draft the Specs" (std-23: the label is template metadata, never a page prop), so the
 // highlighted words name the action and the handover wording stays plain prose (std-34).
+//
+// spec-608 t-9 (ac-7): the owner's plain copy (2026-11-02). The bold line is the box's
+// title and its accessible name; the explanation says what the prompt does for someone who
+// has never seen a Spec. The button's words, "Copy prompt: find and draft the Specs", are
+// the node's label in the Scaffold (std-23), so they changed there, not here.
 
 import { PromptButton } from '../../../../PromptButton';
 import { useOrgScaffoldBlocks } from '../../../../../hooks/useOrgScaffoldBlocks';
@@ -24,6 +29,8 @@ import { useTelemetry } from '../../../../../hooks/useTelemetry';
 
 /** The Scaffold node this box copies (packages/shared/src/scaffold-data.ts). */
 export const MILESTONE_PROMPT_BUTTON_ID = 'plan-milestone-specs';
+
+const TITLE_ID = 'milestone-agent-handoff-title';
 
 export interface AgentHandoffBoxProps {
   /** `<ns>/<mx>/milestones/ms-N`. */
@@ -39,18 +46,18 @@ export function AgentHandoffBox({ milestoneRef, tag, memex }: AgentHandoffBoxPro
   const orgBlocks = useOrgScaffoldBlocks();
   return (
     <section
-      aria-label="Specs for a coding agent"
+      aria-labelledby={TITLE_ID}
       data-testid="milestone-agent-handoff"
       className="space-y-2 rounded-lg border border-dashed border-agent/55 bg-agent/[0.04] px-4 py-3.5"
     >
       <p className="text-sm">
-        <strong className="font-semibold text-heading">
-          Specs that don&apos;t exist yet are written by the people who build them.
+        <strong id={TITLE_ID} className="font-semibold text-heading">
+          Find and draft this milestone&apos;s Specs with a coding agent
         </strong>
       </p>
       <p className="text-sm text-secondary">
-        Copy the prompt for an engineer&apos;s coding agent. It hands the agent the need; the agent reads the milestone
-        and the code, checks which Specs already exist, and drafts the rest with them.
+        Copy this prompt into a coding agent connected to Memex. It reads the need and the code, finds the Specs that
+        already exist, and drafts the ones still missing for you to review.
       </p>
       <PromptButton
         buttonId={MILESTONE_PROMPT_BUTTON_ID}

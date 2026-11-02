@@ -592,6 +592,26 @@ export async function splitSection(sectionId: string): Promise<DocSection[]> {
   return sections.map(decodeTitle);
 }
 
+/**
+ * Replace one section's content through the generic section write (POST
+ * /docs/sections/:sectionId, the REST mirror of the MCP `section` update). On a
+ * milestone's need, the server's milestone hook (spec-608 t-4) decides what is recorded
+ * and refuses a Done or archived milestone; the refusal arrives as an ApiError carrying
+ * the server's `code`.
+ *
+ * Single-shot (fetchOnce), not fetchWithRetry: a retry after a 502/503 the server had in
+ * fact committed would record the edit twice. A failure surfaces to the caller, and the
+ * person saves again.
+ */
+export async function updateSectionContent(sectionId: string, content: string): Promise<DocSection> {
+  const section = await fetchJsonRaw<DocSection>(
+    fetchOnce,
+    `${tBase()}/docs/sections/${encodeURIComponent(sectionId)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) },
+  );
+  return decodeTitle(section);
+}
+
 // ── Document versioning (spec-448 t-6 REST surface) ─────────────────────────
 // Thin client for services/versioning.ts (t-2/t-3/t-4) via routes/versions.ts.
 // GET /docs/:id (fetchDoc above) is UNCHANGED by this surface — it keeps
