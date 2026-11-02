@@ -201,6 +201,13 @@ async function workspaceUrl(memexId: string): Promise<string> {
   return slugs ? buildTenantUrl(slugs) : "";
 }
 
+// spec-618 dec-1: the most array elements + object members one tools/call may
+// carry in its arguments. The SDK leaves this off by default (GHSA-46jr-4wx8-v453:
+// "upgrading alone changes nothing"), and an unconstrained zod array still builds
+// one issue per failing element — this cap is what bounds that. The largest /mcp
+// request seen in prod (30 days to 2026-11-02) was 69 KB, well under it.
+const MAX_TOOL_INPUT_ELEMENTS = 10_000;
+
 /**
  * Create a fresh MCP server instance bound to a single user.
  *
@@ -233,7 +240,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
-    { instructions: MEMEX_AGENT_INSTRUCTIONS },
+    { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
 
   // Telemetry wrap shared by every tool registered below (including the
