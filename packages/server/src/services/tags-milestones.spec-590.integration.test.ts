@@ -331,7 +331,7 @@ describe("bound-tag guards (ac-30, ac-11)", () => {
   it("an archived milestone still protects its tag", async () => {
     tagAc(AC(30));
     const ms = await milestone();
-    await archiveMilestone(ctx, fx.memexId, ms.handle);
+    await archiveMilestone(ctx, fx.memexId, ms.handle, "Archived in a test");
 
     const err = await refusal(deleteTag(ctx, fx.memexId, ms.tag.id));
     expect(err.message).toContain(ms.handle);
@@ -508,7 +508,9 @@ describe("join placement: what counts as the milestone's last Spec (ac-35)", () 
     expect(await boardKeys(memex.memexId)).toEqual(before);
   });
 
-  it("joining an archived milestone records the join but places nothing and warns nothing", async () => {
+  // spec-599: archiving a milestone archives its tag, so a Spec can no longer join it at all:
+  // the apply is refused (the archived-tag refusal), records nothing and places nothing.
+  it("joining an archived milestone is refused, recording and placing nothing", async () => {
     tagAc(AC(35));
     const memex = await seedMilestoneMemex("mstags-archived");
     const mctx: RequestCtx = { actorUserId: memex.actor.id, channel: "mcp" };
@@ -516,15 +518,14 @@ describe("join placement: what counts as the milestone's last Spec (ac-35)", () 
     const joiner = await seedSpec(memex.memexId);
     const member = await seedSpec(memex.memexId);
     await linkTag(memex.memexId, ms.tag.id, [member.id]);
-    await archiveMilestone(mctx, memex.memexId, ms.handle);
+    await archiveMilestone(mctx, memex.memexId, ms.handle, "Archived in a test");
     const before = await boardKeys(memex.memexId);
 
     const events = await busEvents(memex.memexId, async () => {
-      const link = await setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag);
-      expect(link?.placementWarning).toBeNull();
+      await expect(setTagOnDoc(mctx, memex.memexId, joiner.id, ms.tag)).rejects.toThrow(/is archived, so it can't be added to a Spec/);
     });
 
-    expect((await scopeEvents(joiner.id)).map((r) => r.kind)).toEqual(["spec_joined"]);
+    expect(await scopeEvents(joiner.id)).toEqual([]);
     expect(await boardKeys(memex.memexId)).toEqual(before);
     expect(events.some((e) => e.entity === "spec_placement")).toBe(false);
   });

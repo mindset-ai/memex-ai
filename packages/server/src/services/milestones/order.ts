@@ -100,7 +100,14 @@ import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockTagScopeShared } from "./tag-binding.js";
-import { assertNotDone, lockMilestone, milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
+import {
+  assertNotDone,
+  lockMilestone,
+  milestoneArchived,
+  milestoneNotFound,
+  resolveWriteActor,
+  type Tx,
+} from "./write-context.js";
 
 export interface MilestoneOrdered {
   /** The milestone's documents.id. */
@@ -136,21 +143,22 @@ function validateList(specHandles: readonly string[]): void {
   }
 }
 
-/** The live milestone and its not-Done members in board order, or not-found. */
+/** The live milestone and its not-Done members in board order; not-found, or archived (ac-17). */
 async function readOrder(reader: Reader, memexId: string, handle: string): Promise<OrderState> {
   const [milestone] = await reader
-    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
+    .select({
+      id: milestones.documentId,
+      handle: documents.handle,
+      tagId: milestones.tagId,
+      stage: milestones.stage,
+      archivedAt: documents.archivedAt,
+    })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(
-      and(
-        eq(milestones.memexId, memexId),
-        eq(documents.docType, "milestone"),
-        eq(documents.handle, handle),
-        isNull(documents.archivedAt),
-      ),
-    );
+    .where(and(eq(milestones.memexId, memexId), eq(documents.docType, "milestone"), eq(documents.handle, handle)));
   if (!milestone) throw milestoneNotFound(handle);
+  // spec-599 ac-17: an archived milestone's order of work is read-only, said as such.
+  if (milestone.archivedAt !== null) throw milestoneArchived(milestone.handle);
   // spec-591 dec-9: a Done milestone's order of work is part of its record. Checked on
   // both reads, the no-op preview and the one under the Spec locks.
   assertNotDone(milestone, "the order of its Specs");

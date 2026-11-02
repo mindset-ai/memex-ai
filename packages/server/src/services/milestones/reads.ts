@@ -108,7 +108,7 @@ import {
   type MilestoneTimeView,
   type StageMember,
 } from "./stage-reads.js";
-import { pauseEventSql, toMilestonePause, type PauseEvent } from "./list-reads.js";
+import { pauseEventSql, toMilestoneArchive, toMilestonePause, type MilestoneArchive, type PauseEvent } from "./list-reads.js";
 import {
   pendingFromScopeRows,
   readPendingReasons,
@@ -148,8 +148,10 @@ import type {
 
 // The listing is list-reads.ts's (spec-591 t-6 split it out); this module stays the one
 // place the milestone reads are imported from.
-export { getMilestoneList, listMilestones } from "./list-reads.js";
+export { getMilestoneList, listArchivedMilestones, listMilestones } from "./list-reads.js";
 export type {
+  ArchivedMilestoneItem,
+  MilestoneArchive,
   MilestoneDoneSummary,
   MilestoneList,
   MilestoneListItem,
@@ -292,6 +294,11 @@ export interface MilestoneHistoryEvent {
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "specCounts" | "specsDone" | "done"> {
   archivedAt: Date | null;
+  /**
+   * spec-599 dec-4: while archived, who archived it, when and why, and the banner's line;
+   * null while live. The rest of the read is the page at the stage it was archived in.
+   */
+  archived: MilestoneArchive | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
@@ -416,6 +423,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     targetLabel: facts.target.label,
     startedAt: head.startedAt,
     archivedAt: head.archivedAt,
+    archived: toMilestoneArchive(head.archivedAt, head.archivedByName, head.archiveReason, now),
     owner: head.owner,
     assignees: parts.assignees,
     tag: head.tag,
@@ -460,6 +468,8 @@ async function readHead(tx: Db, memexId: string, milestoneId: string) {
       handle: documents.handle,
       title: documents.title,
       archivedAt: documents.archivedAt,
+      archivedByName: documents.archivedByName,
+      archiveReason: documents.archiveReason,
       rankKey: milestones.rankKey,
       stage: milestones.stage,
       targetDate: milestones.targetDate,

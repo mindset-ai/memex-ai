@@ -5,7 +5,7 @@
 // Nothing here writes. Every INSERT / UPDATE stays lexically inside its writer's
 // mutate() callback, where the std-8 static scan can see it.
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../db/connection.js";
 import {
   documents,
@@ -14,8 +14,8 @@ import {
   type MilestoneEventKind,
   type MilestoneStage,
 } from "../../db/schema.js";
-import { MILESTONE_DONE_CODE } from "@memex/shared";
-import { ConflictError, NotFoundError } from "../../types/errors.js";
+import { MILESTONE_ARCHIVED_CODE, MILESTONE_DONE_CODE } from "@memex/shared";
+import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { resolveActorColumns } from "../actor.js";
 
@@ -65,12 +65,14 @@ export function milestoneNotFound(handle: string): NotFoundError {
 }
 
 /**
- * The one rule for "the live (not archived) milestone `handle` names in this Memex", over
- * milestones joined to its documents row. lockMilestone and readMilestoneStage share it, so
- * the locked and the unlocked read can never disagree about which milestone that is.
+ * spec-599 (ac-17): every milestone write on an archived milestone, for a caller who reached
+ * this Memex (the routes and MCP tools have already checked it can be read), says so and
+ * says how to change it: a 400 with MILESTONE_ARCHIVED_CODE, the words need-edits.ts's need
+ * refusal uses. An absent handle, or another Memex's, stays the plain not-found (std-7): the
+ * lookups are scoped by the Memex, so another Memex's archived milestone is simply absent.
  */
-function liveMilestoneByHandle(memexId: string, handle: string) {
-  return and(milestoneByHandle(memexId, handle), isNull(documents.archivedAt));
+export function milestoneArchived(handle: string): ValidationError {
+  return new ValidationError(`${handle} is archived. Restore it to change it.`, MILESTONE_ARCHIVED_CODE);
 }
 
 /** The milestone `handle` names in this Memex, archived or not: what lockMilestone locks. */
@@ -84,20 +86,22 @@ const milestoneDocJoin = and(eq(documents.id, milestones.documentId), eq(documen
  * The live milestone's handle and stage, read WITHOUT a lock, under the caller's tenant
  * context: for a refusal a write hoists above its transaction (std-53) that depends on the
  * stage. The write re-checks under lockMilestone, which the stage may have changed since.
- * Absent, archived and another Memex's milestones are the same not-found (std-7).
+ * Absent and another Memex's milestones are the same not-found (std-7); an archived one is
+ * milestoneArchived's refusal, as lockMilestone's.
  */
 export async function readMilestoneStage(
   memexId: string,
   handle: string,
 ): Promise<Pick<LockedMilestone, "handle" | "stage">> {
   const [row] = await db
-    .select({ handle: documents.handle, stage: milestones.stage })
+    .select({ handle: documents.handle, stage: milestones.stage, archivedAt: documents.archivedAt })
     .from(milestones)
     .innerJoin(documents, milestoneDocJoin)
-    .where(liveMilestoneByHandle(memexId, handle))
+    .where(milestoneByHandle(memexId, handle))
     .limit(1);
   if (!row) throw milestoneNotFound(handle);
-  return row;
+  if (row.archivedAt !== null) throw milestoneArchived(row.handle);
+  return { handle: row.handle, stage: row.stage };
 }
 
 /**
@@ -105,8 +109,9 @@ export async function readMilestoneStage(
  * `milestones` row FOR NO KEY UPDATE for the rest of the transaction, so two writes to
  * one milestone queue rather than act on a stale view. Only the milestones row is
  * locked — never its documents row — so no milestone write ever holds a documents row
- * lock it did not need (std-39 cl-2). Absent, archived and another Memex's milestones
- * are the same not-found.
+ * lock it did not need (std-39 cl-2). Absent and another Memex's milestones are the same
+ * not-found; an archived one is refused with milestoneArchived (spec-599 ac-17), so every
+ * write that locks through here is read-only while its milestone is archived.
  *
  * TWO STATEMENTS, ON PURPOSE (spec-608 review). The lock is taken first, by handle, archived
  * or not; everything else is read AFTER it, in a fresh statement. A write queued behind
@@ -118,6 +123,29 @@ export async function readMilestoneStage(
  * the second statement sees everything committed before it, archived_at and title included.
  */
 export async function lockMilestone(tx: Tx, memexId: string, handle: string): Promise<LockedMilestone> {
+  const { archived, ...m } = await lockMilestoneRow(tx, memexId, handle);
+  if (archived) throw milestoneArchived(m.handle);
+  return m;
+}
+
+/**
+ * spec-599 (dec-5): restore's own lock. The same row lock and the same two statements as
+ * lockMilestone, but it finds only an ARCHIVED milestone of this Memex: a live one, an
+ * absent one and another Memex's are the same not-found (std-7), so restoring a live
+ * milestone never writes.
+ */
+export async function lockArchivedMilestone(tx: Tx, memexId: string, handle: string): Promise<LockedMilestone> {
+  const { archived, ...m } = await lockMilestoneRow(tx, memexId, handle);
+  if (!archived) throw milestoneNotFound(handle);
+  return m;
+}
+
+/** The two statements both locks share: the row lock by handle, then a fresh read under it. */
+async function lockMilestoneRow(
+  tx: Tx,
+  memexId: string,
+  handle: string,
+): Promise<LockedMilestone & { readonly archived: boolean }> {
   const [locked] = await tx
     .select({ id: milestones.documentId })
     .from(milestones)
@@ -137,12 +165,14 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
       rankKey: milestones.rankKey,
       startedAt: milestones.startedAt,
       revision: milestones.revision,
+      archivedAt: documents.archivedAt,
     })
     .from(milestones)
     .innerJoin(documents, milestoneDocJoin)
-    .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, locked.id), isNull(documents.archivedAt)));
+    .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, locked.id)));
   if (!row) throw milestoneNotFound(handle);
-  return row;
+  const { archivedAt, ...rest } = row;
+  return { ...rest, archived: archivedAt !== null };
 }
 
 /**
@@ -196,7 +226,7 @@ export function eventRow(
 
 /**
  * The Memex's milestone-rank advisory lock (transaction-scoped). Every write that
- * computes a rank_key from its neighbours — create (bottom) and rank — takes it first,
+ * computes a rank_key from its neighbours — create (bottom), rank, and spec-599 restore (bottom) — takes it first,
  * so two of them never read the same neighbours and mint the same key. It is the only
  * lock a rank takes before its one row; a create takes it after the tag-scope lock.
  * Nothing else takes it, so it forms no cycle (std-39 cl-2).

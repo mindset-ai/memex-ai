@@ -669,8 +669,11 @@ describe("archiving a milestone", () => {
     const read = await call(owner, "GET", at(home, `/milestones/${ms.handle}`));
     expect(read.status).toBe(404);
     expect(await json(read)).toEqual({ error: `Milestone ${ms.handle} not found` });
+    // spec-599 ac-17: a write reaching the archived milestone is told it is archived and how to
+    // change it (the caller can read this Memex); the read routes above stay as they were.
     const write = await call(owner, "PATCH", at(home, `/milestones/${ms.handle}`), { title: "Back again" });
-    expect(write.status).toBe(404);
+    expect(write.status).toBe(400);
+    expect(await json(write)).toMatchObject({ error: `${ms.handle} is archived. Restore it to change it.`, code: "milestone_archived" });
   });
 
   it("restoring a live milestone through the generic route gets the same one message", async () => {

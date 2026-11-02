@@ -57,7 +57,7 @@
 //
 // ── Why not lockMilestone ──
 //
-// write-context.ts's lockMilestone treats an archived milestone as absent. An unpause is
+// write-context.ts's lockMilestone refuses an archived milestone. An unpause is
 // never refused (dec-5 §3, ac-19), so a pause left on an archived milestone must still be
 // clearable; this module therefore takes the same FOR NO KEY UPDATE lock on the same row
 // without the archived filter, and refuses an archived pause itself, by name.
@@ -90,7 +90,7 @@ import {
 } from "../spec-pause.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockTagScopeShared } from "./tag-binding.js";
-import { eventRow, milestoneNotFound, resolveWriteActor, type Tx, type WriteActor } from "./write-context.js";
+import { eventRow, milestoneArchived, milestoneNotFound, resolveWriteActor, type Tx, type WriteActor } from "./write-context.js";
 
 // The cap and the refusal codes live in @memex/shared, beside MILESTONE_DONE_CODE, so the
 // page and the MCP schema read the same values the service refuses with (std-50). The
@@ -285,14 +285,9 @@ interface Plan {
 /** Why the milestone can't take this act, or null. Unpause is never refused (dec-5 §3). */
 function milestoneRefusal(m: MilestoneState, act: Act): Error | null {
   if (act === "unpause") return null;
-  if (m.archived) {
-    // spec-603 t-8 (spec-592 issue-4): a milestone has no restore (archive-guard.ts), so the
-    // refusal says why and asks nothing a person cannot do.
-    return new ValidationError(
-      `${m.handle} is archived, so it can't be paused: an archived milestone is kept as it was.`,
-      MILESTONE_ARCHIVED_CODE,
-    );
-  }
+  // spec-599 ac-17: an archived milestone is read-only, and it can now be restored, so the
+  // refusal is every milestone write's (write-context.ts milestoneArchived).
+  if (m.archived) return milestoneArchived(m.handle);
   if (m.stage === "done") {
     return new ConflictError(`${m.handle} is Done, so it can't be paused. Reopen it first.`, MILESTONE_DONE_CODE);
   }
@@ -512,7 +507,7 @@ async function runAct(
 /**
  * Pause a milestone, with a reason, and optionally the member Specs named in `specs`
  * (dec-3, dec-5). Refused on a Done milestone ("Reopen it first", 409 MILESTONE_DONE_CODE)
- * and an archived one ("kept as it was", 400 MILESTONE_ARCHIVED_CODE). Pausing a paused
+ * and an archived one ("Restore it to change it", 400 MILESTONE_ARCHIVED_CODE). Pausing a paused
  * milestone keeps its paused_at and writes a new `paused` row (dec-6's "Pause them").
  */
 export async function pauseMilestone(

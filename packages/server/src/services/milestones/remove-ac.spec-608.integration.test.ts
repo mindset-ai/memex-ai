@@ -210,12 +210,12 @@ describe("removeMilestoneAc after Start", () => {
     expect(await removalEvents(ms)).toHaveLength(0);
   });
 
-  it("refuses on an archived milestone as not found, and writes nothing", async () => {
+  it("refuses on an archived milestone as archived (spec-599 ac-17), and writes nothing", async () => {
     tagAc(AC(13));
     const ms = await seedAcceptanceMilestone(fx, "archived");
-    await archiveMilestone(pageCtx, fx.memexId, ms.handle);
+    await archiveMilestone(pageCtx, fx.memexId, ms.handle, "Archived in a test");
     const err = await refusal(removeMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, {}));
-    expect(err).toBeInstanceOf(NotFoundError);
+    expect(err).toMatchObject({ code: "milestone_archived", message: `${ms.handle} is archived. Restore it to change it.` });
     expect((await acRow(ms.milestoneId, ms.seq)).status).toBe("active");
   });
 

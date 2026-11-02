@@ -33,6 +33,7 @@ import {
   doneSummaryTexts,
   formatInstantDate,
   formatTargetLabel,
+  milestoneArchiveText,
   milestonePauseText,
   milestoneStatusText,
   milestoneTimeText,
@@ -375,6 +376,29 @@ export function pauseEventSql(m: { memexId: SQL; milestoneId: SQL; tagId: SQL; p
                AND e.created_at >= ${m.pausedAt} AND e.kind = 'paused') p`;
 }
 
+/**
+ * spec-599 dec-4: an archived milestone's archive, read from its documents row (archived_at,
+ * archived_by_name, archive_reason), and the line the banner and the Archived row show.
+ */
+export interface MilestoneArchive {
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+  /** "Archived 14 Oct by <name>: <reason>" (milestoneArchiveText). */
+  text: string;
+}
+
+/** spec-599: the archive a milestone read carries, or null when it is live. */
+export function toMilestoneArchive(
+  archivedAt: Date | null,
+  byName: string | null,
+  reason: string | null,
+  now: Date,
+): MilestoneArchive | null {
+  if (!archivedAt) return null;
+  return { at: archivedAt, byName, reason, text: milestoneArchiveText({ at: archivedAt, byName, reason }, now) };
+}
+
 /** spec-592 dec-3: the pause a list item and a milestone read carry, or null when not paused. */
 export function toMilestonePause(pausedAt: Date | null, event: PauseEvent | null, now: Date): MilestonePause | null {
   if (!pausedAt) return null;
@@ -537,4 +561,90 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     unpausedSpecs: paused ? (r.unpaused_specs ?? []) : [],
     pendingReasonCount: pendingCountFromScopeRows(r.scope_rows),
   };
+}
+
+// ── the Archived view (spec-599 dec-4) ──────────────────────────────────────
+
+/** One row of the Milestones page's Archived tab, and of list({ of: 'milestones', archived: true }). */
+export interface ArchivedMilestoneItem {
+  id: string;
+  handle: string;
+  title: string;
+  /** The stage it was archived in (the row's stage pips). */
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag: MilestoneTagRef;
+  /** Live (not archived) Specs carrying its tag, as the Priorities row counts them. */
+  specCount: number;
+  archive: MilestoneArchive;
+}
+
+interface ArchivedRow {
+  id: string;
+  handle: string;
+  title: string;
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag_id: string;
+  tag_scope: string | null;
+  tag_value: string;
+  spec_count: number;
+  archived_at: Date | string;
+  archived_by_name: string | null;
+  archive_reason: string | null;
+}
+
+/**
+ * The archived milestones of the Memex, newest archive first (then id), each with its stage,
+ * owner, tag, Spec count and archive (who, when, why). The live listings above leave them
+ * out; this is the only listing that shows them. ONE statement, the Spec count a LATERAL
+ * count through document_tags (memex_id, tag_id), as the live listing's (std-39 cl-5).
+ * Runs under the named Memex's tenant context itself (std-36).
+ */
+export async function listArchivedMilestones(
+  memexId: string,
+  opts: MilestoneReadOptions = {},
+): Promise<ArchivedMilestoneItem[]> {
+  const now = opts.now ?? new Date();
+  const rows = await runWithMemexId(
+    memexId,
+    async () => (await db.execute(archivedStatement(memexId))) as unknown as ArchivedRow[],
+  );
+  return rows.map((r) => {
+    const archivedAt = toDate(r.archived_at) as Date;
+    return {
+      id: r.id,
+      handle: r.handle,
+      title: r.title,
+      stage: r.stage,
+      owner: r.owner,
+      tag: { id: r.tag_id, scope: r.tag_scope, value: r.tag_value },
+      specCount: r.spec_count,
+      archive: toMilestoneArchive(archivedAt, r.archived_by_name, r.archive_reason, now) as MilestoneArchive,
+    };
+  });
+}
+
+function archivedStatement(memexId: string) {
+  return sql`
+    SELECT d.id, d.handle, d.title, m.stage,
+           CASE WHEN o.id IS NULL THEN NULL ELSE
+             json_build_object('userId', o.id, 'name', o.name,
+                               'avatarLabel', o.avatar_label, 'avatarColor', o.avatar_color)
+           END AS owner,
+           t.id AS tag_id, t.scope AS tag_scope, t.value AS tag_value,
+           specs.spec_count, d.archived_at, d.archived_by_name, d.archive_reason
+      FROM milestones m
+      JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
+      JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
+      LEFT JOIN users o ON o.id = m.owner_user_id
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS spec_count
+          FROM document_tags dt
+          JOIN documents s ON s.id = dt.document_id AND s.memex_id = dt.memex_id
+         WHERE dt.memex_id = m.memex_id AND dt.tag_id = m.tag_id
+           AND s.doc_type = 'spec' AND s.archived_at IS NULL
+      ) specs
+     WHERE m.memex_id = ${memexId}::uuid AND d.doc_type = 'milestone' AND d.archived_at IS NOT NULL
+     ORDER BY d.archived_at DESC, d.id`;
 }
