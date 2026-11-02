@@ -20,9 +20,15 @@
 -- 0176's own revert (spec-603 t-7), because the refusal above guarantees no need_edited row
 -- exists, so no row can fail it — on this VALIDATE or on a later SET NULL.
 --
--- Lock profile: users SHARE ROW EXCLUSIVE (dropping the two FKs), then ACCESS EXCLUSIVE on
--- milestone_acs, milestone_events and tags — the migration's order — taken first, so no
--- cycle can form with a user DELETE. Column drops are catalogue-only; the three narrower
+-- Lock profile: users ACCESS EXCLUSIVE first (dropping a column that carries an FK to users
+-- takes ACCESS EXCLUSIVE on users too — measured; taking it up front, as the 0168 and 0171
+-- reverts do, avoids an upgrade mid-file that would wait out every in-flight users read and
+-- could deadlock), then ACCESS EXCLUSIVE on milestone_acs, milestone_events and tags — the
+-- migration's order — so no cycle can form with a user DELETE.
+-- The archived-tag refusal reads tags BEFORE any lock: no index serves archived_at IS NOT
+-- NULL, and std-39 forbids assuming the table is small, so that read must not run under
+-- ACCESS EXCLUSIVE. Deploying the previous release first (above) means nothing can archive
+-- a tag between that read and the locks. Column drops are catalogue-only; the three narrower
 -- CHECKs are added VALIDATED and scan milestone_acs and milestone_events (page-only tables).
 -- DROP INDEX is catalogue-only. lock_timeout bounds every wait.
 --
@@ -32,16 +38,22 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM "tags" WHERE "archived_at" IS NOT NULL) THEN
+    RAISE EXCEPTION 'archived tags still exist: delete or restore them deliberately before reverting 0178'
+      USING ERRCODE = 'P0001';
+  END IF;
+END $$;
+
+LOCK TABLE "users" IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE "milestone_acs" IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE "milestone_events" IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE "tags" IN ACCESS EXCLUSIVE MODE;
 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM "milestone_acs" WHERE "status" = 'removed')
-     OR EXISTS (SELECT 1 FROM "milestone_events" WHERE "kind" IN ('ac_removed', 'need_edited', 'restored'))
-     OR EXISTS (SELECT 1 FROM "tags" WHERE "archived_at" IS NOT NULL) THEN
-    RAISE EXCEPTION 'removed milestone ACs, ac_removed / need_edited / restored history rows or archived tags still exist: delete or restore them deliberately before reverting 0178'
+     OR EXISTS (SELECT 1 FROM "milestone_events" WHERE "kind" IN ('ac_removed', 'need_edited', 'restored')) THEN
+    RAISE EXCEPTION 'removed milestone ACs or ac_removed / need_edited / restored history rows still exist: delete or restore them deliberately before reverting 0178'
       USING ERRCODE = 'P0001';
   END IF;
 END $$;

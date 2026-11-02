@@ -266,7 +266,7 @@ describe("spec-608 ac-15: milestone_acs — a removed AC is a status, with who, 
     expect(row).toMatchObject({ status: "removed", removedByUserId: null, removedByName: gone.name });
   });
 
-  it("an accepted AC may be removed once its acceptance is cleared; the exception CHECK still holds", async () => {
+  it("a removed AC with its acceptance cleared still passes the exception CHECK (the service clears it)", async () => {
     tagAc(AC_15);
     const where = eq(milestoneAcs.id, await newAc());
     await db.update(milestoneAcs).set({ acceptedBy: remover.name, acceptedAt: new Date(), exception: "Partly" }).where(where);
@@ -433,7 +433,7 @@ describe("spec-599 s-2: the live-tag partial index, decided by EXPLAIN", () => {
       const p = await plan(tx, id);
       expect(p, p).toMatch(new RegExp(`(Index Scan using|Bitmap Index Scan on) ${LIVE_IDX}`));
       expect(p, p).not.toMatch(/Rows Removed by Filter/);
-      expect(p, p).toMatch(/actual rows=3 /);
+      expect(p, p).toMatch(/actual rows=3(\.00)? /);
     });
   });
 });

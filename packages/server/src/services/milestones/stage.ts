@@ -163,7 +163,8 @@ async function readReadiness(
   const acs = await reader
     .select({ seq: milestoneAcs.seq, statement: milestoneAcs.statement, acceptedAt: milestoneAcs.acceptedAt })
     .from(milestoneAcs)
-    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId)))
+    // spec-608 dec-2: a removed AC holds nothing, and is not an AC for the no-ACs warning.
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.status, "active")))
     .orderBy(asc(milestoneAcs.seq));
   const byHandle = (a: { handle: string }, b: { handle: string }) =>
     a.handle.localeCompare(b.handle, "en", { numeric: true });
@@ -236,7 +237,7 @@ async function readMarkDoneSummary(
   const acs = await tx
     .select({ acceptedAt: milestoneAcs.acceptedAt, exception: milestoneAcs.exception })
     .from(milestoneAcs)
-    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId)));
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.status, "active")));
   const view = signOffView(parts, members, acs, new Map(), new Date());
   const d = parts.signOff?.descoped;
   if (!view || !d) return [];

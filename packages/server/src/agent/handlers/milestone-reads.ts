@@ -67,6 +67,7 @@ import {
   type MilestoneHistoryEvent,
   type MilestoneListItem,
   type MilestonePerson,
+  type MilestoneRemovedAcView,
   type MilestoneSignOffView,
   type PendingChange,
   type PendingChangeKind,
@@ -240,6 +241,14 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     }
     case "ac_acceptance_withdrawn":
       return `milestone AC ${describe((e.fromValue as { ac?: unknown } | null)?.ac)} acceptance withdrawn`;
+    // spec-608 dec-2: from_value is the AC as it stood, its acceptance included; the reason
+    // rides the line's own `reason:`.
+    case "ac_removed": {
+      const v = (e.fromValue ?? {}) as { ac?: unknown; acceptedAt?: unknown };
+      const ac = v.ac ?? (e.toValue as { ac?: unknown } | null)?.ac;
+      const accepted = typeof v.acceptedAt === "string" ? ", its acceptance with it" : "";
+      return `milestone AC ${describe(ac)} removed${accepted}`;
+    }
     case "issue_settled": {
       const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
       const on = e.specHandle ? ` on ${e.specHandle}` : "";
@@ -325,6 +334,12 @@ function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
     ...(evidenceCount(ac) > 0 ? [`evidence: ${plural(evidenceCount(ac), "note", "notes")}`] : []),
   ];
   return `- ref: ${ref} [${ac.status}] "${ac.statement}" · ${parts.join(" · ")}`;
+}
+
+/** spec-608 dec-2: a removed milestone AC on one line: its words, then who removed it, when and why. */
+function removedAcLine(slugs: Slugs, handle: string, ac: MilestoneRemovedAcView): string {
+  const ref = buildChildRef(slugs, { docType: "milestone", handle }, { type: "acs", seq: ac.seq });
+  return `- ref: ${ref} [removed] "${ac.statement}" · ${oneLine(ac.text)}`;
 }
 
 /** How much of one need section get on ms-N carries before pointing at the section's
@@ -521,6 +536,13 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...specs,
     `Milestone ACs (${m.acs.length}); accepting or withdrawing one: ${PEOPLE_ONLY}.`,
     ...m.acs.map((ac) => acLine(slugs, m.handle, ac)),
+    // spec-608 dec-2: removed ACs apart, counted nowhere (the page's "Removed (n)" group).
+    ...(m.removedAcs.length > 0
+      ? [
+          `Removed milestone ACs (${m.removedAcs.length}), not counted:`,
+          ...m.removedAcs.map((ac) => removedAcLine(slugs, m.handle, ac)),
+        ]
+      : []),
     `References (${m.references.length}):`,
     ...referenceLines(m),
     `Need (${m.sections.length} sections):`,
@@ -642,7 +664,12 @@ export const milestoneAcContentView: ReadView = {
     }
     const seq = resolved.entity.row.seq;
     const ac = detail.acs.find((a) => a.seq === seq);
-    if (!ac) throw new NotFoundError(`Ref "${ref}" not found`);
+    if (!ac) {
+      // spec-608 dec-2: a removed AC keeps its record, so its ref still reads.
+      const removed = detail.removedAcs.find((a) => a.seq === seq);
+      if (!removed) throw new NotFoundError(`Ref "${ref}" not found`);
+      return [`ref: ${ref} [removed] "${removed.statement}"`, oneLine(removed.text), "Removed: counted nowhere."].join("\n");
+    }
     const head = acDetailHead(ref, ac).join("\n");
     return bounded(head, ac.evidenceLines.map((l) => `- ${l}`), (n) => `… ${n} more evidence lines not shown.`);
   },

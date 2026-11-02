@@ -238,6 +238,26 @@ export const AC_ALREADY_ACCEPTED_CODE = 'ac_already_accepted';
 /** dec-9: the code withdrawing the acceptance of a milestone AC that isn't accepted is refused with (a 409). */
 export const AC_NOT_ACCEPTED_CODE = 'ac_not_accepted';
 
+/**
+ * spec-608 dec-2: the longest reason a milestone AC's removal may carry
+ * (`milestone_acs.removal_reason`). Plain text, the same size as the exception and the
+ * acceptance note it sits beside (MILESTONE_AC_EXCEPTION_MAX).
+ */
+export const MILESTONE_AC_REMOVAL_REASON_MAX = MILESTONE_AC_EXCEPTION_MAX;
+
+/**
+ * spec-608 dec-1: the code removing a milestone AC after Start without a non-blank reason is
+ * refused with (a 400). In Plan the reason is optional.
+ */
+export const AC_REMOVAL_NEEDS_REASON_CODE = 'ac_removal_needs_reason';
+
+/**
+ * spec-608 dec-2: the code every write on a removed milestone AC is refused with (a 409):
+ * removing it again, editing it, accepting or withdrawing it, or changing its evidence. Its
+ * record keeps what it said when it was removed.
+ */
+export const AC_ALREADY_REMOVED_CODE = 'ac_already_removed';
+
 /** A Spec as the Done record names it: id, handle and title, as they stood at Mark done. */
 export interface DoneRecordSpec {
   id: string;
@@ -314,6 +334,18 @@ export interface DoneRecord {
     exception: string | null;
     coveringSpecs: string[];
     evidenceNotes: number;
+  }>;
+  /**
+   * spec-608 dec-2: the milestone ACs removed before Mark done, in seq order, with their words,
+   * who removed them, when and why; Done's Acceptance row says "n removed". `acs` above holds
+   * the active ACs only. Absent from a record frozen before spec-608, which reads as none.
+   */
+  removedAcs?: Array<{
+    seq: number;
+    statement: string;
+    removedAt: string;
+    removedBy: string | null;
+    reason: string | null;
   }>;
   owner: string | null;
   assignees: string[];
