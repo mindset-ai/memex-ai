@@ -340,3 +340,85 @@ export function needReasonReplyProblems(
   }
   return problems;
 }
+
+// ── spec-599 t-6: archive and restore a milestone with its tag; archive and restore a tag ──
+
+/**
+ * The milestone the spec-599 smoke archives and restores each run (Plan, no Specs), and the
+ * tag it archives and restores on its own (a flat label no milestone holds, carried by no
+ * Spec). Both are provisioned by seed-smoke.ts, idempotent by title / name, and the seed
+ * restores either one a cut-short run left archived. Each run adds history to the fixture
+ * (archived, restored, a rank change), the cost of proving the path on the deployed image as
+ * spec-593's scope rows are, and leaves it live, ranked last.
+ */
+export const SMOKE_ARCHIVE_MILESTONE_TITLE = "Smoke archive milestone (spec-599)";
+export const SMOKE_ARCHIVE_TAG = "smoke-599-tag";
+
+/** The reasons the smoke archives and restores with: plain text, the same every run. */
+export const SMOKE_ARCHIVE_REASON = "Post-deploy smoke (spec-599): archived to prove the round trip";
+export const SMOKE_RESTORE_REASON = "Post-deploy smoke (spec-599): restored after the round trip";
+
+/** Why the spec-599 smoke skips: the archive fixture is not provisioned in the target environment. */
+export const SMOKE_ARCHIVE_SKIP =
+  `skips loudly: run seed-smoke.ts to provision "${SMOKE_ARCHIVE_MILESTONE_TITLE}" and the tag "${SMOKE_ARCHIVE_TAG}" in the smoke Memex`;
+
+/** What is wrong with the archive reply (`ref: <ms> archived, its tag with it. …`), or []. */
+export function archiveReplyProblems(text: string, msRef: string): string[] {
+  const head = firstLine(text);
+  const problems: string[] = [];
+  if (!head.startsWith(`ref: ${msRef} archived, its tag with it. `)) problems.push(`unexpected first line: ${JSON.stringify(head)}`);
+  if (!text.includes("list({ of: 'milestones', archived: true })")) problems.push("the reply does not say where archived milestones are found");
+  return problems;
+}
+
+/**
+ * What is wrong with `list({ of: 'milestones', archived: true })` while `msRef` is archived, or
+ * []: a line names it with its title and ends with its archive line, the reason quoted.
+ */
+export function archivedListProblems(text: string, msRef: string, title: string, reason: string): string[] {
+  const line = text.split("\n").find((l) => l.startsWith(`- ref: ${msRef} "${title}" · `));
+  if (!line) return [`the archived list does not name ${msRef}`];
+  return / · Archived [^·]+$/.test(line) && line.endsWith(`: "${reason}"`) ? [] : [`no archive line with the reason: ${JSON.stringify(line)}`];
+}
+
+/**
+ * What is wrong with `get` on the archived `msRef`, or []: it OPENS with the archive line
+ * ("Archived <date> by <name>: "<reason>""), then says it is read-only and how to restore it.
+ */
+export function archivedReadProblems(text: string, msRef: string, reason: string): string[] {
+  const [first = "", second = ""] = text.split("\n");
+  const problems: string[] = [];
+  if (!first.startsWith("Archived ") || !first.endsWith(`: "${reason}"`)) {
+    problems.push(`the read does not open with the archive line: ${JSON.stringify(first)}`);
+  }
+  if (!second.startsWith(`Read-only while archived: every write on it is refused. Restore it with milestone(verb: 'restore', ref: "${msRef}"`)) {
+    problems.push(`the second line does not say how to restore it: ${JSON.stringify(second)}`);
+  }
+  return problems;
+}
+
+/** What is wrong with a write's refusal on the archived `msRef`, or [] (dec-6, s-2). */
+export function archivedRefusalProblems(text: string, msRef: string): string[] {
+  const handle = msRef.split("/").at(-1) ?? "";
+  return text.includes(`${handle} is archived. Restore it to change it.`) ? [] : [`not the archived refusal: ${JSON.stringify(firstLine(text))}`];
+}
+
+/** What is wrong with the restore reply (`ref: <ms> restored in <stage>, at #N, the bottom of the ranking, with its tag.`), or []. */
+export function restoreReplyProblems(text: string, msRef: string, stage: string): string[] {
+  const head = firstLine(text);
+  const shape = new RegExp(String.raw`^ref: ${escapeRe(msRef)} restored in ${escapeRe(stage)}, at #\d+, the bottom of the ranking, with its tag\.$`);
+  return shape.test(head) ? [] : [`unexpected first line: ${JSON.stringify(head)}`];
+}
+
+/** What is wrong with the tag tool's archive reply (or, after a run cut short, "already archived"), or []. */
+export function tagArchiveReplyProblems(text: string, label: string): string[] {
+  const head = firstLine(text);
+  const ok = head.startsWith(`Archived tag ${label}. The Specs that carry it keep it;`) || head.startsWith(`Tag ${label} is already archived.`);
+  return ok ? [] : [`unexpected first line: ${JSON.stringify(head)}`];
+}
+
+/** What is wrong with the tag tool's restore reply, or []. */
+export function tagRestoreReplyProblems(text: string, label: string): string[] {
+  const head = firstLine(text);
+  return head === `Restored tag ${label}. It is offered in pickers and board filters again.` ? [] : [`unexpected first line: ${JSON.stringify(head)}`];
+}

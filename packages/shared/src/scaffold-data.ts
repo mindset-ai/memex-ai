@@ -1173,7 +1173,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
   tag:
-    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
+    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change; archive takes a tag no milestone holds out of pickers and board filters while the Specs that carry it keep it, its name still taken, and restore offers it again (the tag a milestone holds is archived and restored only with that milestone). Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
     'Remove a tag no Spec carries, such as a typo, from the vocabulary. Irreversible, one tag per call. A tag any Spec carries is refused with how many carry it: archive it instead, and those Specs keep it. A tag bound to a milestone is refused, naming the milestone: it is archived with its milestone.',
   section:
@@ -3708,6 +3708,12 @@ export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): strin
     '',
     "A milestone's pause is advisory: it stops no agent call; only its paused Specs stop you. Pause its Specs only on the person's go-ahead, and on a paused milestone ask before starting work on a Spec that is not paused. Once a milestone has started, a Spec that joins, leaves, moves out or is archived without a reason needs one: `get` on the milestone lists them. Give one with `milestone({ verb: 'reason' })` when you made the change and know why, or undo the change by putting the tag back. Editing the need after Start is a change too: any `section` write on the milestone (add, update, edit, retitle, delete, restore) is listed as a need section edited, and nothing undoes it. Give its reason with `milestone({ verb: 'reason', section: 's-N' })`, naming the section by the ref `get` shows, when you know why.",
     '',
+    '## Archiving and restoring',
+    '',
+    "Archive a milestone that should leave the Milestones page, when the person asks, with `milestone({ verb: 'archive', ref, reason })`: the reason is required, and its tag is archived with it in the same act. Its Specs keep the tag and stay on the board in their phase; nothing is deleted. An archived ms-N is read-only: every write on it, its need and ACs included, is refused with \"ms-N is archived. Restore it to change it.\" (ending a pause with `unpause` still works). It leaves `list({ of: 'milestones' })`; find archived ones with `list({ of: 'milestones', archived: true })`, and a `get` on one opens with the archive line (who, when, why). `milestone({ verb: 'restore', ref, reason })` brings it back in the stage it was archived in, at the bottom of the ranking, with its tag live again.",
+    '',
+    "A tag no milestone holds is archived and restored on its own with `tag({ verb: 'archive' })` and `tag({ verb: 'restore' })`, with no reason. An archived tag stays on the Specs that carry it, but it is no longer offered in pickers or board filters, it can't be given to a Spec, and its name stays taken: restore it to use it again. A milestone's tag goes only with its milestone, and an archived milestone's tag can be taken off a Spec but can't be given to a Spec. `tag_delete` is only for a tag no Spec carries, such as a typo; archive any other.",
+    '',
     '## Planning a milestone from a document',
     '',
     'When a person hands you a document or notes and asks for a milestone:',
@@ -3761,19 +3767,19 @@ function milestoneNextBlock(id: string, text: string): GuidanceBlock {
 export const MILESTONE_NEXT_BLOCKS: Readonly<Record<MilestoneStage, GuidanceBlock>> = {
   plan: milestoneNextBlock(
     'milestone-next-plan',
-    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac') and remove one with milestone(verb: 'remove-ac') on its ref, add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac') and remove one with milestone(verb: 'remove-ac'), add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   in_progress: milestoneNextBlock(
     'milestone-next-in-progress',
-    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'); so does a need edit: milestone(verb: 'reason', section: 's-N'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off, accepting an AC and removing an AC: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'); so does a need edit: milestone(verb: 'reason', section: 's-N'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off, accepting an AC and removing an AC: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   sign_off: milestoneNextBlock(
     'milestone-next-sign-off',
-    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence); a need edit needs a reason: milestone(verb: 'reason', section: 's-N'). Settling what is left, accepting each AC, removing an AC and Mark milestone done: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence); a need edit needs a reason: milestone(verb: 'reason', section: 's-N'). Settling what is left, accepting each AC, removing an AC and Mark milestone done: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   done: milestoneNextBlock(
     'milestone-next-done',
-    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}. Once it should leave the Milestones page, archive it with its tag: milestone(verb: 'archive', reason); milestone(verb: 'restore', reason) brings both back, and list({ of: 'milestones', archived: true }) finds archived ones.`,
   ),
 };
 
