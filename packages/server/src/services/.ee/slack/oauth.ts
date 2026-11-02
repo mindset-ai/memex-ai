@@ -157,13 +157,15 @@ export async function exchangeOAuthCode(code: string): Promise<SlackOAuthResult>
  * caller still needs to mark the row revoked locally regardless of Slack-side state.
  */
 export async function revokeOnSlack(accessToken: string): Promise<boolean> {
-  // Loaded outside the try: an SDK that cannot load is an error, not "Slack said no".
-  const { WebClient } = await import("@slack/web-api");
   try {
+    // Inside the try, unlike getSlackConnectionStatus: this call is best-effort, so an
+    // SDK that cannot load must not stop the caller's local revoke either.
+    const { WebClient } = await import("@slack/web-api");
     const client = new WebClient(accessToken);
     const response = await client.auth.revoke();
     return response.ok === true;
-  } catch {
+  } catch (err) {
+    console.error("[slack/revoke] Slack-side revoke failed; the local row is revoked regardless:", err);
     return false;
   }
 }
