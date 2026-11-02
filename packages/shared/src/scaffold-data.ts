@@ -2697,9 +2697,17 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
     // lives here, never in the page (std-23); the page passes the milestone's full ref,
     // its tag and the Memex as context. Portable (std-22): no language, framework, path,
     // tool name or bare handle — the agent discovers the project's shape itself.
+    //
+    // spec-608 t-9 (ac-7) — the page's box, in the owner's plain copy (2026-11-02), echoed
+    // here so the two stay in step (std-15, std-23): the title "Find and draft this
+    // milestone's Specs with a coding agent", the text "Copy this prompt into a coding
+    // agent connected to Memex. It reads the need and the code, finds the Specs that
+    // already exist, and drafts the ones still missing for you to review.", and this
+    // node's label as the button. The prompt text below already says the same thing in
+    // its own words (find, then draft, asking first), so it is unchanged.
     kind: 'prompt_button',
     id: 'plan-milestone-specs',
-    label: "Plan this milestone's Specs",
+    label: 'Copy prompt: find and draft the Specs',
     text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
 
 Milestone: {milestoneRef}

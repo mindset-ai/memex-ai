@@ -122,6 +122,12 @@ function nameLeadingWith(visible: string, name: string): string {
   return opens && atWordEnd ? name : `${visible}: ${name}`;
 }
 
+// spec-608 t-9: a label that already says "prompt" ("Copy prompt: find and draft the
+// Specs") is the title as it stands; any other label gains the word, "<label> prompt".
+function dialogTitle(label: string): string {
+  return /\bprompt\b/i.test(label) ? label : `${label} prompt`;
+}
+
 function PromptDialog({
   label,
   prompt,
@@ -183,7 +189,7 @@ function PromptDialog({
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
           <h2 id={titleId} className="text-sm font-semibold text-heading">
-            {label} prompt
+            {dialogTitle(label)}
           </h2>
           <button
             type="button"

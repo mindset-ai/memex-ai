@@ -21,6 +21,10 @@
 // need, references and ACs are read and edited here after Start too. Its edit gate is
 // still the one `canWrite`. The Start box is the only part tied to the stage: Start is the
 // act that moves a milestone out of Plan, so it shows only while the milestone is in Plan.
+//
+// spec-608 t-9 (ac-7): the owner's plain copy (2026-11-02). Each helper describes only its
+// own section: the Need's says what the milestone is for, and the References carry their
+// own helper (MilestoneReferences).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { getCurrentTenant } from '../../../../utils/tenantUrl';
@@ -55,7 +59,7 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
         <section className="space-y-3" aria-labelledby="milestone-need-heading" data-testid="milestone-need">
           <SectionHeading
             id="milestone-need-heading"
-            helper="A document with sections, like a Spec's narrative. Link the research behind it."
+            helper="What this milestone is for: the problem, who it helps, and what is out of scope."
           >
             Need
           </SectionHeading>

@@ -1,6 +1,7 @@
 // spec-590 t-16 — the coding-agent handoff box on the Plan view.
 //
-//   ac-41  the copy-prompt handoff (labelled by its node, "Plan this milestone's Specs") is
+//   ac-41  the copy-prompt handoff (labelled by its node, "Copy prompt: find and draft the
+//          Specs" since spec-608 t-9's plain copy) is
 //          the existing <PromptButton>, wired to the
 //          Scaffold's prompt_button node by id, with the milestone ref, tag and Memex
 //          as its context and the Org's appends — no prompt text in the page.
@@ -51,7 +52,7 @@ const ORG_BLOCK = {
 } as unknown as GuidanceBlock;
 
 /** The button's name: the node's label first (std-23, WCAG 2.5.3), then PromptButton's own wording. */
-const OPEN = "Plan this milestone's Specs: show the prompt to copy into a coding agent";
+const OPEN = 'Copy prompt: find and draft the Specs: show the prompt to copy into a coding agent';
 
 const CONTEXT = {
   milestoneRef: 'acme/launchpad/milestones/ms-4',
@@ -77,13 +78,13 @@ function stubClipboard() {
 }
 
 describe('the coding-agent handoff box', () => {
-  it("names who writes the missing Specs and offers the node's action, \"Plan this milestone's Specs\" (ac-41)", () => {
+  it("names what the box is for and offers the node's action, \"Copy prompt: find and draft the Specs\" (ac-41)", () => {
     tagAc(AC(41));
     renderBox();
     const box = screen.getByTestId('milestone-agent-handoff');
-    expect(box).toHaveTextContent("Specs that don't exist yet are written by the people who build them");
+    expect(box).toHaveTextContent("Find and draft this milestone's Specs with a coding agent");
     const button = within(box).getByRole('button', { name: OPEN });
-    expect(button).toHaveTextContent("Plan this milestone's Specs");
+    expect(button).toHaveTextContent('Copy prompt: find and draft the Specs');
   });
 
   it("takes std-23's agent accent: a dashed agent box, the bold line, the explanation and an outline agent button (t-30 item 24, ac-4)", () => {
@@ -94,11 +95,10 @@ describe('the coding-agent handoff box', () => {
     expect(box.className).toContain('border-dashed');
     expect(box.className).toContain('border-agent/55');
     expect(box.className).toMatch(/bg-agent\//);
-    expect(box.querySelector('strong')).toHaveTextContent(
-      "Specs that don't exist yet are written by the people who build them.",
-    );
+    // spec-608 t-9: the owner's plain copy.
+    expect(box.querySelector('strong')).toHaveTextContent("Find and draft this milestone's Specs with a coding agent");
     expect(box).toHaveTextContent(
-      "Copy the prompt for an engineer's coding agent. It hands the agent the need; the agent reads the milestone and the code, checks which Specs already exist, and drafts the rest with them.",
+      'Copy this prompt into a coding agent connected to Memex. It reads the need and the code, finds the Specs that already exist, and drafts the ones still missing for you to review.',
     );
     const button = within(box).getByRole('button', { name: OPEN });
     expect(button.className).toContain('border-dashed');

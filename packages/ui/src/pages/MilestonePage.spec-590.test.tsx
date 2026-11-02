@@ -556,7 +556,8 @@ describe('the Plan view layout (t-30)', () => {
 
     const need = await screen.findByTestId('milestone-need');
     expect(within(need).getByRole('heading', { name: 'Need' })).toBeInTheDocument();
-    expect(need).toHaveTextContent("A document with sections, like a Spec's narrative. Link the research behind it.");
+    // spec-608 t-9: the owner's plain copy.
+    expect(need).toHaveTextContent('What this milestone is for: the problem, who it helps, and what is out of scope.');
     for (const name of ['Need', 'Milestone acceptance', 'Specs in order of work', 'References']) {
       expect(screen.getByRole('heading', { name }).className).toContain('uppercase');
     }
