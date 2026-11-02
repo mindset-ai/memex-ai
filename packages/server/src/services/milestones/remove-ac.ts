@@ -11,8 +11,8 @@
 //     transaction opens (std-53: hoisted), and the reason is required (non-blank).
 //   - Done: refused (assertNotDone, MILESTONE_DONE_CODE). Archived: not found
 //     (lockMilestone, std-7).
-//   - An AC already removed is refused (AC_ALREADY_REMOVED_CODE), as is every other write
-//     on it (findMilestoneAc).
+//   - An AC already removed is refused (AC_ALREADY_REMOVED_CODE) by findMilestoneAc, the
+//     same refusal every other write on it meets.
 // The stage that decides the rules is read once before the transaction, for the hoisted
 // refusals, and again under the milestone's row lock, so a Start that lands between the two
 // meets the same refusals rather than slipping a reason-less or agent removal past them.
@@ -24,7 +24,8 @@
 //   - one UPDATE of the milestone_acs row: status `removed`, the removal stamps, and on an
 //     accepted AC its acceptance, note and exception cleared in the SAME statement (the
 //     milestone_acs_exception_accepted CHECK requires it);
-//   - one bus change, `milestone` / `updated`, payload `changed: ["ac_removed"]`.
+//   - one bus change, `milestone_ac` / `removed` (docId = the milestone, as every AC write
+//     emits), naming the deliberate act as `accepted` and `acceptance_withdrawn` do.
 //
 // THE REASON is plain text through cleanAcText (trimmed, capped at
 // MILESTONE_AC_REMOVAL_REASON_MAX, control characters refused), stored and shown as text,
@@ -34,16 +35,15 @@
 // milestone_acs row. Never a documents row (std-39 cl-2). Two removals on one milestone
 // queue behind that lock.
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { AC_REMOVAL_NEEDS_REASON_CODE, MILESTONE_AC_REMOVAL_REASON_MAX } from "@memex/shared";
 import { db, runWithMemexId } from "../../db/connection.js";
-import { documents, milestoneAcs, milestoneEvents, milestones, type MilestoneStage } from "../../db/schema.js";
+import { milestoneAcs, milestoneEvents } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { acceptanceValue } from "./acceptance.js";
 import {
-  acRemovedRefusal,
   assertAttributed,
   assertFromMilestonePage,
   cleanAcSeq,
@@ -54,7 +54,7 @@ import {
   assertNotDone,
   eventRow,
   lockMilestone,
-  milestoneNotFound,
+  readMilestoneStage,
   resolveWriteActor,
   type WriteActor,
 } from "./write-context.js";
@@ -96,25 +96,6 @@ function assertStartedRemovalAllowed(actor: WriteActor, reason: string | null): 
   }
 }
 
-/** The live milestone's stage, read before the transaction for the hoisted refusals. */
-async function readStage(memexId: string, handle: string): Promise<{ handle: string; stage: MilestoneStage }> {
-  const [row] = await db
-    .select({ handle: documents.handle, stage: milestones.stage })
-    .from(milestones)
-    .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(
-      and(
-        eq(milestones.memexId, memexId),
-        eq(documents.docType, "milestone"),
-        eq(documents.handle, handle),
-        isNull(documents.archivedAt),
-      ),
-    )
-    .limit(1);
-  if (!row) throw milestoneNotFound(handle);
-  return row;
-}
-
 /**
  * Remove milestone `handle`'s `ac-<seq>`. See the header for who may, when, and what is
  * written; every refusal comes before anything is written.
@@ -133,7 +114,7 @@ export async function removeMilestoneAc(
     const actor = await resolveWriteActor(ctx);
     // The record names who removed it (removed_by_name is required on a removed row).
     assertAttributed(actor, "Removing a milestone AC");
-    const before = await readStage(memexId, handle);
+    const before = await readMilestoneStage(memexId, handle);
     assertNotDone(before, "its ACs");
     if (before.stage !== "plan") assertStartedRemovalAllowed(actor, reason);
     return mutate(
@@ -141,18 +122,16 @@ export async function removeMilestoneAc(
       (r: MilestoneAcRemoved) => ({
         memexId,
         docId: r.milestoneId,
-        entity: "milestone",
-        action: "updated",
-        payload: { handle: r.milestoneHandle, changed: ["ac_removed"], ac: r.handle, acceptanceCleared: r.acceptanceCleared },
-        narrative: `removed ${r.handle} from ${r.milestoneHandle}`,
+        entity: "milestone_ac",
+        action: "removed",
+        payload: { milestone: r.milestoneHandle, ac: r.handle, acceptanceCleared: r.acceptanceCleared },
       }),
       () =>
         db.transaction(async (tx): Promise<MilestoneAcRemoved> => {
           const m = await lockMilestone(tx, memexId, handle);
           assertNotDone(m, "its ACs");
           if (m.stage !== "plan") assertStartedRemovalAllowed(actor, reason);
-          const ac = await findMilestoneAc(tx, memexId, m, acSeq, { includeRemoved: true });
-          if (ac.status === "removed") throw acRemovedRefusal(m, ac.seq);
+          const ac = await findMilestoneAc(tx, memexId, m, acSeq);
           const acHandle = `ac-${ac.seq}`;
           const ref = { id: m.id, handle: m.handle };
 

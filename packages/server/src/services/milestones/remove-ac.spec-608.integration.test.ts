@@ -309,9 +309,10 @@ describe("removing an accepted AC", () => {
       note: "Checked with finance",
     });
     expect(events[0].toValue).toEqual({ ac: `ac-${ms.seq}`, seq: ms.seq, status: "removed" });
-    // One change on the bus, the milestone's (std-8).
-    expect(captured.map((e) => `${e.entity}/${e.action}`)).toEqual(["milestone/updated"]);
-    expect(captured[0].payload).toMatchObject({ handle: ms.handle, ac: `ac-${ms.seq}`, changed: ["ac_removed"] });
+    // One change on the bus, the AC's, scoped to its milestone like every AC write (std-8).
+    expect(captured.map((e) => `${e.entity}/${e.action}`)).toEqual(["milestone_ac/removed"]);
+    expect(captured[0]).toMatchObject({ docId: ms.milestoneId });
+    expect(captured[0].payload).toMatchObject({ milestone: ms.handle, ac: `ac-${ms.seq}`, acceptanceCleared: true });
   });
 });
 
@@ -455,9 +456,9 @@ interface ToolResult {
 }
 type Registry = Record<string, { handler: (a: Record<string, unknown>, e: unknown) => Promise<ToolResult> }>;
 
-async function mcpGet(ref: string): Promise<string> {
+async function mcpGet(ref: string, view?: string): Promise<string> {
   const server = createMcpServer(fx.actor.id) as unknown as { _registeredTools: Registry };
-  const r = await server._registeredTools.get.handler({ ref }, {});
+  const r = await server._registeredTools.get.handler(view ? { ref, view } : { ref }, {});
   const text = r.content.map((c) => c.text).join("\n");
   expect(r.isError, text).toBeFalsy();
   return text;
@@ -484,5 +485,24 @@ describe("MCP get counts active ACs and lists the removed ones apart", () => {
     expect(acText).toContain("[removed]");
     expect(acText).toContain("Receipts are emailed");
     expect(acText).toContain("Emails are another team's");
+  });
+
+  it("the history names the removed AC and its reason, never \"— → —\"", async () => {
+    tagAc(AC(15));
+    tagAc(AC(1));
+    const slugs = (await memexSlugsById(fx.memexId))!;
+    const ms = await seedAcceptanceMilestone(fx, "mcp-history");
+    const second = await addMilestoneAc(pageCtx, fx.memexId, ms.handle, "Receipts are emailed");
+    await startAcceptanceMilestone(fx, ms);
+    await setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
+    await removeMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, { reason: "Cards moved to ms-9" });
+    await removeMilestoneAc(pageCtx, fx.memexId, ms.handle, second.seq, { reason: "Emails are another team's" });
+    const msRef = `${slugs.namespace}/${slugs.memex}/milestones/${ms.handle}`;
+
+    for (const text of [await mcpGet(msRef), await mcpGet(msRef, "history")]) {
+      expect(text).toContain(`milestone AC ac-${ms.seq} removed, its acceptance with it`);
+      expect(text).toMatch(new RegExp(`milestone AC ac-${second.seq} removed · by [^\\n]+ · reason: "Emails are another team's"`));
+      expect(text).not.toMatch(/ac removed: /);
+    }
   });
 });

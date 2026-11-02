@@ -241,6 +241,14 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     }
     case "ac_acceptance_withdrawn":
       return `milestone AC ${describe((e.fromValue as { ac?: unknown } | null)?.ac)} acceptance withdrawn`;
+    // spec-608 dec-2: from_value is the AC as it stood, its acceptance included; the reason
+    // rides the line's own `reason:`.
+    case "ac_removed": {
+      const v = (e.fromValue ?? {}) as { ac?: unknown; acceptedAt?: unknown };
+      const ac = v.ac ?? (e.toValue as { ac?: unknown } | null)?.ac;
+      const accepted = typeof v.acceptedAt === "string" ? ", its acceptance with it" : "";
+      return `milestone AC ${describe(ac)} removed${accepted}`;
+    }
     case "issue_settled": {
       const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
       const on = e.specHandle ? ` on ${e.specHandle}` : "";

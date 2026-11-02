@@ -41,7 +41,7 @@ export function cleanAcSeq(seq: unknown): number {
 }
 
 /** spec-608 dec-2: the refusal every write on a removed milestone AC meets (a 409). */
-export function acRemovedRefusal(m: { readonly handle: string }, seq: number): ConflictError {
+function acRemovedRefusal(m: { readonly handle: string }, seq: number): ConflictError {
   return new ConflictError(
     `ac-${seq} on ${m.handle} was removed, so it can't change. Its record keeps what it said when it was removed.`,
     AC_ALREADY_REMOVED_CODE,
@@ -50,16 +50,14 @@ export function acRemovedRefusal(m: { readonly handle: string }, seq: number): C
 
 /**
  * The milestone AC `seq` names on milestone `m`, read under m's row lock. spec-608 dec-2: a
- * removed AC is refused (acRemovedRefusal), so no edit, acceptance or evidence write ever
- * changes its record; the removal itself reads it with `includeRemoved` to say "already
- * removed" in its own words.
+ * removed AC is refused (AC_ALREADY_REMOVED_CODE), so no edit, acceptance, evidence write or
+ * second removal ever changes its record.
  */
 export async function findMilestoneAc(
   tx: Tx,
   memexId: string,
   m: { readonly id: string; readonly handle: string },
   seq: number,
-  opts: { readonly includeRemoved?: boolean } = {},
 ): Promise<MilestoneAc> {
   const [row] = await tx
     .select()
@@ -67,7 +65,7 @@ export async function findMilestoneAc(
     .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.memexId, memexId), eq(milestoneAcs.seq, seq)))
     .limit(1);
   if (!row) throw new NotFoundError(`Milestone AC ac-${seq} not found on ${m.handle}`);
-  if (row.status === "removed" && !opts.includeRemoved) throw acRemovedRefusal(m, seq);
+  if (row.status === "removed") throw acRemovedRefusal(m, seq);
   return row;
 }
 

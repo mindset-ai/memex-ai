@@ -28,6 +28,8 @@ export const docEventsRouter = new Hono<Env>();
 //
 // spec-592: and a milestone's pause (paused / unpaused), so its Paused pill appears and
 // goes live on every open page (std-8).
+//
+// spec-608: and a milestone AC's removal (removed), so it leaves every open page's counts.
 const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "created",
   "updated",
@@ -44,6 +46,7 @@ const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "acceptance_withdrawn",
   "paused",
   "unpaused",
+  "removed",
 ];
 
 /**
