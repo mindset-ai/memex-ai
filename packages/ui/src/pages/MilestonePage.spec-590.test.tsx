@@ -226,8 +226,8 @@ describe('the milestone page shell', () => {
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const steps = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const steps = within(bar).getAllByRole('tab');
     expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual([
       'Plan',
       'In progress',
@@ -238,18 +238,18 @@ describe('the milestone page shell', () => {
     expect(steps[1]).not.toHaveAttribute('aria-current');
   });
 
-  it('draws the stages as slanted segments, the current one filled and labelled "current stage" (t-30 item 16, ac-2)', async () => {
+  it('draws the stages as slanted segments, the current one filled and labelled "Current stage" (t-30 item 16, ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(
       milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z' }),
     );
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const [plan, inProgress] = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const [plan, inProgress] = within(bar).getAllByRole('tab');
     expect(inProgress).toHaveAttribute('aria-current', 'step');
-    expect(within(inProgress!).getByText('current stage')).toBeInTheDocument();
-    expect(within(plan!).queryByText('current stage')).toBeNull();
+    expect(within(inProgress!).getByText('Current stage')).toBeInTheDocument();
+    expect(within(plan!).queryByText('Current stage')).toBeNull();
     expect(inProgress!.className).toContain('bg-accent');
     expect(plan!.className).not.toContain('bg-accent');
     for (const step of [plan!, inProgress!]) expect(step.className).toContain('clip-path:polygon');
@@ -556,7 +556,8 @@ describe('the Plan view layout (t-30)', () => {
 
     const need = await screen.findByTestId('milestone-need');
     expect(within(need).getByRole('heading', { name: 'Need' })).toBeInTheDocument();
-    expect(need).toHaveTextContent("A document with sections, like a Spec's narrative. Link the research behind it.");
+    // spec-608 t-9: the owner's plain copy.
+    expect(need).toHaveTextContent('What this milestone is for: the problem, who it helps, and what is out of scope.');
     for (const name of ['Need', 'Milestone acceptance', 'Specs in order of work', 'References']) {
       expect(screen.getByRole('heading', { name }).className).toContain('uppercase');
     }

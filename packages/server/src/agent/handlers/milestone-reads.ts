@@ -47,7 +47,7 @@
 //     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
 //
 // spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
-//   - in Plan, the page's "Plan this milestone's Specs" prompt: the `plan-milestone-specs`
+//   - in Plan, the page's "Copy prompt: find and draft the Specs" prompt: the `plan-milestone-specs`
 //     node through toButtonPrompt with the page's context (AgentHandoffBox: the full ref,
 //     the tag as `scope::value`, the Memex) and the Org additions, byte-identical (std-23);
 //   - in any other stage, where the page offers no prompt, the Scaffold's line naming

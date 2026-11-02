@@ -127,8 +127,8 @@ function SpecChoices({
                     onChange={() => onToggle(spec.handle)}
                     className="mt-0.5"
                   />
-                  <span className="font-mono text-xs text-muted">{spec.handle}</span>
-                  {spec.title && <span className="min-w-0 truncate">{spec.title}</span>}
+                  <span className="flex-none font-mono text-xs text-muted">{spec.handle}</span>
+                  {spec.title && <span className="min-w-0 flex-1 wrap-break-word">{spec.title}</span>}
                   {spec.phase && <span className="ml-auto flex-none text-xs text-secondary">{phaseDisplayName(spec.phase)}</span>}
                 </label>
               </li>

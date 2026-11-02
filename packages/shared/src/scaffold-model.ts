@@ -116,6 +116,13 @@ export interface PromptButtonNode extends BaseNodeShape {
    *  other button (opening-turn triggers, review actions). Projected by
    *  `toHandoffEssence` via `HANDOFF_BUTTON_BY_PHASE`. */
   essence?: string;
+  /** spec-608 t-9: the copy dialog's title, when "<label> prompt" would not read (a label
+   *  that already says "Copy prompt: …"). Node metadata, like `label` (std-23). */
+  dialogTitle?: string;
+  /** spec-608 t-9: the button form's accessible name, when "<label>: show the prompt to copy
+   *  into a coding agent" would repeat the label's own words. It must open with `label`
+   *  (WCAG 2.5.3). Node metadata, like `label` (std-23). */
+  openName?: string;
 }
 
 /** Tool node — extends b-67's `ToolManifestEntry` without forking it. Shared
