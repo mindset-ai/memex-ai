@@ -662,7 +662,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: ubuntu-latest
+    # spec-616: pinned off ubuntu-latest (now 26.04, where Playwright 1.60 cannot
+    # install chromium; only a browser-cache hit hid it). Same 2-vCPU class and price.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
