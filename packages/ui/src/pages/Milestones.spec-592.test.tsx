@@ -339,8 +339,8 @@ describe('spec-592 t-8: re-ranking while filtered', () => {
     renderPage('/milestones?stage=plan');
     await waitFor(() => expect(rows()).toHaveLength(3));
     await user.click(within(rows()[0]!).getByRole('button', { name: 'Actions for Harbour billing' }));
-    // spec-592 t-9: Pause milestone follows the move items.
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone']);
+    // spec-592 t-9: Pause milestone follows the move items; spec-599 t-4: Archive comes last.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone', 'Archive']);
     await user.click(screen.getByRole('menuitem', { name: 'Move down' }));
     expect(api.rankMilestone).toHaveBeenCalledWith('ms-2', { after: 'ms-3' });
   });

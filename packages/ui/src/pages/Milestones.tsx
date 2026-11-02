@@ -7,8 +7,6 @@
 // (ac-28). If the server says Milestones is off (the switch flipped while the page was
 // open, or the route gate could not read it), the page is the switched-off page (std-34).
 //
-// Not here: the Archived tab (spec-599), which sits beside these tabs later.
-//
 // App.tsx routes `milestones` here behind MilestonesRouteGate (t-14).
 //
 // t-28 (Will's visual review, 2026-10-22): left-aligned with a max width, as the Specs and
@@ -36,26 +34,40 @@
 // spec-592 t-10 (Design & UX § The re-rank follow-up; ac-4, ac-25): the note after a
 // re-rank is RerankNote, which adds the Prompt Button that asks a coding agent to reorder
 // the boards to match. It shows only after a move that changed the order, as before.
+//
+// spec-599 t-4 (dec-4; ac-9, ac-1, ac-4): a third tab, "Archived · n", with no intro text:
+// ArchivedList, fetched only once the tab is open (useArchivedMilestones), `?tab=archived`.
+// Its n is the listing's length, so until the tab is first opened it reads "Archived"
+// (the Priorities reply counts Done milestones but not archived ones). A Priorities row's ⋯
+// menu archives (MilestoneList); an Archived row restores. After either act both lists are
+// read again, the announcer says where the milestone went, and focus moves to the panel the
+// row left, since its row and the button that opened the dialog are gone.
 
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { MilestonesSwitchedOff } from '../components/milestones/MilestonesSwitchedOff';
 import { NewMilestoneDialog } from '../components/milestones/NewMilestoneDialog';
+import { ArchivedList } from '../components/milestones/list/ArchivedList';
 import { DoneList } from '../components/milestones/list/DoneList';
 import { MilestoneList } from '../components/milestones/list/MilestoneList';
 import { RerankNote } from '../components/milestones/list/RerankNote';
 import { StageFilterChips, useStageFilter } from '../components/milestones/list/StageFilterChips';
+import {
+  useArchivedMilestones,
+  type ArchivedMilestones,
+} from '../components/milestones/list/useArchivedMilestones';
 import { useDoneMilestones, type DoneMilestones } from '../components/milestones/list/useDoneMilestones';
 import { useMilestoneList, type MilestoneListState } from '../components/milestones/list/useMilestoneList';
 import { useMilestoneRanking } from '../components/milestones/list/useMilestoneRanking';
 import { useMemexAccess } from '../hooks/useMemexAccess';
+import type { MilestoneStage } from '../api/milestones';
 import { tenantPath } from '../utils/tenantUrl';
 
-type MilestonesTab = 'priorities' | 'done';
+type MilestonesTab = 'priorities' | 'done' | 'archived';
 
-const TABS: readonly MilestonesTab[] = ['priorities', 'done'];
+const TABS: readonly MilestonesTab[] = ['priorities', 'done', 'archived'];
 const tabId = (tab: MilestonesTab) => `milestones-tab-${tab}`;
 const panelId = (tab: MilestonesTab) => `milestones-panel-${tab}`;
 
@@ -64,16 +76,22 @@ function doneTabLabel(state: MilestoneListState): string {
   return state.status === 'ready' ? `Done · ${state.doneCount}` : 'Done';
 }
 
-/** The tab in the URL (`?tab=done`); anything else is Priorities. */
+/** spec-599: "Archived · n" once the archived listing is read; "Archived" until then. */
+function archivedTabLabel(state: ArchivedMilestones['state']): string {
+  return state.status === 'ready' ? `Archived · ${state.items.length}` : 'Archived';
+}
+
+/** The tab in the URL (`?tab=done`, `?tab=archived`); anything else is Priorities. */
 function useMilestonesTab(): [MilestonesTab, (tab: MilestonesTab) => void] {
   const [params, setParams] = useSearchParams();
-  const tab: MilestonesTab = params.get('tab') === 'done' ? 'done' : 'priorities';
+  const asked = params.get('tab');
+  const tab: MilestonesTab = asked === 'done' || asked === 'archived' ? asked : 'priorities';
   const select = (next: MilestonesTab) =>
     setParams(
       (prev) => {
         const out = new URLSearchParams(prev);
-        if (next === 'done') out.set('tab', 'done');
-        else out.delete('tab');
+        if (next === 'priorities') out.delete('tab');
+        else out.set('tab', next);
         return out;
       },
       { replace: true },
@@ -155,6 +173,34 @@ function DonePanel({ done }: { done: DoneMilestones }) {
   return <p className="text-sm text-muted">Loading milestones…</p>;
 }
 
+/** spec-599: the Archived tab's body: the list, or why it isn't there yet. */
+function ArchivedPanel({
+  archived,
+  canWrite,
+  onRestored,
+}: {
+  archived: ArchivedMilestones;
+  canWrite: boolean;
+  onRestored: (restored: { handle: string; stage: MilestoneStage }) => void;
+}) {
+  const { state, reload } = archived;
+  if (state.status === 'ready') return <ArchivedList items={state.items} canWrite={canWrite} onRestored={onRestored} />;
+  if (state.status === 'error') {
+    return (
+      <div role="alert" className="space-y-2 text-sm text-status-danger-text">
+        <p>{state.message}</p>
+        <Button type="button" variant="secondary" size="sm" onClick={reload}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return <p className="text-sm text-muted">Loading milestones…</p>;
+}
+
+/** Focus a tab panel (it is in the DOM whichever tab is selected). */
+const focusPanel = (tab: MilestonesTab) => document.getElementById(panelId(tab))?.focus();
+
 export function Milestones() {
   const { canWrite } = useMemexAccess();
   const navigate = useNavigate();
@@ -166,8 +212,31 @@ export function Milestones() {
   const boundTagIds = useMemo(() => new Set(items.map((m) => m.tag.id)), [items]);
   const [tab, selectTab] = useMilestonesTab();
   const done = useDoneMilestones(tab === 'done');
+  const archived = useArchivedMilestones(tab === 'archived');
+  // spec-599: where an archived or restored milestone went; a later move's words replace it.
+  const [archiveNote, setArchiveNote] = useState<string | null>(null);
+  useEffect(() => setArchiveNote(null), [ranking.announcement]);
 
-  if (state.status === 'off' || done.state.status === 'off') return <MilestonesSwitchedOff />;
+  if (state.status === 'off' || done.state.status === 'off' || archived.state.status === 'off') {
+    return <MilestonesSwitchedOff />;
+  }
+
+  const onArchived = (handle: string) => {
+    archived.refresh();
+    setArchiveNote(`${handle} archived. It is on the Archived tab.`);
+    focusPanel('priorities');
+  };
+  const onRestored = ({ handle, stage }: { handle: string; stage: MilestoneStage }) => {
+    archived.refresh();
+    reload();
+    // A Done milestone comes back to the Done tab; any other to the bottom of Priorities (dec-5).
+    setArchiveNote(
+      stage === 'done'
+        ? `${handle} restored. It is on the Done tab.`
+        : `${handle} restored. It is at the bottom of the Priorities list.`,
+    );
+    focusPanel('archived');
+  };
 
   const newButton = canWrite ? (
     <Button type="button" onClick={() => setCreating(true)} data-testid="new-milestone-button">
@@ -178,16 +247,16 @@ export function Milestones() {
   return (
     <div className="max-w-6xl px-6 py-6 space-y-4" data-testid="milestones-page">
       {/* In the header whenever the Priorities empty state (which carries its own) isn't showing. */}
-      <PageHeader title="Milestones" actions={items.length > 0 || tab === 'done' ? newButton : null} />
+      <PageHeader title="Milestones" actions={items.length > 0 || tab !== 'priorities' ? newButton : null} />
 
       {/* Announces each move to screen readers; always mounted so the first move is heard. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="milestones-announcer">
-        {ranking.announcement}
+        {archiveNote ?? ranking.announcement}
       </div>
 
       <MilestonesTabs
         tab={tab}
-        labels={{ priorities: 'Priorities', done: doneTabLabel(state) }}
+        labels={{ priorities: 'Priorities', done: doneTabLabel(state), archived: archivedTabLabel(archived.state) }}
         onSelect={selectTab}
       />
 
@@ -241,6 +310,7 @@ export function Milestones() {
                 canWrite={canWrite}
                 // spec-592 t-9: a row's pause / unpause reads the list again, not only on the bus echo.
                 onChanged={reload}
+                onArchived={onArchived}
                 // While filtered, Move to top means the top of the visible list, as every other move is relative to the visible rows.
                 onMove={(item, target) =>
                   void ranking.move(
@@ -256,6 +326,16 @@ export function Milestones() {
 
       <div role="tabpanel" id={panelId('done')} aria-labelledby={tabId('done')} hidden={tab !== 'done'} tabIndex={0}>
         <DonePanel done={done} />
+      </div>
+
+      <div
+        role="tabpanel"
+        id={panelId('archived')}
+        aria-labelledby={tabId('archived')}
+        hidden={tab !== 'archived'}
+        tabIndex={0}
+      >
+        <ArchivedPanel archived={archived} canWrite={canWrite} onRestored={onRestored} />
       </div>
 
       {creating && (

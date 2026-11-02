@@ -397,6 +397,12 @@ export interface MilestoneHistoryEvent {
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
   archivedAt: string | null;
+  /**
+   * spec-599 dec-4: while archived, who archived it, when and why, and the banner's line
+   * (services/milestones/reads.ts); null while live. The rest of the read is the page at the
+   * stage it was archived in, which the page shows read-only.
+   */
+  archived: MilestoneArchive | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */

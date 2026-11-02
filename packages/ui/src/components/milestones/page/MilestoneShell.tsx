@@ -31,12 +31,19 @@
 // opened from Done, points to the Done view, which holds the record of what was signed
 // off, rather than rendering a load error or acts that no longer apply (the owner's call,
 // 2026-11-02).
+//
+// spec-599 t-4 (dec-4; ac-9): an ARCHIVED milestone is the normal page at its stage with
+// editing off: every view and the header get `canWrite` false, whatever the visitor's
+// access, and the Archived banner sits above the header with Restore (offered on the
+// visitor's own access). The stage bar is unchanged, so it still opens every stage reached.
+// After an archive from the header the banner takes focus when it appears.
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { MilestoneDetail, MilestoneStage } from '../../../api/milestones';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useHeaderSlot } from '../../HeaderSlot';
+import { ArchivedBanner } from '../archive/ArchivedBanner';
 import { MilestoneHeader } from './MilestoneHeader';
 import { MilestoneStageBar, STAGE_PANEL_ID, stageTabId } from './MilestoneStageBar';
 import { MilestoneDoneView } from './done/MilestoneDoneView';
@@ -176,6 +183,9 @@ export function MilestoneShell({
   }
   const viewed = seen === milestone.stage && choice ? choice : milestone.stage;
   const onView = (stage: MilestoneStage) => setChoice(stage);
+  // spec-599: archived → read-only; the banner focuses itself after an archive made here.
+  const editable = canWrite && !milestone.archived;
+  const [justArchived, setJustArchived] = useState(false);
 
   return (
     <div className="space-y-5 px-6 py-4" data-testid="milestone-page">
@@ -191,7 +201,22 @@ export function MilestoneShell({
           </button>
         </div>
       )}
-      <MilestoneHeader milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
+      {milestone.archived && (
+        <ArchivedBanner
+          milestone={milestone}
+          archive={milestone.archived}
+          canRestore={canWrite}
+          onChanged={onChanged}
+          focusOnMount={justArchived}
+          onFocused={() => setJustArchived(false)}
+        />
+      )}
+      <MilestoneHeader
+        milestone={milestone}
+        canWrite={editable}
+        onChanged={onChanged}
+        onArchived={() => setJustArchived(true)}
+      />
       <div data-testid="milestone-stage-row" className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <MilestoneStageBar stage={milestone.stage} viewed={viewed} onView={onView} />
         <MilestoneGuideButton stage={milestone.stage} />
@@ -201,7 +226,7 @@ export function MilestoneShell({
           milestone={milestone}
           viewed={viewed}
           onView={onView}
-          canWrite={canWrite}
+          canWrite={editable}
           onChanged={onChanged}
           hold={hold}
           onAddSection={onAddSection}

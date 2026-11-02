@@ -18,6 +18,14 @@
 // hidden on Done and archived milestones; Unpause whenever paused, Done and archived included
 // (dec-5 §3: unpause is never refused). Under it, the member Specs not Done and not paused,
 // with Pause them where a pause is offered (dec-6). The dialogs live in ./pause.
+//
+// spec-599 t-4 (dec-4; ac-1, ac-9): a writer's ⋯ menu ("Milestone actions") at the end of the
+// title row holds Archive, which opens the Archive dialog (../archive). Archiving keeps the
+// page and shows it read-only: the page re-reads, the shell turns editing off and puts the
+// Archived banner above this header, and `onArchived` lets the shell focus that banner. An
+// archived milestone's header has no ⋯ menu (the shell passes canWrite off) and no countdown
+// pill: an archive stops the clock, and the Target tile says how it stood (dec-4). The title
+// carries MILESTONE_TITLE_ID, where focus goes after a restore.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MILESTONE_ASSIGNEES_MAX } from '@memex/shared';
@@ -34,6 +42,9 @@ import { useAuth } from '../../AuthContext';
 import { PeoplePicker, type PickerPerson } from '../../PeoplePicker';
 import { TagChip } from '../../TagChip';
 import { Button } from '../../ui/Button';
+import { RowMenu } from '../RowMenu';
+import { MILESTONE_TITLE_ID } from '../archive/ArchivedBanner';
+import { useMilestoneArchiveDialog } from '../archive/useMilestoneArchiveDialog';
 import { messageOf } from './messageOf';
 import { NotPausedLine, PausedTitlePill } from './pause/MilestonePausedLine';
 import { offersPause, offersUnpause } from './pause/pauseOffer';
@@ -44,6 +55,8 @@ export interface MilestoneHeaderProps {
   milestone: MilestoneDetail;
   canWrite: boolean;
   onChanged: () => void;
+  /** spec-599: the milestone was archived from this header's ⋯ menu (after the dialog closed). */
+  onArchived?: () => void;
 }
 
 const LABEL = 'text-xs text-muted';
@@ -175,7 +188,19 @@ function StatusPill({ text, overdue }: { text: string; overdue: boolean }) {
   );
 }
 
-export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHeaderProps) {
+/** spec-599 dec-4: what the Archive dialog says about this milestone, from the page's own read. */
+function archiveSubject(m: MilestoneDetail) {
+  return {
+    handle: m.handle,
+    title: m.title,
+    stage: m.stage,
+    tag: m.tag,
+    specCount: m.specs.length,
+    specsNotDone: m.specs.filter((s) => s.phase !== 'done').length,
+  };
+}
+
+export function MilestoneHeader({ milestone, canWrite, onChanged, onArchived }: MilestoneHeaderProps) {
   const { token, user } = useAuth();
   const [editingTarget, setEditingTarget] = useState(false);
   const { people, saving, error, setError, write } = useHeaderPeople(milestone, onChanged);
@@ -196,6 +221,13 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
   const pause = usePauseDialog(milestone, onChanged, () =>
     (canPause && actionRef.current ? actionRef.current : titleRef.current)?.focus(),
   );
+  // Focus goes to the title first (it stays through the re-read); the shell then hands it to
+  // the Archived banner once that appears.
+  const archive = useMilestoneArchiveDialog(onChanged, () => {
+    titleRef.current?.focus();
+    onArchived?.();
+  });
+  const showPauseAct = canUnpause || (canPause && !milestone.paused);
 
   const saveOwner = (next: readonly PickerPerson[]) => {
     const picked = next[0];
@@ -294,14 +326,21 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       </div>
 
       <div data-testid="milestone-header-title-row" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-bold text-heading focus:outline-hidden">
+        <h1
+          ref={titleRef}
+          id={MILESTONE_TITLE_ID}
+          tabIndex={-1}
+          className="text-2xl font-bold text-heading focus:outline-hidden"
+        >
           {milestone.title}
         </h1>
-        {started && <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />}
+        {started && !milestone.archived && (
+          <StatusPill text={milestone.statusText} overdue={isTargetOverdue(milestone.facts.target)} />
+        )}
         {milestone.paused && <PausedTitlePill paused={milestone.paused} />}
-        {(canUnpause || (canPause && !milestone.paused)) && (
-          <span className="ml-auto">
-            {canUnpause ? (
+        {(showPauseAct || canWrite) && (
+          <span className="ml-auto inline-flex items-center gap-2">
+            {showPauseAct && canUnpause && (
               <Button
                 ref={actionRef}
                 type="button"
@@ -312,7 +351,8 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
               >
                 Unpause
               </Button>
-            ) : (
+            )}
+            {showPauseAct && !canUnpause && (
               <Button
                 ref={actionRef}
                 type="button"
@@ -323,6 +363,19 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
               >
                 Pause milestone
               </Button>
+            )}
+            {canWrite && (
+              <RowMenu
+                label="Milestone actions"
+                testId="milestone-header-menu"
+                items={[
+                  {
+                    key: 'archive',
+                    text: 'Archive',
+                    pick: () => archive.open({ mode: 'archive', milestone: archiveSubject(milestone) }),
+                  },
+                ]}
+              />
             )}
           </span>
         )}
@@ -342,6 +395,7 @@ export function MilestoneHeader({ milestone, canWrite, onChanged }: MilestoneHea
       )}
 
       {pause.dialog}
+      {archive.dialog}
 
       {editingTarget && (
         <TargetDialog

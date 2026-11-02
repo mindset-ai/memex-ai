@@ -9,6 +9,11 @@
 // here, so the page, the Milestones list and MCP read the same words whatever the
 // browser's time zone (ac-19). The only client words are the tiles' labels and the
 // "Spec"/"Specs" unit beside the server's scope count.
+//
+// spec-599 t-4 (dec-4): an archived milestone's Target tile shows its target label with the
+// burn-up's "Archived n days before target" under it (server words, derived on read), and is
+// never Overdue: an archive stops the clock. Before the burn-up is read, or with no target,
+// the label stands alone.
 
 import type { ReactNode } from 'react';
 import { isTargetOverdue, type MilestoneProgressFacts } from '../../../../../api/milestones';
@@ -53,9 +58,15 @@ function Tile({
   );
 }
 
-export function FactTiles({ facts }: { facts: MilestoneProgressFacts }) {
+export interface FactTilesProps {
+  facts: MilestoneProgressFacts;
+  /** spec-599: the milestone is archived; `targetText` is the burn-up's words, null until read. */
+  archived?: { targetText: string | null } | null;
+}
+
+export function FactTiles({ facts, archived = null }: FactTilesProps) {
   const { specsDone, acsAccepted, scope, target } = facts;
-  const overdue = isTargetOverdue(target);
+  const overdue = !archived && isTargetOverdue(target);
   return (
     <div
       role="list"
@@ -79,13 +90,17 @@ export function FactTiles({ facts }: { facts: MilestoneProgressFacts }) {
           detail={scope.text}
         />
       )}
-      <Tile
-        testId="milestone-fact-target"
-        label="Target"
-        value={target.daysText ?? target.label}
-        detail={target.daysText ? target.label : null}
-        overdue={overdue}
-      />
+      {archived ? (
+        <Tile testId="milestone-fact-target" label="Target" value={target.label} detail={archived.targetText} />
+      ) : (
+        <Tile
+          testId="milestone-fact-target"
+          label="Target"
+          value={target.daysText ?? target.label}
+          detail={target.daysText ? target.label : null}
+          overdue={overdue}
+        />
+      )}
     </div>
   );
 }

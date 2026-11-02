@@ -25,6 +25,8 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs
 
 const api = vi.hoisted(() => ({
   fetchMilestoneList: vi.fn(),
+  // spec-599 t-4: the Archived tab's listing, read only once that tab is opened.
+  fetchArchivedMilestones: vi.fn(async () => []),
   rankMilestone: vi.fn(),
   createMilestone: vi.fn(),
 }));
@@ -232,7 +234,8 @@ describe('spec-591 t-13: the Priorities and Done tabs', () => {
     renderPage();
     expect(await screen.findByRole('tab', { name: 'Done · 2' })).toBeInTheDocument();
     const list = screen.getByRole('tablist');
-    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Priorities', 'Done · 2']);
+    // spec-599 t-4: the Archived tab follows Done; its count shows once it is opened.
+    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Priorities', 'Done · 2', 'Archived']);
     expect(tab('Priorities')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Done · 2')).toHaveAttribute('aria-selected', 'false');
     expect(api.fetchMilestoneList).toHaveBeenCalledTimes(1);
@@ -370,15 +373,20 @@ describe('spec-591 t-13: the tabs by keyboard', () => {
     expect(tab('Done · 2')).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('tabpanel', { name: 'Done · 2' })).toBeInTheDocument();
 
+    // spec-599 t-4: the Archived tab is the last one now.
+    await user.keyboard('{ArrowRight}');
+    expect(tab(/^Archived/)).toHaveFocus();
     await user.keyboard('{ArrowRight}'); // wraps
     expect(tab('Priorities')).toHaveFocus();
     await user.keyboard('{End}');
-    expect(tab('Done · 2')).toHaveFocus();
+    expect(tab(/^Archived/)).toHaveFocus();
     await user.keyboard('{Home}');
     expect(tab('Priorities')).toHaveFocus();
     await user.keyboard('{ArrowLeft}'); // wraps
+    expect(tab(/^Archived/)).toHaveFocus();
+    expect(tab(/^Archived/)).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowLeft}');
     expect(tab('Done · 2')).toHaveFocus();
-    expect(tab('Done · 2')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('ties each tab to its panel, and the panel is focusable', async () => {

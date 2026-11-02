@@ -27,11 +27,17 @@
 // it fetches the milestone's detail for its Spec offer (RowPauseDialog). After the act the
 // list is read again (`onChanged`), so the row is fresh even if the bus's milestone/paused
 // echo is lost; the echo refreshes every other open view (std-8).
+//
+// spec-599 t-4 (dec-4; ac-1): the same menu ends with Archive, at every stage, which opens the
+// Archive dialog with the row's own counts (its Specs, and how many are not Done). After the
+// act the list is read again (`onChanged`) and `onArchived` runs once the dialog has gone, so
+// the page can move focus off the row that is leaving.
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { MilestoneListItem, MilestonePauseMode, MilestoneRankTarget } from '../../../api/milestones';
 import { offersPause, offersUnpause } from '../page/pause/pauseOffer';
 import { RowPauseDialog } from '../page/pause/RowPauseDialog';
+import { useMilestoneArchiveDialog } from '../archive/useMilestoneArchiveDialog';
 import { HEADER_GRID, MilestoneRow, type MilestoneRowDrag } from './MilestoneRow';
 import { RowMoveMenu, type RowMenuAction } from './RowMoveMenu';
 import { dragRankTarget, menuRankTarget } from './rankMoves';
@@ -41,8 +47,10 @@ export interface MilestoneListProps {
   /** False for a read-only visitor: no drag handles, no ⋯ menus. */
   canWrite: boolean;
   onMove: (item: MilestoneListItem, target: MilestoneRankTarget) => void;
-  /** Read the list again after a row's pause or unpause (spec-592 t-9). */
+  /** Read the list again after a row's pause or unpause (spec-592 t-9), or its archive (spec-599). */
   onChanged?: () => void;
+  /** spec-599: a row was archived (after the dialog closed); its handle. */
+  onArchived?: (handle: string) => void;
 }
 
 /** Gap `i` is above row `i`, gap `i + 1` below it. A drag with no pointer position reads as the lower half. */
@@ -51,12 +59,28 @@ function gapOf(e: DragEvent<HTMLElement>, i: number): number {
   return typeof e.clientY === 'number' && e.clientY < rect.top + rect.height / 2 ? i : i + 1;
 }
 
-export function MilestoneList({ items, canWrite, onMove, onChanged }: MilestoneListProps) {
+/** spec-599 dec-4: the Archive dialog's words come from the row's own counts. */
+function archiveSubject(item: MilestoneListItem) {
+  return {
+    handle: item.handle,
+    title: item.title,
+    stage: item.stage,
+    tag: item.tag,
+    specCount: item.specCounts.total,
+    specsNotDone: item.specCounts.total - item.specCounts.done,
+  };
+}
+
+export function MilestoneList({ items, canWrite, onMove, onChanged, onArchived }: MilestoneListProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const followHandle = useRef<string | null>(null);
   const [pausing, setPausing] = useState<{ mode: MilestonePauseMode; item: MilestoneListItem } | null>(null);
+  const archive = useMilestoneArchiveDialog(
+    () => onChanged?.(),
+    ({ request }) => onArchived?.(request.milestone.handle),
+  );
 
   useLayoutEffect(() => {
     const handle = followHandle.current;
@@ -144,12 +168,17 @@ export function MilestoneList({ items, canWrite, onMove, onChanged }: MilestoneL
     return [];
   };
 
+  const actionsFor = (item: MilestoneListItem): RowMenuAction[] => [
+    ...pauseActionsFor(item),
+    { id: 'archive', text: 'Archive', onPick: () => archive.open({ mode: 'archive', milestone: archiveSubject(item) }) },
+  ];
+
   const menuFor = (item: MilestoneListItem, i: number) => (
     <RowMoveMenu
       label={`Actions for ${item.title}`}
       canMoveUp={i > 0}
       canMoveDown={i < items.length - 1}
-      actions={pauseActionsFor(item)}
+      actions={actionsFor(item)}
       onMove={(verb) => {
         const target = menuRankTarget(items, i, verb);
         if (!target) return;
@@ -208,6 +237,7 @@ export function MilestoneList({ items, canWrite, onMove, onChanged }: MilestoneL
           }}
         />
       )}
+      {archive.dialog}
     </div>
   );
 }
