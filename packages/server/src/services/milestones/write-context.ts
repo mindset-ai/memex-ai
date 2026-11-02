@@ -106,7 +106,9 @@ export async function lockMilestone(tx: Tx, memexId: string, handle: string): Pr
  * (its ACs and acceptance, evidence, Specs joining, stage, rank, order). Called on the
  * milestone as read under its row lock, before the first write (std-53: hoisted). `what`
  * names what can't change, e.g. "its ACs". A 409 with MILESTONE_DONE_CODE, so every
- * surface maps it by code; the title, need, people and target stay editable (dec-9).
+ * surface maps it by code; the title, people and target stay editable (dec-9). The need
+ * does NOT: spec-608 dec-4 narrows dec-9, and need-edits.ts refuses every section write on
+ * a Done milestone's need through this same check ("its need"), on every route.
  */
 export function assertNotDone(
   milestone: Pick<LockedMilestone, "handle" | "stage">,
