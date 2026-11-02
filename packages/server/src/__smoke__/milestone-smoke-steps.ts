@@ -223,3 +223,120 @@ export function reasonReplyProblems(text: string, msRef: string, specRef: string
   }
   return problems;
 }
+
+// ── spec-608 t-10: an agent removes an AC in Plan; a need edit after Start needs a reason ──
+
+/**
+ * The AC the smoke adds to the Plan fixture (SMOKE_MILESTONE_TITLE) only to remove it again
+ * with `milestone(verb: 'remove-ac')`, which an agent may do in Plan (dec-1). A removal is
+ * final and its ac-N is never reused, so each run leaves one removed AC on the fixture (the
+ * cost of proving the write path on the deployed image, as spec-593's scope rows are). The
+ * removed ones are listed after the active ACs, so `firstAcRef` still names the fixture's own.
+ */
+export const SMOKE_REMOVABLE_AC_STATEMENT = "Post-deploy smoke (spec-608): an AC added only to be removed";
+
+/** The need section the seed puts on the started fixture; the smoke edits it each run. */
+export const SMOKE_NEED_TITLE = "Smoke need (spec-608)";
+
+/**
+ * The two texts the smoke swaps the need section between, so every run is a real edit
+ * (the section's text changes) and the section never grows. The seed writes the first.
+ */
+export const SMOKE_NEED_TEXTS = [
+  "The post-deploy smoke edits this section to prove a need edit after Start asks for a reason.",
+  "The post-deploy smoke edited this section to prove a need edit after Start asks for a reason.",
+] as const;
+
+/** The reason the smoke gives the need edit: plain text, the same every run. */
+export const SMOKE_NEED_REASON = "Post-deploy smoke (spec-608): the need edit is answered by its section";
+
+/** Why the spec-608 need smoke skips: the started fixture has no need section yet. */
+export const SMOKE_NEED_SKIP =
+  `skips loudly: run seed-smoke.ts to provision the need section "${SMOKE_NEED_TITLE}" on "${SMOKE_STARTED_MILESTONE_TITLE}"`;
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/** The AC ref a `milestone(verb: 'ac')` add reply leads with (`ref: <ac> added [active] "…"`), or null. */
+export function addedAcRef(text: string, milestoneRef: string, statement: string): string | null {
+  const m = new RegExp(String.raw`^ref: (${escapeRe(milestoneRef)}\/acs\/ac-\d+) added \[active\] "(.*)"$`).exec(firstLine(text));
+  return m && m[2] === statement ? m[1] : null;
+}
+
+/**
+ * What is wrong with the reply to `milestone(verb: 'remove-ac')` on `acRef` in Plan (no
+ * reason), or []: it leads with `ref: <ac> removed "<statement>".` and says the AC no
+ * longer counts toward Done.
+ */
+export function removeAcReplyProblems(text: string, acRef: string, statement: string): string[] {
+  const problems: string[] = [];
+  const head = firstLine(text);
+  if (head !== `ref: ${acRef} removed "${statement}".`) problems.push(`unexpected first line: ${JSON.stringify(head)}`);
+  if (!text.includes("It no longer counts toward Done.")) problems.push("the reply does not say the AC no longer counts toward Done");
+  return problems;
+}
+
+/**
+ * What is wrong with `get` on the milestone after `acRef` was removed, or []: the AC is
+ * listed under "Removed milestone ACs (n), not counted:" as `[removed]`, and no longer as
+ * an active AC.
+ */
+export function removedAcProblems(getText: string, acRef: string, statement: string): string[] {
+  const lines = getText.split("\n");
+  const problems: string[] = [];
+  const head = lines.findIndex((l) => /^Removed milestone ACs \(\d+\), not counted:$/.test(l));
+  if (head < 0) problems.push('the read has no "Removed milestone ACs" block');
+  const removed = lines.findIndex((l) => l.startsWith(`- ref: ${acRef} [removed] "${statement}" · `));
+  if (removed < 0 || removed < head) problems.push(`the Removed block does not list ${acRef}`);
+  if (lines.some((l) => l.startsWith(`- ref: ${acRef} [active]`))) problems.push(`${acRef} is still listed as active`);
+  return problems;
+}
+
+/** The need section `title` as `get` lists it under "Need (n sections):": its ref and text, or null. */
+export function needSectionOf(getText: string, title: string): { ref: string; content: string } | null {
+  const lines = getText.split("\n");
+  const at = lines.findIndex((l) => new RegExp(String.raw`^- ref: ${REF}\/milestones\/ms-\d+\/sections\/s-\d+ ${escapeRe(title)}$`).test(l));
+  if (at < 0) return null;
+  const ref = /^- ref: (\S+) /.exec(lines[at])![1];
+  return { ref, content: lines[at + 1] ?? "" };
+}
+
+/** The other of the two smoke texts: the one the section does not hold now. */
+export function nextNeedText(current: string): string {
+  return current === SMOKE_NEED_TEXTS[0] ? SMOKE_NEED_TEXTS[1] : SMOKE_NEED_TEXTS[0];
+}
+
+/**
+ * What is wrong with `get` while the need edit is the one change needing a reason, or []:
+ * "Needs a reason (1):" lists `need section "<title>" was edited` with the section's ref.
+ */
+export function needEditPendingProblems(getText: string, sectionRef: string, title: string): string[] {
+  const problems: string[] = [];
+  if (pendingCountOf(getText) !== 1) problems.push(`expected "Needs a reason (1):", read ${pendingCountOf(getText)}`);
+  const line = getText.split("\n").find((l) => l.startsWith(`- need section "${title}" was edited · by `));
+  if (!line) problems.push(`the block does not list need section "${title}" as edited`);
+  else if (!line.endsWith(` · ref: ${sectionRef}`)) problems.push(`the line does not name ${sectionRef}: ${JSON.stringify(line)}`);
+  return problems;
+}
+
+/**
+ * What is wrong with the reply to `milestone(verb: 'reason', ref, section, reason)` on the
+ * need edit, or []: it leads with `ref: <ms> reason given: need section "<title>" was
+ * edited (ref: <section>) · reason: "<reason>"` and ends "Nothing else on ms-N needs a reason."
+ */
+export function needReasonReplyProblems(
+  text: string,
+  msRef: string,
+  sectionRef: string,
+  title: string,
+  reason: string,
+): string[] {
+  const lines = splitToolResult(text).body.trimEnd().split("\n");
+  const handle = msRef.split("/").at(-1) ?? "";
+  const problems: string[] = [];
+  const head = `ref: ${msRef} reason given: need section "${title}" was edited (ref: ${sectionRef}) · reason: "${reason}"`;
+  if (!(lines[0] ?? "").startsWith(head)) problems.push(`unexpected first line: ${JSON.stringify(lines[0] ?? "")}`);
+  if (lines.at(-1) !== `Nothing else on ${handle} needs a reason.`) {
+    problems.push(`unexpected last line: ${JSON.stringify(lines.at(-1) ?? "")}`);
+  }
+  return problems;
+}
