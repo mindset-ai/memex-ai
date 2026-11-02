@@ -258,6 +258,13 @@ export const AC_REMOVAL_NEEDS_REASON_CODE = 'ac_removal_needs_reason';
  */
 export const AC_ALREADY_REMOVED_CODE = 'ac_already_removed';
 
+/**
+ * spec-608 t-1 (issue-1, dec-1): the code accepting a milestone AC, or withdrawing its
+ * acceptance, is refused with (a 409) while the milestone is still in Plan. Acceptance
+ * opens at Start: In progress and Sign off accept; Done is MILESTONE_DONE_CODE.
+ */
+export const MILESTONE_NOT_STARTED_CODE = 'milestone_not_started';
+
 /** A Spec as the Done record names it: id, handle and title, as they stood at Mark done. */
 export interface DoneRecordSpec {
   id: string;
