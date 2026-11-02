@@ -129,6 +129,8 @@ export type TagMilestone =
 /** A catalogue tag plus how many Specs currently carry it (spec-418 t-5). Mirrors
  *  the server's TagWithCount — the extra fields the Manage-tags surface needs. */
 export interface TagWithCount extends Tag {
+  /** spec-599: set when the tag is archived (Manage tags lists archived tags too). */
+  archivedAt?: string | null;
   assignedCount: number;
   /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
   milestone: TagMilestone | null;
@@ -261,18 +263,18 @@ export async function renameCatalogueTag(tagId: string, input: TagInput): Promis
   return res.json();
 }
 
-/** The blast radius a delete removed — the tag was unlinked from `affectedDocIds`. */
+/** What a delete removed. `affectedDocIds` is always empty since spec-599 dec-3: only a
+ *  tag no Spec carries is deleted. */
 export interface DeletedTagResult {
   removed: number;
   affectedDocIds: string[];
 }
 
 /**
- * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. The FK cascade
- * unlinks it from every Spec; the Specs themselves are untouched. Blocks only a tag
- * bound to a milestone (spec-590 ac-30). Returns the blast radius
- * `{ removed, affectedDocIds }` so the caller can name the post-delete confirmation
- * ("Deleted '…' from N Specs", ac-36).
+ * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. Only a tag no Spec
+ * carries and no milestone holds is deleted (spec-599 dec-3). A tag Specs carry is refused
+ * with code TAG_CARRIED_BY_SPECS (archive it instead), and a tag bound to a milestone with
+ * TAG_MILESTONE_BOUND (spec-590 ac-30).
  *
  * A non-2xx throws ApiError(status, the server's plain reason, its code) — spec-590
  * t-37: the page tells a milestone binding (isTagMilestoneBound) from a failure worth

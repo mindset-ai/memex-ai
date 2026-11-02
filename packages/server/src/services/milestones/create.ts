@@ -51,7 +51,7 @@ import { isUuid } from "../shared/identifiers.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { assertMembers, normaliseOwner, normaliseUserIds } from "./people.js";
 import { validateTargetDate, validateTitle } from "./input.js";
-import { validateTagInput } from "../tags.js";
+import { archivedTagNameReserved, archivedTagNotBindable, validateTagInput } from "../tags.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import { eventRow, lockMilestoneRank, resolveWriteActor, type Tx } from "./write-context.js";
 
@@ -108,14 +108,19 @@ async function tagGroupOf(tx: Tx, memexId: string): Promise<string> {
   return row.group;
 }
 
-/** An existing tag a new milestone may bind: in this Memex, in the group, unbound. */
+/** An existing tag a new milestone may bind: in this Memex, in the group, live, unbound.
+ *  spec-599: an archived tag is refused (restore it first). Bound to a live milestone it
+ *  could never be restored (a milestone's tag is restored only with its milestone) nor
+ *  joined (an archived tag is never applied). Read under createMilestone's EXCLUSIVE
+ *  tag-scope lock, which a standalone archive or restore takes SHARED: no race. */
 async function bindableTag(tx: Tx, memexId: string, group: string, tagId: string): Promise<BoundTag> {
   const [tag] = await tx
-    .select({ id: tags.id, scope: tags.scope, value: tags.value })
+    .select({ id: tags.id, scope: tags.scope, value: tags.value, archivedAt: tags.archivedAt })
     .from(tags)
     .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
     .limit(1);
   if (!tag) throw new NotFoundError("Tag not found in this Memex");
+  if (tag.archivedAt) throw archivedTagNotBindable(tag);
   if (tag.scope === null || tag.scope.toLowerCase() !== group.toLowerCase()) {
     throw new ValidationError(
       `A milestone binds a tag in the milestone tag group "${group}"; "${tag.scope ? `${tag.scope}::` : ""}${tag.value}" is not in it.`,
@@ -131,10 +136,11 @@ async function bindableTag(tx: Tx, memexId: string, group: string, tagId: string
   return { id: tag.id, scope: tag.scope, value: tag.value };
 }
 
-/** Refuse a "new" value the group already has, case-insensitively (dec-8's CI identity). */
+/** Refuse a "new" value the group already has, case-insensitively (dec-8's CI identity).
+ *  An archived tag's name is reserved (spec-599 dec-2): the tag service's own refusal. */
 async function assertNewValueFree(tx: Tx, memexId: string, group: string, value: string): Promise<void> {
   const [existing] = await tx
-    .select({ scope: tags.scope, value: tags.value })
+    .select({ scope: tags.scope, value: tags.value, archivedAt: tags.archivedAt })
     .from(tags)
     .where(
       and(
@@ -144,6 +150,7 @@ async function assertNewValueFree(tx: Tx, memexId: string, group: string, value:
       ),
     )
     .limit(1);
+  if (existing?.archivedAt) throw archivedTagNameReserved();
   if (existing) {
     throw new ValidationError(
       `The tag "${existing.scope}::${existing.value}" already exists. Choose it as an existing tag instead.`,

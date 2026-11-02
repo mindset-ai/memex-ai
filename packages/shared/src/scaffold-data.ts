@@ -1175,7 +1175,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   tag:
     'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
-    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, one tag per call. A tag bound to a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.',
+    'Remove a tag no Spec carries, such as a typo, from the vocabulary. Irreversible, one tag per call. A tag any Spec carries is refused with how many carry it: archive it instead, and those Specs keep it. A tag bound to a milestone is refused, naming the milestone: it is archived with its milestone.',
   section:
     'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   clause:

@@ -844,7 +844,8 @@ docs.post("/:id/tags/remove", async (c) => {
 docs.post("/sections/:sectionId/split", async (c) => {
   const memexId = requireMemexId(c);
   const sectionId = c.req.param("sectionId");
-  const sections = await splitSection(memexId, sectionId);
+  // spec-608: WHO + HOW, so a split of a started milestone's need is recorded (need-edits.ts).
+  const sections = await splitSection(memexId, sectionId, restCtx(c));
   return c.json(sections);
 });
 
