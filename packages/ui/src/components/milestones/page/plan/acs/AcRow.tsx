@@ -15,11 +15,13 @@
 //   accept    Accept on an open AC (AcceptDialog), Withdraw acceptance on an accepted
 //             one: In progress and Sign off (spec-608 t-1, issue-1; was Sign off only).
 //   onEdit    spec-590's statement Edit.
+//   removal   spec-608 t-7: Remove (RemoveAcDialog), in Plan ('optional' reason) and after
+//             Start ('required'); `onRemoved` runs once the removal commits.
 // Done is read-only: the caller passes none of them.
 //
-// spec-608 t-1 (dec-1): the row's actions — Edit, Accept or Withdraw acceptance — sit in
-// its ⋯ menu (AcMenu), not as inline buttons; no actions, no menu. The evidence actions
-// stay on the row.
+// spec-608 t-1 / t-7 (dec-1): the row's actions — Edit, Accept or Withdraw acceptance, and
+// Remove after a rule — sit in its ⋯ menu (AcMenu), not as inline buttons; no actions, no
+// menu. The evidence actions stay on the row.
 //
 // Focus: after an accept the dialog's way back is the menu trigger, but the statement is
 // what changed, so focus moves there instead. A withdrawal runs straight from the menu
@@ -36,6 +38,7 @@ import { AddEvidence } from '../../acceptance/AddEvidence';
 import { CoversDialog, type CoverableSpec } from '../../acceptance/CoversDialog';
 import { EvidenceLines } from '../../acceptance/EvidenceLines';
 import { AcMenu, type AcMenuItem } from './AcMenu';
+import { RemoveAcDialog } from './RemoveAcDialog';
 
 export interface AcRowEvidence {
   /** The milestone's Specs, for the covering-Spec picker. */
@@ -53,6 +56,10 @@ export interface AcRowProps {
   showEvidence?: boolean;
   evidence?: AcRowEvidence;
   accept?: boolean;
+  /** spec-608: Remove, its reason optional (Plan) or required (after Start); omitted, no Remove. */
+  removal?: 'optional' | 'required';
+  /** The removal committed (the caller reloads and places focus: this row is leaving). */
+  onRemoved?: () => void;
 }
 
 const PILL = 'rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
@@ -66,9 +73,11 @@ export function AcRow({
   showEvidence = false,
   evidence,
   accept = false,
+  removal,
+  onRemoved,
 }: AcRowProps) {
   const open = ac.acceptedAt === null;
-  const [dialog, setDialog] = useState<'accept' | 'covers' | null>(null);
+  const [dialog, setDialog] = useState<'accept' | 'covers' | 'remove' | null>(null);
   const [coversDiff, setCoversDiff] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [focusStatement, setFocusStatement] = useState(false);
@@ -98,6 +107,7 @@ export function AcRow({
     ...(onEdit ? [{ label: 'Edit', onSelect: onEdit }] : []),
     ...(accept && open ? [{ label: 'Accept', onSelect: () => setDialog('accept') }] : []),
     ...(accept && !open ? [{ label: 'Withdraw acceptance', onSelect: () => void withdraw() }] : []),
+    ...(removal ? [{ label: 'Remove', danger: true, onSelect: () => setDialog('remove') }] : []),
   ];
 
   // Runs after the dialog has unmounted (and restored focus to its trigger), so it wins.
@@ -183,6 +193,19 @@ export function AcRow({
             setActionError(null);
             setFocusStatement(true);
             onChanged();
+          }}
+        />
+      )}
+      {dialog === 'remove' && removal && (
+        <RemoveAcDialog
+          milestoneHandle={milestoneHandle}
+          acHandle={ac.handle}
+          reasonRequired={removal === 'required'}
+          onClose={close}
+          onStale={onChanged}
+          onRemoved={() => {
+            close();
+            (onRemoved ?? onChanged)();
           }}
         />
       )}

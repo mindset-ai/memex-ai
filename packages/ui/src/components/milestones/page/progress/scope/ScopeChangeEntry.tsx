@@ -14,11 +14,15 @@
 // moved away or was deleted. "Reason needed" and Add reason show only on a change the
 // server marks pending (`needsReason`). A reason given over MCP says it came from a coding
 // agent, read from the reason's own channel (std-34 cl-6) — never an MCP instruction.
+//
+// spec-608 t-7: an AC removal leads with its ac-N in mono ("ac-11 was removed"), with who
+// and the reason under it; a need edit reads "Need edited: <section>" and, while the server
+// marks it pending, "Reason needed" and Add reason, as a Spec's change does.
 
 import { Link } from 'react-router-dom';
 import type { MilestoneHistoryEvent } from '../../../../../api/milestones';
 import { tenantPath } from '../../../../../utils/tenantUrl';
-import { eventText, needsReason, speaksForItself, whenText } from './historyText';
+import { eventText, needsReason, removedAcOf, speaksForItself, whenText } from './historyText';
 
 export interface ScopeChangeEntryProps {
   event: MilestoneHistoryEvent;
@@ -44,8 +48,21 @@ function SpecHandle({ handle, linkable }: { handle: string; linkable: boolean })
   );
 }
 
-/** eventText's words, with the Spec's handle (which leads them) in mono, linked where it can be. */
+/**
+ * eventText's words, with the handle that leads them in mono: a Spec's, linked where it can
+ * be; a removed milestone AC's (spec-608 t-7), plain, as it has no page of its own.
+ */
 function What({ event, text }: { event: MilestoneHistoryEvent; text: string }) {
+  if (event.kind === 'ac_removed') {
+    const ac = removedAcOf(event);
+    if (!text.startsWith(ac)) return <>{text}</>;
+    return (
+      <>
+        <span className="font-mono">{ac}</span>
+        {text.slice(ac.length)}
+      </>
+    );
+  }
   const handle = LEADS_WITH_SPEC.has(event.kind) ? event.specHandle : null;
   if (!handle || !text.startsWith(handle)) return <>{text}</>;
   return (
