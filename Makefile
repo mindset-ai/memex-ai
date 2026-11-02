@@ -58,7 +58,7 @@ SHELL := /bin/bash
 ## The sub-minute guard battery: no database, no network. This is what replaces
 ## "push and wait for CI" as the tight feedback loop. Everything here is a pure
 ## static check — anything needing Postgres belongs in `make test`.
-check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-node-pins check-comment-citations check-journey-milestone-vocab check-guidance-refs check-isolation lint standards-check
+check: check-url-shape check-portable-surface check-no-detector check-pg-declaration check-package-coverage check-guard-skips check-node-pins check-comment-citations check-journey-milestone-vocab check-guidance-refs check-isolation check-lazy-sdks lint standards-check
 	@test -n "$$(node scripts/ci/workspace-alloc.mjs --all)" || \
 		{ echo "✗ workspace allocator failed or printed nothing — see scripts/ci/workspace-alloc.mjs"; exit 1; }
 	@echo "✓ offline guard battery passed"
@@ -175,6 +175,11 @@ check-guidance-refs:
 ## the @memex/shared suite, because `make check` runs in no CI job.
 check-isolation:
 	node scripts/ci/check-isolation.mjs
+
+## spec-616 t-9 (dec-3 part A, ac-9) — openai, cohere-ai, @slack/web-api and
+## @google-cloud/kms load at first use, never statically. Twin in @memex/shared.
+check-lazy-sdks:
+	node scripts/ci/check-lazy-sdks.mjs
 
 ## Server: unit tests only (mocked, no DB required)
 test-unit:

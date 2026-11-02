@@ -21,7 +21,9 @@
 //   - Explicit "refresh directory" out of v1 scope per §6
 
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { WebClient } from "@slack/web-api";
+// The SDK loads at first use, not at import: this module is reached from the
+// `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
+import type { WebClient } from "@slack/web-api";
 import { db } from "../../../db/connection.js";
 import { slackUserCache, userSlackTokens } from "../../../db/schema.js";
 import { decryptToken } from "./crypto.js";
@@ -102,6 +104,7 @@ export async function resolveSlackUser(
     iv: tokenRow.iv,
     wrappedDek: tokenRow.wrappedDek,
   });
+  const { WebClient } = await import("@slack/web-api");
   const client = new WebClient(accessToken);
   const directory = await listAllSlackUsers(client);
 
