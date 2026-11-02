@@ -27,7 +27,7 @@ vi.mock('../api/milestones', async (importOriginal) => {
   return {
     ...actual,
     ...api,
-    fetchMilestoneList: async () => ({ stage: null, items: await listItems(), doneCount: 0 }),
+    fetchMilestoneList: async () => ({ stage: null, items: await listItems(), doneCount: 0, archivedCount: 0 }),
   };
 });
 

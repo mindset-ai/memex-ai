@@ -8,9 +8,9 @@
 // the next open reads it again. `refresh()` is the page's own act (a row archived or
 // restored here): read now when open, else mark stale, so the echo is not relied on.
 //
-// The tab's count is this listing's length, so "Archived · n" shows once the tab has been
-// opened. The Priorities reply carries no archived count (unlike doneCount), and reading the
-// whole archived listing on every page load to count it would grow with the archive.
+// The tab's count is not this listing's: it is the Priorities reply's archivedCount, as
+// "Done · n" is doneCount, so the page loads with one request and never reads the whole
+// archived listing (which only grows) just to count it.
 //
 // Lives under components/milestones/, never hooks/ (the spec-582 vocabulary guard).
 

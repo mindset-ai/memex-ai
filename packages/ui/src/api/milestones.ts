@@ -221,6 +221,8 @@ export interface MilestoneList {
   /** Priority order; for `done`, newest first. */
   items: MilestoneListItem[];
   doneCount: number;
+  /** spec-599 t-4: archived milestones in the Memex, whatever the listing (the Archived tab's n). */
+  archivedCount: number;
 }
 
 export interface MilestoneSection {
@@ -633,8 +635,13 @@ function sendOnce<T>(url: string, method: Exclude<Method, 'GET'>, body?: unknown
  */
 export async function fetchMilestoneList(stage?: MilestoneStage): Promise<MilestoneList> {
   const url = stage ? `${base()}?${new URLSearchParams({ stage })}` : base();
-  const out = await send<{ milestones: MilestoneListItem[]; stage: MilestoneStage | null; doneCount: number }>(url, 'GET');
-  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
+  const out = await send<{
+    milestones: MilestoneListItem[];
+    stage: MilestoneStage | null;
+    doneCount: number;
+    archivedCount: number;
+  }>(url, 'GET');
+  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount, archivedCount: out.archivedCount };
 }
 
 /** spec-599 dec-4: the Archived tab: the Memex's archived milestones, newest first. */

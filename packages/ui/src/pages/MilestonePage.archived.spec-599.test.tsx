@@ -161,6 +161,14 @@ describe('spec-599 t-4: an archived milestone opens read-only at its stage', () 
     expect(document.querySelector('[draggable="true"]')).toBeNull();
   });
 
+  it('has no Open on board while archived: an archived tag is a board filter only from Manage Tags (dec-1, ac-9)', async () => {
+    tagAc(AC(9));
+    api.fetchMilestone.mockResolvedValue(archived());
+    renderPage();
+    await screen.findByTestId('milestone-archived-banner');
+    expect(screen.queryByTestId('milestone-open-on-board')).toBeNull();
+  });
+
   it('In progress: the Target tile reads the server words "Archived n days before target" (ac-9)', async () => {
     tagAc(AC(9));
     api.fetchMilestone.mockResolvedValue(archived());
@@ -257,6 +265,22 @@ describe('spec-599 t-4: Restore and Archive from the milestone page', () => {
     expect(screen.getByRole('button', { name: 'Change owner' })).toBeInTheDocument();
     expect(screen.getByTestId('milestone-header-status')).toHaveTextContent('13 days to target');
     expect(screen.getByRole('heading', { level: 1, name: 'Spring launch' })).toHaveFocus();
+    // Live again: Open on board is back.
+    expect(screen.getByTestId('milestone-open-on-board')).toBeInTheDocument();
+  });
+
+  it('Restore on a Done milestone says it comes back on the Done tab (ac-1)', async () => {
+    tagAc(AC(1));
+    const user = userEvent.setup();
+    api.fetchMilestone.mockResolvedValue(
+      archived({ stage: 'done', doneAt: '2026-10-24T09:00:00.000Z', statusText: 'Done 24 Oct 2026', done: milestoneDone() }),
+    );
+    renderPage();
+    await screen.findByTestId('milestone-archived-banner');
+    await user.click(within(banner()).getByRole('button', { name: 'Restore' }));
+    expect(screen.getByTestId('milestone-restore-text')).toHaveTextContent(
+      'It comes back Done, on the Done tab, with its tag milestone::spring-launch.',
+    );
   });
 
   it("archives from the header's ⋯ menu: the Done copy for a Done milestone, then the archived page (ac-1)", async () => {

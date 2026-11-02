@@ -219,7 +219,7 @@ const tab = (name: RegExp | string) => screen.getByRole('tab', { name });
 beforeEach(() => {
   vi.clearAllMocks();
   access.canWrite = true;
-  prioritiesReply = () => ({ stage: null, items: priorities(), doneCount: 2 });
+  prioritiesReply = () => ({ stage: null, items: priorities(), doneCount: 2, archivedCount: 0 });
   doneReply = () => ({ stage: 'done', items: doneList(), doneCount: 2 });
   api.fetchMilestoneList.mockImplementation(async (stage?: string) =>
     stage === 'done' ? doneReply() : prioritiesReply(),
@@ -235,7 +235,7 @@ describe('spec-591 t-13: the Priorities and Done tabs', () => {
     expect(await screen.findByRole('tab', { name: 'Done · 2' })).toBeInTheDocument();
     const list = screen.getByRole('tablist');
     // spec-599 t-4: the Archived tab follows Done; its count shows once it is opened.
-    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Priorities', 'Done · 2', 'Archived']);
+    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Priorities', 'Done · 2', 'Archived · 0']);
     expect(tab('Priorities')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Done · 2')).toHaveAttribute('aria-selected', 'false');
     expect(api.fetchMilestoneList).toHaveBeenCalledTimes(1);
@@ -279,7 +279,7 @@ describe('spec-591 t-13: the Priorities and Done tabs', () => {
 
   it('shows "No milestones are done yet." when none are (ac-25)', async () => {
     tagAc(AC(25));
-    prioritiesReply = () => ({ stage: null, items: priorities(), doneCount: 0 });
+    prioritiesReply = () => ({ stage: null, items: priorities(), doneCount: 0, archivedCount: 0 });
     doneReply = () => ({ stage: 'done', items: [], doneCount: 0 });
     renderPage('/milestones?tab=done');
     expect(await screen.findByText('No milestones are done yet.')).toBeInTheDocument();
@@ -289,7 +289,7 @@ describe('spec-591 t-13: the Priorities and Done tabs', () => {
 
   it('offers + New milestone in the header on the Done tab, even with no live milestones (ac-25)', async () => {
     tagAc(AC(25));
-    prioritiesReply = () => ({ stage: null, items: [], doneCount: 2 });
+    prioritiesReply = () => ({ stage: null, items: [], doneCount: 2, archivedCount: 0 });
     renderPage('/milestones?tab=done');
     await screen.findAllByTestId('done-milestone-row');
     const header = screen.getByTestId('page-header');

@@ -169,11 +169,12 @@ beforeEach(() => {
     stage: null,
     items: [item(1, { title: 'Northwind launch' }), item(2, { title: 'Harbour billing', stage: 'plan' })],
     doneCount: 1,
+    archivedCount: 3,
   });
   archivedReply = archivedList;
   api.fetchMilestoneList.mockImplementation(async (stage?: string) =>
     stage === 'done'
-      ? { stage: 'done', items: [item(5, { title: 'Lantern payouts', stage: 'done' })], doneCount: 1 }
+      ? { stage: 'done', items: [item(5, { title: 'Lantern payouts', stage: 'done' })], doneCount: 1, archivedCount: 3 }
       : prioritiesReply(),
   );
   api.fetchArchivedMilestones.mockImplementation(async () => archivedReply());
@@ -182,17 +183,18 @@ beforeEach(() => {
 // ── the tab ─────────────────────────────────────────────────────────────────
 
 describe('spec-599 t-4: the Archived tab', () => {
-  it('sits beside Priorities and Done, and reads "Archived · n" once the archived listing is read (ac-9)', async () => {
+  it('sits beside Priorities and Done, reading "Archived · n" from the Priorities reply on first load (ac-9)', async () => {
     tagAc(AC(9));
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('tab', { name: 'Done · 1' });
     const tabs = within(screen.getByRole('tablist')).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Priorities', 'Done · 1', 'Archived']);
-    // Nothing is fetched for the Archived tab until it is opened (one request on load).
+    expect(tabs.map((t) => t.textContent)).toEqual(['Priorities', 'Done · 1', 'Archived · 3']);
+    // The count is the Priorities reply's: nothing is fetched for the tab until it is opened.
     expect(api.fetchArchivedMilestones).not.toHaveBeenCalled();
+    expect(api.fetchMilestoneList).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('tab', { name: 'Archived' }));
+    await user.click(screen.getByRole('tab', { name: 'Archived · 3' }));
     expect(await screen.findByRole('tab', { name: 'Archived · 3' })).toHaveAttribute('aria-selected', 'true');
     expect(api.fetchArchivedMilestones).toHaveBeenCalledTimes(1);
   });
@@ -270,6 +272,7 @@ describe('spec-599 t-4: the Archived tab', () => {
   it('says so when nothing is archived', async () => {
     tagAc(AC(9));
     archivedReply = () => [];
+    prioritiesReply = () => ({ stage: null, items: [item(1)], doneCount: 1, archivedCount: 0 });
     renderPage('/milestones?tab=archived');
     expect(await screen.findByText('No milestones are archived.')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Archived · 0' })).toBeInTheDocument();
@@ -355,6 +358,25 @@ describe('spec-599 t-4: Restore from the Archived tab', () => {
     expect(api.fetchMilestoneList.mock.calls.filter(([stage]) => stage === undefined).length).toBeGreaterThan(1);
   });
 
+  it('a Done milestone comes back on the Done tab, and the dialog says so (ac-1)', async () => {
+    tagAc(AC(1));
+    const user = userEvent.setup();
+    api.restoreMilestone.mockResolvedValueOnce({ id: 'id-3', handle: 'ms-3', stage: 'done', rankKey: 'z', position: null, tagId: 'tag-3' });
+    renderPage('/milestones?tab=archived');
+    await within(archivedPanel()).findAllByTestId('archived-milestone-row');
+    await user.click(screen.getByRole('button', { name: 'Restore Board refresh' }));
+    const dialog = screen.getByRole('dialog', { name: 'Restore ms-3: Board refresh' });
+    expect(within(dialog).getByTestId('milestone-restore-text')).toHaveTextContent(
+      'It comes back Done, on the Done tab, with its tag milestone::a3.',
+    );
+    await user.type(within(dialog).getByLabelText('Reason'), 'Needed for the audit');
+    await user.click(within(dialog).getByRole('button', { name: 'Restore milestone' }));
+    expect(api.restoreMilestone).toHaveBeenCalledWith('ms-3', 'Needed for the audit');
+    await waitFor(() =>
+      expect(screen.getByTestId('milestones-announcer')).toHaveTextContent('ms-3 restored. It is on the Done tab.'),
+    );
+  });
+
   it('shows a refusal in the server words and keeps what was typed (ac-1)', async () => {
     tagAc(AC(1));
     const user = userEvent.setup();
@@ -394,7 +416,12 @@ describe("spec-599 t-4: Archive from a Priorities row's ⋯ menu", () => {
       "2 of its 4 Specs aren't Done. They stay on the board in their phase.",
     );
 
-    prioritiesReply = () => ({ stage: null, items: [item(2, { title: 'Harbour billing', stage: 'plan' })], doneCount: 1 });
+    prioritiesReply = () => ({
+      stage: null,
+      items: [item(2, { title: 'Harbour billing', stage: 'plan' })],
+      doneCount: 1,
+      archivedCount: 4,
+    });
     await user.type(within(dialog).getByLabelText('Reason'), 'Superseded');
     await user.click(within(dialog).getByRole('button', { name: 'Archive milestone' }));
     expect(api.archiveMilestone).toHaveBeenCalledWith('ms-1', 'Superseded');
@@ -402,6 +429,8 @@ describe("spec-599 t-4: Archive from a Priorities row's ⋯ menu", () => {
     await waitFor(() => expect(screen.getAllByTestId('milestone-row')).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('tabpanel', { name: 'Priorities' })).toHaveFocus());
     expect(screen.getByTestId('milestones-announcer')).toHaveTextContent('ms-1 archived. It is on the Archived tab.');
+    // The tab's n follows the re-read Priorities reply.
+    expect(screen.getByRole('tab', { name: 'Archived · 4' })).toBeInTheDocument();
   });
 
   it('archives a Plan milestone too: any stage (ac-1)', async () => {

@@ -70,8 +70,13 @@ export function archiveNotDoneText(m: ArchiveSubject): string | null {
     : `${n} of its ${specs(m.specCount)} aren't Done. They stay on the board in their phase.`;
 }
 
-/** "It comes back [stage], at the bottom of the Milestones list, with its tag [tag]." (dec-5) */
+/**
+ * "It comes back [stage], at the bottom of the Milestones list, with its tag [tag]." (dec-5).
+ * A Done milestone is not ranked: it comes back to the Done tab, and says so (the
+ * orchestrator's call, 2026-11-02, recorded in dec-4).
+ */
 export function restoreText(m: RestoreSubject): string {
+  if (m.stage === 'done') return `It comes back Done, on the Done tab, with its tag ${tagText(m.tag)}.`;
   return `It comes back ${stageLabel(m.stage)}, at the bottom of the Milestones list, with its tag ${tagText(m.tag)}.`;
 }
 

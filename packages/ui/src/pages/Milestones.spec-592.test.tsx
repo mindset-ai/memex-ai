@@ -149,7 +149,7 @@ beforeEach(() => {
   // Every test owns its rank reply: a write that never settles, so the optimistic order stays on screen (std-37).
   api.rankMilestone.mockReturnValue(new Promise(() => {}));
   api.fetchMilestoneList.mockImplementation(
-    async (): Promise<MilestoneList> => ({ stage: null, items: priorities(), doneCount: 0 }),
+    async (): Promise<MilestoneList> => ({ stage: null, items: priorities(), doneCount: 0, archivedCount: 0 }),
   );
 });
 

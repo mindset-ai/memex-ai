@@ -37,8 +37,8 @@
 //
 // spec-599 t-4 (dec-4; ac-9, ac-1, ac-4): a third tab, "Archived · n", with no intro text:
 // ArchivedList, fetched only once the tab is open (useArchivedMilestones), `?tab=archived`.
-// Its n is the listing's length, so until the tab is first opened it reads "Archived"
-// (the Priorities reply counts Done milestones but not archived ones). A Priorities row's ⋯
+// Its n is the Priorities reply's archivedCount, counted in the same statement as doneCount,
+// so the page still loads with one request. A Priorities row's ⋯
 // menu archives (MilestoneList); an Archived row restores. After either act both lists are
 // read again, the announcer says where the milestone went, and focus moves to the panel the
 // row left, since its row and the button that opened the dialog are gone.
@@ -76,9 +76,9 @@ function doneTabLabel(state: MilestoneListState): string {
   return state.status === 'ready' ? `Done · ${state.doneCount}` : 'Done';
 }
 
-/** spec-599: "Archived · n" once the archived listing is read; "Archived" until then. */
-function archivedTabLabel(state: ArchivedMilestones['state']): string {
-  return state.status === 'ready' ? `Archived · ${state.items.length}` : 'Archived';
+/** spec-599: "Archived · n", n from the Priorities reply as Done's is; "Archived" until it is read. */
+function archivedTabLabel(state: MilestoneListState): string {
+  return state.status === 'ready' ? `Archived · ${state.archivedCount}` : 'Archived';
 }
 
 /** The tab in the URL (`?tab=done`, `?tab=archived`); anything else is Priorities. */
@@ -256,7 +256,7 @@ export function Milestones() {
 
       <MilestonesTabs
         tab={tab}
-        labels={{ priorities: 'Priorities', done: doneTabLabel(state), archived: archivedTabLabel(archived.state) }}
+        labels={{ priorities: 'Priorities', done: doneTabLabel(state), archived: archivedTabLabel(state) }}
         onSelect={selectTab}
       />
 

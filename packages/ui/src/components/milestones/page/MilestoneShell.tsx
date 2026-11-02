@@ -36,6 +36,7 @@
 // editing off: every view and the header get `canWrite` false, whatever the visitor's
 // access, and the Archived banner sits above the header with Restore (offered on the
 // visitor's own access). The stage bar is unchanged, so it still opens every stage reached.
+// No Open on board while archived (dec-1).
 // After an archive from the header the banner takes focus when it appears.
 
 import { useMemo, useState } from 'react';
@@ -75,16 +76,22 @@ export interface MilestoneShellProps {
 const SECONDARY_BUTTON =
   'inline-flex items-center rounded-lg bg-btn-secondary px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-btn-secondary-hover';
 
+/**
+ * spec-599 t-4 (dec-1): none while archived. An archived tag is offered as a board filter
+ * only from Manage Tags' Archived section, so the archived page has no Open on board.
+ */
 function useOpenOnBoard(milestone: MilestoneDetail) {
   const href = boardUrlForTag(milestone.tag);
+  const archived = Boolean(milestone.archived);
   // Memoised on the href: the header slot re-renders its sink for every new element.
   const action = useMemo(
-    () => (
-      <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
-        Open on board
-      </Link>
-    ),
-    [href],
+    () =>
+      archived ? null : (
+        <Link to={href} data-testid="milestone-open-on-board" className={SECONDARY_BUTTON}>
+          Open on board
+        </Link>
+      ),
+    [href, archived],
   );
   useHeaderSlot(action);
 }
