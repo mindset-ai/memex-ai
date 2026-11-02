@@ -13,8 +13,9 @@
 // spec-591 t-12 — acceptance and evidence, switched on by `stage` (additive props; with no
 // stage the rows are spec-590's Plan rows, unchanged: no evidence lines, no new actions):
 //   stage          the milestone's stage. Before Done a writer gets "Covered by · Edit",
-//                  "+ Add evidence" and Remove on their own notes; in Sign off also
-//                  "Review and accept" / Withdraw per AC and, with more than one AC open,
+//                  "+ Add evidence" and Remove on their own notes; in In progress and
+//                  Sign off also Accept / Withdraw acceptance on each row's ⋯ menu
+//                  (spec-608 t-1), and in Sign off, with more than one AC open,
 //                  "Review and accept n ACs". Done is read-only (no add or edit either).
 //   specs          the milestone's Specs, which the covering-Spec picker offers.
 //   currentUserId  the signed-in person (useAuth().user.id), so Remove shows only on
@@ -85,10 +86,14 @@ export function MilestoneAcs({
   const editStatements = canWrite && !done;
   const evidence: AcRowEvidence | undefined =
     stage !== undefined && !done && canWrite ? { specs, currentUserId } : undefined;
-  const accept = canWrite && stage === 'sign_off';
+  // spec-608 t-1 (issue-1, dec-1): accepting is offered in In progress as well as Sign off,
+  // from each row's ⋯ menu. Never in Plan; Done is read-only.
+  const accept = canWrite && (stage === 'in_progress' || stage === 'sign_off');
   const openCount = acs.filter((ac) => ac.acceptedAt === null).length;
   const helper = stage === 'sign_off' || done ? SIGN_OFF_HELPER : HELPER;
-  const reviewAll = accept && openCount > 1;
+  // "Review and accept n ACs" stays a Sign off act (the prototype draws no bulk accept in
+  // In progress); each AC is still acceptable on its own there.
+  const reviewAll = canWrite && stage === 'sign_off' && openCount > 1;
   const sectionRef = useRef<HTMLElement>(null);
   const [refocus, setRefocus] = useState(false);
   // Closing "Review and accept n ACs" after it accepted all but one takes its button

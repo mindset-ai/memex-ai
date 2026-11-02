@@ -183,7 +183,7 @@ describe('spec-591 — Milestone acceptance in In progress', () => {
     expect(within(acs).getByRole('button', { name: 'Covered by · Edit (ac-1)' })).toBeInTheDocument();
     expect(within(acs).getByRole('button', { name: '+ Add evidence: a note, links welcome (ac-1)' })).toBeInTheDocument();
     expect(within(acs).getByRole('button', { name: 'Remove your note on ac-1' })).toBeInTheDocument();
-    // Accepting is Sign off's.
+    // Accepting each AC is on its row's ⋯ menu (spec-608 t-1); the bulk review is Sign off's.
     expect(within(acs).queryByRole('button', { name: /Review and accept/ })).toBeNull();
   });
 
