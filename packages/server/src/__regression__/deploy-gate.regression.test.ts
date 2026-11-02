@@ -150,6 +150,38 @@ describe("spec-395 deploy gate — pure logic (classifyRuns / runsPath / pollVer
     expect(p).toContain("/repos/o/r/actions/workflows/test.yml/runs");
     expect(p).toContain("branch=develop");
     expect(p).toContain("head_sha=abc123");
+    // No event unless asked: the int-deploy check must still see a manual
+    // (workflow_dispatch) redeploy of deploy.yml.
+    expect(p).not.toContain("event=");
+    expect(runsPath("o/r", "test.yml", "develop", "abc123", "push")).toContain("event=push");
+  });
+
+  // spec-616 (draft gate): a develop→main release PR's `test` run also carries
+  // branch=develop and the develop tip's SHA. As a draft it skips the heavy jobs and
+  // concludes "success" in ~2 min, so a gate reading every run would deploy on it,
+  // ahead of (or over) the push run that actually tested the SHA.
+  it("spec-616: gate 1 reads only PUSH runs of the test workflow; the int-deploy check reads every event", async () => {
+    tagAc(AC4);
+    tagAc("mindset-prod/memex-building-itself/specs/spec-616/acs/ac-15");
+    const calls: Array<{ workflowFile: string; event?: string }> = [];
+    const fr = async (q: { workflowFile: string; branch: string; sha: string; event?: string }) => {
+      calls.push({ workflowFile: q.workflowFile, event: q.event });
+      return [{ status: "completed", conclusion: "success", run_number: 1 }];
+    };
+    const code = await runGate(
+      {
+        GITHUB_REPOSITORY: "mindset-ai/memex-ai",
+        GITHUB_SHA: "0123456789abcdef0123456789abcdef01234567",
+        GITHUB_REF_NAME: "main",
+        GH_TOKEN: "x",
+        GATE_POLL_TIMEOUT_S: "0",
+        GATE_POLL_INTERVAL_S: "0",
+      },
+      { fetchRunsImpl: fr, fetchCommitParentsImpl: async () => ["base", "dev"] },
+    );
+    expect(code).toBe(0);
+    expect(calls.find((c) => c.workflowFile === "test.yml")?.event).toBe("push");
+    expect(calls.find((c) => c.workflowFile === "deploy.yml")?.event).toBeUndefined();
   });
 
   it("ac-4: intCheckSha picks the develop-side parent (2nd parent) for a merge commit, else the commit itself", () => {

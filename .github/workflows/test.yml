@@ -23,6 +23,11 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+    # Draft PRs skip the heavy jobs (`if: ...draft != true` below). Without
+    # `ready_for_review` here, marking a draft ready triggers NO run: the draft-era
+    # run stays on the head SHA, its skipped required checks count as passing, and
+    # the PR merges with the suite never having run.
+    types: [opened, synchronize, reopened, ready_for_review]
   # Nightly perf run (see `perf` job below). Also triggerable manually from the Actions
   # tab via workflow_dispatch when investigating concurrency regressions.
   schedule:
@@ -52,6 +57,7 @@ jobs:
   # checkThresholds against its OWN partial ~1/3 coverage and exit 1. So shards are
   # collect-only (thresholds 0); the merge job is the SOLE place the real gate fires.
   server:
+    if: github.event.pull_request.draft != true # heavy tier: skipped on draft PRs
     strategy:
       fail-fast: false
       matrix:
@@ -168,6 +174,7 @@ jobs:
   # above runs as the owner and never exercises this path. Its global-setup
   # enables LOGIN on memex_app in the ephemeral CI cluster only.
   server-rls:
+    if: github.event.pull_request.draft != true # heavy tier: skipped on draft PRs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -210,7 +217,8 @@ jobs:
   # missing blob fails the gate rather than passing on partial coverage.
   server-result:
     needs: [server]
-    if: always()
+    # Skipped with its shards on a draft; otherwise it reads their skip as a failure.
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -348,6 +356,7 @@ jobs:
   # that A-side gate re-baseline. spec-394 still ships item 2 (the template-DB
   # composite action) which speeds the already-sharded server + e2e tiers.
   ui:
+    if: github.event.pull_request.draft != true # heavy tier: skipped on draft PRs
     runs-on: ubuntu-latest
     # 20, not 10, and the asymmetry it corrects is the point: `server` runs across THREE
     # shards at 15 minutes each (25 since 2026-10-30), `e2e` across three — and `ui` is a SINGLE job running the
@@ -548,6 +557,7 @@ jobs:
   # `db:migrate` chains [per std-22]. The fast psql-loop seeding sites are left
   # UNTOUCHED by design (spec-357 dec-3) — they're not the prod path under test.
   migration-applier:
+    if: github.event.pull_request.draft != true # heavy tier: skipped on draft PRs
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -647,11 +657,14 @@ jobs:
   # names — "e2e (1)" etc. — change with the shard count). Flipping that required
   # check on develop + main is a repo-settings action for the owner, not this file.
   e2e:
+    if: github.event.pull_request.draft != true # heavy tier: skipped on draft PRs
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: ubuntu-latest
+    # spec-616: pinned off ubuntu-latest (now 26.04, where Playwright 1.60 cannot
+    # install chromium; only a browser-cache hit hid it). Same 2-vCPU class and price.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -821,7 +834,8 @@ jobs:
   # with the shard count). Green only when every e2e shard is green.
   e2e-result:
     needs: e2e
-    if: always()
+    # Skipped with its shards on a draft; otherwise it reads their skip as a failure.
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 2
     env:
