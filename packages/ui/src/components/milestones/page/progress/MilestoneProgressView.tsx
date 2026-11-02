@@ -25,11 +25,18 @@
 //
 // spec-593 t-5: the "N changes need a reason" banner sits at the very top; its "Show them"
 // is handed to Scope changes (useShowPending).
+//
+// spec-599 t-4 (dec-4): for an ARCHIVED milestone in In progress or Sign off, the Target
+// tile reads the burn-up's server words ("Archived n days before target"), so the view
+// holds the one burn-up read and hands it to both the chart and the tile; a failed read
+// leaves the tile a Try again. Nothing live-only shows while archived (std-34): no reasons
+// banner and no advance strip, since neither can be acted on until a restore.
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { useAuth } from '../../../AuthContext';
 import { MilestoneAcs } from '../plan/acs/MilestoneAcs';
 import { MilestoneBurnupPanel } from './burnup/MilestoneBurnupPanel';
+import { useMilestoneBurnup, type MilestoneBurnupLoad } from './burnup/useMilestoneBurnup';
 import { FactTiles } from './facts/FactTiles';
 import { OriginalPlanLine } from './facts/OriginalPlanLine';
 import { MoveToSignOffStrip } from './MoveToSignOffStrip';
@@ -51,21 +58,36 @@ export interface MilestoneProgressViewProps {
   hold: () => () => void;
 }
 
+/** The archived Target tile: its words once the burn-up is read, or a retry if the read failed. */
+function archivedTarget(load: MilestoneBurnupLoad) {
+  const { state, retry } = load;
+  return {
+    targetText: state.status === 'ready' ? (state.burnup.archived?.targetText ?? null) : null,
+    onRetry: state.status === 'error' ? retry : null,
+  };
+}
+
 export function MilestoneProgressView({ milestone, canWrite, onChanged, hold }: MilestoneProgressViewProps) {
   const placement = usePlacementRefresh(onChanged, hold);
+  const showsBurnup = milestone.stage === 'in_progress';
+  // dec-4: In progress and Sign off: an archive stops the clock, and the tile says how it stood.
+  const archivedTile = Boolean(milestone.archived) && (milestone.stage === 'in_progress' || milestone.stage === 'sign_off');
+  // The milestone object is the read's version: a page refetch re-reads the burn-up.
+  const burnup = useMilestoneBurnup(milestone.handle, milestone, showsBurnup || archivedTile);
+  const archived = Boolean(milestone.archived);
   const { user } = useAuth();
   const show = useShowPending();
   return (
     <div data-testid="milestone-progress-view" className="space-y-6">
-      <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={show.request} />
-      {milestone.stage === 'in_progress' && (
+      {!archived && <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={show.request} />}
+      {milestone.stage === 'in_progress' && !archived && (
         <MoveToSignOffStrip handle={milestone.handle} canWrite={canWrite} onChanged={onChanged} />
       )}
       <div className="space-y-2">
-        <FactTiles facts={milestone.facts} />
+        <FactTiles facts={milestone.facts} archived={archivedTile ? archivedTarget(burnup) : null} />
         <OriginalPlanLine plan={milestone.originalPlan} />
       </div>
-      {milestone.stage === 'in_progress' && <MilestoneBurnupPanel milestone={milestone} />}
+      {showsBurnup && <MilestoneBurnupPanel load={burnup} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-6">
           <OrderOfWork milestone={milestone} canWrite={canWrite} onChanged={placement.reload} hold={placement.hold} />

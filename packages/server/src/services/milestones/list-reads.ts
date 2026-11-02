@@ -195,6 +195,8 @@ export interface MilestoneList {
   items: MilestoneListItem[];
   /** Live (not archived) Done milestones in the Memex, whatever the listing. */
   doneCount: number;
+  /** spec-599 t-4: archived milestones in the Memex, whatever the listing (the Archived tab's n). */
+  archivedCount: number;
 }
 
 export interface MilestoneReadOptions {
@@ -226,6 +228,7 @@ interface DoneCounts {
 
 interface ListRow {
   done_count: number;
+  archived_count: number;
   id: string | null;
   handle: string;
   title: string;
@@ -290,9 +293,9 @@ export async function getMilestoneList(memexId: string, opts: MilestoneListOptio
     memexId,
     async () => (await db.execute(listStatement(memexId, stage))) as unknown as ListRow[],
   );
-  // The Done count comes on every row, and on a lone all-null row when the listing is empty.
+  // The counts come on every row, and on a lone all-null row when the listing is empty.
   const items = rows.filter((r) => r.id !== null).map((r, i) => toListItem(r, i + 1, now));
-  return { stage, items, doneCount: rows[0]?.done_count ?? 0 };
+  return { stage, items, doneCount: rows[0]?.done_count ?? 0, archivedCount: rows[0]?.archived_count ?? 0 };
 }
 
 /** Priorities, or one stage (getMilestoneList's items): the list the spec-590 surfaces read. */
@@ -455,13 +458,20 @@ function stageOrder(stage: MilestoneStage | null): SQL {
 // spec-591: the listing hangs off a one-row count of the Memex's Done milestones, LEFT
 // JOINed, so the count arrives on every row and, when the listing is empty, on one
 // all-null row: one statement either way.
+//
+// spec-599 t-4: the same one-row aggregate also counts the archived milestones (the Archived
+// tab's n), with FILTERs over one pass. The pass is this Memex's milestones rows (reached
+// by milestones_memex_id_rank_key_idx's memex_id prefix) joined to their documents by PK:
+// a count, never the archived rows themselves, so the page still reads in one statement
+// however large the archive grows (std-39).
 function listStatement(memexId: string, stage: MilestoneStage | null) {
   return sql`
-    SELECT c.done_count, l.*
-      FROM (SELECT count(*)::int AS done_count
+    SELECT c.done_count, c.archived_count, l.*
+      FROM (SELECT (count(*) FILTER (WHERE dm.stage = 'done' AND dd.archived_at IS NULL))::int AS done_count,
+                   (count(*) FILTER (WHERE dd.archived_at IS NOT NULL))::int AS archived_count
               FROM milestones dm
               JOIN documents dd ON dd.id = dm.document_id AND dd.memex_id = dm.memex_id
-             WHERE dm.memex_id = ${memexId}::uuid AND dm.stage = 'done' AND dd.archived_at IS NULL) c
+             WHERE dm.memex_id = ${memexId}::uuid) c
       LEFT JOIN LATERAL (
     SELECT d.id, d.handle, d.title, m.rank_key, m.stage, m.target_date::text AS target_date,
            m.started_at, m.done_at, ${DONE_COUNTS} AS done_counts,

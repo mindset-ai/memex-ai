@@ -49,11 +49,20 @@ export function countWords(counts: { inScope: number; reachedVerify: number; don
   };
 }
 
-/** The chart's accessible name: "9 Specs in scope, 7 reached Verify, 5 Done, target 30 Oct". */
-export function burnupSummary(burnup: Pick<MilestoneBurnup, 'current' | 'target' | 'range'>): string {
+/** spec-599 dec-4: the label on an archived milestone's last day, "Archived 30 Oct". */
+export function archivedLabel(day: string, today: string): string {
+  return `Archived ${dayLabel(day, today)}`;
+}
+
+/**
+ * The chart's accessible name: "9 Specs in scope, 7 reached Verify, 5 Done, target 30 Oct",
+ * then ", archived 18 Oct" for an archived milestone (spec-599).
+ */
+export function burnupSummary(burnup: Pick<MilestoneBurnup, 'current' | 'target' | 'range' | 'archived'>): string {
   const words = countWords(burnup.current);
   const target = burnup.target.date ? `, target ${dayLabel(burnup.target.date, burnup.range.today)}` : '';
-  return `${words.scope}, ${words.verify}, ${words.done}${target}`;
+  const archived = burnup.archived ? `, archived ${dayLabel(burnup.archived.date, burnup.range.today)}` : '';
+  return `${words.scope}, ${words.verify}, ${words.done}${target}${archived}`;
 }
 
 /** A tooltip's words: a title line, then one line per fact. */

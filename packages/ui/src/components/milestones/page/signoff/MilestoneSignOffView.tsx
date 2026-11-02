@@ -144,7 +144,10 @@ export function MilestoneSignOffView({ milestone, signOff, canWrite, onChanged, 
 
   return (
     <div ref={focusAfter.rootRef} data-testid="milestone-signoff-view" className="space-y-6">
-      <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={showPending} />
+      {/* spec-599 t-4 (std-34): nothing to act on while archived. */}
+      {!milestone.archived && (
+        <ReasonsBanner count={milestone.pendingReasonCount} stage={milestone.stage} onShow={showPending} />
+      )}
       <SignOffCallout
         milestone={milestone}
         signOff={signOff}

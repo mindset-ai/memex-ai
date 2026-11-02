@@ -16,8 +16,10 @@
 // was missed. Same contract as the Milestones page's list (t-15).
 //
 // STATES. The server's switched-off refusal becomes 'off' (the switched-off page,
-// std-34); an unknown ms-N, one the caller cannot read (std-7), and an ARCHIVED one all
-// read as 'notFound', the ordinary not-found. A failure on the FIRST load is the error
+// std-34); an unknown ms-N and one the caller cannot read (std-7) read as 'notFound', the
+// ordinary not-found. An ARCHIVED milestone is 'ready' like a live one (spec-599 t-4,
+// dec-4): its read carries `archived`, and the shell shows it read-only under the Archived
+// banner. A failure on the FIRST load is the error
 // screen; a failed background refetch keeps the milestone on screen, with what was typed,
 // and reports `refreshError` for a non-blocking note.
 //
@@ -48,10 +50,6 @@ export interface MilestoneDetailLoad {
 export const RELOAD_COALESCE_MS = 300;
 /** The most often a member Spec's change on the Memex stream refetches. */
 export const MEMBER_REFETCH_MS = 1000;
-
-function settledState(milestone: MilestoneDetail): MilestoneDetailState {
-  return milestone.archivedAt ? { status: 'notFound' } : { status: 'ready', milestone, refreshError: null };
-}
 
 function failedState(err: unknown, previous: MilestoneDetailState): MilestoneDetailState {
   if (isMilestonesDisabled(err)) return { status: 'off' };
@@ -101,7 +99,7 @@ export function useMilestoneDetail(handle: string | undefined): MilestoneDetailL
       }
     };
     fetchMilestone(handle)
-      .then((milestone) => settle(() => settledState(milestone)))
+      .then((milestone) => settle(() => ({ status: 'ready', milestone, refreshError: null })))
       .catch((err: unknown) => settle((prev) => failedState(err, prev)));
   }, [handle]);
 

@@ -54,12 +54,30 @@ export interface MilestoneBurnupPause {
   unpausedByName: string | null;
 }
 
+/**
+ * spec-599 dec-4 (ac-19): the archive the series stops at, while the milestone is archived
+ * (services/milestones/burnup-series.ts BurnupArchived), derived on read.
+ */
+export interface MilestoneBurnupArchived {
+  at: string;
+  /** The Archived line's day, YYYY-MM-DD (UTC). */
+  date: string;
+  byName: string | null;
+  reason: string | null;
+  /** Whole UTC days from the archive day to the target: positive before, negative after; null with no target. */
+  daysBeforeTarget: number | null;
+  /** The Target tile's words: "Archived 3 days before target"; null with no target. */
+  targetText: string | null;
+}
+
 export interface MilestoneBurnup {
   handle: string;
   stage: MilestoneStage;
   startedAt: string;
   doneAt: string | null;
   until: string;
+  /** spec-599: the archive the series stops at, while the milestone is archived; null otherwise. */
+  archived: MilestoneBurnupArchived | null;
   /** The x-axis: Start's day → the later of today and the target. */
   range: { start: string; end: string; today: string };
   originalPlan: { date: string; specCount: number; targetDate: string };

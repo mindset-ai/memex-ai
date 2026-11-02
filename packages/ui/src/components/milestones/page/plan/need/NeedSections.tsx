@@ -30,10 +30,9 @@
 // rest.
 //
 // Done is read-only (dec-4 narrows spec-591 dec-9): no Edit and no chips, and a visitor
-// who cannot write gets neither either. Today an archived milestone never reaches this
-// view (useMilestoneDetail reads it as not found); spec-599 t-4 will show it through the
-// shell with canWrite off, which this already honours. The server refuses Done and
-// archived edits on every route regardless.
+// who cannot write gets neither either. An archived milestone reaches this view through
+// the shell with canWrite off (spec-599 t-4), so it gets neither too. The server refuses
+// Done and archived edits on every route regardless.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MilestoneStage } from '@memex/shared';
