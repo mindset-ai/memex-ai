@@ -71,6 +71,10 @@
 //     still here, so it still links;
 //   - `needsReason` pages the pending changes alone: an in-memory slice of the derived set,
 //     which is small (at most one per Spec) and must be derived whole to be right.
+//
+// SPEC-608 t-3 (dec-2). A removed milestone AC is read by the same AC statement and carried
+// apart (`removedAcs`); `acs`, ACs accepted and the Sign off view's Mark done count the
+// active ACs only. No statement is added.
 
 import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { compareBoardOrder, MILESTONE_HISTORY_PAGE_SIZE_MAX, type SpecPhase } from "@memex/shared";
@@ -91,7 +95,7 @@ import {
 } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
 import type { PauseInfo } from "../spec-pause.js";
-import { readMilestoneAcs, type MilestoneAcView } from "./ac-reads.js";
+import { readMilestoneAcs, type MilestoneAcView, type MilestoneAcsRead, type MilestoneRemovedAcView } from "./ac-reads.js";
 import { specDoneBeforeStartSql } from "./done-before-start.js";
 import { doneRecordColumn } from "./done-record.js";
 import {
@@ -159,7 +163,12 @@ export type {
 } from "./list-reads.js";
 export type { CoveringVerification, DoneRecordRows, MilestoneAcAcceptanceKind } from "./text.js";
 export type { PendingChange, PendingChangeKind } from "./pending-reasons.js";
-export type { MilestoneAcCoveringSpec, MilestoneAcEvidenceNote, MilestoneAcView } from "./ac-reads.js";
+export type {
+  MilestoneAcCoveringSpec,
+  MilestoneAcEvidenceNote,
+  MilestoneAcView,
+  MilestoneRemovedAcView,
+} from "./ac-reads.js";
 
 // ── constants ───────────────────────────────────────────────────────────────
 
@@ -287,7 +296,13 @@ export interface MilestoneDetail extends Omit<MilestoneListItem, "position" | "s
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
   revision: number;
+  /** The active milestone ACs: every count, the Sign off view and Mark done read these only. */
   acs: MilestoneAcView[];
+  /**
+   * spec-608 dec-2: the removed milestone ACs, in seq order, apart from `acs` and counted
+   * nowhere; the page's "Removed (n)" group, each with its words, who, when and why.
+   */
+  removedAcs: MilestoneRemovedAcView[];
   /** Board order: board_key by bytes, then id (compareBoardOrder). */
   specs: MilestoneSpecView[];
   originalPlan: MilestoneOriginalPlanView | null;
@@ -368,7 +383,7 @@ export async function getMilestone(
 
 interface DetailParts {
   sections: MilestoneSection[];
-  acs: MilestoneAcView[];
+  acs: MilestoneAcsRead;
   specRows: MemberSpecRow[];
   assignees: MilestonePerson[];
   history: LatestHistoryRows;
@@ -379,7 +394,8 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
   const specs = inBoardOrder(parts.specRows.map(toSpecView));
   // A Sign off leftover's pause line (dec-11) reads the same per-member pause.
   const pauses = new Map(parts.specRows.flatMap((r) => (r.pause ? [[r.id, r.pause] as const] : [])));
-  const acs = parts.acs;
+  // spec-608 dec-2: active ACs only, from here on; the removed ones are carried apart.
+  const acs = parts.acs.acs;
   const facts = computeFacts(head, specs, acs, now);
   const counted = facts.specsDone.total;
   const doneRecord = doneRecordColumn.read(head.doneRecord);
@@ -411,6 +427,7 @@ function toDetail(head: Head, parts: DetailParts, now: Date): MilestoneDetail {
     references: head.references,
     revision: head.revision,
     acs,
+    removedAcs: parts.acs.removed,
     specs,
     originalPlan: toOriginalPlanView(head),
     facts,
