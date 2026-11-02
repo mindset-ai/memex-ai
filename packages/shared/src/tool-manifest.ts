@@ -418,10 +418,15 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
     // reason for that Spec on a started milestone, through the page's own write, stamped
     // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
+    // spec-608 (dec-1, dec-4): `remove-ac` (an AC ref; reason?) removes a milestone AC in
+    // Plan; after Start the service refuses an agent and hands the step to a person on the
+    // page. A soft removal (the row and its record are kept), so not destructive (cl-3).
+    // `reason` also takes `section` (a need section's ref or s-N) for a need edit, in place
+    // of `spec`. One more verb and one more argument: TOOL_CEILING stays 37.
     name: 'milestone',
     summary:
-      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); remove-ac (Plan); order; rank; archive; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, section?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
@@ -435,6 +440,7 @@ const TOOL_MANIFEST_ENTRIES = [
       create: { homePhase: null, readOnly: false, destructive: false },
       update: { homePhase: null, readOnly: false, destructive: false },
       ac: { homePhase: null, readOnly: false, destructive: false },
+      'remove-ac': { homePhase: null, readOnly: false, destructive: false },
       order: { homePhase: null, readOnly: false, destructive: false },
       rank: { homePhase: null, readOnly: false, destructive: false },
       archive: { homePhase: null, readOnly: false, destructive: false },

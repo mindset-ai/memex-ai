@@ -23,7 +23,9 @@
 
 import {
   AC_ALREADY_ACCEPTED_CODE,
+  AC_ALREADY_REMOVED_CODE,
   AC_NOT_ACCEPTED_CODE,
+  AC_REMOVAL_NEEDS_REASON_CODE,
   ARCHIVE_REASON_MAX_LENGTH,
   COVERS_NOT_MEMBER_CODE,
   EVIDENCE_NOT_AUTHOR_CODE,
@@ -31,6 +33,7 @@ import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   MILESTONE_DONE_CODE,
   MILESTONE_NOT_READY_CODE,
   REOPEN_NEEDS_REASON_CODE,
@@ -101,6 +104,10 @@ export {
   MILESTONE_NOT_READY_CODE,
   REOPEN_NEEDS_REASON_CODE,
   SPEC_REOPEN_NEEDS_REASON_CODE,
+  // spec-608 t-5: removing a milestone AC, its reason cap and its refusals' codes.
+  AC_ALREADY_REMOVED_CODE,
+  AC_REMOVAL_NEEDS_REASON_CODE,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   type DoneRecord,
   MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
@@ -797,6 +804,33 @@ export function acceptMilestoneAc(
 /** Withdraw milestone AC `acHandle`'s acceptance (refused while Done, or when not accepted). */
 export function withdrawMilestoneAcAcceptance(handle: string, acHandle: string): Promise<MilestoneAcAcceptance> {
   return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'DELETE');
+}
+
+/** spec-608 dec-2: a removed milestone AC, as the removal wrote it (services/milestones/remove-ac.ts). */
+export interface MilestoneAcRemoved {
+  milestoneId: string;
+  milestoneHandle: string;
+  acId: string;
+  seq: number;
+  /** `ac-N`. */
+  handle: string;
+  statement: string;
+  removedAt: string;
+  removedByName: string | null;
+  removalReason: string | null;
+  /** True when the AC was accepted: its acceptance, note and exception went with it. */
+  acceptanceCleared: boolean;
+}
+
+/**
+ * spec-608 dec-1: remove milestone AC `acHandle` (`ac-N`). The reason is optional in Plan
+ * and required after Start (400, AC_REMOVAL_NEEDS_REASON_CODE); a removed AC is 409
+ * AC_ALREADY_REMOVED_CODE and a Done milestone 409 MILESTONE_DONE_CODE. A blank reason is
+ * sent as none. The record keeps what the AC said; nothing is deleted.
+ */
+export function removeMilestoneAc(handle: string, acHandle: string, reason?: string): Promise<MilestoneAcRemoved> {
+  const why = reason?.trim();
+  return sendOnce<MilestoneAcRemoved>(`${acPath(handle, acHandle)}/removal`, 'POST', why ? { reason: why } : {});
 }
 
 /** Replace the AC's covering Specs (handles); each must carry the milestone's tag (COVERS_NOT_MEMBER_CODE). */

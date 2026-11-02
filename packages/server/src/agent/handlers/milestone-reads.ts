@@ -45,6 +45,10 @@
 //     the Overview's footer line; the list shows each milestone's pending count;
 //   - a reason given over MCP reads "added later by X, from a coding agent", from the
 //     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
+// spec-608 t-5 (dec-4; ac-6) — a pending need edit's line ends with its section's ref (a
+//   deleted section's too, read by id), the handle `milestone(verb: 'reason', section)`
+//   takes; the block's how-to and the footer offer only what applies to what is pending:
+//   `spec` and putting a tag back for a Spec's change, `section` for a need edit.
 //
 // spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
 //   - in Plan, the page's "Copy prompt: find and draft the Specs" prompt: the `plan-milestone-specs`
@@ -53,6 +57,9 @@
 //   - in any other stage, where the page offers no prompt, the Scaffold's line naming
 //     the stage and its next step — returned, never thrown, as a Spec in draft is.
 
+import { and, eq, inArray } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { docSections } from "../../db/schema.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
 import {
@@ -449,7 +456,7 @@ function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
-function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
+function headLines(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs): string[] {
   const assignees = m.assignees.length > 0 ? m.assignees.map(personName).join(", ") : "none";
   return [
     ...pauseLeadLines(slugs, m),
@@ -465,7 +472,7 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...(m.originalPlan ? [m.originalPlan.text] : []),
     // spec-592 t-6 (dec-4, ac-14): one pointer to the burn-up view, from what this read holds.
     ...(m.startedAt ? [`Burn-up: get({ ref: "${msRefOf(slugs, m.handle)}", view: "burnup" })`] : []),
-    ...needsReasonLines(slugs, m),
+    ...needsReasonLines(slugs, m, seqs),
   ];
 }
 
@@ -485,35 +492,86 @@ const PENDING_WHAT: Readonly<Record<PendingChangeKind, string>> = {
 /** What a pending change did, in the words the block and the `reason` verb's reply share. */
 export const pendingWhat = (kind: PendingChangeKind): string => PENDING_WHAT[kind];
 
-/** One pending change: its Spec (by ref; by handle once deleted) or need section (by title), what happened, who, how and when. */
-function pendingLine(slugs: Slugs, p: PendingChange): string {
+/** spec-608 t-5: each pending need edit's section seq, by section id (what the edit records). */
+type SectionSeqs = ReadonlyMap<string, number>;
+
+/**
+ * The seq of every need section a named pending edit names, so the block can give its ref,
+ * the handle `milestone(verb: 'reason', section)` takes. A live section's comes with the
+ * read (m.sections); a section deleted after Start (its deletion is the edit asking) is not
+ * there, so those few, and only when there are any, are read by primary key under the
+ * Memex's tenant context: at most PENDING_NAMED_MAX ids, one statement (std-39, std-36).
+ */
+async function pendingSectionSeqs(memexId: string, m: MilestoneDetail): Promise<SectionSeqs> {
+  const seqs = new Map(m.sections.map((s) => [s.id, s.seq] as const));
+  const missing = m.pendingReasons
+    .slice(0, PENDING_NAMED_MAX)
+    .flatMap((p) => (p.section && !seqs.has(p.section.id) ? [p.section.id] : []));
+  if (missing.length === 0) return seqs;
+  const rows = await runWithMemexId(memexId, async () =>
+    db
+      .select({ id: docSections.id, seq: docSections.seq })
+      .from(docSections)
+      .where(and(eq(docSections.memexId, memexId), eq(docSections.docId, m.id), inArray(docSections.id, missing))),
+  );
+  for (const r of rows) seqs.set(r.id, r.seq);
+  return seqs;
+}
+
+/**
+ * One pending change: its Spec (by ref; by handle once deleted) or need section (by title,
+ * then its ref, the handle the reason verb's `section` takes), what happened, who, how, when.
+ */
+function pendingLine(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs, p: PendingChange): string {
   const what = p.section
     ? `need section ${quoted(p.section.title)}`
     : p.specId
       ? `ref: ${specRefOf(slugs, p.specHandle)}`
       : `${p.specHandle} (a deleted Spec)`;
-  return `- ${what} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
+  const seq = p.section ? seqs.get(p.section.id) : undefined;
+  const sectionRef =
+    seq !== undefined ? ` · ref: ${buildChildRef(slugs, { docType: "milestone", handle: m.handle }, { type: "sections", seq })}` : "";
+  return `- ${what} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}${sectionRef}`;
 }
 
-/** The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id (std-10). */
-function needsReasonLines(slugs: Slugs, m: MilestoneDetail): string[] {
+const isNeedEdit = (p: PendingChange) => p.kind === "need_edited";
+
+/**
+ * The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id
+ * (std-10). spec-608 t-5 (std-34): it says how to answer what is actually pending — a
+ * Spec's change by `spec` (or undone by putting the tag back), a need edit by `section`,
+ * which nothing can undo — and never offers a step that does not apply.
+ */
+function needsReasonLines(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs): string[] {
   const pending = m.pendingReasons;
   if (pending.length === 0) return [];
   const more = pending.length - PENDING_NAMED_MAX;
+  const ref = msRefOf(slugs, m.handle);
   return [
     `Needs a reason (${pending.length}):`,
-    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, p)),
+    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, m, seqs, p)),
     ...(more > 0 ? [`… ${more} more not shown; they show here as these are answered.`] : []),
-    `Give one with milestone(verb: 'reason', ref: "${msRefOf(slugs, m.handle)}", spec: "spec-N", reason: "…") when you know why; ` +
-      `to undo a change instead, put the tag back with spec(verb: "update").`,
+    ...(pending.some((p) => !isNeedEdit(p))
+      ? [
+          `Give one with milestone(verb: 'reason', ref: "${ref}", spec: "spec-N", reason: "…") when you know why; ` +
+            `to undo a change instead, put the tag back with spec(verb: "update").`,
+        ]
+      : []),
+    ...(pending.some(isNeedEdit)
+      ? [
+          `For a need section's edit, give one with milestone(verb: 'reason', ref: "${ref}", section: "s-N", reason: "…"), ` +
+            `naming the section by the ref shown, when you know why.`,
+        ]
+      : []),
   ];
 }
 
 /** The line get ms-N ends with while something needs a reason (the Overview's footer wording). */
 function needsReasonFooter(m: MilestoneDetail): string | null {
-  return m.pendingReasonCount > 0
-    ? `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each, or put a Spec back with \`spec update\` tags.`
-    : null;
+  if (m.pendingReasonCount === 0) return null;
+  // Only a Spec's change can be put back; a need edit can only be explained (std-34).
+  const putBack = m.pendingReasons.some((p) => !isNeedEdit(p)) ? ", or put a Spec back with `spec update` tags" : "";
+  return `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each${putBack}.`;
 }
 
 /** The latest history and the pointer to the rest: always carried, whatever else the
@@ -570,10 +628,11 @@ async function readMilestone(ctx: Parameters<ReadView["handler"]>[1], ref: strin
 export const milestoneContentView: ReadView = {
   async handler(input, ctx) {
     const { resolved, detail } = await readMilestone(ctx, input.ref as string);
+    const seqs = await pendingSectionSeqs(resolved.memexId, detail);
     // The head, the facts and the history are guaranteed; the body gets the budget
     // they leave (t-12 review L1: a huge need section once pushed the history and
     // its pointer out of the response).
-    const head = [...headLines(resolved.slugs, detail), ...factLines(detail)].join("\n");
+    const head = [...headLines(resolved.slugs, detail, seqs), ...factLines(detail)].join("\n");
     const history = historyLines(resolved.slugs, detail).join("\n");
     // spec-593: the footer line rides last, guaranteed like the history.
     const footer = needsReasonFooter(detail);

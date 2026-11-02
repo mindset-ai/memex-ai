@@ -50,6 +50,20 @@
 // read-only caller is refused before anything is read. A change is named by its Spec,
 // never by event id, in and out (std-10). A verb, not a tool: TOOL_CEILING stays 37.
 
+// spec-608 t-5 (dec-1, dec-4; ac-5, ac-14, ac-6) — two more acts on the same tool, so
+// TOOL_CEILING stays 37 (std-54 cl-1):
+//   - `remove-ac` (ref: a milestone AC ref; reason?) removes that AC through the page's own
+//     write, removeMilestoneAc. A soft removal: the row keeps its words, who, when and why,
+//     and nothing is deleted, so the tool stays destructiveHint false (cl-3). In Plan an
+//     agent may remove (the reason optional); after Start the service refuses every channel
+//     but rest_ui before its transaction (assertFromMilestonePage), in words that hand the
+//     step to a person on the milestone page (std-34). Done is refused, as every AC write.
+//   - `reason` also answers a need section's pending edit (need_edited, spec-608 dec-4): it
+//     takes `section` (the section's canonical ref, or `s-N`, as get ms-N shows it) in place
+//     of `spec`, exactly one of the two. The section is resolved through the ref resolver,
+//     a deleted one included (a deletion after Start is itself the edit that asks), and its
+//     ONE pending edit gets the reason through addScopeChangeReason. Never an event id (std-10).
+
 // spec-598 dec-9 — FOOTERS. Every verb but archive, once its service write returns, names
 // the milestone with ctx.recordTargetDoc, so the choke point composes the stage's next-step
 // footer (guidance-envelope.ts). A refusal throws first and gets none; archiving's guidance
@@ -63,6 +77,7 @@ import { MAX_PLACED } from "../../services/board-placement-plan.js";
 import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PAUSE_SPECS_MAX,
@@ -87,6 +102,7 @@ import {
   pauseMilestone,
   rankMilestone,
   readPendingReasons,
+  removeMilestoneAc,
   reorderMilestoneSpecs,
   unpauseMilestone,
   updateMilestone,
@@ -104,7 +120,7 @@ import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/er
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
 import { oneLine, pendingWhat, quoted } from "./milestone-reads.js";
 
-const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason"] as const;
+const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason", "remove-ac"] as const;
 type Verb = (typeof VERBS)[number];
 
 type Slugs = { namespace: string; memex: string };
@@ -194,12 +210,13 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   // `stage` rides through so the service can refuse it with the sentence that says why.
   update: ["ref", "title", "owner", "assignees", "target", "references", "expectedRevision", "stage"],
   ac: ["ref", "statement", "covers", "evidence"],
+  "remove-ac": ["ref", "reason"],
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
   archive: ["ref", "reason"],
   pause: ["ref", "reason", "specs"],
   unpause: ["ref", "reason", "specs"],
-  reason: ["ref", "spec", "reason"],
+  reason: ["ref", "spec", "section", "reason"],
 };
 const ANY_VERB_ARGS = new Set(["verb", "verbose"]);
 
@@ -214,6 +231,22 @@ function assertArgsForVerb(verb: Verb, input: Record<string, unknown>): void {
 }
 
 const msRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/milestones/${handle}`;
+
+// spec-608 t-5 review: a child handle's number is bounded to nine digits, as the REST routes'
+// MILESTONE_AC_HANDLE is: seq is an integer column, so a longer number is a plain not-found,
+// never a database range error.
+const BOUNDED_AC_HANDLE = /^ac-[1-9][0-9]{0,8}$/;
+
+/** The seq of the milestone AC an `…/acs/ac-N` ref names, or the not-found an absent AC gets. */
+function acSeqOf(ref: ParsedRef & { child: NonNullable<ParsedRef["child"]> }): number {
+  if (!BOUNDED_AC_HANDLE.test(ref.child.handle)) {
+    throw new NotFoundError(`Milestone AC ${oneLine(ref.child.handle)} not found on ${ref.docHandle}`);
+  }
+  return Number(ref.child.handle.slice("ac-".length));
+}
+
+/** The longest Spec or section ref `reason` reads (and the zod cap on both arguments). */
+const REF_ARG_MAX = 512;
 const specRef = (slugs: Slugs, handle: string) => `${slugs.namespace}/${slugs.memex}/specs/${handle}`;
 
 // ── Verbs ───────────────────────────────────────────────────────────────────
@@ -322,9 +355,9 @@ function coveringSpecHandle(raw: unknown, argName: string, slugs: Slugs): string
   if (typeof raw !== "string" || raw.length === 0) throw new ValidationError(`${argName} must be a canonical Spec ref.`);
   assertRefNotUuid(raw, argName);
   const parsed = parseRef(raw);
-  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} "${raw}": ${parsed.reason}`);
+  if (!parsed.ok) throw new ValidationError(`Invalid ${argName} ${quoted(raw)}: ${parsed.reason}`);
   const { ref } = parsed;
-  if (ref.docType !== "specs" || ref.child) throw new ValidationError(`${argName} must be a Spec ref; got "${raw}".`);
+  if (ref.docType !== "specs" || ref.child) throw new ValidationError(`${argName} must be a Spec ref; got ${quoted(raw)}.`);
   if (ref.namespace !== slugs.namespace || ref.memex !== slugs.memex) {
     throw new NotFoundError(`Spec ${ref.docHandle} not found`);
   }
@@ -357,7 +390,7 @@ async function acEvidenceVerb(
       : {}),
     ...(input.evidence !== undefined ? { add: input.evidence as string } : {}),
   };
-  const seq = Number(ref.child.handle.slice("ac-".length));
+  const seq = acSeqOf({ ...ref, child: ref.child });
   const edited = await editMilestoneAcEvidence(reqCtx(ctx), memexId, ref.docHandle, seq, edit);
   ctx.recordTargetDoc?.(memexId, edited.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: edited.handle } });
@@ -379,7 +412,7 @@ const acVerb: VerbHandler = async (input, ctx) => {
   }
   const statement = input.statement as string;
   const written = ref.child
-    ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, Number(ref.child.handle.slice("ac-".length)), statement)
+    ? await editMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, acSeqOf({ ...ref, child: ref.child }), statement)
     : await addMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, statement);
   ctx.recordTargetDoc?.(memexId, written.milestoneId);
   const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
@@ -388,6 +421,33 @@ const acVerb: VerbHandler = async (input, ctx) => {
   return "acceptanceWithdrawn" in written && written.acceptanceWithdrawn
     ? `${line}\n${ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT}`
     : line;
+};
+
+/**
+ * remove-ac on `…/milestones/ms-N/acs/ac-N` (spec-608 dec-1): the page's own removal.
+ * Every rule (Plan only for an agent, the reason after Start, Done refused, a removed AC
+ * refused) is the service's; this names the AC and says what removal means.
+ */
+const removeAcVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref", { acs: true });
+  // The switch first, before any other refusal (ac-38).
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  if (!ref.child) {
+    throw new ValidationError("remove-ac removes one milestone AC: pass its ref, `…/milestones/ms-N/acs/ac-N`, not the milestone's.");
+  }
+  const seq = acSeqOf({ ...ref, child: ref.child });
+  const removed = await removeMilestoneAc(reqCtx(ctx), memexId, ref.docHandle, seq, {
+    reason: input.reason as string | null | undefined,
+  });
+  ctx.recordTargetDoc?.(memexId, removed.milestoneId);
+  const acRef = formatRef({ ...ref, child: { type: "acs", handle: removed.handle } });
+  // User text on one line, quotes defused, so the words or the reason can never fake a line.
+  const why = removed.removalReason ? ` · reason: ${quoted(removed.removalReason)}` : "";
+  return [
+    `ref: ${acRef} removed ${quoted(removed.statement)}${why}.`,
+    "It no longer counts toward Done. Nothing is deleted: the record keeps what it said, who removed it, when and why, and its number is never reused.",
+    ...(removed.acceptanceCleared ? ["Its acceptance went with it."] : []),
+  ].join("\n");
 };
 
 const orderVerb: VerbHandler = async (input, ctx) => {
@@ -539,11 +599,19 @@ const SPEC_HANDLE = /^spec-[1-9][0-9]*$/;
 
 /** The Spec a `reason` names: its handle, or its canonical ref in this Memex (another Memex's is not-found, std-7). */
 function reasonSpecHandle(raw: unknown, slugs: Slugs): string {
+  if (typeof raw === "string" && raw.length > REF_ARG_MAX) throw new ValidationError(`spec is at most ${REF_ARG_MAX} characters.`);
   if (typeof raw === "string" && SPEC_HANDLE.test(raw)) return raw;
-  if (raw === undefined || raw === null || raw === "") {
-    throw new ValidationError("reason needs spec: the Spec whose change you are explaining, as 'spec-N' or its canonical ref.");
-  }
   return coveringSpecHandle(raw, "spec", slugs);
+}
+
+/** What a `reason` answers: a Spec's change (`spec`) or a need section's edit (`section`), exactly one. */
+function reasonTarget(input: Record<string, unknown>): "spec" | "section" {
+  const given = (["spec", "section"] as const).filter((k) => input[k] !== undefined && input[k] !== null && input[k] !== "");
+  if (given.length === 1) return given[0];
+  throw new ValidationError(
+    "reason takes exactly one of spec (the Spec whose change you are explaining, 'spec-N' or its canonical ref) " +
+      "or section (the need section whose edit you are explaining, 's-N' or its canonical ref).",
+  );
 }
 
 /** The reason itself: required, plain text, capped (cleanMoveReason), refused before any read (std-53 cl-9). */
@@ -574,8 +642,76 @@ async function nothingPending(ctx: ToolCtx, ref: ParsedRef, milestoneHandle: str
   }
   throw new ValidationError(
     `Nothing on ${milestoneHandle} needs a reason for ${handle}: only a change made after Start and not yet explained does ` +
-      `(the Spec left, moved out, joined or was archived). get({ ref: "${msRef(ref, milestoneHandle)}" }) lists the ones that do.`,
+      `(the Spec left, moved out, joined or was archived). A need section's edit is answered with section: "s-N" instead. ` +
+      `get({ ref: "${msRef(ref, milestoneHandle)}" }) lists the ones that do.`,
   );
+}
+
+const SECTION_HANDLE = /^s-[0-9]+$/;
+// Bounded as BOUNDED_AC_HANDLE: a longer number is the not-found, never a database error.
+const BOUNDED_SECTION_HANDLE = /^s-[1-9][0-9]{0,8}$/;
+
+function sectionNotFound(handle: string, milestoneHandle: string): NotFoundError {
+  return new NotFoundError(`Need section ${oneLine(handle)} not found on ${milestoneHandle}`);
+}
+
+/** A need section a `reason` names, resolved: its id (what a pending need edit carries), `s-N` and its canonical ref. */
+interface ReasonSection {
+  id: string;
+  handle: string;
+  ref: string;
+}
+
+/**
+ * The canonical ref of the need section `raw` names on milestone `milestoneHandle`: `s-N`,
+ * or the section's own canonical ref. Another Memex's is the not-found (std-7); another
+ * milestone's section is refused by name, so a reason never lands on the wrong milestone.
+ */
+function needSectionRef(raw: unknown, ref: ParsedRef, milestoneHandle: string): string {
+  if (typeof raw !== "string") throw new ValidationError("section is the need section's 's-N' or its canonical ref.");
+  if (raw.length > REF_ARG_MAX) throw new ValidationError(`section is at most ${REF_ARG_MAX} characters.`);
+  if (SECTION_HANDLE.test(raw)) {
+    if (!BOUNDED_SECTION_HANDLE.test(raw)) throw sectionNotFound(raw, milestoneHandle);
+    return `${msRef(ref, milestoneHandle)}/sections/${raw}`;
+  }
+  assertRefNotUuid(raw, "section");
+  const parsed = parseRef(raw);
+  if (!parsed.ok) throw new ValidationError(`Invalid section ${quoted(raw)}: ${parsed.reason}`);
+  const s = parsed.ref;
+  if (s.namespace !== ref.namespace || s.memex !== ref.memex) throw new NotFoundError(`Section ${quoted(raw)} not found`);
+  if (s.docType !== "milestones" || s.child?.type !== "sections") {
+    throw new ValidationError(`section must be a need section, 's-N' or \`…/milestones/ms-N/sections/s-N\`; got ${quoted(raw)}.`);
+  }
+  if (s.docHandle !== milestoneHandle) {
+    throw new ValidationError(
+      `section ${quoted(raw)} is a section of ${s.docHandle}, not of ${milestoneHandle}: name a need section of the milestone in ref.`,
+    );
+  }
+  if (!BOUNDED_SECTION_HANDLE.test(s.child.handle)) throw sectionNotFound(s.child.handle, milestoneHandle);
+  return formatRef(s);
+}
+
+/** The need section, resolved through the ref resolver: a deleted one too, since its deletion may be the edit asking. */
+async function reasonSection(ctx: ToolCtx, raw: unknown, ref: ParsedRef, milestoneHandle: string): Promise<ReasonSection> {
+  const sectionRef = needSectionRef(raw, ref, milestoneHandle);
+  const resolved = await resolveRefArg(ctx, sectionRef, "section");
+  if (resolved.entity.kind !== "section") throw new ValidationError(`section must name a need section; got ${quoted(String(raw))}.`);
+  return { id: resolved.entity.row.id, handle: `s-${resolved.entity.row.seq}`, ref: sectionRef };
+}
+
+function nothingPendingForSection(ref: ParsedRef, milestoneHandle: string, section: ReasonSection): never {
+  throw new ValidationError(
+    `Nothing on ${milestoneHandle} needs a reason for need section ${section.handle}: only its latest edit made after Start ` +
+      `and not yet explained does. get({ ref: "${msRef(ref, milestoneHandle)}" }) lists the ones that do.`,
+  );
+}
+
+/** What a pending change was, by its Spec or by its need section, as the reply names it. */
+function changeWhat(ref: ParsedRef, change: PendingChange, section: ReasonSection | null): string {
+  if (change.section && section) {
+    return `need section ${quoted(change.section.title)} ${pendingWhat(change.kind)} (ref: ${section.ref})`;
+  }
+  return `${specRef(ref, change.specHandle)} ${pendingWhat(change.kind)}`;
 }
 
 const reasonVerb: VerbHandler = async (input, ctx) => {
@@ -584,18 +720,22 @@ const reasonVerb: VerbHandler = async (input, ctx) => {
   // refused before anything is read (ac-19).
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
   const why = requiredReason(input.reason);
-  const handle = reasonSpecHandle(input.spec, ref);
+  const target = reasonTarget(input);
+  const handle = target === "spec" ? reasonSpecHandle(input.spec, ref) : null;
   const m = await findMilestone(memexId, ref.docHandle);
+  const section = target === "section" ? await reasonSection(ctx, input.section, ref, m.handle) : null;
   const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
-  const change = pendingOfSpec(pending, handle);
-  if (!change) return nothingPending(ctx, ref, m.handle, handle);
+  const change = section ? pending.find((p) => p.section?.id === section.id) : pendingOfSpec(pending, handle as string);
+  if (!change) {
+    return section ? nothingPendingForSection(ref, m.handle, section) : nothingPending(ctx, ref, m.handle, handle as string);
+  }
   const added = await addScopeChangeReason(reqCtx(ctx), memexId, m.handle, change.eventId, why);
   ctx.recordTargetDoc?.(memexId, m.id);
   // User text on one line, quotes defused, so a reason or a name can never fake a line of the reply.
   const by = added.event.reasonAddedByName ? ` (added by ${oneLine(added.event.reasonAddedByName)}, from a coding agent)` : "";
   const left = pending.length - 1;
   return [
-    `ref: ${msRef(ref, m.handle)} reason given: ${specRef(ref, handle)} ${pendingWhat(change.kind)} · reason: ${quoted(added.event.reason ?? why)}${by}.`,
+    `ref: ${msRef(ref, m.handle)} reason given: ${changeWhat(ref, change, section)} · reason: ${quoted(added.event.reason ?? why)}${by}.`,
     ...(added.paired ? [`The same reason is on ${added.paired.milestone.handle}, where ${handle} joined: it was a move.`] : []),
     left > 0
       ? `${left} more ${left === 1 ? "change" : "changes"} on ${m.handle} still ${left === 1 ? "needs" : "need"} a reason: get({ ref: "${msRef(ref, m.handle)}" }) lists them.`
@@ -607,6 +747,7 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   create: createVerb,
   update: updateVerb,
   ac: acVerb,
+  "remove-ac": removeAcVerb,
   order: orderVerb,
   rank: rankVerb,
   archive: archiveVerb,
@@ -637,21 +778,22 @@ export const milestonesTools: ToolSpec[] = [
       "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value in the milestone tag group, or one of its tags no other milestone holds.\n" +
       "  - **update** (ref; title, owner, assignees, target, references, expectedRevision): lists replace, so pass the Revision you read; target null clears it (refused once started). No stage change.\n" +
       "  - **ac** (ref, statement): a milestone ref adds an AC; an AC ref edits it, and new words on an accepted AC withdraw its acceptance. On an AC ref instead: `covers` (Spec refs) replaces the Specs that cover it; `evidence` appends a note. Refused once Done.\n" +
+      "  - **remove-ac** (ref: an AC ref; reason?): removes it, its record kept. Plan only: once started, a person removes it on the milestone page, so hand it to them.\n" +
       "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
       "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason?): keeps the record.\n" +
       "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too: show the person which first and wait for their go-ahead.\n" +
       "  - **unpause** (ref, reason; specs?): ends the pause; never refused.\n" +
-      "  - **reason** (ref, spec, reason): answers a started milestone's pending scope change for that Spec (get lists them); give it when you know why.\n" +
+      "  - **reason** (ref, spec or section, reason): answers a started milestone's pending change for that Spec, or that need section's edit (get lists them); give it when you know why.\n" +
       "Starting, signing off or going back, accepting or withdrawing ACs, removing evidence, marking done and reopening are for people, on the milestone page: no verb does them. With Milestones off, every verb is refused.",
     schema: {
-      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason."),
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason | remove-ac."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
       ref: z
         .string()
         .optional()
         .describe(
-          "Canonical milestone ref, `<ns>/<mx>/milestones/ms-N`, NOT a UUID. ac also takes a milestone AC ref, `…/milestones/ms-N/acs/ac-N`, to edit that AC. Every verb but create.",
+          "Canonical milestone ref, `<ns>/<mx>/milestones/ms-N`, NOT a UUID. ac also takes a milestone AC ref, `…/milestones/ms-N/acs/ac-N`, to edit that AC; remove-ac takes only an AC ref. Every verb but create.",
         ),
       title: z.string().optional().describe("create (required), update: the milestone's name, plain text."),
       owner: z.string().optional().describe("create (required), update: the owner's email. They must be a member of the Memex's org."),
@@ -711,8 +853,16 @@ export const milestonesTools: ToolSpec[] = [
         ),
       spec: z
         .string()
+        .max(REF_ARG_MAX)
         .optional()
-        .describe("reason (required): the Spec whose change you are explaining, 'spec-N' or its canonical ref. Never an event id."),
+        .describe("reason: the Spec whose change you are explaining, 'spec-N' or its canonical ref. Send it or section, not both. Never an event id."),
+      section: z
+        .string()
+        .max(REF_ARG_MAX)
+        .optional()
+        .describe(
+          "reason: the need section whose edit you are explaining, 's-N' or its canonical ref `…/milestones/ms-N/sections/s-N`, as get on the milestone lists it. Send it or spec, not both. Never an event id.",
+        ),
       top: z.boolean().optional().describe("rank: true moves the milestone to the top."),
       before: z.string().optional().describe("rank: the milestone ref to move directly before."),
       after: z.string().optional().describe("rank: the milestone ref to move directly after."),
@@ -720,7 +870,7 @@ export const milestonesTools: ToolSpec[] = [
         .string()
         .optional()
         .describe(
-          `archive: why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters.`,
+          `archive: why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change or the need edit happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters. remove-ac: why, kept on the record, at most ${MILESTONE_AC_REMOVAL_REASON_MAX} characters.`,
         ),
       stage: z
         .string()
