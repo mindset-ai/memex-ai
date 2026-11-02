@@ -17,19 +17,25 @@
 //      a reason, so it ends with nothing needing one. A run cut short in between is put
 //      right here too: the Spec is tagged again, and whatever still needs a reason on this
 //      milestone is given the fixed reset reason, so the next run starts from zero.
+//      spec-608 t-10: it also carries one need section, SMOKE_NEED_TITLE, which
+//      milestones.spec-608.smoke.test.ts edits after Start and answers by its section. Added
+//      to an already-started fixture, the add is itself a change needing a reason, which the
+//      reset below answers, so the smoke still starts from zero.
 //
 // Every write goes through the services a person's acts use (std-8), as the smoke user.
 // Imported by seed-smoke.ts and its integration test only; never by the server.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, runWithMemexId } from "./connection.js";
-import { documentTags, documents, memexes, milestoneAcs, milestones, tags } from "./schema.js";
+import { MILESTONE_OWN_SECTION_TYPE } from "@memex/shared";
+import { docSections, documentTags, documents, memexes, milestoneAcs, milestones, tags } from "./schema.js";
 import { applyMilestoneSettings } from "../services/memexes.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
 import { applyTagString } from "../services/tags.js";
 import type { RequestCtx } from "../services/mutate.js";
 import {
   addMilestoneAc,
+  addMilestoneSection,
   addScopeChangeReason,
   changeMilestoneStage,
   createMilestone,
@@ -42,6 +48,8 @@ import {
 import {
   SMOKE_DONE_MILESTONE_TITLE,
   SMOKE_MILESTONE_TITLE,
+  SMOKE_NEED_TEXTS,
+  SMOKE_NEED_TITLE,
   SMOKE_STARTED_MILESTONE_TITLE,
 } from "../__smoke__/milestone-smoke-steps.js";
 
@@ -157,6 +165,31 @@ async function ensureMember(
   return specId;
 }
 
+/**
+ * spec-608 t-10: the need section the smoke edits, added when the milestone has no live
+ * section of that title. One section, ever: the smoke swaps its text, never adds another.
+ */
+async function ensureNeedSection(ctx: RequestCtx, memexId: string, m: FixtureMilestone): Promise<void> {
+  const [found] = await db
+    .select({ id: docSections.id })
+    .from(docSections)
+    .where(
+      and(
+        eq(docSections.memexId, memexId),
+        eq(docSections.docId, m.id),
+        eq(docSections.title, SMOKE_NEED_TITLE),
+        ne(docSections.status, "deleted"),
+      ),
+    )
+    .limit(1);
+  if (found) return;
+  await addMilestoneSection(ctx, memexId, m.handle, {
+    sectionType: MILESTONE_OWN_SECTION_TYPE,
+    title: SMOKE_NEED_TITLE,
+    content: SMOKE_NEED_TEXTS[0],
+  });
+}
+
 /** Take the Done fixture from wherever it stands to Done, through the real moves. */
 async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone, memberId: string): Promise<void> {
   let stage = m.stage;
@@ -232,6 +265,7 @@ export async function seedSmokeMilestones(memexId: string, userId: string): Prom
 
     const started = await ensureMilestone(ctx, memexId, userId, SMOKE_STARTED_MILESTONE_TITLE, "smoke-592-started");
     await ensureMember(ctx, memexId, userId, started, "Smoke started milestone member (spec-592)");
+    await ensureNeedSection(ctx, memexId, started);
     await ensureStarted(ctx, memexId, started);
 
     return { live: { handle: live.handle }, done: { handle: done.handle }, started: { handle: started.handle } };
