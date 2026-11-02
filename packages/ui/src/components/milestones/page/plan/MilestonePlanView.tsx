@@ -65,7 +65,13 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
           >
             Need
           </SectionHeading>
-          <NeedSections sections={milestone.sections} canWrite={canWrite} onAddSection={onAddSection} />
+          <NeedSections
+            sections={milestone.sections}
+            canWrite={canWrite}
+            stage={milestone.stage}
+            onChanged={onChanged}
+            onAddSection={onAddSection}
+          />
           <MilestoneReferences
             handle={milestone.handle}
             references={milestone.references}
