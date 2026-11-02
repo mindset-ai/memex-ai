@@ -64,6 +64,18 @@
 //     a deleted one included (a deletion after Start is itself the edit that asks), and its
 //     ONE pending edit gets the reason through addScopeChangeReason. Never an event id (std-10).
 
+// spec-599 t-3 (dec-5, dec-6; ac-6, ac-10, ac-14, ac-21) — archive and restore:
+//   - `archive` takes a REQUIRED reason now (the service refuses a missing one; the schema
+//     and the description say so, so an agent is never surprised by the refusal);
+//   - `restore` (ref, reason) brings an archived milestone back through restoreMilestone: in
+//     the stage it was archived in, at the bottom of the ranking, with its tag. The verb finds
+//     the milestone by handle (the ref resolver answers an archived one with its stub), so a
+//     live, unknown or other-Memex handle is the service's not-found (std-7). Both stamp who
+//     and how from the MCP context (reqCtx: the caller, channel mcp), never from an argument.
+//   - `reason` on an archived milestone is the archived refusal every write gives, not a
+//     not-found: the milestone is read with includeArchived, then refused.
+// Verbs, not tools: TOOL_CEILING stays 37, and neither archive nor restore is destructive.
+
 // spec-598 dec-9 — FOOTERS. Every verb but archive, once its service write returns, names
 // the milestone with ctx.recordTargetDoc, so the choke point composes the stage's next-step
 // footer (guidance-envelope.ts). A refusal throws first and gets none; archiving's guidance
@@ -82,6 +94,7 @@ import {
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PAUSE_SPECS_MAX,
   MILESTONE_ASSIGNEES_MAX,
+  milestoneStageLabel as stageLabel,
 } from "@memex/shared";
 import { PAUSE_REASON_MAX_LENGTH } from "../../services/spec-pause.js";
 import { findTagCI, formatTag, parseTagInput } from "../../services/tags.js";
@@ -104,6 +117,7 @@ import {
   readPendingReasons,
   removeMilestoneAc,
   reorderMilestoneSpecs,
+  restoreMilestone,
   unpauseMilestone,
   updateMilestone,
   type CoversChange,
@@ -119,8 +133,10 @@ import type { MilestoneReference } from "../../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
 import { oneLine, pendingWhat, quoted } from "./milestone-reads.js";
+// spec-599: the one archived-refusal sentence every milestone write gives (the barrel does not carry it).
+import { milestoneArchived } from "../../services/milestones/write-context.js";
 
-const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason", "remove-ac"] as const;
+const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason", "remove-ac", "restore"] as const;
 type Verb = (typeof VERBS)[number];
 
 type Slugs = { namespace: string; memex: string };
@@ -217,6 +233,7 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   pause: ["ref", "reason", "specs"],
   unpause: ["ref", "reason", "specs"],
   reason: ["ref", "spec", "section", "reason"],
+  restore: ["ref", "reason"],
 };
 const ANY_VERB_ARGS = new Set(["verb", "verbose"]);
 
@@ -446,7 +463,6 @@ const removeAcVerb: VerbHandler = async (input, ctx) => {
   return [
     `ref: ${acRef} removed ${quoted(removed.statement)}${why}.`,
     "It no longer counts toward Done. Nothing is deleted: the record keeps what it said, who removed it, when and why, and its number is never reused.",
-    ...(removed.acceptanceCleared ? ["Its acceptance went with it."] : []),
   ].join("\n");
 };
 
@@ -493,8 +509,23 @@ const rankVerb: VerbHandler = async (input, ctx) => {
 const archiveVerb: VerbHandler = async (input, ctx) => {
   const ref = parseMilestoneRef(input.ref, "ref");
   const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  // The reason is required: the service refuses a missing or blank one (spec-599 ac-10).
   const archived = await archiveMilestone(reqCtx(ctx), memexId, ref.docHandle, input.reason as string | undefined);
-  return `ref: ${msRef(ref, archived.handle)} archived. Its record, history and bound tag are kept.`;
+  const ms = msRef(ref, archived.handle);
+  return (
+    `ref: ${ms} archived, its tag with it. Its record, history and Specs are kept; it is read-only until restored. ` +
+    `Find it with list({ of: 'milestones', archived: true }); bring it back with milestone(verb: 'restore', ref: "${ms}", reason).`
+  );
+};
+
+/** spec-599 t-3 (dec-5): restore an archived milestone, with its tag, at the bottom of the ranking. */
+const restoreVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref");
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  const restored = await restoreMilestone(reqCtx(ctx), memexId, ref.docHandle, input.reason as string | undefined);
+  ctx.recordTargetDoc?.(memexId, restored.id);
+  const where = restored.position === null ? "with the Done milestones" : `at #${restored.position}, the bottom of the ranking`;
+  return `ref: ${msRef(ref, restored.handle)} restored in ${stageLabel(restored.stage)}, ${where}, with its tag.`;
 };
 
 // ── pause / unpause (spec-592 dec-5, dec-6) ─────────────────────────────────
@@ -722,7 +753,9 @@ const reasonVerb: VerbHandler = async (input, ctx) => {
   const why = requiredReason(input.reason);
   const target = reasonTarget(input);
   const handle = target === "spec" ? reasonSpecHandle(input.spec, ref) : null;
-  const m = await findMilestone(memexId, ref.docHandle);
+  // An archived milestone is read, then refused as every write on it is (spec-599 c-20).
+  const m = await findMilestone(memexId, ref.docHandle, { includeArchived: true });
+  if (m.archived) throw milestoneArchived(m.handle);
   const section = target === "section" ? await reasonSection(ctx, input.section, ref, m.handle) : null;
   const pending = (await readPendingReasons(memexId, [m.id])).get(m.id) ?? [];
   const change = section ? pending.find((p) => p.section?.id === section.id) : pendingOfSpec(pending, handle as string);
@@ -748,6 +781,7 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   update: updateVerb,
   ac: acVerb,
   "remove-ac": removeAcVerb,
+  restore: restoreVerb,
   order: orderVerb,
   rank: rankVerb,
   archive: archiveVerb,
@@ -781,13 +815,13 @@ export const milestonesTools: ToolSpec[] = [
       "  - **remove-ac** (ref: an AC ref; reason?): removes it, its record kept. Plan only: once started, a person removes it on the milestone page, so hand it to them.\n" +
       "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
       "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
-      "  - **archive** (ref, reason?): keeps the record.\n" +
-      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too: show the person which first and wait for their go-ahead.\n" +
+      "  - **archive** (ref, reason): archives it and its tag, read-only. **restore** (ref, reason) brings it back.\n" +
+      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too: ask the person first.\n" +
       "  - **unpause** (ref, reason; specs?): ends the pause; never refused.\n" +
       "  - **reason** (ref, spec or section, reason): answers a started milestone's pending change for that Spec, or that need section's edit (get lists them); give it when you know why.\n" +
       "Starting, signing off or going back, accepting or withdrawing ACs, removing evidence, marking done and reopening are for people, on the milestone page: no verb does them. With Milestones off, every verb is refused.",
     schema: {
-      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason | remove-ac."),
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason | remove-ac | restore."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
       ref: z
         .string()
@@ -870,7 +904,7 @@ export const milestonesTools: ToolSpec[] = [
         .string()
         .optional()
         .describe(
-          `archive: why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change or the need edit happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters. remove-ac: why, kept on the record, at most ${MILESTONE_AC_REMOVAL_REASON_MAX} characters.`,
+          `archive, restore (required): why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change or the need edit happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters. remove-ac: why, kept on the record, at most ${MILESTONE_AC_REMOVAL_REASON_MAX} characters.`,
         ),
       stage: z
         .string()
