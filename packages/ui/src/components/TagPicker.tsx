@@ -42,7 +42,9 @@ interface TagPickerProps {
  * read (GET /tags) leaves it out — and its name stays reserved. When the typed text
  * EXACTLY matches an archived tag (in any casing, as the server compares names), the
  * dropdown says "[tag] is archived. Restore it to use it." and offers no Create, since the
- * server would refuse it; a partial match shows no note. The archived names are read once,
+ * server would refuse it, and Enter applies nothing; a partial match shows no note, and
+ * neither does a tag this Spec already carries. The note sits outside the listbox, in a
+ * polite live region, so a screen reader hears it as it appears. The archived names are read once,
  * with the catalogue, when the dropdown first opens; a failed read only loses the note.
  * A Spec's chip for an archived tag is unchanged and can still be removed (dec-1).
  */
@@ -144,12 +146,14 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
   }, [parsed, appliedKeys, catalogue]);
 
   // spec-599: the archived tag the typed text names exactly, compared as the server
-  // compares names (scope and value, case-insensitively). Partial matches don't count.
+  // compares names (scope and value, case-insensitively). Partial matches don't count, and
+  // a tag this Spec already carries needs no note: its chip is right there.
   const archivedMatch = useMemo(() => {
     if (!parsed) return null;
     const key = tagKey(parsed).toLowerCase();
-    return archived.find((t) => tagKey(t).toLowerCase() === key) ?? null;
-  }, [parsed, archived]);
+    const match = archived.find((t) => tagKey(t).toLowerCase() === key) ?? null;
+    return match && !appliedKeys.has(tagKey(match)) ? match : null;
+  }, [parsed, archived, appliedKeys]);
 
   const canCreate = parsed !== null && !exactExists && archivedMatch === null;
 
@@ -199,6 +203,8 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      // The typed name is an archived tag's: a partial suggestion is not what was asked for.
+      if (archivedMatch) return;
       // Enter applies the first suggestion if there is one, else creates the
       // typed tag (ac-1 inline create).
       if (suggestions.length > 0) {
@@ -247,7 +253,6 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
 
       {canWrite && open && (
         <div
-          role="listbox"
           data-testid="tag-picker-dropdown"
           className="absolute top-full left-0 z-50 mt-1 w-64 rounded-lg border border-edge bg-panel shadow-xl"
         >
@@ -269,7 +274,15 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
             </p>
           </div>
 
-          <div className="max-h-56 overflow-y-auto py-1">
+          <div aria-live="polite">
+            {archivedMatch && (
+              <p data-testid="tag-picker-archived-note" className="px-2 pt-1.5 text-xs text-secondary">
+                {formatTagInput(archivedMatch)} is archived. Restore it to use it.
+              </p>
+            )}
+          </div>
+
+          <div role="listbox" aria-label="Tags" className="max-h-56 overflow-y-auto py-1">
             {suggestions.map((t) => (
               <button
                 key={t.id}
@@ -298,16 +311,6 @@ export function TagPicker({ docId, tags, onTagsChange, canWrite, className = '' 
                 <span className="text-muted">Create</span>
                 {parsed && <TagChip tag={parsed} />}
               </button>
-            )}
-
-            {archivedMatch && (
-              <p
-                role="status"
-                data-testid="tag-picker-archived-note"
-                className="px-2 py-1.5 text-xs text-secondary"
-              >
-                {formatTagInput(archivedMatch)} is archived. Restore it to use it.
-              </p>
             )}
 
             {suggestions.length === 0 && !canCreate && !archivedMatch && (

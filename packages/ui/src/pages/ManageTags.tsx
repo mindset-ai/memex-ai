@@ -96,6 +96,35 @@ function groupByScope(tags: TagWithCount[]): TagGroup[] {
 
 const isArchived = (t: TagWithCount) => t.archivedAt != null;
 
+/** A row control a dialog or a Restore was opened from. */
+type TagAction = 'rename' | 'archive' | 'delete' | 'restore';
+
+/** The row control for (tag, action), found by tag id: a control re-rendered since it was
+ *  pressed (the optimistic Delete removes and restores its row) is a new element, so the
+ *  one the dialog captured on open is no longer in the page. */
+function tagControl(tagId: string, action: TagAction): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>('[data-tag-action]')).find(
+      (el) => el.dataset.tagId === tagId && el.dataset.tagAction === action,
+    ) ?? null
+  );
+}
+
+/** Where focus goes when the control that opened a dialog, or the Restore pressed, has
+ *  left the page: that control (by tag id), else the Archived toggle, else the tag's live
+ *  Archive button (a restored row, the accordion gone with its last row), else search. */
+function settleFocus(opener: { tagId: string; action: TagAction } | null): void {
+  const active = document.activeElement;
+  if (active && active !== document.body && document.contains(active)) return;
+  const candidates = [
+    opener ? tagControl(opener.tagId, opener.action) : null,
+    document.querySelector<HTMLElement>('[data-testid="archived-tags-toggle"]'),
+    opener ? tagControl(opener.tagId, 'archive') : null,
+    document.querySelector<HTMLElement>('[data-testid="manage-tags-search"]'),
+  ];
+  candidates.find((el) => el !== null)?.focus();
+}
+
 export function ManageTags() {
   // spec-596 t-5: a read-only viewer browses the catalogue; New / Rename / Archive /
   // Delete / Restore are writes the server refuses them, so they are not offered.
@@ -107,12 +136,12 @@ export function ManageTags() {
   const [showInfo, setShowInfo] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
   const [restoreError, setRestoreError] = useState<string | null>(null);
-  // A row left the list it was in (archived or restored): once its dialog has closed,
-  // focus lands on the Archived toggle rather than on <body>.
-  const [focusArchived, setFocusArchived] = useState(false);
-  const archivedToggleRef = useRef<HTMLButtonElement | null>(null);
+  // The row control the open dialog (or the last Restore) came from, and a counter bumped
+  // whenever focus may have been left on <body>: a dialog closed, a row moved lists.
+  const opener = useRef<{ tagId: string; action: TagAction } | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   const { tagGroup } = useMilestonesSwitch();
 
   // load() drives the first render (skeleton → list); `silent` refetches WITHOUT
@@ -149,22 +178,36 @@ export function ManageTags() {
     return () => clearTimeout(id);
   }, [toast]);
 
+  // Runs after the commit that closed a dialog, so after the dialog shell has tried to
+  // return focus to the control captured on open: only a focus left on <body> is moved.
   useEffect(() => {
-    if (!focusArchived || dialog) return;
-    archivedToggleRef.current?.focus();
-    setFocusArchived(false);
-  }, [focusArchived, dialog]);
+    if (focusRequest === 0 || dialog) return;
+    settleFocus(opener.current);
+  }, [focusRequest, dialog]);
+
+  const openFromRow = useCallback((tag: TagWithCount, action: TagAction, next: DialogState) => {
+    opener.current = { tagId: tag.id, action };
+    setDialog(next);
+  }, []);
 
   // Close a dialog only if it is still the open one: a stale-page refusal swaps in
   // another dialog before the first one's action settles.
-  const closeDialog = useCallback((d: DialogState) => setDialog((cur) => (cur === d ? null : cur)), []);
+  const closeDialog = useCallback((d: DialogState) => {
+    setDialog((cur) => (cur === d ? null : cur));
+    setFocusRequest((n) => n + 1);
+  }, []);
 
   // The server refused because the page was stale: re-read the catalogue, then open the
-  // dialog that says why (it reads the tag as the catalogue now has it).
+  // dialog that says why (it reads the tag as the catalogue now has it). Only while the
+  // dialog the action ran from is still open on that tag: one the person closed meanwhile
+  // stays closed. A Restore (no dialog) opens it only while no other dialog is up.
   const redirect = useCallback(
-    async (next: DialogState) => {
+    async (next: { mode: 'carried' | 'milestone'; tag: TagWithCount }, from: 'dialog' | 'row') => {
       await load({ silent: true });
-      setDialog(next);
+      setDialog((cur) => {
+        const stillOpen = cur !== null && 'tag' in cur && cur.tag.id === next.tag.id;
+        return (from === 'dialog' ? stillOpen : cur === null) ? next : cur;
+      });
     },
     [load],
   );
@@ -198,6 +241,7 @@ export function ManageTags() {
         const created = await createCatalogueTag(input);
         // Swap the placeholder for the real row (real id, starts at 0 Specs).
         setTags((cur) => cur.map((t) => (t.id === tempId ? { ...created, assignedCount: 0, milestone: null } : t)));
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
         throw err;
@@ -213,6 +257,7 @@ export function ManageTags() {
       try {
         const updated = await renameCatalogueTag(tag.id, input);
         setTags((cur) => cur.map((t) => (t.id === tag.id ? { ...t, ...updated } : t)));
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
         throw err;
@@ -230,10 +275,11 @@ export function ManageTags() {
       try {
         await deleteCatalogueTag(tag.id);
         setToast(`Deleted '${formatTagString(tag)}'`);
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
-        if (isTagCarriedBySpecs(err)) return redirect({ mode: 'carried', tag });
-        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag });
+        if (isTagCarriedBySpecs(err)) return redirect({ mode: 'carried', tag }, 'dialog');
+        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag }, 'dialog');
         throw err;
       }
     },
@@ -245,9 +291,9 @@ export function ManageTags() {
       try {
         const { tag: archived } = await archiveCatalogueTag(tag.id);
         setArchiveState(tag.id, archived.archivedAt, archived.archivedByName);
-        setFocusArchived(true);
+        setRestoreError(null);
       } catch (err) {
-        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag });
+        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag }, 'dialog');
         throw err;
       }
     },
@@ -255,28 +301,34 @@ export function ManageTags() {
   );
 
   // Restore runs from its row, with no dialog. A milestone's tag is restored only with its
-  // milestone: with Milestones off its row is a plain archived one (ac-22), so its Restore
-  // opens the refusal instead of asking the server.
+  // milestone, so its row offers no Restore (ArchivedTags); a binding the page had not seen
+  // comes back as TAG_MILESTONE_BOUND and opens the refusal.
+  const setRestoring = useCallback((id: string, on: boolean) => {
+    setRestoringIds((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
   const handleRestore = useCallback(
     async (tag: TagWithCount) => {
-      if (tag.milestone) {
-        setDialog({ mode: 'milestone', tag });
-        return;
-      }
-      setRestoringId(tag.id);
+      opener.current = { tagId: tag.id, action: 'restore' };
+      setRestoring(tag.id, true);
       setRestoreError(null);
       try {
         await restoreCatalogueTag(tag.id);
         setArchiveState(tag.id, null, null);
-        setFocusArchived(true);
+        setFocusRequest((n) => n + 1);
       } catch (err) {
-        if (isTagMilestoneBound(err)) await redirect({ mode: 'milestone', tag });
+        if (isTagMilestoneBound(err)) await redirect({ mode: 'milestone', tag }, 'row');
         else setRestoreError(err instanceof Error ? err.message : String(err));
       } finally {
-        setRestoringId(null);
+        setRestoring(tag.id, false);
       }
     },
-    [redirect, setArchiveState],
+    [redirect, setArchiveState, setRestoring],
   );
 
   const liveTag = useCallback((snapshot: TagWithCount) => tags.find((t) => t.id === snapshot.id) ?? snapshot, [tags]);
@@ -431,9 +483,9 @@ export function ManageTags() {
                       tag={t}
                       maxCount={maxCount}
                       canWrite={canWrite}
-                      onRename={() => setDialog({ mode: 'rename', tag: t })}
-                      onArchive={() => setDialog(dialogForArchive(t))}
-                      onDelete={() => setDialog(dialogForDelete(t))}
+                      onRename={() => openFromRow(t, 'rename', { mode: 'rename', tag: t })}
+                      onArchive={() => openFromRow(t, 'archive', dialogForArchive(t))}
+                      onDelete={() => openFromRow(t, 'delete', dialogForDelete(t))}
                     />
                   ))}
                 </ul>
@@ -444,10 +496,9 @@ export function ManageTags() {
             <ArchivedTags
               tags={visibleArchived}
               canWrite={canWrite}
-              restoringId={restoringId}
+              restoringIds={restoringIds}
               restoreError={restoreError}
               onRestore={(t) => void handleRestore(t)}
-              toggleRef={archivedToggleRef}
             />
           )}
         </div>
@@ -468,7 +519,6 @@ export function ManageTags() {
 
       <ManageTagsDialog
         dialog={dialog}
-        tags={tags}
         live={live}
         archived={archived}
         tagGroup={tagGroup}

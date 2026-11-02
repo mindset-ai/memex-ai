@@ -452,17 +452,16 @@ describe('with Milestones switched off (ac-22)', () => {
     expect(row).toHaveTextContent('Archived 20 Oct 2026 by Sam Sample');
     expect(row.textContent).not.toMatch(/ms-\d|Archived with/);
     expect(within(row).getByRole('link', { name: 'Filter the board' })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Restore milestone::board-v2' })).toBeInTheDocument();
   });
 
-  it('restoring it on its own is still refused, naming no milestone', async () => {
+  it('restoring it on its own is not offered: a Restore that can never succeed is hidden', async () => {
     tagAc(AC(22));
     const user = await ready();
     await openArchived(user);
-    await user.click(screen.getByRole('button', { name: 'Restore milestone::board-v2' }));
-    const dialog = screen.getByRole('dialog', { name: "milestone::board-v2 is a milestone's tag" });
-    expect(dialog).toHaveTextContent(REFUSAL);
-    expect(dialog.textContent).not.toMatch(/ms-\d/);
+    const row = archivedRowFor('milestone::board-v2');
+    expect(within(row).queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
+    // A plain archived tag beside it keeps its Restore.
+    expect(within(archivedRowFor('sprint::42')).getByRole('button', { name: 'Restore sprint::42' })).toBeEnabled();
     expect(restoreMock).not.toHaveBeenCalled();
   });
 
@@ -473,6 +472,8 @@ describe('with Milestones switched off (ac-22)', () => {
       await user.click(screen.getByRole('button', { name: `${verb} milestone::launch` }));
       const dialog = screen.getByRole('dialog', { name: "milestone::launch is a milestone's tag" });
       expect(dialog).toHaveTextContent(REFUSAL);
+      // spec-590 c-69's pointer stays (no settings link: this viewer is no org admin).
+      expect(dialog).toHaveTextContent('Milestones can be re-enabled from Memex settings in order to break the link.');
       expect(dialog.textContent).not.toMatch(/ms-\d/);
       const footer = screen.getByTestId('tag-milestone-dialog-footer');
       expect(within(footer).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel']);
@@ -496,5 +497,77 @@ describe('with Milestones switched off (ac-22)', () => {
     await openArchived(user);
     await user.click(screen.getByRole('button', { name: 'Restore sprint::42' }));
     expect(await screen.findByRole('dialog', { name: "sprint::42 is a milestone's tag" })).toBeInTheDocument();
+  });
+});
+
+// ── review follow-ups: reserved name on Rename, 0-Spec Archive, focus, stale guard ──
+describe('Rename into an archived tag\'s name (dec-2)', () => {
+  it('is refused inline with the dec-2 sentence, not "already exists"', async () => {
+    tagAc(AC(12));
+    const user = await ready();
+    await user.click(screen.getByRole('button', { name: 'Rename refactr' }));
+    const dialog = screen.getByTestId('tag-rename-dialog');
+    const input = within(dialog).getByTestId('tag-dialog-input');
+    await user.clear(input);
+    await user.type(input, 'SPRINT::42');
+    expect(within(dialog).getByTestId('tag-dialog-block')).toHaveTextContent(
+      'An archived tag has this name: restore it or choose another.',
+    );
+    expect(within(dialog).getByTestId('tag-dialog-confirm')).toBeDisabled();
+  });
+});
+
+describe('Archive of a tag no Spec carries', () => {
+  it('says no Spec carries it, never "the 0 Specs"', async () => {
+    tagAc(AC(9));
+    const user = await ready();
+    await user.click(screen.getByRole('button', { name: 'Archive refactr' }));
+    const dialog = screen.getByRole('dialog', { name: 'Archive refactr' });
+    expect(dialog).toHaveTextContent('No Spec carries it. It is no longer offered in pickers and filters.');
+    expect(dialog.textContent).not.toMatch(/0 Specs/);
+  });
+});
+
+describe('focus after a row leaves its list, or a dialog is swapped', () => {
+  it("returns to the row's Delete button after the swapped \"can't be deleted\" dialog closes", async () => {
+    tagAc(AC(9));
+    deleteMock.mockRejectedValue(new ApiError(400, 'carried', TAG_CARRIED_BY_SPECS_CODE));
+    const user = await ready();
+    fetchWithCountsMock.mockResolvedValue([CARRIED, { ...LONE, assignedCount: 3 }, ONE, LIVE_MS, ARCH_PLAIN, ARCH_MS]);
+    await user.click(screen.getByRole('button', { name: 'Delete refactr' }));
+    await user.click(screen.getByRole('button', { name: 'Delete tag' }));
+    const swapped = await screen.findByRole('dialog', { name: "refactr can't be deleted" });
+    await user.click(within(swapped).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete refactr' })).toHaveFocus());
+  });
+
+  it("after the last Restore empties the Archived section, lands on the restored row's Archive button", async () => {
+    tagAc(AC(3));
+    fetchWithCountsMock.mockResolvedValue([CARRIED, ARCH_PLAIN]);
+    restoreMock.mockResolvedValue({ tag: { ...ARCH_PLAIN, archivedAt: null, archivedByName: null }, changed: true });
+    const user = await ready();
+    await openArchived(user);
+    await user.click(screen.getByRole('button', { name: 'Restore sprint::42' }));
+    await waitFor(() => expect(screen.queryByTestId('archived-tags')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive sprint::42' })).toHaveFocus());
+  });
+
+  it('a stale refusal arriving after the person closed the dialog opens nothing', async () => {
+    tagAc(AC(3));
+    let reject!: (e: unknown) => void;
+    deleteMock.mockReturnValue(
+      new Promise((_resolve, rej) => {
+        reject = rej;
+      }),
+    );
+    const user = await ready();
+    await user.click(screen.getByRole('button', { name: 'Delete refactr' }));
+    await user.click(screen.getByRole('button', { name: 'Delete tag' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    reject(new ApiError(400, 'carried', TAG_CARRIED_BY_SPECS_CODE));
+    await waitFor(() => expect(fetchWithCountsMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

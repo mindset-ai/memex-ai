@@ -69,6 +69,13 @@ test(TITLE, async ({ page, resources }) => {
     title: "Curation Beta",
     purpose: "Beta spec.",
   });
+  // spec-599 review M3: a third Spec that never carries "shared"/"renamed", so its tag
+  // picker shows the archived-name note with nothing else hiding Create.
+  const gamma = await seedSpec({
+    memexId: tenant.memexId,
+    title: "Curation Gamma",
+    purpose: "Gamma spec.",
+  });
   // "shared" rides both Specs (2 Specs); "keeper" rides only Alpha (1 Spec).
   await seedTags({ memexId: tenant.memexId, docId: alpha.docId, tags: ["shared", "keeper"] });
   await seedTags({ memexId: tenant.memexId, docId: beta.docId, tags: ["shared"] });
@@ -200,15 +207,21 @@ test(TITLE, async ({ page, resources }) => {
     picker.getByTestId("tag-chip").filter({ has: page.getByTestId("tag-chip-value").getByText("renamed", { exact: true }) }),
     "the chip stays on the Spec, unchanged",
   ).toHaveCount(1);
-  // Typing its exact name says it is archived and offers neither the tag nor a Create.
-  await picker.getByTestId("tag-picker-add").click();
-  const pickerInput = picker.getByTestId("tag-picker-input");
+  // On a Spec that does NOT carry it, typing its exact name says it is archived and offers
+  // neither the tag nor a Create: the archived rule alone hides Create (ac-12).
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${gamma.handle}`));
+  const gammaPicker = page.getByTestId("tag-picker");
+  await expect(gammaPicker).toBeVisible({ timeout: 15_000 });
+  await expect(gammaPicker.getByTestId("tag-chip"), "Gamma carries no tag").toHaveCount(0);
+  await gammaPicker.getByTestId("tag-picker-add").click();
+  const pickerInput = gammaPicker.getByTestId("tag-picker-input");
   await pickerInput.fill("renamed");
-  await expect(picker.getByTestId("tag-picker-archived-note")).toHaveText("renamed is archived. Restore it to use it.");
-  await expect(picker.getByTestId("tag-picker-create")).toHaveCount(0);
-  await expect(picker.getByTestId("tag-picker-option")).toHaveCount(0);
+  await expect(gammaPicker.getByTestId("tag-picker-archived-note")).toHaveText("renamed is archived. Restore it to use it.");
+  await expect(gammaPicker.getByTestId("tag-picker-create")).toHaveCount(0);
+  await expect(gammaPicker.getByTestId("tag-picker-option")).toHaveCount(0);
   await pickerInput.fill("rename");
-  await expect(picker.getByTestId("tag-picker-archived-note"), "no note on a partial match").toHaveCount(0);
+  await expect(gammaPicker.getByTestId("tag-picker-archived-note"), "no note on a partial match").toHaveCount(0);
+  await expect(gammaPicker.getByTestId("tag-picker-create"), "a partial name may still be created").toHaveCount(1);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs/tags"));
   await page.getByRole("button", { name: "Archived (1)" }).click({ timeout: 15_000 });

@@ -5,12 +5,13 @@
 // place an archived tag is a board filter, dec-1) and Restore. An archived milestone's tag
 // is restored only with its milestone, so its row reads "Archived with ms-N" and offers
 // Open ms-N instead. With Milestones switched off the catalogue names no milestone, and
-// the row is a plain archived tag's (ac-22); Restore is then refused by the page.
+// the row is a plain archived tag's (ac-22), with no Restore: one that can never succeed
+// is not offered.
 //
-// The toggle is a real <button> with aria-expanded / aria-controls; the page holds a ref
-// to it so focus has somewhere to land when an archived or restored row leaves the list.
+// The toggle is a real <button> with aria-expanded / aria-controls; the page lands focus
+// on it (by its testid) when an archived or restored row leaves the list.
 
-import { useId, useState, type RefObject } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TagWithCount } from '../api/docs';
 import { formatWhen } from '../utils/format';
@@ -22,12 +23,11 @@ import { useBoardHrefForTag, useMilestoneHref } from './tagLinks';
 interface ArchivedTagsProps {
   tags: readonly TagWithCount[];
   canWrite: boolean;
-  /** The tag whose Restore is in flight, if any. */
-  restoringId: string | null;
+  /** The tags whose Restore is in flight. */
+  restoringIds: ReadonlySet<string>;
   /** Why the last Restore failed, if it did. */
   restoreError: string | null;
   onRestore: (tag: TagWithCount) => void;
-  toggleRef: RefObject<HTMLButtonElement | null>;
 }
 
 const LINK_CLASS = 'text-xs font-medium text-accent hover:underline';
@@ -68,12 +68,14 @@ function PlainArchivedActions({
       <Link to={boardHref} className={LINK_CLASS}>
         Filter the board
       </Link>
-      {canWrite && (
+      {canWrite && !tag.milestone && (
         <Button
           type="button"
           variant="secondary"
           size="sm"
           data-testid="archived-tag-restore"
+          data-tag-id={tag.id}
+          data-tag-action="restore"
           aria-label={`Restore ${formatTagString(tag)}`}
           disabled={restoring}
           onClick={onRestore}
@@ -119,15 +121,15 @@ function ArchivedTagRow({
   );
 }
 
-export function ArchivedTags({ tags, canWrite, restoringId, restoreError, onRestore, toggleRef }: ArchivedTagsProps) {
+export function ArchivedTags({ tags, canWrite, restoringIds, restoreError, onRestore }: ArchivedTagsProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
     <section data-testid="archived-tags" className="border-t border-edge-subtle pt-2">
       <h2 className="m-0">
         <button
-          ref={toggleRef}
           type="button"
+          data-testid="archived-tags-toggle"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           onClick={() => setOpen((v) => !v)}
@@ -151,7 +153,7 @@ export function ArchivedTags({ tags, canWrite, restoringId, restoreError, onRest
               key={t.id}
               tag={t}
               canWrite={canWrite}
-              restoring={restoringId === t.id}
+              restoring={restoringIds.has(t.id)}
               onRestore={() => onRestore(t)}
             />
           ))}

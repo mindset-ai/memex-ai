@@ -37,8 +37,6 @@ type TagInput = { scope: string | null; value: string };
 
 interface ManageTagsDialogProps {
   dialog: DialogState;
-  /** The whole catalogue: Rename's duplicate pre-check covers archived names too. */
-  tags: readonly TagWithCount[];
   live: readonly TagWithCount[];
   archived: readonly TagWithCount[];
   tagGroup: string | null;
@@ -66,7 +64,8 @@ export function ManageTagsDialog(props: ManageTagsDialogProps) {
       <TagRenameDialog
         tag={dialog.tag}
         tagGroup={props.tagGroup}
-        existingTags={props.tags}
+        existingTags={props.live}
+        archivedTags={props.archived}
         onRename={(input) => props.onRename(dialog.tag, input)}
         onClose={close}
       />

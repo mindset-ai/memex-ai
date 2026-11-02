@@ -109,6 +109,40 @@ describe("the exact-match note (ac-12, dec-4)", () => {
     expect(await screen.findByTestId('tag-picker-archived-note')).toHaveTextContent(NOTE);
   });
 
+  it('does not show for a tag this Spec already carries', async () => {
+    tagAc(AC(12));
+    const user = userEvent.setup();
+    render(<TagPicker canWrite docId="doc-1" tags={[tag('sprint', '42')]} />);
+    await user.click(screen.getByTestId('tag-picker-add'));
+    const input = await screen.findByTestId('tag-picker-input');
+    await waitFor(() => expect(fetchArchivedTagsMock).toHaveBeenCalled());
+    await user.type(input, 'sprint::42');
+    await waitFor(() => expect(optionTexts()).toEqual([]));
+    expect(screen.queryByTestId('tag-picker-archived-note')).not.toBeInTheDocument();
+  });
+
+  it('Enter applies nothing while the note shows, even with a partial suggestion listed', async () => {
+    tagAc(AC(12));
+    fetchArchivedTagsMock.mockResolvedValue([{ ...ARCHIVED_42, id: 'sprint-4', value: '4' }]);
+    const { user, input } = await openPicker();
+    await user.type(input, 'sprint::4');
+    expect(await screen.findByTestId('tag-picker-archived-note')).toHaveTextContent(
+      'sprint::4 is archived. Restore it to use it.',
+    );
+    expect(optionTexts()).toEqual(['sprint::43', 'sprint::44']);
+    await user.keyboard('{Enter}');
+    expect(setDocTagsMock).not.toHaveBeenCalled();
+  });
+
+  it('sits outside the listbox, in a polite live region', async () => {
+    tagAc(AC(12));
+    const { user, input } = await openPicker();
+    await user.type(input, 'sprint::42');
+    const note = await screen.findByTestId('tag-picker-archived-note');
+    expect(note.closest('[role="listbox"]')).toBeNull();
+    expect(note.parentElement).toHaveAttribute('aria-live', 'polite');
+  });
+
   it('does not show on a partial match', async () => {
     tagAc(AC(12));
     const { user, input } = await openPicker();

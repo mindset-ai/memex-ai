@@ -66,13 +66,13 @@ export function ManageTagRow({ tag, maxCount, canWrite, onRename, onArchive, onD
 
       {canWrite && (
         <div className="flex flex-none items-center gap-1">
-          <Button type="button" variant="ghost" size="sm" data-testid="tag-rename" aria-label={`Rename ${label}`} onClick={onRename}>
+          <Button type="button" variant="ghost" size="sm" data-testid="tag-rename" data-tag-id={tag.id} data-tag-action="rename" aria-label={`Rename ${label}`} onClick={onRename}>
             Rename
           </Button>
-          <Button type="button" variant="ghost" size="sm" data-testid="tag-archive" aria-label={`Archive ${label}`} onClick={onArchive}>
+          <Button type="button" variant="ghost" size="sm" data-testid="tag-archive" data-tag-id={tag.id} data-tag-action="archive" aria-label={`Archive ${label}`} onClick={onArchive}>
             Archive
           </Button>
-          <Button type="button" variant="ghost" size="sm" data-testid="tag-delete" aria-label={`Delete ${label}`} onClick={onDelete}>
+          <Button type="button" variant="ghost" size="sm" data-testid="tag-delete" data-tag-id={tag.id} data-tag-action="delete" aria-label={`Delete ${label}`} onClick={onDelete}>
             Delete
           </Button>
         </div>

@@ -8,7 +8,8 @@
 //   - Delete of a bound tag: spec-599 dec-3 replaced the disabled confirm with a dialog
 //     that offers no Delete at all: "[tag] is ms-N's tag", Cancel and Open ms-N, its text
 //     the dialog's description (screen readers). Switch off ({ bound: true }), it names
-//     no milestone (ac-38) and has nothing to open.
+//     no milestone (ac-38), has nothing to open, and keeps c-69's pointer to Memex
+//     settings (a link for org admins only).
 //   - Rename that would move a bound tag out of the milestone tag group: the binding
 //     notice, with the way forward ("rename it within the group").
 //   - A server refusal coded TAG_MILESTONE_BOUND (a binding made after the page loaded)
@@ -102,6 +103,8 @@ const SPARE = tag({ scope: 'area', value: 'spare', assignedCount: 0 });
 
 const MILESTONE_TAG_TEXT =
   "A milestone's tag is archived with its milestone, and can't be archived or deleted on its own.";
+// spec-590 c-69's owner-approved pointer, kept in the switched-off dialog (spec-599 review M2).
+const OFF_POINTER = 'Milestones can be re-enabled from Memex settings in order to break the link.';
 
 const bindingRefusal = () =>
   new ApiError(400, 'The tag "area::spare" cannot be deleted: milestone ms-9 is bound to it.', TAG_MILESTONE_BOUND_CODE);
@@ -173,14 +176,27 @@ describe('Delete of a milestone-bound tag (issue-6)', () => {
     expect(dialog).toHaveAccessibleName("milestone::old is ms-1's tag");
   });
 
-  it('switch off: names no milestone (ac-38), with nothing to open', async () => {
+  it('switch off: names no milestone (ac-38) and links Memex settings for an org admin', async () => {
     tagAc(AC(56));
     tagAc(AC(38));
     const { dialog } = await openDelete('milestone::test 4');
     expect(dialog).toHaveAccessibleName("milestone::test 4 is a milestone's tag");
     expect(dialog.textContent).not.toMatch(/ms-\d/);
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).not.toContain('Open');
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(MILESTONE_TAG_TEXT);
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['×', 'Cancel']);
+    const pointer = within(dialog).getByTestId('tag-milestone-settings');
+    expect(pointer).toHaveTextContent(OFF_POINTER);
+    expect(within(pointer).getByRole('link', { name: 'Memex settings' })).toHaveAttribute('href', '/acme/team/settings');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(`${MILESTONE_TAG_TEXT} ${OFF_POINTER}`);
+  });
+
+  it('switch off, not an org admin: the same words, with no settings link', async () => {
+    tagAc(AC(56));
+    tagAc(AC(38));
+    admin.value = { isOrgAdmin: false, settingsHref: '/acme/team/settings' };
+    const { dialog } = await openDelete('milestone::test 4');
+    const pointer = within(dialog).getByTestId('tag-milestone-settings');
+    expect(pointer).toHaveTextContent(OFF_POINTER);
+    expect(within(pointer).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('an unbound tag no Spec carries gets an enabled Delete tag', async () => {

@@ -15,6 +15,7 @@ import {
   parseTagString,
   formatTagString,
   findCiDuplicate,
+  ARCHIVED_NAME_RESERVED,
 } from './TagDialogShell';
 
 interface TagLike {
@@ -22,9 +23,6 @@ interface TagLike {
   scope: string | null;
   value: string;
 }
-
-/** The server's refusal for an archived tag's name (spec-599 dec-2), word for word. */
-const ARCHIVED_NAME_RESERVED = 'An archived tag has this name: restore it or choose another.';
 
 interface TagCreateDialogProps {
   /** The live catalogue — drives the case-insensitive duplicate pre-check. */
