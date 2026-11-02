@@ -1137,6 +1137,9 @@ export async function listMemexTagsWithCounts(
       scope: tags.scope,
       value: tags.value,
       createdAt: tags.createdAt,
+      archivedAt: tags.archivedAt,
+      archivedByUserId: tags.archivedByUserId,
+      archivedByName: tags.archivedByName,
       assignedCount: sql<number>`count(${documentTags.docId})::int`,
     })
     .from(tags)
@@ -1157,6 +1160,9 @@ export async function listDocTags(memexId: string, docId: string): Promise<Tag[]
       scope: tags.scope,
       value: tags.value,
       createdAt: tags.createdAt,
+      archivedAt: tags.archivedAt,
+      archivedByUserId: tags.archivedByUserId,
+      archivedByName: tags.archivedByName,
     })
     .from(documentTags)
     .innerJoin(tags, eq(tags.id, documentTags.tagId))
@@ -1187,6 +1193,9 @@ export async function listDocTagsForDocs(
       scope: tags.scope,
       value: tags.value,
       createdAt: tags.createdAt,
+      archivedAt: tags.archivedAt,
+      archivedByUserId: tags.archivedByUserId,
+      archivedByName: tags.archivedByName,
     })
     .from(documentTags)
     .innerJoin(tags, eq(tags.id, documentTags.tagId))

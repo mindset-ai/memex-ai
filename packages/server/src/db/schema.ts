@@ -2165,6 +2165,13 @@ export const tags = pgTable(
     // The part after `::`, or the whole tag for a flat one. Never NULL.
     value: text("value").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // spec-599 (0178): an archived tag — the documents archive columns' names, no reason
+    // column (spec-599 dec-4). A live tag carries no archiver
+    // (tags_archived_stamps_only_when_archived). An archived tag keeps reserving its name:
+    // tags_memex_scope_value_ci_unique below is unchanged.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedByUserId: uuid("archived_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    archivedByName: text("archived_by_name"),
   },
   (table) => [
     // spec-418 dec-8: uniqueness is CASE-INSENSITIVE — a lower(scope), lower(value)
@@ -2184,6 +2191,14 @@ export const tags = pgTable(
       sql`lower(${table.value})`,
     ),
     index("tags_memex_id_idx").on(table.memexId),
+    // spec-599 ac-20 (0178): the live reads (`memex_id = $1 AND archived_at IS NULL`) read
+    // live rows only. Decided by EXPLAIN: without it the read fetches and discards every
+    // archived row, a set that only grows (0178's header has the plans).
+    index("tags_memex_id_live_idx").on(table.memexId).where(sql`${table.archivedAt} IS NULL`),
+    check(
+      "tags_archived_stamps_only_when_archived",
+      sql`${table.archivedAt} IS NOT NULL OR (${table.archivedByUserId} IS NULL AND ${table.archivedByName} IS NULL)`,
+    ),
   ]
 );
 
@@ -4528,16 +4543,22 @@ export const MILESTONE_EVENT_KINDS = [
   "paused",
   "unpaused",
   "spec_phase_changed",
+  // spec-608 + spec-599 (migration 0178, one CHECK for both, spec-599 dec-7): a milestone AC
+  // removed (spec-608 dec-2), a need section edited after Start, which needs a reason added
+  // later (spec-608 dec-4), and an archived milestone restored (spec-599).
+  "ac_removed",
+  "need_edited",
+  "restored",
 ] as const;
 export type MilestoneEventKind = (typeof MILESTONE_EVENT_KINDS)[number];
 
 /**
  * dec-10: a milestone AC's lifecycle status. Acceptance is NOT a status: it is the
- * accepted_by / accepted_at / note columns, as on `acs` (spec-188). This Spec only
- * creates and edits milestone ACs, so `active` is the one value; spec-591 widens it if
- * acceptance needs more.
+ * accepted_by / accepted_at / note columns, as on `acs` (spec-188). spec-608 dec-2
+ * (migration 0178) adds `removed`: an AC that no longer belongs is kept, with who removed
+ * it, when and why (the removed_* columns), and every reader counts `active` ACs only.
  */
-export const MILESTONE_AC_STATUSES = ["active"] as const;
+export const MILESTONE_AC_STATUSES = ["active", "removed"] as const;
 export type MilestoneAcStatus = (typeof MILESTONE_AC_STATUSES)[number];
 
 /** dec-5: one reference — a link, plain-text label and note (validated by the service). */
@@ -4692,6 +4713,13 @@ export const milestoneAcs = pgTable(
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     note: text("note"),
     exception: text("exception"),
+    // spec-608 dec-2 (0178): a removal's who, when and why — the documents archive columns'
+    // shape. Set together with status `removed` (milestone_acs_removal_matches_status);
+    // removed_by_user_id alone may be cleared later by its user's delete (SET NULL).
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    removedByName: text("removed_by_name"),
+    removalReason: text("removal_reason"),
     // std-32 — WHO + HOW, stamped at write; actor_name survives a rename.
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
@@ -4705,6 +4733,12 @@ export const milestoneAcs = pgTable(
       foreignColumns: [milestones.documentId, milestones.memexId],
       name: "milestone_acs_milestone_memex_fk",
     }).onDelete("cascade"),
+    // spec-608 dec-2 (0178): an active AC carries no removal stamps; a removed one carries its
+    // time and remover's name. The reason may be absent (a removal in Plan) but never blank.
+    check(
+      "milestone_acs_removal_matches_status",
+      sql`(${table.status} = 'removed') = (${table.removedAt} IS NOT NULL) AND (${table.removedAt} IS NULL) = (${table.removedByName} IS NULL) AND (${table.removedAt} IS NOT NULL OR (${table.removedByUserId} IS NULL AND ${table.removalReason} IS NULL)) AND (${table.removalReason} IS NULL OR length(btrim(${table.removalReason})) > 0)`,
+    ),
     unique("milestone_acs_milestone_id_seq_unique").on(table.milestoneId, table.seq),
     // spec-591: what the two evidence tables' composite FKs reference.
     unique("milestone_acs_id_memex_id_key").on(table.id, table.memexId),
@@ -4874,9 +4908,10 @@ export const milestoneEvents = pgTable(
       sql`(${table.reasonAddedAt} IS NULL) = (${table.reasonAddedByName} IS NULL) AND (${table.reasonAddedAt} IS NOT NULL OR ${table.reasonAddedByUserId} IS NULL)`,
     ),
     // spec-593 (0176) admits spec_archived: an archive recorded without a reason can be given one.
+    // spec-608 dec-4 (0178) admits need_edited: a need edit after Start needs a reason, added later.
     check(
       "milestone_events_reason_added_on_scope_change",
-      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left', 'spec_archived') AND ${table.reason} IS NOT NULL)`,
+      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left', 'spec_archived', 'need_edited') AND ${table.reason} IS NOT NULL)`,
     ),
     // spec-593 (0176): the reason's channel is an activity channel, and only beside reason_added_at.
     check("milestone_events_reason_added_channel_valid", activityChannelCheck(table.reasonAddedChannel)),

@@ -165,6 +165,14 @@ export function eventText(e: MilestoneHistoryEvent): string {
       return pauseText(e.kind, e);
     case 'spec_phase_changed':
       return `${e.specHandle ?? 'A deleted Spec'} changed phase`;
+    // spec-608 / spec-599 (0178): the kinds land with the migration; spec-608 t-7 and spec-599
+    // t-4 give them their full words (which AC, which section) when their rows are written.
+    case 'ac_removed':
+      return 'Milestone AC removed';
+    case 'need_edited':
+      return 'Need edited';
+    case 'restored':
+      return 'Milestone restored';
     default: {
       // Every kind has a case above (tsc refuses a new one without); a kind the server adds
       // before this client knows it reads as its own words, never as a change of nothing.

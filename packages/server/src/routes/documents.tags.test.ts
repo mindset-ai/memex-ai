@@ -94,6 +94,10 @@ const tag = (scope: string | null, value: string) => ({
   scope,
   value,
   createdAt: baseDate,
+  // spec-599 (0178): a live tag carries no archive stamps.
+  archivedAt: null,
+  archivedByUserId: null,
+  archivedByName: null,
 });
 
 const summary = (id: string, handle: string) => ({

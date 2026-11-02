@@ -335,7 +335,12 @@ export type MilestoneEventKind =
   // Spec's phase change (read by the burn-up only; the history reads leave it out, spec-592 t-6).
   | 'paused'
   | 'unpaused'
-  | 'spec_phase_changed';
+  | 'spec_phase_changed'
+  // spec-608 dec-2 / dec-4 and spec-599 (migration 0178): a milestone AC removed, a need section
+  // edited after Start, and an archived milestone restored.
+  | 'ac_removed'
+  | 'need_edited'
+  | 'restored';
 
 export interface MilestoneHistoryEvent {
   id: string;

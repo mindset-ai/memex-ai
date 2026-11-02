@@ -39,6 +39,21 @@ export const MILESTONE_MOVE_REASON_MAX = 500;
  */
 export const TAG_MILESTONE_BOUND_CODE = 'TAG_MILESTONE_BOUND';
 
+/**
+ * spec-599 dec-1 / ac-8: the code the tag service refuses to delete a tag that Specs still
+ * carry with (Archive it instead). Distinct from TAG_MILESTONE_BOUND_CODE: a tag with no
+ * milestone can be carried, and a milestone's tag is refused with that code first.
+ */
+export const TAG_CARRIED_BY_SPECS_CODE = 'TAG_CARRIED_BY_SPECS';
+
+/**
+ * spec-599: the code creating, renaming or picking a tag is refused with when its name
+ * matches an archived tag's (case-insensitively, as the catalogue's identity is). The name
+ * stays reserved by the archived tag (`tags_memex_scope_value_ci_unique` is unchanged);
+ * restore that tag instead.
+ */
+export const TAG_ARCHIVED_NAME_RESERVED_CODE = 'TAG_ARCHIVED_NAME_RESERVED';
+
 /** The code on every milestone surface's refusal while the switch is off (a 404). */
 export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
 
@@ -164,7 +179,13 @@ export const MILESTONE_PAUSE_REASON_CODE = 'milestone_pause_reason';
  */
 export const MILESTONE_PAUSE_SPECS_CODE = 'milestone_pause_specs';
 
-/** spec-592 dec-5: the code pausing an archived milestone is refused with (a 400). A Done one is MILESTONE_DONE_CODE (a 409). */
+/**
+ * The code every write an archived milestone must not take is refused with. spec-592 dec-5
+ * introduced it for pausing (a 400; a Done milestone is MILESTONE_DONE_CODE, a 409). spec-599
+ * (s-2) makes it the ONE "milestone is archived" code for every milestone write, whose
+ * refusal reads "ms-N is archived. Restore it to change it." for a caller who can read the
+ * Memex; a caller who can't still gets not-found (std-7).
+ */
 export const MILESTONE_ARCHIVED_CODE = 'milestone_archived';
 
 /**

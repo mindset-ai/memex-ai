@@ -138,7 +138,8 @@ describe("spec-592 ac-10: milestone_events — pause and Spec-phase kinds", () =
   it("admits the three new kinds, and the database CHECK is the TS list value for value", async () => {
     tagAc(AC_10);
     for (const kind of NEW_KINDS) expect(MILESTONE_EVENT_KINDS, kind).toContain(kind);
-    expect(MILESTONE_EVENT_KINDS).toHaveLength(18);
+    // spec-608 / spec-599's 0178 appends three more (ac_removed, need_edited, restored).
+    expect(MILESTONE_EVENT_KINDS).toHaveLength(21);
     await db.insert(milestoneEvents).values([
       event({ kind: "paused", toValue: { specs: ["spec-1", "spec-2"] } }),
       event({ kind: "unpaused", reason: "Review done" }),
