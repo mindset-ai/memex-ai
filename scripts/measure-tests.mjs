@@ -31,9 +31,9 @@
 // test`'s wall clock.
 //
 // Node builtins only. Output: `.measurements/<timestamp>/` (git-ignored):
-//   - summary.md, the medians;
-//   - results.json, rewritten after every run so an interrupted run keeps what it took;
-//   - logs/.
+//   - a markdown summary of the medians;
+//   - every run as JSON, rewritten after each run so an interrupted run keeps what it took;
+//   - one log per run.
 
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
