@@ -36,6 +36,9 @@ import { REFERENCE_KIND_LABELS, safeHref } from './referenceLink';
 
 const ADD_REFERENCE = '+ Add a reference: a Claude artifact, a Markdown file, a doc or a link';
 
+/** spec-608 t-9 (ac-7): the section's own helper, in the owner's approved words. */
+const REFERENCES_HELPER = 'Links to the research and documents behind the need.';
+
 export interface MilestoneReferencesProps {
   handle: string;
   references: readonly MilestoneReference[];
@@ -129,7 +132,7 @@ export function MilestoneReferences({ handle, references, revision, canWrite, on
       aria-labelledby="milestone-references-heading"
       data-testid="milestone-references"
     >
-      <SectionHeading id="milestone-references-heading" level={3}>
+      <SectionHeading id="milestone-references-heading" level={3} helper={REFERENCES_HELPER}>
         References
       </SectionHeading>
       {list.length === 0 && <p className="text-sm text-muted">No references yet.</p>}

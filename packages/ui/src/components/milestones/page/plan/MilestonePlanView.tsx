@@ -16,6 +16,17 @@
 //
 // spec-591 t-12: Milestone acceptance gets the stage, the milestone's Specs and the
 // signed-in person, so covering Specs and evidence notes gather from Plan on (s-2).
+//
+// spec-608 t-6 (dec-3): the Plan view opens at every stage, from the stage bar, so the
+// need, references and ACs are read and edited here after Start too. Its edit gate is
+// still the one `canWrite`. Two parts are tied to the stage, and show only while the
+// milestone is in Plan: the Start box (Start is the act that moves a milestone out of
+// Plan) and the coding-agent box (spec-598: outside Plan the page offers no prompt, as
+// get(view: 'prompt') says over MCP).
+//
+// spec-608 t-9 (ac-7): the owner's plain copy (2026-11-02). Each helper describes only its
+// own section: the Need's says what the milestone is for, and the References carry their
+// own helper (MilestoneReferences).
 
 import type { MilestoneDetail } from '../../../../api/milestones';
 import { getCurrentTenant } from '../../../../utils/tenantUrl';
@@ -50,7 +61,7 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
         <section className="space-y-3" aria-labelledby="milestone-need-heading" data-testid="milestone-need">
           <SectionHeading
             id="milestone-need-heading"
-            helper="A document with sections, like a Spec's narrative. Link the research behind it."
+            helper="What this milestone is for: the problem, who it helps, and what is out of scope."
           >
             Need
           </SectionHeading>
@@ -74,9 +85,9 @@ export function MilestonePlanView({ milestone, canWrite, onChanged, onAddSection
         />
       </div>
       <div className="min-w-0 space-y-6" data-testid="milestone-plan-right">
-        <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />
+        {milestone.stage === 'plan' && <StartBox milestone={milestone} canWrite={canWrite} onStarted={onChanged} />}
         <SpecsInOrder milestone={milestone} canWrite={canWrite} onChanged={onChanged} />
-        {canWrite && (
+        {canWrite && milestone.stage === 'plan' && (
           <AgentHandoffBox
             milestoneRef={milestoneCanonicalRef(tenant, milestone.handle)}
             tag={milestoneTagText(milestone.tag)}
