@@ -161,7 +161,9 @@ export async function revokeOnSlack(accessToken: string): Promise<boolean> {
     // Inside the try, unlike getSlackConnectionStatus: this call is best-effort, so an
     // SDK that cannot load must not stop the caller's local revoke either.
     const { WebClient } = await import("@slack/web-api");
-    const client = new WebClient(accessToken);
+    // No `original` on a request error: it is the AxiosError, whose config carries the
+    // Bearer token, and the catch below logs the error object.
+    const client = new WebClient(accessToken, { attachOriginalToWebAPIRequestError: false });
     const response = await client.auth.revoke();
     return response.ok === true;
   } catch (err) {
