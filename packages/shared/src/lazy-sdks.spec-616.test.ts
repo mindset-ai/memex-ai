@@ -44,10 +44,13 @@ describe('check-lazy-sdks: a static import of a lazy SDK is caught, naming the f
         [`${SRC}/e.ts`]: 'export { WebClient } from "@slack/web-api";',
         [`${SRC}/f.ts`]: 'import "openai";',
         [`${SRC}/g.ts`]: 'import { type WebClient, LogLevel } from "@slack/web-api";',
+        // A subpath loads the package too.
+        [`${SRC}/h.ts`]: 'import { Embeddings } from "openai/resources";',
+        [`${SRC}/i.ts`]: 'import { v1 } from "@google-cloud/kms/build/src";',
       }),
     );
     expect(out.findings.map((f: string) => f.split(':')[0]).sort()).toEqual(
-      ['.ee/c.ts', 'a.ts', 'b.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'].map((f) => `${SRC}/${f}`),
+      ['.ee/c.ts', 'a.ts', 'b.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts', 'h.ts', 'i.ts'].map((f) => `${SRC}/${f}`),
     );
   });
 
@@ -56,7 +59,7 @@ describe('check-lazy-sdks: a static import of a lazy SDK is caught, naming the f
     const out = findStaticSdkImports(
       repo({
         [`${SRC}/a.ts`]: 'import type OpenAI from "openai";\nconst { default: O } = await import("openai");',
-        [`${SRC}/b.ts`]: 'import type { WebClient } from "@slack/web-api";',
+        [`${SRC}/b.ts`]: 'import type { WebClient } from "@slack/web-api";\nimport x from "openai-like";',
         [`${SRC}/c.test.ts`]: 'import { WebClient } from "@slack/web-api";',
         'packages/extractor/src/d.ts': 'import OpenAI from "openai";',
       }),

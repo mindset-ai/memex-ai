@@ -7,8 +7,10 @@
 // statically, they load in every test that reaches the importing file, and through
 // the `mcp/tools.ts` hub that is most of the server suite. So non-test server source
 // loads them with `await import()` where they are used, and keeps only `import type`
-// at the top. This fails, naming the file and line, on any static value import or
-// re-export of one of them.
+// at the top. This fails, naming the file and line, on a static value import,
+// side-effect import or re-export of one of them or of any of its subpaths
+// (`openai/resources` loads `openai`). Out of scope: a `createRequire(...)("openai")`
+// call, which no server source uses.
 //
 // It reads the SYNTAX TREE, like check-guard-skips: `import type` and a dynamic
 // `import()` are told apart from a value import without a regex guessing at them.
@@ -52,10 +54,12 @@ function staticImportsIn(fileName, text) {
     const isImport = ts.isImportDeclaration(statement);
     if (!isImport && !ts.isExportDeclaration(statement)) continue;
     const spec = statement.moduleSpecifier;
-    if (!spec || !ts.isStringLiteral(spec) || !LAZY_SDKS.includes(spec.text)) continue;
+    if (!spec || !ts.isStringLiteral(spec)) continue;
+    const sdk = LAZY_SDKS.find((name) => spec.text === name || spec.text.startsWith(`${name}/`));
+    if (!sdk) continue;
     const typeOnly = isImport ? statement.importClause?.isTypeOnly === true : statement.isTypeOnly;
     if (typeOnly) continue;
-    found.push({ line: source.getLineAndCharacterOfPosition(statement.getStart(source)).line + 1, sdk: spec.text });
+    found.push({ line: source.getLineAndCharacterOfPosition(statement.getStart(source)).line + 1, sdk });
   }
   return found;
 }
