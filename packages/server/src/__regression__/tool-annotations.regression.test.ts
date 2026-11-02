@@ -151,6 +151,11 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   // milestone is not in spec-590, and no MCP verb exists for it.
   { tool: "milestone", verb: "archive", effect: "soft-unrestorable",
     evidence: "services/milestones/lifecycle.ts archiveMilestone → stamps documents.archived_at/reason/by and records an `archived` milestone_events row; nothing is deleted, the bound tag stays bound (dec-12)" },
+  // spec-608 t-5 (dec-1, dec-2): removing a milestone AC keeps the row, its words and its
+  // number, so it is not destructive. By design nothing brings it back (dec-2: its ac-N is
+  // never reused; a new AC is added instead), as archive above.
+  { tool: "milestone", verb: "remove-ac", effect: "soft-unrestorable",
+    evidence: "services/milestones/remove-ac.ts removeMilestoneAc → milestone_acs.status 'removed' + removed_at/by/reason (an accepted AC's acceptance cleared in the same UPDATE) and an `ac_removed` milestone_events row keeping the AC as it stood; nothing is deleted" },
 ];
 
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
@@ -340,8 +345,8 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
   it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
     // Both are closed: the section fold wired section(verb: restore), the clause fold
-    // clause(verb: restore). The one soft-unrestorable row, milestone:archive, is by
-    // design (spec-590 has no unarchive), not an open finding.
+    // clause(verb: restore). The soft-unrestorable rows, milestone:archive (spec-590 has no
+    // unarchive) and milestone:remove-ac (spec-608 dec-2), are by design, not open findings.
     expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([]);
   });
 });

@@ -20,6 +20,7 @@
 //   POST   /:handle/specs           add a Spec; "Move here" when it is in another milestone (reason required)
 //   POST   /:handle/history/:eventId/reason   give a reason-less scope change its reason (t-25)
 //   POST   /:handle/sections        a need section from the page's chips (t-16, ac-15)
+//   POST   /:handle/acs/:ac/removal {reason?}: remove milestone AC ac-N (spec-608 t-5, below)
 //
 // spec-591 t-8 — sign-off and Done. People only: no MCP verb takes these acts (s-3 § MCP
 // surface), so REST is their one path. Any member with write access takes every one of
@@ -90,6 +91,7 @@ import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   MILESTONE_ASSIGNEES_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_ORDER_MAX,
@@ -115,6 +117,7 @@ import {
   pauseMilestone,
   rankMilestone,
   readBurnup,
+  removeMilestoneAc,
   reorderMilestoneSpecs,
   searchSpecsForMilestone,
   setMilestoneAcAcceptance,
@@ -407,6 +410,7 @@ const COVERS_BODY = z.strictObject({
   specs: z.array(z.string()).max(MILESTONE_AC_COVERS_MAX, `names at most ${MILESTONE_AC_COVERS_MAX} Specs`),
 });
 const EVIDENCE_BODY = z.strictObject({ body: capped(MILESTONE_AC_EVIDENCE_MAX) });
+const REMOVAL_BODY = z.strictObject({ reason: optionalText(MILESTONE_AC_REMOVAL_REASON_MAX) });
 
 /** One act per request: each key's own strict object. */
 // Absent and null alike reach the service, whose refusal carries the code (e.g. a
@@ -524,6 +528,21 @@ milestonesRouter.delete("/:handle/acs/:ac/acceptance", async (c) => {
   const seq = acSeqParam(c);
   const withdrawn = await setMilestoneAcAcceptance(restCtx(c), memexId, c.req.param("handle"), seq, { kind: "withdraw" });
   return c.json(withdrawn);
+});
+
+// spec-608 t-5 (dec-1): remove milestone AC ac-N. Nothing is deleted: the row keeps its
+// words and gains who / when / why (remove-ac.ts). Any member with write access (std-4).
+// The reason is optional in Plan; after Start it is required, refused by the service with
+// 400 AC_REMOVAL_NEEDS_REASON_CODE, which is also what keeps the act a person's (the
+// service refuses every channel but rest_ui once started). An AC already removed is 409
+// AC_ALREADY_REMOVED_CODE and a Done milestone 409 MILESTONE_DONE_CODE, passed through as
+// the sibling AC routes pass theirs; an archived or unknown milestone or AC is the plain 404.
+milestonesRouter.post("/:handle/acs/:ac/removal", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const body = parsed(REMOVAL_BODY, await rawBody(c), "Removing a milestone AC");
+  const removed = await removeMilestoneAc(restCtx(c), memexId, c.req.param("handle"), seq, { reason: body.reason });
+  return c.json(removed);
 });
 
 // dec-7: `specs` replaces the AC's covering set; each must carry the milestone's tag.
