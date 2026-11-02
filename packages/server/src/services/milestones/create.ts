@@ -51,7 +51,7 @@ import { isUuid } from "../shared/identifiers.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { assertMembers, normaliseOwner, normaliseUserIds } from "./people.js";
 import { validateTargetDate, validateTitle } from "./input.js";
-import { validateTagInput } from "../tags.js";
+import { archivedTagNameReserved, validateTagInput } from "../tags.js";
 import { lockTagScopeExclusive } from "./tag-binding.js";
 import { eventRow, lockMilestoneRank, resolveWriteActor, type Tx } from "./write-context.js";
 
@@ -131,10 +131,11 @@ async function bindableTag(tx: Tx, memexId: string, group: string, tagId: string
   return { id: tag.id, scope: tag.scope, value: tag.value };
 }
 
-/** Refuse a "new" value the group already has, case-insensitively (dec-8's CI identity). */
+/** Refuse a "new" value the group already has, case-insensitively (dec-8's CI identity).
+ *  An archived tag's name is reserved (spec-599 dec-2): the tag service's own refusal. */
 async function assertNewValueFree(tx: Tx, memexId: string, group: string, value: string): Promise<void> {
   const [existing] = await tx
-    .select({ scope: tags.scope, value: tags.value })
+    .select({ scope: tags.scope, value: tags.value, archivedAt: tags.archivedAt })
     .from(tags)
     .where(
       and(
@@ -144,6 +145,7 @@ async function assertNewValueFree(tx: Tx, memexId: string, group: string, value:
       ),
     )
     .limit(1);
+  if (existing?.archivedAt) throw archivedTagNameReserved();
   if (existing) {
     throw new ValidationError(
       `The tag "${existing.scope}::${existing.value}" already exists. Choose it as an existing tag instead.`,
