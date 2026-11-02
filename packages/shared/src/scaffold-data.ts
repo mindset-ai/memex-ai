@@ -550,7 +550,7 @@ const BASE_UI_TOOLS: PromptBlockNode = {
     'Use these ONLY when you need user input before proceeding with an action:\n' +
     '- render_action_buttons — present choices as clickable buttons\n' +
     '- render_choices — present options as selectable cards\n' +
-    '- render_confirmation — ask yes/no before destructive actions\n\n' +
+    '- render_confirmation — ask yes/no before destructive actions, and wherever guidance or a tool description says to confirm with the user\n\n' +
     'Display-only UI tools (no user response needed — use sparingly, to soften long passages):\n' +
     '- render_callout — friendly attention box (heading + one or two sentences). Tones: info / tip / success / warning.\n' +
     '- render_steps — compact numbered steps for short processes (3–6 items).\n' +
@@ -620,7 +620,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '## Document manipulation\n\n' +
     '- When asked to edit section content, use `section(verb: "update")` — preserve existing structure unless a rewrite is requested.\n' +
     '- When asked to rename / retitle a Spec, use `spec(verb: "update")` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `section(verb: "update")` to rewrite the Overview when renaming.\n' +
-    '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
+    '- Before any mutation, ask all clarifying questions FIRST in plain text, then confirm the final action with the user. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
     '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',

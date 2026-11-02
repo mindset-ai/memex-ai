@@ -268,7 +268,7 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // created, and overrideDoneGate checks no role (supersede already had that same
       // reach). It is accepted because the spec-mode in-app agent already held
       // override_done_gate, the same user can override from the board, and the tool
-      // tells the agent to propose through render_confirmation first.
+      // tells the agent to confirm with the user first (render_confirmation in-app).
       "spec:override",
       // spec-455 t-5: place is a fourth verb on the same tool, so it rides in with it.
       // Admitted on purpose: it only re-orders the board of the creation agent's own
