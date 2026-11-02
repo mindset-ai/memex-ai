@@ -91,6 +91,13 @@ make test         # full server suite
 
 `make affected` is the **local loop while you build** — it maps your diff to the suites worth
 running, which is seconds instead of the ~12 minutes `make test-server` + `make test-ui` cost.
+Inside `@memex/server` and `@memex/ui` it goes down to the test **files** your diff can reach,
+read from vitest's static import graph (spec-616 dec-5). It needs no seed, so it works on a
+fresh worktree, and it costs ~5 s (ui) / ~10 s (server) to compute. It never picks more test
+files than the directory rule: when the hubs (`app.ts`, `mcp/tools.ts`) make the per-file set
+larger, the directory command stands. Every blind spot widens instead: tests that read files always
+run, and a non-module, config or setup-file change runs the package whole. `--whole` turns it
+off.
 Open every PR as a **draft** (`gh pr create --draft`) and mark it ready once, after the local
 loop: the commands `make affected` prints, typecheck, and the journeys your diff touches, one at
 a time with `make e2e-cold`. A push to a draft runs only lint, build, the small package suites,

@@ -65,7 +65,8 @@ check: check-url-shape check-portable-surface check-no-detector check-pg-declara
 
 ## Which suites are worth running for your current diff (advisory — CI still
 ## runs the full matrix). An unrecognised path widens to everything, never to
-## nothing. `make affected ARGS=--json` for machine-readable output.
+## nothing. Server/ui suites narrow to the test files the diff reaches (spec-616 dec-5);
+## `ARGS=--whole` keeps whole suites. `make affected ARGS=--json` for machine-readable output.
 affected:
 	@node scripts/ci/affected-tests.mjs $(ARGS)
 
