@@ -154,8 +154,14 @@ const PRE_REFACTOR = {
   // no longer says paused content is excluded. Was 7_227_745 / 5699f195…; the +4,864
   // chars are that +16-char sentence in 304 combinations. With "Archived and paused
   // content is excluded by default." substituted back it is byte-identical to 5699f195….
-  totalChars: 7_232_609,
-  sha256: '7fe4a27b1defbc668b7da4593891db412ea2741621c94f11577df5cd231bb59e',
+  // Moved DELIBERATELY by the directory-resubmission wording change: the mutation-protocol
+  // line no longer names `render_confirmation` (an in-app-only tool absent from MCP), saying
+  // "then confirm the final action with the user." instead. Was 7_232_609 / 7fe4a27b…; the
+  // −11,400 chars are that −15-char line in all 760 combinations. With "then use
+  // `render_confirmation` to present the final action." substituted back it is
+  // byte-identical to 7fe4a27b….
+  totalChars: 7_221_209,
+  sha256: '21f7fef383e3b7159907f34f4de658aa9ba739cc046b824410e34fbdd6fcad4a',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

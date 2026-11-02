@@ -307,13 +307,12 @@ function byBoardOrder(a: DocSummary, b: DocSummary): number {
 export const docsTools: ToolSpec[] = [
   {
     name: "get_information",
-    annotations: { title: "Fetch operating guidance", readOnlyHint: true, destructiveHint: false },
+    annotations: { title: "Memex reference docs", readOnlyHint: true, destructiveHint: false },
     description:
-      "Fetch on-demand operating guidance for working with Memex. The session-init prompt is intentionally minimal; most depth lives here. " +
-      "Call with no arguments to get the topic index — each entry shows when to read that topic. " +
-      "Call with `topic='<slug>'` to fetch the full body of one topic. " +
-      "You MUST call this with `topic='ac-emission'` before writing any test during build — the test-tagging mechanism is silent and undetectable from the agent's side if skipped; the cost of getting it wrong is every implementation AC staying silently unverified. " +
-      "Consult it for any topic referenced by other tools' descriptions or responses.",
+      "Reference documentation on Memex concepts: the phases, acceptance criteria and how tests are tagged to them (AC emission), decisions vs tasks, milestones, and more. The session-init prompt is intentionally minimal; the depth lives here. " +
+      "Call with no arguments to get the topic index — each entry shows when that topic applies. " +
+      "Call with `topic='<slug>'` to fetch the full body of one topic, including any topic another tool's description or response names. " +
+      "`topic='ac-emission'` explains how a test is tagged to an acceptance criterion during build; an untagged test leaves its criterion unverified, with no error on either side.",
     schema: {
       topic: z.string().optional().describe(
         "Slug of a topic to fetch (e.g. 'ac-emission', 'phases', 'decisions-vs-tasks'). Omit to get the topic index.",
