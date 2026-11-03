@@ -237,12 +237,12 @@ describe("removeMilestoneAc after Start", () => {
     await startAcceptanceMilestone(fx, ms);
     await removeMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, { reason: "Gone" });
     const writes = [
-      editMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, "New words"),
-      setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" }),
-      editMilestoneAcEvidence(pageCtx, fx.memexId, ms.handle, ms.seq, { add: "Evidence" }),
+      () => editMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, "New words"),
+      () => setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" }),
+      () => editMilestoneAcEvidence(pageCtx, fx.memexId, ms.handle, ms.seq, { add: "Evidence" }),
     ];
     for (const w of writes) {
-      const err = await refusal(w);
+      const err = await refusal(w());
       expect(err).toBeInstanceOf(ConflictError);
       expect(err.code).toBe(AC_ALREADY_REMOVED_CODE);
     }
