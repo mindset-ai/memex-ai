@@ -248,7 +248,7 @@ describe("spec-593 ac-8: a reason-less scope change after Start is pending while
     const ms = await milestone([leaver, kept]);
     await untag(board, ms, leaver);
     await expectPending(ms, [["spec_left", leaver]]);
-    await archiveMilestone(board, fx.memexId, ms.handle);
+    await archiveMilestone(board, fx.memexId, ms.handle, "Archived in a test");
     // Present (a milestone of this Memex), with nothing pending, as in Plan and Done.
     expect((await readPendingReasons(fx.memexId, [ms.id])).get(ms.id)).toEqual([]);
     const detail = (await getMilestone(fx.memexId, ms.id))!;

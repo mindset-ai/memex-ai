@@ -379,7 +379,8 @@ describe("spec-590: milestone_acs — per-milestone seq, closed status, std-32 c
 
   it("status defaults to active and is a closed CHECK; acceptance columns start empty", async () => {
     tagAc(AC_27);
-    expect([...MILESTONE_AC_STATUSES]).toEqual(["active"]);
+    // spec-608 dec-2 (0178) adds `removed`; its own schema test pins the removal shape.
+    expect([...MILESTONE_AC_STATUSES]).toEqual(["active", "removed"]);
     const m = await newMilestone(memexId);
     const [row] = await db
       .insert(milestoneAcs)
@@ -438,7 +439,7 @@ describe("spec-590 ac-22: milestone_events — the durable history contract", ()
     expect(byName.get("reason")).toBe("YES");
   });
 
-  it("kind is a closed CHECK of the ten day-one kinds (spec-591's 0171 appends five, spec-592's 0175 three)", async () => {
+  it("kind is a closed CHECK of the ten day-one kinds (spec-591's 0171 appends five, spec-592's 0175 three, spec-608 / spec-599's 0178 three)", async () => {
     tagAc(AC_22);
     expect([...MILESTONE_EVENT_KINDS].slice(0, 10)).toEqual([
       "created",

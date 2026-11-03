@@ -15,11 +15,14 @@
 //   POST   /:handle/start           Start milestone — people only: REST is its only path
 //   POST   /:handle/order           the milestone's not-Done Specs in their new order
 //   POST   /:handle/rank            top, or before / after another milestone
-//   POST   /:handle/archive         archive (with an optional reason)
+//   POST   /:handle/archive         archive, with a reason (required, spec-599)
+//   POST   /:handle/restore         restore an archived milestone, with a reason (spec-599 t-3)
+//   GET    /archived                the Archived tab: archived milestones, newest first (spec-599 t-3)
 //   GET    /:handle/specs/search    the page's Spec search (?q=&limit=), this Memex only
 //   POST   /:handle/specs           add a Spec; "Move here" when it is in another milestone (reason required)
 //   POST   /:handle/history/:eventId/reason   give a reason-less scope change its reason (t-25)
 //   POST   /:handle/sections        a need section from the page's chips (t-16, ac-15)
+//   POST   /:handle/acs/:ac/removal {reason?}: remove milestone AC ac-N (spec-608 t-5, below)
 //
 // spec-591 t-8 — sign-off and Done. People only: no MCP verb takes these acts (s-3 § MCP
 // surface), so REST is their one path. Any member with write access takes every one of
@@ -90,6 +93,7 @@ import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   MILESTONE_ASSIGNEES_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_ORDER_MAX,
@@ -111,11 +115,14 @@ import {
   getMarkDoneCheck,
   getMilestone,
   getMilestoneList,
+  listArchivedMilestones,
   listMilestoneHistory,
   pauseMilestone,
   rankMilestone,
   readBurnup,
+  removeMilestoneAc,
   reorderMilestoneSpecs,
+  restoreMilestone,
   searchSpecsForMilestone,
   setMilestoneAcAcceptance,
   settleIssue,
@@ -209,19 +216,35 @@ milestonesRouter.get("/", async (c) => {
   const memexId = await readableMilestonesMemex(c);
   const stage = listStageQuery(c.req.query("stage"));
   const list = await getMilestoneList(memexId, stage ? { stage } : {});
-  return c.json({ milestones: list.items, stage: list.stage, doneCount: list.doneCount });
+  return c.json({
+    milestones: list.items,
+    stage: list.stage,
+    doneCount: list.doneCount,
+    archivedCount: list.archivedCount,
+  });
 });
 
-// spec-593 t-3 (Architecture §5, std-7): the page's two milestone reads resolve a LIVE
-// milestone only. An archived one is the same 404 as an unknown handle, another Memex's
-// milestone or a Memex the caller cannot see (the page already showed the ordinary not-found
-// for it; MCP's ref resolver refuses it too). The detail ships without the service's
+// spec-599 t-3 (dec-4): the Archived tab. Registered before `/:handle` so the literal
+// segment is never read as a handle. Read access, like the list; archived milestones of this
+// Memex only, each with its stage, Spec count and archive line (who, when, why).
+milestonesRouter.get("/archived", async (c) => {
+  const memexId = await readableMilestonesMemex(c);
+  // Unbounded for now (std-39): one statement over this Memex's archived milestones, which
+  // only grow; page it when the Archived tab needs to.
+  return c.json({ milestones: await listArchivedMilestones(memexId) });
+});
+
+// spec-599 t-3 (dec-4): the page's milestone reads (the detail, the history and the burn-up)
+// resolve an ARCHIVED milestone too, so its read-only page opens; the detail carries the
+// `archived` block (who, when, why). Another Memex's milestone, an unknown handle and a Memex
+// the caller cannot see stay the same 404 (std-7): the lookup is scoped by the Memex.
+// (spec-593 t-3 read live milestones only, before there was an archived page.) The detail ships without the service's
 // `pendingReasons` entries: the page needs only `pendingReasonCount` and each history event's
 // `pending`, and MCP (spec-593 t-4) reads the service, not this route, so the entries' event
 // ids and actor snapshots would be a second, unused representation of the same set.
 milestonesRouter.get("/:handle", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"));
+  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
   const detail = await getMilestone(memexId, head.id);
   if (!detail) throw new NotFoundError(`Milestone ${head.handle} not found`);
   const { pendingReasons: _entries, ...wire } = detail;
@@ -232,7 +255,7 @@ milestonesRouter.get("/:handle", async (c) => {
 // (the banner's "Show them" turns it on). Every event carries `pending` and `specLinkable`.
 milestonesRouter.get("/:handle/history", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"));
+  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
   const page = positiveIntQuery(c.req.query("page"), "page");
   const pageSize = positiveIntQuery(c.req.query("pageSize"), "pageSize");
   const needsReason = booleanQuery(c.req.query("needsReason"), "needsReason");
@@ -242,10 +265,10 @@ milestonesRouter.get("/:handle/history", async (c) => {
 // spec-592 t-6 (dec-4): the burn-up, derived on read by the one function MCP's
 // view 'burnup' also calls (readBurnup). Read access, the same gates as the history; the page
 // fetches it only from the In progress view. A milestone in Plan is the service's 400. An
-// archived milestone is the same 404 as on the detail and history routes (std-7, spec-593 ac-12).
+// archived milestone reads too (spec-599 t-3): its burn-up stops at the Archived line.
 milestonesRouter.get("/:handle/burnup", async (c) => {
   const memexId = await readableMilestonesMemex(c);
-  const head = await findMilestone(memexId, c.req.param("handle"));
+  const head = await findMilestone(memexId, c.req.param("handle"), { includeArchived: true });
   return c.json(await readBurnup(memexId, head));
 });
 
@@ -340,14 +363,26 @@ milestonesRouter.post("/:handle/rank", async (c) => {
   return c.json(ranked);
 });
 
+// spec-599 (dec-4, ac-10): archive and restore each take a REQUIRED reason, kept on the
+// record. A missing or blank one is refused by the service (400), whose words the page
+// shows; the body is checked for shape only, and who and how come from the session (restCtx),
+// never from the body, which takes `reason` and nothing else (std-32). ARCHIVE_BODY is
+// declared with the other strict bodies below.
 milestonesRouter.post("/:handle/archive", async (c) => {
   const memexId = await writableMilestonesMemex(c);
-  const body = await objectBody(c, ["reason"], "Archiving a milestone");
-  if (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string") {
-    throw new ValidationError("'reason' must be text");
-  }
-  const archived = await archiveMilestone(restCtx(c), memexId, c.req.param("handle"), (body.reason as string) ?? undefined);
+  const body = parsed(ARCHIVE_BODY, await rawBody(c), "Archiving a milestone");
+  const archived = await archiveMilestone(restCtx(c), memexId, c.req.param("handle"), body.reason);
   return c.json(archived);
+});
+
+// spec-599 t-3 (dec-5): restore an archived milestone of this Memex. It comes back in the
+// stage it was archived in, at the bottom of the ranking, with its tag. A live, unknown or
+// other-Memex handle is the plain 404 (std-7).
+milestonesRouter.post("/:handle/restore", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const body = parsed(ARCHIVE_BODY, await rawBody(c), "Restoring a milestone");
+  const restored = await restoreMilestone(restCtx(c), memexId, c.req.param("handle"), body.reason);
+  return c.json(restored);
 });
 
 // ac-3 / dec-15: Add, or "Move here" for a Spec already in another milestone — which is
@@ -407,6 +442,9 @@ const COVERS_BODY = z.strictObject({
   specs: z.array(z.string()).max(MILESTONE_AC_COVERS_MAX, `names at most ${MILESTONE_AC_COVERS_MAX} Specs`),
 });
 const EVIDENCE_BODY = z.strictObject({ body: capped(MILESTONE_AC_EVIDENCE_MAX) });
+// spec-599: archive and restore take `reason` only; a missing one is the service's refusal.
+const ARCHIVE_BODY = z.strictObject({ reason: optionalText(ARCHIVE_REASON_MAX_LENGTH) });
+const REMOVAL_BODY = z.strictObject({ reason: optionalText(MILESTONE_AC_REMOVAL_REASON_MAX) });
 
 /** One act per request: each key's own strict object. */
 // Absent and null alike reach the service, whose refusal carries the code (e.g. a
@@ -524,6 +562,23 @@ milestonesRouter.delete("/:handle/acs/:ac/acceptance", async (c) => {
   const seq = acSeqParam(c);
   const withdrawn = await setMilestoneAcAcceptance(restCtx(c), memexId, c.req.param("handle"), seq, { kind: "withdraw" });
   return c.json(withdrawn);
+});
+
+// spec-608 t-5 (dec-1): remove milestone AC ac-N. Nothing is deleted: the row keeps its
+// words and gains who / when / why (remove-ac.ts). Any member with write access (std-4).
+// The reason is optional in Plan; after Start it is required, refused by the service with
+// 400 AC_REMOVAL_NEEDS_REASON_CODE, which is also what keeps the act a person's (the
+// service refuses every channel but rest_ui once started). An AC already removed is 409
+// AC_ALREADY_REMOVED_CODE and a Done milestone 409 MILESTONE_DONE_CODE, passed through as
+// the sibling AC routes pass theirs. An archived milestone is 400 MILESTONE_ARCHIVED_CODE
+// ("ms-N is archived. Restore it to change it.", spec-599 ac-17); an unknown milestone or AC
+// is the plain 404.
+milestonesRouter.post("/:handle/acs/:ac/removal", async (c) => {
+  const memexId = await writableMilestonesMemex(c);
+  const seq = acSeqParam(c);
+  const body = parsed(REMOVAL_BODY, await rawBody(c), "Removing a milestone AC");
+  const removed = await removeMilestoneAc(restCtx(c), memexId, c.req.param("handle"), seq, { reason: body.reason });
+  return c.json(removed);
 });
 
 // dec-7: `specs` replaces the AC's covering set; each must carry the milestone's tag.

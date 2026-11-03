@@ -122,13 +122,25 @@ function nameLeadingWith(visible: string, name: string): string {
   return opens && atWordEnd ? name : `${visible}: ${name}`;
 }
 
+// spec-608 t-9: the dialog's title and the button form's name are node metadata (std-23):
+// a node may name them itself (`dialogTitle`, `openName`), as one whose label already says
+// "Copy prompt" does; otherwise "<label> prompt" and "<label>: show the prompt to copy into
+// a coding agent".
+function dialogTitleOf(node: { label: string; dialogTitle?: string }): string {
+  return node.dialogTitle ?? `${node.label} prompt`;
+}
+
+function openNameOf(node: { label: string; openName?: string }): string {
+  return node.openName ?? `${node.label}: show the prompt to copy into a coding agent`;
+}
+
 function PromptDialog({
-  label,
+  title,
   prompt,
   onCopy,
   onClose,
 }: {
-  label: string;
+  title: string;
   prompt: string;
   onCopy?: (prompt: string) => void;
   onClose: () => void;
@@ -183,7 +195,7 @@ function PromptDialog({
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
           <h2 id={titleId} className="text-sm font-semibold text-heading">
-            {label} prompt
+            {title}
           </h2>
           <button
             type="button"
@@ -328,7 +340,7 @@ export function PromptButton({
 
         {open && (
           <PromptDialog
-            label={node.label}
+            title={dialogTitleOf(node)}
             prompt={dialogPrompt}
             onCopy={onCopy}
             onClose={() => setOpen(false)}
@@ -343,7 +355,7 @@ export function PromptButton({
   // invariant 2) — so it satisfies WCAG 2.5.3 (spec-590 t-39, ac-58). The tooltip
   // carries the name only when the label is hidden (showLabel=false); with the
   // label showing, a tooltip would just repeat it.
-  const openLabel = `${node.label}: show the prompt to copy into a coding agent`;
+  const openLabel = openNameOf(node);
 
   return (
     <>
@@ -363,7 +375,7 @@ export function PromptButton({
 
       {open && (
         <PromptDialog
-          label={node.label}
+          title={dialogTitleOf(node)}
           prompt={dialogPrompt}
           onCopy={onCopy}
           onClose={() => setOpen(false)}

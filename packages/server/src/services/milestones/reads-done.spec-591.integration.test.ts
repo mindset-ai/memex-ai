@@ -479,7 +479,7 @@ describe("the milestone listing by stage (dec-10, ac-25)", () => {
     }
     const empty = await seedMilestoneMemex("s591rdle");
     const counted = await countStatements(() => getMilestoneList(empty.memexId, { stage: "done" }));
-    expect(counted.result).toEqual({ stage: "done", items: [], doneCount: 0 });
+    expect(counted.result).toEqual({ stage: "done", items: [], doneCount: 0, archivedCount: 0 });
     expect(counted.statements).toBe(1);
   });
 

@@ -33,6 +33,7 @@ import {
   doneSummaryTexts,
   formatInstantDate,
   formatTargetLabel,
+  milestoneArchiveText,
   milestonePauseText,
   milestoneStatusText,
   milestoneTimeText,
@@ -194,6 +195,8 @@ export interface MilestoneList {
   items: MilestoneListItem[];
   /** Live (not archived) Done milestones in the Memex, whatever the listing. */
   doneCount: number;
+  /** spec-599 t-4: archived milestones in the Memex, whatever the listing (the Archived tab's n). */
+  archivedCount: number;
 }
 
 export interface MilestoneReadOptions {
@@ -225,6 +228,7 @@ interface DoneCounts {
 
 interface ListRow {
   done_count: number;
+  archived_count: number;
   id: string | null;
   handle: string;
   title: string;
@@ -289,9 +293,9 @@ export async function getMilestoneList(memexId: string, opts: MilestoneListOptio
     memexId,
     async () => (await db.execute(listStatement(memexId, stage))) as unknown as ListRow[],
   );
-  // The Done count comes on every row, and on a lone all-null row when the listing is empty.
+  // The counts come on every row, and on a lone all-null row when the listing is empty.
   const items = rows.filter((r) => r.id !== null).map((r, i) => toListItem(r, i + 1, now));
-  return { stage, items, doneCount: rows[0]?.done_count ?? 0 };
+  return { stage, items, doneCount: rows[0]?.done_count ?? 0, archivedCount: rows[0]?.archived_count ?? 0 };
 }
 
 /** Priorities, or one stage (getMilestoneList's items): the list the spec-590 surfaces read. */
@@ -375,6 +379,29 @@ export function pauseEventSql(m: { memexId: SQL; milestoneId: SQL; tagId: SQL; p
                AND e.created_at >= ${m.pausedAt} AND e.kind = 'paused') p`;
 }
 
+/**
+ * spec-599 dec-4: an archived milestone's archive, read from its documents row (archived_at,
+ * archived_by_name, archive_reason), and the line the banner and the Archived row show.
+ */
+export interface MilestoneArchive {
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+  /** "Archived 14 Oct by <name>: <reason>" (milestoneArchiveText). */
+  text: string;
+}
+
+/** spec-599: the archive a milestone read carries, or null when it is live. */
+export function toMilestoneArchive(
+  archivedAt: Date | null,
+  byName: string | null,
+  reason: string | null,
+  now: Date,
+): MilestoneArchive | null {
+  if (!archivedAt) return null;
+  return { at: archivedAt, byName, reason, text: milestoneArchiveText({ at: archivedAt, byName, reason }, now) };
+}
+
 /** spec-592 dec-3: the pause a list item and a milestone read carry, or null when not paused. */
 export function toMilestonePause(pausedAt: Date | null, event: PauseEvent | null, now: Date): MilestonePause | null {
   if (!pausedAt) return null;
@@ -431,13 +458,20 @@ function stageOrder(stage: MilestoneStage | null): SQL {
 // spec-591: the listing hangs off a one-row count of the Memex's Done milestones, LEFT
 // JOINed, so the count arrives on every row and, when the listing is empty, on one
 // all-null row: one statement either way.
+//
+// spec-599 t-4: the same one-row aggregate also counts the archived milestones (the Archived
+// tab's n), with FILTERs over one pass. The pass is this Memex's milestones rows (reached
+// by milestones_memex_id_rank_key_idx's memex_id prefix) joined to their documents by PK:
+// a count, never the archived rows themselves, so the page still reads in one statement
+// however large the archive grows (std-39).
 function listStatement(memexId: string, stage: MilestoneStage | null) {
   return sql`
-    SELECT c.done_count, l.*
-      FROM (SELECT count(*)::int AS done_count
+    SELECT c.done_count, c.archived_count, l.*
+      FROM (SELECT (count(*) FILTER (WHERE dm.stage = 'done' AND dd.archived_at IS NULL))::int AS done_count,
+                   (count(*) FILTER (WHERE dd.archived_at IS NOT NULL))::int AS archived_count
               FROM milestones dm
               JOIN documents dd ON dd.id = dm.document_id AND dd.memex_id = dm.memex_id
-             WHERE dm.memex_id = ${memexId}::uuid AND dm.stage = 'done' AND dd.archived_at IS NULL) c
+             WHERE dm.memex_id = ${memexId}::uuid) c
       LEFT JOIN LATERAL (
     SELECT d.id, d.handle, d.title, m.rank_key, m.stage, m.target_date::text AS target_date,
            m.started_at, m.done_at, ${DONE_COUNTS} AS done_counts,
@@ -537,4 +571,90 @@ function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem 
     unpausedSpecs: paused ? (r.unpaused_specs ?? []) : [],
     pendingReasonCount: pendingCountFromScopeRows(r.scope_rows),
   };
+}
+
+// ── the Archived view (spec-599 dec-4) ──────────────────────────────────────
+
+/** One row of the Milestones page's Archived tab, and of list({ of: 'milestones', archived: true }). */
+export interface ArchivedMilestoneItem {
+  id: string;
+  handle: string;
+  title: string;
+  /** The stage it was archived in (the row's stage pips). */
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag: MilestoneTagRef;
+  /** Live (not archived) Specs carrying its tag, as the Priorities row counts them. */
+  specCount: number;
+  archive: MilestoneArchive;
+}
+
+interface ArchivedRow {
+  id: string;
+  handle: string;
+  title: string;
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag_id: string;
+  tag_scope: string | null;
+  tag_value: string;
+  spec_count: number;
+  archived_at: Date | string;
+  archived_by_name: string | null;
+  archive_reason: string | null;
+}
+
+/**
+ * The archived milestones of the Memex, newest archive first (then id), each with its stage,
+ * owner, tag, Spec count and archive (who, when, why). The live listings above leave them
+ * out; this is the only listing that shows them. ONE statement, the Spec count a LATERAL
+ * count through document_tags (memex_id, tag_id), as the live listing's (std-39 cl-5).
+ * Runs under the named Memex's tenant context itself (std-36).
+ */
+export async function listArchivedMilestones(
+  memexId: string,
+  opts: MilestoneReadOptions = {},
+): Promise<ArchivedMilestoneItem[]> {
+  const now = opts.now ?? new Date();
+  const rows = await runWithMemexId(
+    memexId,
+    async () => (await db.execute(archivedStatement(memexId))) as unknown as ArchivedRow[],
+  );
+  return rows.map((r) => {
+    const archivedAt = toDate(r.archived_at) as Date;
+    return {
+      id: r.id,
+      handle: r.handle,
+      title: r.title,
+      stage: r.stage,
+      owner: r.owner,
+      tag: { id: r.tag_id, scope: r.tag_scope, value: r.tag_value },
+      specCount: r.spec_count,
+      archive: toMilestoneArchive(archivedAt, r.archived_by_name, r.archive_reason, now) as MilestoneArchive,
+    };
+  });
+}
+
+function archivedStatement(memexId: string) {
+  return sql`
+    SELECT d.id, d.handle, d.title, m.stage,
+           CASE WHEN o.id IS NULL THEN NULL ELSE
+             json_build_object('userId', o.id, 'name', o.name,
+                               'avatarLabel', o.avatar_label, 'avatarColor', o.avatar_color)
+           END AS owner,
+           t.id AS tag_id, t.scope AS tag_scope, t.value AS tag_value,
+           specs.spec_count, d.archived_at, d.archived_by_name, d.archive_reason
+      FROM milestones m
+      JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id
+      JOIN tags t ON t.id = m.tag_id AND t.memex_id = m.memex_id
+      LEFT JOIN users o ON o.id = m.owner_user_id
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS spec_count
+          FROM document_tags dt
+          JOIN documents s ON s.id = dt.document_id AND s.memex_id = dt.memex_id
+         WHERE dt.memex_id = m.memex_id AND dt.tag_id = m.tag_id
+           AND s.doc_type = 'spec' AND s.archived_at IS NULL
+      ) specs
+     WHERE m.memex_id = ${memexId}::uuid AND d.doc_type = 'milestone' AND d.archived_at IS NOT NULL
+     ORDER BY d.archived_at DESC, d.id`;
 }

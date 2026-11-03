@@ -286,7 +286,7 @@ describe("catalogue rename and delete guard a bound tag (ac-30, ac-11)", () => {
     expect(within.status).toBe(200);
     expect((await listDocTags(memexId, spec.id)).map((t) => t.id)).toEqual([ms.tag.id]);
 
-    await archiveMilestone({ actorUserId: userId, channel: "rest_ui" }, memexId, ms.handle);
+    await archiveMilestone({ actorUserId: userId, channel: "rest_ui" }, memexId, ms.handle, "Archived in a test");
     const archived = await rest("DELETE", `/docs/tags/${ms.tag.id}`);
     expect(archived.status).toBe(400);
     expect(JSON.stringify(await archived.json())).toContain(ms.handle);

@@ -34,12 +34,15 @@
 //     and recorded as ever.
 //
 //   assertTagChangeAllowed(tag, change, reader?)
-//     Before deleteTag / renameTag write (renameTag: inside its transaction, after its
-//     exclusive tag-scope lock). Refuses deleting a bound tag (archived milestones
-//     included), and renaming a bound tag out of the Memex's milestone tag group,
-//     naming the milestone (dec-12). A rename within the group, in any case, is
-//     allowed: the milestone follows the stable tag id. Also runs whatever the switch
-//     says. ON DELETE RESTRICT on milestones.tag_id is the backstop.
+//     Before deleteTag / renameTag / archiveTag / restoreTag write (each inside its
+//     transaction, after its lock on the tag). Refuses deleting a bound tag (archived
+//     milestones included), renaming a bound tag out of the Memex's milestone tag group,
+//     and archiving or restoring a bound tag on its own (spec-599 s-2: a milestone's tag
+//     is archived and restored WITH its milestone, through the milestone's own composed
+//     archive, which never asks this), naming the milestone (dec-12). A rename within
+//     the group, in any case, is allowed: the milestone follows the stable tag id. Also
+//     runs whatever the switch says. ON DELETE RESTRICT on milestones.tag_id is the
+//     backstop for delete.
 //
 // LOCKS (std-39 cl-2, cl-8). recordScopeChange takes no lock of its own: it reads the
 // milestones bound to the given tags and the Spec's handle (a row its caller already
@@ -74,7 +77,7 @@ import {
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { MILESTONE_DONE_CODE } from "@memex/shared";
-import { eventRow, type Tx, type WriteActor } from "./write-context.js";
+import { eventRow, milestoneArchived, type Tx, type WriteActor } from "./write-context.js";
 
 /** A milestone a tag is bound to, as the tag service needs it. */
 export interface BoundMilestone {
@@ -111,7 +114,10 @@ export interface ScopeChangeRecorded {
 /** The catalogue change the tag service is about to make. */
 export type TagChange =
   | { readonly kind: "delete" }
-  | { readonly kind: "rename"; readonly newScope: string | null };
+  | { readonly kind: "rename"; readonly newScope: string | null }
+  // spec-599 s-2: a standalone archive or restore of the tag (no reason, dec-4).
+  | { readonly kind: "archive" }
+  | { readonly kind: "restore" };
 
 /** Anything that can run a SELECT: `db`, or the caller's transaction. */
 export type BindingReader = Pick<Tx, "select">;
@@ -270,6 +276,11 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
     .limit(1);
   if (!row) return { joined: null, left: [] };
   const spec = { id: row.id, handle: row.handle };
+  // spec-599 (ac-17, dec-1): an archived milestone takes no new Spec, whatever route tagged
+  // it. The tag service already refuses applying an archived tag (and archiving a milestone
+  // archives its tag, migration 0178 backfilling the ones archived before); this backstops
+  // that refusal here, where every join is recorded. Leaving one stays allowed (dec-1).
+  if (joined?.archived) throw milestoneArchived(joined.handle);
   if (joined) await refuseJoiningDone(tx, joined, spec.handle);
 
   const actor = await actorFor(tx, change.ctx);
@@ -313,12 +324,13 @@ async function refuseJoiningDone(tx: Tx, milestone: BoundMilestone, specHandle: 
 }
 
 /**
- * Refuse deleting a bound tag, or renaming one out of the Memex's milestone tag group
- * (dec-12). Throws ValidationError naming the milestone; returns when the change is
- * allowed. Never consults the Milestones switch. `reader` is the caller's transaction
- * when it has one (renameTag, under its exclusive tag-scope lock), so the check reads
- * what that transaction will commit against; without it, a plain read under the tag's
- * Memex context.
+ * Refuse deleting a bound tag, renaming one out of the Memex's milestone tag group
+ * (dec-12), or archiving or restoring one on its own (spec-599 s-2). Throws
+ * ValidationError naming the milestone; returns when the change is allowed. Never
+ * consults the Milestones switch (spec-590 dec-12). `reader` is the caller's transaction
+ * when it has one (renameTag, deleteTag, archiveTag, restoreTag, under their locks), so
+ * the check reads what that transaction will commit against; without it, a plain read
+ * under the tag's Memex context.
  */
 export async function assertTagChangeAllowed(
   tag: Pick<Tag, "id" | "memexId" | "scope" | "value">,
@@ -344,6 +356,14 @@ async function tagChangeRefusal(
     return new ValidationError(
       `The tag ${label} cannot be deleted: milestone ${binding.handle} is bound to it, and its Specs are ` +
         "the Specs that carry it.",
+      TAG_MILESTONE_BOUND_CODE,
+    );
+  }
+  if (change.kind === "archive" || change.kind === "restore") {
+    const verb = change.kind === "archive" ? "archived" : "restored";
+    return new ValidationError(
+      `The tag ${label} is ${binding.handle}'s tag. A milestone's tag is archived and restored with its ` +
+        `milestone, and can't be ${verb} on its own: ${change.kind} ${binding.handle} instead.`,
       TAG_MILESTONE_BOUND_CODE,
     );
   }

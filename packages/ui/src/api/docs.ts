@@ -15,7 +15,7 @@ import type {
 import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
-import { TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
+import { TAG_CARRIED_BY_SPECS_CODE, TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
 import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
@@ -129,6 +129,10 @@ export type TagMilestone =
 /** A catalogue tag plus how many Specs currently carry it (spec-418 t-5). Mirrors
  *  the server's TagWithCount — the extra fields the Manage-tags surface needs. */
 export interface TagWithCount extends Tag {
+  /** spec-599: set when the tag is archived (Manage tags lists archived tags too). */
+  archivedAt?: string | null;
+  /** spec-599: who archived it, by name, for the archive line; null while live. */
+  archivedByName?: string | null;
   assignedCount: number;
   /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
   milestone: TagMilestone | null;
@@ -261,18 +265,18 @@ export async function renameCatalogueTag(tagId: string, input: TagInput): Promis
   return res.json();
 }
 
-/** The blast radius a delete removed — the tag was unlinked from `affectedDocIds`. */
+/** What a delete removed. `affectedDocIds` is always empty since spec-599 dec-3: only a
+ *  tag no Spec carries is deleted. */
 export interface DeletedTagResult {
   removed: number;
   affectedDocIds: string[];
 }
 
 /**
- * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. The FK cascade
- * unlinks it from every Spec; the Specs themselves are untouched. Blocks only a tag
- * bound to a milestone (spec-590 ac-30). Returns the blast radius
- * `{ removed, affectedDocIds }` so the caller can name the post-delete confirmation
- * ("Deleted '…' from N Specs", ac-36).
+ * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. Only a tag no Spec
+ * carries and no milestone holds is deleted (spec-599 dec-3). A tag Specs carry is refused
+ * with code TAG_CARRIED_BY_SPECS (archive it instead), and a tag bound to a milestone with
+ * TAG_MILESTONE_BOUND (spec-590 ac-30).
  *
  * A non-2xx throws ApiError(status, the server's plain reason, its code) — spec-590
  * t-37: the page tells a milestone binding (isTagMilestoneBound) from a failure worth
@@ -296,10 +300,47 @@ export async function deleteCatalogueTag(tagId: string): Promise<DeletedTagResul
   return res.json();
 }
 
+/** spec-599 t-3: what a tag archive or restore answers: the tag, and whether it changed. */
+export interface TagArchiveResult {
+  tag: Tag & { archivedAt: string | null; archivedByName: string | null };
+  /** False when it was already archived (archive) or already live (restore). */
+  changed: boolean;
+}
+
+/**
+ * spec-599 t-3 (dec-4): archive a catalogue tag, with no reason. It stays on every Spec that
+ * carries it and leaves pickers and filters. POST /api/docs/tags/:tagId/archive. A
+ * milestone's tag is refused (400 TAG_MILESTONE_BOUND, naming the milestone: see
+ * isTagMilestoneBound). Single-shot: a failure surfaces in the dialog.
+ */
+export function archiveCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/archive`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3: restore an archived catalogue tag. POST /api/docs/tags/:tagId/restore. */
+export function restoreCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/restore`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3 (dec-6): only the archived tags, each as Manage Tags sees it. GET /api/docs/tags?archived=true. */
+export function fetchArchivedTags(): Promise<TagWithCount[]> {
+  return fetchJsonRaw<TagWithCount[]>(fetchWithRetry, `${tBase()}/docs/tags?archived=true`);
+}
+
 /** True when a tag write was refused because a milestone is bound to the tag (spec-590
  *  t-37). Any other failure — a network error, a 5xx — is worth retrying. */
 export function isTagMilestoneBound(err: unknown): boolean {
   return err instanceof ApiError && err.code === TAG_MILESTONE_BOUND_CODE;
+}
+
+/** spec-599 dec-3: true when a delete was refused because Specs carry the tag (archive it
+ *  instead). Told by the code, never the wording. */
+export function isTagCarriedBySpecs(err: unknown): boolean {
+  return err instanceof ApiError && err.code === TAG_CARRIED_BY_SPECS_CODE;
 }
 
 // ── spec-118: per-Spec roles + assignment ───────────────────────────────────
@@ -588,6 +629,26 @@ export async function splitSection(sectionId: string): Promise<DocSection[]> {
   // spec-484 t-1: decode-on-read the returned section titles, same as fetchDoc's graph.
   const sections = (await res.json()) as DocSection[];
   return sections.map(decodeTitle);
+}
+
+/**
+ * Replace one section's content through the generic section write (POST
+ * /docs/sections/:sectionId, the REST mirror of the MCP `section` update). On a
+ * milestone's need, the server's milestone hook (spec-608 t-4) decides what is recorded
+ * and refuses a Done or archived milestone; the refusal arrives as an ApiError carrying
+ * the server's `code`.
+ *
+ * Single-shot (fetchOnce), not fetchWithRetry: a retry after a 502/503 the server had in
+ * fact committed would record the edit twice. A failure surfaces to the caller, and the
+ * person saves again.
+ */
+export async function updateSectionContent(sectionId: string, content: string): Promise<DocSection> {
+  const section = await fetchJsonRaw<DocSection>(
+    fetchOnce,
+    `${tBase()}/docs/sections/${encodeURIComponent(sectionId)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) },
+  );
+  return decodeTitle(section);
 }
 
 // ── Document versioning (spec-448 t-6 REST surface) ─────────────────────────

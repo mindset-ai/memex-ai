@@ -224,7 +224,7 @@ export interface InjectedBlock {
 // tags back to their `scope::value`/flat string form via the canonical
 // formatTag, so the agent sees exactly the strings it would pass back to
 // spec({verb: 'update', tags}). Returns null when the Spec carries no tags (no line).
-function formatTagStrip(tags: Tag[] | undefined): string | null {
+function formatTagStrip(tags: ReadonlyArray<Pick<Tag, "scope" | "value">> | undefined): string | null {
   if (!tags || tags.length === 0) return null;
   return `Tags: ${tags.map(formatTag).join(", ")}`;
 }
@@ -364,7 +364,7 @@ export function formatFullDocState(
   acVerifications?: AcWithVerification[],
   // spec-136 t-4: appended LAST so the existing positional callers (and the
   // develop nudge/acVerifications params at 7/8) keep compiling unchanged.
-  tags?: Tag[],
+  tags?: ReadonlyArray<Pick<Tag, "scope" | "value">>,
   // spec-203 dec-3 (t-3): tool-injected guidance blocks. The composer is the ONE
   // place that lays out the response envelope — header blocks before the doc,
   // footer blocks after the machine footer — driven by each block's zone, never

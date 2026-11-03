@@ -208,9 +208,11 @@ const TOOL_MANIFEST_ENTRIES = [
     // out and counted. An argument on the existing tool, no new verb [per std-54].
     // spec-605 (dec-1): `drift` lists a Memex's open Drift Inbox, paged, with a true
     // total, Memex-scoped like skills and milestones: a new `of` [per std-54].
+    // spec-599 (dec-6): `archived: true` lists only the archived milestones; without it they
+    // are left out. An argument on the existing tool [per std-54].
     summary:
-      "List by `of`: a Spec's tasks/acs/issues (sub-refs list the parent doc), comments, skills (all_memexes: every Memex; ask if names collide), milestones (not Done; stage filters), or drift (open Drift Inbox, paged).",
-    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, doc?, assignee?, cursor?, limit?)',
+      "List by `of`: a Spec's tasks/acs/issues (sub-refs list the parent doc), comments, skills (all_memexes: every Memex; ask if names collide), milestones (not Done; stage, archived), or drift (open Drift Inbox, paged).",
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, archived?, doc?, assignee?, cursor?, limit?)',
     group: 'read',
     resource: 'list',
     verbArg: 'of',
@@ -263,19 +265,24 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag',
     summary:
-      "Tag vocabulary (`scope::value` or flat). verb create: coin a tag; refuses a case-insensitive duplicate. verb rename (+ newTag): the new name lands on every carrying Spec, or nothing changes and the reason is stated.",
+      "Tag vocabulary (`scope::value` or flat). create: coin a tag; refuses a case-insensitive duplicate. rename (+ newTag): lands on every carrying Spec, or nothing changes. archive / restore: out of pickers; Specs keep it.",
     args: 'tag(verb, memex?, tag, newTag?)',
     group: 'planning',
     resource: 'tag',
+    // spec-599 (dec-6): archive and restore are verbs on this tool, not tools (std-54 cl-1).
+    // Neither is destructive: archiving keeps the tag on every Spec and its name reserved,
+    // and restore undoes it in one act (cl-3). TOOL_CEILING unchanged.
     verbs: {
       create: { homePhase: null, readOnly: false, destructive: false },
       rename: { homePhase: null, readOnly: false, destructive: false },
+      archive: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   {
     name: 'tag_delete',
     summary:
-      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, one tag per call. Refused for a tag bound to a milestone.',
+      'Delete a tag no Spec carries (a typo) from the vocabulary. Irreversible, one tag per call. Refused for a tag any Spec carries (tag verb archive instead: its Specs keep it) and for a tag bound to a milestone.',
     args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
@@ -418,10 +425,18 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
     // reason for that Spec on a started milestone, through the page's own write, stamped
     // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
+    // spec-608 (dec-1, dec-4): `remove-ac` (an AC ref; reason?) removes a milestone AC in
+    // Plan; after Start the service refuses an agent and hands the step to a person on the
+    // page. A soft removal (the row and its record are kept), so not destructive (cl-3).
+    // `reason` also takes `section` (a need section's ref or s-N) for a need edit, in place
+    // of `spec`. One more verb and one more argument: TOOL_CEILING stays 37.
+    // spec-599 (dec-5, dec-6): `archive` needs a reason now, and `restore` (ref, reason) brings
+    // an archived milestone back with its tag, at the bottom of the ranking. Not destructive
+    // (archive keeps everything; restore undoes it). A verb: TOOL_CEILING stays 37.
     name: 'milestone',
     summary:
-      "Milestone writes: create (memex, title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); order (all Specs); rank; archive; pause/unpause; reason.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes: create (title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); remove-ac (Plan); order; rank; archive/restore; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, section?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
@@ -435,6 +450,8 @@ const TOOL_MANIFEST_ENTRIES = [
       create: { homePhase: null, readOnly: false, destructive: false },
       update: { homePhase: null, readOnly: false, destructive: false },
       ac: { homePhase: null, readOnly: false, destructive: false },
+      'remove-ac': { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
       order: { homePhase: null, readOnly: false, destructive: false },
       rank: { homePhase: null, readOnly: false, destructive: false },
       archive: { homePhase: null, readOnly: false, destructive: false },

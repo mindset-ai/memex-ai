@@ -19,7 +19,7 @@ import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } fro
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
-import { formatArchivedDocStub } from "../services/archived-docs.js";
+import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
 import { formatMemexList } from "./formatters.js";
 import { DECLARED_CLIENT_RESULT_CEILING_CHARS } from "./response-budget.js";
 import { listTopics } from "../services/guidance.js";
@@ -865,7 +865,7 @@ export async function resolveRefForUser(
   // authenticated caller who can guess a slug and a sequential `spec-N` handle.
   // An archived doc the caller cannot read must be plain not-found, as a live one is.
   if ("archivedDoc" in result) {
-    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref));
+    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref), undefined, archivedDocIdentity(result.doc));
   }
 
   // Slugs come from the parsed ref itself — no DB lookup needed for the

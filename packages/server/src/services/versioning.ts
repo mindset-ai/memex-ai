@@ -55,6 +55,8 @@ import type { Ac } from "./acs.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
+// spec-608 dec-4: a milestone has no document versions (its need is edited through need-edits.ts).
+import { refuseMilestoneVersion } from "./milestones/archive-guard.js";
 
 // Structural transaction handle — mirrors the `Tx` alias convention used by
 // clause-refs.ts / clauses.ts / user-namespaces.ts.
@@ -255,7 +257,7 @@ async function loadDocForTenant(memexId: string, docId: string): Promise<Doc> {
  * Narrative sections are never retired by this mechanism (they always carry).
  *
  * Doc-type-agnostic (ac-34): works for any `documents.docType`, not just
- * 'spec'.
+ * 'spec' — except a milestone, refused (spec-608 dec-4: refuseMilestoneVersion).
  */
 export async function cutVersion(
   memexId: string,
@@ -270,6 +272,7 @@ export async function cutVersion(
   }
 
   const doc = await loadDocForTenant(memexId, docId);
+  await refuseMilestoneVersion(memexId, doc);
   const keep = new Set(carryForward);
   const actorCols = await resolveActorColumns(ctx);
 
@@ -777,6 +780,8 @@ export async function restoreVersion(
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocumentVersion>> {
   const doc = await loadDocForTenant(memexId, docId);
+  // spec-608: refused before the auto-freeze, so nothing is cut for a milestone either.
+  await refuseMilestoneVersion(memexId, doc);
   // Validates the source version exists in THIS tenant (404, not 403, std-7).
   const source = await getVersionSnapshot(memexId, docId, sourceVersionNumber);
 

@@ -145,6 +145,8 @@ describe("accept", () => {
     tagAc(AC(4));
     tagAc(AC(18));
     const ms = await seedAcceptanceMilestone(fx, "exception");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     const result = await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, {
       kind: "accept",
       exception: "Refunds over £500 still go through support",
@@ -161,6 +163,8 @@ describe("accept", () => {
     tagAc(AC(13));
     tagAc(AC(18));
     const ms = await seedAcceptanceMilestone(fx, "member");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     await setMilestoneAcAcceptance(memberCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
     const row = await acRow(ms);
     expect(row.acceptedBy).toBe(fx.member.name);
@@ -173,6 +177,8 @@ describe("accept", () => {
     tagAc(AC(4));
     tagAc(AC(18));
     const ms = await seedAcceptanceMilestone(fx, "channel");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     for (const channel of ["mcp", "in_app_agent", "server"] as const) {
       const err = await refusal(
         setMilestoneAcAcceptance({ actorUserId: fx.actor.id, channel }, fx.memexId, ms.handle, ms.seq, { kind: "accept" }),
@@ -196,6 +202,8 @@ describe("accept", () => {
   it("refuses an AC that is already accepted, naming who accepted it, and writes nothing", async () => {
     tagAc(AC(4));
     const ms = await seedAcceptanceMilestone(fx, "twice");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
     const before = await acRow(ms);
     const err = await refusal(setMilestoneAcAcceptance(memberCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" }));
@@ -255,6 +263,8 @@ describe("withdraw", () => {
     tagAc(AC(31));
     tagAc(AC(18));
     const ms = await seedAcceptanceMilestone(fx, "reaccept");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept", note: "first" });
     await setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "withdraw" });
     await setMilestoneAcAcceptance(memberCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept", note: "second" });
@@ -270,6 +280,8 @@ describe("withdraw", () => {
   it("refuses withdrawing an AC that is not accepted, and writes nothing", async () => {
     tagAc(AC(4));
     const ms = await seedAcceptanceMilestone(fx, "notaccepted");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     const err = await refusal(setMilestoneAcAcceptance(ownerCtx, fx.memexId, ms.handle, ms.seq, { kind: "withdraw" }));
     expect(err).toBeInstanceOf(ConflictError);
     expect(err.code).toBe(AC_NOT_ACCEPTED_CODE);
@@ -319,6 +331,8 @@ describe("refusals", () => {
   it("refuses invalid input before writing: a blank exception, an over-cap note, control characters, a bad seq", async () => {
     tagAc(AC(4));
     const ms = await seedAcceptanceMilestone(fx, "invalid");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     const cases: Array<Parameters<typeof setMilestoneAcAcceptance>[4]> = [
       { kind: "accept", exception: "   " },
       { kind: "accept", note: "x".repeat(MILESTONE_AC_EXCEPTION_MAX + 1) },

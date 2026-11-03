@@ -18,6 +18,10 @@
 // Specs Done before the milestone started do not count, ac-14) the lead is "**No Specs yet.** A milestone
 // needs at least one Spec before it can start."; with Specs but no target there is no
 // lead of its own, and the blocker line says what is missing.
+//
+// spec-599 t-4 (std-34): an ARCHIVED milestone gets no Start box at all. Its lead ("Ready to
+// start"), the days to target, the explainer and the blockers all speak of a Start that
+// cannot happen until it is restored.
 
 import { useState } from 'react';
 import { startMilestone, type MilestoneDetail } from '../../../../../api/milestones';
@@ -54,6 +58,7 @@ function Lead({ testId, lead, line }: { testId: string; lead: string; line: stri
 export function StartBox({ milestone, canWrite, onStarted }: StartBoxProps) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  if (milestone.archived) return null;
   const blockers = milestone.startBlockers;
   const ready = blockers.length === 0;
 

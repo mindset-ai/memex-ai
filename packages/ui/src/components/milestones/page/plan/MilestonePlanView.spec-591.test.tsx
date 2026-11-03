@@ -68,7 +68,10 @@ describe('spec-591 — Milestone acceptance in Plan', () => {
     const acs = screen.getByTestId('milestone-acs');
     expect(within(acs).getByRole('button', { name: '+ Add evidence: a note, links welcome (ac-1)' })).toBeInTheDocument();
     expect(within(acs).getByRole('button', { name: 'Remove your note on ac-1' })).toBeInTheDocument();
-    expect(within(acs).queryByRole('button', { name: /Review and accept/ })).toBeNull();
+    // Not acceptable in Plan: the AC's menu holds Edit and Remove only (spec-608 t-1).
+    await user.click(within(acs).getByRole('button', { name: 'Actions for ac-1' }));
+    expect(within(acs).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Edit', 'Remove']);
+    await user.keyboard('{Escape}');
     await user.click(within(acs).getByRole('button', { name: 'Covered by · Edit (ac-1)' }));
     const dialog = screen.getByTestId('milestone-ac-covers-dialog');
     expect(within(dialog).getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([

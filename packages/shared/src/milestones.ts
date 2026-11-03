@@ -39,6 +39,21 @@ export const MILESTONE_MOVE_REASON_MAX = 500;
  */
 export const TAG_MILESTONE_BOUND_CODE = 'TAG_MILESTONE_BOUND';
 
+/**
+ * spec-599 dec-1 / ac-8: the code the tag service refuses to delete a tag that Specs still
+ * carry with (Archive it instead). Distinct from TAG_MILESTONE_BOUND_CODE: a tag with no
+ * milestone can be carried, and a milestone's tag is refused with that code first.
+ */
+export const TAG_CARRIED_BY_SPECS_CODE = 'TAG_CARRIED_BY_SPECS';
+
+/**
+ * spec-599: the code creating, renaming or picking a tag is refused with when its name
+ * matches an archived tag's (case-insensitively, as the catalogue's identity is). The name
+ * stays reserved by the archived tag (`tags_memex_scope_value_ci_unique` is unchanged);
+ * restore that tag instead.
+ */
+export const TAG_ARCHIVED_NAME_RESERVED_CODE = 'TAG_ARCHIVED_NAME_RESERVED';
+
 /** The code on every milestone surface's refusal while the switch is off (a 404). */
 export const MILESTONES_DISABLED_CODE = 'milestones_disabled';
 
@@ -61,6 +76,9 @@ export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
 
 /** The code the generic document archive / restore refuse a milestone with (a 400, c-29). */
 export const MILESTONE_ARCHIVE_ROUTE_CODE = 'milestone_archive_route';
+
+/** spec-608 dec-4: the code a document-version cut or rollback refuses a milestone with (a 400). */
+export const MILESTONE_NO_VERSIONS_CODE = 'milestone_no_versions';
 
 /** The longest milestone AC statement (plain text, several lines allowed). */
 export const MILESTONE_AC_STATEMENT_MAX = 2000;
@@ -164,7 +182,13 @@ export const MILESTONE_PAUSE_REASON_CODE = 'milestone_pause_reason';
  */
 export const MILESTONE_PAUSE_SPECS_CODE = 'milestone_pause_specs';
 
-/** spec-592 dec-5: the code pausing an archived milestone is refused with (a 400). A Done one is MILESTONE_DONE_CODE (a 409). */
+/**
+ * The code every write an archived milestone must not take is refused with. spec-592 dec-5
+ * introduced it for pausing (a 400; a Done milestone is MILESTONE_DONE_CODE, a 409). spec-599
+ * (s-2) makes it the ONE "milestone is archived" code for every milestone write, whose
+ * refusal reads "ms-N is archived. Restore it to change it." for a caller who can read the
+ * Memex; a caller who can't still gets not-found (std-7).
+ */
 export const MILESTONE_ARCHIVED_CODE = 'milestone_archived';
 
 /**
@@ -216,6 +240,33 @@ export const AC_ALREADY_ACCEPTED_CODE = 'ac_already_accepted';
 
 /** dec-9: the code withdrawing the acceptance of a milestone AC that isn't accepted is refused with (a 409). */
 export const AC_NOT_ACCEPTED_CODE = 'ac_not_accepted';
+
+/**
+ * spec-608 dec-2: the longest reason a milestone AC's removal may carry
+ * (`milestone_acs.removal_reason`). Plain text, the same size as the exception and the
+ * acceptance note it sits beside (MILESTONE_AC_EXCEPTION_MAX).
+ */
+export const MILESTONE_AC_REMOVAL_REASON_MAX = MILESTONE_AC_EXCEPTION_MAX;
+
+/**
+ * spec-608 dec-1: the code removing a milestone AC after Start without a non-blank reason is
+ * refused with (a 400). In Plan the reason is optional.
+ */
+export const AC_REMOVAL_NEEDS_REASON_CODE = 'ac_removal_needs_reason';
+
+/**
+ * spec-608 dec-2: the code every write on a removed milestone AC is refused with (a 409):
+ * removing it again, editing it, accepting or withdrawing it, or changing its evidence. Its
+ * record keeps what it said when it was removed.
+ */
+export const AC_ALREADY_REMOVED_CODE = 'ac_already_removed';
+
+/**
+ * spec-608 t-1 (issue-1, dec-1): the code accepting a milestone AC, or withdrawing its
+ * acceptance, is refused with (a 409) while the milestone is still in Plan. Acceptance
+ * opens at Start: In progress and Sign off accept; Done is MILESTONE_DONE_CODE.
+ */
+export const MILESTONE_NOT_STARTED_CODE = 'milestone_not_started';
 
 /** A Spec as the Done record names it: id, handle and title, as they stood at Mark done. */
 export interface DoneRecordSpec {
@@ -293,6 +344,18 @@ export interface DoneRecord {
     exception: string | null;
     coveringSpecs: string[];
     evidenceNotes: number;
+  }>;
+  /**
+   * spec-608 dec-2: the milestone ACs removed before Mark done, in seq order, with their words,
+   * who removed them, when and why; Done's Acceptance row says "n removed". `acs` above holds
+   * the active ACs only. Absent from a record frozen before spec-608, which reads as none.
+   */
+  removedAcs?: Array<{
+    seq: number;
+    statement: string;
+    removedAt: string;
+    removedBy: string | null;
+    reason: string | null;
   }>;
   owner: string | null;
   assignees: string[];

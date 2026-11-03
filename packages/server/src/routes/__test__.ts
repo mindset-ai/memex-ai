@@ -897,6 +897,10 @@ const seedDocSchema = z.object({
   body: z.string().optional(),
   docType: z.enum(["standard", "document"]).default("standard"),
 });
+// spec-608: the WHO + HOW of a seeded section (std-32), as the other e2e seeds stamp theirs. A
+// channel is required for a section written onto a started milestone's need (need-edits.ts).
+const SEED_SECTION_CTX = { channel: "server", actorName: "e2e-seed" } as const;
+
 testOnlyRouter.post("/seed-doc", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = seedDocSchema.safeParse(body);
@@ -911,7 +915,7 @@ testOnlyRouter.post("/seed-doc", async (c) => {
   // A document keeps createDocDraft's overview section.
   let sectionId = result.sections[0]?.id ?? null;
   if (docType === "standard") {
-    const section = await addSection(memexId, result.id, "rule", content, "Rule");
+    const section = await addSection(memexId, result.id, "rule", content, "Rule", undefined, SEED_SECTION_CTX);
     sectionId = section.id;
   }
   return c.json({ docId: result.id, handle: result.handle, sectionId });
@@ -1129,7 +1133,8 @@ testOnlyRouter.post("/seed-section", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   const { memexId, docId, title, content = "", sectionType = "context" } = parsed.data;
-  const section = await addSection(memexId, docId, sectionType, content, title);
+  // spec-608: a channel, so a seed onto a started milestone's need is recorded, not refused (std-32).
+  const section = await addSection(memexId, docId, sectionType, content, title, undefined, SEED_SECTION_CTX);
   return c.json({ sectionId: section.id, seq: section.seq });
 });
 

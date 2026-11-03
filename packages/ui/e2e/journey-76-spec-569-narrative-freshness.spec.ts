@@ -118,8 +118,16 @@ test("a superseded criterion tells the reader the prose may be stale — in buil
     { waitUntil: "commit" },
   );
 
+  // The page-load allowance, as every other post-`goto` anchor in this suite
+  // carries. The sentence renders in TWO stages: the doc fetch paints it with the
+  // task blocker alone, and the criterion fragment joins only once the page's own
+  // `fetchAcsForBrief` — issued after the doc resolves — lands. On a 2-vCPU CI
+  // runner that second stage arrived ~5.1s after `goto`, just past the default 5s
+  // expect timeout, so the assertion read the first stage and failed (PR #939,
+  // shard 3, 3 of 3 attempts; the failure screenshot already showed the full
+  // sentence).
   const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toContainText("The spec narrative");
+  await expect(sentence).toContainText("The spec narrative", { timeout: 15_000 });
   await expect(sentence).toContainText("changed meaning");
 
   // It names the criterion, not decisions — the number behind it counts
@@ -156,7 +164,7 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
   // Precondition: the affordance is dark BEFORE the click. Without this the
   // assertion afterwards could pass because it was never going to appear in
   // this fixture at all.
-  await expect(page.getByTestId("ac-panel")).toBeVisible();
+  await expect(page.getByTestId("ac-panel")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("changed meaning")).toHaveCount(0);
 
   // The most ordinary act on this panel. It stamps `acs.updatedAt` — and must
@@ -185,7 +193,7 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
   // instantly whatever the predicate does. `ac-unaccept-button` renders only
   // once the criteria are in hand AND this one carries its acceptance, so it is
   // proof the page is reading the row the click wrote.
-  await expect(page.getByTestId("ac-unaccept-button").first()).toBeVisible();
+  await expect(page.getByTestId("ac-unaccept-button").first()).toBeVisible({ timeout: 15_000 });
 
   await expect(page.getByText("changed meaning")).toHaveCount(0);
 });

@@ -37,7 +37,13 @@ import { acVerification, acsOverTime } from "../services/analytics.js";
 import { assessPhaseTransition } from "../services/phase-assessment.js";
 import { listDoneGateBlockers } from "../services/done-gate.js";
 import { listDriftInbox } from "../services/drift-inbox.js";
-import { addMilestoneAc, createMilestone, editMilestoneAc } from "../services/milestones/index.js";
+import {
+  addMilestoneAc,
+  createMilestone,
+  editMilestoneAc,
+  startMilestone,
+  updateMilestone,
+} from "../services/milestones/index.js";
 import { setMilestoneAcAcceptance } from "../services/milestones/acceptance.js";
 import { editMilestoneAcEvidence } from "../services/milestones/evidence.js";
 import {
@@ -288,10 +294,14 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
 describe("spec-591 ac-17: accepting milestone ACs and adding their evidence leaves AC tooling unchanged", () => {
   it("accept, accept with an exception, withdraw, covering Specs and evidence notes move no AC-tooling read", async () => {
     tagAc(AC_17);
+    const ctx = { actorUserId: fx.actor.id, channel: "rest_ui" as const };
+    // spec-608 t-1: ACs are accepted once the milestone has started; started before the
+    // snapshot, so only the acceptance and evidence writes sit between the two reads.
+    await updateMilestone(ctx, fx.memexId, msHandle, { targetDate: "2030-12-31" });
+    await startMilestone(ctx, fx.memexId, msHandle);
     const before = await snapshot();
     expect(before.listAcs.isError, before.listAcs.text).toBe(false);
 
-    const ctx = { actorUserId: fx.actor.id, channel: "rest_ui" as const };
     const agent = { actorUserId: fx.actor.id, channel: "mcp" as const };
     const plain = await addMilestoneAc(ctx, fx.memexId, msHandle, "Orders ship the same day");
     const excepted = await addMilestoneAc(ctx, fx.memexId, msHandle, "Every order has a receipt");

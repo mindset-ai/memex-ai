@@ -194,7 +194,9 @@ describe("spec-601 seed-smoke-fixtures seeds the milestone fixture and mints not
     expect(first.done.handle).toMatch(/^ms-\d+$/);
     expect(first.started.handle).toMatch(/^ms-\d+$/);
     const seeded = await rowCounts(island.memexId, island.userId);
-    expect(seeded.milestones).toBe(empty.milestones + 3);
+    // Plan, started and Done (spec-601), plus spec-599 t-6's archived fixture the archive
+    // smoke reads: four milestones.
+    expect(seeded.milestones).toBe(empty.milestones + 4);
     // No credential: no PAT, no session JWT, no emission key, by any path.
     expect(vi.mocked(signSessionToken)).not.toHaveBeenCalled();
     expect(vi.mocked(mintMcpToken)).not.toHaveBeenCalled();

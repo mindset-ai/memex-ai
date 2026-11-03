@@ -46,6 +46,8 @@ import {
   createTag,
   renameTag,
   deleteTag,
+  archiveTag,
+  restoreTag,
   type ParsedTag,
 } from "../services/tags.js";
 import { milestonesEnabled } from "../services/milestones/index.js";
@@ -353,8 +355,23 @@ docs.get("/", async (c) => {
 // Registered BEFORE `/:id` so the literal `/tags` segment isn't swallowed by the
 // param route. Returns every `{scope, value}` coined in this Memex so the UI can
 // offer existing tags before the user mints a near-duplicate.
+// spec-599 (dec-1, dec-6): archived tags are left out (listMemexTags reads live rows only),
+// unless `?archived=true` asks for them: then ONLY the archived ones, each as Manage Tags
+// sees it (archivedAt, archivedByName, its count and milestone; never archivedByUserId).
+// Anything else for `archived` is a 400, never read as false.
 docs.get("/tags", async (c) => {
   const memexId = await resolveReadableMemexId(c);
+  const archived = c.req.query("archived");
+  if (archived !== undefined && archived !== "true" && archived !== "false") {
+    throw new ValidationError("'archived' must be true or false");
+  }
+  if (archived === "true") {
+    // Unbounded like the Manage Tags read beside it (std-39): the archived set only grows,
+    // and nothing pages it yet; filtered in the query, never in memory.
+    return c.json(
+      await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId), archivedOnly: true }),
+    );
+  }
   const all = await listMemexTags(memexId);
   return c.json(all);
 });
@@ -427,16 +444,46 @@ docs.patch("/tags/:tagId", async (c) => {
   return c.json(updated);
 });
 
-// DELETE /api/docs/tags/:tagId — delete a catalogue tag; the FK cascade removes it
-// from every Spec that carried it, leaving those Specs otherwise untouched. 400 (a
-// plain reason naming the milestone, NO change) when the tag is bound to a milestone,
-// archived ones included (spec-590 dec-12); 404 when the tag isn't in this Memex.
-// Returns the blast radius ({ removed, affectedDocIds }) for the t-6 confirmation copy.
+// DELETE /api/docs/tags/:tagId — delete a catalogue tag no Spec carries and no milestone
+// holds, such as a typo (spec-599 dec-3). 400, NO change, when a Spec carries it
+// (TAG_CARRIED_BY_SPECS_CODE: archive it instead) or a milestone is bound to it, archived
+// ones included (TAG_MILESTONE_BOUND_CODE, spec-590 dec-12); 404 when the tag isn't in this
+// Memex. Returns { removed, affectedDocIds }, spec-418's shape; affectedDocIds is always []
+// now, since a tag any Spec carries is refused rather than stripped.
 docs.delete("/tags/:tagId", async (c) => {
   const memexId = requireMemexId(c);
   const tagId = c.req.param("tagId");
   const result = await deleteTag(restCtx(c), memexId, tagId);
   return c.json(result);
+});
+
+// spec-599 t-3 (dec-1, dec-4, dec-6): archive / restore a catalogue tag. No reason (dec-4:
+// a reason only means something for a milestone's tag, recorded on the milestone). The same
+// auth as the curation routes above (strict session, std-4; std-7 404s). The tag stays on
+// every Spec that carries it and leaves the pickers and filters; restore offers it again.
+// A milestone's tag is refused (400 TAG_MILESTONE_BOUND_CODE, naming the milestone): it is
+// archived with its milestone. Who and how come from the session (restCtx), never from the
+// body, which must be empty; a tag of another Memex, or an id that is not one, is a 404.
+// Returns { tag, changed }: changed false when it was already in that state.
+async function tagArchiveAct(c: Context<Env>, memexId: string, act: typeof archiveTag): Promise<Response> {
+  const tagId = c.req.param("tagId") ?? "";
+  if (!isUuid(tagId)) throw new NotFoundError("Tag not found in this Memex");
+  const body = await parseJsonBodyOrNull<unknown>(c);
+  if (body !== null && body !== undefined && (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0)) {
+    throw new ValidationError("Archiving or restoring a tag takes no body: who and when are recorded from your session.");
+  }
+  return c.json(await act(restCtx(c), memexId, tagId));
+}
+
+// Each handler resolves the Memex itself (requireMemexId), as every flat-mounted write must
+// (spec-596's read-only write gate scans for it in the handler body).
+docs.post("/tags/:tagId/archive", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, archiveTag);
+});
+docs.post("/tags/:tagId/restore", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, restoreTag);
 });
 
 // std-5 exemption: when this route is hit at the flat `/api/docs/:id` (UUID),
@@ -844,7 +891,8 @@ docs.post("/:id/tags/remove", async (c) => {
 docs.post("/sections/:sectionId/split", async (c) => {
   const memexId = requireMemexId(c);
   const sectionId = c.req.param("sectionId");
-  const sections = await splitSection(memexId, sectionId);
+  // spec-608: WHO + HOW, so a split of a started milestone's need is recorded (need-edits.ts).
+  const sections = await splitSection(memexId, sectionId, restCtx(c));
   return c.json(sections);
 });
 

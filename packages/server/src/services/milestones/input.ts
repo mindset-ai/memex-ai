@@ -20,6 +20,7 @@ import {
 } from "@memex/shared";
 import type { MilestoneReference } from "../../db/schema.js";
 import { ValidationError } from "../../types/errors.js";
+import { PLAIN_TEXT_CONTROL_CHARS } from "../issues.js";
 
 /**
  * dec-5's four kinds (a Claude artifact, a Markdown file, a document, any other link)
@@ -47,6 +48,20 @@ function plainText(raw: unknown, field: string, max: number, opts: { multiline: 
     throw new ValidationError(`${field} must be plain text`);
   }
   return text;
+}
+
+/** A trimmed, non-blank, plain-text reason of at most `max` characters; refused otherwise. */
+export function requiredReason(raw: unknown, what: string, max: number): string {
+  if (raw !== undefined && raw !== null && typeof raw !== "string") {
+    throw new ValidationError(`${what} must be text`);
+  }
+  const reason = typeof raw === "string" ? raw.trim() : "";
+  if (reason.length === 0) throw new ValidationError(`${what} needs a reason: say why.`);
+  if (reason.length > max) {
+    throw new ValidationError(`${what}'s reason must be ${max} characters or fewer (got ${reason.length})`);
+  }
+  if (PLAIN_TEXT_CONTROL_CHARS.test(reason)) throw new ValidationError(`${what}'s reason must be plain text`);
+  return reason;
 }
 
 export function validateTitle(raw: unknown): string {

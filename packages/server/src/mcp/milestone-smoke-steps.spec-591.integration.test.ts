@@ -28,6 +28,7 @@ import {
   SMOKE_DONE_MILESTONE_TITLE,
   SMOKE_MILESTONE_TITLE,
   SMOKE_STARTED_MILESTONE_TITLE,
+  SMOKE_ARCHIVE_MILESTONE_TITLE,
   coversReplyProblems,
   doneListProblems,
   findMilestoneRef,
@@ -94,6 +95,8 @@ describe("spec-591 smoke milestone fixture (seed-smoke)", () => {
     const titles = before.map((d) => `${d.docType}:${d.title}`).sort();
     expect(titles).toEqual([
       `milestone:${SMOKE_DONE_MILESTONE_TITLE}`,
+      // spec-599 t-6: the milestone the archive smoke archives and restores.
+      `milestone:${SMOKE_ARCHIVE_MILESTONE_TITLE}`,
       `milestone:${SMOKE_MILESTONE_TITLE}`,
       // spec-592 t-12: the started milestone the pause and burn-up smoke runs on.
       `milestone:${SMOKE_STARTED_MILESTONE_TITLE}`,
