@@ -30,7 +30,7 @@ import {
   namespaces,
 } from "../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
-import { formatArchivedDocStub } from "../services/archived-docs.js";
+import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
 import {
   toolSpecs,
   buildNudgeOrgBlocksGetter,
@@ -1032,7 +1032,7 @@ async function resolveRefForAgent(
   // caller who can guess a slug and a sequential `spec-N` handle. An archived doc
   // outside the bound Memex must be plain not-found, exactly as a live one is.
   if ("archivedDoc" in result) {
-    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref));
+    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref), undefined, archivedDocIdentity(result.doc));
   }
   return {
     entity: result.entity,

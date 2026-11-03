@@ -15,7 +15,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { WebClient } from "@slack/web-api";
+// The SDK loads at first use, not at import: this module is reached from the
+// `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
+import type { WebClient } from "@slack/web-api";
 import { db } from "../../../db/connection.js";
 import { userSlackTokens } from "../../../db/schema.js";
 import { encryptToken, decryptToken } from "./crypto.js";
@@ -106,6 +108,7 @@ export async function exchangeOAuthCode(code: string): Promise<SlackOAuthResult>
 
   // oauth.v2.access is the bootstrap endpoint — pass client_id/secret in the body,
   // no auth header. The SDK accepts a tokenless WebClient for this exact case.
+  const { WebClient } = await import("@slack/web-api");
   const client = new WebClient();
   const response = await client.oauth.v2.access({
     client_id: clientId,
@@ -155,10 +158,16 @@ export async function exchangeOAuthCode(code: string): Promise<SlackOAuthResult>
  */
 export async function revokeOnSlack(accessToken: string): Promise<boolean> {
   try {
-    const client = new WebClient(accessToken);
+    // Inside the try, unlike getSlackConnectionStatus: this call is best-effort, so an
+    // SDK that cannot load must not stop the caller's local revoke either.
+    const { WebClient } = await import("@slack/web-api");
+    // No `original` on a request error: it is the AxiosError, whose config carries the
+    // Bearer token, and the catch below logs the error object.
+    const client = new WebClient(accessToken, { attachOriginalToWebAPIRequestError: false });
     const response = await client.auth.revoke();
     return response.ok === true;
-  } catch {
+  } catch (err) {
+    console.error("[slack/revoke] Slack-side revoke failed; the local row is revoked regardless:", err);
     return false;
   }
 }
@@ -248,6 +257,9 @@ export async function getSlackConnectionStatus(userId: string, orgId: string | n
   const accessToken = await getUserSlackAccessToken(userId, orgId);
   if (!accessToken) return { connected: false };
 
+  // Loaded outside the try: the catch below revokes the stored token, which is right
+  // only when Slack rejected it, never when the SDK itself failed to load.
+  const { WebClient } = await import("@slack/web-api");
   try {
     const client = new WebClient(accessToken);
     const result = await client.auth.test();

@@ -11,6 +11,11 @@
 // Deliberately carries NO descriptive sub-header slot (dec-6/ac-24): the only text
 // a dialog renders is its title, its load-bearing fields, the inline block reason,
 // and its buttons. Anything longer than a phrase does not belong here.
+//
+// spec-608 t-9 (ac-4): the text a person reads wraps and is never cut. The title may
+// shrink beside the close button (min-w-0) and break a long unbroken word, and the body
+// sets wrap-break-word once: overflow-wrap is inherited, so every line in every dialog
+// built on this shell breaks a word too long for the panel instead of running past it.
 
 import { useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -80,22 +85,22 @@ export function TagDialogShell({
         className={`w-full ${PANEL_WIDTH[width]} rounded-xl border border-edge bg-panel shadow-2xl focus:outline-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-edge flex items-center justify-between">
-          <h2 id={titleId} className="text-base font-semibold text-heading">
+        <div className="px-6 py-4 border-b border-edge flex items-center justify-between gap-3">
+          <h2 id={titleId} className="min-w-0 text-base font-semibold text-heading wrap-break-word">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="text-muted hover:text-primary transition-colors"
+            className="flex-none text-muted hover:text-primary transition-colors"
           >
             <span aria-hidden="true" className="text-lg leading-none">
               ×
             </span>
           </button>
         </div>
-        <div className="p-6 space-y-3">{children}</div>
+        <div className="p-6 space-y-3 wrap-break-word">{children}</div>
         <div
           data-testid={`${testId}-footer`}
           className={`px-6 py-4 border-t border-edge flex items-center justify-end gap-2${nowrapFooter ? ' whitespace-nowrap' : ''}`}
@@ -107,6 +112,10 @@ export function TagDialogShell({
     document.body,
   );
 }
+
+/** spec-599 dec-2: the refusal for a name an archived tag holds — the server's words
+ *  (TAG_ARCHIVED_NAME_RESERVED), shown by the Create and Rename dialogs alike. */
+export const ARCHIVED_NAME_RESERVED = 'An archived tag has this name: restore it or choose another.';
 
 /** Split a `scope::value` / flat string into its parts — the client mirror of the
  *  server's parseTagInput, used by the create/rename dialogs to run the duplicate

@@ -175,16 +175,19 @@ describe('spec-591 — Milestone acceptance in In progress', () => {
       </MemoryRouter>,
     );
 
-  it('shows the AC rows with covering Specs, evidence and Remove on your own note (ac-30)', () => {
+  it('shows the AC rows with covering Specs, evidence and Remove on your own note (ac-30)', async () => {
     tagAc(AC30);
+    const user = userEvent.setup();
     withAc(true);
     const acs = screen.getByTestId('milestone-acs');
     expect(within(acs).getByTestId('milestone-ac')).toHaveTextContent('Depot leads see every lantern in one place.');
     expect(within(acs).getByRole('button', { name: 'Covered by · Edit (ac-1)' })).toBeInTheDocument();
     expect(within(acs).getByRole('button', { name: '+ Add evidence: a note, links welcome (ac-1)' })).toBeInTheDocument();
     expect(within(acs).getByRole('button', { name: 'Remove your note on ac-1' })).toBeInTheDocument();
-    // Accepting is Sign off's.
+    // Accepting each AC is on its row's ⋯ menu (spec-608 t-1); the bulk review is Sign off's.
     expect(within(acs).queryByRole('button', { name: /Review and accept/ })).toBeNull();
+    await user.click(within(acs).getByRole('button', { name: 'Actions for ac-1' }));
+    expect(within(acs).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Edit', 'Accept', 'Remove']);
   });
 
   it('shows a read-only visitor the rows and no actions (ac-30)', () => {

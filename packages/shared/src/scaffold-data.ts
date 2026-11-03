@@ -550,7 +550,7 @@ const BASE_UI_TOOLS: PromptBlockNode = {
     'Use these ONLY when you need user input before proceeding with an action:\n' +
     '- render_action_buttons — present choices as clickable buttons\n' +
     '- render_choices — present options as selectable cards\n' +
-    '- render_confirmation — ask yes/no before destructive actions\n\n' +
+    '- render_confirmation — ask yes/no before destructive actions, and wherever guidance or a tool description says to confirm with the user\n\n' +
     'Display-only UI tools (no user response needed — use sparingly, to soften long passages):\n' +
     '- render_callout — friendly attention box (heading + one or two sentences). Tones: info / tip / success / warning.\n' +
     '- render_steps — compact numbered steps for short processes (3–6 items).\n' +
@@ -620,7 +620,7 @@ const BASE_MUTATION_PROTOCOL: PromptBlockNode = {
     '## Document manipulation\n\n' +
     '- When asked to edit section content, use `section(verb: "update")` — preserve existing structure unless a rewrite is requested.\n' +
     '- When asked to rename / retitle a Spec, use `spec(verb: "update")` with `{ ref, title }` — the title is a separate field from the Overview body, so do NOT use `section(verb: "update")` to rewrite the Overview when renaming.\n' +
-    '- Before any mutation, ask all clarifying questions FIRST in plain text, then use `render_confirmation` to present the final action. After the user confirms, execute immediately — no further questions.\n' +
+    '- Before any mutation, ask all clarifying questions FIRST in plain text, then confirm the final action with the user. After the user confirms, execute immediately — no further questions.\n' +
     '- Confirm an action only after the tool returns success. Never claim a change happened until the tool result confirms it.\n' +
     '- Use `comment(verb: "add")` for review feedback on specific sections / tasks.\n' +
     '- Reference elements by their handle: `dec-N`, `t-N`, `s-N`. Pass the canonical ref the response gave you (e.g. `mindset/main/specs/spec-N/tasks/t-N`); UUIDs are not accepted on the MCP boundary.',
@@ -1173,9 +1173,9 @@ const TOOL_RATIONALES: Record<string, string> = {
   create_doc:
     'Create a new Spec (or other docType). The promoteFromTaskRef flag preserves lineage when a task scopes out into its own Spec.',
   tag:
-    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change. Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
+    'Curate the Memex\'s shared tag vocabulary by verb: create coins a `scope::value` or flat label, refusing (case-insensitively, naming the clash) a near-copy; rename flows the new name to every Spec that carried it, or refuses with no change; archive takes a tag no milestone holds out of pickers and board filters while the Specs that carry it keep it, its name still taken, and restore offers it again (the tag a milestone holds is archived and restored only with that milestone). Catalogue-only; attaching a tag to a Spec is spec(verb: "update").',
   tag_delete:
-    'Remove a tag from the vocabulary; it drops off every Spec that carried it, leaving those Specs otherwise intact. Irreversible, one tag per call. A tag bound to a milestone is refused, naming the milestone: deleting it would erase which Specs the milestone holds.',
+    'Remove a tag no Spec carries, such as a typo, from the vocabulary. Irreversible, one tag per call. A tag any Spec carries is refused with how many carry it: archive it instead, and those Specs keep it. A tag bound to a milestone is refused, naming the milestone: it is archived with its milestone.',
   section:
     'A document\'s sections by verb. add appends a typed section ((doc, sectionType) is unique); update replaces the body and is the vehicle for reflecting resolved decisions into the narrative; edit is a surgical literal find/replace, one oldText/newText pair instead of re-emitting the whole body; retitle changes the heading without touching content; delete is a soft delete with the tail renumbered so numbers stay contiguous; restore undoes it. Together they let an agent recut a Spec to zero tombstones.',
   clause:
@@ -1191,7 +1191,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   spec:
     "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
   milestone:
-    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive keeps the record. pause and unpause (spec-592 dec-5) set or end a milestone's pause with a reason, beside its stage; the milestone's own pause stops no agent call, and `specs` pauses or unpauses named member Specs in the same act, each an ordinary Spec pause. Nothing is paused by default: a pause without `specs` lists the Specs it could pause and tells the agent to ask the person first, because pausing a Spec stops other people's agents. reason gives a reason to the one change still needing one for a Spec: once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one, and get on the milestone lists each; the reason is recorded as coming from a coding agent. Starting a milestone, signing it off, accepting its ACs and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
+    "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. remove-ac removes one, its record kept and its number never reused: in Plan only, since after Start a removal needs a reason and is a person's act on the milestone page. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive takes a reason and archives the milestone with its tag: it keeps the record, leaves the Milestones list and is read-only until restored; restore takes a reason and brings it back in the stage it was archived in, at the bottom of the ranking, with its tag. list(of: 'milestones', archived: true) lists the archived ones. pause and unpause (spec-592 dec-5) set or end a milestone's pause with a reason, beside its stage; the milestone's own pause stops no agent call, and `specs` pauses or unpauses named member Specs in the same act, each an ordinary Spec pause. Nothing is paused by default: a pause without `specs` lists the Specs it could pause and tells the agent to ask the person first, because pausing a Spec stops other people's agents. reason gives a reason to the one change still needing one for a Spec, or for a need section by `section`: once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one, as does any edit to its need, and get on the milestone lists each; the reason is recorded as coming from a coding agent. Starting a milestone, signing it off, accepting its ACs (in In progress or Sign off), removing one after Start and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
   task:
     'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   task_delete:
@@ -2697,9 +2697,21 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
     // lives here, never in the page (std-23); the page passes the milestone's full ref,
     // its tag and the Memex as context. Portable (std-22): no language, framework, path,
     // tool name or bare handle — the agent discovers the project's shape itself.
+    //
+    // spec-608 t-9 (ac-7) — the page's box, in the owner's plain copy (2026-11-02), echoed
+    // here so the two stay in step (std-15, std-23): the title "Find and draft this
+    // milestone's Specs with a coding agent", the text "Copy this prompt into a coding
+    // agent connected to Memex. It reads the need and the code, finds the Specs that
+    // already exist, and drafts the ones still missing for you to review.", and this
+    // node's label as the button. The label already says "Copy prompt", so the node names
+    // its own dialog title and button name rather than having "prompt" doubled. The prompt
+    // text below already says the same thing in its own words (find, then draft, asking
+    // first), so it is unchanged.
     kind: 'prompt_button',
     id: 'plan-milestone-specs',
-    label: "Plan this milestone's Specs",
+    label: 'Copy prompt: find and draft the Specs',
+    dialogTitle: 'Prompt to find and draft the Specs',
+    openName: 'Copy prompt: find and draft the Specs with a coding agent',
     text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
 
 Milestone: {milestoneRef}
@@ -3668,9 +3680,11 @@ export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): strin
     '',
     'It can go back, each time with a reason: Done to Sign off, Sign off to In progress, never to Plan. A `get` of a milestone and every `milestone` write end with the next step for its stage; its history, burnup and prompt views and `list` do not.',
     '',
+    "On the milestone page, the stage bar opens any stage the milestone has reached, so a person can look back at its Plan (the need, references and ACs) or at In progress from a later stage; opening one never moves the milestone. `get` on a milestone carries its need and references at every stage.",
+    '',
     '## What is for people, and what you can do',
     '',
-    `Starting a milestone, moving it to Sign off or back, settling what is left at Sign off, accepting or withdrawing a milestone AC, Mark milestone done and reopening: ${PEOPLE}. No call does them; when one is the next step, tell the person.`,
+    `Starting a milestone, moving it to Sign off or back, settling what is left at Sign off, accepting or withdrawing a milestone AC (in In progress or Sign off), removing a milestone AC once the milestone has started, Mark milestone done and reopening: ${PEOPLE}. No call does them; when one is the next step, tell the person.`,
     '',
     `Everything else is a verb of the \`milestone\` tool (${verbs.join(', ')}); its description says what each takes. The need is written with \`section\` on the milestone's ref, as on a Spec. Read a milestone with \`get\` on its ref (views: ${views.join(', ')}) and list them with \`list({ of: 'milestones', memex, stage? })\`. Use the \`burnup\` view for a milestone review, and in Plan the \`prompt\` view gives the page's prompt for planning its Specs.`,
     '',
@@ -3688,9 +3702,17 @@ export function toMilestonesTopic({ verbs, views }: MilestonesTopicInput): strin
     '',
     "Test events never verify a milestone AC: a person accepts each one on the milestone page, with evidence. You can add one, set the Specs that cover it (`covers`) and add evidence (`evidence`). Changing the words of an accepted AC withdraws its acceptance, and only a person can accept it again: don't reword one unless the person asked, and tell them when you have.",
     '',
+    "An AC that no longer belongs is removed, never deleted: `milestone({ verb: 'remove-ac' })` on the AC's ref, with a reason if you have one. In Plan only: the record keeps what it said, who removed it, when and why, it stops counting toward Done, and its number is never reused. Once the milestone has started, removing an AC needs a reason and is a person's act on the milestone page: the call is refused, so tell the person which AC and why instead.",
+    '',
     '## Pauses and scope changes',
     '',
-    "A milestone's pause is advisory: it stops no agent call; only its paused Specs stop you. Pause its Specs only on the person's go-ahead, and on a paused milestone ask before starting work on a Spec that is not paused. Once a milestone has started, a Spec that joins, leaves, moves out or is archived without a reason needs one: `get` on the milestone lists them. Give one with `milestone({ verb: 'reason' })` when you made the change and know why, or undo the change by putting the tag back.",
+    "A milestone's pause is advisory: it stops no agent call; only its paused Specs stop you. Pause its Specs only on the person's go-ahead, and on a paused milestone ask before starting work on a Spec that is not paused. Once a milestone has started, a Spec that joins, leaves, moves out or is archived without a reason needs one: `get` on the milestone lists them. Give one with `milestone({ verb: 'reason' })` when you made the change and know why, or undo the change by putting the tag back. Editing the need after Start is a change too: any `section` write on the milestone (add, update, edit, retitle, delete, restore) is listed as a need section edited, and nothing undoes it. Give its reason with `milestone({ verb: 'reason', section: 's-N' })`, naming the section by the ref `get` shows, when you know why.",
+    '',
+    '## Archiving and restoring',
+    '',
+    "Archive a milestone that should leave the Milestones page, when the person asks, with `milestone({ verb: 'archive', ref, reason })`: the reason is required, and its tag is archived with it in the same act. Its Specs keep the tag and stay on the board in their phase; nothing is deleted. An archived ms-N is read-only: every write on it, its need and ACs included, is refused with \"ms-N is archived. Restore it to change it.\" (ending a pause with `unpause` still works). It leaves `list({ of: 'milestones' })`; find archived ones with `list({ of: 'milestones', archived: true })`, and a `get` on one opens with the archive line (who, when, why). `milestone({ verb: 'restore', ref, reason })` brings it back in the stage it was archived in, at the bottom of the ranking, with its tag live again.",
+    '',
+    "A tag no milestone holds is archived and restored on its own with `tag({ verb: 'archive' })` and `tag({ verb: 'restore' })`, with no reason. An archived tag stays on the Specs that carry it, but it is no longer offered in pickers or board filters, it can't be given to a Spec, and its name stays taken: restore it to use it again. A milestone's tag goes only with its milestone, and an archived milestone's tag can be taken off a Spec but can't be given to a Spec. `tag_delete` is only for a tag no Spec carries, such as a typo; archive any other.",
     '',
     '## Planning a milestone from a document',
     '',
@@ -3745,19 +3767,19 @@ function milestoneNextBlock(id: string, text: string): GuidanceBlock {
 export const MILESTONE_NEXT_BLOCKS: Readonly<Record<MilestoneStage, GuidanceBlock>> = {
   plan: milestoneNextBlock(
     'milestone-next-plan',
-    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac'), add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.plan} You can write the need with section(verb: 'add') on this ref, add ACs with milestone(verb: 'ac') and remove one with milestone(verb: 'remove-ac'), add a Spec by giving it the milestone's tag with spec(verb: 'update'), and set the target with milestone(verb: 'update'). For Specs still to write, get({ ref, view: 'prompt' }) gives the page's planning prompt. Start milestone: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   in_progress: milestoneNextBlock(
     'milestone-next-in-progress',
-    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.in_progress} Pick up Specs in the order of work that a get of the milestone lists; milestone(verb: 'order') changes it within their board places. A Spec that joins or leaves now needs a reason: milestone(verb: 'reason'); so does a need edit: milestone(verb: 'reason', section: 's-N'). get({ ref, view: 'burnup' }) shows how it is going. Moving to Sign off, accepting an AC and removing an AC: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   sign_off: milestoneNextBlock(
     'milestone-next-sign-off',
-    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence). Settling what is left, accepting each AC and Mark milestone done: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.sign_off} You can link the Specs that cover an AC and add evidence with milestone(verb: 'ac', covers, evidence); a need edit needs a reason: milestone(verb: 'reason', section: 's-N'). Settling what is left, accepting each AC, removing an AC and Mark milestone done: ${PEOPLE}. To archive it with its tag: milestone(verb: 'archive', reason).`,
   ),
   done: milestoneNextBlock(
     'milestone-next-done',
-    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}.`,
+    `${MILESTONE_NEXT_STEP_PROSE.done} Changes that would make its record untrue are refused until it is reopened. Reopening: ${PEOPLE}. Once it should leave the Milestones page, archive it with its tag: milestone(verb: 'archive', reason); milestone(verb: 'restore', reason) brings both back, and list({ of: 'milestones', archived: true }) finds archived ones.`,
   ),
 };
 

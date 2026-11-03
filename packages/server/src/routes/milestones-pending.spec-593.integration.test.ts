@@ -356,16 +356,27 @@ describe("not found, never forbidden (std-7)", () => {
     `/milestones/${handle}/burnup`,
   ];
 
-  it("another Memex's milestone, an archived one and an unknown handle are the same 404 as a handle that names nothing", async () => {
+  // spec-599 t-3 (dec-4) changed one case: an ARCHIVED milestone of this Memex now reads (its
+  // read-only page opens), asking for no reason; another Memex's and an unknown handle are
+  // still the same 404 as a handle that names nothing.
+  it("another Memex's milestone and an unknown handle are the same 404 as a handle that names nothing; an archived one reads, asking nothing", async () => {
     tagAc(AC(12));
     // Their milestone, numbered past every milestone of home's, so its handle names nothing
     // here: home holds a real milestone of another Memex's number only if the gate leaks.
-    const theirs = await milestoneNumberedPast(elsewhere, outsider, home);
+    // The archived one first, so their number is past it too (it reads now).
     const archived = await startedMs(home, owner, 1);
     await untag(home, owner, archived, archived.specs[0]); // pending before the archive
     expect((await call(owner, "POST", at(home, `/milestones/${archived.handle}/archive`), { reason: "Folded in" })).status).toBe(200);
+    const theirs = await milestoneNumberedPast(elsewhere, outsider, home);
 
-    for (const handle of [theirs.handle, archived.handle, "ms-999999"]) {
+    for (const path of routes(archived.handle)) {
+      expect((await call(owner, "GET", at(home, path))).status, path).toBe(200);
+    }
+    const detail = await get(owner, home, `/milestones/${archived.handle}`);
+    expect(detail.pendingReasonCount).toBe(0);
+    expect(detail.archived).toBeTruthy();
+
+    for (const handle of [theirs.handle, "ms-999999"]) {
       for (const path of routes(handle)) {
         const unknown = await call(owner, "GET", at(empty, path));
         expect(unknown.status, `unknown ${path}`).toBe(404);

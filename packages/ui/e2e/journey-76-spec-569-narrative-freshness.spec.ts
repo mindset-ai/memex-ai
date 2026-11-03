@@ -118,8 +118,16 @@ test("a superseded criterion tells the reader the prose may be stale — in buil
     { waitUntil: "commit" },
   );
 
+  // The page-load allowance, as every other post-`goto` anchor in this suite
+  // carries. The sentence renders in TWO stages: the doc fetch paints it with the
+  // task blocker alone, and the criterion fragment joins only once the page's own
+  // `fetchAcsForBrief` — issued after the doc resolves — lands. On a 2-vCPU CI
+  // runner that second stage arrived ~5.1s after `goto`, just past the default 5s
+  // expect timeout, so the assertion read the first stage and failed (PR #939,
+  // shard 3, 3 of 3 attempts; the failure screenshot already showed the full
+  // sentence).
   const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toContainText("The spec narrative");
+  await expect(sentence).toContainText("The spec narrative", { timeout: 15_000 });
   await expect(sentence).toContainText("changed meaning");
 
   // It names the criterion, not decisions — the number behind it counts
@@ -156,7 +164,18 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
   // Precondition: the affordance is dark BEFORE the click. Without this the
   // assertion afterwards could pass because it was never going to appear in
   // this fixture at all.
-  await expect(page.getByTestId("ac-panel")).toBeVisible();
+  //
+  // Anchor on the SENTENCE as well as the panel: the staleness count reads
+  // DocDocument's own `acs`, a separate fetch from the panel's that starts as [].
+  // Until it lands, verify renders "Acceptance Criteria (ACs) must be created and
+  // verified"; "1 Acceptance Criterion (AC) must be verified" renders only once
+  // that read is in hand, so the absence check below reads the input it claims
+  // about (spec-569 issue-2).
+  const sentence = page.getByTestId("transition-sentence");
+  await expect(page.getByTestId("ac-panel")).toBeVisible({ timeout: 15_000 });
+  await expect(sentence).toContainText("1 Acceptance Criterion (AC) must be verified", {
+    timeout: 15_000,
+  });
   await expect(page.getByText("changed meaning")).toHaveCount(0);
 
   // The most ordinary act on this panel. It stamps `acs.updatedAt` — and must
@@ -164,7 +183,7 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
   await page.getByRole("button", { name: "Mark as accepted" }).first().click();
   await expect(
     page.getByRole("button", { name: "Un-accept" }).first(),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
 
   // RELOAD, and not as belt-and-braces — without it this arm is VACUOUS.
   //
@@ -185,7 +204,14 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
   // instantly whatever the predicate does. `ac-unaccept-button` renders only
   // once the criteria are in hand AND this one carries its acceptance, so it is
   // proof the page is reading the row the click wrote.
-  await expect(page.getByTestId("ac-unaccept-button").first()).toBeVisible();
+  await expect(page.getByTestId("ac-unaccept-button").first()).toBeVisible({ timeout: 15_000 });
 
+  // The button proves the PANEL's read; the signal is computed from
+  // DocDocument's, which can land later. While that `acs` is still [] the verify
+  // sentence reads "…must be created and verified"; with the criterion accepted
+  // and nothing stale, the clean verify tab renders no sentence at all (spec-282
+  // dec-4). So the sentence leaving proves DocDocument read the accepted row,
+  // and any criterion fragment would keep it on screen.
+  await expect(sentence).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByText("changed meaning")).toHaveCount(0);
 });

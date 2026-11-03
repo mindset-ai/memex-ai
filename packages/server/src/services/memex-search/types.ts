@@ -124,6 +124,16 @@ export interface SearchMemexOptions {
   /** Include archived content. Default false. Paused Specs are always included
    *  (spec-589: a pause stops agent work, never visibility). */
   includeArchived?: boolean;
+  /** Attach the open-comment indicator to each hit (spec-259 ac-12).
+   *
+   *  Default FALSE, and the default is the point (spec-522 dec-5). Attaching costs
+   *  an extra grouped query per search, and only ONE consumer renders the result:
+   *  the agent-facing markdown formatter (memex-search/formatting.ts). The ⌘K
+   *  palette never displays it — `openComments` appears nowhere in the UI's search
+   *  path — so the hot, highest-frequency caller was paying for a field it threw
+   *  away on every keystroke burst. Callers that go on to call
+   *  `formatSearchResults` opt in; nobody else should. */
+  withOpenComments?: boolean;
   /** Max cosine distance for a vector hit to count as relevant — the semantic
    *  relevance floor (spec-64 i-1). Vector hits at or beyond this distance are
    *  dropped so a low-signal query doesn't surface unrelated nearest-neighbour
@@ -147,6 +157,15 @@ export interface SearchMemexOptions {
    *  already resolved the number, and every such hit would be in `excludeDocIds` anyway,
    *  so a second round of lookups would be thrown away (std-39). */
   numberLane?: boolean;
+  /** Pre-resolved namespace/memex slugs — internal plumbing, not a feature.
+   *
+   *  `searchMemex` and `resolveJumpTo` each used to load this same single row
+   *  independently, so every ⌘K
+   *  request issued the identical slug query twice (three times for an `@name`
+   *  query, which also runs `resolveAssignedSpecs`). The route now resolves it
+   *  once and hands it down. Omit it and the callee loads its own, so every other
+   *  caller is unaffected. (spec-522 dec-5) */
+  slugs?: MemexSlugs;
 }
 
 export interface SectionRow {

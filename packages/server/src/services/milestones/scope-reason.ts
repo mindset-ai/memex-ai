@@ -2,6 +2,8 @@
 // reason can be given one later, from the milestone page's Scope changes list.
 // spec-593 t-2 (dec-5, dec-6; ac-11, ac-17) — and from MCP's `milestone reason` (t-4),
 // through this same write: it stays the ONLY reason write.
+// spec-608 t-4 (dec-4; ac-11, ac-17) — and a need_edited row (a need section edited after
+// Start, need-edits.ts) takes its reason here too, the same way; it has no move pair.
 //
 // A Spec joins or leaves a milestone by any tag write (MCP, the TagPicker, REST attach),
 // and only the page's "Move here" demands a reason (dec-15). So a spec_joined /
@@ -57,7 +59,9 @@ import { historyColumns, toHistoryEvent, type MilestoneHistoryEvent } from "./re
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockMilestone, resolveWriteActor, type Tx } from "./write-context.js";
 
-const REASON_KINDS = ["spec_joined", "spec_left", "spec_archived"] as const;
+// spec-608 dec-4: a need section edited after Start (need-edits.ts) asks for a reason too,
+// and takes one here like any other change; it has no move pair.
+const REASON_KINDS = ["spec_joined", "spec_left", "spec_archived", "need_edited"] as const;
 
 interface MilestoneRef {
   readonly id: string;
@@ -181,7 +185,7 @@ async function refusalFor(tx: Tx, memexId: string, milestoneId: string, handle: 
   if (!row) return eventNotFound(handle);
   if (!(REASON_KINDS as readonly string[]).includes(row.kind)) {
     return new ValidationError(
-      `Only a Spec joining or leaving ${handle}, or archived, takes a reason added later; this entry is '${row.kind}'.`,
+      `Only a Spec joining or leaving ${handle}, or archived, or an edit to its need, takes a reason added later; this entry is '${row.kind}'.`,
     );
   }
   // The stored reason on one line, a `"` made `'`: shown verbatim (MCP "Refused:", the page's
@@ -194,7 +198,15 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   spec_joined: "joining",
   spec_left: "leaving",
   spec_archived: "archived on",
+  need_edited: "edited on",
 };
+
+/** What the reason explains, in the activity line: the Spec, or the need section edited (its title as recorded). */
+function subject(event: MilestoneHistoryEvent | null): string {
+  if (event?.kind !== "need_edited") return event?.specHandle ?? "a Spec";
+  const title = (event.toValue as { title?: unknown } | null)?.title;
+  return typeof title === "string" ? `the need section "${title}"` : "a need section";
+}
 
 /** milestone/updated on one touched milestone's document (std-8). */
 function updatedKey(memexId: string, milestone: MilestoneRef, event: MilestoneHistoryEvent | null): ChangeKey {
@@ -205,12 +217,12 @@ function updatedKey(memexId: string, milestone: MilestoneRef, event: MilestoneHi
     entity: "milestone",
     action: "updated",
     payload: { handle: milestone.handle, changed: ["scope_change_reason"], spec: event?.specHandle ?? null, kind },
-    narrative: `added a reason to ${event?.specHandle ?? "a Spec"} ${KIND_WORDS[kind] ?? "on"} ${milestone.handle}`,
+    narrative: `added a reason to ${subject(event)} ${KIND_WORDS[kind] ?? "on"} ${milestone.handle}`,
   };
 }
 
 /**
- * Give a reason-less spec_joined / spec_left / spec_archived event of milestone
+ * Give a reason-less spec_joined / spec_left / spec_archived / need_edited event of milestone
  * `milestoneHandle` a reason, attributed to the ctx's actor with the time it was added
  * (dec-16) and the ctx's channel (spec-593 dec-5). For the leaving row of a move, the
  * paired spec_joined on the other milestone gets the same reason in the same UPDATE.

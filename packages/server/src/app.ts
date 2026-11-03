@@ -70,6 +70,7 @@ import { namespacesRouter } from "./routes/namespaces.js";
 import { consentRouter } from "./routes/consent.js";
 import { getBusRelay } from "./services/bus-relay.js";
 import { createMcpServer } from "./mcp/tools.js";
+import { readMcpPostBody } from "./mcp/bounded-body.js";
 import { resolveOperation, resolveRetiredCall } from "@memex/shared";
 import {
   aliasArgumentError,
@@ -639,23 +640,31 @@ app.all("/mcp", async (c) => {
   //     is often the SSE GET, which has no body).
   const userAgent = c.req.header("User-Agent") ?? null;
   const ipAddress = parseClientIp(c.req.header("X-Forwarded-For"));
+
+  // spec-618 dec-1: the body is read ONCE, here, after auth — bounded at 1 MiB
+  // on the stream and at 10 batch messages — and parsed ONCE. Everything below
+  // (the initialize sniff, the alias rewrite, the transport via `parsedBody`)
+  // works from `message`; nothing re-reads or clones the request.
+  let message: unknown;
+  if (c.req.method === "POST") {
+    const body = await readMcpPostBody(c.req.raw);
+    if (!body.ok) return body.response;
+    message = body.message;
+  }
+  type RpcCall = {
+    method?: string;
+    params?: { name?: string; arguments?: unknown; clientInfo?: unknown };
+    id?: unknown;
+  };
+  // A batch (array) is neither an initialize call nor an alias candidate.
+  const single: RpcCall | null =
+    message && typeof message === "object" && !Array.isArray(message) ? (message as RpcCall) : null;
+
   let clientInfo: unknown = null;
   let isInitialize = false;
-  if (c.req.method === "POST") {
-    try {
-      const cloned = c.req.raw.clone();
-      const body = (await cloned.json()) as {
-        method?: string;
-        params?: { clientInfo?: unknown };
-      };
-      if (body.method === "initialize") {
-        isInitialize = true;
-        clientInfo = body.params?.clientInfo ?? null;
-      }
-    } catch {
-      // Body wasn't JSON or wasn't the initialize call — fine, we'll pick
-      // up clientInfo on a later request that does carry it.
-    }
+  if (single?.method === "initialize") {
+    isInitialize = true;
+    clientInfo = single.params?.clientInfo ?? null;
   }
 
   // Session upsert MUST land before tool calls fire — mcp_tool_calls has a
@@ -685,20 +694,7 @@ app.all("/mcp", async (c) => {
   // so they stay out of tools/list. A tombstone (a capability doc-24 removed
   // outright) answers with an honest error. Declarations: `retiredToolNames` in
   // @memex/shared.
-  type RpcCall = {
-    method?: string;
-    params?: { name?: string; arguments?: unknown };
-    id?: unknown;
-  };
-  const cloned = c.req.raw.clone();
-  let parsed: RpcCall | null = null;
-  try {
-    const text = await cloned.text();
-    parsed = text ? (JSON.parse(text) as RpcCall) : null;
-  } catch {
-    parsed = null;
-  }
-  let mcpRequest = c.req.raw;
+  let parsed = single;
   let aliasNotice: { tool: string; notice: string; retiredName: string } | undefined;
   if (parsed && parsed.method === "tools/call" && typeof parsed.params?.name === "string") {
     const callArgs = parsed.params.arguments;
@@ -764,15 +760,9 @@ app.all("/mcp", async (c) => {
         params: { ...parsed.params, name: retired.tool, arguments: retired.arguments },
       };
       aliasNotice = { tool: retired.tool, notice: retired.notice, retiredName };
-      // The transport reads the body itself, so the rewrite must BE the request
-      // it receives. Content-Length would describe the old body.
-      const headers = new Headers(c.req.raw.headers);
-      headers.delete("content-length");
-      mcpRequest = new Request(c.req.raw.url, {
-        method: c.req.raw.method,
-        headers,
-        body: JSON.stringify(parsed),
-      });
+      // The transport receives `message` as its parsed body, so the rewrite
+      // must BE that message.
+      message = parsed;
     }
 
     // b-42 t-4 — argument-name migration (b-36 canonical-ref refactor):
@@ -820,7 +810,12 @@ app.all("/mcp", async (c) => {
 
   await mcpServer.connect(transport);
 
-  const response = await transport.handleRequest(mcpRequest);
+  // The body stream is already consumed: a POST hands the transport its one
+  // parsed message; GET/DELETE carry no body and pass straight through.
+  const response = await transport.handleRequest(
+    c.req.raw,
+    c.req.method === "POST" ? { parsedBody: message } : undefined,
+  );
 
   // Web Response objects are immutable after construction; we have to
   // rebuild with the additional header. Body is a ReadableStream which

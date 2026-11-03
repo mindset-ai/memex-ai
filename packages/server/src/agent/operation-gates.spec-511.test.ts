@@ -268,7 +268,7 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // created, and overrideDoneGate checks no role (supersede already had that same
       // reach). It is accepted because the spec-mode in-app agent already held
       // override_done_gate, the same user can override from the board, and the tool
-      // tells the agent to propose through render_confirmation first.
+      // tells the agent to confirm with the user first (render_confirmation in-app).
       "spec:override",
       // spec-455 t-5: place is a fourth verb on the same tool, so it rides in with it.
       // Admitted on purpose: it only re-orders the board of the creation agent's own
@@ -283,8 +283,13 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became
       // spec(verb: update). Both were on this surface, so the one verb is too.
       "spec:update",
+      // spec-599 t-3 (dec-6): archive and restore are verbs on the same tag tool, so they
+      // ride in with it. Neither deletes anything (the tag stays on every Spec), a
+      // milestone's tag is refused on its own, and the same user can do either on Manage Tags.
+      "tag:archive",
       "tag:create",
       "tag:rename",
+      "tag:restore",
       "tag_delete:delete",
     ]);
   });

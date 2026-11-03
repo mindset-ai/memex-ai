@@ -23,6 +23,8 @@ import {
   applyMilestoneSettings,
   archiveMilestone,
   checkMilestoneSettings,
+  fetchArchivedMilestones,
+  restoreMilestone,
   createMilestone,
   editMilestoneAc,
   fetchMilestone,
@@ -108,7 +110,9 @@ describe('milestone writes', () => {
       [() => rankMilestone('ms-1', { before: 'ms-4' }), 'POST', /\/milestones\/ms-1\/rank$/, { before: 'ms-4' }],
       [() => rankMilestone('ms-1', { top: true }), 'POST', /\/milestones\/ms-1\/rank$/, { top: true }],
       [() => archiveMilestone('ms-1', 'Folded in'), 'POST', /\/milestones\/ms-1\/archive$/, { reason: 'Folded in' }],
-      [() => archiveMilestone('ms-1'), 'POST', /\/milestones\/ms-1\/archive$/, {}],
+      // spec-599 t-3: the reason is required now; restore takes one too, and the Archived tab reads.
+      [() => restoreMilestone('ms-1', 'Back on the plan'), 'POST', /\/milestones\/ms-1\/restore$/, { reason: 'Back on the plan' }],
+      [() => fetchArchivedMilestones(), 'GET', /\/milestones\/archived$/, undefined],
       [() => addSpecToMilestone('ms-1', 'spec-7'), 'POST', /\/milestones\/ms-1\/specs$/, { spec: 'spec-7' }],
     ];
     for (const [run, method, url, body] of cases) {

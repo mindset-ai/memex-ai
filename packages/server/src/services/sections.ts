@@ -1,13 +1,19 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { documents, docSections } from "../db/schema.js";
-import type { DocSection } from "../db/schema.js";
+import { documents, docSections, milestoneEvents } from "../db/schema.js";
+import type { Doc, DocSection } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
-import { nextSeq, withSeqRetry } from "./shared/sequence.js";
+import { withSeqRetry } from "./shared/sequence.js";
 import { pgError } from "./shared/pg-error.js";
 import { embedAndStoreSection } from "./memex-embeddings.js";
+// spec-608 dec-4: a milestone's need is these same sections. Every write below calls the
+// milestone hook for its parent document: nothing for any other document type (the parent
+// row each write already reads says which), and for a milestone one transaction that
+// refuses an archived or Done one and returns the need_edited history rows to insert
+// after Start. The INSERT stays here, inside each write's own mutate() (std-8).
+import { inNeedEditScope, needEditIn, needEditKeys } from "./milestones/need-edits.js";
 
 // b-36 T-2: doc_sections's per-doc seq unique constraint was renamed from
 // `doc_sections_doc_id_seq_unique` to match the new `doc_<table>_doc_seq_unique`
@@ -99,28 +105,31 @@ export async function addSection(
 
   const section = await mutate(
     ctx,
-    { memexId, docId, entity: "section", action: "created" },
+    [{ memexId, docId, entity: "section", action: "created" }, ...needEditKeys(memexId, doc)],
     async () =>
+      // For a milestone each attempt is its own transaction: a seq conflict aborts it, and
+      // the retry starts clean.
       withSeqRetry(
-        async () => {
-          const seq = await nextSeq(
-            docSections,
-            docSections.seq,
-            docSections.docId,
-            docId,
-          );
+        async () => inNeedEditScope(memexId, doc, ctx, async (conn, need) => {
+          // shared/sequence.ts's nextSeq read, on this write's own connection, so a
+          // milestone's transaction reads it on the connection it holds.
+          const [{ maxSeq }] = await conn
+            .select({ maxSeq: sql<number>`coalesce(max(${docSections.seq}), 0)` })
+            .from(docSections)
+            .where(eq(docSections.docId, docId));
+          const seq = Number(maxSeq ?? 0) + 1;
           // spec-150 (dec-2): `seq` is the allocate-once identity; `position` is the
           // display order. A freshly appended section sits last in display order
           // (position == seq only until the two diverge through deletes/splits).
           // spec-511 t-12: counted over LIVE sections only, as restoreSection does — a
           // deleted row keeps its stale position, so counting it left a numbering gap.
-          const [{ maxPosition }] = await db
+          const [{ maxPosition }] = await conn
             .select({ maxPosition: sql<number>`coalesce(max(${docSections.position}), 0)` })
             .from(docSections)
             .where(sql`${docSections.docId} = ${docId} AND ${docSections.status} <> 'deleted'`);
           const position = Number(maxPosition) + 1;
           try {
-            const [row] = await db
+            const [row] = await conn
               .insert(docSections)
               .values({ memexId,
                 docId,
@@ -134,6 +143,8 @@ export async function addSection(
                 ...(await resolveActorColumns(ctx)),
               })
               .returning();
+            const events = need.events([row], "added");
+            if (events.length > 0) await conn.insert(milestoneEvents).values(events);
             return row;
           } catch (err) {
             // The (docId, sectionType) unique constraint protects against agent retries that
@@ -150,7 +161,7 @@ export async function addSection(
             }
             throw err;
           }
-        },
+        }),
         DOC_SECTIONS_SEQ_CONSTRAINT,
       ),
   );
@@ -166,7 +177,10 @@ export async function addSection(
  */
 export async function splitSection(
   memexId: string,
-  sectionId: string
+  sectionId: string,
+  // spec-608: WHO + HOW for a milestone's need_edited rows (std-32). A caller that
+  // threads none can still split any other document's section, as before.
+  ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection[]>> {
   // Section ownership is verified through its parent document's account_id.
   const section = await db.query.docSections.findFirst({
@@ -191,13 +205,15 @@ export async function splitSection(
   }
 
   const result = await mutate(
-    {},
-    { memexId, docId: section.docId, entity: "section", action: "updated" },
+    ctx,
+    [{ memexId, docId: section.docId, entity: "section", action: "updated" }, ...needEditKeys(memexId, parentDoc)],
     async () => {
       // Run in a transaction: shift display positions, update original, insert new
       // sections. spec-150 (dec-2): identity `seq` is never shifted — only the
       // DISPLAY `position` makes room for the new parts.
       return await db.transaction(async (tx) => {
+        // spec-608: a milestone's lock and refusals, before the first write.
+        const need = await needEditIn(tx, memexId, parentDoc, ctx);
         const slotsNeeded = chunks.length - 1;
 
         // Shift the display tail after this section to make room for the new parts.
@@ -244,6 +260,8 @@ export async function splitSection(
           allSections.push(newSection);
         }
 
+        const events = need.events(allSections, "split");
+        if (events.length > 0) await tx.insert(milestoneEvents).values(events);
         return allSections;
       });
     },
@@ -333,10 +351,10 @@ export async function updateSection(
 
   const updated = await mutate(
     ctx,
-    { memexId, docId: section.docId, entity: "section", action: "updated" },
-    async () => {
+    [{ memexId, docId: section.docId, entity: "section", action: "updated" }, ...needEditKeys(memexId, parent)],
+    async () => inNeedEditScope(memexId, parent, ctx, async (conn, need) => {
       try {
-        const [row] = await db
+        const [row] = await conn
           .update(docSections)
           .set({
             content,
@@ -350,6 +368,8 @@ export async function updateSection(
           })
           .where(eq(docSections.id, sectionId))
           .returning();
+        const events = need.events([row], "edited");
+        if (events.length > 0) await conn.insert(milestoneEvents).values(events);
         return row;
       } catch (err) {
         // (docId, sectionType) unique violation → surface the same readable
@@ -362,7 +382,7 @@ export async function updateSection(
         }
         throw err;
       }
-    },
+    }),
   );
   // Re-embed unconditionally — matches the existing updateSection contract
   // (content edits always re-embed; a sectionType rekey also shifts the key).
@@ -371,12 +391,13 @@ export async function updateSection(
 }
 
 // Verify a section exists and its parent doc belongs to the account. Returns the
-// section row. Mirrors the ownership guard in updateSection — cross-memex access
-// surfaces NotFoundError so the caller 404s (never 403) per std-7.
+// section row and its parent (spec-608: the parent's docType decides the milestone
+// hook, so no write reads it twice). Mirrors the ownership guard in updateSection —
+// cross-memex access surfaces NotFoundError so the caller 404s (never 403) per std-7.
 async function loadOwnedSection(
   memexId: string,
   sectionId: string,
-): Promise<DocSection> {
+): Promise<{ section: DocSection; parent: Doc }> {
   const section = await db.query.docSections.findFirst({
     where: eq(docSections.id, sectionId),
   });
@@ -389,7 +410,7 @@ async function loadOwnedSection(
   if (!parent) {
     throw new NotFoundError(`Section ${sectionId} not found`);
   }
-  return section;
+  return { section, parent };
 }
 
 /**
@@ -409,16 +430,16 @@ export async function retitleSection(
   sectionType?: string,
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
-  const section = await loadOwnedSection(memexId, sectionId);
+  const { section, parent } = await loadOwnedSection(memexId, sectionId);
 
   const rekeying = sectionType !== undefined && sectionType !== section.sectionType;
 
   const updated = await mutate(
     ctx,
-    { memexId, docId: section.docId, entity: "section", action: "updated" },
-    async () => {
+    [{ memexId, docId: section.docId, entity: "section", action: "updated" }, ...needEditKeys(memexId, parent)],
+    async () => inNeedEditScope(memexId, parent, ctx, async (conn, need) => {
       try {
-        const [row] = await db
+        const [row] = await conn
           .update(docSections)
           .set({
             title,
@@ -429,6 +450,8 @@ export async function retitleSection(
           })
           .where(eq(docSections.id, sectionId))
           .returning();
+        const events = need.events([row], "retitled");
+        if (events.length > 0) await conn.insert(milestoneEvents).values(events);
         return row;
       } catch (err) {
         // (docId, sectionType) unique violation → surface the same readable
@@ -440,7 +463,7 @@ export async function retitleSection(
         }
         throw err;
       }
-    },
+    }),
   );
 
   // Re-embed only when the key changed — the embedding helper keys off
@@ -469,7 +492,7 @@ export async function deleteSection(
   sectionId: string,
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
-  const section = await loadOwnedSection(memexId, sectionId);
+  const { section, parent } = await loadOwnedSection(memexId, sectionId);
   if (section.status === "deleted") {
     throw new ValidationError("Section is already deleted");
   }
@@ -494,6 +517,7 @@ export async function deleteSection(
       entity: "section" as const,
       action: "updated" as const,
     })),
+    ...needEditKeys(memexId, parent),
   ];
 
   return mutate(
@@ -501,6 +525,8 @@ export async function deleteSection(
     keys,
     async () =>
       db.transaction(async (tx) => {
+        // spec-608: a milestone's lock and refusals, before the first write.
+        const need = await needEditIn(tx, memexId, parent, ctx);
         // Capture-then-flip: previousStatus records the status held at delete so
         // restoreSection can return the section to it without the caller
         // remembering. Other fields are preserved — restore must be lossless.
@@ -528,6 +554,8 @@ export async function deleteSection(
               AND ${docSections.status} <> 'deleted'`,
           );
 
+        const events = need.events([deleted], "deleted");
+        if (events.length > 0) await tx.insert(milestoneEvents).values(events);
         return deleted;
       }),
   );
@@ -545,7 +573,7 @@ export async function restoreSection(
   sectionId: string,
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocSection>> {
-  const section = await loadOwnedSection(memexId, sectionId);
+  const { section, parent } = await loadOwnedSection(memexId, sectionId);
   if (section.status !== "deleted") {
     throw new ValidationError(
       `Only deleted sections can be restored (current status: ${section.status})`,
@@ -554,13 +582,13 @@ export async function restoreSection(
 
   const restored = await mutate(
     ctx,
-    { memexId, docId: section.docId, entity: "section", action: "updated" },
-    async () => {
+    [{ memexId, docId: section.docId, entity: "section", action: "updated" }, ...needEditKeys(memexId, parent)],
+    async () => inNeedEditScope(memexId, parent, ctx, async (conn, need) => {
       // Re-append to the display order; identity `seq` stays put. spec-511 t-12: the
       // next position is read in the same statement as the write, and only over LIVE
       // sections — a deleted row keeps its stale position, so counting it would leave
       // a gap in the numbering deleteSection keeps contiguous.
-      const [row] = await db
+      const [row] = await conn
         .update(docSections)
         .set({
           // previousStatus captured the live status at delete; default to
@@ -574,8 +602,10 @@ export async function restoreSection(
         })
         .where(eq(docSections.id, sectionId))
         .returning();
+      const events = need.events([row], "restored");
+      if (events.length > 0) await conn.insert(milestoneEvents).values(events);
       return row;
-    },
+    }),
   );
   maybeEmbedSectionInBackground(memexId, restored.id);
   return restored;

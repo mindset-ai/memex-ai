@@ -10,6 +10,11 @@
 // too (the next event reads it afresh). Only a failure before anything loaded is shown,
 // with Try again. A reply that arrives after a newer read started is dropped.
 //
+// spec-599 t-4: the In progress view holds the read (not the chart's panel), because an
+// ARCHIVED milestone's Target tile reads the burn-up's `archived.targetText` too (dec-4,
+// derived on read, ac-19). `enabled` false reads nothing: the view asks only when the chart
+// shows (In progress) or the tile needs it (archived in Sign off, opened at In progress).
+//
 // Lives under components/milestones/, never hooks/ (the spec-582 vocabulary guard).
 
 import { useCallback, useEffect, useState } from 'react';
@@ -27,11 +32,12 @@ export interface MilestoneBurnupLoad {
   retry: () => void;
 }
 
-export function useMilestoneBurnup(handle: string, version: unknown): MilestoneBurnupLoad {
+export function useMilestoneBurnup(handle: string, version: unknown, enabled = true): MilestoneBurnupLoad {
   const [state, setState] = useState<MilestoneBurnupState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     fetchMilestoneBurnup(handle)
       .then((burnup) => {
@@ -46,7 +52,7 @@ export function useMilestoneBurnup(handle: string, version: unknown): MilestoneB
     return () => {
       current = false;
     };
-  }, [handle, version, attempt]);
+  }, [handle, version, attempt, enabled]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });

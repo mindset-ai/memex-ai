@@ -19,7 +19,7 @@ import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } fro
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
-import { formatArchivedDocStub } from "../services/archived-docs.js";
+import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
 import { formatMemexList } from "./formatters.js";
 import { DECLARED_CLIENT_RESULT_CEILING_CHARS } from "./response-budget.js";
 import { listTopics } from "../services/guidance.js";
@@ -73,14 +73,14 @@ This orientation is intentionally tiny. Operating depth — the five phases, pha
 3. **Before every forward phase move:** call \`assess_spec({mode:'phase', target:<phase>})\` and walk its rubric against the facts. Surface the verdict to the user.
 4. **Ground decisions in code.** Read the source a code-touching decision names before resolving it — don't lean on CLAUDE.md or prior knowledge.
 
-## Two non-negotiable rules
+## Two lifecycle rules
 
-1. **Tasks only in \`build\`.** A task in draft/specify is a guess pretending to be a commitment. Resolve decisions first.
-2. **\`complete\` only when verification actually runs** — tests + type checks + exercising the path, not vibes. Closing a Spec (\`done\`) is the user's call, never the agent's.
+1. **Tasks only in \`build\`.** Memex accepts tasks only on Specs in \`build\`; decisions are resolved before then.
+2. **\`complete\` means verified** — tests and type checks have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
 
 ## Skills
 
-Memex also hosts reusable **Skills**. If the user names a skill you don't have locally, \`list({of: 'skills', all_memexes:true})\` to find it across your Memexes, then \`get_skill(ref)\` and follow it — ask only if the name collides.`;
+Memex also hosts reusable **Skills**: \`list({of: 'skills', all_memexes:true})\` finds a Skill by name across the user's Memexes, and \`get_skill(ref)\` returns the Skill's content for the user's task. If a name collides across Memexes, the user picks which one.`;
 
 function errorResult(message: string) {
   return {
@@ -201,6 +201,13 @@ async function workspaceUrl(memexId: string): Promise<string> {
   return slugs ? buildTenantUrl(slugs) : "";
 }
 
+// spec-618 dec-1: the most array elements + object members one tools/call may
+// carry in its arguments. The SDK leaves this off by default (GHSA-46jr-4wx8-v453:
+// "upgrading alone changes nothing"), and an unconstrained zod array still builds
+// one issue per failing element — this cap is what bounds that. The largest /mcp
+// request seen in prod (30 days to 2026-11-02) was 69 KB, well under it.
+const MAX_TOOL_INPUT_ELEMENTS = 10_000;
+
 /**
  * Create a fresh MCP server instance bound to a single user.
  *
@@ -233,7 +240,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
-    { instructions: MEMEX_AGENT_INSTRUCTIONS },
+    { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
 
   // Telemetry wrap shared by every tool registered below (including the
@@ -858,7 +865,7 @@ export async function resolveRefForUser(
   // authenticated caller who can guess a slug and a sequential `spec-N` handle.
   // An archived doc the caller cannot read must be plain not-found, as a live one is.
   if ("archivedDoc" in result) {
-    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref));
+    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref), undefined, archivedDocIdentity(result.doc));
   }
 
   // Slugs come from the parsed ref itself — no DB lookup needed for the

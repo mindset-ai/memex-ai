@@ -17,11 +17,12 @@
 
 import type { DragEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { MILESTONE_STAGES, type MilestoneListItem, type MilestoneStage } from '../../../api/milestones';
+import type { MilestoneListItem, MilestoneStage } from '../../../api/milestones';
 import { tenantPath } from '../../../utils/tenantUrl';
 import { WarnPill } from '../WarnPill';
 import { MilestonePeople } from './MilestonePeople';
 import { SpecsBar } from './SpecsBar';
+import { StageCell } from './StageCell';
 
 // The columns from md up, shared by the header and every row so they line up. Below md a
 // row is two lines: handle · rank · name · ⋯, then stage, Specs, target and status
@@ -40,28 +41,6 @@ export interface MilestoneRowDrag {
   onDragOver: (e: DragEvent<HTMLElement>) => void;
   onDrop: (e: DragEvent<HTMLElement>) => void;
 }
-
-/**
- * One pip per stage in MILESTONE_STAGES (the stage bar's list), filled up to the current
- * stage (t-28 item 5). Decorative: the stage label beside it says the same in words.
- */
-function StagePips({ stage }: { stage: MilestoneStage }) {
-  const current = MILESTONE_STAGES.findIndex((s) => s.key === stage);
-  return (
-    <span aria-hidden="true" className="inline-flex gap-[3px]" data-testid="milestone-stage-pips">
-      {MILESTONE_STAGES.map((s, i) => (
-        <span
-          key={s.key}
-          data-testid="milestone-stage-pip"
-          data-filled={i <= current ? 'true' : 'false'}
-          className={`h-1 w-3.5 rounded-sm ${i <= current ? 'bg-accent' : 'bg-edge-strong'}`}
-        />
-      ))}
-    </span>
-  );
-}
-
-const stageLabel = (stage: MilestoneStage) => MILESTONE_STAGES.find((s) => s.key === stage)?.label ?? stage;
 
 // spec-593 dec-6: the count asks only while the milestone is In progress or at Sign off.
 const ASKS_FOR_REASONS: readonly MilestoneStage[] = ['in_progress', 'sign_off'];
@@ -176,12 +155,7 @@ export function MilestoneRow({
         </span>
       </span>
       <span className="col-start-3 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:contents">
-        <span className="flex flex-col gap-1">
-          <StagePips stage={item.stage} />
-          <span className="text-xs text-secondary" data-testid="milestone-row-stage">
-            {stageLabel(item.stage)}
-          </span>
-        </span>
+        <StageCell stage={item.stage} />
         <SpecsBar stage={item.stage} counts={item.specCounts} done={item.specsDone} />
         <span className="text-xs text-secondary whitespace-nowrap" data-testid="milestone-row-target">
           {item.targetLabel}

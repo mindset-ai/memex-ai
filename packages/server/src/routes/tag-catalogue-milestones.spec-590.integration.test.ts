@@ -93,7 +93,7 @@ async function milestone(opts: { archived?: boolean } = {}) {
     ownerUserId: userId,
     tag: { kind: "new", value },
   });
-  if (opts.archived) await archiveMilestone(ctx(), memexId, created.handle);
+  if (opts.archived) await archiveMilestone(ctx(), memexId, created.handle, "Archived in a test");
   return { handle: created.handle, title: created.title, tagId: created.tag.id };
 }
 

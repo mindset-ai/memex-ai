@@ -309,8 +309,8 @@ test(T2, async ({ page, resources }) => {
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "Actions for Kestrel rollout" });
   await expect(menu).toBeVisible();
-  // spec-592 t-9: Pause milestone follows the move items.
-  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Pause milestone"]);
+  // spec-592 t-9: Pause milestone follows the move items; spec-599 t-4: then Archive, last.
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Pause milestone", "Archive"]);
   await expect(menu.getByRole("menuitem", { name: "Move to top" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Move up" })).toBeFocused();
@@ -338,8 +338,8 @@ test(T2, async ({ page, resources }) => {
   // puts back the element that had focus before a commit; the effect is a backstop.)
   // Still keyboard only, from the button that has focus now.
   await page.keyboard.press("Enter");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Move down", "Pause milestone"]);
-  // From Move to top, two steps down (End would land on Pause milestone, spec-592 t-9).
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move to top", "Move up", "Move down", "Pause milestone", "Archive"]);
+  // From Move to top, two steps down (End would land on Archive, spec-599 t-4).
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeFocused();

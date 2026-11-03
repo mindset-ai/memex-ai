@@ -86,7 +86,7 @@ const def = (conname: string) => sql`
 // Other files in this worker may have left rows of the new kinds behind; the revert refuses
 // while any exist, so a revert proof clears them first, inside its own rolled-back transaction.
 const clearNewKinds = (tx: Tx) =>
-  tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+  tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed', 'ac_removed', 'need_edited', 'restored')`);
 
 const runId = `${process.env.VITEST_POOL_ID ?? "0"}-${Date.now().toString(36)}`;
 let seq = 0;
@@ -138,7 +138,8 @@ describe("spec-592 ac-10: milestone_events — pause and Spec-phase kinds", () =
   it("admits the three new kinds, and the database CHECK is the TS list value for value", async () => {
     tagAc(AC_10);
     for (const kind of NEW_KINDS) expect(MILESTONE_EVENT_KINDS, kind).toContain(kind);
-    expect(MILESTONE_EVENT_KINDS).toHaveLength(18);
+    // spec-608 / spec-599's 0178 appends three more (ac_removed, need_edited, restored).
+    expect(MILESTONE_EVENT_KINDS).toHaveLength(21);
     await db.insert(milestoneEvents).values([
       event({ kind: "paused", toValue: { specs: ["spec-1", "spec-2"] } }),
       event({ kind: "unpaused", reason: "Review done" }),

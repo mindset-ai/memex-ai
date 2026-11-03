@@ -254,6 +254,12 @@ const SKIPS = new Map<string, string>([
   // spec-593 t-4: reason needs a started milestone with a change needing a reason; its own
   // MCP suite builds one and asserts the leading ref: and no UUID on every reply.
   ["milestone:reason", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
+  // spec-608 t-5: remove-ac needs a milestone AC in Plan; its own MCP suite builds one and
+  // asserts the leading AC ref: and no UUID on every reply.
+  ["milestone:remove-ac", "leads with the milestone AC ref:; ref:/no-UUID asserted in mcp/milestones-remove-ac.spec-608.integration"],
+  // spec-599 t-3: restore needs an archived milestone with its tag; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:restore", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-archive.spec-599.integration"],
 ]);
 
 interface ProbeCase {

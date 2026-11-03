@@ -2,11 +2,13 @@
 // its heading, the read's loading and failure states, then the chart (BurnupChart.tsx).
 // MilestoneProgressView renders it for an In progress milestone only, so no other stage
 // and never the Milestones list reads the burn-up route (ac-15).
+//
+// spec-599 t-4: the view reads the burn-up (useMilestoneBurnup) and hands the load in, so
+// an archived milestone's Target tile shares the one read.
 
-import type { MilestoneDetail } from '../../../../../api/milestones';
 import { SectionHeading } from '../../SectionHeading';
 import { BurnupChart } from './BurnupChart';
-import { useMilestoneBurnup, type MilestoneBurnupLoad } from './useMilestoneBurnup';
+import type { MilestoneBurnupLoad } from './useMilestoneBurnup';
 
 const HEADING_ID = 'milestone-burnup-heading';
 
@@ -37,9 +39,7 @@ function Body({ load }: { load: MilestoneBurnupLoad }) {
   }
 }
 
-export function MilestoneBurnupPanel({ milestone }: { milestone: MilestoneDetail }) {
-  // The milestone object is the read's version: a page refetch re-reads the burn-up.
-  const load = useMilestoneBurnup(milestone.handle, milestone);
+export function MilestoneBurnupPanel({ load }: { load: MilestoneBurnupLoad }) {
   return (
     <section aria-labelledby={HEADING_ID} data-testid="milestone-burnup" className="space-y-3">
       <SectionHeading id={HEADING_ID}>Burn-up</SectionHeading>

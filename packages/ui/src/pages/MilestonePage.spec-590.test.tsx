@@ -9,7 +9,8 @@
 //          and hands it `hold`.
 //   ac-15  the need's chips appear on the page and create an ordinary section through
 //          the real client call (POST …/milestones/ms-N/sections).
-// Plus: switched off → the switched-off page; unknown or archived ms-N → not found;
+// Plus: switched off → the switched-off page; unknown ms-N → not found (an archived one renders
+// read-only since spec-599 t-4: MilestonePage.archived.spec-599.test.tsx);
 // read-only visitors get no write affordances; live over the milestone's own stream and
 // over the Memex stream for member Specs only, one fetch per burst; a failed background
 // refetch keeps the page with a note; no "Focus chat" on the need (dec-7).
@@ -226,8 +227,8 @@ describe('the milestone page shell', () => {
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const steps = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const steps = within(bar).getAllByRole('tab');
     expect(steps.map((s) => within(s).getByTestId('milestone-stage-name').textContent)).toEqual([
       'Plan',
       'In progress',
@@ -238,18 +239,18 @@ describe('the milestone page shell', () => {
     expect(steps[1]).not.toHaveAttribute('aria-current');
   });
 
-  it('draws the stages as slanted segments, the current one filled and labelled "current stage" (t-30 item 16, ac-2)', async () => {
+  it('draws the stages as slanted segments, the current one filled and labelled "Current stage" (t-30 item 16, ac-2)', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockResolvedValue(
       milestoneDetail({ stage: 'in_progress', startedAt: '2026-10-10T09:00:00.000Z' }),
     );
     renderPage();
 
-    const bar = await screen.findByRole('list', { name: 'Stage' });
-    const [plan, inProgress] = within(bar).getAllByRole('listitem');
+    const bar = await screen.findByRole('tablist', { name: 'Milestone stage' });
+    const [plan, inProgress] = within(bar).getAllByRole('tab');
     expect(inProgress).toHaveAttribute('aria-current', 'step');
-    expect(within(inProgress!).getByText('current stage')).toBeInTheDocument();
-    expect(within(plan!).queryByText('current stage')).toBeNull();
+    expect(within(inProgress!).getByText('Current stage')).toBeInTheDocument();
+    expect(within(plan!).queryByText('Current stage')).toBeNull();
     expect(inProgress!.className).toContain('bg-accent');
     expect(plan!.className).not.toContain('bg-accent');
     for (const step of [plan!, inProgress!]) expect(step.className).toContain('clip-path:polygon');
@@ -490,17 +491,11 @@ describe('what the page shows instead', () => {
     expect(await screen.findByTestId('milestones-switched-off')).toHaveTextContent(MILESTONES_DISABLED_MESSAGE);
   });
 
-  it('shows the ordinary not-found for an unknown ms-N and for an archived one', async () => {
+  it('shows the ordinary not-found for an unknown ms-N', async () => {
     tagAc(AC(2));
     api.fetchMilestone.mockRejectedValue(new NotFoundError('Not found'));
-    const { unmount } = renderPage('ms-99');
+    renderPage('ms-99');
     expect(await screen.findByTestId('milestone-not-found')).toHaveTextContent('Milestone not found');
-    unmount();
-
-    api.fetchMilestone.mockReset();
-    api.fetchMilestone.mockResolvedValue(milestoneDetail({ archivedAt: '2026-10-12T10:00:00.000Z' }));
-    renderPage();
-    expect(await screen.findByTestId('milestone-not-found')).toBeInTheDocument();
     expect(screen.queryByTestId('milestone-header')).toBeNull();
   });
 
@@ -556,7 +551,8 @@ describe('the Plan view layout (t-30)', () => {
 
     const need = await screen.findByTestId('milestone-need');
     expect(within(need).getByRole('heading', { name: 'Need' })).toBeInTheDocument();
-    expect(need).toHaveTextContent("A document with sections, like a Spec's narrative. Link the research behind it.");
+    // spec-608 t-9: the owner's plain copy.
+    expect(need).toHaveTextContent('What this milestone is for: the problem, who it helps, and what is out of scope.');
     for (const name of ['Need', 'Milestone acceptance', 'Specs in order of work', 'References']) {
       expect(screen.getByRole('heading', { name }).className).toContain('uppercase');
     }

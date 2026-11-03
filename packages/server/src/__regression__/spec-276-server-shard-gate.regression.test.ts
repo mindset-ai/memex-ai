@@ -110,7 +110,10 @@ describe("spec-276 — the server suite is sharded but the coverage gate is inta
     expect(agg, "depends on the server matrix").toMatch(/^    needs:\s*\[?\s*server\s*\]?\s*$/m);
     // `if: always()` is what makes a SKIPPED/CANCELLED server read as RED here
     // rather than a green-ish skip.
-    expect(agg).toMatch(/^    if:\s*always\(\)\s*$/m);
+    // spec-616: on a DRAFT PR the whole heavy tier is skipped on purpose, aggregator
+    // included, and the full run happens on ready_for_review. Outside drafts the
+    // aggregator still runs always().
+    expect(agg).toMatch(/^    if:\s*always\(\)(\s*&&\s*github\.event\.pull_request\.draft\s*!=\s*true)?\s*$/m);
     expect(agg, "guards on the matrix result").toMatch(/needs\.server\.result/);
     expect(agg).toMatch(/!=\s*['"]success['"]/);
     expect(agg).toMatch(/exit 1/);

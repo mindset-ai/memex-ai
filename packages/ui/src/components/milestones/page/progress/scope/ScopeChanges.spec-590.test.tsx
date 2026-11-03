@@ -162,7 +162,7 @@ describe('spec-590 t-31: Scope changes as a ruled list (item 29)', () => {
     const heading = screen.getByRole('heading', { name: 'Scope changes' });
     expect(heading.className).toContain('uppercase');
     expect(screen.getByTestId('milestone-scope-changes-helper')).toHaveTextContent(
-      'Every Spec that joined, left or moved, with who, when and why',
+      'Every change since Start, with who, when and why',
     );
   });
 
