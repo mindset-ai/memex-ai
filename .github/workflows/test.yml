@@ -41,6 +41,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A draft skips the heavy jobs below, and GitHub shows a skipped check as passing, so a
+  # draft PR looks green while the full suite never ran. This job fails on purpose, only
+  # on a draft, so the PR says so until it is marked ready. It is NOT a required check
+  # (a ready PR skips it), and it never runs on push, the only event the deploy gate reads.
+  draft-check:
+    name: "Fails while the PR is a draft"
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Say why the full suite did not run
+        run: |
+          echo "::error title=PR is a draft::This PR is a draft, so the full test suite has not run. Mark it ready for review to run it."
+          exit 1
+
   # Full server suite (unit + integration + security + regression + api), SHARDED
   # across 3 runners (spec-276). The single un-sharded job was the merge-gate long
   # pole (~6m17s; ~72% of it module-import under v8 coverage instrumentation, and

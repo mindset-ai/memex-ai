@@ -50,6 +50,19 @@ describe("spec-616: drafts run the light checks; ready runs everything", () => {
     }
   });
 
+  // A draft's skipped heavy jobs read as green, so a draft PR looks tested when the
+  // suite never ran. One job fails on purpose, only on a draft, to say so. It must not
+  // run on push (the deploy gate reads push runs) nor once the PR is ready.
+  it("a draft shows one failing check, and only a draft", () => {
+    tagAc(AC);
+    const block = jobBlock("draft-check");
+    expect(block).toMatch(/^    name:\s*"Fails while the PR is a draft"\s*$/m);
+    expect(block).toMatch(
+      /^    if:\s*github\.event_name\s*==\s*'pull_request'\s*&&\s*github\.event\.pull_request\.draft\s*$/m,
+    );
+    expect(block).toMatch(/^\s+exit 1\s*$/m);
+  });
+
   it("the light checks run on drafts too", () => {
     tagAc(AC);
     for (const job of LIGHT) expect(jobBlock(job), `${job} must not skip drafts`).not.toMatch(/pull_request\.draft/);
