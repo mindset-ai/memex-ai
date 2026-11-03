@@ -17,31 +17,46 @@
 //      a reason, so it ends with nothing needing one. A run cut short in between is put
 //      right here too: the Spec is tagged again, and whatever still needs a reason on this
 //      milestone is given the fixed reset reason, so the next run starts from zero.
+//      spec-608 t-10: it also carries one need section, SMOKE_NEED_TITLE, which
+//      milestones.spec-608.smoke.test.ts edits after Start and answers by its section. Added
+//      to an already-started fixture, the add is itself a change needing a reason, which the
+//      reset below answers, so the smoke still starts from zero.
+//   5. SMOKE_ARCHIVE_MILESTONE_TITLE (spec-599 t-6), in Plan with no Specs, and the flat tag
+//      SMOKE_ARCHIVE_TAG, which no milestone holds and no Spec carries. The spec-599 smoke
+//      archives and restores each; either one a run cut short left archived is restored
+//      here with the fixed reset reason, so the next run starts from both live.
 //
 // Every write goes through the services a person's acts use (std-8), as the smoke user.
 // Imported by seed-smoke.ts and its integration test only; never by the server.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { db, runWithMemexId } from "./connection.js";
-import { documentTags, documents, memexes, milestoneAcs, milestones, tags } from "./schema.js";
+import { MILESTONE_OWN_SECTION_TYPE } from "@memex/shared";
+import { docSections, documentTags, documents, memexes, milestoneAcs, milestones, tags } from "./schema.js";
 import { applyMilestoneSettings } from "../services/memexes.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
-import { applyTagString } from "../services/tags.js";
+import { applyTagString, createTag, findTagCI, restoreTag } from "../services/tags.js";
 import type { RequestCtx } from "../services/mutate.js";
 import {
   addMilestoneAc,
+  addMilestoneSection,
   addScopeChangeReason,
   changeMilestoneStage,
   createMilestone,
   readPendingReasons,
+  restoreMilestone,
   setMilestoneAcAcceptance,
   startMilestone,
   unpauseMilestone,
   updateMilestone,
 } from "../services/milestones/index.js";
 import {
+  SMOKE_ARCHIVE_MILESTONE_TITLE,
+  SMOKE_ARCHIVE_TAG,
   SMOKE_DONE_MILESTONE_TITLE,
   SMOKE_MILESTONE_TITLE,
+  SMOKE_NEED_TEXTS,
+  SMOKE_NEED_TITLE,
   SMOKE_STARTED_MILESTONE_TITLE,
 } from "../__smoke__/milestone-smoke-steps.js";
 
@@ -56,6 +71,7 @@ export interface SmokeMilestonesSeeded {
   readonly live: { readonly handle: string };
   readonly done: { readonly handle: string };
   readonly started: { readonly handle: string };
+  readonly archive: { readonly handle: string };
 }
 
 /** The live (not archived) milestone with this title, or null. */
@@ -110,7 +126,12 @@ async function ensureMilestone(
 
 /** One milestone AC, added when the milestone has none. */
 async function ensureAc(ctx: RequestCtx, memexId: string, m: FixtureMilestone, statement: string): Promise<void> {
-  const [ac] = await db.select({ seq: milestoneAcs.seq }).from(milestoneAcs).where(eq(milestoneAcs.milestoneId, m.id)).limit(1);
+  // spec-608 dec-2: a removed AC counts nowhere, so it is not one the milestone has.
+  const [ac] = await db
+    .select({ seq: milestoneAcs.seq })
+    .from(milestoneAcs)
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.status, "active")))
+    .limit(1);
   if (!ac) await addMilestoneAc(ctx, memexId, m.handle, statement);
 }
 
@@ -152,6 +173,31 @@ async function ensureMember(
   return specId;
 }
 
+/**
+ * spec-608 t-10: the need section the smoke edits, added when the milestone has no live
+ * section of that title. One section, ever: the smoke swaps its text, never adds another.
+ */
+async function ensureNeedSection(ctx: RequestCtx, memexId: string, m: FixtureMilestone): Promise<void> {
+  const [found] = await db
+    .select({ id: docSections.id })
+    .from(docSections)
+    .where(
+      and(
+        eq(docSections.memexId, memexId),
+        eq(docSections.docId, m.id),
+        eq(docSections.title, SMOKE_NEED_TITLE),
+        ne(docSections.status, "deleted"),
+      ),
+    )
+    .limit(1);
+  if (found) return;
+  await addMilestoneSection(ctx, memexId, m.handle, {
+    sectionType: MILESTONE_OWN_SECTION_TYPE,
+    title: SMOKE_NEED_TITLE,
+    content: SMOKE_NEED_TEXTS[0],
+  });
+}
+
 /** Take the Done fixture from wherever it stands to Done, through the real moves. */
 async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone, memberId: string): Promise<void> {
   let stage = m.stage;
@@ -170,7 +216,7 @@ async function driveToDone(ctx: RequestCtx, memexId: string, m: FixtureMilestone
   const pending = await db
     .select({ seq: milestoneAcs.seq })
     .from(milestoneAcs)
-    .where(and(eq(milestoneAcs.milestoneId, m.id), isNull(milestoneAcs.acceptedAt)));
+    .where(and(eq(milestoneAcs.milestoneId, m.id), eq(milestoneAcs.status, "active"), isNull(milestoneAcs.acceptedAt)));
   for (const { seq } of pending) {
     await setMilestoneAcAcceptance(ctx, memexId, m.handle, seq, { kind: "accept" });
   }
@@ -227,8 +273,53 @@ export async function seedSmokeMilestones(memexId: string, userId: string): Prom
 
     const started = await ensureMilestone(ctx, memexId, userId, SMOKE_STARTED_MILESTONE_TITLE, "smoke-592-started");
     await ensureMember(ctx, memexId, userId, started, "Smoke started milestone member (spec-592)");
+    await ensureNeedSection(ctx, memexId, started);
     await ensureStarted(ctx, memexId, started);
 
-    return { live: { handle: live.handle }, done: { handle: done.handle }, started: { handle: started.handle } };
+    await restoreArchivedFixture(ctx, memexId, SMOKE_ARCHIVE_MILESTONE_TITLE);
+    const archive = await ensureMilestone(ctx, memexId, userId, SMOKE_ARCHIVE_MILESTONE_TITLE, "smoke-599-archive");
+    await ensureLiveTag(ctx, memexId, SMOKE_ARCHIVE_TAG);
+
+    return {
+      live: { handle: live.handle },
+      done: { handle: done.handle },
+      started: { handle: started.handle },
+      archive: { handle: archive.handle },
+    };
   });
+}
+
+/** The reason the seed restores a fixture a cut-short spec-599 smoke left archived. */
+const ARCHIVE_RESET_REASON = "Smoke fixture reset: a smoke run stopped before it restored this milestone";
+
+/**
+ * spec-599 t-6: restore the milestone titled `title` when a run cut short left it archived
+ * (and none live has that title), so ensureMilestone finds it rather than making a second
+ * one, whose tag would clash with the archived one's.
+ */
+async function restoreArchivedFixture(ctx: RequestCtx, memexId: string, title: string): Promise<void> {
+  if (await milestoneByTitle(memexId, title)) return;
+  const [archived] = await db
+    .select({ handle: documents.handle })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        eq(documents.docType, "milestone"),
+        eq(documents.title, title),
+        isNotNull(documents.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (archived) await restoreMilestone(ctx, memexId, archived.handle, ARCHIVE_RESET_REASON);
+}
+
+/** spec-599 t-6: the flat tag `value`, created when absent and restored when archived (idempotent). */
+async function ensureLiveTag(ctx: RequestCtx, memexId: string, value: string): Promise<void> {
+  const found = await findTagCI(memexId, null, value);
+  if (!found) {
+    await createTag(ctx, memexId, null, value);
+    return;
+  }
+  if (found.archivedAt !== null) await restoreTag(ctx, memexId, found.id);
 }

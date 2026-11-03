@@ -20,7 +20,7 @@ import { NotFoundError } from "../../types/errors.js";
 import { setMilestoneAcAcceptance } from "./acceptance.js";
 import { editMilestoneAcEvidence } from "./evidence.js";
 import { cleanupMilestoneFixtures, seedMilestoneMemex, seedSpec, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
-import { seedAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
+import { seedAcceptanceMilestone, startAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-591/acs/ac-${n}`;
 
@@ -55,6 +55,8 @@ beforeAll(async () => {
   b = await seedMilestoneMemex("s591accrlsb");
   ctxA = { actorUserId: a.actor.id, channel: "rest_ui" };
   msA = await seedAcceptanceMilestone(a, "rls-a");
+  // spec-608 t-1: ACs are accepted once the milestone has started.
+  await startAcceptanceMilestone(a, msA);
   // b gets two milestones, so msB's handle (ms-2) names nothing in a (which has ms-1 only).
   await seedAcceptanceMilestone(b, "rls-b0");
   msB = await seedAcceptanceMilestone(b, "rls-b");

@@ -54,7 +54,7 @@ function IssueRow({ issue, canWrite, onAct }: { issue: MilestoneSignOffIssue } &
           {' · '}
           {issue.detail}
         </p>
-        <p className={`truncate text-sm ${open ? 'text-primary' : 'text-secondary'}`}>{issue.title ?? issue.issue}</p>
+        <p className={`text-sm wrap-break-word ${open ? 'text-primary' : 'text-secondary'}`}>{issue.title ?? issue.issue}</p>
       </div>
       {open ? (
         <>

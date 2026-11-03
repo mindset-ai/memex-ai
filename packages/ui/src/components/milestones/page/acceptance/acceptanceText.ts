@@ -6,9 +6,11 @@
 
 import {
   AC_ALREADY_ACCEPTED_CODE,
+  AC_ALREADY_REMOVED_CODE,
   AC_NOT_ACCEPTED_CODE,
   MILESTONE_DONE_CODE,
 } from '../../../../api/milestones';
+import { MILESTONE_ARCHIVED_CODE } from '@memex/shared';
 import { ApiError } from '../../../../api/errors';
 import { messageOf } from '../messageOf';
 
@@ -34,9 +36,16 @@ export function overCap(text: string, max: number, what: string): string | null 
   return text.length > max ? `${what} must be at most ${count(max)} characters.` : null;
 }
 
-// A refusal that means the page is behind what the server holds: someone else accepted or
-// withdrew first, or the milestone went Done. Shown as said, and the page reloads.
-const STALE_CODES: ReadonlySet<string> = new Set([AC_ALREADY_ACCEPTED_CODE, AC_NOT_ACCEPTED_CODE, MILESTONE_DONE_CODE]);
+// A refusal that means the page is behind what the server holds: someone else accepted,
+// withdrew or (spec-608) removed the AC first, or the milestone went Done or (spec-599) was
+// archived. Shown as said, and the page reloads. The one rule every milestone-AC act reads (std-50).
+const STALE_CODES: ReadonlySet<string> = new Set([
+  AC_ALREADY_ACCEPTED_CODE,
+  AC_NOT_ACCEPTED_CODE,
+  AC_ALREADY_REMOVED_CODE,
+  MILESTONE_DONE_CODE,
+  MILESTONE_ARCHIVED_CODE,
+]);
 
 export interface Refusal {
   message: string;
@@ -47,6 +56,11 @@ export interface Refusal {
 export function refusalOf(err: unknown, fallback: string): Refusal {
   const stale = err instanceof ApiError && err.code !== undefined && STALE_CODES.has(err.code);
   return { message: messageOf(err, fallback), stale };
+}
+
+/** spec-608: whether the refusal is "already removed": the removal someone asked for stands. */
+export function isAlreadyRemoved(err: unknown): boolean {
+  return err instanceof ApiError && err.code === AC_ALREADY_REMOVED_CODE;
 }
 
 /** Whether the refusal is "already accepted": a bulk accept counts it as skipped, not failed. */

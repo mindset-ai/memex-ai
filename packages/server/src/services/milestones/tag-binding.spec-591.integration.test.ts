@@ -41,7 +41,7 @@ describe("bindingsOfSpec", () => {
     const gone = await createMilestone(ctx, fx.memexId, { title: "Gone", ownerUserId: fx.actor.id, tag: { kind: "new", value: "bind-gone" } });
     const liveTag = (await findMilestone(fx.memexId, live.handle)).tag.id;
     const goneTag = (await findMilestone(fx.memexId, gone.handle)).tag.id;
-    await archiveMilestone(ctx, fx.memexId, gone.handle);
+    await archiveMilestone(ctx, fx.memexId, gone.handle, "Archived in a test");
     const plain = await seedTag(fx.memexId, "plain", "area");
     const spec = await seedSpec(fx.memexId);
     const loner = await seedSpec(fx.memexId);

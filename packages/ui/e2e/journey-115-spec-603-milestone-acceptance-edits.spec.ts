@@ -52,9 +52,15 @@ const acRow = (page: Page, statement: string): Locator =>
 const currentStage = (page: Page): Locator =>
   page.locator('[data-testid="milestone-stage-bar"] [aria-current="step"] [data-testid="milestone-stage-name"]');
 
-/** Accept `handle` (no exception) from its row's "Review and accept". */
+/** Choose `item` from the AC row's ⋯ menu (spec-608 t-1: the row's acts live there). */
+async function fromMenu(row: Locator, handle: string, item: string): Promise<void> {
+  await row.getByRole("button", { name: `Actions for ${handle}`, exact: true }).click();
+  await row.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+/** Accept `handle` (no exception) from its row's ⋯ menu. */
 async function accept(page: Page, row: Locator, handle: string): Promise<void> {
-  await row.getByRole("button", { name: `Review and accept ${handle}`, exact: true }).click();
+  await fromMenu(row, handle, "Accept");
   const d = page.getByTestId("milestone-ac-accept-dialog");
   await expect(d).toBeVisible({ timeout: WRITE_MS });
   await d.getByRole("button", { name: "Accept", exact: true }).click();
@@ -106,13 +112,13 @@ test(T1, async ({ page, resources }) => {
 
   // ── 3. Accept ac-1, then withdraw it ───────────────────────────────────────
   await accept(page, row1, ac1.handle);
-  await row1.getByRole("button", { name: `Withdraw the acceptance of ${ac1.handle}`, exact: true }).click();
+  await fromMenu(row1, ac1.handle, "Withdraw acceptance");
   await expect(row1.getByTestId("milestone-ac-open"), "ac-1 is open again").toBeVisible({ timeout: WRITE_MS });
   await expect(row1.getByTestId("milestone-ac-accepted")).toHaveCount(0);
 
   // ── 4. Accept ac-2, then edit its words: the acceptance is withdrawn ───────
   await accept(page, row2, ac2.handle);
-  await row2.getByRole("button", { name: `Edit ${ac2.handle}`, exact: true }).click();
+  await fromMenu(row2, ac2.handle, "Edit");
   {
     const editor = page.getByLabel(`Edit ${ac2.handle}`, { exact: true });
     await editor.fill(NEW_WORDS);

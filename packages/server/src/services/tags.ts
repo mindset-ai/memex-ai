@@ -39,6 +39,21 @@
 //   - a REMOVE (removeTagFromDoc) takes the same two locks as an apply, in the same
 //     order (spec-590 t-8), so an apply and a removal on one Spec queue on its row and
 //     each sees the links the other committed.
+//   - spec-599: an APPLY reads the applied tags row FOR SHARE (committedTag), not just
+//     the KEY SHARE its insert's FK check takes, because archiving is a non-key UPDATE
+//     that KEY SHARE does not conflict with. So an apply and an archive of one tag queue
+//     on that row, and an apply never links a tag archived under it.
+//   - an ARCHIVE / RESTORE (archiveTag, restoreTag) takes, in order: the Memex's
+//     tag-scope advisory lock SHARED (so it queues behind createMilestone binding the tag,
+//     and renameTag, which hold it EXCLUSIVE), then the tags row FOR NO KEY UPDATE. It
+//     never touches documents. An apply waits on it only for the tags row, which an
+//     archive takes last; an archive waits on an apply only for that row too, and holds
+//     no Spec row an apply could want: no cycle. The milestone's composed archive takes
+//     the same row through services/tag-archive.ts, after its milestone row.
+//   - a DELETE (deleteTag) takes the tags row FOR UPDATE first, then counts the links:
+//     an apply in flight holds the row FOR SHARE, so the delete waits for it and then
+//     counts its link; an apply that starts later waits for the delete and then finds no
+//     tag. So a tag is never deleted out from under a link it was about to gain.
 //
 // Milestones (spec-590 t-8; dec-9, dec-12; Architecture § Tag service). A milestone's
 // Specs are the Specs carrying its bound tag, so every link change here can be a Spec
@@ -58,10 +73,20 @@
 //     milestone writes lock no stronger than FOR NO KEY UPDATE (compatible) and
 //     placeSpecs never locks (it locks Spec rows only). So the tag path still takes
 //     exactly one documents row lock of its own: the Spec's.
-//   - assertTagChangeAllowed, before deleteTag / inside renameTag's transaction, refuses
-//     deleting a bound tag or renaming it out of the milestone tag group.
+//   - assertTagChangeAllowed, inside deleteTag's / renameTag's / archiveTag's /
+//     restoreTag's transaction, refuses deleting a bound tag, renaming it out of the
+//     milestone tag group, or archiving or restoring it on its own (spec-599 s-2).
 // None of it consults the Milestones switch: switching off hides milestones, it never
 // unprotects them or stops recording their scope (Spec § Switched off, ac-30).
+//
+// Archived tags (spec-599 dec-1, dec-2, dec-3). An archived tag keeps its row, its name and
+// its links: the Specs that carry it keep it (listDocTags / listDocTagsForDocs return it,
+// flagged by archivedAt) and it can be removed from them, but it is never applied again
+// (setTagOnDoc refuses it) and its name stays reserved (getOrCreateTag, createTag and
+// renameTag refuse a case-insensitive match). Live reads (listMemexTags: the pickers and the
+// board filter's options) leave it out on tags_memex_id_live_idx; the Manage-tags read
+// (listMemexTagsWithCounts) lists it, flagged. A tag any document carries can't be deleted:
+// archive it instead.
 //
 // Join placement (ac-35). A Spec that joins a milestone is placed directly after the
 // milestone's last live, not-Done Spec (its order of work) with spec-455's placeSpecs,
@@ -76,7 +101,13 @@
 // gets a success carrying a warning that names a callable `spec(verb: "place")` repair.
 
 import { and, eq, isNotNull, isNull, inArray, ne, sql, type SQL } from "drizzle-orm";
-import { compareBoardOrder, TAG_MILESTONE_BOUND_CODE, TAG_PART_MAX_LENGTH } from "@memex/shared";
+import {
+  compareBoardOrder,
+  TAG_ARCHIVED_NAME_RESERVED_CODE,
+  TAG_CARRIED_BY_SPECS_CODE,
+  TAG_MILESTONE_BOUND_CODE,
+  TAG_PART_MAX_LENGTH,
+} from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
 import { documents, tags, documentTags } from "../db/schema.js";
 import type { Tag, DocumentTag } from "../db/schema.js";
@@ -86,6 +117,7 @@ import { resolveActorColumns } from "./actor.js";
 import type { ChangeKey } from "./mutate.js";
 import { afterCommit } from "./after-commit.js";
 import { placeSpecs } from "./board-placement.js";
+import { archiveOrRestoreTagWithin, tagArchiveChangeKey, type TagArchiveAction } from "./tag-archive.js";
 import { memexSlugsById } from "../mcp/refs.js";
 // Never the milestones barrel: it imports modules that import this file (a cycle).
 import {
@@ -184,12 +216,46 @@ export function formatTag(tag: Pick<Tag, "scope" | "value">): string {
   return tag.scope === null ? tag.value : `${tag.scope}${SCOPE_SEPARATOR}${tag.value}`;
 }
 
+// What the tag READS expose of an archived tag (spec-599). The archiver's user id never
+// leaves the service: it exists for the FK (SET NULL with its user) and attribution, and
+// a name or a flag answers every surface's question.
+//   - TagView: a tag on a Spec, in the pickers and board filter. `archivedAt` is the flag
+//     (null = live); who archived it is not a Spec's concern (dec-1: the chip is unchanged).
+//   - CatalogueTag: a tag on Manage tags, and the result of archiving or renaming one. It
+//     adds `archivedByName`, the archive line's "who".
+
+/** A tag as the Spec and live-catalogue reads expose it: `archivedAt` flags an archived tag. */
+export type TagView = Omit<Tag, "archivedByUserId" | "archivedByName">;
+
+/** A tag as the Manage-tags surface sees it: TagView plus who archived it, by name. */
+type CatalogueTag = Omit<Tag, "archivedByUserId">;
+
+// Built per call, never at import (as tag-binding.ts's bindingColumns): suites that mock
+// the schema must still load this module.
+const tagViewColumns = () => ({
+  id: tags.id,
+  memexId: tags.memexId,
+  scope: tags.scope,
+  value: tags.value,
+  createdAt: tags.createdAt,
+  archivedAt: tags.archivedAt,
+});
+const catalogueTagColumns = () => ({ ...tagViewColumns(), archivedByName: tags.archivedByName });
+
+function toCatalogueTag({ archivedByUserId: _id, ...tag }: Tag): CatalogueTag {
+  return tag;
+}
+
 /**
  * Find an existing tag by its canonical (memexId, scope, value), or create it.
  * Idempotent: the lower(scope), lower(value) expression unique index (spec-418 dec-8,
  * migration 0125) with NULLS NOT DISTINCT guarantees one row per canonical tag
  * CASE-INSENSITIVELY, so `priority::high` / `Priority::HIGH` resolve to one row and
  * `bug` / `BUG` (scope = null) never duplicate. Display keeps the first writer's casing.
+ *
+ * spec-599 dec-2: a name an ARCHIVED tag holds is reserved, so resolving to one is refused
+ * (archivedTagNameReserved) rather than returned for applying: to the person typing it,
+ * the picker offered no such tag, so this is the implicit creation of a reserved name.
  */
 export async function getOrCreateTag(
   ctx: RequestCtx,
@@ -201,7 +267,7 @@ export async function getOrCreateTag(
   const matchTag = and(eq(tags.memexId, memexId), scopePred, eq(tags.value, value));
 
   const [existing] = await db.select().from(tags).where(matchTag).limit(1);
-  if (existing) return existing;
+  if (existing) return liveOrReserved(existing);
 
   // Case-insensitive fallback (dec-8): match on lower(scope) AND lower(value), for
   // BOTH scoped and flat (scope IS NULL) tags, so a later case-variant resolves to the
@@ -218,7 +284,7 @@ export async function getOrCreateTag(
     sql`lower(${tags.value}) = lower(${value})`,
   );
   const [ciExisting] = await db.select().from(tags).where(ciMatch).limit(1);
-  if (ciExisting) return ciExisting;
+  if (ciExisting) return liveOrReserved(ciExisting);
 
   const created = await mutate(
     ctx,
@@ -243,22 +309,41 @@ export async function getOrCreateTag(
   // value) read would MISS a case-variant survivor and throw spuriously.
   const [row] = await db.select().from(tags).where(ciMatch).limit(1);
   if (!row) throw new Error("getOrCreateTag: tag missing after conflict");
-  return row;
+  return liveOrReserved(row);
+}
+
+/** The words every reserved-name refusal uses (spec-599 dec-2, ac-12), exactly. */
+const ARCHIVED_NAME_RESERVED = "An archived tag has this name: restore it or choose another.";
+
+/**
+ * spec-599 dec-2 (ac-12): the refusal for creating a tag whose scope and value match an
+ * archived tag's, case-insensitively. One error for every creation path: createTag,
+ * renameTag, the implicit creation in getOrCreateTag (applyTagString / applyTagStrings),
+ * and a milestone created with a new tag (services/milestones/create.ts).
+ */
+export function archivedTagNameReserved(): ValidationError {
+  return new ValidationError(ARCHIVED_NAME_RESERVED, TAG_ARCHIVED_NAME_RESERVED_CODE);
+}
+
+function liveOrReserved(tag: Tag): Tag {
+  if (tag.archivedAt !== null) throw archivedTagNameReserved();
+  return tag;
 }
 
 /**
  * Lookup-only sibling of getOrCreateTag: resolve an existing tag by its canonical
  * (memexId, scope, value), or return null. Used by the remove path (t-4) — removing
- * a tag that was never coined must not mint a catalogue row as a side effect.
+ * a tag that was never coined must not mint a catalogue row as a side effect. Archived
+ * tags are found too (spec-599 dec-1): a Spec that carries one can still have it removed.
  */
 export async function findTag(
   memexId: string,
   scope: string | null,
   value: string,
-): Promise<Tag | null> {
+): Promise<TagView | null> {
   const scopePred = scope === null ? isNull(tags.scope) : eq(tags.scope, scope);
   const [existing] = await db
-    .select()
+    .select(tagViewColumns())
     .from(tags)
     .where(and(eq(tags.memexId, memexId), scopePred, eq(tags.value, value)))
     .limit(1);
@@ -278,12 +363,21 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 async function withActorName(ctx: RequestCtx): Promise<RequestCtx> {
   if (!ctx.actorUserId || ctx.actorName !== undefined) return ctx;
-  const actor = await resolveActorColumns(ctx);
+  return attributedCtx(ctx, await resolveActorColumns(ctx));
+}
+
+/**
+ * The ctx a tag write's bus event carries, given the actor columns already resolved for
+ * it — the one home of withActorName's rule: an actor id that names no user is DROPPED;
+ * a known actor gets the resolved display name unless the ctx already carries one.
+ */
+function attributedCtx(ctx: RequestCtx, actor: { actorUserId: string | null; actorName: string | null }): RequestCtx {
+  if (!ctx.actorUserId) return ctx;
   if (actor.actorUserId === null) {
     const { actorUserId: _phantom, ...rest } = ctx;
     return rest;
   }
-  return actor.actorName === null ? ctx : { ...ctx, actorName: actor.actorName };
+  return actor.actorName === null || ctx.actorName !== undefined ? ctx : { ...ctx, actorName: actor.actorName };
 }
 
 /**
@@ -303,16 +397,42 @@ async function excludeTagScopeLock(tx: Tx, memexId: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${tagScopeLockKey(memexId)})`);
 }
 
-/** The applied tag's scope as committed now. Read under the shared tag-scope lock, so
- *  a rename that moved it since the caller resolved the Tag is seen, and none can move
- *  it again before this transaction commits. */
-async function currentScope(tx: Tx, memexId: string, tagId: string): Promise<string | null> {
+/** The applied tag as committed now. Read under the shared tag-scope lock, so a rename
+ *  that moved its scope since the caller resolved the Tag is seen, and none can move it
+ *  again before this transaction commits; and FOR SHARE (spec-599, the header's lock
+ *  order), so an archive of the tag in flight is waited for and seen, and none can land
+ *  before this transaction commits. */
+async function committedTag(
+  tx: Tx,
+  memexId: string,
+  tagId: string,
+): Promise<{ scope: string | null; value: string; archived: boolean }> {
   const [row] = await tx
-    .select({ scope: tags.scope })
+    .select({ scope: tags.scope, value: tags.value, archivedAt: tags.archivedAt })
     .from(tags)
-    .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)));
+    .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+    .for("share");
   if (!row) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
-  return row.scope;
+  return { scope: row.scope, value: row.value, archived: row.archivedAt !== null };
+}
+
+/** spec-599 dec-1 (ac-11): an archived tag stays on the Specs that carry it, but is never
+ *  applied to one, by any route. The words point to restore. Same code as the reserved
+ *  name: to the caller both mean "this tag is archived; restore it to use it". */
+function archivedTagNotApplicable(tag: { scope: string | null; value: string }): ValidationError {
+  return new ValidationError(
+    `The tag "${formatTag(tag)}" is archived, so it can't be added to a Spec. Restore it to use it again.`,
+    TAG_ARCHIVED_NAME_RESERVED_CODE,
+  );
+}
+
+/** spec-599: an archived tag can't be bound to a new milestone (services/milestones/create.ts):
+ *  bound, it could be neither restored on its own nor joined. Same code, restore-first words. */
+export function archivedTagNotBindable(tag: { scope: string | null; value: string }): ValidationError {
+  return new ValidationError(
+    `The tag "${formatTag(tag)}" is archived, so a milestone can't take it. Restore it first, or choose another tag.`,
+    TAG_ARCHIVED_NAME_RESERVED_CODE,
+  );
 }
 
 /**
@@ -486,6 +606,9 @@ function sameScopeLinks(memexId: string, docId: string, scope: string, keepTagId
  * the same mutate() emits milestone/spec_joined and spec_left beside document/updated;
  * then, after commit, a joining Spec is placed after the milestone's last Spec. Returns
  * null when the tag was already on the Spec (no new link, so no join to place).
+ *
+ * spec-599 dec-1: an archived tag is refused (TAG_ARCHIVED_NAME_RESERVED_CODE, pointing to
+ * restore), read as committed inside the transaction, before anything is written.
  */
 export async function setTagOnDoc(
   ctx: RequestCtx,
@@ -519,7 +642,9 @@ export async function setTagOnDoc(
           const spec = await lockSpecRow(tx, memexId, docId);
           if (!spec) throw new NotFoundError(`Document ${docId} not found in this Memex`);
           await shareTagScopeLock(tx, memexId);
-          const committedScope = await currentScope(tx, memexId, tag.id);
+          const committed = await committedTag(tx, memexId, tag.id);
+          if (committed.archived) throw archivedTagNotApplicable(committed);
+          const committedScope = committed.scope;
           const displaced =
             committedScope === null
               ? []
@@ -785,17 +910,22 @@ async function placeJoiningSpec(
 }
 
 /**
- * The whole tag catalogue for a Memex, ordered scope-then-value. Feeds the
- * REST `/tags` type-ahead (t-4): the picker offers every `scope::value` already
- * coined in this Memex so users converge on a shared vocabulary instead of
- * minting near-duplicates. Catalogue-wide (every row in `tags` for the Memex),
+ * The Memex's LIVE tag catalogue, ordered scope-then-value. Feeds the REST `/tags`
+ * type-ahead (t-4) and the board's tag filter: the picker offers every `scope::value`
+ * already coined in this Memex so users converge on a shared vocabulary instead of
+ * minting near-duplicates. Catalogue-wide (every live row in `tags` for the Memex),
  * independent of which Specs currently carry them.
+ *
+ * spec-599 (dec-1, ac-20): archived tags are left out — never offered or suggested. The
+ * predicate is exactly tags_memex_id_live_idx's (`memex_id = $1 AND archived_at IS NULL`),
+ * so the read touches live rows only however large the archived set grows (std-39);
+ * pinned by EXPLAIN in tags-archive.spec-599.
  */
-export async function listMemexTags(memexId: string): Promise<Tag[]> {
+export async function listMemexTags(memexId: string): Promise<TagView[]> {
   return db
-    .select()
+    .select(tagViewColumns())
     .from(tags)
-    .where(eq(tags.memexId, memexId))
+    .where(and(eq(tags.memexId, memexId), isNull(tags.archivedAt)))
     .orderBy(tags.scope, tags.value);
 }
 
@@ -817,8 +947,9 @@ export type TagMilestone =
   | { readonly handle: string; readonly title: string; readonly archived: boolean }
   | { readonly bound: true };
 
-/** A catalogue tag plus how many Specs currently carry it. Feeds the admin list (t-5). */
-export interface TagWithCount extends Tag {
+/** A catalogue tag plus how many Specs currently carry it. Feeds the admin list (t-5).
+ *  spec-599: archived tags are included, flagged by `archivedAt` / `archivedByName`. */
+export interface TagWithCount extends CatalogueTag {
   assignedCount: number;
   /** The milestone bound to the tag, or null when none is (t-37). */
   milestone: TagMilestone | null;
@@ -828,6 +959,9 @@ export interface TagCatalogueOpts {
   /** Whether Milestones is switched on for the Memex — the caller reads the switch, which
    *  this file cannot (ac-44). Off: a bound tag carries only `{ bound: true }`. */
   readonly milestonesVisible: boolean;
+  /** spec-599 t-3: only the archived tags (GET /docs/tags?archived=true), filtered in the
+   *  query, so the live rows' counts are never computed for it (std-39). */
+  readonly archivedOnly?: boolean;
 }
 
 function catalogueMilestone(bound: BoundMilestone | undefined, visible: boolean): TagMilestone | null {
@@ -862,11 +996,11 @@ export async function findTagCI(
   memexId: string,
   scope: string | null,
   value: string,
-): Promise<Tag | null> {
+): Promise<TagView | null> {
   const ciScopePred =
     scope === null ? isNull(tags.scope) : sql`lower(${tags.scope}) = lower(${scope})`;
   const [row] = await db
-    .select()
+    .select(tagViewColumns())
     .from(tags)
     .where(
       and(eq(tags.memexId, memexId), ciScopePred, sql`lower(${tags.value}) = lower(${value})`),
@@ -906,7 +1040,8 @@ function curationKeys(
  * Mint a NEW catalogue tag. Unlike getOrCreateTag (which silently returns an existing
  * row), createTag BLOCKS on a duplicate: it is the admin "add a tag" action, so a
  * collision is a user error to surface, not a silent no-op (ac-27). Validation runs at
- * the boundary before any write (ac-37). The ONLY block is the duplicate-name guard —
+ * the boundary before any write (ac-37). The ONLY block is the duplicate-name guard
+ * (an archived tag's name is reserved, spec-599 dec-2, and refused with its own words) —
  * a brand-new catalogue tag is on no Spec, so the per-scope exclusivity rule can never
  * apply here (ac-29). Emits a single {entity:'tag', action:'created'} via mutate().
  */
@@ -919,15 +1054,28 @@ export async function createTag(
   const clean = validateTagInput(scope, value);
 
   const existing = await findTagCI(memexId, clean.scope, clean.value);
-  if (existing) throw duplicateBlock(formatTag(existing));
+  if (existing) throw nameTaken(existing);
 
   return mutate(ctx, { memexId, entity: "tag", action: "created" }, async () => {
-    const [row] = await db
-      .insert(tags)
-      .values({ memexId, scope: clean.scope, value: clean.value })
-      .returning();
-    return row;
+    try {
+      const [row] = await db
+        .insert(tags)
+        .values({ memexId, scope: clean.scope, value: clean.value })
+        .returning();
+      return row;
+    } catch (err) {
+      // Lost the check-then-write race to a concurrent create: refuse as the pre-check
+      // would have, naming the winner (or the reservation, if it was archived since).
+      if (!isUniqueViolation(err)) throw err;
+      const winner = await findTagCI(memexId, clean.scope, clean.value);
+      throw winner ? nameTaken(winner) : duplicateBlock(formatTag(clean));
+    }
   });
+}
+
+/** The refusal for a name another tag holds: archived (spec-599 dec-2) or live. */
+function nameTaken(holder: TagView): ValidationError {
+  return holder.archivedAt !== null ? archivedTagNameReserved() : duplicateBlock(formatTag(holder));
 }
 
 /**
@@ -951,7 +1099,7 @@ export async function renameTag(
   tagId: string,
   newScope: string | null,
   newValue: string,
-): Promise<Mutated<Tag>> {
+): Promise<Mutated<CatalogueTag>> {
   const clean = validateTagInput(newScope, newValue);
 
   // spec-590 t-8: under the Memex's tenant context, so the milestone guard reads the
@@ -971,7 +1119,7 @@ export async function renameTag(
             .update(tags)
             .set({ scope: clean.scope, value: clean.value })
             .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-            .returning();
+            .returning(catalogueTagColumns());
           return row;
         } catch (err) {
           // Lost the check-then-write race: a concurrent writer took (scope, value) between
@@ -1024,7 +1172,7 @@ async function assertRenameAllowed(
       ),
     )
     .limit(1);
-  if (dup) throw duplicateBlock(formatTag(dup));
+  if (dup) throw nameTaken(dup);
 
   // (b) SCOPE-EXCLUSIVITY — only meaningful when moving INTO a scope. Count DISTINCT
   // Specs that carry THIS tag and ALSO carry some other tag already in the new scope
@@ -1052,59 +1200,184 @@ async function assertRenameAllowed(
 }
 
 /**
- * Delete a catalogue tag. Blocks only a tag bound to a milestone (spec-590 dec-12,
- * ac-30; archived milestones included, whatever the Milestones switch says), with a
- * message naming the milestone; ON DELETE RESTRICT on milestones.tag_id backs it, and a
- * milestone bound between the guard and the DELETE is mapped to the same refusal.
- * Otherwise there is no invalid-state guard (spec-418 ac-15) — an admin deleting an
- * unbound tag always removes it. The single DELETE drops the tags row and the
- * FK cascade (document_tags.tag_id ON DELETE CASCADE) removes every link, leaving zero
- * orphans. Fan-out targets are captured BEFORE the delete so the ONE mutate() emits a
- * `tag` deleted event plus one `document` updated per affected Spec (ac-16/ac-39). The
- * blast radius (affected Spec ids / count) is returned so the caller can drive the t-6
- * confirmation copy.
+ * Delete a catalogue tag. Only a typo-like tag can go (spec-599 dec-3): one on no document
+ * and bound to no milestone. Two refusals, in this order, each a ValidationError with its
+ * own code so the Manage-tags page can say why and offer the way forward:
+ *   1. a tag bound to a milestone (spec-590 dec-12, ac-30; archived milestones included,
+ *      whatever the Milestones switch says): TAG_MILESTONE_BOUND_CODE, naming the
+ *      milestone. ON DELETE RESTRICT on milestones.tag_id backs it; a binding the guard
+ *      missed is mapped to the same refusal.
+ *   2. a tag any document carries (spec-599 dec-3, ac-8): TAG_CARRIED_BY_SPECS_CODE, with
+ *      how many carry it and the way forward, archive, which keeps it on them. Deleting it
+ *      would silently strip it from their record.
+ * Locks (the header): the tags row FOR UPDATE, then the guards read under it, so a link an
+ * apply was making when the delete began is counted, and a later apply finds no tag. The
+ * single DELETE then drops the row; it carries no link, so the FK cascade on
+ * document_tags.tag_id has nothing left to remove. Emits one `tag` deleted event. The
+ * result keeps its spec-418 shape; affectedDocIds is always empty now that a carried tag
+ * is refused.
  */
 export async function deleteTag(
   ctx: RequestCtx,
   memexId: string,
   tagId: string,
 ): Promise<Mutated<{ removed: number; affectedDocIds: string[] }>> {
-  // spec-590 t-8: under the Memex's tenant context, so the guard's binding read holds
-  // under the restricted role too.
+  // spec-590 t-8: under the Memex's tenant context, so the guards' reads hold under the
+  // restricted role too.
+  return runWithMemexId(memexId, async () =>
+    mutate(ctx, curationKeys(memexId, "deleted", []), () =>
+      db.transaction(async (tx) => {
+        const [tag] = await tx
+          .select()
+          .from(tags)
+          .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+          .for("update");
+        if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+        await assertTagChangeAllowed(tag, { kind: "delete" }, tx);
+        const carriers = await countCarriers(tx, memexId, tagId);
+        if (carriers > 0) throw carriedTagRefusal(tag, carriers);
+        try {
+          const deleted = await tx
+            .delete(tags)
+            .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+            .returning({ id: tags.id });
+          return { removed: deleted.length, affectedDocIds: [] as string[] };
+        } catch (err) {
+          // A milestone the guard did not see holds the tag: the RESTRICT FK refused the
+          // DELETE. This transaction is now aborted, so re-run the guard outside it (its
+          // own read under the Memex context) for the refusal naming the milestone, never
+          // a raw 23503. Should the re-read still miss the binding, refuse anyway with
+          // the same code (t-37), so the page treats it as the binding it is.
+          if (isMilestoneBindingViolation(err)) {
+            await assertTagChangeAllowed(tag, { kind: "delete" });
+            throw new ValidationError(
+              `The tag "${formatTag(tag)}" cannot be deleted: a milestone is bound to it.`,
+              TAG_MILESTONE_BOUND_CODE,
+            );
+          }
+          throw err;
+        }
+      }),
+    ),
+  );
+}
+
+/** How many documents carry the tag: one count over document_tags_memex_tag_idx. */
+async function countCarriers(tx: Tx, memexId: string, tagId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(documentTags)
+    .where(and(eq(documentTags.memexId, memexId), eq(documentTags.tagId, tagId)));
+  return row?.n ?? 0;
+}
+
+/** spec-599 dec-3 (ac-8): the refusal to delete a tag Specs carry, pointing to archive. */
+function carriedTagRefusal(tag: Pick<Tag, "scope" | "value">, carriers: number): ValidationError {
+  const many = carriers === 1 ? "1 Spec carries it" : `${carriers} Specs carry it`;
+  return new ValidationError(
+    `The tag "${formatTag(tag)}" can't be deleted: ${many}. Archive it instead: those Specs keep it.`,
+    TAG_CARRIED_BY_SPECS_CODE,
+  );
+}
+
+// ─── Archive / restore (spec-599 dec-1, s-2) ──────────────────────────────────
+
+/** What archiveTag / restoreTag hand back: the tag as Manage tags sees it. */
+interface TagArchived {
+  readonly tag: CatalogueTag;
+  /** False when the tag was already archived (archive) or already live (restore). */
+  readonly changed: boolean;
+}
+
+/**
+ * Archive a tag (no reason, spec-599 dec-4): it leaves the pickers and the board filter,
+ * stays on the Specs that carry it, and keeps its name reserved. Stamped with who from the
+ * request context (std-32), never from a request body; the channel rides the bus event.
+ * A milestone's tag is refused (TAG_MILESTONE_BOUND_CODE, naming the milestone), whatever
+ * the Milestones switch says (spec-590 dec-12): it is archived with its milestone.
+ * Idempotent: archiving an archived tag changes nothing (changed: false).
+ */
+export async function archiveTag(
+  ctx: RequestCtx,
+  memexId: string,
+  tagId: string,
+): Promise<Mutated<TagArchived>> {
+  return changeTagArchive(ctx, memexId, tagId, "archive");
+}
+
+/** Restore an archived tag: it is offered again, and its archive stamps are cleared. The
+ *  same refusal for a milestone's tag, the same idempotence, as archiveTag. */
+export async function restoreTag(
+  ctx: RequestCtx,
+  memexId: string,
+  tagId: string,
+): Promise<Mutated<TagArchived>> {
+  return changeTagArchive(ctx, memexId, tagId, "restore");
+}
+
+/**
+ * archiveTag / restoreTag. Locks, in order (the header): the Memex's tag-scope lock
+ * SHARED, then the tags row FOR NO KEY UPDATE, read here and held by the archive step.
+ * The binding guard reads under both, so a milestone created over this tag commits first
+ * and is refused, or starts after and binds a tag whose state is settled. One `tag`
+ * updated event carries the tag id and its new state; the Specs carrying the tag are not
+ * fanned out, as their chips don't change (dec-1) and their number is unbounded (std-39).
+ */
+async function changeTagArchive(
+  ctx: RequestCtx,
+  memexId: string,
+  tagId: string,
+  action: TagArchiveAction,
+): Promise<Mutated<TagArchived>> {
+  const actor = await resolveActorColumns(ctx);
+  const actorCtx = attributedCtx(ctx, actor);
   return runWithMemexId(memexId, async () => {
-    const [tag] = await db
+    // Already in the asked-for state: nothing to write, nothing to emit (archiveDoc's
+    // idempotence). The bound refusal still comes first, so re-archiving a milestone's
+    // tag on its own is refused, never a silent success.
+    const [current] = await db
       .select()
       .from(tags)
       .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
       .limit(1);
-    if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
-    await assertTagChangeAllowed(tag, { kind: "delete" });
-
-    const affectedDocIds = await docIdsCarryingTag(memexId, tagId);
-
-    return mutate(ctx, curationKeys(memexId, "deleted", affectedDocIds), async () => {
-      try {
-        const deleted = await db
-          .delete(tags)
-          .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
-          .returning({ id: tags.id });
-        return { removed: deleted.length, affectedDocIds };
-      } catch (err) {
-        // A milestone bound the tag after the guard read: the RESTRICT FK refused the
-        // DELETE. Re-run the guard so the caller gets the refusal naming the milestone,
-        // never a raw 23503. Should the re-read still miss the binding, refuse anyway with
-        // the same code (t-37), so the page treats it as the binding it is.
-        if (isMilestoneBindingViolation(err)) {
-          await assertTagChangeAllowed(tag, { kind: "delete" });
-          throw new ValidationError(
-            `The tag "${formatTag(tag)}" cannot be deleted: a milestone is bound to it.`,
-            TAG_MILESTONE_BOUND_CODE,
-          );
-        }
-        throw err;
-      }
-    });
+    if (!current) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+    await assertTagChangeAllowed(current, { kind: action });
+    if ((current.archivedAt !== null) === (action === "archive")) {
+      const unchanged: TagArchived = { tag: toCatalogueTag(current), changed: false };
+      return mutate(actorCtx, tagArchiveKey(memexId, action), async () => unchanged, { silent: true });
+    }
+    // The transaction re-reads under its locks: a concurrent archive that committed first
+    // makes this one a no-op that still emits its key (mutate() can't turn silent
+    // mid-flight) — a redundant refetch, accepted as archiveDoc accepts it.
+    return mutate(
+      actorCtx,
+      tagArchiveKey(memexId, action),
+      () =>
+        db.transaction(async (tx) => {
+          await shareTagScopeLock(tx, memexId);
+          const [tag] = await tx
+            .select()
+            .from(tags)
+            .where(and(eq(tags.id, tagId), eq(tags.memexId, memexId)))
+            .for("no key update");
+          if (!tag) throw new NotFoundError(`Tag ${tagId} not found in this Memex`);
+          await assertTagChangeAllowed(tag, { kind: action }, tx);
+          const done = await archiveOrRestoreTagWithin(tx, memexId, tagId, actor, action);
+          return { tag: toCatalogueTag(done.tag), changed: done.changed };
+        }),
+    );
   });
+}
+
+/** The one `tag` updated event an archive or restore emits: the tag and its new state. */
+function tagArchiveKey(memexId: string, action: TagArchiveAction): (r: TagArchived) => ChangeKey {
+  return (r) =>
+    tagArchiveChangeKey(
+      memexId,
+      r.tag.id,
+      r.tag.archivedAt !== null,
+      `${action === "archive" ? "archived" : "restored"} tag ${formatTag(r.tag)}`,
+    );
 }
 
 /** True when a driver error is the milestones.tag_id RESTRICT FK refusing a delete. */
@@ -1132,32 +1405,23 @@ export async function listMemexTagsWithCounts(
 ): Promise<TagWithCount[]> {
   const rows = await db
     .select({
-      id: tags.id,
-      memexId: tags.memexId,
-      scope: tags.scope,
-      value: tags.value,
-      createdAt: tags.createdAt,
+      ...catalogueTagColumns(),
       assignedCount: sql<number>`count(${documentTags.docId})::int`,
     })
     .from(tags)
     .leftJoin(documentTags, eq(documentTags.tagId, tags.id))
-    .where(eq(tags.memexId, memexId))
+    .where(opts.archivedOnly ? and(eq(tags.memexId, memexId), isNotNull(tags.archivedAt)) : eq(tags.memexId, memexId))
     .groupBy(tags.id)
     .orderBy(tags.scope, tags.value);
   const bound = await boundMilestoneFor(memexId, rows.map((r) => r.id));
   return rows.map((r) => ({ ...r, milestone: catalogueMilestone(bound.get(r.id), opts.milestonesVisible) }));
 }
 
-/** The tags currently on a Spec, ordered scope-then-value for stable rendering. */
-export async function listDocTags(memexId: string, docId: string): Promise<Tag[]> {
+/** The tags currently on a Spec, ordered scope-then-value for stable rendering. An
+ *  archived tag is kept, flagged by `archivedAt` (spec-599 dec-1). */
+export async function listDocTags(memexId: string, docId: string): Promise<TagView[]> {
   return db
-    .select({
-      id: tags.id,
-      memexId: tags.memexId,
-      scope: tags.scope,
-      value: tags.value,
-      createdAt: tags.createdAt,
-    })
+    .select(tagViewColumns())
     .from(documentTags)
     .innerJoin(tags, eq(tags.id, documentTags.tagId))
     .where(and(eq(documentTags.memexId, memexId), eq(documentTags.docId, docId)))
@@ -1175,19 +1439,12 @@ export async function listDocTags(memexId: string, docId: string): Promise<Tag[]
 export async function listDocTagsForDocs(
   memexId: string,
   docIds: string[],
-): Promise<Map<string, Tag[]>> {
-  const byDoc = new Map<string, Tag[]>();
+): Promise<Map<string, TagView[]>> {
+  const byDoc = new Map<string, TagView[]>();
   if (docIds.length === 0) return byDoc;
 
   const rows = await db
-    .select({
-      docId: documentTags.docId,
-      id: tags.id,
-      memexId: tags.memexId,
-      scope: tags.scope,
-      value: tags.value,
-      createdAt: tags.createdAt,
-    })
+    .select({ docId: documentTags.docId, ...tagViewColumns() })
     .from(documentTags)
     .innerJoin(tags, eq(tags.id, documentTags.tagId))
     .where(and(eq(documentTags.memexId, memexId), inArray(documentTags.docId, docIds)))
@@ -1268,7 +1525,7 @@ export async function removeTagString(
   memexId: string,
   docId: string,
   raw: string,
-): Promise<Mutated<Tag> | null> {
+): Promise<Mutated<TagView> | null> {
   await assertDocInMemex(memexId, docId);
   const { scope, value } = parseTagInput(raw);
   const tag = await findTag(memexId, scope, value);

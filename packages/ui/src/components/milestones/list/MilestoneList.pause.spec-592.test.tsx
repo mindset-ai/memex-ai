@@ -105,6 +105,8 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
       'Move up',
       'Move down',
       'Pause milestone',
+      // spec-599 t-4: Archive comes last.
+      'Archive',
     ]);
     await user.click(within(menu).getByRole('menuitem', { name: 'Pause milestone' }));
     expect(screen.getByRole('dialog', { name: 'Pause ms-2: Milestone 2?' })).toBeInTheDocument();
@@ -155,22 +157,22 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     expect(ticked()).toEqual(['spec-12']);
   });
 
-  it('the only row still gets a menu, holding Pause milestone alone', async () => {
+  it('the only row still gets a menu, holding Pause milestone (and spec-599 Archive) alone', async () => {
     tagAc(AC(3));
     const user = userEvent.setup();
     renderList([item(1)]);
     await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Pause milestone']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Pause milestone', 'Archive']);
   });
 
-  it('is keyboard-operable: End reaches Pause milestone, Enter opens the dialog', async () => {
+  it('is keyboard-operable: End then Up reaches Pause milestone (Archive is last), Enter opens the dialog', async () => {
     tagAc(AC(3));
     const user = userEvent.setup();
     fetchMilestone.mockReturnValueOnce(new Promise(() => {}));
     renderList([item(1), item(2)]);
     screen.getByRole('button', { name: 'Actions for Milestone 1' }).focus();
     await user.keyboard('{Enter}');
-    await user.keyboard('{End}');
+    await user.keyboard('{End}{ArrowUp}');
     expect(screen.getByRole('menuitem', { name: 'Pause milestone' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('dialog', { name: 'Pause ms-1: Milestone 1?' })).toBeInTheDocument();
@@ -193,10 +195,10 @@ describe('spec-592 t-9: Pause milestone in the row menu (ac-3)', () => {
     const user = userEvent.setup();
     renderList([item(1, { stage: 'done', paused: PAUSE }), item(2, { stage: 'done' })]);
     await user.click(screen.getByRole('button', { name: 'Actions for Milestone 1' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Unpause']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Unpause', 'Archive']);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Actions for Milestone 2' }));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move to top', 'Move up']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move to top', 'Move up', 'Archive']);
   });
 
   it('a read-only visitor gets no menu at all', () => {

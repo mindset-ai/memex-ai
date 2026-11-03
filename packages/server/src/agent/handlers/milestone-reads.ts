@@ -45,14 +45,32 @@
 //     the Overview's footer line; the list shows each milestone's pending count;
 //   - a reason given over MCP reads "added later by X, from a coding agent", from the
 //     reason's own channel (reason_added_channel), as the page says it (std-34 cl-6).
+// spec-608 t-5 (dec-4; ac-6) — a pending need edit's line ends with its section's ref (a
+//   deleted section's too, read by id), the handle `milestone(verb: 'reason', section)`
+//   takes; the block's how-to and the footer offer only what applies to what is pending:
+//   `spec` and putting a tag back for a Spec's change, `section` for a need edit.
+// spec-599 t-3 (dec-6; ac-6, ac-14) — archived milestones, rendering only:
+//   - list({ of: 'milestones', archived: true }) lists only the archived ones, newest first,
+//     each with its stage and archive line (who, when, why); without it they are left out;
+//   - get on an archived ms-N (content, prompt, history, burn-up) reads it: the ref resolver
+//     answers an archived doc ref with its Spec-shaped stub, so resolveMilestoneRead catches
+//     that stub for a milestone ref only, AFTER the resolver's read gate and switch check,
+//     and reads the milestone the error names (ArchivedDocError.archivedDoc, the resolver's
+//     own row: another Memex's is still not-found, std-7). Every view opens with the archive
+//     line and how to restore it; the prompt view gives only that (no planning prompt for an
+//     archived milestone); the content read says its AC and section refs open after restore
+//     (the resolver answers a child of an archived document with not-found, spec-521 ac-12).
 //
 // spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
-//   - in Plan, the page's "Plan this milestone's Specs" prompt: the `plan-milestone-specs`
+//   - in Plan, the page's "Copy prompt: find and draft the Specs" prompt: the `plan-milestone-specs`
 //     node through toButtonPrompt with the page's context (AgentHandoffBox: the full ref,
 //     the tag as `scope::value`, the Memex) and the Org additions, byte-identical (std-23);
 //   - in any other stage, where the page offers no prompt, the Scaffold's line naming
 //     the stage and its next step — returned, never thrown, as a Spec in draft is.
 
+import { and, eq, inArray } from "drizzle-orm";
+import { db, runWithMemexId } from "../../db/connection.js";
+import { docSections } from "../../db/schema.js";
 import { ENVELOPE_SEAT_ALLOWANCE_CHARS, boundRenderedList } from "../../mcp/response-budget.js";
 import { buildChildRef, buildDocRef, memexSlugsById } from "../../mcp/refs.js";
 import {
@@ -60,13 +78,16 @@ import {
   assertMilestonesEnabled,
   getMilestone,
   getMilestoneList,
+  listArchivedMilestones,
   listMilestoneHistory,
+  type ArchivedMilestoneItem,
   type MilestoneAcView,
   type MilestoneDetail,
   type MilestoneDoneView,
   type MilestoneHistoryEvent,
   type MilestoneListItem,
   type MilestonePerson,
+  type MilestoneRemovedAcView,
   type MilestoneSignOffView,
   type PendingChange,
   type PendingChangeKind,
@@ -84,9 +105,10 @@ import {
   type MilestoneStage,
 } from "@memex/shared";
 // The pause line in the page's own words (std-50); the barrel does not carry text.ts's helper.
-import { milestonePauseText } from "../../services/milestones/text.js";
+import { milestoneArchiveText, milestonePauseText } from "../../services/milestones/text.js";
+import { parseRef } from "../../services/refs.js";
 import { formatTag } from "../../services/tags.js";
-import { NotFoundError, ValidationError } from "../../types/errors.js";
+import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
 type Slugs = ResolvedRef["slugs"];
@@ -171,11 +193,46 @@ function emptyList(stage: MilestoneStage | undefined, pointer: string | null): s
   return pointer ? `No milestones in this Memex that aren't Done.\n${pointer}` : "No milestones in this Memex yet.";
 }
 
-/** list(of: "milestones") — a Memex's milestones not Done, in priority order; or one stage. */
+/** spec-599: an archive line as text, the reason quoted on one line (user text, never markup). */
+function archiveLine(archive: { at: Date; byName: string | null; reason: string | null }): string {
+  return milestoneArchiveText(
+    { at: archive.at, byName: archive.byName ? oneLine(archive.byName) : null, reason: archive.reason ? quoted(archive.reason) : null },
+    new Date(),
+  );
+}
+
+function archivedListLine(slugs: Slugs, m: ArchivedMilestoneItem): string {
+  return (
+    `- ref: ${msRefOf(slugs, m.handle)} "${m.title}" · ${stageLabel(m.stage)} · tag ${formatTag(m.tag)} · ` +
+    `${plural(m.specCount, "Spec", "Specs")} · owner: ${personName(m.owner)} · ${archiveLine(m.archive)}`
+  );
+}
+
+/** spec-599 (dec-6): list({ of: 'milestones', archived: true }) — only the archived, newest first. */
+async function archivedList(memexId: string): Promise<string> {
+  const items = await listArchivedMilestones(memexId);
+  if (items.length === 0) return "No archived milestones in this Memex.";
+  const slugs = await memexSlugsById(memexId);
+  if (!slugs) throw new NotFoundError("Memex not found");
+  const tail = "Read-only while archived. Restore one with milestone(verb: 'restore', ref, reason): it comes back in its stage, at the bottom of the ranking, with its tag.";
+  const body = bounded(
+    `Archived milestones (${items.length}), newest first:`,
+    items.map((m) => archivedListLine(slugs, m)),
+    (n) => `… ${n} more not shown — read one with get({ ref }).`,
+    tail.length + 1,
+  );
+  return `${body}\n${tail}`;
+}
+
+/** list(of: "milestones") — a Memex's milestones not Done, in priority order; or one stage; or the archived. */
 export const milestonesListView: ReadView = {
   async handler(input, ctx) {
     const memexId = await ctx.resolveMemex(input.memex as string | undefined);
     await assertMilestonesEnabled(memexId);
+    if (input.archived === true && input.stage !== undefined) {
+      throw new ValidationError("`list(of: \"milestones\")` takes archived or stage, not both: archived milestones are listed apart from every stage.");
+    }
+    if (input.archived === true) return archivedList(memexId);
     // The vocabulary is checked by `list` (LIST_VALUES) before this runs.
     const stage = input.stage as MilestoneStage | undefined;
     const list = await getMilestoneList(memexId, stage ? { stage } : {});
@@ -240,6 +297,14 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
     }
     case "ac_acceptance_withdrawn":
       return `milestone AC ${describe((e.fromValue as { ac?: unknown } | null)?.ac)} acceptance withdrawn`;
+    // spec-608 dec-2: from_value is the AC as it stood, its acceptance included; the reason
+    // rides the line's own `reason:`.
+    case "ac_removed": {
+      const v = (e.fromValue ?? {}) as { ac?: unknown; acceptedAt?: unknown };
+      const ac = v.ac ?? (e.toValue as { ac?: unknown } | null)?.ac;
+      const accepted = typeof v.acceptedAt === "string" ? ", its acceptance with it" : "";
+      return `milestone AC ${describe(ac)} removed${accepted}`;
+    }
     case "issue_settled": {
       const v = (e.toValue ?? {}) as { issue?: unknown; action?: unknown; task?: unknown; spec?: unknown };
       const on = e.specHandle ? ` on ${e.specHandle}` : "";
@@ -257,6 +322,18 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
       return "started; the original plan was recorded";
     case "archived":
       return "archived";
+    // spec-608 dec-4: a need section written after Start, by its title as recorded and what
+    // was done to it; never its text (the row holds none).
+    case "need_edited": {
+      const v = (e.toValue ?? {}) as { title?: unknown; action?: unknown };
+      const title = typeof v.title === "string" ? quoted(v.title) : "(untitled)";
+      return `need section ${title} ${typeof v.action === "string" ? oneLine(v.action) : "edited"}`;
+    }
+    // spec-599 dec-5: restored in the stage it was archived in.
+    case "restored": {
+      const stage = (e.toValue as { stage?: unknown } | null)?.stage;
+      return `restored in ${typeof stage === "string" ? stageLabel(stage as MilestoneStage) : "its stage"}`;
+    }
     default:
       return `${e.kind.replace(/_/g, " ")}: ${describe(e.fromValue)} → ${describe(e.toValue)}`;
   }
@@ -325,6 +402,33 @@ function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
     ...(evidenceCount(ac) > 0 ? [`evidence: ${plural(evidenceCount(ac), "note", "notes")}`] : []),
   ];
   return `- ref: ${ref} [${ac.status}] "${ac.statement}" · ${parts.join(" · ")}`;
+}
+
+/** spec-608 dec-2: a removed milestone AC on one line: its words, then who removed it, when and why. */
+function removedAcLine(slugs: Slugs, handle: string, ac: MilestoneRemovedAcView): string {
+  const ref = buildChildRef(slugs, { docType: "milestone", handle }, { type: "acs", seq: ac.seq });
+  return `- ref: ${ref} [removed] "${ac.statement}" · ${oneLine(ac.text)}`;
+}
+
+/** How many removed ACs get ms-N names, newest first; the rest are counted (std-39 cl-4). */
+const REMOVED_NAMED_MAX = 20;
+
+/**
+ * spec-608 dec-2: the removed ACs apart, counted nowhere (the page's "Removed (n)" group).
+ * Removals only accumulate (a post-deploy smoke adds one per deploy), so the read names the
+ * REMOVED_NAMED_MAX newest and counts the rest, as the "Needs a reason" block does.
+ */
+function removedAcLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (m.removedAcs.length === 0) return [];
+  const newest = [...m.removedAcs]
+    .sort((a, b) => new Date(b.removedAt).getTime() - new Date(a.removedAt).getTime() || b.seq - a.seq)
+    .slice(0, REMOVED_NAMED_MAX);
+  const more = m.removedAcs.length - newest.length;
+  return [
+    `Removed milestone ACs (${m.removedAcs.length}), not counted, newest first:`,
+    ...newest.map((ac) => removedAcLine(slugs, m.handle, ac)),
+    ...(more > 0 ? [`… ${more} more removed, not shown; each still reads by its ref.`] : []),
+  ];
 }
 
 /** How much of one need section get on ms-N carries before pointing at the section's
@@ -434,9 +538,42 @@ function pauseLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
   ];
 }
 
-function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
+/** Who archived a milestone, when and why, as a read carries it. */
+export interface ArchiveFacts {
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+}
+
+/**
+ * spec-599 (dec-6, ac-14): the lines every read of an archived milestone OPENS with, its
+ * archive line (who, when, why: the reason quoted on one line) and how to restore it. [] while
+ * live. Shared by the content, prompt, history and burn-up views.
+ */
+export function archiveLeadFor(slugs: Slugs, handle: string, archive: ArchiveFacts | null): string[] {
+  if (!archive) return [];
+  const ref = msRefOf(slugs, handle);
+  return [
+    archiveLine(archive),
+    `Read-only while archived: every write on it is refused. Restore it with milestone(verb: 'restore', ref: "${ref}", reason: "…"); ` +
+      "it comes back in its stage, at the bottom of the ranking, with its tag.",
+  ];
+}
+
+function archiveLeadLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (!m.archived) return [];
+  return [
+    ...archiveLeadFor(slugs, m.handle, m.archived),
+    // std-34 / spec-521 ac-12: a child of an archived document reads as not-found, so the
+    // refs below are named for after a restore, and everything they hold is shown here.
+    "Its AC and section refs below open again once it is restored; until then, this read holds what they say.",
+  ];
+}
+
+function headLines(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs): string[] {
   const assignees = m.assignees.length > 0 ? m.assignees.map(personName).join(", ") : "none";
   return [
+    ...archiveLeadLines(slugs, m),
     ...pauseLeadLines(slugs, m),
     `ref: ${msRefOf(slugs, m.handle)}`,
     `Milestone ${m.handle} "${m.title}" · ${stageLabel(m.stage)} · tag ${m.tag.scope ? `${m.tag.scope}::` : ""}${m.tag.value}`,
@@ -446,11 +583,12 @@ function headLines(slugs: Slugs, m: MilestoneDetail): string[] {
     `Revision: ${m.revision}`,
     ...(m.time ? [`Time: ${m.time.text}`] : []),
     ...(m.planWarning ? [`Warning: ${m.planWarning.text}`] : []),
-    ...stageHeadLines(m),
+    // An archived milestone takes no stage act until it is restored (spec-599).
+    ...(m.archived ? [] : stageHeadLines(m)),
     ...(m.originalPlan ? [m.originalPlan.text] : []),
     // spec-592 t-6 (dec-4, ac-14): one pointer to the burn-up view, from what this read holds.
     ...(m.startedAt ? [`Burn-up: get({ ref: "${msRefOf(slugs, m.handle)}", view: "burnup" })`] : []),
-    ...needsReasonLines(slugs, m),
+    ...needsReasonLines(slugs, m, seqs),
   ];
 }
 
@@ -463,36 +601,93 @@ const PENDING_WHAT: Readonly<Record<PendingChangeKind, string>> = {
   spec_left: "left the milestone",
   spec_joined: "joined the milestone",
   spec_archived: "was archived",
+  // spec-608 dec-4: a need section edited after Start; the line names the section, not a Spec.
+  need_edited: "was edited",
 };
 
 /** What a pending change did, in the words the block and the `reason` verb's reply share. */
 export const pendingWhat = (kind: PendingChangeKind): string => PENDING_WHAT[kind];
 
-/** One pending change: its Spec (by ref; by handle once deleted), what happened, who, how and when. */
-function pendingLine(slugs: Slugs, p: PendingChange): string {
-  const spec = p.specId ? `ref: ${specRefOf(slugs, p.specHandle)}` : `${p.specHandle} (a deleted Spec)`;
-  return `- ${spec} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}`;
+/** spec-608 t-5: each pending need edit's section seq, by section id (what the edit records). */
+type SectionSeqs = ReadonlyMap<string, number>;
+
+/**
+ * The seq of every need section a named pending edit names, so the block can give its ref,
+ * the handle `milestone(verb: 'reason', section)` takes. A live section's comes with the
+ * read (m.sections); a section deleted after Start (its deletion is the edit asking) is not
+ * there, so those few, and only when there are any, are read by primary key under the
+ * Memex's tenant context: at most PENDING_NAMED_MAX ids, one statement (std-39, std-36).
+ */
+async function pendingSectionSeqs(memexId: string, m: MilestoneDetail): Promise<SectionSeqs> {
+  const seqs = new Map(m.sections.map((s) => [s.id, s.seq] as const));
+  const missing = m.pendingReasons
+    .slice(0, PENDING_NAMED_MAX)
+    .flatMap((p) => (p.section && !seqs.has(p.section.id) ? [p.section.id] : []));
+  if (missing.length === 0) return seqs;
+  const rows = await runWithMemexId(memexId, async () =>
+    db
+      .select({ id: docSections.id, seq: docSections.seq })
+      .from(docSections)
+      .where(and(eq(docSections.memexId, memexId), eq(docSections.docId, m.id), inArray(docSections.id, missing))),
+  );
+  for (const r of rows) seqs.set(r.id, r.seq);
+  return seqs;
 }
 
-/** The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id (std-10). */
-function needsReasonLines(slugs: Slugs, m: MilestoneDetail): string[] {
+/**
+ * One pending change: its Spec (by ref; by handle once deleted) or need section (by title,
+ * then its ref, the handle the reason verb's `section` takes), what happened, who, how, when.
+ */
+function pendingLine(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs, p: PendingChange): string {
+  const what = p.section
+    ? `need section ${quoted(p.section.title)}`
+    : p.specId
+      ? `ref: ${specRefOf(slugs, p.specHandle)}`
+      : `${p.specHandle} (a deleted Spec)`;
+  const seq = p.section ? seqs.get(p.section.id) : undefined;
+  const sectionRef =
+    seq !== undefined ? ` · ref: ${buildChildRef(slugs, { docType: "milestone", handle: m.handle }, { type: "sections", seq })}` : "";
+  return `- ${what} ${pendingWhat(p.kind)} · by ${p.actorName ?? "someone"} (${p.channel}) · ${minute(p.createdAt)}${sectionRef}`;
+}
+
+const isNeedEdit = (p: PendingChange) => p.kind === "need_edited";
+
+/**
+ * The "Needs a reason" block: none while nothing is pending (ac-20). Never an event id
+ * (std-10). spec-608 t-5 (std-34): it says how to answer what is actually pending — a
+ * Spec's change by `spec` (or undone by putting the tag back), a need edit by `section`,
+ * which nothing can undo — and never offers a step that does not apply.
+ */
+function needsReasonLines(slugs: Slugs, m: MilestoneDetail, seqs: SectionSeqs): string[] {
   const pending = m.pendingReasons;
   if (pending.length === 0) return [];
   const more = pending.length - PENDING_NAMED_MAX;
+  const ref = msRefOf(slugs, m.handle);
   return [
     `Needs a reason (${pending.length}):`,
-    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, p)),
+    ...pending.slice(0, PENDING_NAMED_MAX).map((p) => pendingLine(slugs, m, seqs, p)),
     ...(more > 0 ? [`… ${more} more not shown; they show here as these are answered.`] : []),
-    `Give one with milestone(verb: 'reason', ref: "${msRefOf(slugs, m.handle)}", spec: "spec-N", reason: "…") when you know why; ` +
-      `to undo a change instead, put the tag back with spec(verb: "update").`,
+    ...(pending.some((p) => !isNeedEdit(p))
+      ? [
+          `Give one with milestone(verb: 'reason', ref: "${ref}", spec: "spec-N", reason: "…") when you know why; ` +
+            `to undo a change instead, put the tag back with spec(verb: "update").`,
+        ]
+      : []),
+    ...(pending.some(isNeedEdit)
+      ? [
+          `For a need section's edit, give one with milestone(verb: 'reason', ref: "${ref}", section: "s-N", reason: "…"), ` +
+            `naming the section by the ref shown, when you know why.`,
+        ]
+      : []),
   ];
 }
 
 /** The line get ms-N ends with while something needs a reason (the Overview's footer wording). */
 function needsReasonFooter(m: MilestoneDetail): string | null {
-  return m.pendingReasonCount > 0
-    ? `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each, or put a Spec back with \`spec update\` tags.`
-    : null;
+  if (m.pendingReasonCount === 0) return null;
+  // Only a Spec's change can be put back; a need edit can only be explained (std-34).
+  const putBack = m.pendingReasons.some((p) => !isNeedEdit(p)) ? ", or put a Spec back with `spec update` tags" : "";
+  return `${needReason(m.pendingReasonCount)}: \`milestone(verb: 'reason', …)\` for each${putBack}.`;
 }
 
 /** The latest history and the pointer to the rest: always carried, whatever else the
@@ -521,6 +716,8 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
     ...specs,
     `Milestone ACs (${m.acs.length}); accepting or withdrawing one: ${PEOPLE_ONLY}.`,
     ...m.acs.map((ac) => acLine(slugs, m.handle, ac)),
+    // spec-608 dec-2: removed ACs apart, counted nowhere (the page's "Removed (n)" group).
+    ...removedAcLines(slugs, m),
     `References (${m.references.length}):`,
     ...referenceLines(m),
     `Need (${m.sections.length} sections):`,
@@ -529,8 +726,44 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
 }
 
 /** The milestone a get on `…/milestones/ms-N` (or one of its ACs) names, read through the service. */
+/** What a milestone read needs of its ref: the Memex, its slugs and the milestone document. */
+export interface MilestoneRead {
+  memexId: string;
+  slugs: Slugs;
+  doc: { id: string; handle: string };
+  /** spec-599: who archived it, when and why, while it is archived; null for a live milestone. */
+  archive: ArchiveFacts | null;
+}
+
+/**
+ * A milestone ref resolved for a READ, an archived milestone included (spec-599 dec-6). The
+ * ref resolver answers an archived doc ref with ArchivedDocError (spec-521's stub, no opt-in)
+ * only past its read gate and, for a milestone, the Milestones switch (resolveRefArg turns a
+ * hidden one into the plain not-found first). The error names the document from the row the
+ * resolver read (archivedDoc): when that row is a MILESTONE, serve it, archived; any other
+ * archived document (a Spec, a Standard, a doc, whatever path named it) keeps the resolver's
+ * stub, re-thrown untouched. A child of an archived milestone never reaches here as this
+ * error: it is the resolver's not-found. The ref is parsed only for its Memex slugs.
+ */
+export async function resolveMilestoneRead(ctx: Parameters<ReadView["handler"]>[1], ref: string): Promise<MilestoneRead> {
+  try {
+    const resolved = await resolveRefArg(ctx, ref);
+    return { memexId: resolved.memexId, slugs: resolved.slugs, doc: resolved.doc, archive: null };
+  } catch (err) {
+    const archived = err instanceof ArchivedDocError ? err.archivedDoc : undefined;
+    const parsed = parseRef(ref);
+    if (!archived || archived.docType !== "milestone" || !archived.archivedAt || !parsed.ok) throw err;
+    return {
+      memexId: archived.memexId,
+      slugs: { namespace: parsed.ref.namespace, memex: parsed.ref.memex },
+      doc: { id: archived.docId, handle: archived.handle },
+      archive: { at: archived.archivedAt, byName: archived.archivedByName, reason: archived.archiveReason },
+    };
+  }
+}
+
 async function readMilestone(ctx: Parameters<ReadView["handler"]>[1], ref: string) {
-  const resolved = await resolveRefArg(ctx, ref);
+  const resolved = await resolveMilestoneRead(ctx, ref);
   const detail = await getMilestone(resolved.memexId, resolved.doc.id);
   // A milestone document always has its milestones row (create writes both in one
   // transaction); a missing one reads as the not-found any absent ref gets.
@@ -542,10 +775,11 @@ async function readMilestone(ctx: Parameters<ReadView["handler"]>[1], ref: strin
 export const milestoneContentView: ReadView = {
   async handler(input, ctx) {
     const { resolved, detail } = await readMilestone(ctx, input.ref as string);
+    const seqs = await pendingSectionSeqs(resolved.memexId, detail);
     // The head, the facts and the history are guaranteed; the body gets the budget
     // they leave (t-12 review L1: a huge need section once pushed the history and
     // its pointer out of the response).
-    const head = [...headLines(resolved.slugs, detail), ...factLines(detail)].join("\n");
+    const head = [...headLines(resolved.slugs, detail, seqs), ...factLines(detail)].join("\n");
     const history = historyLines(resolved.slugs, detail).join("\n");
     // spec-593: the footer line rides last, guaranteed like the history.
     const footer = needsReasonFooter(detail);
@@ -568,6 +802,9 @@ const MILESTONE_PROMPT_BUTTON_ID = "plan-milestone-specs";
 export const milestonePromptView: ReadView = {
   async handler(input, ctx) {
     const { resolved, detail } = await readMilestone(ctx, input.ref as string);
+    // spec-599: no planning prompt for an archived milestone (it would ask for Specs carrying
+    // an archived tag); the archive line and how to restore it instead, in every stage.
+    if (detail.archived) return archiveLeadFor(resolved.slugs, detail.handle, detail.archived).join("\n");
     if (detail.stage !== "plan") {
       return MILESTONE_PROMPT_PROSE.notInPlan(detail.handle, stageLabel(detail.stage), MILESTONE_NEXT_STEP_PROSE[detail.stage]);
     }
@@ -594,13 +831,15 @@ export const milestoneHistoryView: ReadView = {
       throw new ValidationError("page is a whole number from 1.");
     }
     const ref = input.ref as string;
-    const resolved = await resolveRefArg(ctx, ref);
+    const resolved = await resolveMilestoneRead(ctx, ref);
     const history = await listMilestoneHistory(resolved.memexId, resolved.doc.id, {
       page: page ?? 1,
       pageSize: MILESTONE_HISTORY_PAGE_SIZE_MAX,
     });
+    // spec-599: an archived milestone's history opens with its archive line, as its content does.
+    const lead = archiveLeadFor(resolved.slugs, resolved.doc.handle, resolved.archive);
     const head =
-      `ref: ${ref}\nHistory: page ${history.page} of ${Math.max(history.pageCount, 1)} ` +
+      `${lead.map((l) => `${l}\n`).join("")}ref: ${ref}\nHistory: page ${history.page} of ${Math.max(history.pageCount, 1)} ` +
       `(${history.total} events, newest first):`;
     const next = history.hasMore ? [`Next: get({ ref: "${ref}", view: "history", page: ${history.page + 1} })`] : [];
     const lines = history.events.map((e) => eventLine(resolved.slugs, e));
@@ -636,13 +875,22 @@ function acDetailHead(ref: string, ac: MilestoneAcView): string[] {
 export const milestoneAcContentView: ReadView = {
   async handler(input, ctx) {
     const ref = input.ref as string;
-    const { resolved, detail } = await readMilestone(ctx, ref);
+    // An AC ref is a child ref: the resolver answers one of an archived milestone with its
+    // not-found (spec-521), so it resolves as before, through resolveRefArg.
+    const resolved = await resolveRefArg(ctx, ref);
+    const detail = await getMilestone(resolved.memexId, resolved.doc.id);
+    if (!detail) throw new NotFoundError(`Ref "${ref}" not found`);
     if (resolved.entity.kind !== "milestone_ac") {
       throw new ValidationError(`Expected a milestone AC ref; got ${resolved.entity.kind}.`);
     }
     const seq = resolved.entity.row.seq;
     const ac = detail.acs.find((a) => a.seq === seq);
-    if (!ac) throw new NotFoundError(`Ref "${ref}" not found`);
+    if (!ac) {
+      // spec-608 dec-2: a removed AC keeps its record, so its ref still reads.
+      const removed = detail.removedAcs.find((a) => a.seq === seq);
+      if (!removed) throw new NotFoundError(`Ref "${ref}" not found`);
+      return [`ref: ${ref} [removed] "${removed.statement}"`, oneLine(removed.text), "Removed: counted nowhere."].join("\n");
+    }
     const head = acDetailHead(ref, ac).join("\n");
     return bounded(head, ac.evidenceLines.map((l) => `- ${l}`), (n) => `… ${n} more evidence lines not shown.`);
   },

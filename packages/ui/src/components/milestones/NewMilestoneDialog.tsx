@@ -119,7 +119,12 @@ export function NewMilestoneDialog({ boundTagIds, onClose, onCreated }: NewMiles
     [boundTagIds, catalogue],
   );
   const group = { groupTags, boundTagIds: held };
-  const freeTags = (groupTags ?? []).filter((t) => !held.has(t.id));
+  // spec-599: an archived tag is never offered to bind (the server refuses it: restore first).
+  const archived = useMemo<ReadonlySet<string>>(
+    () => new Set(catalogue.status === 'ready' ? catalogue.data.filter((t) => t.archivedAt).map((t) => t.id) : []),
+    [catalogue],
+  );
+  const freeTags = (groupTags ?? []).filter((t) => !held.has(t.id) && !archived.has(t.id));
 
   // The people offered: the roster, plus the current person, who is always offered as
   // owner even before the roster arrives.

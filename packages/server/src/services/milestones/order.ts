@@ -36,8 +36,9 @@
 // and the one event still goes out, as rankMilestone's does.
 //
 // TENANCY (std-7, std-36). Runs under the named Memex's RLS context, and every statement
-// also filters on memex_id. The Milestones switch is checked first. An absent, archived
-// or other Memex's milestone is the same `Milestone ms-N not found`.
+// also filters on memex_id. The Milestones switch is checked first. An absent or other
+// Memex's milestone is the same `Milestone ms-N not found`; an archived one is refused as
+// archived (MILESTONE_ARCHIVED_CODE, spec-599 ac-17).
 //
 // LOCKS (std-39 cl-2, cl-8). Inside the transaction, in this order: the Memex's tag-scope
 // advisory lock SHARED, then the milestone row (FOR NO KEY UPDATE, spec-591: Mark done
@@ -100,7 +101,14 @@ import { ValidationError } from "../../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { lockTagScopeShared } from "./tag-binding.js";
-import { assertNotDone, lockMilestone, milestoneNotFound, resolveWriteActor, type Tx } from "./write-context.js";
+import {
+  assertNotDone,
+  lockMilestone,
+  milestoneArchived,
+  milestoneNotFound,
+  resolveWriteActor,
+  type Tx,
+} from "./write-context.js";
 
 export interface MilestoneOrdered {
   /** The milestone's documents.id. */
@@ -136,21 +144,22 @@ function validateList(specHandles: readonly string[]): void {
   }
 }
 
-/** The live milestone and its not-Done members in board order, or not-found. */
+/** The live milestone and its not-Done members in board order; not-found, or archived (ac-17). */
 async function readOrder(reader: Reader, memexId: string, handle: string): Promise<OrderState> {
   const [milestone] = await reader
-    .select({ id: milestones.documentId, handle: documents.handle, tagId: milestones.tagId, stage: milestones.stage })
+    .select({
+      id: milestones.documentId,
+      handle: documents.handle,
+      tagId: milestones.tagId,
+      stage: milestones.stage,
+      archivedAt: documents.archivedAt,
+    })
     .from(milestones)
     .innerJoin(documents, and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId)))
-    .where(
-      and(
-        eq(milestones.memexId, memexId),
-        eq(documents.docType, "milestone"),
-        eq(documents.handle, handle),
-        isNull(documents.archivedAt),
-      ),
-    );
+    .where(and(eq(milestones.memexId, memexId), eq(documents.docType, "milestone"), eq(documents.handle, handle)));
   if (!milestone) throw milestoneNotFound(handle);
+  // spec-599 ac-17: an archived milestone's order of work is read-only, said as such.
+  if (milestone.archivedAt !== null) throw milestoneArchived(milestone.handle);
   // spec-591 dec-9: a Done milestone's order of work is part of its record. Checked on
   // both reads, the no-op preview and the one under the Spec locks.
   assertNotDone(milestone, "the order of its Specs");
@@ -240,9 +249,9 @@ function narrativeOf(ms: string, moved: readonly string[]): string {
 /**
  * Re-order a milestone's not-Done Specs within the board places they already hold.
  * `specHandles` is the full new list. Throws ValidationError for a list that is not
- * exactly those Specs (showing the current list), NotFoundError for a milestone that is
- * absent, archived or another Memex's, and the Milestones-off refusal while the switch
- * is off. Never refuses because of keys.
+ * exactly those Specs (showing the current list) or an archived milestone (spec-599),
+ * NotFoundError for a milestone that is absent or another Memex's, and the Milestones-off
+ * refusal while the switch is off. Never refuses because of keys.
  */
 export async function reorderMilestoneSpecs(
   ctx: RequestCtx,

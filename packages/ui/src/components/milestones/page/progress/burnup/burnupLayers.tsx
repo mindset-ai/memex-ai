@@ -8,6 +8,8 @@
 //   target        a dashed vertical line labelled "Target" — and no overdue mark: the
 //                 header's pill already says it (spec-590 ac-19)
 //   original plan the dot at Start, "Original plan: N Specs"
+//   archived      spec-599 (dec-4): a solid vertical line labelled "Archived <day>" where an
+//                 archived milestone's series stops (the server ends its points there)
 //   drops, pause labels   on top of nivo's slices, so they take the pointer: "−N" at each
 //                 scope drop and "Paused" over each pause, each with its tooltip
 //
@@ -19,7 +21,7 @@ import type { FunctionComponent } from 'react';
 import type { LineCustomSvgLayerProps } from '@nivo/line';
 import type { MilestoneBurnup } from '../../../../../api/milestones';
 import { insightsTheme } from '../../../../insights/theme';
-import { DAY_MS, dayToDate, dropWords, originalPlanLabel, pauseWords, type MarkWords } from './burnupText';
+import { DAY_MS, archivedLabel, dayToDate, dropWords, originalPlanLabel, pauseWords, type MarkWords } from './burnupText';
 
 export type BurnupSeriesKey = 'scope' | 'verify' | 'done';
 
@@ -157,6 +159,22 @@ function targetLayer(ctx: BurnupLayerContext): Layer {
   };
 }
 
+function archivedLayer(ctx: BurnupLayerContext): Layer {
+  return function Archived(props) {
+    const { archived, range } = ctx.burnup;
+    if (!archived) return null;
+    const x = xOf(props, archived.date);
+    return (
+      <g data-testid="milestone-burnup-archived" data-date={archived.date} pointerEvents="none">
+        <line x1={x} x2={x} y1={0} y2={props.innerHeight} stroke={CHROME_TEXT} strokeWidth={1.5} />
+        <text x={x + 6} y={10} style={{ ...LABEL_STYLE, fontWeight: 600 }}>
+          {archivedLabel(archived.date, range.today)}
+        </text>
+      </g>
+    );
+  };
+}
+
 function originalPlanLayer(ctx: BurnupLayerContext): Layer {
   return function OriginalPlan(props) {
     const { originalPlan, range } = ctx.burnup;
@@ -253,6 +271,7 @@ export function burnupLayers(ctx: BurnupLayerContext) {
     doneAreaLayer(ctx),
     seriesLayer,
     targetLayer(ctx),
+    archivedLayer(ctx),
     originalPlanLayer(ctx),
     'crosshair',
     'slices',

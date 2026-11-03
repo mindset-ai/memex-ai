@@ -7,8 +7,8 @@
 //   ac-2  a rename is reflected on EVERY Spec that carried the tag.
 //   ac-3  a rename that would duplicate an existing tag, OR leave a Spec holding
 //         two values in one scope, is refused with a clear reason and NO change.
-//   ac-4  a delete removes the tag from every Spec that carried it, leaving those
-//         Specs otherwise untouched.
+//   ac-4  (superseded by spec-599 dec-3) a carried tag is no longer deleted: DELETE
+//         refuses it (TAG_CARRIED_BY_SPECS, archive instead); once unused it goes.
 //   ac-10 the curation endpoints require org MEMBERSHIP ONLY (no admin-role gate);
 //         a NON-member request returns 404, NOT 403 (std-7) — indistinguishable
 //         from not-found. A member on the same route succeeds.
@@ -38,17 +38,18 @@ import { createDocDraft } from "../services/documents.js";
 import {
   getOrCreateTag,
   setTagOnDoc,
+  removeTagFromDoc,
   listDocTags,
   listMemexTags,
   formatTag,
 } from "../services/tags.js";
+import { TAG_CARRIED_BY_SPECS_CODE } from "@memex/shared";
 import type { RequestCtx } from "../services/mutate.js";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-418/acs";
 const AC_2 = `${AC}/ac-2`;
 const AC_3 = `${AC}/ac-3`;
-const AC_4 = `${AC}/ac-4`;
 const AC_10 = `${AC}/ac-10`;
 
 const seedCtx: RequestCtx = {};
@@ -205,9 +206,12 @@ describe("spec-418 t-3 — a blocked rename refuses with a reason and makes NO c
   });
 });
 
-describe("spec-418 t-3 — delete removes the tag from every Spec, leaving them intact (ac-4)", () => {
-  it("DELETE /tags/:id removes the tag from every carrying Spec; other tags survive", async () => {
-    tagAc(AC_4);
+// spec-599 dec-3 superseded "delete removes the tag from every Spec": a carried tag is
+// refused over REST (400, TAG_CARRIED_BY_SPECS, pointing to archive) and every Spec keeps
+// it. Once no Spec carries it, DELETE removes it and leaves the Specs intact.
+describe("spec-418 t-3 / spec-599 dec-3 — DELETE refuses a carried tag; deletes it once unused", () => {
+  it("DELETE /tags/:id of a carried tag is 400 TAG_CARRIED_BY_SPECS; nothing changes; unused, it is deleted", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-599/acs/ac-8");
     const docP = await makeDoc("Spec P");
     const docQ = await makeDoc("Spec Q");
     const tDel = await getOrCreateTag(seedCtx, memexId, "area", "api");
@@ -216,20 +220,23 @@ describe("spec-418 t-3 — delete removes the tag from every Spec, leaving them 
     await setTagOnDoc(seedCtx, memexId, docP, tKeep);
     await setTagOnDoc(seedCtx, memexId, docQ, tDel);
 
+    const refused = await req(tagUrl(tDel.id), { method: "DELETE", bearer: owner.bearer });
+    expect(refused.status).toBe(400);
+    const body = await refused.json();
+    expect(body).toMatchObject({ code: TAG_CARRIED_BY_SPECS_CODE });
+    expect(JSON.stringify(body)).toMatch(/Archive it instead/);
+    expect((await listDocTags(memexId, docP)).map(formatTag)).toContain("area::api");
+    expect((await listDocTags(memexId, docQ)).map(formatTag)).toContain("area::api");
+
+    await removeTagFromDoc(seedCtx, memexId, docP, tDel.id);
+    await removeTagFromDoc(seedCtx, memexId, docQ, tDel.id);
     const res = await req(tagUrl(tDel.id), { method: "DELETE", bearer: owner.bearer });
     expect(res.status).toBe(200);
     expect((await res.json()).removed).toBe(1);
 
-    // Removed from every carrying Spec.
-    const p = (await listDocTags(memexId, docP)).map(formatTag);
-    const q = (await listDocTags(memexId, docQ)).map(formatTag);
-    expect(p).not.toContain("area::api");
-    expect(q).not.toContain("area::api");
     // docP is OTHERWISE untouched — its unrelated flat tag survives.
-    expect(p).toContain("keepme");
-    // docQ carried only the deleted tag, so it's now empty.
-    expect(q).toEqual([]);
-
+    const p = (await listDocTags(memexId, docP)).map(formatTag);
+    expect(p).toEqual(["keepme"]);
     // The catalogue row is gone.
     expect((await listMemexTags(memexId)).some((r) => r.id === tDel.id)).toBe(false);
   });

@@ -26,7 +26,11 @@ import { setMilestoneAcAcceptance } from "./acceptance.js";
 import { getMilestone } from "./reads.js";
 import { ACCEPTANCE_WITHDRAWN_BY_EDIT_TEXT, STATEMENT_EDITED_REASON } from "./text.js";
 import { cleanupMilestoneFixtures, seedMilestoneMemex, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
-import { seedAcceptanceMilestone, type AcceptanceFixture } from "./__test__/acceptance-fixtures.js";
+import {
+  seedAcceptanceMilestone,
+  startAcceptanceMilestone,
+  type AcceptanceFixture,
+} from "./__test__/acceptance-fixtures.js";
 
 const AC38 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-38";
 
@@ -61,6 +65,8 @@ async function withdrawals(ms: AcceptanceFixture) {
 /** A milestone whose one AC a person accepted on the page, with an exception and a note. */
 async function acceptedMilestone(label: string): Promise<AcceptanceFixture> {
   const ms = await seedAcceptanceMilestone(fx, label);
+  // spec-608 t-1: ACs are accepted once the milestone has started.
+  await startAcceptanceMilestone(fx, ms);
   await setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, {
     kind: "accept",
     exception: "Amex lands next quarter",
@@ -130,6 +136,8 @@ describe("editMilestoneAc on an accepted AC (dec-14)", () => {
   it("an edit that differs only in line endings (CRLF or CR) keeps the acceptance", async () => {
     tagAc(AC38);
     const ms = await seedAcceptanceMilestone(fx, "crlf");
+    // spec-608 t-1: ACs are accepted once the milestone has started.
+    await startAcceptanceMilestone(fx, ms);
     await editMilestoneAc(pageCtx, fx.memexId, ms.handle, ms.seq, "Customers can pay by card\nReceipts are emailed");
     await setMilestoneAcAcceptance(pageCtx, fx.memexId, ms.handle, ms.seq, { kind: "accept" });
     const before = await acRow(ms);

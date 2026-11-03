@@ -4,8 +4,9 @@
 // reads the milestone once and keeps it live over the milestone's own change stream
 // (useMilestoneDetail). What it shows:
 //   - Milestones switched off (the REST read says so) → the switched-off page (std-34);
-//   - an unknown, unreadable or archived ms-N → the ordinary not-found (std-7);
-//   - otherwise the shell: header, stage bar, and the Plan or In progress view.
+//   - an unknown or unreadable ms-N → the ordinary not-found (std-7);
+//   - otherwise the shell: header, stage bar, and the Plan or In progress view. An archived
+//     milestone renders too (spec-599 t-4): the shell shows it read-only under its banner.
 // Write affordances follow write access to the Memex (std-4): a read-only visitor sees
 // the milestone and nothing to change.
 //

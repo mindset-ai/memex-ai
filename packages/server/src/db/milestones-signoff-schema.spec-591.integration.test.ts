@@ -312,8 +312,9 @@ describe("spec-591 dec-8: milestone_events gains the sign-off kinds", () => {
     for (const kind of ["ac_accepted", "ac_acceptance_withdrawn", "spec_archived", "spec_restored", "issue_settled"]) {
       expect(MILESTONE_EVENT_KINDS, kind).toContain(kind);
     }
-    // spec-592's 0175 appends three more (paused, unpaused, spec_phase_changed).
-    expect(MILESTONE_EVENT_KINDS).toHaveLength(18);
+    // spec-592's 0175 appends three more (paused, unpaused, spec_phase_changed), and
+    // spec-608 / spec-599's 0178 three (ac_removed, need_edited, restored).
+    expect(MILESTONE_EVENT_KINDS).toHaveLength(21);
     const m = await newMilestone(memexId);
     const rows: MilestoneEventInsert[] = MILESTONE_EVENT_KINDS.map((kind) => ({
       memexId,
@@ -595,9 +596,12 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
     const def = (conname: string) => sql`
       SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = ${conname}`;
     await inRolledBackTx(async (tx) => {
-      // Re-applying 0171 VALIDATEs its 15-kind CHECK, which a row of spec-592's later kinds
-      // (0175) left by another file in this worker would fail; this transaction rolls back.
-      await tx.execute(sql`DELETE FROM milestone_events WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed')`);
+      // Re-applying 0171 VALIDATEs its 15-kind CHECK, which a row of a later kind — spec-592's
+      // (0175), or spec-608 / spec-599's (0178), as this file's own all-kinds test leaves — would
+      // fail; this transaction rolls back.
+      await tx.execute(sql`
+        DELETE FROM milestone_events
+         WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed', 'ac_removed', 'need_edited', 'restored')`);
       await clearSignOffAndDone(tx);
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
