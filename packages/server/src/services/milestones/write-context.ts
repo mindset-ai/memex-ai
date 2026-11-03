@@ -84,7 +84,9 @@ function milestoneByHandle(memexId: string, handle: string) {
   return and(eq(milestones.memexId, memexId), eq(documents.docType, "milestone"), eq(documents.handle, handle));
 }
 
-const milestoneDocJoin = and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
+// Built per query, never at module load: importing this module must run no drizzle call
+// (tests that mock drizzle-orm without `and` import it through the milestone barrel).
+const milestoneDocJoin = () => and(eq(documents.id, milestones.documentId), eq(documents.memexId, milestones.memexId));
 
 /**
  * The live milestone's handle and stage, read WITHOUT a lock, under the caller's tenant
@@ -100,7 +102,7 @@ export async function readMilestoneStage(
   const [row] = await db
     .select({ handle: documents.handle, stage: milestones.stage, archivedAt: documents.archivedAt })
     .from(milestones)
-    .innerJoin(documents, milestoneDocJoin)
+    .innerJoin(documents, milestoneDocJoin())
     .where(milestoneByHandle(memexId, handle))
     .limit(1);
   if (!row) throw milestoneNotFound(handle);
@@ -153,7 +155,7 @@ async function lockMilestoneRow(
   const [locked] = await tx
     .select({ id: milestones.documentId })
     .from(milestones)
-    .innerJoin(documents, milestoneDocJoin)
+    .innerJoin(documents, milestoneDocJoin())
     .where(milestoneByHandle(memexId, handle))
     .for("no key update", { of: milestones });
   if (!locked) throw milestoneNotFound(handle);
@@ -172,7 +174,7 @@ async function lockMilestoneRow(
       archivedAt: documents.archivedAt,
     })
     .from(milestones)
-    .innerJoin(documents, milestoneDocJoin)
+    .innerJoin(documents, milestoneDocJoin())
     .where(and(eq(milestones.memexId, memexId), eq(milestones.documentId, locked.id)));
   if (!row) throw milestoneNotFound(handle);
   const { archivedAt, ...rest } = row;

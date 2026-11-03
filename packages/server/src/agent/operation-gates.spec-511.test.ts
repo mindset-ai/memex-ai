@@ -283,8 +283,13 @@ describe("the creation surface exposes exactly these operations (spec-511 t-8, #
       // spec-511 t-12 (dec-8, dec-9): update_doc and publish_spec became
       // spec(verb: update). Both were on this surface, so the one verb is too.
       "spec:update",
+      // spec-599 t-3 (dec-6): archive and restore are verbs on the same tag tool, so they
+      // ride in with it. Neither deletes anything (the tag stays on every Spec), a
+      // milestone's tag is refused on its own, and the same user can do either on Manage Tags.
+      "tag:archive",
       "tag:create",
       "tag:rename",
+      "tag:restore",
       "tag_delete:delete",
     ]);
   });

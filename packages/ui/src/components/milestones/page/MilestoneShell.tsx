@@ -133,14 +133,17 @@ function SignOffAfterDone({ onOpenDone }: { onOpenDone: () => void }) {
 }
 
 type StageViewProps = Pick<MilestoneShellProps, 'milestone' | 'canWrite' | 'onChanged' | 'hold' | 'onAddSection'> & {
-  /** The stage to show: the milestone's own, or an earlier one it has reached. */
-  viewed: MilestoneStage;
+  /**
+   * The stage to show: the milestone's own, or an earlier one it has reached. Named `stage`
+   * so the switch below reads as a milestone stage (the phase-vocab guard's sense anchor).
+   */
+  stage: MilestoneStage;
   onView: (stage: MilestoneStage) => void;
 };
 
 /** One view per stage: the viewed one. */
-function StageView({ milestone, viewed, onView, canWrite, onChanged, hold, onAddSection }: StageViewProps) {
-  switch (viewed) {
+function StageView({ milestone, stage, onView, canWrite, onChanged, hold, onAddSection }: StageViewProps) {
+  switch (stage) {
     case 'plan':
       return (
         <MilestonePlanView milestone={milestone} canWrite={canWrite} onChanged={onChanged} onAddSection={onAddSection} />
@@ -239,7 +242,7 @@ export function MilestoneShell({
       <div id={STAGE_PANEL_ID} role="tabpanel" aria-labelledby={stageTabId(viewed)} tabIndex={0}>
         <StageView
           milestone={milestone}
-          viewed={viewed}
+          stage={viewed}
           onView={onView}
           canWrite={editable}
           onChanged={onChanged}

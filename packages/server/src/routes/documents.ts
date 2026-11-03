@@ -465,8 +465,7 @@ docs.delete("/tags/:tagId", async (c) => {
 // archived with its milestone. Who and how come from the session (restCtx), never from the
 // body, which must be empty; a tag of another Memex, or an id that is not one, is a 404.
 // Returns { tag, changed }: changed false when it was already in that state.
-async function tagArchiveAct(c: Context<Env>, act: typeof archiveTag): Promise<Response> {
-  const memexId = requireMemexId(c);
+async function tagArchiveAct(c: Context<Env>, memexId: string, act: typeof archiveTag): Promise<Response> {
   const tagId = c.req.param("tagId") ?? "";
   if (!isUuid(tagId)) throw new NotFoundError("Tag not found in this Memex");
   const body = await parseJsonBodyOrNull<unknown>(c);
@@ -476,8 +475,16 @@ async function tagArchiveAct(c: Context<Env>, act: typeof archiveTag): Promise<R
   return c.json(await act(restCtx(c), memexId, tagId));
 }
 
-docs.post("/tags/:tagId/archive", (c) => tagArchiveAct(c, archiveTag));
-docs.post("/tags/:tagId/restore", (c) => tagArchiveAct(c, restoreTag));
+// Each handler resolves the Memex itself (requireMemexId), as every flat-mounted write must
+// (spec-596's read-only write gate scans for it in the handler body).
+docs.post("/tags/:tagId/archive", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, archiveTag);
+});
+docs.post("/tags/:tagId/restore", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, restoreTag);
+});
 
 // std-5 exemption: when this route is hit at the flat `/api/docs/:id` (UUID),
 // the memex is determined by the entity FK, not the caller's membership set.
