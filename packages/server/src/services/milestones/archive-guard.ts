@@ -13,7 +13,7 @@
 // A separate file from the barrel (index.ts), as tag-binding.ts is: services/documents.ts
 // imports it directly, and this file reaches nothing but the switch, so no import cycle.
 
-import { MILESTONE_ARCHIVE_ROUTE_CODE } from "@memex/shared";
+import { MILESTONE_ARCHIVE_ROUTE_CODE, MILESTONE_NO_VERSIONS_CODE } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
 import { assertMilestonesEnabled } from "./switch.js";
 
@@ -75,6 +75,6 @@ export async function refuseMilestoneVersion(
   throw new ValidationError(
     `${doc.handle} is a milestone, and a milestone has no document versions: its history is kept on the milestone. ` +
       "Edit its need section by section instead.",
-    MILESTONE_ARCHIVE_ROUTE_CODE,
+    MILESTONE_NO_VERSIONS_CODE,
   );
 }

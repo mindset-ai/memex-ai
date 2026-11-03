@@ -32,6 +32,17 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type { db } from "../db/connection.js";
 import { tags, type Tag } from "../db/schema.js";
 import { NotFoundError } from "../types/errors.js";
+import type { ChangeKey } from "./mutate.js";
+
+/**
+ * The one `tag` updated key a tag's archive or restore emits, whoever archives it: the tag
+ * service (archiveTag / restoreTag, with its narrative) and a milestone's archive and restore
+ * (lifecycle.ts, the tag riding the milestone's own keys). One shape, so the catalogue and the
+ * pickers refetch the same way after either.
+ */
+export function tagArchiveChangeKey(memexId: string, tagId: string, archived: boolean, narrative?: string): ChangeKey {
+  return { memexId, entity: "tag", action: "updated", payload: { tagId, archived }, ...(narrative ? { narrative } : {}) };
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

@@ -117,7 +117,7 @@ import { resolveActorColumns } from "./actor.js";
 import type { ChangeKey } from "./mutate.js";
 import { afterCommit } from "./after-commit.js";
 import { placeSpecs } from "./board-placement.js";
-import { archiveOrRestoreTagWithin, type TagArchiveAction } from "./tag-archive.js";
+import { archiveOrRestoreTagWithin, tagArchiveChangeKey, type TagArchiveAction } from "./tag-archive.js";
 import { memexSlugsById } from "../mcp/refs.js";
 // Never the milestones barrel: it imports modules that import this file (a cycle).
 import {
@@ -228,7 +228,7 @@ export function formatTag(tag: Pick<Tag, "scope" | "value">): string {
 export type TagView = Omit<Tag, "archivedByUserId" | "archivedByName">;
 
 /** A tag as the Manage-tags surface sees it: TagView plus who archived it, by name. */
-export type CatalogueTag = Omit<Tag, "archivedByUserId">;
+type CatalogueTag = Omit<Tag, "archivedByUserId">;
 
 // Built per call, never at import (as tag-binding.ts's bindingColumns): suites that mock
 // the schema must still load this module.
@@ -1283,7 +1283,7 @@ function carriedTagRefusal(tag: Pick<Tag, "scope" | "value">, carriers: number):
 // ─── Archive / restore (spec-599 dec-1, s-2) ──────────────────────────────────
 
 /** What archiveTag / restoreTag hand back: the tag as Manage tags sees it. */
-export interface TagArchived {
+interface TagArchived {
   readonly tag: CatalogueTag;
   /** False when the tag was already archived (archive) or already live (restore). */
   readonly changed: boolean;
@@ -1371,13 +1371,13 @@ async function changeTagArchive(
 
 /** The one `tag` updated event an archive or restore emits: the tag and its new state. */
 function tagArchiveKey(memexId: string, action: TagArchiveAction): (r: TagArchived) => ChangeKey {
-  return (r) => ({
-    memexId,
-    entity: "tag",
-    action: "updated",
-    payload: { tagId: r.tag.id, archived: r.tag.archivedAt !== null },
-    narrative: `${action === "archive" ? "archived" : "restored"} tag ${formatTag(r.tag)}`,
-  });
+  return (r) =>
+    tagArchiveChangeKey(
+      memexId,
+      r.tag.id,
+      r.tag.archivedAt !== null,
+      `${action === "archive" ? "archived" : "restored"} tag ${formatTag(r.tag)}`,
+    );
 }
 
 /** True when a driver error is the milestones.tag_id RESTRICT FK refusing a delete. */

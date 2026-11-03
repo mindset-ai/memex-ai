@@ -58,9 +58,9 @@ import {
   type MilestoneOriginalPlan,
 } from "../../db/schema.js";
 import { ConflictError, ValidationError } from "../../types/errors.js";
-import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "../mutate.js";
-import { archiveOrRestoreTagWithin } from "../tag-archive.js";
-import { requiredReason } from "./leftovers.js";
+import { mutate, type Mutated, type RequestCtx } from "../mutate.js";
+import { archiveOrRestoreTagWithin, tagArchiveChangeKey } from "../tag-archive.js";
+import { requiredReason } from "./input.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { specCountedSql } from "./reads.js";
 import { milestoneStartBlockers } from "./text.js";
@@ -359,11 +359,6 @@ export interface MilestoneRestored {
   readonly tagId: string;
 }
 
-/** The tag catalogue's key for a tag whose archive state changed (tags.ts's tagArchiveKey shape). */
-function tagKey(memexId: string, tagId: string, archived: boolean): ChangeKey {
-  return { memexId, entity: "tag", action: "updated", payload: { tagId, archived } };
-}
-
 /**
  * Archive a live milestone at any stage (never a hard delete), with a required reason, and
  * its bound tag with it, in one transaction (see ARCHIVE and LOCK ORDER above).
@@ -382,7 +377,7 @@ export async function archiveMilestone(
       ctx,
       [
         (r: MilestoneArchived) => ({ memexId, docId: r.id, entity: "milestone", action: "archived", payload: { handle: r.handle } }),
-        (r: MilestoneArchived) => tagKey(memexId, r.tagId, true),
+        (r: MilestoneArchived) => tagArchiveChangeKey(memexId, r.tagId, true),
       ],
       () =>
         db.transaction(async (tx): Promise<MilestoneArchived> => {
@@ -448,7 +443,7 @@ export async function restoreMilestone(
           payload: { handle: r.handle, changed: ["archive", "rank"], restored: true },
           narrative: `restored ${r.handle}`,
         }),
-        (r: MilestoneRestored) => tagKey(memexId, r.tagId, false),
+        (r: MilestoneRestored) => tagArchiveChangeKey(memexId, r.tagId, false),
       ],
       () =>
         db.transaction(async (tx): Promise<MilestoneRestored> => {

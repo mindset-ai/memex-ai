@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { MILESTONE_ARCHIVE_ROUTE_CODE } from "@memex/shared";
+import { MILESTONE_NO_VERSIONS_CODE } from "@memex/shared";
 
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
@@ -108,7 +108,7 @@ describe("spec-608 ac-17: a milestone has no document versions", () => {
     const res = await post(`/versions/doc/${ms.id}`, { name: "Sneaky", carryForward: [] });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string; code: string };
-    expect(body.code).toBe(MILESTONE_ARCHIVE_ROUTE_CODE);
+    expect(body.code).toBe(MILESTONE_NO_VERSIONS_CODE);
     expect(body.error).toContain(`${ms.handle} is a milestone, and a milestone has no document versions`);
     expect(await db.select().from(documentVersions).where(eq(documentVersions.docId, ms.id))).toEqual([]);
     const [doc] = await db.select({ version: documents.version }).from(documents).where(eq(documents.id, ms.id));
@@ -121,7 +121,7 @@ describe("spec-608 ac-17: a milestone has no document versions", () => {
     const before = (await needRows(ms.id)).length;
     const res = await post(`/versions/doc/${ms.id}/rollback`, { sourceVersion: 1 });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { code: string }).code).toBe(MILESTONE_ARCHIVE_ROUTE_CODE);
+    expect(((await res.json()) as { code: string }).code).toBe(MILESTONE_NO_VERSIONS_CODE);
     expect(await db.select().from(documentVersions).where(eq(documentVersions.docId, ms.id))).toEqual([]);
     const [row] = await db.select().from(docSections).where(eq(docSections.id, section.id));
     expect(row.content).toBe("Intro\n\n## First\nOne\n\n## Second\nTwo");

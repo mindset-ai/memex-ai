@@ -77,6 +77,9 @@ export const MILESTONE_SETTINGS_CLASH_CODE = 'milestone_settings_clash';
 /** The code the generic document archive / restore refuse a milestone with (a 400, c-29). */
 export const MILESTONE_ARCHIVE_ROUTE_CODE = 'milestone_archive_route';
 
+/** spec-608 dec-4: the code a document-version cut or rollback refuses a milestone with (a 400). */
+export const MILESTONE_NO_VERSIONS_CODE = 'milestone_no_versions';
+
 /** The longest milestone AC statement (plain text, several lines allowed). */
 export const MILESTONE_AC_STATEMENT_MAX = 2000;
 

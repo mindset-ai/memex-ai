@@ -33,25 +33,13 @@ import { documentTags, documents, milestones } from "../../db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { archiveDoc } from "../documents.js";
-import { PLAIN_TEXT_CONTROL_CHARS } from "../issues.js";
 import { addSpecToMilestone, cleanMoveReason, findMilestone, type MilestoneHead } from "./membership.js";
 import { assertFromMilestonePage } from "./ac-write-context.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { milestoneArchived, resolveWriteActor } from "./write-context.js";
-
-/** A trimmed, non-blank, plain-text reason of at most `max` characters; refused otherwise. */
-export function requiredReason(raw: unknown, what: string, max: number): string {
-  if (raw !== undefined && raw !== null && typeof raw !== "string") {
-    throw new ValidationError(`${what} must be text`);
-  }
-  const reason = typeof raw === "string" ? raw.trim() : "";
-  if (reason.length === 0) throw new ValidationError(`${what} needs a reason: say why.`);
-  if (reason.length > max) {
-    throw new ValidationError(`${what}'s reason must be ${max} characters or fewer (got ${reason.length})`);
-  }
-  if (PLAIN_TEXT_CONTROL_CHARS.test(reason)) throw new ValidationError(`${what}'s reason must be plain text`);
-  return reason;
-}
+// The required-reason check lives with the module's other input validation (input.ts);
+// settle-issue.ts and lifecycle.ts import it from there too.
+import { requiredReason } from "./input.js";
 
 /** The one key of `act` that names the act, refused unless exactly one of `keys` is given. */
 export function actKey<K extends string>(act: unknown, keys: readonly K[], what: string): K {

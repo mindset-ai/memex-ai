@@ -78,17 +78,17 @@ import {
 } from "./write-context.js";
 
 /** What a section write did, named in the history row (never its text). */
-export type NeedEditAction = "added" | "edited" | "retitled" | "deleted" | "restored" | "split";
+type NeedEditAction = "added" | "edited" | "retitled" | "deleted" | "restored" | "split";
 
 /** The parent documents row, as the section write has already read it. */
-export interface NeedDoc {
+interface NeedDoc {
   readonly id: string;
   readonly docType: string;
   readonly handle: string;
 }
 
 /** What the write records, decided under the milestone's lock. */
-export interface NeedEdit {
+interface NeedEdit {
   /** The need_edited rows for these sections, or [] (not a milestone, or in Plan). */
   events(sections: readonly Pick<DocSection, "id" | "title" | "sectionType">[], action: NeedEditAction): MilestoneEventInsert[];
 }

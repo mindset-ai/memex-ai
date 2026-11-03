@@ -311,6 +311,7 @@ export { NON_TIMELINE_ENTITIES, isNonTimelineEntity } from './timeline-entities.
 // spec-590: the milestone caps and refusal codes the server enforces and the UI maps.
 export {
   MILESTONE_ARCHIVE_ROUTE_CODE,
+  MILESTONE_NO_VERSIONS_CODE,
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   MILESTONE_MOVE_REASON_MAX,
   MILESTONE_ORDER_MAX,
