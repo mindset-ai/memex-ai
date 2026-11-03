@@ -186,9 +186,10 @@ export function eventText(e: MilestoneHistoryEvent): string {
       return `${removedAcOf(e)} was removed`;
     case 'need_edited':
       return `Need edited: ${needSectionOf(e)}`;
-    // spec-599 t-4 gives the restore its full words.
+    // spec-599 dec-5: restored in the stage it was archived in (to_value.stage); the reason
+    // shows on the entry's own line.
     case 'restored':
-      return 'Milestone restored';
+      return `Milestone restored in ${describe(e.toValue)}`;
     default: {
       // Every kind has a case above (tsc refuses a new one without); a kind the server adds
       // before this client knows it reads as its own words, never as a change of nothing.

@@ -570,7 +570,9 @@ milestonesRouter.delete("/:handle/acs/:ac/acceptance", async (c) => {
 // 400 AC_REMOVAL_NEEDS_REASON_CODE, which is also what keeps the act a person's (the
 // service refuses every channel but rest_ui once started). An AC already removed is 409
 // AC_ALREADY_REMOVED_CODE and a Done milestone 409 MILESTONE_DONE_CODE, passed through as
-// the sibling AC routes pass theirs; an archived or unknown milestone or AC is the plain 404.
+// the sibling AC routes pass theirs. An archived milestone is 400 MILESTONE_ARCHIVED_CODE
+// ("ms-N is archived. Restore it to change it.", spec-599 ac-17); an unknown milestone or AC
+// is the plain 404.
 milestonesRouter.post("/:handle/acs/:ac/removal", async (c) => {
   const memexId = await writableMilestonesMemex(c);
   const seq = acSeqParam(c);

@@ -20,6 +20,9 @@ import { documentTags, documents, milestoneAcs, milestoneEvents } from "../../db
 import type { RequestCtx } from "../mutate.js";
 import { ConflictError } from "../../types/errors.js";
 import { setMilestoneAcAcceptance } from "./acceptance.js";
+import { addMilestoneAc } from "./acs.js";
+import { removeMilestoneAc } from "./remove-ac.js";
+import { changeMilestoneStage } from "./stage.js";
 import { cleanupMilestoneFixtures, seedMilestoneMemex, type MilestoneFixtureMemex } from "./__test__/fixtures.js";
 import {
   markDoneThroughStageMachine,
@@ -122,5 +125,21 @@ describe("accepting a milestone AC, by stage (issue-1)", () => {
       expect(err, change.kind).toBeInstanceOf(ConflictError);
       expect(err.code).toBe(MILESTONE_DONE_CODE);
     }
+  });
+
+  it("refuses a REMOVED AC on a Done milestone as Done, as remove-ac does (Done is checked first)", async () => {
+    tagAc(AC19);
+    const ms = await seedAcceptanceMilestone(fx, "done-removed");
+    const extra = await addMilestoneAc(ctx, fx.memexId, ms.handle, "Refunds arrive in a day");
+    await startAcceptanceMilestone(fx, ms);
+    await removeMilestoneAc(ctx, fx.memexId, ms.handle, extra.seq, { reason: "Out of scope" });
+    await changeMilestoneStage(ctx, fx.memexId, ms.handle, "sign_off");
+    await db
+      .update(documents)
+      .set({ status: "done", statusChangedAt: new Date() })
+      .where(sql`${documents.id} IN (SELECT ${documentTags.docId} FROM ${documentTags} WHERE ${documentTags.tagId} = ${ms.tagId})`);
+    await markDoneThroughStageMachine(fx, ms);
+    const err = await refusal(setMilestoneAcAcceptance(ctx, fx.memexId, ms.handle, extra.seq, { kind: "accept" }));
+    expect(err.code).toBe(MILESTONE_DONE_CODE);
   });
 });

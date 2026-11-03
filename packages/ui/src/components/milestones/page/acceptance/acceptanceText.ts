@@ -10,6 +10,7 @@ import {
   AC_NOT_ACCEPTED_CODE,
   MILESTONE_DONE_CODE,
 } from '../../../../api/milestones';
+import { MILESTONE_ARCHIVED_CODE } from '@memex/shared';
 import { ApiError } from '../../../../api/errors';
 import { messageOf } from '../messageOf';
 
@@ -36,13 +37,14 @@ export function overCap(text: string, max: number, what: string): string | null 
 }
 
 // A refusal that means the page is behind what the server holds: someone else accepted,
-// withdrew or (spec-608) removed the AC first, or the milestone went Done. Shown as said,
-// and the page reloads. The one rule every milestone-AC act reads (std-50).
+// withdrew or (spec-608) removed the AC first, or the milestone went Done or (spec-599) was
+// archived. Shown as said, and the page reloads. The one rule every milestone-AC act reads (std-50).
 const STALE_CODES: ReadonlySet<string> = new Set([
   AC_ALREADY_ACCEPTED_CODE,
   AC_NOT_ACCEPTED_CODE,
   AC_ALREADY_REMOVED_CODE,
   MILESTONE_DONE_CODE,
+  MILESTONE_ARCHIVED_CODE,
 ]);
 
 export interface Refusal {

@@ -168,8 +168,10 @@ export async function setMilestoneAcAcceptance(
       () =>
         db.transaction(async (tx): Promise<MilestoneAcAcceptance> => {
           const m = await lockMilestone(tx, memexId, handle);
-          const ac = await findMilestoneAc(tx, memexId, m, acSeq);
+          // Done first, before the AC is looked up, so a removed AC on a Done milestone is
+          // refused as Done (MILESTONE_DONE_CODE), as remove-ac.ts refuses it.
           assertNotDone(m, "its ACs' acceptance");
+          const ac = await findMilestoneAc(tx, memexId, m, acSeq);
           // spec-608 t-1: read under the row lock, so a Start racing this write is seen.
           // No unlocked pre-read of the stage exists to hoist this above.
           if (m.stage === "plan") {
