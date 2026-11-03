@@ -195,6 +195,9 @@ describe("spec-599 ac-6, ac-10, ac-21: an agent archives and restores a mileston
     const restored = expectOk(await call(fx.member.id, "milestone", { verb: "restore", ref: ms.ref, reason: "Merger is off" }));
     expect(restored.startsWith(`ref: ${ms.ref} restored`), restored).toBe(true);
     expect(restored).toContain("In progress");
+    // The history names the restore and its stage in words, never "restored: — → —".
+    const history = expectOk(await call(fx.actor.id, "get", { ref: ms.ref, view: "history" }));
+    expect(history).toContain(`restored in In progress · by ${fx.member.name} (mcp) · reason: "Merger is off"`);
     expect(await archivedAt(fx.memexId, ms.id)).toBeNull();
     const rows = await runWithMemexId(fx.memexId, async () =>
       db

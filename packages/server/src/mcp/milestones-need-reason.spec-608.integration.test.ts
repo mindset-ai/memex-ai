@@ -220,6 +220,17 @@ describe("spec-608 ac-6: milestone(verb: 'reason') answers a need edit by its se
     expect((await pending(ms)).map((p) => p.section?.id)).toEqual([s.id]);
   });
 
+  it("the history view names each need edit by its section and what was done, never its text", async () => {
+    tagAc(AC(11));
+    const ms = await started();
+    await editedSection(ms, "Who it's for");
+    const t = expectOk(await call(fx.actor.id, "get", { ref: ms.ref, view: "history" }));
+    expect(t).toContain(`need section "Who it's for" added`);
+    expect(t).toContain(`need section "Who it's for" edited`);
+    expect(t).not.toContain("Two.");
+    expect(t).not.toMatch(/need edited: /);
+  });
+
   it("a Spec with nothing pending is told that a need edit is answered by its section", async () => {
     tagAc(AC(6));
     const ms = await started();

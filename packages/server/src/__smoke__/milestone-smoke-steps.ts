@@ -275,19 +275,24 @@ export function removeAcReplyProblems(text: string, acRef: string, statement: st
   return problems;
 }
 
+/** The count in `get`'s "Removed milestone ACs (n), …" header; 0 when the read has none. */
+export function removedAcCountOf(getText: string): number {
+  const m = /^Removed milestone ACs \((\d+)\), not counted/m.exec(getText);
+  return m ? Number(m[1]) : 0;
+}
+
 /**
- * What is wrong with `get` on the milestone after `acRef` was removed, or []: the AC is
- * listed under "Removed milestone ACs (n), not counted:" as `[removed]`, and no longer as
- * an active AC.
+ * What is wrong with `get` on the milestone after `acRef` was removed, or []: the removed
+ * count rose by one from the read before, and `acRef` is no longer an active AC. It never
+ * looks for the AC's own line: the read names only the newest removals, and removals grow
+ * by one per deploy (std-39 cl-4), so a line search would depend on how many came before.
  */
-export function removedAcProblems(getText: string, acRef: string, statement: string): string[] {
-  const lines = getText.split("\n");
+export function removedAcProblems(beforeText: string, afterText: string, acRef: string): string[] {
   const problems: string[] = [];
-  const head = lines.findIndex((l) => /^Removed milestone ACs \(\d+\), not counted:$/.test(l));
-  if (head < 0) problems.push('the read has no "Removed milestone ACs" block');
-  const removed = lines.findIndex((l) => l.startsWith(`- ref: ${acRef} [removed] "${statement}" · `));
-  if (removed < 0 || removed < head) problems.push(`the Removed block does not list ${acRef}`);
-  if (lines.some((l) => l.startsWith(`- ref: ${acRef} [active]`))) problems.push(`${acRef} is still listed as active`);
+  const before = removedAcCountOf(beforeText);
+  const after = removedAcCountOf(afterText);
+  if (after !== before + 1) problems.push(`the removed count went ${before} → ${after}, not up by one`);
+  if (afterText.split("\n").some((l) => l.startsWith(`- ref: ${acRef} [active]`))) problems.push(`${acRef} is still listed as active`);
   return problems;
 }
 

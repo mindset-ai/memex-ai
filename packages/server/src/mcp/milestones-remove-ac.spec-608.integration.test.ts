@@ -169,7 +169,26 @@ describe("spec-608 ac-14, ac-5: an agent removes a milestone AC in Plan", () => 
     // The read shows it apart, counted nowhere.
     const got = expectOk(await call(fx.actor.id, "get", { ref: ms.ref }));
     expect(got).toContain("Milestone ACs (0)");
-    expect(got).toContain("Removed milestone ACs (1), not counted:");
+    expect(got).toContain("Removed milestone ACs (1), not counted, newest first:");
+  });
+
+  it("get names the 20 newest removed ACs and counts the rest (std-39 cl-4: removals only grow)", async () => {
+    tagAc(AC(14));
+    const ms = await milestoneWithAc("plan");
+    const removedSeqs: number[] = [ms.seq];
+    await removeMilestoneAc(page, fx.memexId, ms.handle, ms.seq, {});
+    for (let i = 0; i < 21; i += 1) {
+      const ac = await addMilestoneAc(page, fx.memexId, ms.handle, `Removable ${i}`);
+      await removeMilestoneAc(page, fx.memexId, ms.handle, ac.seq, {});
+      removedSeqs.push(ac.seq);
+    }
+    const got = expectOk(await call(fx.actor.id, "get", { ref: ms.ref }));
+    expect(got).toContain("Removed milestone ACs (22), not counted, newest first:");
+    const named = got.split("\n").filter((l) => l.includes("[removed]"));
+    expect(named).toHaveLength(20);
+    expect(named[0]).toContain(ms.acRef(removedSeqs.at(-1)!));
+    expect(got).toContain("… 2 more removed, not shown; each still reads by its ref.");
+    expect(got).not.toContain(`${ms.acRef(ms.seq)} [removed]`);
   });
 
   it("a reason given in Plan is kept on the record and echoed in the reply as one quoted line", async () => {

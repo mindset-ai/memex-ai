@@ -105,9 +105,10 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(`authed milestone remove-ac and need smoke @ $
     const acRef = addedAcRef(added, ref, SMOKE_REMOVABLE_AC_STATEMENT);
     expect(acRef, added).not.toBeNull();
 
+    const before = await mcpText("get", { ref });
     const removed = await mcpText("milestone", { verb: "remove-ac", ref: acRef });
     expect(removeAcReplyProblems(removed, acRef!, SMOKE_REMOVABLE_AC_STATEMENT)).toEqual([]);
-    expect(removedAcProblems(await mcpText("get", { ref }), acRef!, SMOKE_REMOVABLE_AC_STATEMENT)).toEqual([]);
+    expect(removedAcProblems(before, await mcpText("get", { ref }), acRef!)).toEqual([]);
   });
 
   it("a need section edited after Start needs a reason; milestone(verb: 'reason', section) clears it (spec-608)", async (ctx) => {

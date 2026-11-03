@@ -47,6 +47,7 @@ import {
   nextNeedText,
   pendingCountOf,
   removeAcReplyProblems,
+  removedAcCountOf,
   removedAcProblems,
 } from "../__smoke__/milestone-smoke-steps.js";
 
@@ -115,9 +116,10 @@ async function runRemoveSteps(ref: string): Promise<string> {
   const added = await mcpText("milestone", { verb: "ac", ref, statement: SMOKE_REMOVABLE_AC_STATEMENT });
   const acRef = addedAcRef(added, ref, SMOKE_REMOVABLE_AC_STATEMENT);
   expect(acRef, added).not.toBeNull();
+  const before = await mcpText("get", { ref });
   const removed = await mcpText("milestone", { verb: "remove-ac", ref: acRef });
   expect(removeAcReplyProblems(removed, acRef!, SMOKE_REMOVABLE_AC_STATEMENT)).toEqual([]);
-  expect(removedAcProblems(await mcpText("get", { ref }), acRef!, SMOKE_REMOVABLE_AC_STATEMENT)).toEqual([]);
+  expect(removedAcProblems(before, await mcpText("get", { ref }), acRef!)).toEqual([]);
   return acRef!;
 }
 
@@ -235,10 +237,17 @@ describe("spec-608 milestone smoke steps say what is wrong", () => {
     expect(removeAcReplyProblems("Removing a milestone AC after the milestone has started is done by a person …", ac, st)).toHaveLength(2);
   });
 
-  it("the read after removal: no Removed block, or still active", () => {
-    const removed = `Milestone ACs (1); …\n- ref: ${ms}/acs/ac-1 [active] "x" · Open\nRemoved milestone ACs (1), not counted:\n- ref: ${ac} [removed] "${st}" · ac-7 · Removed 2 Nov 2026 by Smoke Owner`;
-    expect(removedAcProblems(removed, ac, st)).toEqual([]);
-    expect(removedAcProblems(`Milestone ACs (1); …\n- ref: ${ac} [active] "${st}" · Open`, ac, st)).toHaveLength(3);
+  it("the read after removal: the removed count up by one and the AC no longer active, never its own line", () => {
+    const active = `Milestone ACs (1); …\n- ref: ${ac} [active] "${st}" · Open`;
+    const head = (n: number) => `Removed milestone ACs (${n}), not counted, newest first:`;
+    const after = (n: number) => `Milestone ACs (1); …\n- ref: ${ms}/acs/ac-1 [active] "x" · Open\n${head(n)}\n- ref: ${ms}/acs/ac-6 [removed] "${st}" · …`;
+    // The first removal; then the 31st, whose own line is not among the 20 named.
+    expect(removedAcProblems(active, after(1), ac)).toEqual([]);
+    expect(removedAcProblems(after(30), after(31), ac)).toEqual([]);
+    expect(removedAcCountOf(after(31))).toBe(31);
+    expect(removedAcCountOf(active)).toBe(0);
+    expect(removedAcProblems(after(30), after(30), ac)).toEqual(["the removed count went 30 → 30, not up by one"]);
+    expect(removedAcProblems(active, active, ac)).toHaveLength(2);
   });
 
   it("the need section and the next text", () => {

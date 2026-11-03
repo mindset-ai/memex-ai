@@ -322,6 +322,18 @@ function eventDetail(slugs: Slugs, e: MilestoneHistoryEvent): string {
       return "started; the original plan was recorded";
     case "archived":
       return "archived";
+    // spec-608 dec-4: a need section written after Start, by its title as recorded and what
+    // was done to it; never its text (the row holds none).
+    case "need_edited": {
+      const v = (e.toValue ?? {}) as { title?: unknown; action?: unknown };
+      const title = typeof v.title === "string" ? quoted(v.title) : "(untitled)";
+      return `need section ${title} ${typeof v.action === "string" ? oneLine(v.action) : "edited"}`;
+    }
+    // spec-599 dec-5: restored in the stage it was archived in.
+    case "restored": {
+      const stage = (e.toValue as { stage?: unknown } | null)?.stage;
+      return `restored in ${typeof stage === "string" ? stageLabel(stage as MilestoneStage) : "its stage"}`;
+    }
     default:
       return `${e.kind.replace(/_/g, " ")}: ${describe(e.fromValue)} → ${describe(e.toValue)}`;
   }
@@ -396,6 +408,27 @@ function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
 function removedAcLine(slugs: Slugs, handle: string, ac: MilestoneRemovedAcView): string {
   const ref = buildChildRef(slugs, { docType: "milestone", handle }, { type: "acs", seq: ac.seq });
   return `- ref: ${ref} [removed] "${ac.statement}" · ${oneLine(ac.text)}`;
+}
+
+/** How many removed ACs get ms-N names, newest first; the rest are counted (std-39 cl-4). */
+const REMOVED_NAMED_MAX = 20;
+
+/**
+ * spec-608 dec-2: the removed ACs apart, counted nowhere (the page's "Removed (n)" group).
+ * Removals only accumulate (a post-deploy smoke adds one per deploy), so the read names the
+ * REMOVED_NAMED_MAX newest and counts the rest, as the "Needs a reason" block does.
+ */
+function removedAcLines(slugs: Slugs, m: MilestoneDetail): string[] {
+  if (m.removedAcs.length === 0) return [];
+  const newest = [...m.removedAcs]
+    .sort((a, b) => new Date(b.removedAt).getTime() - new Date(a.removedAt).getTime() || b.seq - a.seq)
+    .slice(0, REMOVED_NAMED_MAX);
+  const more = m.removedAcs.length - newest.length;
+  return [
+    `Removed milestone ACs (${m.removedAcs.length}), not counted, newest first:`,
+    ...newest.map((ac) => removedAcLine(slugs, m.handle, ac)),
+    ...(more > 0 ? [`… ${more} more removed, not shown; each still reads by its ref.`] : []),
+  ];
 }
 
 /** How much of one need section get on ms-N carries before pointing at the section's
@@ -684,12 +717,7 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
     `Milestone ACs (${m.acs.length}); accepting or withdrawing one: ${PEOPLE_ONLY}.`,
     ...m.acs.map((ac) => acLine(slugs, m.handle, ac)),
     // spec-608 dec-2: removed ACs apart, counted nowhere (the page's "Removed (n)" group).
-    ...(m.removedAcs.length > 0
-      ? [
-          `Removed milestone ACs (${m.removedAcs.length}), not counted:`,
-          ...m.removedAcs.map((ac) => removedAcLine(slugs, m.handle, ac)),
-        ]
-      : []),
+    ...removedAcLines(slugs, m),
     `References (${m.references.length}):`,
     ...referenceLines(m),
     `Need (${m.sections.length} sections):`,
