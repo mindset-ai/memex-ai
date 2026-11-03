@@ -130,7 +130,8 @@ describe("ac-8: tag_delete over MCP", () => {
     expect(r.isError, text(r)).toBe(true);
     expect(text(r)).toContain("2 Specs carry it");
     expect(text(r)).toContain("Archive it instead");
-    expect(text(r)).toContain(`Next step: archive "area::${value}" with the tag tool's archive verb.`);
+    // spec-599 t-3: the next step names the verb now that it exists.
+    expect(text(r)).toContain(`Next step: tag(verb: "archive", tag: "area::${value}").`);
     const links = await runWithMemexId(fx.memexId, async () =>
       db.select().from(documentTags).where(eq(documentTags.tagId, id)),
     );
