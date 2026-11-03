@@ -32,6 +32,7 @@ import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { resolveReadableMemexId } from "./shared.js";
 import { ValidationError } from "../types/errors.js";
 import {
+  loadMemexSlugs,
   searchMemex,
   resolveJumpTo,
   resolveAssignedSpecs,
@@ -151,12 +152,25 @@ search.get("/", async (c) => {
   // spec-590 t-29 (ac-52): searchMemex resolves numbers too, with the same lookup as
   // jumpTo. Every doc it would find is already in jumpTo, so `numberLane: false` skips
   // those lookups rather than run them twice and drop the result (std-39).
-  const jumpToHits = await resolveJumpTo(memexId, query);
+  //
+  // spec-522 dec-5: resolve the namespace/memex slugs ONCE here and hand them to
+  // every lane. Each lane used to load the same single row independently — two
+  // identical queries per ⌘K request, three for an `@name` query.
+  // `withOpenComments` is deliberately NOT set: the palette never renders the
+  // indicator, so this path no longer pays a grouped comment query per search.
+  const slugs = await loadMemexSlugs(memexId);
+  if (!slugs) {
+    // The memex row vanished between the resolver and here — every lane would
+    // return empty anyway, so answer with the empty envelope.
+    return c.json({ jumpTo: [], assigned: [], content: [] });
+  }
+  const jumpToHits = await resolveJumpTo(memexId, query, slugs);
   const hits = await searchMemex(memexId, query, {
     kind,
     limit,
     excludeDocIds: jumpToHits.map((h) => h.id),
     numberLane: false,
+    slugs,
   });
 
   // spec-64 t-2 (ac-19): the `assigned` lane is populated ONLY for an `@<name>`
@@ -177,6 +191,7 @@ search.get("/", async (c) => {
       assignedHits = await resolveAssignedSpecs(
         memexId,
         members.map((m) => m.userId),
+        slugs,
       );
     }
   }

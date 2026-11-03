@@ -25,6 +25,7 @@ export declare function planLanes(): Lane[];
 export declare function busyProcesses(psOutput: string): Record<string, number>;
 export declare function preflight(opts: { load: number; cpus: number; psOutput: string | null; force: boolean }): Gate;
 export declare function parseArgs(argv: readonly string[]): { args?: Record<string, string | boolean>; error?: string };
+export declare function runAll(commands: readonly string[]): string;
 export declare function median(xs: readonly unknown[]): number | null;
 export declare function renderSummary(results: {
   machine: Record<string, unknown> & { forced?: string[] | null };
