@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-592 t-9 — a pause and an unpause on the page's history ledger (Design & UX §
 // Pausing a milestone, "History"; ac-26 page half): "Paused by <name>: <reason> · with
 // spec-433, spec-434" and "Unpaused by <name>: <reason>". The person behind the act is

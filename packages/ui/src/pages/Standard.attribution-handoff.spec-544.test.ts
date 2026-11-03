@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-544 dec-5 / ac-20 — the Standards surface carries a coding-agent handoff,
 // and the prose for it lives in the Scaffold.
 //

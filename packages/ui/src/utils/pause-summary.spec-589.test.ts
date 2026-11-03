@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-589 t-9 (ac-11) — the one "Paused by {name} on {date}: {reason}" line, shared by
 // the Spec page banner (full reason) and the board card's tooltip (t-8, truncated), so
 // the two never disagree. Wording matches the agent header line (dec-5) for the

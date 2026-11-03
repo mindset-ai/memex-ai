@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-484 t-1 (dec-1) — the public shared-document read decodes its titles too, so a
 // shared Spec renders "Architecture & Security", never the raw "&amp;".
 //

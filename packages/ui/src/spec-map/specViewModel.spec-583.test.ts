@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-583 t-8 (ac-23) — a criterion revised IN PLACE draws no supersession edge on the
 // Spec map: no self-loop, no edge to another criterion.
 //

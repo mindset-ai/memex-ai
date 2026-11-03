@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { getHiddenFeatures, isFeatureHidden } from './featureFlags';
 import type { SessionPayload } from '../api/client';

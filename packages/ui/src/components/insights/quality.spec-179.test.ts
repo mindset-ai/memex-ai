@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-179 — static quality gates for the charting stack (ac-6, ac-8, ac-4).
 //
 // These assert the OBSERVABLE halves of the quality ACs from source + manifest:

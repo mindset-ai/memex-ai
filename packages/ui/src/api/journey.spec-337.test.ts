@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-337 — the UI journey-state client's JourneyMilestones shape (read as
 // JourneyState.journeyMilestones since spec-582 dec-1) exposes planGrounded, so the
 // rail orbs + the progress % can read the codebase-grounding signal for the 'Specs

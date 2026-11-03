@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-123 t-4 (dec-6): the four walkthrough affordances moved out of the
 // top-bar headerActions into the chat OpeningTurn; the phase pill + utilities
 // stay. Asserted at the source level (an introspection-shaped test, per the

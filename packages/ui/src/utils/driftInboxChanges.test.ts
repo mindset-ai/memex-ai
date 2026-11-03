@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { DriftInboxItem } from '../api/drift';

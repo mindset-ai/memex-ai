@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-578 ac-36 (journeys half) — every user-facing flow of the new design has a std-28
 // e2e journey, for as long as both designs exist. The old design's flows are the whole
 // existing suite, which runs with the switch off (its default).

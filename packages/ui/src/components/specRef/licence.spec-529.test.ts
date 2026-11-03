@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-529 (ac-13, dec-5) — this feature is fair-code core, and the file path is
 // the licence marker in this repo, so the classification is checkable rather than
 // merely stated.
