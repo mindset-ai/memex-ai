@@ -16,7 +16,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { MILESTONE_ARCHIVED_CODE, MILESTONE_DONE_CODE, SCOPE_REASON_EXISTS_CODE, type DoneRecord } from "@memex/shared";
 import { db, runWithMemexId, sqlClient } from "../../db/connection.js";
