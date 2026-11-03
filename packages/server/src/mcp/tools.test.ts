@@ -433,9 +433,9 @@ describe("MCP Server registration", () => {
   // semantic meaning changes (e.g. if "code-touching decision" gets re-named).
   it("MEMEX_AGENT_INSTRUCTIONS contains the code-grounding directive", () => {
     expect(MEMEX_AGENT_INSTRUCTIONS).toContain(
-      "Read the source a code-touching decision names before resolving it",
+      "**Decisions that touch code** are resolved against the source they name",
     );
-    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("don't lean on CLAUDE.md");
+    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("not against CLAUDE.md");
   });
 
   // t-3: description must surface the (docId, sectionType) uniqueness constraint
