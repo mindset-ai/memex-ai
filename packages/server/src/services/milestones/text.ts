@@ -331,6 +331,29 @@ export function milestonePauseText(pause: { at: Date; byName: string | null; rea
   return `Paused ${formatShortDate(pause.at, now)}${by}${why}`;
 }
 
+/**
+ * spec-599 dec-4: an archived milestone's line, "Archived 14 Oct by <name>: <reason>" (the
+ * banner on its page and its row in the Archived view). The year only outside `now`'s UTC
+ * year; "by <name>" only when a name is recorded, ": <reason>" only when a reason is (a
+ * milestone archived before spec-599 may have none).
+ */
+export function milestoneArchiveText(archive: { at: Date; byName: string | null; reason: string | null }, now: Date): string {
+  const by = archive.byName ? ` by ${archive.byName}` : "";
+  const why = archive.reason ? `: ${archive.reason}` : "";
+  return `Archived ${formatShortDate(archive.at, now)}${by}${why}`;
+}
+
+/**
+ * spec-599 dec-4: the Target tile of a milestone archived while started, "Archived 3 days
+ * before target" / "Archived 1 day after target" / "Archived on its target date", in whole
+ * UTC calendar days (spec-590 dec-6), as doneHeadline words a delivery.
+ */
+export function archivedAgainstTargetText(targetDate: string, archivedAt: Date): string {
+  const d = daysToTarget(targetDate, archivedAt);
+  if (d === 0) return "Archived on its target date";
+  return `Archived ${plural(Math.abs(d), "day", "days")} ${d > 0 ? "before" : "after"} target`;
+}
+
 export type OutOfScopeKind = "wont_do" | "archived" | "moved" | "removed";
 
 /**
@@ -448,6 +471,17 @@ export function earlierEvidenceText(n: number): string {
   return `${plural(n, "earlier note", "earlier notes")} not shown`;
 }
 
+/**
+ * spec-608 dec-2: a removed AC's sub-line, "ac-N · Removed 2 Nov 2026 by <name>: <reason>".
+ * The name is left out when the remover is not recorded, the reason when none was given (a
+ * removal in Plan). The reason is plain text, shown as given (never parsed).
+ */
+export function removedAcText(a: { seq: number; removedAt: Date; removedByName: string | null; removalReason: string | null }): string {
+  const by = a.removedByName ? ` by ${a.removedByName}` : "";
+  const why = a.removalReason ? `: ${a.removalReason}` : "";
+  return `ac-${a.seq} · Removed ${formatInstantDate(a.removedAt)}${by}${why}`;
+}
+
 /** The exception line on an AC accepted with one. */
 export function exceptionText(exception: string | null): string | null {
   return exception ? `Exception: ${exception}` : null;
@@ -562,13 +596,33 @@ function issuesRow(r: DoneRecord): string[] {
 }
 
 function acceptanceRow(r: DoneRecord): string[] {
-  if (r.acs.length === 0) return ["No milestone ACs"];
-  return r.acs.map((a) => {
-    const label = acceptanceLabel(a.exception ? "accepted_with_exception" : "accepted");
-    const by = a.acceptedBy ? ` by ${a.acceptedBy}` : "";
-    const exception = a.exception ? `: ${a.exception}` : "";
-    return `ac-${a.seq}: ${a.statement} · ${label}${by}, ${formatInstantDate(new Date(a.acceptedAt))}${exception}`;
-  });
+  const accepted =
+    r.acs.length === 0
+      ? ["No milestone ACs"]
+      : r.acs.map((a) => {
+          const label = acceptanceLabel(a.exception ? "accepted_with_exception" : "accepted");
+          const by = a.acceptedBy ? ` by ${a.acceptedBy}` : "";
+          const exception = a.exception ? `: ${a.exception}` : "";
+          return `ac-${a.seq}: ${a.statement} · ${label}${by}, ${formatInstantDate(new Date(a.acceptedAt))}${exception}`;
+        });
+  return [...accepted, ...removedAcsLines(r)];
+}
+
+/**
+ * spec-608 dec-2: "n removed", then each removed AC with its words, who, when and why. Nothing
+ * when none was removed, or for a record frozen before spec-608 (no removedAcs key).
+ */
+function removedAcsLines(r: DoneRecord): string[] {
+  const removed = r.removedAcs ?? [];
+  if (removed.length === 0) return [];
+  return [
+    `${removed.length} removed`,
+    ...removed.map((a) => {
+      const by = a.removedBy ? ` by ${a.removedBy}` : "";
+      const why = a.reason ? `: ${a.reason}` : "";
+      return `ac-${a.seq}: ${a.statement} · Removed ${formatInstantDate(new Date(a.removedAt))}${by}${why}`;
+    }),
+  ];
 }
 
 /** spec-590 dec-2's words for the Specs Done before Start, named; nothing when there are none. */

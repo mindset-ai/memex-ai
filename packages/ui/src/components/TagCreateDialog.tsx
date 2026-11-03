@@ -15,6 +15,7 @@ import {
   parseTagString,
   formatTagString,
   findCiDuplicate,
+  ARCHIVED_NAME_RESERVED,
 } from './TagDialogShell';
 
 interface TagLike {
@@ -24,32 +25,41 @@ interface TagLike {
 }
 
 interface TagCreateDialogProps {
-  /** The current catalogue — drives the case-insensitive duplicate pre-check. */
+  /** The live catalogue — drives the case-insensitive duplicate pre-check. */
   existingTags: readonly TagLike[];
+  /** The archived tags, whose names stay reserved (spec-599 dec-2). */
+  archivedTags: readonly TagLike[];
   /** Mint the tag. Rejects (with the server's plain reason) to keep the dialog open. */
   onCreate: (input: { scope: string | null; value: string }) => Promise<void>;
   onClose: () => void;
 }
 
-export function TagCreateDialog({ existingTags, onCreate, onClose }: TagCreateDialogProps) {
+export function TagCreateDialog({ existingTags, archivedTags, onCreate, onClose }: TagCreateDialogProps) {
   const [raw, setRaw] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseTagString(raw), [raw]);
 
-  // The duplicate block is the ONLY guard on create (ac-29). Computed client-side
+  // The duplicate block is the create guard (ac-29), beside spec-599's reserved name. Computed client-side
   // so the confirm disables before a round-trip; the server enforces it too.
   const duplicate = useMemo(
     () => (parsed.value ? findCiDuplicate(existingTags, parsed) : null),
     [existingTags, parsed],
   );
 
+  const reserved = useMemo(
+    () => (parsed.value && !duplicate ? findCiDuplicate(archivedTags, parsed) : null),
+    [archivedTags, parsed, duplicate],
+  );
+
   const blockReason = duplicate
     ? `A tag named "${formatTagString(duplicate)}" already exists`
-    : serverError;
+    : reserved
+      ? ARCHIVED_NAME_RESERVED
+      : serverError;
 
-  const canConfirm = parsed.value.length > 0 && !duplicate && !serverError && !submitting;
+  const canConfirm = parsed.value.length > 0 && !duplicate && !reserved && !serverError && !submitting;
 
   async function handleConfirm() {
     if (!canConfirm) return;

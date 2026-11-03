@@ -117,7 +117,7 @@ const DELETE_AUDIT: readonly AuditRow[] = [
   { tool: "ac_discontinue_events", verb: "discontinue-events", effect: "hard",
     evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
   { tool: "tag_delete", verb: "delete", effect: "hard",
-    evidence: "services/tags.ts deleteTag → delete(tags); cascade drops every document_tags assignment" },
+    evidence: "services/tags.ts deleteTag → delete(tags), only for a tag no document carries (spec-599 dec-3)" },
   { tool: "decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
     recovery: "decision({ verb: 'update', status }) → restoreDecision" },
@@ -147,10 +147,19 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     evidence: "services/clauses.ts softDeleteClauseTx → status 'deleted', previousStatus captured, clause_refs dropped, cl-N frozen",
     recovery: "clause({ verb: 'restore' }) → restoreClause (status, position and clause_refs back)" },
   // spec-590 t-12: archive keeps the milestone (row, sections, ACs, history, the bound
-  // tag), so it is not destructive. No milestone path brings it back: unarchiving a
-  // milestone is not in spec-590, and no MCP verb exists for it.
-  { tool: "milestone", verb: "archive", effect: "soft-unrestorable",
-    evidence: "services/milestones/lifecycle.ts archiveMilestone → stamps documents.archived_at/reason/by and records an `archived` milestone_events row; nothing is deleted, the bound tag stays bound (dec-12)" },
+  // tag), so it is not destructive. spec-599 t-3 added its way back, milestone(verb: restore).
+  { tool: "milestone", verb: "archive", effect: "soft",
+    evidence: "services/milestones/lifecycle.ts archiveMilestone → stamps documents.archived_at/reason/by, archives the bound tag in the same transaction and records an `archived` milestone_events row; nothing is deleted (spec-599 dec-1)",
+    recovery: "milestone({ verb: 'restore' }) → restoreMilestone (the milestone and its tag, at the bottom of the ranking)" },
+  // spec-599 t-3: archiving a tag stamps tags.archived_at/by; every Spec keeps it.
+  { tool: "tag", verb: "archive", effect: "soft",
+    evidence: "services/tags.ts archiveTag → archiveOrRestoreTagWithin stamps tags.archived_at/archived_by_*; document_tags untouched, so every carrying Spec keeps it (spec-599 dec-1)",
+    recovery: "tag({ verb: 'restore' }) → restoreTag" },
+  // spec-608 t-5 (dec-1, dec-2): removing a milestone AC keeps the row, its words and its
+  // number, so it is not destructive. By design nothing brings it back (dec-2: its ac-N is
+  // never reused; a new AC is added instead), as archive above.
+  { tool: "milestone", verb: "remove-ac", effect: "soft-unrestorable",
+    evidence: "services/milestones/remove-ac.ts removeMilestoneAc → milestone_acs.status 'removed' + removed_at/by/reason (an accepted AC's acceptance cleared in the same UPDATE) and an `ac_removed` milestone_events row keeping the AC as it stood; nothing is deleted" },
 ];
 
 // Every OTHER mutating verb, declared additive: it creates, edits in place or
@@ -164,6 +173,8 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "create_doc:create",
   "tag:create",
   "tag:rename",
+  // spec-599 t-3: restore clears a tag's archive stamps; it removes nothing.
+  "tag:restore",
   "section:add",
   "section:update",
   "section:edit",
@@ -242,6 +253,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   // spec-593 t-4: services/milestones/scope-reason.ts fills a NULL reason on existing
   // milestone_events rows (a conditional UPDATE); nothing is deleted or inserted.
   "milestone:reason",
+  // spec-599 t-3: restore clears the archive stamps, restores the tag, re-keys the rank and
+  // appends restored / rank_changed rows; it removes nothing.
+  "milestone:restore",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {
@@ -340,8 +354,8 @@ describe("every delete is audited hard-vs-soft against its service (spec-511 ac-
   it("the open findings are exactly the two handed to t-12", () => {
     tagAc(SPEC_511_AC_9);
     // Both are closed: the section fold wired section(verb: restore), the clause fold
-    // clause(verb: restore). The one soft-unrestorable row, milestone:archive, is by
-    // design (spec-590 has no unarchive), not an open finding.
+    // clause(verb: restore). The one soft-unrestorable row, milestone:remove-ac (spec-608
+    // dec-2), is by design, not an open finding; milestone:archive is restorable since spec-599.
     expect(DELETE_AUDIT.filter((row) => row.openFinding).map((row) => `${row.tool}:${row.verb}`)).toEqual([]);
   });
 });

@@ -65,11 +65,11 @@ import {
   actKey,
   memberSpec,
   openDestination,
-  requiredReason,
   signOffMilestone,
   type MemberSpec,
 } from "./leftovers.js";
 import { assertFromMilestonePage } from "./ac-write-context.js";
+import { requiredReason } from "./input.js";
 import { ISSUE_PHASES } from "./stage-reads.js";
 import { assertMilestonesEnabled } from "./switch.js";
 import { eventRow, lockMilestone, resolveWriteActor, type WriteActor } from "./write-context.js";

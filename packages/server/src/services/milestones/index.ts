@@ -3,7 +3,10 @@
 // other modules import from here.
 //
 //   Writes (t-6): createMilestone, updateMilestone, addMilestoneAc, editMilestoneAc,
-//     startMilestone, rankMilestone, archiveMilestone. Each refuses with
+//     startMilestone, rankMilestone, archiveMilestone; spec-599 t-2 adds restoreMilestone
+//     (archive and restore each move the bound tag with the milestone, in one transaction,
+//     and both need a reason). Every write on an archived milestone is refused with
+//     MILESTONE_ARCHIVED_CODE ("ms-N is archived. Restore it to change it."). Each refuses with
 //     MILESTONES_DISABLED_MESSAGE while the switch is off, runs under the named
 //     Memex's tenant context itself (std-36), and records its history in the same
 //     transaction (dec-9). `milestone order` is t-9's, in its own file.
@@ -16,8 +19,14 @@
 //     tags.ts → index.ts import would turn into a cycle.
 //   Reads (t-7, reads.ts): listMilestones, getMilestone, listMilestoneHistory and their
 //     shapes; spec-591 t-6 adds getMilestoneList (the stage-filtered list with the Done
-//     count) and the Sign off / Done views on getMilestone; and the words surfaces render (text.ts): milestoneStartBlockers (the Start
-//     box's lines) and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//     count) and the Sign off / Done views on getMilestone; spec-599 t-2 adds
+//     listArchivedMilestones (the Archived view) and getMilestone's `archived` block; and
+//     the words surfaces render (text.ts): milestoneStartBlockers (the Start box's lines)
+//     and DONE_BEFORE_START_TEXT. One entry point for t-12 and t-13.
+//   Removing an AC (spec-608 t-3, remove-ac.ts): removeMilestoneAc keeps the row as
+//     `removed` with who, when and why; any channel in Plan, a person on the page with a
+//     reason after Start, refused once Done. Every read counts active ACs only; getMilestone
+//     carries the removed ones apart (removedAcs) for the page's "Removed (n)" group.
 //   Membership (t-13, membership.ts): findMilestone, addSpecToMilestone ("Move here" needs
 //     a reason, dec-15), cleanMoveReason (t-25 reuses it) and searchSpecsForMilestone.
 //     The generic archive / restore refusal (archive-guard.ts) is imported by
@@ -79,12 +88,15 @@ export {
 } from "./create.js";
 export { updateMilestone, type MilestoneField, type MilestoneUpdate, type MilestoneUpdated } from "./update.js";
 export { addMilestoneAc, editMilestoneAc, type MilestoneAcEdited, type MilestoneAcWritten } from "./acs.js";
+export { removeMilestoneAc, type MilestoneAcRemovalInput, type MilestoneAcRemoved } from "./remove-ac.js";
 export {
   archiveMilestone,
   rankMilestone,
+  restoreMilestone,
   startMilestone,
   type MilestoneArchived,
   type MilestoneRanked,
+  type MilestoneRestored,
   type MilestoneStarted,
   type RankTarget,
 } from "./lifecycle.js";
@@ -96,9 +108,12 @@ export {
   MILESTONE_HISTORY_PAGE_SIZE_MAX,
   getMilestone,
   getMilestoneList,
+  listArchivedMilestones,
   listMilestoneHistory,
   listMilestones,
+  type ArchivedMilestoneItem,
   type CoveringVerification,
+  type MilestoneArchive,
   type MilestoneAcCoveringSpec,
   type MilestoneAcEvidenceNote,
   type MilestoneDoneSummary,
@@ -112,6 +127,7 @@ export {
   type MilestoneSinceDone,
   type MilestoneTimeView,
   type MilestoneAcView,
+  type MilestoneRemovedAcView,
   type MilestoneDetail,
   type MilestoneHistoryEvent,
   type MilestoneHistoryPage,
@@ -182,6 +198,7 @@ export {
 } from "./pause.js";
 export {
   readBurnup,
+  type BurnupArchived,
   type BurnupChange,
   type BurnupChangeDay,
   type BurnupChangeKind,

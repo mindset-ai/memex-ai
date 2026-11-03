@@ -527,6 +527,7 @@ interface NameClashRow {
   existing_id: string;
   existing_scope: string | null;
   existing_value: string;
+  existing_archived: boolean;
   total: number;
 }
 
@@ -535,6 +536,7 @@ function nameClashQuery(memexId: string, group: string): SQL {
   return sql`
     SELECT b.id AS bound_id, b.scope AS bound_scope, b.value AS bound_value, d.handle AS milestone,
            t.id AS existing_id, t.scope AS existing_scope, t.value AS existing_value,
+           t.archived_at IS NOT NULL AS existing_archived,
            count(*) OVER ()::int AS total
     FROM milestones m
     JOIN tags b ON b.id = m.tag_id AND b.memex_id = m.memex_id
@@ -642,8 +644,11 @@ async function nameClashes(reader: Reader, memexId: string, group: string) {
       kind: "name_taken",
       message:
         `"${bound}" (milestone ${r.milestone}) would become "${tagLabel(group, r.bound_value)}", but ` +
-        `"${existing}" already exists${carried.total ? ` on ${plural(carried.total, "Spec")}` : ""}. ` +
-        `Rename or delete "${existing}" first.`,
+        `"${existing}" already exists${r.existing_archived ? " (archived)" : ""}` +
+        `${carried.total ? ` on ${plural(carried.total, "Spec")}` : ""}. ` +
+        // spec-599 dec-3: a tag Specs carry can't be deleted, and an archived tag still
+        // holds its name (dec-2), so archiving does not free it: rename it out of the way.
+        `Rename "${existing}" first${carried.total ? "" : ", or delete it"}.`,
       tags: [
         { id: r.bound_id, label: bound, milestone: r.milestone },
         { id: r.existing_id, label: existing, milestone: null },

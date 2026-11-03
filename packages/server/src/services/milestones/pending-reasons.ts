@@ -23,6 +23,13 @@
 //     can be added to (0176). A spec_restored takes part in the rule but never asks.
 //   - A row with a reason never asks: "Move here" always carries one, and a move to
 //     another Memex keeps spec-591's fixed "moved to another Memex" (dec-4, option a).
+// NEED EDITS (spec-608 dec-4). A need_edited row (need-edits.ts: a section of the need
+// added, edited, retitled, deleted, restored or split after Start) takes part per
+// (milestone, section) instead of per Spec, keyed on to_value's sectionId: the section's
+// LATEST need_edited row asks when it has no reason, so at most one is pending per section,
+// the latest edit nobody has explained; a reason on it clears the section, and a later
+// edit asks again. A need_edited row with a reason never asks. Edits have no direction,
+// so nothing cancels.
 // Before Start nothing asks (that is planning; Start records the original plan), and at
 // Done it stops; an archived milestone asks nothing, on every read alike. Owner and
 // assignee changes are not scope rows, so they never ask (dec-7).
@@ -56,8 +63,17 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
 
-/** The scope changes that can be pending: the kinds a reason can be added to later (0176). */
-export type PendingChangeKind = "spec_joined" | "spec_left" | "spec_archived";
+/**
+ * The changes that can be pending: the kinds a reason can be added to later (0176), and
+ * spec-608's need_edited (0178).
+ */
+export type PendingChangeKind = "spec_joined" | "spec_left" | "spec_archived" | "need_edited";
+
+/** The need section a need_edited change names, as recorded (its title at the edit). */
+export interface PendingSection {
+  id: string;
+  title: string;
+}
 
 /** One scope change that still needs a reason. */
 export interface PendingChange {
@@ -68,21 +84,32 @@ export interface PendingChange {
   eventId: string;
   milestoneId: string;
   kind: PendingChangeKind;
-  /** Null once the Spec's documents row is deleted (SET NULL); the handle still reads. */
+  /** Null once the Spec's documents row is deleted (SET NULL); the handle still reads. Null for a need edit. */
   specId: string | null;
+  /** "" for a need edit, which names a section instead. */
   specHandle: string;
+  /** spec-608: the section a need_edited change names; null for a Spec's change. */
+  section: PendingSection | null;
   /** The scope change's own actor snapshot and channel (std-32). */
   actorName: string | null;
   channel: string;
   createdAt: Date;
 }
 
+/** The kinds a Spec's own change can be pending as: every kind but a need edit. */
+export type SpecChangeKind = Exclude<PendingChangeKind, "need_edited">;
+
+/** A pending change of a Spec (never a need edit, which names no Spec). */
+export type SpecPendingChange = PendingChange & { kind: SpecChangeKind; section: null };
+
 /** One milestone where a Spec has a pending change (readPendingForSpec). */
 export interface PendingForSpec {
   milestoneId: string;
   milestoneHandle: string;
-  change: PendingChange;
+  change: SpecPendingChange;
 }
+
+const isSpecChange = (c: PendingChange): c is SpecPendingChange => c.kind !== "need_edited";
 
 /**
  * One scope row as the rule needs it: the slim projection the Milestones list counts over
@@ -90,9 +117,11 @@ export interface PendingForSpec {
  */
 export interface ScopeRuleRow {
   id: string;
-  kind: "spec_joined" | "spec_restored" | "spec_left" | "spec_archived";
+  kind: "spec_joined" | "spec_restored" | "spec_left" | "spec_archived" | "need_edited";
   specId: string | null;
   specHandle: string | null;
+  /** spec-608: a need_edited row's section (to_value's sectionId); null on a Spec's row. */
+  sectionId: string | null;
   hasReason: boolean;
   /** The join side of a move whose leave asks (see MOVE_JOIN). */
   moveJoin: boolean;
@@ -104,6 +133,8 @@ export interface ScopeRuleRow {
 export interface ScopeRow extends ScopeRuleRow {
   actorName: string | null;
   channel: string;
+  /** spec-608: a need_edited row's section title as recorded; null on a Spec's row. */
+  sectionTitle: string | null;
 }
 
 /** Which projection scopeRowsSql builds: the full one, or the list's slim one for counting. */
@@ -152,13 +183,15 @@ const COUNT_FIELDS = sql`
   'kind', pr_e.kind,
   'specId', pr_e.spec_id,
   'specHandle', pr_e.spec_handle,
+  'sectionId', CASE WHEN pr_e.kind = 'need_edited' THEN pr_e.to_value->>'sectionId' END,
   'hasReason', pr_e.reason IS NOT NULL,
   'moveJoin', ${MOVE_JOIN},
   'createdAt', pr_e.created_at`;
 
 const FULL_FIELDS = sql`${COUNT_FIELDS},
   'actorName', pr_e.actor_name,
-  'channel', pr_e.channel`;
+  'channel', pr_e.channel,
+  'sectionTitle', CASE WHEN pr_e.kind = 'need_edited' THEN pr_e.to_value->>'title' END`;
 
 /**
  * The input to the rule for ONE milestone: its scope rows since Start, as one json array
@@ -181,7 +214,7 @@ export function scopeRowsSql(
      WHERE ${m.stage} IN ('in_progress', 'sign_off') AND ${m.startedAt} IS NOT NULL AND ${m.archivedAt} IS NULL
        AND pr_e.memex_id = ${m.memexId} AND pr_e.milestone_id = ${m.milestoneId}
        AND pr_e.created_at > ${m.startedAt}
-       AND pr_e.kind IN ('spec_joined', 'spec_restored', 'spec_left', 'spec_archived')
+       AND pr_e.kind IN ('spec_joined', 'spec_restored', 'spec_left', 'spec_archived', 'need_edited')
        ${forSpec}`;
 }
 
@@ -189,7 +222,9 @@ export function scopeRowsSql(
 
 type Direction = "in" | "out";
 
-const DIRECTION: Record<ScopeRuleRow["kind"], Direction> = {
+type SpecKind = Exclude<ScopeRuleRow["kind"], "need_edited">;
+
+const DIRECTION: Record<SpecKind, Direction> = {
   spec_joined: "in",
   spec_restored: "in",
   spec_left: "out",
@@ -200,23 +235,35 @@ const ASKS: ReadonlySet<ScopeRuleRow["kind"]> = new Set(["spec_joined", "spec_le
 
 const opposite = (d: Direction): Direction => (d === "in" ? "out" : "in");
 
+const isNeedEdit = (r: ScopeRuleRow): boolean => r.kind === "need_edited";
+
+/** One section's need_edited rows on one milestone, oldest first: the latest, unless it has a reason. */
+function pendingOfSection<R extends ScopeRuleRow>(rows: readonly R[]): R | null {
+  const latest = rows.at(-1);
+  return latest && !latest.hasReason ? latest : null;
+}
+
+const direction = (r: ScopeRuleRow): Direction => DIRECTION[r.kind as SpecKind];
+
 /** One Spec's rows on one milestone, oldest first: its one pending row, or null. */
 function pendingOfSpec<R extends ScopeRuleRow>(rows: readonly R[]): R | null {
   const lastReasoned = rows.map((r) => r.hasReason).lastIndexOf(true);
   const run = rows.slice(lastReasoned + 1);
   const latest = run.at(-1);
   if (!latest) return null;
-  const before = lastReasoned >= 0 ? DIRECTION[rows[lastReasoned].kind] : opposite(DIRECTION[run[0].kind]);
-  if (DIRECTION[latest.kind] === before) return null;
+  const before = lastReasoned >= 0 ? direction(rows[lastReasoned]) : opposite(direction(run[0]));
+  if (direction(latest) === before) return null;
   if (!ASKS.has(latest.kind) || latest.moveJoin) return null;
   return latest;
 }
 
-const specKey = (r: ScopeRuleRow): string => r.specId ?? `handle:${r.specHandle ?? ""}`;
+/** A Spec's rows group by Spec; a need edit's by section (never with a Spec's: its spec_id is null). */
+const groupKey = (r: ScopeRuleRow): string =>
+  isNeedEdit(r) ? `section:${r.sectionId ?? ""}` : (r.specId ?? `handle:${r.specHandle ?? ""}`);
 
-function groupBySpec<R extends ScopeRuleRow>(rows: readonly R[]): R[][] {
+function groupRows<R extends ScopeRuleRow>(rows: readonly R[]): R[][] {
   const groups = new Map<string, R[]>();
-  for (const r of rows) groups.set(specKey(r), [...(groups.get(specKey(r)) ?? []), r]);
+  for (const r of rows) groups.set(groupKey(r), [...(groups.get(groupKey(r)) ?? []), r]);
   return [...groups.values()];
 }
 
@@ -227,6 +274,7 @@ function toPendingChange(milestoneId: string, r: ScopeRow): PendingChange {
     kind: r.kind as PendingChangeKind,
     specId: r.specId,
     specHandle: r.specHandle ?? "",
+    section: isNeedEdit(r) ? { id: r.sectionId ?? "", title: r.sectionTitle ?? "" } : null,
     actorName: r.actorName,
     channel: r.channel,
     createdAt: new Date(r.createdAt),
@@ -236,18 +284,18 @@ function toPendingChange(milestoneId: string, r: ScopeRow): PendingChange {
 const newestFirst = (a: PendingChange, b: PendingChange): number =>
   b.createdAt.getTime() - a.createdAt.getTime() || (a.eventId < b.eventId ? 1 : a.eventId > b.eventId ? -1 : 0);
 
-/** The rule over one milestone's rows: each Spec's one pending row, in no order. */
+/** The rule over one milestone's rows: each Spec's and each need section's one pending row, in no order. */
 function pendingRows<R extends ScopeRuleRow>(rows: readonly R[] | null): R[] {
   if (!rows || rows.length === 0) return [];
-  return groupBySpec(rows)
-    .map(pendingOfSpec)
+  return groupRows(rows)
+    .map((group) => (isNeedEdit(group[0]) ? pendingOfSection(group) : pendingOfSpec(group)))
     .filter((r): r is R => r !== null);
 }
 
 /**
  * The rule over one milestone's scopeRowsSql value (the "full" shape): its pending
- * changes, newest first, at most one per Spec. A null or empty input (Plan, Done, not
- * started, archived) is none.
+ * changes, newest first, at most one per Spec and one per need section. A null or empty
+ * input (Plan, Done, not started, archived) is none.
  */
 export function pendingFromScopeRows(milestoneId: string, rows: readonly ScopeRow[] | null): PendingChange[] {
   return pendingRows(rows)
@@ -330,7 +378,8 @@ export async function readPendingForSpec(memexId: string, specId: string): Promi
   );
   return rows
     .flatMap((r) =>
-      pendingFromScopeRows(r.milestone_id, r.scope_rows).map((change) => ({
+      // The rows are narrowed to this Spec's (spec_id), so no need edit is among them.
+      pendingFromScopeRows(r.milestone_id, r.scope_rows).filter(isSpecChange).map((change) => ({
         milestoneId: r.milestone_id,
         milestoneHandle: r.milestone_handle,
         change,

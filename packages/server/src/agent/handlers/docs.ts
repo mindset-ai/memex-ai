@@ -47,6 +47,8 @@ import {
 } from "../../services/issues.js";
 import {
   applyTagString,
+  archivedTagNameReserved,
+  findTagCI,
   removeTagString,
   listDocTags,
   parseTagInput,
@@ -158,6 +160,19 @@ async function pendingReasonHint(ctx: ToolCtx, memexId: string, specId: string, 
   return `\n\n${lines.join("\n")}`;
 }
 
+/**
+ * spec-599 (ac-11): refuse the call up front when any tag it adds names an archived tag
+ * (case-insensitively, as applyTagString resolves it), with applyTagString's own refusal.
+ * A malformed tag string is refused here too, by the same parse. One lookup per tag named.
+ */
+async function refuseArchivedTags(memexId: string, raws: readonly string[]): Promise<void> {
+  for (const raw of raws) {
+    const { scope, value } = parseTagInput(raw);
+    const existing = await findTagCI(memexId, scope, value);
+    if (existing?.archivedAt) throw archivedTagNameReserved();
+  }
+}
+
 // spec-511 t-12 (dec-8): the body of the retired update_doc, now
 // spec(verb: "update"). It serves every doc-like kind, as update_doc did — a
 // Standard's tags and a document's title included. The publish_spec alias reaches
@@ -192,6 +207,10 @@ export async function updateDocVerb(
     );
   }
   const { memexId, doc: before, slugs } = resolved;
+  // spec-599 (ac-11, std-53): an archived tag in `tags` would be refused by applyTagString
+  // only AFTER the status and title writes below had committed, half-applying the call.
+  // So each tag to add is checked first, with the same refusal and words, before any write.
+  if (tagsToAdd) await refuseArchivedTags(memexId, tagsToAdd);
 
   // dec-9: a document already at the target status is left alone under `from`
   // (the retired publish_spec's re-publish no-op, ac-6); one anywhere other than

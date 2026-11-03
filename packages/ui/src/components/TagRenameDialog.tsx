@@ -18,6 +18,8 @@
 //       A scoped name (it has `::`) is judged at once; a flat one only once the person
 //       pauses, so typing `milestone::…` from scratch never flashes the refusal at the
 //       `milestone` stage. Until then the confirm simply waits.
+//   (d) RESERVED (spec-599 dec-2) — the new name is an archived tag's. Caught client-side
+//       against the archived tags, in the server's own words.
 
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, Input } from './ui';
@@ -26,6 +28,7 @@ import {
   parseTagString,
   formatTagString,
   findCiDuplicate,
+  ARCHIVED_NAME_RESERVED,
 } from './TagDialogShell';
 import type { TagMilestone } from '../api/docs';
 import { TagBindingNotice } from './milestones/TagBindingNotice';
@@ -45,15 +48,17 @@ interface TagRenameDialogProps {
   /** The Memex's milestone tag group, when known. A bound tag sits in it, so its own
    *  scope stands in until the group has been read. */
   tagGroup?: string | null;
-  /** The full catalogue — drives the case-insensitive duplicate pre-check. */
+  /** The live catalogue — drives the case-insensitive duplicate pre-check. */
   existingTags: readonly TagLike[];
+  /** The archived tags, whose names stay reserved (spec-599 dec-2). */
+  archivedTags: readonly TagLike[];
   /** Apply the rename. Rejects (with the server's plain reason — duplicate OR
    *  scope-exclusivity) to keep the dialog open and surface the block. */
   onRename: (input: { scope: string | null; value: string }) => Promise<void>;
   onClose: () => void;
 }
 
-export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose }: TagRenameDialogProps) {
+export function TagRenameDialog({ tag, tagGroup, existingTags, archivedTags, onRename, onClose }: TagRenameDialogProps) {
   const original = formatTagString(tag);
   const [raw, setRaw] = useState(original);
   const [submitting, setSubmitting] = useState(false);
@@ -67,6 +72,10 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
   const duplicate = useMemo(
     () => (parsed.value && !unchanged ? findCiDuplicate(existingTags, parsed, tag.id) : null),
     [existingTags, parsed, tag.id, unchanged],
+  );
+  const reserved = useMemo(
+    () => (parsed.value && !unchanged && !duplicate ? findCiDuplicate(archivedTags, parsed, tag.id) : null),
+    [archivedTags, parsed, tag.id, unchanged, duplicate],
   );
 
   const milestone = tag.milestone ?? null;
@@ -89,12 +98,14 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
   // binding notice is up, it speaks instead.
   const blockReason = duplicate
     ? `A tag named "${formatTagString(duplicate)}" already exists`
-    : leavesGroup
-      ? null
-      : serverError;
+    : reserved
+      ? ARCHIVED_NAME_RESERVED
+      : leavesGroup
+        ? null
+        : serverError;
 
   const canConfirm =
-    parsed.value.length > 0 && !unchanged && !duplicate && !outsideGroup && !serverError && !submitting;
+    parsed.value.length > 0 && !unchanged && !duplicate && !reserved && !outsideGroup && !serverError && !submitting;
 
   async function handleConfirm() {
     if (!canConfirm) return;
@@ -164,7 +175,7 @@ export function TagRenameDialog({ tag, tagGroup, existingTags, onRename, onClose
         />
         {leavesGroup && milestone && (
           <div role="alert">
-            <TagBindingNotice id={noticeId} label={original} milestone={milestone} action="rename" tagGroup={group} />
+            <TagBindingNotice id={noticeId} label={original} milestone={milestone} tagGroup={group} />
           </div>
         )}
         {blockReason && (

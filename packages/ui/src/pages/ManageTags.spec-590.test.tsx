@@ -5,14 +5,16 @@
 // Specs", an enabled "Delete from N Specs"); only the server's refusal (ac-30) stopped
 // it, and the button stayed live so every press repeated the refused request. Now the
 // catalogue carries each tag's `milestone` and the dialogs act on it:
-//   - Delete of a bound tag: the binding message replaces the Spec-count line and the
-//     confirm is disabled, and the dialog's description says why (screen readers). Switch
-//     on, it names and links the milestone; switch off ({ bound: true }), it names
-//     nothing (ac-38) and points org admins at Memex settings.
-//   - Rename that would move a bound tag out of the milestone tag group: the same
-//     treatment, with the way forward ("rename it within the group").
-//   - A server refusal coded TAG_MILESTONE_BOUND keeps that tag's confirm disabled (a
-//     binding made after the page loaded); any other failure stays retryable.
+//   - Delete of a bound tag: spec-599 dec-3 replaced the disabled confirm with a dialog
+//     that offers no Delete at all: "[tag] is ms-N's tag", Cancel and Open ms-N, its text
+//     the dialog's description (screen readers). Switch off ({ bound: true }), it names
+//     no milestone (ac-38), has nothing to open, and keeps c-69's pointer to Memex
+//     settings (a link for org admins only).
+//   - Rename that would move a bound tag out of the milestone tag group: the binding
+//     notice, with the way forward ("rename it within the group").
+//   - A server refusal coded TAG_MILESTONE_BOUND (a binding made after the page loaded)
+//     re-reads the catalogue and swaps in that dialog, so the refused request is never
+//     repeated; any other failure stays retryable.
 // RTL/jsdom; the api client, the live stream and the admin read are mocked.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -96,13 +98,16 @@ const BOUND_ARCHIVED = tag({
 });
 const BOUND_OFF = tag({ scope: 'milestone', value: 'test 4', assignedCount: 2, milestone: { bound: true } });
 const LOOSE = tag({ scope: 'area', value: 'mcp', assignedCount: 2 });
+// A tag no Spec carries: the only one whose Delete reaches the confirm (spec-599 dec-3).
+const SPARE = tag({ scope: 'area', value: 'spare', assignedCount: 0 });
 
-const ON_DELETE = "milestone::test 3 belongs to milestone ms-3 (Launch day). A milestone's tag can't be deleted.";
-const OFF_DELETE =
-  "This tag belongs to a milestone, so it can't be deleted. Milestones can be re-enabled from Memex settings in order to break the link.";
+const MILESTONE_TAG_TEXT =
+  "A milestone's tag is archived with its milestone, and can't be archived or deleted on its own.";
+// spec-590 c-69's owner-approved pointer, kept in the switched-off dialog (spec-599 review M2).
+const OFF_POINTER = 'Milestones can be re-enabled from Memex settings in order to break the link.';
 
 const bindingRefusal = () =>
-  new ApiError(400, 'The tag "area::mcp" cannot be deleted: milestone ms-9 is bound to it.', TAG_MILESTONE_BOUND_CODE);
+  new ApiError(400, 'The tag "area::spare" cannot be deleted: milestone ms-9 is bound to it.', TAG_MILESTONE_BOUND_CODE);
 
 function renderPage(opts: { provider?: boolean } = {}) {
   const page = opts.provider ? (
@@ -120,7 +125,7 @@ async function openDelete(name: string) {
   renderPage();
   await screen.findAllByTestId('tag-chip');
   await user.click(screen.getByRole('button', { name: `Delete ${name}` }));
-  return { user, dialog: screen.getByTestId('tag-delete-dialog') };
+  return { user, dialog: screen.getByRole('dialog') };
 }
 
 async function openRename(name: string, opts: { provider?: boolean } = {}) {
@@ -135,60 +140,53 @@ async function openRename(name: string, opts: { provider?: boolean } = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   admin.value = { isOrgAdmin: true, settingsHref: '/acme/team/settings' };
-  fetchWithCountsMock.mockResolvedValue([BOUND_ON, BOUND_ARCHIVED, BOUND_OFF, LOOSE]);
+  fetchWithCountsMock.mockResolvedValue([BOUND_ON, BOUND_ARCHIVED, BOUND_OFF, LOOSE, SPARE]);
   switchMock.mockResolvedValue({ memexId: 'm1', milestonesEnabled: true, milestoneTagGroup: 'milestone' });
 });
 
 describe('Delete of a milestone-bound tag (issue-6)', () => {
-  it('does not offer an enabled Delete for a bound tag (the reported bug)', async () => {
+  it('does not offer a Delete for a bound tag (the reported bug)', async () => {
     tagAc(AC(56));
     tagAc(AC(11));
     tagAc(AC(30));
-    const { user, dialog } = await openDelete('milestone::test 3');
-    const confirm = within(dialog).getByTestId('tag-dialog-confirm');
-    expect(confirm).toBeDisabled();
-    // A disabled confirm reads plain "Delete", never "Delete from N Specs".
-    expect(confirm).toHaveTextContent(/^Delete$/);
-    await user.click(confirm);
+    const { dialog } = await openDelete('milestone::test 3');
+    expect(dialog).toHaveAttribute('data-testid', 'tag-milestone-dialog');
+    expect(within(dialog).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it('switch on: the binding message replaces the Spec-count line and links the milestone', async () => {
+  it('switch on: the dialog names the milestone and opens it', async () => {
     tagAc(AC(56));
     tagAc(AC(30));
     const { dialog } = await openDelete('milestone::test 3');
-    expect(within(dialog).queryByTestId('tag-delete-blast')).not.toBeInTheDocument();
-    const notice = within(dialog).getByTestId('tag-milestone-binding');
-    expect(notice).toHaveTextContent(ON_DELETE);
-    expect(within(notice).getByRole('link', { name: /ms-3/ })).toHaveAttribute('href', '/acme/team/milestones/ms-3');
+    expect(dialog).toHaveAccessibleName("milestone::test 3 is ms-3's tag");
+    expect(within(dialog).getByRole('button', { name: 'Open ms-3' })).toBeInTheDocument();
   });
 
-  it('screen readers hear why Delete is disabled: the notice describes the dialog', async () => {
+  it('screen readers hear why: the text describes the dialog', async () => {
     tagAc(AC(56));
     await openDelete('milestone::test 3');
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(ON_DELETE);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(MILESTONE_TAG_TEXT);
   });
 
-  it('switch on: an archived milestone is marked "(archived)"', async () => {
+  it("switch on: an archived milestone's tag names its milestone too", async () => {
     tagAc(AC(56));
     tagAc(AC(30));
     const { dialog } = await openDelete('milestone::old');
-    expect(within(dialog).getByTestId('tag-milestone-binding')).toHaveTextContent(
-      "milestone::old belongs to milestone ms-1 (Pilot) (archived). A milestone's tag can't be deleted.",
-    );
+    expect(dialog).toHaveAccessibleName("milestone::old is ms-1's tag");
   });
 
   it('switch off: names no milestone (ac-38) and links Memex settings for an org admin', async () => {
     tagAc(AC(56));
     tagAc(AC(38));
     const { dialog } = await openDelete('milestone::test 4');
-    expect(within(dialog).getByTestId('tag-dialog-confirm')).toBeDisabled();
-    expect(within(dialog).queryByTestId('tag-delete-blast')).not.toBeInTheDocument();
-    const notice = within(dialog).getByTestId('tag-milestone-binding');
-    expect(notice).toHaveTextContent(OFF_DELETE);
-    expect(notice.textContent).not.toMatch(/ms-\d/);
-    expect(within(notice).getByRole('link', { name: 'Memex settings' })).toHaveAttribute('href', '/acme/team/settings');
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(OFF_DELETE);
+    expect(dialog).toHaveAccessibleName("milestone::test 4 is a milestone's tag");
+    expect(dialog.textContent).not.toMatch(/ms-\d/);
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['×', 'Cancel']);
+    const pointer = within(dialog).getByTestId('tag-milestone-settings');
+    expect(pointer).toHaveTextContent(OFF_POINTER);
+    expect(within(pointer).getByRole('link', { name: 'Memex settings' })).toHaveAttribute('href', '/acme/team/settings');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(`${MILESTONE_TAG_TEXT} ${OFF_POINTER}`);
   });
 
   it('switch off, not an org admin: the same words, with no settings link', async () => {
@@ -196,36 +194,37 @@ describe('Delete of a milestone-bound tag (issue-6)', () => {
     tagAc(AC(38));
     admin.value = { isOrgAdmin: false, settingsHref: '/acme/team/settings' };
     const { dialog } = await openDelete('milestone::test 4');
-    const notice = within(dialog).getByTestId('tag-milestone-binding');
-    expect(notice).toHaveTextContent(OFF_DELETE);
-    expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
+    const pointer = within(dialog).getByTestId('tag-milestone-settings');
+    expect(pointer).toHaveTextContent(OFF_POINTER);
+    expect(within(pointer).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('an unbound tag keeps the Spec-count line and an enabled Delete', async () => {
+  it('an unbound tag no Spec carries gets an enabled Delete tag', async () => {
     tagAc(AC(56));
-    const { dialog } = await openDelete('area::mcp');
-    expect(within(dialog).queryByTestId('tag-milestone-binding')).not.toBeInTheDocument();
-    expect(within(dialog).getByTestId('tag-delete-blast')).toBeInTheDocument();
+    const { dialog } = await openDelete('area::spare');
+    expect(dialog).toHaveAttribute('data-testid', 'tag-delete-dialog');
     expect(within(dialog).getByTestId('tag-dialog-confirm')).toBeEnabled();
   });
 });
 
-describe('a binding refusal keeps that tag’s Delete disabled; other failures stay retryable', () => {
-  it('TAG_MILESTONE_BOUND: disables the confirm, and again when the dialog is reopened', async () => {
+describe('a binding refusal is never repeated; other failures stay retryable', () => {
+  it('TAG_MILESTONE_BOUND: the milestone dialog replaces the confirm, and again when Delete is pressed again', async () => {
     tagAc(AC(56));
     tagAc(AC(30));
     deleteMock.mockRejectedValue(bindingRefusal());
-    const { user, dialog } = await openDelete('area::mcp');
+    const { user, dialog } = await openDelete('area::spare');
+    // The re-read after the refusal reports the binding.
+    fetchWithCountsMock.mockResolvedValue([
+      BOUND_ON,
+      { ...SPARE, milestone: { handle: 'ms-9', title: 'Late', archived: false } },
+    ]);
     await user.click(within(dialog).getByTestId('tag-dialog-confirm'));
-    await within(dialog).findByTestId('tag-dialog-block');
-    expect(within(dialog).getByTestId('tag-dialog-confirm')).toBeDisabled();
-    await user.click(within(dialog).getByTestId('tag-dialog-confirm'));
+    const refusal = await screen.findByRole('dialog', { name: "area::spare is ms-9's tag" });
+    await user.click(within(refusal).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Delete area::spare' }));
+    expect(screen.getByRole('dialog', { name: "area::spare is ms-9's tag" })).toBeInTheDocument();
     expect(deleteMock).toHaveBeenCalledTimes(1);
-
-    await user.click(within(dialog).getByTestId('tag-dialog-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('tag-delete-dialog')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: 'Delete area::mcp' }));
-    expect(within(screen.getByTestId('tag-delete-dialog')).getByTestId('tag-dialog-confirm')).toBeDisabled();
   });
 
   it.each([
@@ -235,7 +234,7 @@ describe('a binding refusal keeps that tag’s Delete disabled; other failures s
   ])('%s leaves Delete enabled so the person can retry', async (_label, failure) => {
     tagAc(AC(56));
     deleteMock.mockRejectedValueOnce(failure()).mockResolvedValueOnce({ removed: 1 });
-    const { user, dialog } = await openDelete('area::mcp');
+    const { user, dialog } = await openDelete('area::spare');
     await user.click(within(dialog).getByTestId('tag-dialog-confirm'));
     await within(dialog).findByTestId('tag-dialog-block');
     const confirm = within(dialog).getByTestId('tag-dialog-confirm');
@@ -244,17 +243,15 @@ describe('a binding refusal keeps that tag’s Delete disabled; other failures s
     expect(deleteMock).toHaveBeenCalledTimes(2);
   });
 
-  it('once the binding is known, the server text (which names the handle) gives way to the notice', async () => {
+  it('switch off: the refusal after a stale page names no milestone', async () => {
     tagAc(AC(56));
     tagAc(AC(38));
     deleteMock.mockRejectedValue(bindingRefusal());
-    const { user, dialog } = await openDelete('area::mcp');
-    // The refetch after the refusal reports the binding, with the switch off.
-    fetchWithCountsMock.mockResolvedValue([{ ...LOOSE, milestone: { bound: true } }]);
+    const { user, dialog } = await openDelete('area::spare');
+    fetchWithCountsMock.mockResolvedValue([{ ...SPARE, milestone: { bound: true } }]);
     await user.click(within(dialog).getByTestId('tag-dialog-confirm'));
-    await within(dialog).findByTestId('tag-milestone-binding');
-    expect(within(dialog).queryByTestId('tag-dialog-block')).not.toBeInTheDocument();
-    expect(dialog.textContent).not.toMatch(/ms-\d/);
+    const refusal = await screen.findByRole('dialog', { name: "area::spare is a milestone's tag" });
+    expect(refusal.textContent).not.toMatch(/ms-\d/);
   });
 });
 

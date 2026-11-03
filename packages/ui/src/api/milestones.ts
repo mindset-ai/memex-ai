@@ -23,7 +23,9 @@
 
 import {
   AC_ALREADY_ACCEPTED_CODE,
+  AC_ALREADY_REMOVED_CODE,
   AC_NOT_ACCEPTED_CODE,
+  AC_REMOVAL_NEEDS_REASON_CODE,
   ARCHIVE_REASON_MAX_LENGTH,
   COVERS_NOT_MEMBER_CODE,
   EVIDENCE_NOT_AUTHOR_CODE,
@@ -31,6 +33,7 @@ import {
   MILESTONE_AC_COVERS_MAX,
   MILESTONE_AC_EVIDENCE_MAX,
   MILESTONE_AC_EXCEPTION_MAX,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   MILESTONE_DONE_CODE,
   MILESTONE_NOT_READY_CODE,
   REOPEN_NEEDS_REASON_CODE,
@@ -101,6 +104,10 @@ export {
   MILESTONE_NOT_READY_CODE,
   REOPEN_NEEDS_REASON_CODE,
   SPEC_REOPEN_NEEDS_REASON_CODE,
+  // spec-608 t-5: removing a milestone AC, its reason cap and its refusals' codes.
+  AC_ALREADY_REMOVED_CODE,
+  AC_REMOVAL_NEEDS_REASON_CODE,
+  MILESTONE_AC_REMOVAL_REASON_MAX,
   type DoneRecord,
   MILESTONE_AC_STATEMENT_MAX,
   MILESTONE_MOVE_REASON_MAX,
@@ -214,6 +221,8 @@ export interface MilestoneList {
   /** Priority order; for `done`, newest first. */
   items: MilestoneListItem[];
   doneCount: number;
+  /** spec-599 t-4: archived milestones in the Memex, whatever the listing (the Archived tab's n). */
+  archivedCount: number;
 }
 
 export interface MilestoneSection {
@@ -252,6 +261,24 @@ export interface MilestoneAcView {
   evidenceLines: string[];
   /** "Exception: <text>", or null. */
   exceptionText: string | null;
+}
+
+/**
+ * spec-608 dec-2: a removed milestone AC, for the page's "Removed (n)" group (no pill, not
+ * counted anywhere). Its words as they stood, and who removed it, when and why.
+ */
+export interface MilestoneRemovedAcView {
+  id: string;
+  seq: number;
+  /** `ac-N`, never reused. */
+  handle: string;
+  statement: string;
+  removedAt: string;
+  removedByName: string | null;
+  /** Plain text; null for a removal in Plan without one. */
+  removalReason: string | null;
+  /** The server's sub-line, "ac-N · Removed 2 Nov 2026 by <name>: <reason>". */
+  text: string;
 }
 
 export interface MilestoneSpecView {
@@ -335,7 +362,12 @@ export type MilestoneEventKind =
   // Spec's phase change (read by the burn-up only; the history reads leave it out, spec-592 t-6).
   | 'paused'
   | 'unpaused'
-  | 'spec_phase_changed';
+  | 'spec_phase_changed'
+  // spec-608 dec-2 / dec-4 and spec-599 (migration 0178): a milestone AC removed, a need section
+  // edited after Start, and an archived milestone restored.
+  | 'ac_removed'
+  | 'need_edited'
+  | 'restored';
 
 export interface MilestoneHistoryEvent {
   id: string;
@@ -367,11 +399,20 @@ export interface MilestoneHistoryEvent {
 
 export interface MilestoneDetail extends Omit<MilestoneListItem, 'position' | 'specCounts' | 'specsDone' | 'done'> {
   archivedAt: string | null;
+  /**
+   * spec-599 dec-4: while archived, who archived it, when and why, and the banner's line
+   * (services/milestones/reads.ts); null while live. The rest of the read is the page at the
+   * stage it was archived in, which the page shows read-only.
+   */
+  archived: MilestoneArchive | null;
   sections: MilestoneSection[];
   references: MilestoneReference[];
   /** spec-603 dec-1: what an update built on this read sends as expectedRevision. */
   revision: number;
+  /** The active ACs: every count (ACs accepted, Mark done) reads these. */
   acs: MilestoneAcView[];
+  /** spec-608 dec-2: the removed ACs, apart, in seq order. */
+  removedAcs: MilestoneRemovedAcView[];
   /** Board order. */
   specs: MilestoneSpecView[];
   originalPlan: MilestoneOriginalPlan | null;
@@ -480,6 +521,40 @@ export interface MilestoneArchived {
   archivedAt: string;
 }
 
+/** spec-599 dec-4: who archived a milestone, when and why; `text` is the row's / banner's line. */
+export interface MilestoneArchive {
+  at: string;
+  byName: string | null;
+  reason: string | null;
+  /** "Archived 14 Oct by <name>: <reason>". */
+  text: string;
+}
+
+/** spec-599 dec-4: a row of the Archived tab (services/milestones/list-reads.ts ArchivedMilestoneItem). */
+export interface ArchivedMilestoneItem {
+  id: string;
+  handle: string;
+  title: string;
+  /** The stage it was archived in, drawn with the Priorities list's stage pips. */
+  stage: MilestoneStage;
+  owner: MilestonePerson | null;
+  tag: MilestoneTagRef;
+  /** Live Specs carrying its tag. */
+  specCount: number;
+  archive: MilestoneArchive;
+}
+
+/** spec-599 dec-5: what a restore answers: its stage, and its place at the bottom of the ranking. */
+export interface MilestoneRestored {
+  id: string;
+  handle: string;
+  stage: MilestoneStage;
+  rankKey: string;
+  /** 1-based place in Priorities (the bottom); null for a Done milestone. */
+  position: number | null;
+  tagId: string;
+}
+
 export interface MilestoneSpecJoined {
   spec: { handle: string; title: string };
   milestone: string;
@@ -560,11 +635,25 @@ function sendOnce<T>(url: string, method: Exclude<Method, 'GET'>, body?: unknown
  */
 export async function fetchMilestoneList(stage?: MilestoneStage): Promise<MilestoneList> {
   const url = stage ? `${base()}?${new URLSearchParams({ stage })}` : base();
-  const out = await send<{ milestones: MilestoneListItem[]; stage: MilestoneStage | null; doneCount: number }>(url, 'GET');
-  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount };
+  const out = await send<{
+    milestones: MilestoneListItem[];
+    stage: MilestoneStage | null;
+    doneCount: number;
+    archivedCount: number;
+  }>(url, 'GET');
+  return { stage: out.stage, items: out.milestones, doneCount: out.doneCount, archivedCount: out.archivedCount };
 }
 
-/** One milestone by handle (`ms-N`). An archived milestone is a 404 (spec-593 ac-12). */
+/** spec-599 dec-4: the Archived tab: the Memex's archived milestones, newest first. */
+export async function fetchArchivedMilestones(): Promise<ArchivedMilestoneItem[]> {
+  const out = await send<{ milestones: ArchivedMilestoneItem[] }>(`${base()}/archived`, 'GET');
+  return out.milestones;
+}
+
+/**
+ * One milestone by handle (`ms-N`). spec-599 t-3: an archived one reads too, with its
+ * `archived` block, so its read-only page opens; another Memex's is a 404 (std-7).
+ */
 export function fetchMilestone(handle: string): Promise<MilestoneDetail> {
   return send<MilestoneDetail>(one(handle), 'GET');
 }
@@ -653,8 +742,18 @@ export function rankMilestone(handle: string, target: MilestoneRankTarget): Prom
   return send<MilestoneRanked>(`${one(handle)}/rank`, 'POST', target);
 }
 
-export function archiveMilestone(handle: string, reason?: string): Promise<MilestoneArchived> {
-  return send<MilestoneArchived>(`${one(handle)}/archive`, 'POST', reason ? { reason } : {});
+/** Archive milestone `handle` with its tag. spec-599 dec-4: the reason is required (a 400 without one). */
+export function archiveMilestone(handle: string, reason: string): Promise<MilestoneArchived> {
+  return sendOnce<MilestoneArchived>(`${one(handle)}/archive`, 'POST', { reason });
+}
+
+/**
+ * spec-599 dec-5: restore archived milestone `handle`, with a reason (a 400 without one): it
+ * comes back in its stage, at the bottom of the ranking, with its tag. A live, unknown or
+ * other-Memex handle is a 404.
+ */
+export function restoreMilestone(handle: string, reason: string): Promise<MilestoneRestored> {
+  return sendOnce<MilestoneRestored>(`${one(handle)}/restore`, 'POST', { reason });
 }
 
 /** Add a Spec not in any milestone. A Spec in another milestone needs moveSpecToMilestone. */
@@ -792,6 +891,33 @@ export function acceptMilestoneAc(
 /** Withdraw milestone AC `acHandle`'s acceptance (refused while Done, or when not accepted). */
 export function withdrawMilestoneAcAcceptance(handle: string, acHandle: string): Promise<MilestoneAcAcceptance> {
   return sendOnce<MilestoneAcAcceptance>(`${acPath(handle, acHandle)}/acceptance`, 'DELETE');
+}
+
+/** spec-608 dec-2: a removed milestone AC, as the removal wrote it (services/milestones/remove-ac.ts). */
+export interface MilestoneAcRemoved {
+  milestoneId: string;
+  milestoneHandle: string;
+  acId: string;
+  seq: number;
+  /** `ac-N`. */
+  handle: string;
+  statement: string;
+  removedAt: string;
+  removedByName: string | null;
+  removalReason: string | null;
+  /** True when the AC was accepted: its acceptance, note and exception went with it. */
+  acceptanceCleared: boolean;
+}
+
+/**
+ * spec-608 dec-1: remove milestone AC `acHandle` (`ac-N`). The reason is optional in Plan
+ * and required after Start (400, AC_REMOVAL_NEEDS_REASON_CODE); a removed AC is 409
+ * AC_ALREADY_REMOVED_CODE and a Done milestone 409 MILESTONE_DONE_CODE. A blank reason is
+ * sent as none. The record keeps what the AC said; nothing is deleted.
+ */
+export function removeMilestoneAc(handle: string, acHandle: string, reason?: string): Promise<MilestoneAcRemoved> {
+  const why = reason?.trim();
+  return sendOnce<MilestoneAcRemoved>(`${acPath(handle, acHandle)}/removal`, 'POST', why ? { reason: why } : {});
 }
 
 /** Replace the AC's covering Specs (handles); each must carry the milestone's tag (COVERS_NOT_MEMBER_CODE). */

@@ -13,8 +13,9 @@
 // spec-591 t-12 — acceptance and evidence, switched on by `stage` (additive props; with no
 // stage the rows are spec-590's Plan rows, unchanged: no evidence lines, no new actions):
 //   stage          the milestone's stage. Before Done a writer gets "Covered by · Edit",
-//                  "+ Add evidence" and Remove on their own notes; in Sign off also
-//                  "Review and accept" / Withdraw per AC and, with more than one AC open,
+//                  "+ Add evidence" and Remove on their own notes; in In progress and
+//                  Sign off also Accept / Withdraw acceptance on each row's ⋯ menu
+//                  (spec-608 t-1), and in Sign off, with more than one AC open,
 //                  "Review and accept n ACs". Done is read-only (no add or edit either).
 //   specs          the milestone's Specs, which the covering-Spec picker offers.
 //   currentUserId  the signed-in person (useAuth().user.id), so Remove shows only on
@@ -22,6 +23,15 @@
 // spec-591 t-19 (dec-14): saving new words on an accepted AC withdraws its acceptance on
 // the server; a warning note (never danger) under that row says so, and the refetch
 // shows the pill as Open. The note stands only while the AC is open.
+//
+// spec-608 t-7 (dec-1, dec-2): each row's ⋯ menu also offers Remove in Plan (reason
+// optional), In progress and Sign off (reason required: the server says so); Done has no
+// menu. Removed ACs leave the list for the "Removed (n)" group at the foot (RemovedAcs),
+// from `removedAcs`; nothing here counts them. After a removal the row is gone, so focus
+// goes to the section; after an Edit closes, focus goes back to that row's menu button.
+// A removal someone else made first stands, with "ac-N was already removed." in the
+// section's live note; a removal refused because the page is behind (the milestone went
+// Done) closes its dialog and says so in the same note, as the rows reload.
 //
 // Callers: Plan and In progress pass `stage={milestone.stage} specs={milestone.specs}
 // currentUserId={user?.id ?? null}`; Sign off (t-11) the same; Done (t-13) `stage="done"`.
@@ -32,6 +42,7 @@ import {
   addMilestoneAc,
   editMilestoneAc,
   type MilestoneAcView,
+  type MilestoneRemovedAcView,
   type MilestoneStage,
 } from '../../../../../api/milestones';
 import { Button } from '../../../../ui/Button';
@@ -41,10 +52,13 @@ import { ReviewAllDialog } from '../../acceptance/ReviewAllDialog';
 import { messageOf } from '../../messageOf';
 import { SectionHeading } from '../../SectionHeading';
 import { AcRow, type AcRowEvidence } from './AcRow';
+import { RemovedAcs } from './RemovedAcs';
 
 export interface MilestoneAcsProps {
   handle: string;
   acs: readonly MilestoneAcView[];
+  /** spec-608: the removed ACs, for the "Removed (n)" group; omitted, none shown. */
+  removedAcs?: readonly MilestoneRemovedAcView[];
   canWrite: boolean;
   onChanged: () => void;
   /** spec-591: the milestone's stage; omitted, the rows are spec-590's Plan rows. */
@@ -65,6 +79,7 @@ const INPUT =
 export function MilestoneAcs({
   handle,
   acs,
+  removedAcs = [],
   canWrite,
   onChanged,
   stage,
@@ -85,12 +100,46 @@ export function MilestoneAcs({
   const editStatements = canWrite && !done;
   const evidence: AcRowEvidence | undefined =
     stage !== undefined && !done && canWrite ? { specs, currentUserId } : undefined;
-  const accept = canWrite && stage === 'sign_off';
+  // spec-608 t-1 (issue-1, dec-1): accepting is offered in In progress as well as Sign off,
+  // from each row's ⋯ menu. Never in Plan; Done is read-only.
+  const accept = canWrite && (stage === 'in_progress' || stage === 'sign_off');
   const openCount = acs.filter((ac) => ac.acceptedAt === null).length;
   const helper = stage === 'sign_off' || done ? SIGN_OFF_HELPER : HELPER;
-  const reviewAll = accept && openCount > 1;
+  // "Review and accept n ACs" stays a Sign off act (the prototype draws no bulk accept in
+  // In progress); each AC is still acceptable on its own there.
+  const reviewAll = canWrite && stage === 'sign_off' && openCount > 1;
+  // spec-608 dec-1: Remove before Done; its reason is the server's to require after Start.
+  const removal = !canWrite || stage === undefined || done ? undefined : stage === 'plan' ? 'optional' : 'required';
   const sectionRef = useRef<HTMLElement>(null);
   const [refocus, setRefocus] = useState(false);
+  const [focusSection, setFocusSection] = useState(false);
+  // The section's live note after a removal that did not go as asked (already removed, Done).
+  const [notice, setNotice] = useState<string | null>(null);
+  const leaveRow = (note: string | null) => {
+    setNotice(note);
+    // The row (and its menu button, where the dialog hands focus back) is leaving or
+    // changing with the reload, so focus goes to the section.
+    setFocusSection(true);
+    onChanged();
+  };
+  useEffect(() => {
+    if (!focusSection) return;
+    setFocusSection(false);
+    sectionRef.current?.focus();
+  }, [focusSection]);
+  // The AC whose Edit just closed: focus goes back to its menu button, not the page.
+  const [menuFocus, setMenuFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!menuFocus) return;
+    setMenuFocus(null);
+    sectionRef.current
+      ?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(`Actions for ${menuFocus}`)}"]`)
+      ?.focus();
+  }, [menuFocus]);
+  const stopEditing = (acHandle: string) => {
+    setEditing(null);
+    setMenuFocus(acHandle);
+  };
   // Closing "Review and accept n ACs" after it accepted all but one takes its button
   // away; focus then goes to the section rather than dropping to the page.
   useEffect(() => {
@@ -110,7 +159,12 @@ export function MilestoneAcs({
       <SectionHeading id="milestone-acs-heading" helper={acs.length > 0 ? helper : undefined}>
         Milestone acceptance
       </SectionHeading>
-      {acs.length === 0 && <p className="text-sm text-secondary">{NONE_YET}</p>}
+      {notice && (
+        <p role="status" data-testid="milestone-acs-notice" className="text-sm text-secondary">
+          {notice}
+        </p>
+      )}
+      {acs.length === 0 && removedAcs.length === 0 && <p className="text-sm text-secondary">{NONE_YET}</p>}
       {reviewAll && (
         <Button type="button" variant="secondary" onClick={() => setReviewing(true)} aria-haspopup="dialog">
           {`Review and accept ${openCount} ACs`}
@@ -124,11 +178,11 @@ export function MilestoneAcs({
                 label={`Edit ${ac.handle}`}
                 initial={ac.statement}
                 submitText="Save"
-                onCancel={() => setEditing(null)}
+                onCancel={() => stopEditing(ac.handle)}
                 onSubmit={async (statement) => {
                   const edited = await editMilestoneAc(handle, ac.handle, statement);
                   setWithdrawn(edited.acceptanceWithdrawn ? { handle: ac.handle, acceptedAt: ac.acceptedAt } : null);
-                  setEditing(null);
+                  stopEditing(ac.handle);
                   onChanged();
                 }}
               />
@@ -150,6 +204,9 @@ export function MilestoneAcs({
                 showEvidence={stage !== undefined}
                 evidence={evidence}
                 accept={accept}
+                removal={removal}
+                onRemoved={(note) => leaveRow(note ?? null)}
+                onRemoveStale={(message) => leaveRow(message)}
               />
               {showWithdrawn(ac) && (
                 <li className="py-1.5">
@@ -165,6 +222,7 @@ export function MilestoneAcs({
           ),
         )}
       </ul>
+      <RemovedAcs acs={removedAcs} />
       {editStatements &&
         (adding ? (
           <StatementForm

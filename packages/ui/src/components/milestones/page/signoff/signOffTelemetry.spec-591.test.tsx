@@ -78,12 +78,13 @@ beforeEach(() => {
 });
 
 describe('spec-591 — Sign off shows the acceptance rows', () => {
-  it('offers Review and accept per AC and for all, and the evidence actions (ac-4, ac-30)', () => {
+  it('offers each AC its actions menu, Review and accept for all, and the evidence actions (ac-4, ac-30)', () => {
     tagAc(AC(4));
     tagAc(AC(30));
     renderView();
-    expect(screen.getByRole('button', { name: 'Review and accept ac-1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review and accept ac-2' })).toBeInTheDocument();
+    // spec-608 t-1: each AC's Accept is on its row's ⋯ menu.
+    expect(screen.getByRole('button', { name: 'Actions for ac-1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for ac-2' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review and accept 2 ACs' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Covered by · Edit \(ac-\d+\)$/ })).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: /^\+ Add evidence: a note, links welcome \(ac-\d+\)$/ })).toHaveLength(2);

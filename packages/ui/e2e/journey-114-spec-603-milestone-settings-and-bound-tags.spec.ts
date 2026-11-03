@@ -8,7 +8,7 @@ import { getMilestone, seedMilestone, setMilestonesEnabled } from "./helpers/mil
 // continuous run, every act through the UI, each waiting for the server's answer:
 //
 //   1. Manage tags: a milestone's tag cannot be deleted — the dialog names the milestone
-//      and its confirm stays disabled.
+//      and offers Open ms-N, never a Delete (spec-599 dec-3).
 //   2. Manage tags: renaming it out of the milestone tag group is blocked with the same
 //      notice; renaming it within the group goes through, and the milestone keeps it.
 //   3. Memex settings, the tag group's Change…: a group where a tag of the same name
@@ -77,12 +77,15 @@ test(T1, async ({ page, resources }) => {
   await expect(tagRow(page, bound), "the bound tag is listed").toBeVisible({ timeout: FIRST_OPEN_MS });
   await tagRow(page, bound).getByRole("button", { name: `Delete ${bound}`, exact: true }).click();
   {
-    const d = page.getByTestId("tag-delete-dialog");
+    // spec-599 dec-3: the refusal names the milestone and offers no Delete at all.
+    const d = page.getByTestId("tag-milestone-dialog");
     await expect(d).toBeVisible({ timeout: WRITE_MS });
-    const notice = d.getByTestId("tag-milestone-binding");
-    await expect(notice).toContainText(`${ms.handle} (Harbour launch)`);
-    await expect(notice).toContainText("A milestone's tag can't be deleted.");
-    await expect(d.getByTestId("tag-dialog-confirm"), "Delete stays disabled").toBeDisabled();
+    await expect(page.getByRole("dialog", { name: `${bound} is ${ms.handle}'s tag` })).toBeVisible();
+    await expect(d).toContainText(
+      "A milestone's tag is archived with its milestone, and can't be archived or deleted on its own.",
+    );
+    await expect(d.getByRole("button", { name: `Open ${ms.handle}` })).toBeVisible();
+    await expect(d.getByRole("button", { name: /Delete/ }), "nothing to delete with").toHaveCount(0);
     await d.getByTestId("tag-dialog-cancel").click();
     await expect(d).toBeHidden();
   }

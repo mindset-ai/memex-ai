@@ -131,7 +131,7 @@ describe("no line where the Spec is in no live milestone (ac-13)", () => {
   it("a Spec whose milestone is archived", async () => {
     tagAc(AC13);
     const { spec, ms } = await taggedSpec(on);
-    await archiveMilestone(ctxOf(on), on.memexId, ms.handle);
+    await archiveMilestone(ctxOf(on), on.memexId, ms.handle, "Archived in a test");
     for (const [tool, args] of orientReads(refOf(onMemex, spec))) {
       expect(footerOf(await call(on.actor.id, tool, args))).not.toContain(LINE_START);
     }

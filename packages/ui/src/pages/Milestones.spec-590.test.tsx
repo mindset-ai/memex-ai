@@ -35,7 +35,7 @@ vi.mock('../api/milestones', async (importOriginal) => {
   return {
     ...actual,
     ...api,
-    fetchMilestoneList: async () => ({ stage: null, items: await listItems(), doneCount: 0 }),
+    fetchMilestoneList: async () => ({ stage: null, items: await listItems(), doneCount: 0, archivedCount: 0 }),
   };
 });
 
@@ -326,8 +326,8 @@ describe('spec-590 t-15: re-rank from the ⋯ menu, keyboard only', () => {
     await waitFor(() => expect(rowTitles()[0]).toBe('Northwind launch')); // the server's order again
     await focusMenuOf(user, 'Northwind launch');
     await user.keyboard('{Enter}');
-    // spec-592 t-9: Pause milestone follows the move items.
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone']);
+    // spec-592 t-9: Pause milestone follows the move items; spec-599 t-4: Archive comes last.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move down', 'Pause milestone', 'Archive']);
     await user.keyboard('{Enter}');
     expect(api.rankMilestone).toHaveBeenLastCalledWith('ms-1', { after: 'ms-2' });
   });

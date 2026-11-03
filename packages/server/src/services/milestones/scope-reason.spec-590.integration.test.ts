@@ -268,14 +268,14 @@ describe("refusals", () => {
     }
   });
 
-  it("refuses, as not found, an unknown or archived milestone", async () => {
+  it("refuses an unknown milestone as not found, and an archived one as archived (spec-599 ac-17)", async () => {
     tagAc(AC(48));
     const { ms, event } = await reasonlessJoin();
     const unknown = await refusal(addScopeChangeReason(adder, fx.memexId, "ms-999999", event.id, "Why"));
     expect(unknown).toBeInstanceOf(NotFoundError);
-    await archiveMilestone(tagger, fx.memexId, ms.handle);
+    await archiveMilestone(tagger, fx.memexId, ms.handle, "Archived in a test");
     const archived = await refusal(addScopeChangeReason(adder, fx.memexId, ms.handle, event.id, "Why"));
-    expect(archived).toBeInstanceOf(NotFoundError);
+    expect(archived).toMatchObject({ code: "milestone_archived", message: `${ms.handle} is archived. Restore it to change it.` });
     expect((await eventById(event.id)).reason).toBeNull();
   });
 

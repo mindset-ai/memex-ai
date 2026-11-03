@@ -77,7 +77,7 @@ describe("resolver acs branch for a milestone parent", () => {
   it("an archived milestone's AC is the same not-found as an absent milestone", async () => {
     tagAc(AC_26);
     const { ms, ac, ref, ctx } = await milestoneWithAc(a, "archived");
-    await archiveMilestone(ctx, a.memexId, ms.handle);
+    await archiveMilestone(ctx, a.memexId, ms.handle, "Archived in a test");
     const archived = await resolveRef(`${ref}/acs/${ac.handle}`);
     const absent = await resolveRef(`${ref.replace(ms.handle, "ms-99999")}/acs/ac-1`);
     expect("notFound" in archived && archived.reason).toBe(

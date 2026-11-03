@@ -150,6 +150,6 @@ describe("the sign-off and Done reads under memex_app", () => {
     expect(await getMilestone(b.memexId, signOff.id)).toBeNull();
     expect(await getMilestone(b.memexId, done.id)).toBeNull();
     const list = await getMilestoneList(b.memexId, { stage: "done" });
-    expect(list).toEqual({ stage: "done", items: [], doneCount: 0 });
+    expect(list).toEqual({ stage: "done", items: [], doneCount: 0, archivedCount: 0 });
   });
 });

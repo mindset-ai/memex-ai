@@ -124,7 +124,9 @@ export type ChangeEntity =
   // milestone_events is the durable record; these are the live signal (std-8, dec-9).
   | "milestone"
   // spec-590 dec-10: a milestone AC (a `milestone_acs` row, never an `acs` row), added
-  // or edited. Scoped via docId = its milestone's document id.
+  // or edited; spec-591 accepts it or withdraws its acceptance, and spec-608 removes it
+  // (`removed`: the row is kept, marked removed). Scoped via docId = its milestone's
+  // document id.
   | "milestone_ac";
 
 export type ChangeAction =
@@ -172,7 +174,11 @@ export type ChangeAction =
   // `milestone.paused` / `milestone.unpaused` are unambiguous adoption events (std-35). The
   // Specs paused with it emit their own document/updated; milestone_events stays the record.
   | "paused"
-  | "unpaused";
+  | "unpaused"
+  // spec-608 dec-2 — on entity "milestone_ac": `removed`, the deliberate act of removing a
+  // milestone AC (the row is kept as `removed`; milestone_events' ac_removed is the record).
+  // Not whitelisted as a usage event (std-35): no funnel needs it yet, as with `accepted`.
+  | "removed";
 
 export interface ChangeEvent {
   memexId: string;

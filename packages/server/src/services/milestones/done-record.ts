@@ -556,14 +556,29 @@ function isSettleAction(v: unknown): v is SettledIssue["action"] {
   return v === "wont_fix" || v === "task" || v === "spec";
 }
 
-/** Each milestone AC with its acceptance, covering Specs and live evidence count. */
-async function readAcs(tx: Tx, memexId: string, milestoneId: string): Promise<DoneRecord["acs"]> {
-  const acs = await tx
+/**
+ * Each active milestone AC with its acceptance, covering Specs and live evidence count, and
+ * (spec-608 dec-2) each removed one apart, with its words, who removed it, when and why. One
+ * statement reads both; the evidence reads are for the active ones only.
+ */
+async function readAcs(tx: Tx, memexId: string, milestoneId: string): Promise<Pick<DoneRecord, "acs" | "removedAcs">> {
+  const rows = await tx
     .select()
     .from(milestoneAcs)
     .where(and(eq(milestoneAcs.milestoneId, milestoneId), eq(milestoneAcs.memexId, memexId)))
     .orderBy(asc(milestoneAcs.seq));
-  if (acs.length === 0) return [];
+  const removedAcs = rows
+    .filter((a) => a.status === "removed")
+    .map((a) => ({
+      seq: a.seq,
+      statement: a.statement,
+      // milestone_acs_removal_matches_status: a removed row always carries removed_at.
+      removedAt: (a.removedAt as Date).toISOString(),
+      removedBy: a.removedByName,
+      reason: a.removalReason,
+    }));
+  const acs = rows.filter((a) => a.status !== "removed");
+  if (acs.length === 0) return { acs: [], removedAcs };
   const ids = acs.map((a) => a.id);
   const covers = await tx
     .select({ acId: milestoneAcSpecs.milestoneAcId, handle: documents.handle })
@@ -576,7 +591,7 @@ async function readAcs(tx: Tx, memexId: string, milestoneId: string): Promise<Do
     .where(and(inArray(milestoneAcEvidence.milestoneAcId, ids), isNull(milestoneAcEvidence.removedAt)))
     .groupBy(milestoneAcEvidence.milestoneAcId);
   const notesOf = new Map(notes.map((n) => [n.acId, n.n]));
-  return acs.map((a) => ({
+  const active = acs.map((a) => ({
     seq: a.seq,
     statement: a.statement,
     acceptedBy: a.acceptedBy,
@@ -590,6 +605,7 @@ async function readAcs(tx: Tx, memexId: string, milestoneId: string): Promise<Do
       .sort((x, y) => x.localeCompare(y, "en", { numeric: true })),
     evidenceNotes: notesOf.get(a.id) ?? 0,
   }));
+  return { acs: active, removedAcs };
 }
 
 /** The owner's and assignees' display names (std-32 snapshots), and the original plan. */
@@ -677,7 +693,7 @@ export async function buildDoneRecord(
       settled: await readSettledIssues(tx, m.id, open),
       open: open.map(({ issue, onSpec }) => ({ issue, onSpec })),
     },
-    acs: await readAcs(tx, memexId, m.id),
+    ...(await readAcs(tx, memexId, m.id)),
     owner,
     assignees,
     targetDate: m.targetDate as string,
