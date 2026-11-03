@@ -361,6 +361,31 @@ describe("spec-599 ac-6, ac-21, ac-3: an agent archives and restores a tag", () 
     expect(await tagRow(fx.memexId, tag.id)).toBeDefined();
   });
 
+  it("spec(verb: 'update') with a title and an archived tag is refused whole: nothing is written (std-53)", async () => {
+    tagAc(AC(11));
+    const { name } = await carriedTag(fx, "halfapplied");
+    expectOk(await call(fx.actor.id, "tag", { verb: "archive", memex: memexOf(slugs), tag: name }));
+    const target = await seedSpec(fx.memexId);
+    const statusOf = async () =>
+      (await runWithMemexId(fx.memexId, async () => db.select({ status: documents.status }).from(documents).where(eq(documents.id, target.id))))[0]
+        .status;
+    const before = await statusOf();
+    expectRefused(
+      await call(fx.actor.id, "spec", {
+        verb: "update",
+        ref: `${memexOf(slugs)}/specs/${target.handle}`,
+        title: "Renamed while refused",
+        tags: [name.toUpperCase()],
+      }),
+      "archived",
+    );
+    expect(await statusOf()).toBe(before);
+    const [row] = await runWithMemexId(fx.memexId, async () =>
+      db.select({ title: documents.title }).from(documents).where(eq(documents.id, target.id)),
+    );
+    expect(row.title).not.toBe("Renamed while refused");
+  });
+
   it("spec(verb: 'update') adding an archived tag is refused with words pointing to restore", async () => {
     tagAc(AC(11));
     const { name } = await carriedTag(fx, "shelved");
