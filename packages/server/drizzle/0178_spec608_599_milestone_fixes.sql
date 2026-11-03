@@ -36,8 +36,14 @@
 --          user), and the archive must not fail on that.
 --        • tags_memex_id_live_idx ON tags (memex_id) WHERE archived_at IS NULL — see
 --          "THE LIVE-TAG INDEX" below.
--- No backfill: every existing AC is active with no removal stamps, no event has a new kind,
--- and every existing tag is live with no archive stamps, so every CHECK holds as added.
+--        • THE ONE BACKFILL (spec-599 ac-17, dec-1): a milestone archived BEFORE this release
+--          kept a live tag (archiveMilestone archived only the documents row), so a Spec could
+--          still be given that tag and join an archived milestone. Every such tag is archived
+--          here with its milestone's own stamps (documents.archived_at, archived_by_user_id,
+--          archived_by_name), so it reads exactly as one archived through the new
+--          archiveMilestone would. Tags already archived are left alone.
+-- Otherwise no backfill: every existing AC is active with no removal stamps, no event has a
+-- new kind, and every other tag is live with no archive stamps, so every CHECK holds as added.
 --
 -- ── THE LIVE-TAG INDEX (spec-599 ac-20), DECIDED WITH EXPLAIN, NOT A SIZE GUESS ──
 --   Tags are never deleted, so the archived set grows for the life of a Memex, and no size
@@ -100,6 +106,15 @@
 --     Postgres detects it after deadlock_timeout (1s, under the 5s lock_timeout) and aborts
 --     one side: if this file, it rolls back whole and the next deploy retries it; if the
 --     request, it fails cleanly and its caller retries. The window is the file's run.
+--   • THE BACKFILL'S COST is bounded by the milestones table, never by tags [std-39]: it
+--     walks milestones (one row per milestone ever made, a deliberate act each) joined to
+--     their documents row by primary key, keeps those archived, and touches each one's
+--     bound tag by primary key (tags.id = milestones.tag_id): at most one tags row per
+--     archived milestone, however many tags the Memexes hold. It runs under the ACCESS
+--     EXCLUSIVE lock the tags ALTER already holds, so no tag write interleaves; it reads
+--     milestones and documents under ACCESS SHARE only, which conflicts with no row write.
+--     It is NOT in the out-of-band prep: the old release keeps archiving milestones until
+--     this file runs at deploy, so a prep-time copy could miss one; here it is complete.
 --   • lock_timeout bounds every wait: if live traffic holds any of these tables for 5s the
 --     file fails fast, nothing is half-applied, and the next deploy retries it.
 --   The e2e cold-template build pipes each file through `psql -f` in autocommit, where
@@ -213,6 +228,20 @@ DO $$ BEGIN
 END $$;
 --> statement-breakpoint
 ALTER TABLE "tags" VALIDATE CONSTRAINT "tags_archived_stamps_only_when_archived";
+--> statement-breakpoint
+-- The backfill (see "THE ONE BACKFILL" and "THE BACKFILL'S COST" above): an archived
+-- milestone's still-live tag is archived with the milestone's own stamps. Idempotent: a
+-- tag already archived is skipped.
+UPDATE "tags" AS t
+   SET "archived_at" = d."archived_at",
+       "archived_by_user_id" = d."archived_by_user_id",
+       "archived_by_name" = d."archived_by_name"
+  FROM "milestones" AS m
+  JOIN "documents" AS d ON d."id" = m."document_id" AND d."memex_id" = m."memex_id"
+ WHERE t."id" = m."tag_id"
+   AND t."memex_id" = m."memex_id"
+   AND d."archived_at" IS NOT NULL
+   AND t."archived_at" IS NULL;
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "tags_memex_id_live_idx"
   ON "tags" ("memex_id") WHERE "archived_at" IS NULL;

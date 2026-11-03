@@ -36,6 +36,7 @@ import { makeTestMemex } from "../services/test-helpers.js";
 
 const AC_15 = "mindset-prod/memex-building-itself/specs/spec-608/acs/ac-15";
 const AC_18 = "mindset-prod/memex-building-itself/specs/spec-608/acs/ac-18";
+const SPEC_599_AC_17 = "mindset-prod/memex-building-itself/specs/spec-599/acs/ac-17";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE = resolve(__dirname, "../../drizzle");
@@ -449,8 +450,16 @@ describe("spec-608 ac-18: migration 0178 and its revert", () => {
       /^DO \$\$ BEGIN\s+LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE;\s+LOCK TABLE "milestone_acs" IN ACCESS EXCLUSIVE MODE;\s+LOCK TABLE "milestone_events" IN ACCESS EXCLUSIVE MODE;\s+END \$\$;$/,
     );
     const all = stmts.join("\n");
-    // No backfill, no default on any new column, no table outside the four.
-    expect(all).not.toMatch(/\bUPDATE\b|\bINSERT\b|\bDEFAULT\b|"documents"|"milestones"/);
+    // No default on any new column, no INSERT. The one UPDATE is the tag backfill, which
+    // reads milestones and documents and writes tags only, last (spec-599 ac-17).
+    expect(all).not.toMatch(/\bINSERT\b|\bDEFAULT\b/);
+    const updates = stmts.filter((s) => /\bUPDATE\b/.test(s));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatch(/^UPDATE "tags" AS t\s+SET "archived_at" = d\."archived_at"/);
+    expect(updates[0]).toMatch(/FROM "milestones" AS m\s+JOIN "documents" AS d/);
+    expect(updates[0]).toMatch(/t\."id" = m\."tag_id"/);
+    expect(stmts.indexOf(updates[0]!)).toBeGreaterThan(stmts.findIndex((s) => s.includes('VALIDATE CONSTRAINT "tags_archived_stamps_only_when_archived"')));
+    expect(readDrizzle(MIGRATION)).toMatch(/THE BACKFILL'S COST is bounded by the milestones table/);
     // Every CHECK goes on NOT VALID (inline in a guarded DO block for tags' own one), then
     // each is VALIDATEd in a statement of its own.
     const adds = [...all.matchAll(/ADD CONSTRAINT "([a-z_]+)"\s+CHECK \([\s\S]*?\) NOT VALID;/g)].map((x) => x[1]).sort();
@@ -487,6 +496,39 @@ describe("spec-608 ac-18: migration 0178 and its revert", () => {
       for (const stmt of statements(MIGRATION)) await tx.execute(sql.raw(stmt));
       expect(listed((await constraintDef("milestone_events_kind_valid", tx)).def)).toEqual([...MILESTONE_EVENT_KINDS].sort());
       expect((await constraintDef(REMOVAL, tx)).convalidated).toBe(true);
+    });
+  });
+
+  it("backfills an archived milestone's still-live tag with the milestone's own stamps, and nothing else", async () => {
+    tagAc(SPEC_599_AC_17);
+    tagAc(AC_18);
+    await inRolledBackTx(async (tx) => {
+      const archivedAt = new Date("2026-09-01T10:00:00Z");
+      const shelved = await fixtureMilestone(tx, "shelved", { archivedAt, archivedByUserId: remover.id, archivedByName: remover.name, archiveReason: "Old" });
+      const live = await fixtureMilestone(tx, "live", null);
+      const earlier = new Date("2026-08-01T10:00:00Z");
+      const already = await fixtureMilestone(tx, "already", { archivedAt, archivedByUserId: null, archivedByName: "Someone", archiveReason: "Old" });
+      await tx.update(tags).set({ archivedAt: earlier, archivedByName: "Tag archiver" }).where(eq(tags.id, already.tagId));
+
+      for (const stmt of statements(MIGRATION)) await tx.execute(sql.raw(stmt));
+
+      const tagOf = async (id: string) => (await tx.select().from(tags).where(eq(tags.id, id)))[0]!;
+      expect(await tagOf(shelved.tagId)).toMatchObject({ archivedAt, archivedByUserId: remover.id, archivedByName: remover.name });
+      expect(await tagOf(live.tagId)).toMatchObject({ archivedAt: null, archivedByUserId: null, archivedByName: null });
+      expect(await tagOf(already.tagId)).toMatchObject({ archivedAt: earlier, archivedByName: "Tag archiver" });
+    });
+  });
+
+  it("the revert lets a tag archived with its archived milestone through (the backfill's case), but no other archived tag", async () => {
+    tagAc(AC_18);
+    await inRolledBackTx(async (tx) => {
+      await clearNew(tx);
+      const archivedAt = new Date("2026-09-01T10:00:00Z");
+      const shelved = await fixtureMilestone(tx, "revert-ok", { archivedAt, archivedByUserId: null, archivedByName: "x", archiveReason: "Old" });
+      await tx.update(tags).set({ archivedAt, archivedByName: "x" }).where(eq(tags.id, shelved.tagId));
+      await tx.execute(sql.raw(revertBody(REVERT)));
+      const cols = await tx.execute(sql`SELECT 1 FROM information_schema.columns WHERE table_name = 'tags' AND column_name = 'archived_at'`);
+      expect(cols).toHaveLength(0);
     });
   });
 
@@ -547,6 +589,25 @@ describe("spec-608 ac-18: migration 0178 and its revert", () => {
     });
   });
 });
+
+/** A milestone (document, live tag, milestones row) in `tx`, its document archived with `archive`. */
+async function fixtureMilestone(
+  tx: Tx,
+  label: string,
+  archive: { archivedAt: Date; archivedByUserId: string | null; archivedByName: string; archiveReason: string } | null,
+): Promise<{ id: string; tagId: string }> {
+  seq += 1;
+  const [doc] = await tx
+    .insert(documents)
+    .values({ memexId, handle: `ms-${9700 + seq}`, title: `fixture ${label}`, docType: "milestone", ...(archive ?? {}) })
+    .returning({ id: documents.id });
+  const [tag] = await tx
+    .insert(tags)
+    .values({ memexId, scope: "milestone", value: `fix608-${label}-${runId}-${seq}` })
+    .returning({ id: tags.id });
+  await tx.insert(milestones).values({ documentId: doc!.id, memexId, tagId: tag!.id, rankKey: `W${seq}a` });
+  return { id: doc!.id, tagId: tag!.id };
+}
 
 /** Inside a rolled-back revert test: drop what this file (or any other) left of the new shapes. */
 async function clearNew(tx: Tx): Promise<void> {

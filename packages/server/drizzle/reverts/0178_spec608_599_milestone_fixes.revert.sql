@@ -8,10 +8,17 @@
 -- CHECK added VALIDATED below or lose its meaning without a trace:
 --   • a milestone AC with status `removed` (the previous release would count it as active);
 --   • a milestone_events row of kind ac_removed, need_edited or restored;
---   • an archived tag (dropping archived_at would make it live again in silence).
+--   • an archived tag NOT bound to an archived milestone (dropping archived_at would make it
+--     live again in silence).
+-- A tag bound to an ARCHIVED milestone does not block it. 0178 archives every such tag (its
+-- backfill, and every archive since), and the previous release keeps it live beside its
+-- archived milestone, so going back to that is exactly the previous release's shape: the
+-- milestone's documents row still holds who archived it, when and why. Without this, the
+-- backfill alone would block every revert in a Memex that ever archived a milestone, with
+-- nothing an operator could restore (a milestone's tag can't be restored on its own).
 -- Rolling back after use is therefore a deliberate two-step [per std-26]: count them first
 -- (a dry run),
---   psql "$DATABASE_URL" -c "SELECT 'removed acs', count(*) FROM milestone_acs WHERE status = 'removed' UNION ALL SELECT kind, count(*) FROM milestone_events WHERE kind IN ('ac_removed', 'need_edited', 'restored') GROUP BY kind UNION ALL SELECT 'archived tags', count(*) FROM tags WHERE archived_at IS NOT NULL;"
+--   psql "$DATABASE_URL" -c "SELECT 'removed acs', count(*) FROM milestone_acs WHERE status = 'removed' UNION ALL SELECT kind, count(*) FROM milestone_events WHERE kind IN ('ac_removed', 'need_edited', 'restored') GROUP BY kind UNION ALL SELECT 'archived tags (no archived milestone)', count(*) FROM tags t WHERE t.archived_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM milestones m JOIN documents d ON d.id = m.document_id AND d.memex_id = m.memex_id WHERE m.tag_id = t.id AND d.archived_at IS NOT NULL);"
 -- then delete or restore them on purpose, knowing what is lost (who removed which AC and
 -- why, every need edit and restore in milestone history, which nothing else holds —
 -- activity_log is swept after 30 days — and which tags were archived), then run this file.
@@ -39,7 +46,15 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM "tags" WHERE "archived_at" IS NOT NULL) THEN
+  IF EXISTS (
+    SELECT 1 FROM "tags" AS t
+     WHERE t."archived_at" IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM "milestones" AS m
+           JOIN "documents" AS d ON d."id" = m."document_id" AND d."memex_id" = m."memex_id"
+          WHERE m."tag_id" = t."id" AND d."archived_at" IS NOT NULL
+       )
+  ) THEN
     RAISE EXCEPTION 'archived tags still exist: delete or restore them deliberately before reverting 0178'
       USING ERRCODE = 'P0001';
   END IF;

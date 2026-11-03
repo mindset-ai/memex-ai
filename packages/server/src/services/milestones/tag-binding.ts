@@ -77,7 +77,7 @@ import {
 import { ConflictError, ValidationError } from "../../types/errors.js";
 import type { RequestCtx } from "../mutate.js";
 import { MILESTONE_DONE_CODE } from "@memex/shared";
-import { eventRow, type Tx, type WriteActor } from "./write-context.js";
+import { eventRow, milestoneArchived, type Tx, type WriteActor } from "./write-context.js";
 
 /** A milestone a tag is bound to, as the tag service needs it. */
 export interface BoundMilestone {
@@ -276,6 +276,11 @@ export async function recordScopeChange(tx: Tx, change: ScopeChange): Promise<Sc
     .limit(1);
   if (!row) return { joined: null, left: [] };
   const spec = { id: row.id, handle: row.handle };
+  // spec-599 (ac-17, dec-1): an archived milestone takes no new Spec, whatever route tagged
+  // it. The tag service already refuses applying an archived tag (and archiving a milestone
+  // archives its tag, migration 0178 backfilling the ones archived before); this backstops
+  // that refusal here, where every join is recorded. Leaving one stays allowed (dec-1).
+  if (joined?.archived) throw milestoneArchived(joined.handle);
   if (joined) await refuseJoiningDone(tx, joined, spec.handle);
 
   const actor = await actorFor(tx, change.ctx);
