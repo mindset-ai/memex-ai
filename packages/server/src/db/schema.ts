@@ -778,6 +778,12 @@ export const decisions = pgTable(
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
     channel: text("channel"),
+    // NOTE: `content_tsv` (tsvector, trigger-maintained, GIN-indexed — migration 0179,
+    // spec-522 dec-6) lives in the DB but is intentionally NOT modelled here, the same
+    // convention as doc_sections.content_tsv and the embedding columns: only the raw
+    // FTS SQL in memex-search/retrieval.ts reads it, and modelling it would make it a
+    // field every fixture must set. The trigger fills it on every INSERT and on any
+    // UPDATE of its source columns.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -1078,6 +1084,12 @@ export const issues = pgTable(
     // spec-591 dec-12 (0172): why an issue is won't fix. Required by sign-off's Won't fix
     // (capped at ISSUE_RESOLUTION_REASON_MAX by the service), optional everywhere else.
     resolutionReason: text("resolution_reason"),
+    // NOTE: `content_tsv` (tsvector, trigger-maintained, GIN-indexed — migration 0179,
+    // spec-522 dec-6) lives in the DB but is intentionally NOT modelled here, the same
+    // convention as doc_sections.content_tsv and the embedding columns: only the raw
+    // FTS SQL in memex-search/retrieval.ts reads it, and modelling it would make it a
+    // field every fixture must set. The trigger fills it on every INSERT and on any
+    // UPDATE of its source columns.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

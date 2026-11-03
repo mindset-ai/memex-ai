@@ -113,10 +113,15 @@ const FAILS_FAST: Reranker = {
 // COHERE_API_KEY / OPENAI_API_KEY, so `resolveEmbeddingProvider()` returns null and the
 // vector arm never runs: injecting one is the only way to exercise the embed at all.
 const EMBED_MS = 30;
+// Each stub gets its OWN name. spec-522's query-vector cache keys on (provider.name,
+// query) because a provider name IS its model — two distinct providers sharing a name
+// would claim to be the same model. Sharing one name here made a later routed call a
+// cache hit on an earlier test's vector (no embed, queryEmbedding = 0).
+let stubSeq = 0;
 function countingProvider(): EmbeddingProvider & { calls: number } {
   const p = {
     calls: 0,
-    name: "stub:embed",
+    name: `stub:embed:${++stubSeq}`,
     dim: 1536,
     maxBatchSize: 96,
     async embed(texts: string[]): Promise<number[][]> {
