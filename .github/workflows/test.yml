@@ -413,8 +413,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Two workers on the 2-vCPU runner (spec-616 dec-4): vitest's default is available
+      # parallelism - 1, which gave this job ONE worker. Set here, not in the ui vitest
+      # config, so local runs keep the default for their own machine.
       - name: UI unit tests + coverage gate
-        run: pnpm --filter @memex/ui test:coverage
+        run: pnpm --filter @memex/ui test:coverage --maxWorkers=2
       - name: Upload UI coverage report
         if: always()
         uses: actions/upload-artifact@v7
