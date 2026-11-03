@@ -6,7 +6,7 @@
 //   - results land in a git-ignored directory.
 // Offline: nothing here runs a suite.
 import { tagAc } from '@memex-ai-ac/vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,7 @@ import {
   planLanes,
   preflight,
   renderSummary,
+  runAll,
 } from '../../../scripts/measure-tests.mjs';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-616/acs/ac-17';
@@ -95,5 +96,15 @@ describe('results never dirty the tree', () => {
     tagAc(AC);
     const ignored = execFileSync('git', ['check-ignore', `${DEFAULT_OUT_DIR}/2026-11-02/summary.md`], { cwd: REPO_ROOT, encoding: 'utf8' });
     expect(ignored.trim()).toBe(`${DEFAULT_OUT_DIR}/2026-11-02/summary.md`);
+  });
+});
+
+describe('an affected lane times every command it plans', () => {
+  it('a red command does not stop the ones after it, and the lane still exits red', () => {
+    tagAc(AC);
+    const out = spawnSync('bash', ['-c', runAll(['echo one', 'exit 3', 'echo three'])], { encoding: 'utf8' });
+    expect(out.stdout.split('\n').filter(Boolean)).toEqual(['one', 'three']);
+    expect(out.status).toBe(3);
+    expect(spawnSync('bash', ['-c', runAll(['true', 'true'])]).status).toBe(0);
   });
 });
