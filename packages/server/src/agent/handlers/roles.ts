@@ -161,8 +161,8 @@ export const rolesTools: ToolSpec[] = [
       "required (no self-default on the removing path). Idempotent; the role is untouched.\n" +
       "- claim: check the Spec out for the thread you're working in, binding this session to it so your " +
       "in-flow edits are attributed to it. Rarely needed by hand — editing anything on a Spec checks it " +
-      "out for you. Use it to take over a Spec a colleague recently held (always succeeds; you get a " +
-      "heads-up), or to bind a Spec you'll build in a different thread. Idempotent.\n" +
+      "out for you. It takes over a Spec a colleague recently held (always succeeds, with a " +
+      "heads-up), or binds a Spec to be built in a different thread. Idempotent.\n" +
       "- unclaim: release your checkout — the explicit check-in. A no-op if you weren't the holder.\n" +
       "Reading a Spec's roles is get(view: 'roles').",
     schema: {

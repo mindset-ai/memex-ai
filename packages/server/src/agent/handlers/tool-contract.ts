@@ -546,8 +546,8 @@ export type ReadView = Pick<ToolSpec, "handler">;
 export const MEMEX_DESC =
   'Memex identifier in `<namespace>/<memex>` form (e.g. "mindset/website-rewrite") — same string the user types in the browser. ' +
   "Optional if you have only one Memex; required otherwise. " +
-  "Always confirm with the user which Memex to operate in before any mutating call — don't assume the only one when there are multiple, and don't assume the personal one is the right default. " +
-  "Use list_memexes() to discover the values.";
+  "Which Memex a change lands in is the user's choice: users often belong to several, and the personal one is not a default. " +
+  "list_memexes() returns the values.";
 
 /**
  * Per dec-1 of doc-20: every shared tool spec accepts an optional `verbose`

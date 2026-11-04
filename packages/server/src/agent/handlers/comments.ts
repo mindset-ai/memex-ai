@@ -370,8 +370,8 @@ export const commentsTools: ToolSpec[] = [
     description:
       "Comment on a Spec's sections, decisions, and tasks, and assign a comment to one person (verb one of add, resolve, assign, unassign).\n" +
       "- add: post a comment. `ref` is a canonical ref to a section, decision, or task. When called via MCP the " +
-      "comment is stamped `source='agent'` automatically. **Use type=`question` when you hit a knowledge gap the " +
-      "codebase can't answer** — surface it to the user this way rather than producing plausible-looking code. " +
+      "comment is stamped `source='agent'` automatically. **type=`question` records a knowledge gap the " +
+      "codebase can't answer**, so the user sees it as an open question rather than receiving plausible-looking code. " +
       "e.g. comment({ verb: 'add', ref: '<ns>/<mx>/specs/spec-N/sections/s-M', content, type: 'question' }).\n" +
       "- resolve: close a comment after addressing it. `ref` is the comment's canonical ref; include a " +
       "`resolution` describing what was done. e.g. comment({ verb: 'resolve', ref: '<ns>/<mx>/specs/spec-N/comments/c-K', resolution }).\n" +

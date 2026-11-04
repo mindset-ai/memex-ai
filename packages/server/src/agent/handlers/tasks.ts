@@ -490,7 +490,7 @@ export const tasksTools: ToolSpec[] = [
     annotations: { title: "Task", readOnlyHint: false, destructiveHint: false },
     description:
       "A task, by verb. Tasks are build-phase only — see the two lifecycle rules in the MCP instructions.\n" +
-      "create: a task under the document `ref`, with `title` and `description` (both required). Resolve open decisions first; a 'decide/choose/figure out/pick' title is a decision-in-disguise → use decision(verb: 'create') instead. Include acceptance criteria.\n" +
+      "create: a task under the document `ref`, with `title` and `description` (both required). Open decisions are resolved before tasks are planned; a 'decide/choose/figure out/pick' title is a decision in disguise, which decision(verb: 'create') records. A task description carries its acceptance criteria.\n" +
       "update: the task `ref`; pass only the fields you want to change.\n" +
       "  - **status**: 'not_started' | 'in_progress' | 'complete'. Completing may unblock dependents.\n" +
       "  - **addBlockerRef**: canonical ref to a decision or task in the same parent doc.\n" +
