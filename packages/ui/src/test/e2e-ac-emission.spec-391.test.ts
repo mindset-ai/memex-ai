@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Hermetic unit test for the e2e AC-emission fixture (spec-391 ac-12).
 //
 // installAcEmission (packages/ui/e2e/helpers/emit-ac.ts) is the ergonomic

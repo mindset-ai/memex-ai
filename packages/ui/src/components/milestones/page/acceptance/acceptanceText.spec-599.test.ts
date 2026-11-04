@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-599 (ac-17) — an AC act refused because the milestone was archived meanwhile means the
 // page is behind the server: the refusal is shown as said, and the page reloads (stale), as
 // for Done or an AC someone else removed first.

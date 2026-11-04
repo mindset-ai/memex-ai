@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-386 (sus-4 / spec-357 dec-1): the UI vitest coverage floor was stepped
 // up toward the ~50%-branch target and the new thresholds were locked into
 // packages/ui/vitest.config.ts. This test pins the locked-in floor so a future

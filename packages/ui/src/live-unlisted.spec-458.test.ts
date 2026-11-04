@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-458 t-4 — the UNLISTED posture (dec-4, ac-8/ac-12).
 //
 // /live is reachable only by direct URL: no anchor, Link, or navigate() target

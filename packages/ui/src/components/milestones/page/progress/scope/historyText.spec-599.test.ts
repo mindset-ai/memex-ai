@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-599 (dec-5) — a restore on the page's history ledger reads "Milestone restored in
 // <stage>", the stage it was archived in and came back in (to_value.stage); the reason rides
 // the entry's own line.

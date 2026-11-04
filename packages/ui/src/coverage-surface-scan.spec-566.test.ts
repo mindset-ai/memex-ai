@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-566 t-5 — the scan half of ac-11.
 //
 //   ac-11  "…plus a scan that catches a coverage surface added later without
