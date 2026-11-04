@@ -109,6 +109,10 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/memex
+      # Two vitest workers per shard (spec-616 t-12). The runner has 2 vCPU and the
+      # CPU-derived default (available parallelism - 1) gave each shard ONE worker. It
+      # also sets how many per-worker DB clones globalSetup provisions, so both agree.
+      MEMEX_TEST_MAX_WORKERS: "2"
       # spec-129: authenticate AC-emission to the prod Memex. Value lives in the
       # MEMEX_EMIT_KEY repo secret (Settings → Secrets and variables → Actions),
       # never in this file; empty until set (harmless pre-enforcement), and what
@@ -679,7 +683,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Four, not three (spec-616 t-12): journeys run serially (one Playwright worker,
+        # shared DB), so a shard's time is its share of the suite. Over 12 develop runs the
+        # three shards took 600-780 s each; a fourth costs ~95 s of setup and cuts each
+        # share by a quarter. e2e-result is the required check, so leg names may change.
+        shard: [1, 2, 3, 4]
     # spec-616: pinned off ubuntu-latest (now 26.04, where Playwright 1.60 cannot
     # install chromium; only a browser-cache hit hid it). Same 2-vCPU class and price.
     runs-on: ubuntu-24.04
@@ -837,13 +845,13 @@ jobs:
           echo "found=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save OS-dep packages to the cache
         if: steps.apt-debs-collect.outputs.found == 'true'
-        # Three shards race for one key; the losers log "Unable to reserve cache" and pass.
+        # The shards race for one key; the losers log "Unable to reserve cache" and pass.
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-debs-key.outputs.key }}
-      - name: E2E journeys (shard ${{ matrix.shard }}/3)
-        run: pnpm --filter @memex/ui test:e2e --shard=${{ matrix.shard }}/3
+      - name: E2E journeys (shard ${{ matrix.shard }}/4)
+        run: pnpm --filter @memex/ui test:e2e --shard=${{ matrix.shard }}/4
       - name: Upload Playwright trace on failure
         if: failure()
         uses: actions/upload-artifact@v7

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import postgres from "postgres";
 import {
@@ -102,6 +102,29 @@ describe("TEST_MAX_WORKERS", () => {
   it("is at least 1 and capped at 8 (connection budget, see comment in module)", () => {
     expect(TEST_MAX_WORKERS).toBeGreaterThanOrEqual(1);
     expect(TEST_MAX_WORKERS).toBeLessThanOrEqual(8);
+  });
+
+  // spec-616 t-12: CI's 2-vCPU runners got availableParallelism() - 1 = ONE worker per
+  // server shard. MEMEX_TEST_MAX_WORKERS sets the count; the module reads it at load, so
+  // each case re-imports it.
+  describe("MEMEX_TEST_MAX_WORKERS", () => {
+    const load = async () => (await import("./test-db-url.js")).TEST_MAX_WORKERS;
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it("sets the worker count when it holds an integer from 1 to 8", async () => {
+      vi.stubEnv("MEMEX_TEST_MAX_WORKERS", "2");
+      vi.resetModules();
+      expect(await load()).toBe(2);
+    });
+
+    it.each(["0", "9", "two", "1.5", " "])("refuses %j instead of falling back to a default", async (value) => {
+      vi.stubEnv("MEMEX_TEST_MAX_WORKERS", value);
+      vi.resetModules();
+      await expect(load()).rejects.toThrow(/MEMEX_TEST_MAX_WORKERS/);
+    });
   });
 });
 
