@@ -37,6 +37,9 @@ const AC6 = `${SPEC_608}/ac-6`;
 const AC8 = `${SPEC_608}/ac-8`;
 const AC9 = `${SPEC_608}/ac-9`;
 
+// spec-619: a reference's long note wraps below its label, never squeezes it (T2 step 2).
+const SPEC_619 = "mindset-prod/memex-building-itself/specs/spec-619/acs";
+
 const T1 =
   "a milestone AC is removed in Plan without a reason and after Start with one, and an AC is accepted and withdrawn from its menu in In progress";
 const T2 =
@@ -44,7 +47,7 @@ const T2 =
 
 const ACS_BY_TEST: Record<string, string[]> = {
   [T1]: [AC1, AC2, AC9],
-  [T2]: [AC3, AC6, AC8],
+  [T2]: [AC3, AC6, AC8, `${SPEC_619}/ac-1`, `${SPEC_619}/ac-2`, `${SPEC_619}/ac-3`],
 };
 
 // Hand-rolled as journeys 100 to 117 do; pass and fail both emit, a skipped test nothing.
@@ -235,6 +238,19 @@ test(T1, async ({ page, resources }) => {
   });
 });
 
+/** The laid-out boxes of one reference row's label and note (spec-619). */
+async function referenceLayout(page: Page, label: string) {
+  const row = page.getByTestId("milestone-reference").filter({ hasText: label });
+  const link = row.getByRole("link", { name: label });
+  const [labelBox, noteBox, lineHeight] = await Promise.all([
+    link.boundingBox(),
+    row.getByTestId("milestone-reference-note").boundingBox(),
+    link.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight)),
+  ]);
+  if (!labelBox || !noteBox) throw new Error(`reference "${label}" is not laid out`);
+  return { label: labelBox, note: noteBox, lineHeight };
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
@@ -246,14 +262,26 @@ test(T2, async ({ page, resources }) => {
   const NEW_NEED = "Shop owners chase unpaid invoices from memory, and miss one in five.";
   const GOALS = "One reminder a week, never more.";
   const REASON = "The pilot shops counted what they miss";
-  const reference = { kind: "link" as const, label: "Reminder survey", url: "https://example.com/reminder-survey" };
+  const reference = {
+    kind: "link" as const,
+    label: "Reminder survey",
+    url: "https://example.com/reminder-survey",
+    note: "Pilot shops, March",
+  };
+  // A note far wider than the row: it must wrap under the label, never squeeze it.
+  const longNoted = {
+    kind: "link" as const,
+    label: "Connections to connectors rename impact",
+    url: "https://example.com/rename-impact",
+    note: "Impact report of the rename, snapshot of 4 Nov 2026. The Spec is authoritative if a decision changes after this snapshot.",
+  };
   const ms = await seedMilestone({
     memexId,
     title: "Quill reminders",
     tag: { kind: "new", value: `quill-${resources.uniq}` },
     targetDate: "2031-04-18",
     needSection: { content: NEED },
-    references: [reference],
+    references: [reference, longNoted],
     acs: ["A shop owner sees every unpaid invoice in one list"],
     specDocIds: [spec.docId],
     start: true,
@@ -291,6 +319,18 @@ test(T2, async ({ page, resources }) => {
     const need = page.getByTestId("milestone-need");
     await expect(need.getByTestId("milestone-need-sections"), "the need reads").toContainText(NEED);
     await expect(page.getByTestId("milestone-references"), "the references read").toContainText(reference.label);
+    // spec-619: a short note sits on its label's line, to its right (ac-2); a long note
+    // never squeezes the label into a letter-wide column — the label reads on one line and
+    // the note wraps below it (ac-1).
+    const short = await referenceLayout(page, reference.label);
+    expect(short.label.height, "a short-noted label reads on one line").toBeLessThan(short.lineHeight * 1.5);
+    expect(Math.abs(short.note.y - short.label.y), "a short note shares its label's line").toBeLessThan(
+      short.lineHeight,
+    );
+    expect(short.note.x, "a short note sits right of its label").toBeGreaterThan(short.label.x + short.label.width);
+    const long = await referenceLayout(page, longNoted.label);
+    expect(long.label.height, "the label reads on one line beside a long note").toBeLessThan(long.lineHeight * 1.5);
+    expect(long.note.y, "a long note wraps below its label").toBeGreaterThanOrEqual(long.label.y + long.label.height);
     expect((await readMilestone(memexId, ms.handle)).stage, "opening Plan never moves the milestone").toBe(
       "in_progress",
     );
