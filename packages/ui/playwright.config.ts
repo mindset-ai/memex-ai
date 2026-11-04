@@ -60,6 +60,10 @@ export default defineConfig({
   workers: 1,
   reporter: [
     [process.env.CI ? "github" : "list"],
+    // spec-616 t-18: per-test durations, which `github` does not log. Each shard
+    // summarises and uploads this file (scripts/ci/e2e-durations.mjs) so the shards
+    // can be balanced by time rather than by test count.
+    ...(process.env.CI ? [["json", { outputFile: "e2e-durations/report.json" }] as const] : []),
     // spec-181 ac-16: suite-level pass/fail emission (see the reporter header).
     ["./e2e/spec-181-ac16-reporter.ts"],
   ],

@@ -924,6 +924,20 @@ jobs:
           name: playwright-traces-shard-${{ matrix.shard }}
           path: packages/ui/test-results/
           retention-days: 7
+      # spec-616 t-18: shards hold the same number of tests but not the same time
+      # (11.3 vs 5.1 min on 2026-11-04). The job summary shows where this shard's time
+      # went per journey file; the uploaded report is what a duration-balanced split reads.
+      - name: E2E durations per journey file
+        if: always()
+        run: node scripts/ci/e2e-durations.mjs --report=packages/ui/e2e-durations/report.json --label="e2e shard ${{ matrix.shard }}"
+      - name: Upload e2e durations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-durations-shard-${{ matrix.shard }}
+          path: packages/ui/e2e-durations/report.json
+          if-no-files-found: ignore
+          retention-days: 90
       # spec-616 t-11 (ac-5): budget = measured duration + 25 % (626 s, slowest of 4 shards on PR #950). A breach is
       # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
       - name: Time budget (warns, never fails)
