@@ -14,7 +14,8 @@
 //      no migrations re-run. Workers pick their clone by VITEST_POOL_ID in
 //      vitest.worker-db.setup.ts; this is what makes fileParallelism safe for
 //      DB-backed suites. Clones are dropped and recreated every run, so each
-//      run starts from a freshly migrated schema with no leftover rows.
+//      run starts from a freshly migrated schema with no leftover rows. A run
+//      that names fewer test files than N clones only that many (spec-616 t-8).
 //
 // If Postgres is unreachable we warn and skip instead of failing the run —
 // `make test-unit` must keep working with no database at all; DB-backed
@@ -22,13 +23,24 @@
 import "dotenv/config";
 import { execSync } from "node:child_process";
 import postgres from "postgres";
+import type { TestProject } from "vitest/node";
 import {
   deriveWorkerDatabaseUrl,
   resolveTestDatabaseUrl,
   TEST_MAX_WORKERS,
+  workerCloneCount,
 } from "./src/db/test-db-url.js";
 
-export default async function globalSetup(): Promise<void> {
+// The test files this run names on the command line, or undefined when it names
+// none. vitest 4.1 keeps the CLI file filters on an internal field; if a release
+// drops it, this answers undefined and the run provisions every slot, as before.
+async function selectedTestFileCount(project: TestProject): Promise<number | undefined> {
+  const filters = (project.vitest as unknown as { filenamePattern?: string[] }).filenamePattern;
+  if (!filters?.length) return undefined;
+  return (await project.globTestFiles(filters)).testFiles.length;
+}
+
+export default async function globalSetup(project: TestProject): Promise<void> {
   const testUrl = resolveTestDatabaseUrl();
   const dbName = decodeURIComponent(new URL(testUrl).pathname.slice(1));
 
@@ -69,10 +81,18 @@ export default async function globalSetup(): Promise<void> {
     env: { ...process.env, DATABASE_URL: testUrl },
   });
 
+  const clones = workerCloneCount({
+    selectedFiles: await selectedTestFileCount(project),
+    watch: Boolean(project.vitest.config.watch),
+    maxWorkers: TEST_MAX_WORKERS,
+  });
+
   // Per-worker clones. Sequential on purpose: concurrent CREATE DATABASE
   // calls naming the same TEMPLATE race on Postgres's "no other connections
   // to the template" rule and fail spuriously. DROP ... WITH (FORCE) (PG 13+)
   // evicts any connection a stale worker from a previous run still holds.
+  // Every slot is dropped even when fewer are cloned, so a slot this run does
+  // not provision can never hand a worker last run's rows.
   const cloneAdmin = postgres(adminUrl.toString(), {
     max: 1,
     connect_timeout: 5,
@@ -87,12 +107,13 @@ export default async function globalSetup(): Promise<void> {
       await cloneAdmin.unsafe(
         `DROP DATABASE IF EXISTS ${quote(workerDbName)} WITH (FORCE)`,
       );
+      if (worker > clones) continue;
       await cloneAdmin.unsafe(
         `CREATE DATABASE ${quote(workerDbName)} TEMPLATE ${quote(dbName)}`,
       );
     }
     console.log(
-      `[test-db] provisioned ${TEST_MAX_WORKERS} per-worker clones ("${dbName}_w1"…"_w${TEST_MAX_WORKERS}")`,
+      `[test-db] provisioned ${clones} per-worker clones ("${dbName}_w1"…"_w${clones}")`,
     );
   } catch (err) {
     console.warn(

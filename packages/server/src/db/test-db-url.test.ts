@@ -6,6 +6,7 @@ import {
   deriveWorkerDatabaseUrl,
   resolveTestDatabaseUrl,
   TEST_MAX_WORKERS,
+  workerCloneCount,
 } from "./test-db-url.js";
 
 const BASE = "postgresql://postgres:postgres@localhost:5432/memex";
@@ -125,6 +126,29 @@ describe("TEST_MAX_WORKERS", () => {
       vi.resetModules();
       await expect(load()).rejects.toThrow(/MEMEX_TEST_MAX_WORKERS/);
     });
+  });
+});
+
+// spec-616 t-8: a clone costs ~0.6 s, and a one-file run used to provision every slot.
+// The count may only shrink to what the run can use: a worker whose clone is missing
+// fails loudly, but one handed a clone it should not share would not.
+describe("workerCloneCount", () => {
+  it("provisions every worker slot when the run names no files", () => {
+    expect(workerCloneCount({ selectedFiles: undefined, watch: false, maxWorkers: 7 })).toBe(7);
+  });
+
+  it("provisions one clone per selected file, up to the worker ceiling", () => {
+    expect(workerCloneCount({ selectedFiles: 1, watch: false, maxWorkers: 7 })).toBe(1);
+    expect(workerCloneCount({ selectedFiles: 3, watch: false, maxWorkers: 7 })).toBe(3);
+    expect(workerCloneCount({ selectedFiles: 40, watch: false, maxWorkers: 7 })).toBe(7);
+  });
+
+  it("never provisions none, even when the filters match no file", () => {
+    expect(workerCloneCount({ selectedFiles: 0, watch: false, maxWorkers: 7 })).toBe(1);
+  });
+
+  it("provisions every slot in watch mode, where a rerun can widen past the first selection", () => {
+    expect(workerCloneCount({ selectedFiles: 1, watch: true, maxWorkers: 7 })).toBe(7);
   });
 });
 
