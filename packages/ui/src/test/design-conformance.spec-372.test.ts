@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-372 ac-10 — design-conformance check against the pinned v3 Claude Design
 // (Memex Onboarding v3, captured 2026-06-24). The captured TOKENS must match, and every
 // divergence from v3 must be a DELIBERATE, recorded deviation.

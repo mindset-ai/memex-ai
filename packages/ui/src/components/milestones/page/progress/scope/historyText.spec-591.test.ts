@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-591 t-1 — the Scope changes list words a stage move with the ONE shared stage list
 // (std-50), so Sign off and Done read as the stage bar names them.
 

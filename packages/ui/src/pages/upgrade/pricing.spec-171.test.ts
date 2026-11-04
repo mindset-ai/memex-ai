@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-171 ac-35: annual = 17% off 12×monthly. At the default plan rates this is
 // Premium $249/yr (25×12×0.83) and Enterprise $498/yr (50×12×0.83); monthly is
 // the raw rate. calcPrice returns the monthly-equivalent, so the annual total is

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 // `?raw` source imports (house pattern) — robust, non-flaky way to pin which

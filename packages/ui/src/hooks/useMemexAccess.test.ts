@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { resolveMemexAccess } from './useMemexAccess';
 import type { MembershipSummary } from '../api/client';

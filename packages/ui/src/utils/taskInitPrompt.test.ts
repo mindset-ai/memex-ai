@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { renderTaskInitPrompt } from './taskInitPrompt';
 import type { DocWithGraph, Task, Decision, Comment } from '../api/types';

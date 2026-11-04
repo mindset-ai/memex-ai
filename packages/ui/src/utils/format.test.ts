@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Unit tests for the format helpers. UNTAGGED on purpose — these are pure-
 // function checks (no AC emission). The omnibox's plain-text-snippet AC (ac-20)
 // is proved end-to-end in SearchPalette.test.tsx; this file pins the underlying

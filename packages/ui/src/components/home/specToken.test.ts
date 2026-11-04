@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-372 issues 13–16 — the prompt spec-token resolver.
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
