@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-367 — the anonymous consent popup and its client consent/mint helpers are
 // RETIRED (dec-1, dec-5). This guard fails if any of them reappears, or if the popup
 // is re-mounted in main.tsx.

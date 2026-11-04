@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-390 (spec-388 dec-1, workstream A): the UI coverage gate must MEASURE
 // src/pages/** (previously invisible — ~32% of UI test effort) and BLOCK on
 // TIERED per-dir floors. This pins the config so a future quiet edit that drops
