@@ -846,7 +846,7 @@ jobs:
       - name: Save OS-dep packages to the cache
         if: steps.apt-debs-collect.outputs.found == 'true'
         # The shards race for one key; the losers log "Unable to reserve cache" and pass.
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-debs-key.outputs.key }}
