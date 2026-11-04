@@ -3,7 +3,7 @@
 //
 //   node scripts/ci/retry-bounded.mjs --attempts 3 --attempt-timeout 120 \
 //     [--backoff 15] [--label "playwright install-deps"] \
-//     [--before-retry "sudo dpkg --configure -a"] -- <command> [args...]
+//     [--before-retry "sudo dpkg --configure -a"] [--kill-grace 10] -- <command> [args...]
 //
 // Why this exists: the e2e job's Playwright install steps used a shell loop that
 // retried only on a non-zero exit. On 22–23 Oct 2026 the apt mirror trickled at
@@ -18,9 +18,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// How long a timed-out attempt gets between SIGTERM and SIGKILL, and how long we
-// then wait for the group to empty before moving on regardless.
-const KILL_GRACE_MS = 10_000;
+// How long we wait for a timed-out attempt's group to empty before moving on
+// regardless. The SIGTERM → SIGKILL grace is --kill-grace (default 10s).
 const REAP_LIMIT_MS = 30_000;
 const POLL_MS = 250;
 // A hung repair must not become the new hang.
@@ -31,7 +30,7 @@ function usage(message) {
   console.error(`retry-bounded: ${message}`);
   console.error(
     "usage: retry-bounded.mjs --attempts N --attempt-timeout SECONDS [--backoff SECONDS] " +
-      "[--label TEXT] [--before-retry COMMAND] -- <command> [args...]",
+      "[--label TEXT] [--before-retry COMMAND] [--kill-grace SECONDS] -- <command> [args...]",
   );
   process.exit(2);
 }
@@ -40,7 +39,7 @@ function parseArgs(argv) {
   const sep = argv.indexOf("--");
   const flags = sep === -1 ? argv : argv.slice(0, sep);
   const command = sep === -1 ? [] : argv.slice(sep + 1);
-  const opts = { attempts: 3, attemptTimeoutS: undefined, backoffS: 15, label: undefined, beforeRetry: undefined };
+  const opts = { attempts: 3, attemptTimeoutS: undefined, backoffS: 15, label: undefined, beforeRetry: undefined, killGraceS: 10 };
   for (let i = 0; i < flags.length; i += 2) {
     const [name, value] = [flags[i], flags[i + 1]];
     if (value === undefined) usage(`${name} needs a value`);
@@ -49,6 +48,7 @@ function parseArgs(argv) {
     else if (name === "--backoff") opts.backoffS = Number(value);
     else if (name === "--label") opts.label = value;
     else if (name === "--before-retry") opts.beforeRetry = value;
+    else if (name === "--kill-grace") opts.killGraceS = Number(value);
     else usage(`unknown flag ${name}`);
   }
   if (command.length === 0) usage("no command after --");
@@ -56,6 +56,7 @@ function parseArgs(argv) {
   if (!(opts.attemptTimeoutS > 0)) usage("--attempt-timeout must be a positive number of seconds");
   if (!(Number.isInteger(opts.attempts) && opts.attempts > 0)) usage("--attempts must be a positive integer");
   if (!(opts.backoffS >= 0)) usage("--backoff must be zero or more seconds");
+  if (!(opts.killGraceS >= 0)) usage("--kill-grace must be zero or more seconds");
   return { ...opts, command, label: opts.label ?? command.join(" ") };
 }
 
@@ -87,13 +88,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // apt-get/dpkg below it can live on holding the dpkg lock. Starting the next
 // attempt then wastes it on "Could not get lock". So wait for the whole group to
 // empty: SIGTERM, SIGKILL at the grace mark, then give up waiting at the limit.
-async function reapGroup(child) {
+async function reapGroup(child, killGraceMs) {
   killAttempt(child, "SIGTERM");
   if (IS_WINDOWS) return;
   const started = Date.now();
   let killed = false;
   while (groupAlive(child) && Date.now() - started < REAP_LIMIT_MS) {
-    if (!killed && Date.now() - started >= KILL_GRACE_MS) {
+    if (!killed && Date.now() - started >= killGraceMs) {
       killAttempt(child, "SIGKILL");
       killed = true;
     }
@@ -103,13 +104,13 @@ async function reapGroup(child) {
 }
 
 /** One attempt: resolves to { code } on exit, or { timedOut: true } past the deadline. */
-function runAttempt(command, timeoutMs) {
+function runAttempt(command, timeoutMs, killGraceMs) {
   return new Promise((resolve) => {
     const child = spawn(command[0], command.slice(1), { stdio: "inherit", detached: !IS_WINDOWS });
     let timedOut = false;
     const deadline = setTimeout(() => {
       timedOut = true;
-      reapGroup(child).then(() => resolve({ timedOut: true }));
+      reapGroup(child, killGraceMs).then(() => resolve({ timedOut: true }));
     }, timeoutMs);
     child.on("error", (err) => {
       clearTimeout(deadline);
@@ -128,7 +129,7 @@ function runAttempt(command, timeoutMs) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   for (let attempt = 1; attempt <= opts.attempts; attempt++) {
-    const result = await runAttempt(opts.command, opts.attemptTimeoutS * 1000);
+    const result = await runAttempt(opts.command, opts.attemptTimeoutS * 1000, opts.killGraceS * 1000);
     if (result.code === 0) process.exit(0);
     const what = result.timedOut
       ? `timed out after ${opts.attemptTimeoutS}s`

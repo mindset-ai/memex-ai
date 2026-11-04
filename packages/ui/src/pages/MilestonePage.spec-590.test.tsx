@@ -15,7 +15,7 @@
 // over the Memex stream for member Specs only, one fetch per burst; a failed background
 // refetch keeps the page with a note; no "Focus chat" on the need (dec-7).
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -158,6 +158,9 @@ beforeEach(() => {
   // The In progress view's burn-up stays loading: this suite is about the shell, and a
   // real read would go to the network.
   api.fetchMilestoneBurnup.mockReturnValue(new Promise(() => {}));
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('the milestone page shell', () => {
@@ -646,6 +649,8 @@ describe('live updates', () => {
 
   it('on the Memex stream, refetches only for a member Spec, throttled, in Plan (ac-13)', async () => {
     tagAc(AC(13));
+    // The refetch throttle is a 1s window; fake the clock instead of waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
     await screen.findByTestId('milestone-header');
@@ -656,7 +661,7 @@ describe('live updates', () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'some-other-doc' }]);
       emit(null, [{ entity: 'comment', action: 'created', docId: 'spec-id-11' }]);
     });
-    await new Promise((r) => setTimeout(r, 1200));
+    await act(() => vi.advanceTimersByTimeAsync(1200));
     expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
 
     const text = '1 Spec is already in Build or Verify while this milestone is in Plan. Start milestone to record the plan.';
@@ -666,13 +671,16 @@ describe('live updates', () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-11' }]);
       emit(null, [{ entity: 'document', action: 'updated', docId: 'spec-id-12' }]);
     });
-    expect(await screen.findByTestId('milestone-plan-warning', {}, { timeout: 2500 })).toHaveTextContent(text);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(await screen.findByTestId('milestone-plan-warning')).toHaveTextContent(text);
     // Two member events in one burst: one fetch.
     expect(api.fetchMilestone).toHaveBeenCalledTimes(2);
   });
 
   it('does the same for an In progress milestone (its facts follow member phase moves)', async () => {
     tagAc(AC(2));
+    // The refetch throttle is a 1s window; fake the clock instead of waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const started = { stage: 'in_progress' as const, startedAt: '2026-10-10T09:00:00.000Z', statusText: '9 days to target' };
     api.fetchMilestone.mockResolvedValue(milestoneDetail(started));
     renderPage();
@@ -682,7 +690,7 @@ describe('live updates', () => {
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'not-a-member' }]);
     });
-    await new Promise((r) => setTimeout(r, 1200));
+    await act(() => vi.advanceTimersByTimeAsync(1200));
     expect(api.fetchMilestone).toHaveBeenCalledTimes(1);
 
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ ...started, statusText: '8 days to target' }));
@@ -690,9 +698,8 @@ describe('live updates', () => {
     await act(async () => {
       emit(null, [{ entity: 'document', action: 'status_changed', docId: 'spec-id-12' }]);
     });
-    await waitFor(() => expect(screen.getByTestId('milestone-header-status')).toHaveTextContent('8 days to target'), {
-      timeout: 2500,
-    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await waitFor(() => expect(screen.getByTestId('milestone-header-status')).toHaveTextContent('8 days to target'));
   });
 
   it("makes one fetch for a write and the stream's echo of it", async () => {

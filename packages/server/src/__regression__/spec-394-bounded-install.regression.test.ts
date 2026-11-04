@@ -110,16 +110,17 @@ describe("spec-394 ac-7 — retry-bounded.mjs turns a hung attempt into a retry"
         "--attempts", "1",
         "--attempt-timeout", "1",
         "--backoff", "0",
+        "--kill-grace", "1",
         "--label", "fake install",
         "--", process.execPath, "-e", parent, lock,
       ]);
       expect(res.status, res.output).toBe(1);
       // The script only reported once the grandchild was gone: SIGKILL at the
-      // 10s grace mark, not the moment the direct child died.
-      expect(res.elapsedMs).toBeGreaterThanOrEqual(10_000);
+      // timeout + grace mark (2s), not the moment the direct child died (~1s).
+      expect(res.elapsedMs).toBeGreaterThanOrEqual(2_000);
       expect(res.output).not.toMatch(/still alive/);
     },
-    25_000,
+    15_000,
   );
 
   it("retries a non-zero exit too, and runs --before-retry between attempts only", () => {
@@ -144,6 +145,7 @@ describe("spec-394 ac-7 — retry-bounded.mjs turns a hung attempt into a retry"
     tagAc(AC7);
     expect(runScript(["--attempts", "2", "--attempt-timeout", "1"]).status).toBe(2);
     expect(runScript(["--attempts", "2", "--", ...HANG]).status).toBe(2);
+    expect(runScript(["--attempt-timeout", "1", "--kill-grace", "-1", "--", ...HANG]).status).toBe(2);
   });
 });
 

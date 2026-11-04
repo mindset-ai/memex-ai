@@ -8,7 +8,7 @@
 //   ac-28  the page loads with ONE list request; nothing is fetched per row.
 //   ac-2   + New milestone opens the dialog; a created milestone opens its own page.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -162,6 +162,9 @@ beforeEach(() => {
   stream.onEvent = null;
   stream.docIds = [];
   access.canWrite = true;
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 // ── the list ────────────────────────────────────────────────────────────────
@@ -723,6 +726,8 @@ describe('spec-590 t-15 review: what a move reports', () => {
 describe('spec-590 t-15 review: document events refetch at most about once a second', () => {
   it('a burst of document changes makes one refetch, not one per change', async () => {
     tagAc(AC(28));
+    // The refetch throttle is a 1s window; fake the clock instead of waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     listItems.mockResolvedValue(three());
     renderPage();
     await screen.findAllByTestId('milestone-row');
@@ -733,8 +738,9 @@ describe('spec-590 t-15 review: document events refetch at most about once a sec
       stream.onEvent?.([{ entity: 'document', action: 'updated' }]);
     });
     expect(listItems).toHaveBeenCalledTimes(1); // within a second of the first load
-    await waitFor(() => expect(listItems).toHaveBeenCalledTimes(2), { timeout: 2000 });
-    await new Promise((r) => setTimeout(r, 1200));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(listItems).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(1200));
     expect(listItems).toHaveBeenCalledTimes(2);
   });
 });
