@@ -932,7 +932,7 @@ jobs:
         run: node scripts/ci/e2e-durations.mjs --report=packages/ui/e2e-durations/report.json --label="e2e shard ${{ matrix.shard }}"
       - name: Upload e2e durations
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-durations-shard-${{ matrix.shard }}
           path: packages/ui/e2e-durations/report.json

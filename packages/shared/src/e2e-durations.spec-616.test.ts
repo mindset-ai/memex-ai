@@ -82,7 +82,7 @@ describe("the e2e job publishes its durations", () => {
       /- name: E2E durations per journey file\n        if: always\(\)\n        run: node scripts\/ci\/e2e-durations\.mjs --report=packages\/ui\/e2e-durations\/report\.json --label="e2e shard \$\{\{ matrix\.shard \}\}"/,
     );
     expect(yml).toMatch(
-      /- name: Upload e2e durations\n        if: always\(\)\n        uses: actions\/upload-artifact@v7\n        with:\n          name: e2e-durations-shard-\$\{\{ matrix\.shard \}\}\n          path: packages\/ui\/e2e-durations\/report\.json/,
+      /- name: Upload e2e durations\n        if: always\(\)\n        uses: actions\/upload-artifact@[0-9a-f]{40} # v7[.0-9]*\n        with:\n          name: e2e-durations-shard-\$\{\{ matrix\.shard \}\}\n          path: packages\/ui\/e2e-durations\/report\.json/,
     );
   });
 });
