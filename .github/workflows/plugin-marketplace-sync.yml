@@ -35,7 +35,7 @@ on:
       - "scripts/build-plugin-marketplace.sh"
       - ".github/workflows/plugin-marketplace-sync.yml"
   schedule:
-    # Nightly drift check, offset from standards-drift (05:40) and test.yml (06:00).
+    # Nightly drift check at 05:20, clear of the other nightly jobs.
     - cron: "20 5 * * *"
   workflow_dispatch:
 

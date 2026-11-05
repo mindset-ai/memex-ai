@@ -27,4 +27,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the version moved
-        run: node scripts/ci/check-plugin-version-bump.mjs "origin/${{ github.base_ref }}"
+        # Via env, never interpolated into run: (semgrep shell-injection rule).
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/ci/check-plugin-version-bump.mjs "origin/$BASE_REF"
