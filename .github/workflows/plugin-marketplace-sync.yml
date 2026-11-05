@@ -1,0 +1,104 @@
+# Publish the memex-checkout plugin to the PUBLIC marketplace repo
+# mindset-ai/memex-plugins, which is what `claude plugin marketplace add` points
+# external users at. This repo is private, so its own .claude-plugin/marketplace.json
+# only works for members of the Mindset GitHub org.
+#
+# What is copied: exactly the paths listed in scripts/build-plugin-marketplace.sh
+# (packages/cli/plugin/, its LICENSE files, and the public manifest + README in
+# .github/memex-plugins/). The plugin and licenses already ship in the public
+# `memex-ai` npm package, so nothing new leaves this repo.
+#
+# TRIGGERS. A push to main (= a prod release) that touches the plugin is PRIMARY:
+# the public plugin tracks what prod serves. The nightly run is the drift net: it
+# rebuilds the tree and FAILS if it differs from the public repo, so a sync that
+# failed or never fired shows up as a red run instead of a quietly stale plugin.
+# workflow_dispatch re-runs the sync by hand (e.g. after a failed push).
+#
+# AUTH. The push uses a deploy key (secret MEMEX_PLUGINS_DEPLOY_KEY) whose public
+# half is a write-enabled deploy key on mindset-ai/memex-plugins ONLY. The memex-ai
+# checkout keeps no credentials (persist-credentials: false).
+#
+# VERSIONS. Claude Code only updates an installed plugin when its version changes,
+# so .github/workflows/plugin-version.yml fails any PR that changes the plugin
+# without bumping packages/cli/plugin/.claude-plugin/plugin.json.
+
+name: plugin marketplace sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/cli/plugin/**"
+      - "packages/cli/LICENSE.md"
+      - "packages/cli/LICENSE_EE.md"
+      - ".github/memex-plugins/**"
+      - "scripts/build-plugin-marketplace.sh"
+      - ".github/workflows/plugin-marketplace-sync.yml"
+  schedule:
+    # Nightly drift check, offset from standards-drift (05:40) and test.yml (06:00).
+    - cron: "20 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel a push half-way; queue behind the running one instead.
+  group: plugin-marketplace-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync memex-plugins
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out memex-ai
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # A push builds the commit that was pushed; schedule/dispatch build main.
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          path: src
+          persist-credentials: false
+
+      - name: Check out mindset-ai/memex-plugins
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: mindset-ai/memex-plugins
+          ssh-key: ${{ secrets.MEMEX_PLUGINS_DEPLOY_KEY }}
+          path: public
+
+      - name: Build the public tree
+        working-directory: src
+        run: bash scripts/build-plugin-marketplace.sh "$GITHUB_WORKSPACE/public"
+
+      - name: Drift check (nightly)
+        if: github.event_name == 'schedule'
+        working-directory: public
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "memex-plugins matches memex-ai main."
+          else
+            echo "::error::mindset-ai/memex-plugins has drifted from memex-ai main (packages/cli/plugin/). The last sync failed or never ran; re-run this workflow with 'Run workflow'."
+            git diff --cached --stat
+            exit 1
+          fi
+
+      - name: Commit and push
+        if: github.event_name != 'schedule'
+        working-directory: public
+        env:
+          SRC_SHA: ${{ github.event_name == 'push' && github.sha || 'main' }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to sync."
+            exit 0
+          fi
+          git diff --cached --stat
+          version=$(node -p "require('./plugins/memex-checkout/.claude-plugin/plugin.json').version")
+          sha=$(git -C "$GITHUB_WORKSPACE/src" rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "memex-checkout $version (from mindset-ai/memex-ai@$sha)"
+          git push origin HEAD

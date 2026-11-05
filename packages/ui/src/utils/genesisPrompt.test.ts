@@ -27,7 +27,7 @@ describe('spec-201 ac-19 / spec-430 ac-9: Claude Code Genesis prompt = unified i
     tagAc(AC_9_430);
     const prompt = buildClaudeCodePrompt(PROD_MCP_URL);
     expect(prompt).toContain('npx -y memex-ai install');
-    expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     expect(prompt).toContain('claude plugin install memex-checkout@memex');
     expect(prompt).toMatch(/reload the window/i);
     // spec-511: auto-update is off for a third-party marketplace and has no CLI
