@@ -33,14 +33,16 @@ import {
 
 // The test files this run names on the command line, or undefined when it names
 // none. vitest 4.1 keeps the CLI file filters on an internal field; if a release
-// drops it, this answers undefined and the run provisions every slot, as before.
-async function selectedTestFileCount(project: TestProject): Promise<number | undefined> {
+// drops it, or a wrapper calls this setup without the project, this answers
+// undefined and the run provisions every slot, as before.
+async function selectedTestFileCount(project: TestProject | undefined): Promise<number | undefined> {
+  if (!project) return undefined;
   const filters = (project.vitest as unknown as { filenamePattern?: string[] }).filenamePattern;
   if (!filters?.length) return undefined;
   return (await project.globTestFiles(filters)).testFiles.length;
 }
 
-export default async function globalSetup(project: TestProject): Promise<void> {
+export default async function globalSetup(project?: TestProject): Promise<void> {
   const testUrl = resolveTestDatabaseUrl();
   const dbName = decodeURIComponent(new URL(testUrl).pathname.slice(1));
 
@@ -83,7 +85,7 @@ export default async function globalSetup(project: TestProject): Promise<void> {
 
   const clones = workerCloneCount({
     selectedFiles: await selectedTestFileCount(project),
-    watch: Boolean(project.vitest.config.watch),
+    watch: Boolean(project?.vitest.config.watch),
     maxWorkers: TEST_MAX_WORKERS,
   });
 
