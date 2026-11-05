@@ -98,7 +98,7 @@ describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', (
     render(<CreateSpecStep preview />);
     const instr = screen.getByTestId('connect-instructions').textContent ?? '';
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // Old bootstrap one-liner is gone.
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);

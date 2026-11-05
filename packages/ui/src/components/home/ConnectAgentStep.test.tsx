@@ -39,7 +39,7 @@ describe('ConnectAgentStep', () => {
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);
     // …replaced by the unified installer + the Claude-Code-only checkout plugin.
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // The per-OS "Your machine" selector no longer exists (command is OS-agnostic).
     expect(screen.queryByTestId('os-mac')).not.toBeInTheDocument();

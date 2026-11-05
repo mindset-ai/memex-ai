@@ -45,7 +45,7 @@ const INSTALL_API_BASE_FLAG =
 const INSTALL_COMMAND = `npx -y memex-ai install${INSTALL_API_BASE_FLAG}`;
 
 // Claude-Code-only hooks plugin (no MCP bundled — the installer above planted it).
-const PLUGIN_COMMANDS = `claude plugin marketplace add mindset-ai/memex-ai
+const PLUGIN_COMMANDS = `claude plugin marketplace add mindset-ai/memex-plugins
 claude plugin install memex-checkout@memex`;
 
 // Manual configs — url-only OAuth-on-connect for the IDEs (spec-253); token-bearing

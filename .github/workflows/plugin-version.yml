@@ -1,0 +1,33 @@
+# A PR that changes packages/cli/plugin/ must raise the plugin's version in
+# packages/cli/plugin/.claude-plugin/plugin.json. Claude Code only updates an
+# installed plugin when that version changes, so without the bump the public
+# marketplace (see plugin-marketplace-sync.yml) would ship new files that no
+# existing user ever receives.
+
+name: plugin version
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "packages/cli/plugin/**"
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    name: Plugin version bumped
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version moved
+        # Via env, never interpolated into run: (semgrep shell-injection rule).
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/ci/check-plugin-version-bump.mjs "origin/$BASE_REF"

@@ -60,7 +60,7 @@ test("Claude Code tab = unified npx install + the Claude-Code-only checkout plug
   // pasteable prompt that also writes the CLAUDE.md clause.
   const ccPrompt = setup.locator("pre code").first();
   await expect(ccPrompt).toContainText("npx -y memex-ai install");
-  await expect(ccPrompt).toContainText("claude plugin marketplace add mindset-ai/memex-ai");
+  await expect(ccPrompt).toContainText("claude plugin marketplace add mindset-ai/memex-plugins");
   await expect(ccPrompt).toContainText("claude plugin install memex-checkout@memex");
   await expect(ccPrompt).toContainText("CLAUDE.md");
   // spec-511: Claude Code leaves auto-update off for this marketplace and has no CLI
