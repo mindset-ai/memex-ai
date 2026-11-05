@@ -43,6 +43,21 @@ function resolveTestMaxWorkers(): number {
 
 export const TEST_MAX_WORKERS = resolveTestMaxWorkers();
 
+// How many per-worker clones vitest.global-setup.ts provisions (spec-616 t-8). Each
+// costs ~0.6 s, so a run naming fewer test files than worker slots provisions only as
+// many clones as it has files: vitest never starts more workers than files, so no
+// worker's VITEST_POOL_ID exceeds the count. `selectedFiles` undefined means the run
+// named no files (or the count is unknowable): every slot, as before. Watch mode always
+// gets every slot, because a rerun can widen past the first selection.
+export function workerCloneCount(opts: {
+  selectedFiles: number | undefined;
+  watch: boolean;
+  maxWorkers: number;
+}): number {
+  if (opts.watch || opts.selectedFiles === undefined) return opts.maxWorkers;
+  return Math.max(1, Math.min(opts.selectedFiles, opts.maxWorkers));
+}
+
 // Pure derivation: replace the database name with `<base>_test_<hash>`,
 // preserving credentials/host/port/query. Idempotent on already-derived URLs.
 export function deriveTestDatabaseUrl(

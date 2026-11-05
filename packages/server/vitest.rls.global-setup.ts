@@ -14,6 +14,7 @@
 // (NOSUPERUSER / NOBYPASSRLS / NOCREATEROLE / NOCREATEDB) — only LOGIN + password.
 import "dotenv/config";
 import postgres from "postgres";
+import type { TestProject } from "vitest/node";
 import defaultGlobalSetup from "./vitest.global-setup.js";
 import {
   RLS_TEST_ROLE,
@@ -21,9 +22,9 @@ import {
   resolveTestDatabaseUrl,
 } from "./src/db/test-db-url.js";
 
-export default async function rlsGlobalSetup(): Promise<void> {
+export default async function rlsGlobalSetup(project: TestProject): Promise<void> {
   // 1. Provision DB + per-worker clones exactly as the main suite does.
-  await defaultGlobalSetup();
+  await defaultGlobalSetup(project);
 
   // 2. Make memex_app loginable in the test cluster so the singleton can connect
   //    AS it. Connect as the owner (the resolved test URL's default credentials).
