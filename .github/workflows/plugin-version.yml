@@ -11,6 +11,10 @@ on:
     branches: [main, develop]
     paths:
       - "packages/cli/plugin/**"
+      # The gate also runs when its own logic changes, so an edit that breaks it
+      # shows up on that PR instead of on the next plugin change.
+      - "scripts/ci/check-plugin-version-bump.mjs"
+      - ".github/workflows/plugin-version.yml"
 
 permissions:
   contents: read

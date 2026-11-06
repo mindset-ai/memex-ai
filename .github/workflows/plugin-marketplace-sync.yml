@@ -13,6 +13,8 @@
 # rebuilds the tree and FAILS if it differs from the public repo, so a sync that
 # failed or never fired shows up as a red run instead of a quietly stale plugin.
 # workflow_dispatch re-runs the sync by hand (e.g. after a failed push).
+# Dispatch needs this file to be known to GitHub on the default branch (develop);
+# the sync itself always builds main, whichever branch the dispatch names.
 #
 # AUTH. The push uses a deploy key (secret MEMEX_PLUGINS_DEPLOY_KEY) whose public
 # half is a write-enabled deploy key on mindset-ai/memex-plugins ONLY. The memex-ai
