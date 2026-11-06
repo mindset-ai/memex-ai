@@ -394,8 +394,8 @@ export const standardsTools: ToolSpec[] = [
       "- accept-change: apply an open proposal. Pass ONLY the proposal's comment `ref` — what lands is exactly " +
       "what was proposed. Every clause operation lands, or none does, and the proposal is resolved 'accepted' in " +
       "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
-      "overwriting, and names the clause and what it now says — relay that and offer to re-propose. Confirm with " +
-      "the user before calling; it applies only once they agree. To REJECT instead, resolve the " +
+      "overwriting, and names the clause and what it now says — so the change can be re-proposed. Accepting " +
+      "is the user's decision; it applies only once they agree. To REJECT instead, resolve the " +
       "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).",
     schema: {
       verb: z

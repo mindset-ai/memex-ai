@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 import dotenv from "dotenv";
 import { defineConfig } from "vitest/config";
 import { resolveTestDatabaseUrl, TEST_MAX_WORKERS } from "./src/db/test-db-url.js";
+// spec-616 t-11: fail a CI run that uses fewer workers than its job declares.
+import { workerFloorPlugin } from "../../scripts/ci/worker-floor.mjs";
 
 // spec-129 dec-8: surface the shared AC-emission key (MEMEX_EMIT_KEY) to the
 // test workers from the REPO-ROOT .env (the single shared-secret home). This
@@ -72,6 +74,7 @@ const isShardRun = process.argv.some(
 );
 
 export default defineConfig({
+  plugins: [workerFloorPlugin("the server suite")],
   test: {
     globals: true,
     include: ["src/**/*.test.ts"],

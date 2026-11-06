@@ -185,44 +185,49 @@ function ReferenceItem({
   return (
     <li
       data-testid="milestone-reference"
-      className="grid grid-cols-1 gap-x-2.5 gap-y-0.5 py-1.5 text-sm sm:grid-cols-[100px_minmax(0,1fr)_auto] sm:items-baseline"
+      className="grid grid-cols-1 gap-x-2.5 gap-y-0.5 py-1.5 text-sm sm:grid-cols-[100px_minmax(0,1fr)] sm:items-baseline"
     >
       <span data-testid="milestone-reference-kind" className="text-[11px] font-semibold text-accent">
         {REFERENCE_KIND_LABELS[reference.kind] ?? reference.kind}
       </span>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="min-w-0 font-medium text-accent hover:underline wrap-break-word"
-        >
-          {reference.label}
-        </a>
-      ) : (
-        <span className="min-w-0 font-medium text-primary wrap-break-word">{reference.label}</span>
-      )}
-      <span className="flex items-baseline justify-end gap-2">
-        {reference.note && (
-          <span
-            data-testid="milestone-reference-note"
-            className="whitespace-pre-wrap text-right text-xs text-muted wrap-break-word"
+      {/* Label and note share one wrapping cell, never two grid tracks: an `auto` track
+          for the note grows to the note's full width and starves the label down to a
+          letter-wide column. Here a note too long to sit beside the label wraps below it. */}
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2.5 gap-y-0.5">
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-w-0 font-medium text-accent hover:underline wrap-break-word"
           >
-            {reference.note}
-          </span>
+            {reference.label}
+          </a>
+        ) : (
+          <span className="min-w-0 font-medium text-primary wrap-break-word">{reference.label}</span>
         )}
-        {onRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={disabled}
-            aria-label={`Remove reference ${reference.label}`}
-            className="flex-none text-xs text-muted hover:text-primary disabled:opacity-50"
-          >
-            Remove
-          </button>
-        )}
-      </span>
+        <span className="ml-auto flex min-w-0 items-baseline justify-end gap-2">
+          {reference.note && (
+            <span
+              data-testid="milestone-reference-note"
+              className="whitespace-pre-wrap text-right text-xs text-muted wrap-break-word"
+            >
+              {reference.note}
+            </span>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              disabled={disabled}
+              aria-label={`Remove reference ${reference.label}`}
+              className="flex-none text-xs text-muted hover:text-primary disabled:opacity-50"
+            >
+              Remove
+            </button>
+          )}
+        </span>
+      </div>
     </li>
   );
 }

@@ -264,8 +264,8 @@ export const issuesTools: ToolSpec[] = [
       "- resolve: close an Issue with `resolution: 'resolved'` (addressed) or `'wont_fix'` (deliberately not).\n" +
       "- convert-to-task (build phase): pull an open Issue into an agent Task in ONE atomic operation — it " +
       "creates the Task (seeded from the Issue), mints a verifying implementation AC parented to the Issue, " +
-      "links the Task to it, and sets the Issue → converted. A bug-Issue's AC starts RED: write the failing " +
-      "reproduction test first, then fix until it goes GREEN — the Issue auto-resolves when the Task is " +
+      "links the Task to it, and sets the Issue → converted. A bug-Issue's AC starts RED: the usual flow is a failing " +
+      "reproduction test, then a fix until it goes GREEN — the Issue auto-resolves when the Task is " +
       "complete AND the AC's latest test event passes. Partial failure rolls everything back.",
     schema: {
       verb: z
@@ -384,7 +384,7 @@ export const issuesTools: ToolSpec[] = [
       "Search Issues across the Memex — a scoped wrapper over the unified search restricted to " +
       "`kind: 'issue'`. Returns cross-spec Issue matches ranked by RRF over FTS + vector arms: an " +
       "Issue registered on one Spec is discoverable from another. Excludes archived content by " +
-      "default; Issues on paused Specs are included. Use this to spot a pre-existing Issue overlapping work in flight before raising a duplicate.",
+      "default; Issues on paused Specs are included. It spots a pre-existing Issue overlapping work in flight before a duplicate is raised.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       query: z.string().describe("Free-text query over Issue title + body."),

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-484 t-1 (dec-1) — the decode-on-read primitive.
 //
 //   ac-5  — double-encoded "&amp;amp;" decodes fully to "&" (fixpoint), while a

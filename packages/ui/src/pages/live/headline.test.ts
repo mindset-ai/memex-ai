@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-458 t-1 — the dec-1/dec-5 honesty cascade (ac-9, ac-18).
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';

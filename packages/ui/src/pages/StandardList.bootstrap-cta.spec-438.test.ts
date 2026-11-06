@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-438 t-2 (ac-7): the Standards empty-state renders the bootstrap doorbell
 // as a Scaffold-sourced PromptButton (by buttonId), and inlines NO bootstrap
 // protocol prose in the React client. Asserted at the source level (an

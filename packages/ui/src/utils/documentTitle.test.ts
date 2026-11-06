@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Unit tests for the central document.title derivation (spec-318 t-11, ac-17).
 // UNTAGGED — pure-function checks. The desktop tab-chip consumer reads
 // document.title; the hook that applies these strings is exercised in

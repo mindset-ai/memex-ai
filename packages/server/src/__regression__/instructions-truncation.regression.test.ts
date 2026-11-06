@@ -112,8 +112,8 @@ describe("MEMEX_AGENT_INSTRUCTIONS — Claude Code truncation guard", () => {
     tagAc(AC_8);
     tagAc(AC_1);
     const depth = MEMEX_AGENT_INSTRUCTIONS.slice(
-      MEMEX_AGENT_INSTRUCTIONS.indexOf("Operating depth"),
-      MEMEX_AGENT_INSTRUCTIONS.indexOf("lives in **`get_information`**"),
+      MEMEX_AGENT_INSTRUCTIONS.indexOf("The detail"),
+      MEMEX_AGENT_INSTRUCTIONS.indexOf("is in **`get_information`**"),
     );
     expect(depth).toContain("milestones (`ms-N`)");
     expect(MEMEX_AGENT_INSTRUCTIONS.length).toBeLessThanOrEqual(CC_DELIVERY_CAP);

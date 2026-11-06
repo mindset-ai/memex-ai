@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-590 t-33 — what a pasted link pre-fills: its kind and its label (dec-5's four
 // kinds, ac-17's {kind, label, url, note?}). One test per rule.
 //

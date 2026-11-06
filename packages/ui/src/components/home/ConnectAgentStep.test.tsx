@@ -17,6 +17,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-305/acs
 // Claude Code install flow (npx -y memex-ai install → checkout plugin), gated so
 // the plugin steps appear in the Claude Code path only.
 const AC430 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-430/acs/ac-${n}`;
+const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
@@ -31,6 +32,7 @@ describe('ConnectAgentStep', () => {
     tagAc(AC(3));
     tagAc(AC(12));
     tagAc(AC430(9));
+    tagAc(AC7_621);
     render(<ConnectAgentStep preview />);
     expect(screen.getByTestId('journey-step-connect-agent')).toBeInTheDocument();
     expect(screen.getByTestId('tool-claude-code')).toBeInTheDocument();
@@ -39,7 +41,9 @@ describe('ConnectAgentStep', () => {
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);
     // …replaced by the unified installer + the Claude-Code-only checkout plugin.
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
+    // spec-621 ac-7: the private marketplace is never shown to a user.
+    expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // The per-OS "Your machine" selector no longer exists (command is OS-agnostic).
     expect(screen.queryByTestId('os-mac')).not.toBeInTheDocument();

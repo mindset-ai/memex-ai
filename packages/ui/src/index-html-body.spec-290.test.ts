@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-290 dec-4 (ac-12) — the index.html <body> must use theme-token utilities,
 // never hardcoded slate-* colours.
 //

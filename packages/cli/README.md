@@ -26,7 +26,7 @@ Code session — it runs the whole thing and explains each step:
 
 ```
 npx -y memex-ai install                           # this CLI — MCP token + checkout key
-claude plugin marketplace add mindset-ai/memex-ai
+claude plugin marketplace add mindset-ai/memex-plugins
 claude plugin install memex-checkout@memex         # the hooks-only checkout plugin
 # …then reload the window (hooks load at session start)
 ```

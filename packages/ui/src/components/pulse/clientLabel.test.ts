@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Unit tests for clientLabel — the channel→human-label mapping shared by the
 // Pulse page and ActivityRow (dec-7). UNTAGGED pure-function checks.
 

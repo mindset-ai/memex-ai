@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { getPendingUiTools } from './useAgentGraph';
 import type { MessageParam } from './types';

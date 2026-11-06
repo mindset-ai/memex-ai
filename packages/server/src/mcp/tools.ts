@@ -58,20 +58,20 @@ import {
   dispatchTimeoutMessage,
 } from "./dispatch-deadline.js";
 
-export const MEMEX_AGENT_INSTRUCTIONS = `# Memex MCP — orient before you act
+export const MEMEX_AGENT_INSTRUCTIONS = `# Memex MCP — overview
 
 Memex hosts **Specs** (living docs of purpose, decisions, tasks), scoped to a **Memex** (workspace).
 
-## Where the depth lives
+## Reference docs
 
-This orientation is intentionally tiny. Operating depth — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — lives in **\`get_information\`**: no args for the topic index, or \`topic='<slug>'\` for one body (\`topic='phases'\` for the pipeline). Fetch the topic before acting on a concept this orientation doesn't spell out.
+This overview is short. The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
 
-## First moves
+## How Memex is organised
 
-1. **Pick a Memex.** \`list_memexes()\` and show the list before any scoped mutation. Don't auto-pick or default to personal. Pass \`memex=<namespace>/<memex>\` to scoped tools.
-2. **Orient.** \`list_docs()\` / \`get_doc(handle)\` before mutating. \`list_docs()\` shows ACTIVE Specs only.
-3. **Before every forward phase move:** call \`assess_spec({mode:'phase', target:<phase>})\` and walk its rubric against the facts. Surface the verdict to the user.
-4. **Ground decisions in code.** Read the source a code-touching decision names before resolving it — don't lean on CLAUDE.md or prior knowledge.
+1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — neither the only nor the personal Memex is a default.
+2. **Current state.** \`list_docs()\` / \`get_doc(handle)\` show what exists before anything changes. \`list_docs()\` shows ACTIVE Specs only.
+3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness rubric and the facts for a forward phase move, for the user to review.
+4. **Decisions that touch code** are resolved against the source they name, not against CLAUDE.md or prior knowledge.
 
 ## Two lifecycle rules
 
@@ -430,7 +430,7 @@ export function createMcpServer(
     "list_memexes",
     {
       description:
-        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries `kind` (personal or team). Call this at the START of any session and present the list to the user as a chooser before any scoped mutation — do not auto-pick the only / personal one.",
+        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries `kind` (personal or team). Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; neither the only nor the personal Memex is assumed.",
       inputSchema: {},
       annotations: { title: "List Memexes", readOnlyHint: true, destructiveHint: false },
       _meta: {

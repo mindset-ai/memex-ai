@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-343 t-8 / ac-8: composition-fidelity guard.
 //
 // The redesigned surface renders the composed prompt as inline segments. This

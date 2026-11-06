@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { runInstall, DESKTOP_TOKEN_LABEL, type InstallDeps } from './install';

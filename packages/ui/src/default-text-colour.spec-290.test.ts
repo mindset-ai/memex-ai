@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-290 dec-4 (ac-11) — the app-wide DEFAULT text colour is PRIMARY, not
 // secondary. The v4 migration left body defaulting to --ch-text-secondary, so any
 // element written without an explicit text-* utility rendered de-emphasised

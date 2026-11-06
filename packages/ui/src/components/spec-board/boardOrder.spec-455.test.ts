@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-455 t-6 — the board's ordering rules and the drop-target rule, through
 // the module's interface (std-51). Three questions, one each:
 //

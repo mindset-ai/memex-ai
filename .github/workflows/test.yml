@@ -41,6 +41,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A draft skips the heavy jobs below, and GitHub shows a skipped check as passing, so a
+  # draft PR looks green while the full suite never ran. This job fails on purpose, only
+  # on a draft, so the PR says so until it is marked ready. It is NOT a required check
+  # (a ready PR skips it), and it never runs on push, the only event the deploy gate reads.
+  draft-check:
+    name: "Fails while the PR is a draft"
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Say why the full suite did not run
+        run: |
+          echo "::error title=PR is a draft::This PR is a draft, so the full test suite has not run. Mark it ready for review to run it."
+          exit 1
+
   # Full server suite (unit + integration + security + regression + api), SHARDED
   # across 3 runners (spec-276). The single un-sharded job was the merge-gate long
   # pole (~6m17s; ~72% of it module-import under v8 coverage instrumentation, and
@@ -93,7 +108,14 @@ jobs:
           --health-retries 10
 
     env:
+      # spec-616 t-11 (ac-5): fewer vitest workers than this fails the run, naming both
+      # counts (the 2026-10-01 runner downgrade cut every job to one worker unnoticed).
+      MEMEX_TEST_MIN_WORKERS: "2"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/memex
+      # Two vitest workers per shard (spec-616 t-12). The runner has 2 vCPU and the
+      # CPU-derived default (available parallelism - 1) gave each shard ONE worker. It
+      # also sets how many per-worker DB clones globalSetup provisions, so both agree.
+      MEMEX_TEST_MAX_WORKERS: "2"
       # spec-129: authenticate AC-emission to the prod Memex. Value lives in the
       # MEMEX_EMIT_KEY repo secret (Settings → Secrets and variables → Actions),
       # never in this file; empty until set (harmless pre-enforcement), and what
@@ -109,6 +131,9 @@ jobs:
       MEMEX_EMIT: ${{ github.actor == 'dependabot[bot]' && 'false' || '' }}
 
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
 
       # No `version:` here — pnpm/action-setup@v6 reads the pinned version from
@@ -165,6 +190,11 @@ jobs:
           # upload silently finds nothing and server-result fails closed on 0 blobs.
           include-hidden-files: true
           retention-days: 14
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (592 s, slowest shard of PR #950 at 2 workers). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="server shard ${{ matrix.shard }}" --budget=750 --since="$JOB_T0"
 
   # spec-440: the RESTRICTED-ROLE RLS suite. Runs the tenancy/seed integration
   # tests with the Drizzle singleton connected AS the non-owner `memex_app` role
@@ -196,6 +226,9 @@ jobs:
       MEMEX_EMIT_KEY: ${{ secrets.MEMEX_EMIT_KEY }}
       MEMEX_EMIT: ${{ github.actor == 'dependabot[bot]' && 'false' || '' }}
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
@@ -208,6 +241,11 @@ jobs:
         uses: ./.github/actions/migrate-db
       - name: Restricted-role RLS suite (connects as memex_app)
         run: pnpm --filter @memex/server test:rls
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (128 s median). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="server-rls" --budget=160 --since="$JOB_T0"
 
   # Merge the 3 shard coverage blobs and enforce the t-17 thresholds on the MERGED
   # full-suite coverage (spec-276 dec-2). This job's name is the STABLE required
@@ -379,6 +417,9 @@ jobs:
     # reasoning above, a limit with headroom over the observed maximum, still applies.
     timeout-minutes: 30
     env:
+      # spec-616 t-11 (ac-5): fewer vitest workers than this fails the run, naming both
+      # counts (the 2026-10-01 runner downgrade cut every job to one worker unnoticed).
+      MEMEX_TEST_MIN_WORKERS: "2"
       # UI unit tests tag ACs too (std-35 Recipe A — "representative unit tests at
       # the track() sites"); emit them like the server / e2e / ac-emit jobs do.
       # Without this the ui job ran tagged tests but emitted nothing, so any
@@ -389,6 +430,9 @@ jobs:
       # bogus unauthenticated emission is attempted (mirrors the server job).
       MEMEX_EMIT: ${{ github.actor == 'dependabot[bot]' && 'false' || '' }}
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       # No `version:` here — pnpm/action-setup@v6 reads the pinned version from
       # the root package.json `packageManager` field and errors if both are set.
@@ -398,8 +442,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Two workers on the 2-vCPU runner (spec-616 dec-4): vitest's default is available
+      # parallelism - 1, which gave this job ONE worker. Set here, not in the ui vitest
+      # config, so local runs keep the default for their own machine.
       - name: UI unit tests + coverage gate
-        run: pnpm --filter @memex/ui test:coverage
+        run: pnpm --filter @memex/ui test:coverage --maxWorkers=2
       - name: Upload UI coverage report
         if: always()
         uses: actions/upload-artifact@v7
@@ -407,6 +454,11 @@ jobs:
           name: ui-coverage
           path: packages/ui/coverage/
           retention-days: 14
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (806 s on PR #950 at 2 workers). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="ui" --budget=1010 --since="$JOB_T0"
 
   # memex-ai is a zero-dep package; vitest is a dev dep of the cli workspace.
   # Fast, no database.
@@ -414,6 +466,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       # No `version:` here — pnpm/action-setup@v6 reads the pinned version from
       # the root package.json `packageManager` field and errors if both are set.
@@ -425,6 +480,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: CLI installer tests
         run: pnpm --filter memex-ai test
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (44 s median). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="cli" --budget=60 --since="$JOB_T0"
 
   # @memex-ai-ac/vitest — the AC-emission helper package. Runs its own suite so
   # the package is CI-gated AND its tagged tests EMIT on every PR, keeping the
@@ -442,6 +502,9 @@ jobs:
       # bogus unauthenticated emission is attempted (mirrors the server job).
       MEMEX_EMIT: ${{ github.actor == 'dependabot[bot]' && 'false' || '' }}
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
@@ -451,6 +514,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: AC-emit helper tests
         run: pnpm --filter @memex-ai-ac/vitest test
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (54 s median). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="ac-emit" --budget=70 --since="$JOB_T0"
 
   # @memex/shared — spec-570. Ran in NO CI job and in no git hook until now: it
   # appeared in none of this repo's workflows, .husky/pre-push runs only the
@@ -494,6 +562,9 @@ jobs:
       # no bogus unauthenticated emission is attempted (mirrors ac-emit).
       MEMEX_EMIT: ${{ github.actor == 'dependabot[bot]' && 'false' || '' }}
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -514,6 +585,11 @@ jobs:
         run: node scripts/ci/check-comment-citations.mjs
       - name: Shared package tests
         run: pnpm --filter @memex/shared test
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (124 s median). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="shared" --budget=160 --since="$JOB_T0"
 
   # @memex/extractor — spec-570, the same gap. Green on the day it was found,
   # but green by luck rather than by observation: nothing ran it either. No
@@ -527,6 +603,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -536,6 +615,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Extractor package tests
         run: pnpm --filter @memex/extractor test
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (42 s median). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="extractor" --budget=60 --since="$JOB_T0"
 
   # Real migration applier (spec-385, sus-1 from the spec-345 audit; decided in
   # spec-357 dec-3). The three psql-loop seeding sites elsewhere in this file
@@ -661,7 +745,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Four, not three (spec-616 t-12): journeys run serially (one Playwright worker,
+        # shared DB), so a shard's time is its share of the suite. Over 12 develop runs the
+        # three shards took 600-780 s each; a fourth costs ~95 s of setup and cuts each
+        # share by a quarter. e2e-result is the required check, so leg names may change.
+        shard: [1, 2, 3, 4]
     # spec-616: pinned off ubuntu-latest (now 26.04, where Playwright 1.60 cannot
     # install chromium; only a browser-cache hit hid it). Same 2-vCPU class and price.
     runs-on: ubuntu-24.04
@@ -708,6 +796,9 @@ jobs:
       MEMEX_ANTHROPIC_FAKE: "1"
 
     steps:
+      # spec-616 t-11 (ac-5): the clock the time-budget step reads at the end.
+      - name: Start the time-budget clock
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       # No `version:` here — pnpm/action-setup@v6 reads the pinned version from
       # the root package.json `packageManager` field and errors if both are set.
@@ -819,13 +910,13 @@ jobs:
           echo "found=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save OS-dep packages to the cache
         if: steps.apt-debs-collect.outputs.found == 'true'
-        # Three shards race for one key; the losers log "Unable to reserve cache" and pass.
+        # The shards race for one key; the losers log "Unable to reserve cache" and pass.
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-debs-key.outputs.key }}
-      - name: E2E journeys (shard ${{ matrix.shard }}/3)
-        run: pnpm --filter @memex/ui test:e2e --shard=${{ matrix.shard }}/3
+      - name: E2E journeys (shard ${{ matrix.shard }}/4)
+        run: pnpm --filter @memex/ui test:e2e --shard=${{ matrix.shard }}/4
       - name: Upload Playwright trace on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -833,6 +924,25 @@ jobs:
           name: playwright-traces-shard-${{ matrix.shard }}
           path: packages/ui/test-results/
           retention-days: 7
+      # spec-616 t-18: shards hold the same number of tests but not the same time
+      # (11.3 vs 5.1 min on 2026-11-04). The job summary shows where this shard's time
+      # went per journey file; the uploaded report is what a duration-balanced split reads.
+      - name: E2E durations per journey file
+        if: always()
+        run: node scripts/ci/e2e-durations.mjs --report=packages/ui/e2e-durations/report.json --label="e2e shard ${{ matrix.shard }}"
+      - name: Upload e2e durations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-durations-shard-${{ matrix.shard }}
+          path: packages/ui/e2e-durations/report.json
+          if-no-files-found: ignore
+          retention-days: 90
+      # spec-616 t-11 (ac-5): budget = measured duration + 25 % (626 s, slowest of 4 shards on PR #950). A breach is
+      # a warning on the PR, never a failure: runner variance alone moves a job ±25 %.
+      - name: Time budget (warns, never fails)
+        if: always()
+        run: node scripts/ci/time-budget.mjs --label="e2e shard ${{ matrix.shard }}" --budget=800 --since="$JOB_T0"
 
   # The single stable check name for branch protection (matrix leg names shift
   # with the shard count). Green only when every e2e shard is green.

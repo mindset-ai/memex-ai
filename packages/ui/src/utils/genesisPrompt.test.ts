@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
@@ -14,6 +15,7 @@ const AC_CURSOR = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-20';
 // spec-430 ac-9: the Claude Code prompt drives the unified install (npx install + the
 // hooks-only checkout plugin) — Claude-Code-only; Cursor stays MCP-only (no plugin).
 const AC_9_430 = 'mindset-prod/memex-building-itself/specs/spec-430/acs/ac-9';
+const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 // spec-452: Copilot is the third coder, and genesisPrompt.ts is the single source for
 // all three prompt strings.
 const S452 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-452/acs/ac-${n}`;
@@ -24,9 +26,12 @@ describe('spec-201 ac-19 / spec-430 ac-9: Claude Code Genesis prompt = unified i
   it('drives the unified `npx memex-ai install` (not `claude mcp add`) and the checkout plugin (spec-430)', () => {
     tagAc(AC_CLAUDE_CODE);
     tagAc(AC_9_430);
+    tagAc(AC7_621);
     const prompt = buildClaudeCodePrompt(PROD_MCP_URL);
     expect(prompt).toContain('npx -y memex-ai install');
-    expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
+    // spec-621 ac-7: the private marketplace is never shown to a user.
+    expect(prompt).not.toContain('marketplace add mindset-ai/memex-ai');
     expect(prompt).toContain('claude plugin install memex-checkout@memex');
     expect(prompt).toMatch(/reload the window/i);
     // spec-511: auto-update is off for a third-party marketplace and has no CLI

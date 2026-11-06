@@ -17,6 +17,7 @@ const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/
 // spec-430 ac-9: this step reuses the shared Instructions component, so the unified
 // Claude Code install flow + Claude-Code-only checkout plugin show here too.
 const AC430 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-430/acs/ac-${n}`;
+const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
@@ -95,10 +96,13 @@ describe('CreateSpecStep — spec-421: MCP connect only, completes on mcpToolCal
 describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', () => {
   it('the default Claude Code instructions show npx install + the Claude-Code-only checkout plugin', () => {
     tagAc(AC430(9));
+    tagAc(AC7_621);
     render(<CreateSpecStep preview />);
     const instr = screen.getByTestId('connect-instructions').textContent ?? '';
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
+    // spec-621 ac-7: the private marketplace is never shown to a user.
+    expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // Old bootstrap one-liner is gone.
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);

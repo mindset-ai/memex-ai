@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-343 t-5 / ac-11: the target language that powers in-context authoring.
 
 import { describe, it, expect } from 'vitest';

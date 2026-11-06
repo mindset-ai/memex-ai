@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-529 t-6 (ac-5) — the export path is a NON-BROWSER reader of the same body,
 // and it must be untouched by the rendering feature.
 //

@@ -816,7 +816,7 @@ export const milestonesTools: ToolSpec[] = [
       "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
       "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason): archives it and its tag, read-only. **restore** (ref, reason) brings it back.\n" +
-      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too: ask the person first.\n" +
+      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too, which is the person's decision.\n" +
       "  - **unpause** (ref, reason; specs?): ends the pause; never refused.\n" +
       "  - **reason** (ref, spec or section, reason): answers a started milestone's pending change for that Spec, or that need section's edit (get lists them); give it when you know why.\n" +
       "Starting, signing off or going back, accepting or withdrawing ACs, removing evidence, marking done and reopening are for people, on the milestone page: no verb does them. With Milestones off, every verb is refused.",

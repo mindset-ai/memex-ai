@@ -550,7 +550,7 @@ const BASE_UI_TOOLS: PromptBlockNode = {
     'Use these ONLY when you need user input before proceeding with an action:\n' +
     '- render_action_buttons — present choices as clickable buttons\n' +
     '- render_choices — present options as selectable cards\n' +
-    '- render_confirmation — ask yes/no before destructive actions, and wherever guidance or a tool description says to confirm with the user\n\n' +
+    '- render_confirmation — ask yes/no before destructive actions, and wherever guidance or a tool description says to confirm with the user, or says an action is for the user to decide\n\n' +
     'Display-only UI tools (no user response needed — use sparingly, to soften long passages):\n' +
     '- render_callout — friendly attention box (heading + one or two sentences). Tones: info / tip / success / warning.\n' +
     '- render_steps — compact numbered steps for short processes (3–6 items).\n' +

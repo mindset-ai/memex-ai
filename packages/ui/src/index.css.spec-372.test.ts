@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-372 — design-token source-of-truth checks for the onboarding restyle. jsdom has no
 // layout/cascade engine and never loads the real stylesheet, so the styling ACs are verified
 // against index.css itself (the single source for these tokens, per dec-1/dec-2/dec-5/#3).

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-372 — the onboarding funnel telemetry registry (dec-6). The 3-layer model is only
 // computable if every name it uses is registered (compile-checked + server-accepted) and the
 // per-step success signals exist in usage_events.

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-360 t-1 / t-6 — the `scaffold` agent mode is a MODE on the existing
 // in-app chat agent graph, not a new agent.
 //

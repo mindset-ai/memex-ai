@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-578 dec-15 / ac-43 — the map colours item state only through four map tokens,
 // defined once in the product CSS for both themes with the prototype's colour-blind-
 // validated values, and every colour pair the map relies on is legible (std-49 cl-5:

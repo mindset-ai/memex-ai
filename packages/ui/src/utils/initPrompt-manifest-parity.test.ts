@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { toolManifest } from '@memex/shared';
 import { renderSpecInitPrompt, INIT_PROMPT_MODES, type InitPromptMode } from './specInitPrompt';

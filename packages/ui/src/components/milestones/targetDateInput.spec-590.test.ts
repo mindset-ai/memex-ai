@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-590 t-34 (issue-5, ac-53) — the one check both target-date dialogs run before a
 // date leaves the page. Its words never name a format: a person sees the date in their
 // locale, so "YYYY-MM-DD" means nothing to them.
