@@ -43,6 +43,7 @@ import { AcSparkline } from './AcSparkline';
 import { AcRowMeta, KindBadge, relativeTime } from './AcRowMeta';
 import { AcAboutDialog } from './AcAboutDialog';
 import { AcMatrixCollapsible } from './AcMatrixCollapsible';
+import { AcProposalMarker } from './AcProposalMarker';
 import { MarkdownText } from './chat/MarkdownText';
 import { PromptButton } from './PromptButton';
 import { phaseDisplayName } from '../utils/phaseDisplay';
@@ -484,6 +485,8 @@ function UnifiedAcList({
                 testId={`ac-served-by-${r.ac.seq}`}
               />
               <AcRowMeta row={r} onInvestigate={onInvestigate} />
+              {/* spec-623 (ac-3, ac-8): a pending proposal, and where it is decided. */}
+              <AcProposalMarker row={r} />
               {/* spec-188 (ac-1): the accept action sits alongside the
                   test-history toggle. The collapsible keeps the full row
                   width (flex-1) so its expanded matrix isn't squeezed. */}

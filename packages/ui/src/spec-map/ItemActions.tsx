@@ -20,6 +20,7 @@ import { convertIssueToTaskApi, resolveDecisionApi, updateIssueStatusApi } from 
 import type { AcWithVerification } from '../api/acs';
 import type { Decision, DocStatus, Issue, Task } from '../api/types';
 import { AcAcceptToggle } from '../components/AcPanel';
+import { AcProposalMarker } from '../components/AcProposalMarker';
 import { MarkdownText } from '../components/chat/MarkdownText';
 import { useChat } from '../components/ChatContext';
 import { useLeftColumn } from '../components/LeftColumn';
@@ -86,6 +87,8 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
           {/* std-34 cl-5: the human action is labelled as one, beside the state the
               coding agent's tests set. */}
           <p className="text-xs text-muted">Verification state is set by tests from your coding agent.</p>
+          {/* spec-623 (ac-8): the same pending-proposal marker as the tabbed AC row. */}
+          <AcProposalMarker row={target.row} />
           {canWrite && (
             <AcAcceptToggle
               row={target.row}
