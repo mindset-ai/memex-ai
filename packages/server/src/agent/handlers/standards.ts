@@ -3,6 +3,7 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
+import { PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
 import {
   z,
@@ -225,11 +226,13 @@ const proposeChangeVerb: StandardVerb = async (input, ctx) => {
   const sectionLabel = result.section.title ?? result.section.sectionType;
   if (ctx.verbose) {
     return commentRef
-      ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent).`
+      ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent). ` +
+          renderProposalDecisionHandoff({ proposalRef: commentRef, subject: "standard" })
       : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (source=agent).`;
   }
   return commentRef
-    ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
+    ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}). ` +
+        renderProposalDecisionHandoff({ proposalRef: commentRef, subject: "standard" })
     : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}".`;
 };
 
@@ -389,7 +392,9 @@ export const standardsTools: ToolSpec[] = [
       "- propose-change: the rule itself is wrong. Correct its RULE TEXT at the clause grain with `operations`, " +
       "each one of: an edit (the clause's cl-N ref plus its new text), a delete (the ref alone), or an add (the " +
       "ANCHOR clause's cl-N ref, which side to insert on, and the new text). Every entry must target the same " +
-      "section. It lands as a typed plan_revision comment the standard owner reviews. You do NOT supply a " +
+      "section. It lands as a typed plan_revision comment the standard owner reviews. " +
+      PROPOSAL_CONSENT_RULE +
+      " You do NOT supply a " +
       "clause's current text: the server reads it, which is what lets the accept detect it changing underneath.\n" +
       "- accept-change: apply an open proposal. Pass ONLY the proposal's comment `ref` — what lands is exactly " +
       "what was proposed. Every clause operation lands, or none does, and the proposal is resolved 'accepted' in " +

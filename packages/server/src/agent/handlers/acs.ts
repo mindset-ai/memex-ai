@@ -8,7 +8,7 @@ import {
 } from "zod";
 // spec-566 dec-2 — the live-set rule, shared with the coverage helper itself so
 // the headline and the breakdown below it can never count different rows.
-import { isLiveAcStatus } from "@memex/shared";
+import { isLiveAcStatus, PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
 import {
   buildChildRef,
 } from "../../mcp/refs.js";
@@ -266,7 +266,9 @@ const supersessionProposeVerb: AcVerb = async (input, ctx) => {
   });
   return (
     `Supersession PROPOSED (ref: ${commentRef}) — nothing has changed yet. ` +
-    `The criterion still reads as it did and keeps its current verdict; a human accepts it with ac_supersession({ verb: 'accept', ref: '${commentRef}' }).`
+    `The criterion still reads as it did and keeps its current verdict. ` +
+    // spec-623 dec-2: hand the decision back to this conversation [per std-15].
+    renderProposalDecisionHandoff({ proposalRef: commentRef, subject: "criterion" })
   );
 };
 
@@ -655,7 +657,7 @@ export const acsTools: ToolSpec[] = [
     annotations: { title: "AC supersession", readOnlyHint: false, destructiveHint: false },
     description:
       "Reverse an acceptance criterion on the record, by verb. Every verb changes the record, and each is the user's decision.\n" +
-      "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. The superseding decision (`decision_ref`) is required — a reversal with no recorded reason is exactly what this verb exists to prevent — and the criterion's current text is not passed in: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement.\n" +
+      "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. The superseding decision (`decision_ref`) is required — a reversal with no recorded reason is exactly what this verb exists to prevent — and the criterion's current text is not passed in: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement. " + PROPOSAL_CONSENT_RULE + "\n" +
       "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerunning them proves the new statement, and any that still assert the old one need rewriting. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses a change a closed Spec makes under its own decision until the Spec is reopened. A change filed under ANOTHER Spec's decision needs a role on the criterion's Spec (its owner or an editor; the Memex admins when it has neither) and a decision still resolved; it applies even if that Spec is closed, which stays closed.\n" +
       "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.",
     schema: {

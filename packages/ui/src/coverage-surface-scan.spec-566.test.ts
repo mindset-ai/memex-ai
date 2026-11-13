@@ -112,6 +112,8 @@ const SHARED_HELPER =
  *   ItemContent            — one item's content in the map's Detail (spec-578
  *                            t-15/t-18): hands a decision's rows to DecisionAcStrip,
  *                            which renders the count; one AC's meta via AcRowMeta.
+ *   AcProposalMarker       — one AC's open-proposal notice (spec-623 t-2): a
+ *                            pointer to the Drift Inbox, never a coverage ratio.
  */
 const PASS_THROUGH = [
   'components/AcPill.tsx',
@@ -126,6 +128,7 @@ const PASS_THROUGH = [
   'components/AcRowMeta.tsx',
   'spec-map/ItemContent.tsx',
   'pages/SpecList.tsx',
+  'components/AcProposalMarker.tsx',
 ];
 
 function stripComments(src: string): string {
