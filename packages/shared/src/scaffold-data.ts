@@ -67,6 +67,19 @@ const BASE_ABOUT_BRIEF: PromptBlockNode = {
 
 // spec-111 t-9 — read-only agent mode block.
 //
+// spec-623 dec-2 — what happens after an agent files a proposal (an AC supersession
+// or a Standard propose-change). Deciding it is the user's call, and the web app has
+// no Accept control for either (spec-143 dec-3): the Drift Inbox reaches a decision
+// only through its own agent. An agent told "a human accepts it" sent people looking
+// for a button that does not exist (spec-623 Overview). So the agent that filed the
+// proposal asks, in the conversation it is already in, and acts on the answer.
+//
+// PROPOSAL_CONSENT_RULE is the one sentence every description of the propose verbs
+// carries (MCP descriptions + Scaffold rationale), so an agent knows the rule BEFORE
+// it proposes. Declared here, above the tool rationales that embed it.
+export const PROPOSAL_CONSENT_RULE =
+  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer; never tell them to accept it in the Memex UI, which has no Accept control.";
+
 // Conditionally injected into the React system prompt ONLY when the
 // per-request `readOnly` flag is set (a signed-in non-member chatting with the
 // agent on a PUBLIC Memex — spec-111 dec-2). It is therefore NOT referenced by
@@ -1199,7 +1212,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   write_qa_report:
     "Persist the build→verify hand-off summary as a durable QA Report section on the Spec, instead of letting it evaporate into chat. Reviewer-facing, grounded in the session's real changes, appended as a new dated version each build session (spec-260).",
   standard:
-    "Evolve a Standard through review, by verb. flag-drift: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it — it surfaces in the Drift Inbox. propose-change: when the rule itself is wrong, name the clauses that should change and what they should say; it lands as a typed `plan_revision` comment for the standard owner to accept or reject, and you never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath. accept-change: apply an open proposal by its comment ref alone — every clause operation lands or none does, resolved 'accepted' in the same transaction; it refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
+    "Evolve a Standard through review, by verb. flag-drift: post a typed `drift` comment (sourced 'agent') when the rule is right but the codebase has diverged from it — it surfaces in the Drift Inbox. propose-change: when the rule itself is wrong, name the clauses that should change and what they should say; it lands as a typed `plan_revision` comment for the standard owner to accept or reject (" + PROPOSAL_CONSENT_RULE + "), and you never supply a clause's current text — the server reads it, so an accept can tell whether the clause moved underneath. accept-change: apply an open proposal by its comment ref alone — every clause operation lands or none does, resolved 'accepted' in the same transaction; it refuses, naming the clause and its current text, if the rule changed after the proposal was written.",
   facets:
     "Read (and later manage) your Memex's facet vocabulary — the closed, per-owner set of cross-cutting practice areas a standard's clauses are tagged with. Verb-dispatched so the surface stays one tool; v0 supports verb:'list'.",
   ac:
@@ -1207,7 +1220,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   ac_delete:
     "Hard-delete an AC. FKs cascade its parent links and task links. For accidents or duplicates; a criterion that was considered and is now reversed is retired with ac_supersession instead, which keeps its statement and history. A tool of its own so its destructiveHint never rides on the additive AC verbs (std-54).",
   ac_supersession:
-    "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until a human accepts it in the Drift Inbox. You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is rewritten in place under the same handle (spec-583) — the prior statement stays on the accepted proposal, and the criterion reads unproven — only a tagged test that passes after the change proves it, and an earlier failure still counts — so its existing tests re-earn the verdict with no retag; a proposal with no replacement retires the criterion instead, statement PRESERVED verbatim and status 'superseded'. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
+    "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until the proposal is decided. " + PROPOSAL_CONSENT_RULE + " You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is rewritten in place under the same handle (spec-583) — the prior statement stays on the accepted proposal, and the criterion reads unproven — only a tagged test that passes after the change proves it, and an earlier failure still counts — so its existing tests re-earn the verdict with no retag; a proposal with no replacement retires the criterion instead, statement PRESERVED verbatim and status 'superseded'. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
   provision_ac_emission:
     "Provision AC emission for the Spec you're working on: mints an ephemeral, spec-scoped emission key (use it this session only, never persist it) AND returns the guidance to wire emission into whatever test runners the repo uses, native when no official helper exists. Replaces the open-Settings/mint/copy/install detour for agents; long-lived CI keys are still human-minted.",
   ac_discontinue_events:
@@ -3107,6 +3120,38 @@ export function renderPauseFact(pause: PausedFacts): string {
   const on = date === null ? '' : ` on ${date}`;
   const who = by === null ? `${on} (no name recorded)` : ` by ${by}${on}`;
   return `Paused${who}: ${truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
+}
+
+/** What a proposal is about, and so which calls decide it. */
+export type ProposalSubject = 'criterion' | 'standard';
+
+/**
+ * spec-623 dec-2: the handoff a propose response ends with. Both propose verbs
+ * (`ac_supersession` propose, `standard` propose-change) append exactly this, so the
+ * two cannot drift apart (ac-6). It names the proposal's own ref and the two deciding
+ * calls with it, asks for an explicit answer (a vague or blanket reply is not consent),
+ * and gives the Drift Inbox only as the way to decide LATER, never as a control.
+ */
+export function renderProposalDecisionHandoff(input: {
+  proposalRef: string;
+  subject: ProposalSubject;
+}): string {
+  const { proposalRef: ref, subject } = input;
+  const accept =
+    subject === 'criterion'
+      ? `ac_supersession({ verb: 'accept', ref: '${ref}' })`
+      : `standard({ verb: 'accept-change', ref: '${ref}' })`;
+  const reject =
+    subject === 'criterion'
+      ? `ac_supersession({ verb: 'reject', ref: '${ref}' })`
+      : `comment({ verb: 'resolve', ref: '${ref}', resolution: 'rejected' })`;
+  return (
+    `Deciding it is the user's call, and you are the one to ask: ask the user now, in this conversation, whether to accept or reject this proposal. ` +
+    `Act only on an explicit answer to that question: on yes, call ${accept}; on no, call ${reject}. ` +
+    `A vague reply, or one that does not say which proposal it covers, is not an answer: ask again. ` +
+    `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
+    `If they want to decide it later, they can do it in the web app: Drift Inbox, open the item, Discuss with Agent.`
+  );
 }
 
 /**
