@@ -12,6 +12,8 @@
 // description assembled from parts is checked as the agent receives it.
 
 import { describe, it, expect } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { BASE_SCAFFOLD, PROPOSAL_CONSENT_RULE } from "@memex/shared";
 import { acsTools } from "./handlers/acs.js";
@@ -46,5 +48,32 @@ describe("the consent rule is stated wherever an agent reads about proposing", (
     expect(PROPOSAL_CONSENT_RULE).toMatch(/ask the user/i);
     expect(PROPOSAL_CONSENT_RULE).toMatch(/explicit/i);
     expect(PROPOSAL_CONSENT_RULE).toMatch(/no Accept (button|control)/i);
+  });
+});
+
+// spec-623 dec-3 (ac-9): fair-code core. Every file this Spec adds or modifies is
+// listed here and none carries the EE licence marker (`.ee.` in the name, or a `.ee`
+// directory) — adding one would re-license it, which dec-3 decided against.
+describe("spec-623 touches no Enterprise-licensed file", () => {
+  const SPEC_623_FILES = [
+    "packages/shared/src/scaffold-data.ts",
+    "packages/shared/src/index.ts",
+    "packages/server/src/agent/handlers/acs.ts",
+    "packages/server/src/agent/handlers/standards.ts",
+    "packages/server/src/mcp/proposal-handoff.spec-623.integration.test.ts",
+    "packages/server/src/agent/proposal-consent-descriptions.spec-623.test.ts",
+    "packages/ui/src/components/AcProposalMarker.tsx",
+    "packages/ui/src/components/AcProposalMarker.spec-623.test.tsx",
+    "packages/ui/src/components/AcPanel.tsx",
+    "packages/ui/src/spec-map/ItemActions.tsx",
+    "packages/ui/src/coverage-surface-scan.spec-566.test.ts",
+    "packages/ui/e2e/journey-75-spec-566-supersession.spec.ts",
+  ];
+
+  it.each(SPEC_623_FILES)("%s is a fair-code file", (path) => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-623/acs/ac-9");
+    // The list names real files, so a rename shows up here instead of passing vacuously.
+    expect(existsSync(join(__dirname, "..", "..", "..", "..", path))).toBe(true);
+    expect(path).not.toMatch(/(^|\/)[^/]*\.ee(\.|\/)|(^|\/)\.ee\//);
   });
 });
