@@ -1,0 +1,125 @@
+// spec-623 t-2 (ac-3, ac-8) — an AC with an open supersession proposal says so, on
+// the AC itself, and points to where the proposal is decided.
+//
+// Before: the only signal was a chip in the Verify lens that opened the map. A person
+// told to "accept it" looked on the AC, found only "Mark as accepted" — which verifies
+// the criterion by hand and leaves the proposal open — and no way to the decision.
+//
+// Mounted the way a reader meets it: the tabbed AC panel's row, and the map's detail
+// panel (ItemActions), with and without the open-proposal flag.
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { tagAc } from '@memex-ai-ac/vitest';
+import type { AcWithVerification } from '../api/acs';
+
+const AC_3 = 'mindset-prod/memex-building-itself/specs/spec-623/acs/ac-3';
+const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-623/acs/ac-8';
+
+const api = vi.hoisted(() => ({
+  fetchAcsForBrief: vi.fn(),
+  fetchAcAlignmentHistory: vi.fn(async () => []),
+  fetchAcTestMatrix: vi.fn(async () => []),
+  acceptAc: vi.fn(async () => {}),
+  unacceptAc: vi.fn(async () => {}),
+}));
+vi.mock('../api/client', async (orig) => ({ ...(await orig<typeof import('../api/client')>()), ...api }));
+vi.mock('./ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn(), sendMessage: vi.fn() }) }));
+
+import { AcPanel } from './AcPanel';
+import { ItemActions } from '../spec-map/ItemActions';
+
+function row(seq: number, supersessionProposed: boolean): AcWithVerification {
+  return {
+    ac: {
+      id: `ac-${seq}`, memexId: 'm', briefId: 'd', seq, kind: 'scope', statement: `Statement ${seq}`,
+      status: 'active', acceptedBy: null, acceptedAt: null,
+      createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',
+    },
+    canonicalRef: `acme/shop/specs/spec-7/acs/ac-${seq}`,
+    tests: [],
+    verificationState: 'untested',
+    daysSinceLastRun: null,
+    parents: [],
+    supersessionProposed,
+  } as unknown as AcWithVerification;
+}
+
+beforeEach(() => {
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  Object.values(api).forEach((f) => f.mockClear());
+});
+
+async function panelWith(rows: AcWithVerification[], canWrite = true) {
+  api.fetchAcsForBrief.mockResolvedValue(rows);
+  render(
+    <MemoryRouter>
+      <AcPanel docId="d" canWrite={canWrite} specPhase="build" />
+    </MemoryRouter>,
+  );
+  await screen.findByText('Statement 1');
+}
+
+const rowEl = (seq: number) => document.querySelector(`[data-ac-id="ac-${seq}"]`) as HTMLElement;
+
+describe('the AC panel row', () => {
+  it('marks only the AC holding an open proposal, linking to that Spec in the Drift Inbox', async () => {
+    tagAc(AC_3);
+    tagAc(AC_8);
+    await panelWith([row(1, true), row(2, false)]);
+    const marker = within(rowEl(1)).getByTestId('ac-proposal-marker');
+    const link = within(marker).getByRole('link');
+    expect(link.getAttribute('href')).toBe('/acme/shop/drift?doc=spec-7');
+    expect(within(rowEl(2)).queryByTestId('ac-proposal-marker')).toBeNull();
+  });
+
+  it('says that "Mark as accepted" does not decide the proposal', async () => {
+    tagAc(AC_3);
+    tagAc(AC_8);
+    await panelWith([row(1, true)]);
+    const marker = within(rowEl(1)).getByTestId('ac-proposal-marker');
+    expect(marker.textContent).toMatch(/proposed/i);
+    expect(marker.textContent).toMatch(/Mark as accepted/);
+    expect(marker.textContent).toMatch(/does not decide/i);
+  });
+
+  it('is shown to a reader without write access too', async () => {
+    tagAc(AC_8);
+    await panelWith([row(1, true)], false);
+    expect(within(rowEl(1)).getByTestId('ac-proposal-marker')).toBeTruthy();
+    expect(screen.queryByTestId('ac-accept-button')).toBeNull();
+  });
+
+  it('names no MCP tool on screen [per std-34]', async () => {
+    tagAc(AC_3);
+    await panelWith([row(1, true)]);
+    expect(within(rowEl(1)).getByTestId('ac-proposal-marker').textContent).not.toMatch(/ac_supersession|accept-change/);
+  });
+});
+
+describe("the map's detail panel", () => {
+  const show = (r: AcWithVerification, canWrite = true) =>
+    render(
+      <MemoryRouter>
+        <ItemActions target={{ kind: 'ac', row: r }} canEdit canWrite={canWrite} phase="build" onChanged={() => {}} />
+      </MemoryRouter>,
+    );
+
+  it('carries the same marker and link for an AC with an open proposal', () => {
+    tagAc(AC_8);
+    show(row(1, true));
+    const link = within(screen.getByTestId('ac-proposal-marker')).getByRole('link');
+    expect(link.getAttribute('href')).toBe('/acme/shop/drift?doc=spec-7');
+  });
+
+  it('renders no marker when no proposal is open', () => {
+    tagAc(AC_8);
+    show(row(1, false));
+    expect(screen.queryByTestId('ac-proposal-marker')).toBeNull();
+  });
+});
