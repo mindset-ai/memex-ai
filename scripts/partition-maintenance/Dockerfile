@@ -11,8 +11,10 @@
 # To move the base image: `docker pull node:<.nvmrc>-alpine`, then take the digest from
 # `docker inspect --format '{{join .RepoDigests "\n"}}' node:<.nvmrc>-alpine`.
 #
-# The maintenance script imports only `postgres`; if it ever gains a relative import,
-# COPY that file here too (a manual `gcloud run jobs execute` is the check).
+# The maintenance script imports `postgres` and, relatively, test-events-integrity.mjs
+# (spec-622 R1, shared with the server's partition-state endpoint), copied beside it. Any
+# new relative import must be COPYed too; a regression test parses the script's imports
+# and fails if one is missing from this file.
 #
 # Built + pushed by scripts/partition-maintenance/deploy-partition-job.sh.
 FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8
@@ -20,6 +22,7 @@ WORKDIR /app
 COPY scripts/partition-maintenance/package.json scripts/partition-maintenance/package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY packages/server/scripts/maintain-test-events-partitions.mjs ./packages/server/scripts/maintain-test-events-partitions.mjs
+COPY packages/server/scripts/test-events-integrity.mjs ./packages/server/scripts/test-events-integrity.mjs
 COPY scripts/canary/notify.mjs ./scripts/canary/notify.mjs
 COPY scripts/partition-maintenance/run-job.mjs ./scripts/partition-maintenance/run-job.mjs
 USER node

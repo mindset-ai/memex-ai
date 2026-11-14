@@ -66,7 +66,6 @@ TIME_ZONE="Etc/UTC"
 MAX_RETRIES=2                 # dec-1: Cloud Run task retries; run-job.mjs posts on the last
 TASK_TIMEOUT="600s"           # a normal run takes seconds; DETACH retries stay well inside
 MAINT_DEADLINE_SECONDS=540    # run-job.mjs kills the script here, leaving time to post
-RETENTION_DAYS=3              # spec-622 C4: the job is the source of retention, set explicitly
 SA_NAME="partition-maint-job"
 SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 SCHED_SA_NAME="partition-maint-scheduler"
@@ -299,7 +298,6 @@ fi
 
 # ── Cloud Run Job ───────────────────────────────────────────────────────────
 ENVVARS="MAINT_ENV=${ENV_NAME},MAX_RETRIES=${MAX_RETRIES},MAINT_DEADLINE_SECONDS=${MAINT_DEADLINE_SECONDS},CLOUDSQL_CONNECTION_NAME=${CONN},DB_NAME=${DB_NAME}"
-ENVVARS+=",TEST_EVENTS_RETENTION_DAYS=${RETENTION_DAYS}"
 SECRETS="${SLACK_VAR}=${SLACK_SECRET}:latest"
 if [ "$DB_AUTH" = "iam" ]; then
   ENVVARS+=",DB_IAM_USER=${DB_IAM_USER}"
@@ -387,14 +385,15 @@ fi
 echo ""
 echo "2. Grant the job its database role. Run as the MIGRATION user (the deploy pipeline's"
 echo "   owner connection, over cloud-sql-proxy), after the migration that creates"
-echo "   test_events_owner (spec-622 t-2) has shipped to ${ENV_NAME}:"
+echo "   test_events_owner (spec-622 t-2) has shipped to ${ENV_NAME}. INHERIT FALSE: the login"
+echo "   holds nothing until the script's SET ROLE; SET TRUE is what lets it SET ROLE (PG16+):"
 if [ "$DB_AUTH" = "iam" ]; then
-  echo "     GRANT test_events_owner TO \"${DB_IAM_USER}\";"
+  echo "     GRANT test_events_owner TO \"${DB_IAM_USER}\" WITH INHERIT FALSE, SET TRUE;"
 else
   cat <<NOTE
      CREATE ROLE partition_maint LOGIN;
      \password partition_maint
-     GRANT test_events_owner TO partition_maint;
+     GRANT test_events_owner TO "partition_maint" WITH INHERIT FALSE, SET TRUE;
    (psql's \password prompts for the value and sends only a SCRAM verifier, so the
     plaintext never lands in SQL, the server log or psql history. Generate it, store the
     same value in ${DB_URL_SECRET} (step 1), and never type it into a PASSWORD clause.
@@ -409,6 +408,9 @@ echo "   It should end with the script's JSON result line and exit 0."
 if [ "${SKIP_SCHEDULER:-0}" = "1" ]; then
   echo "   Then re-run this script without SKIP_SCHEDULER to create the daily trigger."
 fi
+echo "   A job provisioned before migration 0181 (the test_events_partitions schema) runs an"
+echo "   image whose script predates it: re-run this script with UPDATE_IMAGE=1 right after the"
+echo "   deploy that applies 0181 to ${ENV_NAME}, so the job and deploy.sh step 1c run the same script."
 echo ""
 echo "4. Record every step above in the operations Memex (mindset-prod/operations) as a"
 echo "   change under its change-record standard (std-1), with state read before and after [per std-56]."
