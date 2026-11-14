@@ -158,7 +158,9 @@ async function probeMcpRead(cfg) {
 // Fails when any of:
 //   • the oldest partition's upper bound is more than (R_lag + 1) days before
 //     checkedAt — one missed daily run;
-//   • the job's run record (lastRun) says "failed", or is more than 26 h old;
+//   • the job's run record (lastRun) is missing, or more than 26 h old. Its
+//     status is reported but NOT judged: a transient "failed" from deploy step 1c
+//     must not hold the canary red while the partitions are healthy;
 //   • the oldest partition's lower bound is later than checkedAt − R_early — data
 //     inside the window was dropped too early. Armed only once the record's
 //     firstRunAt is at least (R_early + 1) days old, so a new database does not
@@ -169,8 +171,8 @@ async function probeMcpRead(cfg) {
 // R_lag = min(retentionDays, lastRun.retentionDays) and R_early = max(…) of the
 // same two (review round 2, R5). retentionDays is the server's own constant; the
 // record's value comes from a table comment anyone owning the table can write, so
-// it may only tighten a check, never loosen one. lastRun === null alone is not a
-// failure: it is what a database looks like before the job's first run.
+// it may only tighten a check, never loosen one. A missing record is a failure, so
+// clearing the comment cannot switch the staleness check off.
 //
 // The +1 day is the allowance for the window between 00:00 UTC, when the next
 // partition becomes droppable, and the 01:00 UTC run that drops it. A missed run
@@ -247,10 +249,15 @@ export function evaluatePartitionState(state) {
   if (orphans.count > 0) {
     return { ok: false, detail: `orphaned test_events tables: ${describeOrphans(orphans)} — left in place, not dropped` };
   }
-  if (run && run.status === "failed") {
-    return { ok: false, detail: `partition maintenance reported failed: ${summary}` };
+  // Required: without it the staleness check below could be switched off by clearing
+  // the table comment. Deploy step 1c writes a record before this canary ships.
+  if (run === null) {
+    return { ok: false, detail: `no maintenance run record: ${summary}` };
   }
-  if (run && checkedMs - run.atMs > LAST_RUN_MAX_AGE_HOURS * HOUR_MS) {
+  // A "failed" status alone is NOT a failure here: a transient lock-timeout written by
+  // deploy step 1c would hold the canary red for a day while the partitions are fine.
+  // The job self-reports its final failures; real harm is caught by the checks around it.
+  if (checkedMs - run.atMs > LAST_RUN_MAX_AGE_HOURS * HOUR_MS) {
     return {
       ok: false,
       detail: `partition maintenance run record older than ${LAST_RUN_MAX_AGE_HOURS}h: ${summary}`,
@@ -261,11 +268,16 @@ export function evaluatePartitionState(state) {
   }
   // Armed only after a full window (+1 day) of runs, so a new database — whose oldest
   // partition is legitimately inside the window — does not raise a warm-up false alarm.
-  const armed = run?.firstRunMs !== undefined && checkedMs - run.firstRunMs >= (earlyWindowDays + 1) * DAY_MS;
+  const armed = run.firstRunMs !== undefined && checkedMs - run.firstRunMs >= (earlyWindowDays + 1) * DAY_MS;
   if (armed && oldestFromMs > checkedMs - earlyWindowDays * DAY_MS) {
+    // A server/job disagreement is the likeliest cause; say so in the alert.
+    const mismatch =
+      run.retentionDays !== undefined && run.retentionDays !== retentionDays
+        ? ` (server retention ${retentionDays}d vs job ${run.retentionDays}d)`
+        : "";
     return {
       ok: false,
-      detail: `partition dropped too early: oldest ${oldest.name} starts ${isoDay(oldestFromMs)}, inside the ${earlyWindowDays}d window; ${summary}`,
+      detail: `partition dropped too early: oldest ${oldest.name} starts ${isoDay(oldestFromMs)}, inside the ${earlyWindowDays}d window${mismatch}; ${summary}`,
     };
   }
   if (daysAhead < PARTITION_MIN_DAYS_AHEAD) {

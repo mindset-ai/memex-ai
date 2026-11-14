@@ -39,6 +39,16 @@ type Bounds = { name: string; from: string; to: string };
 // Round-2 endpoint contract (R5): firstRunAt is carried forward from the first run record.
 type LastRun = { at: string; status: string; retentionDays: number; firstRunAt?: string };
 
+/**
+ * A run record written an hour before `checkedAt`, by a job enforcing the same window.
+ * No firstRunAt, so the too-early check stays unarmed unless a case arms it.
+ */
+function recentRecord(checkedAt: string, retentionDays: number): LastRun {
+  const checked = Date.parse(checkedAt);
+  const at = Number.isFinite(checked) ? new Date(checked - 3_600_000).toISOString() : "2026-11-14T01:00:30.000Z";
+  return { at, status: "ok", retentionDays };
+}
+
 /** The endpoint's contract shape, with the defaults of a healthy prod. */
 function state(overrides: {
   checkedAt: string;
@@ -56,7 +66,7 @@ function state(overrides: {
     daysAhead: 61,
     integrity: { clean: true, findings: [] as string[] },
     orphans: { count: 0, bytes: 0 },
-    lastRun: null as LastRun | null,
+    lastRun: recentRecord(overrides.checkedAt, overrides.retentionDays ?? 3) as LastRun | null,
     ...overrides,
   };
 }
@@ -276,10 +286,20 @@ describe("spec-622 ac-14: dropped too early (C4, gated and bounded by R5)", () =
     expect(armed.detail).toContain("too early");
   });
 
-  it("no run record (null) does not fail on its own, and does not arm the too-early check", () => {
+  it("names a retention mismatch between the server and the job when it fires", () => {
     tagAc(AC_PROBE);
-    expect(evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_3, lastRun: null })).ok).toBe(true);
-    expect(evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: null })).ok).toBe(true);
+    // Server says 7 days, the job's record says 3: the job dropped D-3 under its own
+    // window, and the alert should read as a config mismatch, not a mystery.
+    const r = evaluatePartitionState(
+      state({ checkedAt: NOON, oldest: D_MINUS_2, retentionDays: 7, lastRun: fresh({ retentionDays: 3 }) }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("too early");
+    expect(r.detail).toContain("server retention 7d vs job 3d");
+    // Matching values: no mismatch wording.
+    const same = evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: fresh() }));
+    expect(same.detail).toContain("too early");
+    expect(same.detail).not.toContain(" vs job ");
   });
 
   // Every hour of a healthy day, at the top, the half and the last minute of the hour, with
@@ -328,11 +348,21 @@ describe("spec-622 ac-14: the job's run record (R5)", () => {
     expect(edge.ok, edge.detail).toBe(true);
   });
 
-  it("fails when the last run reports status failed", () => {
+  it("fails when there is no run record — clearing the comment must not switch the stale check off", () => {
     tagAc(AC_PROBE);
     tagAc(AC_MISSED_RUN_ALERTS);
-    const r = evaluatePartitionState(state({ ...base, lastRun: record({ status: "failed" }) }));
+    const r = evaluatePartitionState(state({ ...base, lastRun: null }));
     expect(r.ok).toBe(false);
+    expect(r.detail).toContain("no maintenance run record");
+  });
+
+  it("a 'failed' status alone does not fail the probe when the partitions are healthy", () => {
+    tagAc(AC_PROBE);
+    // A transient lock-timeout `failed` from deploy step 1c must not hold the canary red
+    // for a day. Real harm is still caught by the lag, orphan, integrity, horizon,
+    // too-early and staleness checks; the job self-reports its own final failures.
+    const r = evaluatePartitionState(state({ ...base, lastRun: record({ status: "failed" }) }));
+    expect(r.ok, r.detail).toBe(true);
     expect(r.detail).toContain("failed");
   });
 
