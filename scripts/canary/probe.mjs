@@ -155,10 +155,16 @@ async function probeMcpRead(cfg) {
 // manual change all trip it alike. It rides the same 2-consecutive-failure
 // alerting as every other probe; nothing about that changes.
 //
-// Fails when either:
+// Fails when any of:
 //   • the oldest partition's upper bound is more than (retentionDays + 1) days
-//     before checkedAt — one missed daily run; or
-//   • fewer than PARTITION_MIN_DAYS_AHEAD days of partitions exist ahead.
+//     before checkedAt — one missed daily run;
+//   • the oldest partition's lower bound is later than checkedAt − retentionDays
+//     — data inside the window was dropped too early (review fix C4);
+//   • fewer than PARTITION_MIN_DAYS_AHEAD days of partitions exist ahead;
+//   • the integrity check is not clean (C2), or an orphaned day table exists (C3).
+//
+// retentionDays is the endpoint's: the job's own last run record when it has one
+// (C4), so the canary judges the window the job actually enforced.
 //
 // The +1 day is the allowance for the window between 00:00 UTC, when the next
 // partition becomes droppable, and the 01:00 UTC run that drops it. A missed run
@@ -191,8 +197,16 @@ export function evaluatePartitionState(state) {
     return { ok: false, detail: "no test_events partition exists — every emission insert fails" };
   }
   const oldestToMs = Date.parse(oldest?.to);
-  if (!oldest || typeof oldest !== "object" || !Number.isFinite(oldestToMs)) {
+  const oldestFromMs = Date.parse(oldest?.from);
+  if (!oldest || typeof oldest !== "object" || !Number.isFinite(oldestToMs) || !Number.isFinite(oldestFromMs)) {
     return { ok: false, detail: "malformed partition state: oldest" };
+  }
+  const { integrity, orphans } = state;
+  if (!integrity || typeof integrity.clean !== "boolean" || !Array.isArray(integrity.findings)) {
+    return { ok: false, detail: "malformed partition state: integrity" };
+  }
+  if (!orphans || !Number.isFinite(orphans.count)) {
+    return { ok: false, detail: "malformed partition state: orphans" };
   }
 
   const lagMs = checkedMs - oldestToMs;
@@ -202,8 +216,24 @@ export function evaluatePartitionState(state) {
     `oldest ${oldest.name} ended ${isoDay(oldestToMs)} (${lagDays}d before check, limit ${limitDays}d ` +
     `at ${retentionDays}d retention); ${daysAhead}d ahead (min ${PARTITION_MIN_DAYS_AHEAD})`;
 
+  if (!integrity.clean) {
+    return {
+      ok: false,
+      detail: `partition integrity check failed: ${snippet(integrity.findings.join(", ")) || "(no findings listed)"}`,
+    };
+  }
+  if (orphans.count > 0) {
+    const size = Number.isFinite(orphans.bytes) ? `, ${(orphans.bytes / 1e9).toFixed(2)} GB` : "";
+    return { ok: false, detail: `orphaned test_events day tables: ${orphans.count}${size} — detached but never dropped` };
+  }
   if (lagMs > limitDays * DAY_MS) {
     return { ok: false, detail: `partition maintenance missed: ${summary}` };
+  }
+  if (oldestFromMs > checkedMs - retentionDays * DAY_MS) {
+    return {
+      ok: false,
+      detail: `partition dropped too early: oldest ${oldest.name} starts ${isoDay(oldestFromMs)}, inside the ${retentionDays}d window; ${summary}`,
+    };
   }
   if (daysAhead < PARTITION_MIN_DAYS_AHEAD) {
     return { ok: false, detail: `partition horizon short: ${summary}` };
