@@ -14,10 +14,20 @@
 import {
   deriveRestrictedRoleUrl,
   deriveWorkerDatabaseUrl,
+  RLS_TEST_ROLE,
 } from "./src/db/test-db-url.js";
 
 const poolId = process.env.VITEST_POOL_ID;
 if (poolId && process.env.DATABASE_URL) {
   const workerUrl = deriveWorkerDatabaseUrl(process.env.DATABASE_URL, poolId);
+  // The OWNER's URL for this worker's clone, kept for the few restricted suites that must
+  // set up state the restricted role cannot (spec-622: creating a temporary LOGIN role
+  // that is a member of test_events_owner). Never read by db/connection.ts — the
+  // singleton still connects as memex_app below. Guarded because this file re-runs per test
+  // file: if the env survived from an earlier file, DATABASE_URL is already the memex_app
+  // URL and must not overwrite the owner URL recorded then.
+  if (decodeURIComponent(new URL(workerUrl).username) !== RLS_TEST_ROLE) {
+    process.env.MEMEX_TEST_OWNER_DATABASE_URL = workerUrl;
+  }
   process.env.DATABASE_URL = deriveRestrictedRoleUrl(workerUrl);
 }
