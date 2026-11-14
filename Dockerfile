@@ -26,6 +26,10 @@ COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/server/tsconfig.json packages/server/tsconfig.build.json ./packages/server/
 COPY packages/server/src ./packages/server/src
+# spec-622 round 2 (R1): the test_events integrity module is shared with the maintenance
+# script, so it lives in packages/server/scripts and src/services imports it as
+# ../../scripts/test-events-integrity.mjs. tsc needs its declaration to compile that import.
+COPY packages/server/scripts/test-events-integrity.mjs packages/server/scripts/test-events-integrity.d.mts ./packages/server/scripts/
 RUN pnpm --filter @memex/shared build && pnpm --filter @memex/server build
 
 # Slim runtime image: prod deps + built dist + bootstrap scripts.
@@ -39,6 +43,9 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 COPY --from=build /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build /app/packages/server/dist ./packages/server/dist
 COPY packages/server/bootstrap ./packages/server/bootstrap
+# dist/services/test-events-partition-state.js imports ../../scripts/test-events-integrity.mjs
+# at runtime (spec-622 round 2, R1); without this the ops route — and the server — fail to load.
+COPY packages/server/scripts/test-events-integrity.mjs ./packages/server/scripts/
 
 WORKDIR /app/packages/server
 EXPOSE 8080

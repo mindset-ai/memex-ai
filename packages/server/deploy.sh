@@ -334,7 +334,19 @@ DATABASE_URL="${DB_URL}" bash "${PKG_DIR}/scripts/apply-hand-migrations.sh"
 # outage — a week without a deploy let test_events fill the memex-prod disk — the primary
 # runner is the daily 01:00 UTC Cloud Run job. This step runs the same script after each
 # deploy's migrations. It needs no lock code of its own: the script takes a Postgres advisory
-# lock first, so if the scheduled job is mid-run this step logs that it skipped and exits 0.
+# lock first. If the job is mid-run and visible as such, this step skips with exit 0; if the
+# holder cannot be judged, the script waits for the lock (at most 180 s) rather than failing.
+#
+# SAME WINDOW, SAME RECORD (spec-622 round 2, R4/R5). Retention is a constant in the script
+# (3 days, pinned to test-event-retention.ts by a test), so this step and the job cannot enforce
+# different windows — nothing here, and no TEST_EVENTS_RETENTION_DAYS in this shell, changes it.
+# Both runners write the same run record (COMMENT ON TABLE public.test_events), carrying
+# firstRunAt forward, so the canary sees the latest run whichever runner made it.
+#
+# INTEGRITY FIRST (R1). Before any DDL the script checks test_events against the shared
+# allow-list in scripts/test-events-integrity.mjs. A migration in this deploy that changes a
+# test_events default, constraint or expression index must update EXPECTED there in the same
+# change, or this step (and every job run after it) refuses with reason "integrity".
 #
 # ⚠ HERE, AND NOT IN THE SERVER. Partition DDL needs ownership, and the request path's role
 # must not have it [per std-36]. This runs on DB_URL — the migration user, a member of the

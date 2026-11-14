@@ -40,9 +40,9 @@
 //   2. THE SESSION IT LOCKED ON IS THE SESSION IT RUNS ON. postgres.js reconnects silently, and
 //      `sql.reserve()` hangs on a terminated backend (measured, 3.4.9), so: max_lifetime 0, an
 //      onclose flag, and a flag + backend-pid check before every DDL. A lost session stops it.
-//   3. INTEGRITY BEFORE ANY DDL (review C2): no user trigger or rule on test_events or a
-//      child, no function / operator / type the role owns (its tables' row types aside), no
-//      default calling a non-pg_catalog function. Any finding → no DDL, reason "integrity".
+//   3. INTEGRITY BEFORE ANY DDL (review C2 → round 2 R1): the shared allow-list in
+//      test-events-integrity.mjs (defaults, constraints, expression indexes, RLS, policies,
+//      triggers, rules, objects, the role graph). Any finding → no DDL, reason "integrity".
 //   4. NOTHING STALLS AN EMISSION INSERT (the AC emitter times out at 5 s, never retries).
 //      New days are a standalone table + ATTACH (SHARE UPDATE EXCLUSIVE on the parent; CREATE
 //      … PARTITION OF takes ACCESS EXCLUSIVE, measured on pg16 — the result is catalogue-
@@ -63,8 +63,9 @@
 //      UTC day, or it is skipped as `bounds_mismatch` (exit non-zero). Partitions not named
 //      for a day (test_events_legacy) need only their whole range past the cutoff.
 //   8. NEVER DETACH WHAT YOU CANNOT DROP (review C3). A candidate whose owner this session
-//      does not hold is skipped as `not_owner`. Orphans (standalone test_events_YYYYMMDD
-//      tables the role owns, in public or test_events_partitions) are dropped first.
+//      does not hold is skipped as `not_owner`. Orphans — unattached tables the role owns, in
+//      any schema (R3) — are dropped only when day-named and past the window; any other is
+//      reported, left, and fails the run.
 //   9. NO DEFAULT PARTITION (spec-520: rows in one block that day's real partition, and
 //      CONCURRENTLY is refused beside one). If one appears, the run fails before partition DDL.
 //
@@ -75,8 +76,9 @@
 //
 // THE RUN RECORD (review C4). A run that got the lock and passed the integrity check ends by
 // writing, as the role, COMMENT ON TABLE public.test_events IS
-// '{"writer":"spec-622","retentionDays":N,"lastRunAt":"<db now>","status":"ok"|"failed"}',
-// which the ops endpoint reads — so the window the canary checks is the one the job enforced.
+// '{"writer":"spec-622","retentionDays":N,"lastRunAt":…,"firstRunAt":…,"status":"ok"|"failed"}'
+// (firstRunAt carried from the previous valid record). The ops endpoint reports it as lastRun,
+// and the canary checks it against the server's own window.
 //
 // RESULT LINE. Exactly one JSON line on stdout per run: event, status, reason?, lock {key,
 // outcome, holder?, waitedMs?}, ranAs, retentionDays, horizonDays, dbNow, cutoff, integrity,
@@ -85,8 +87,20 @@
 // people. IDEMPOTENT: a second run right after a clean one creates and drops nothing.
 
 import postgres from "postgres";
+import {
+  INTEGRITY_SQL,
+  ORPHANS_SQL,
+  classifyOrphans,
+  dayStartFromName,
+  evaluateIntegrity,
+} from "./test-events-integrity.mjs";
 
-const RETENTION_DAYS = clampInt(process.env.TEST_EVENTS_RETENTION_DAYS, 3, 1, 90);
+// Retention is a CODE CONSTANT (review round 2, R4): no environment variable, job override or
+// deployer's shell can change the window the job enforces — changing it is a reviewed code
+// change. It must equal DEFAULT_RETENTION_DAYS in src/services/test-event-retention.ts (a test
+// pins the two together), and it is clamped to 1–90 as before.
+const RETENTION_DAYS_SETTING = 3;
+const RETENTION_DAYS = Math.min(Math.max(RETENTION_DAYS_SETTING, 1), 90);
 const HORIZON_DAYS = 60; // keep in step with PARTITION_HORIZON_DAYS in test-event-retention.ts
 
 // The advisory lock every runner takes. A fixed bigint: the eight ASCII bytes "testevts"
@@ -114,7 +128,6 @@ const LOCK_ATTEMPTS = 3;
 const RETRY_PAUSE_MS = 1_000;
 const LOCK_NOT_AVAILABLE = "55P03";
 const DAY_MS = 86_400_000;
-const DAY_NAME = /^test_events_(\d{4})(\d{2})(\d{2})$/;
 const MAX_FINDINGS = 50;
 
 function clampWait(raw) {
@@ -324,75 +337,16 @@ async function readCatalogue() {
   };
 }
 
-/**
- * The integrity predicate (review C2 — the ops endpoint applies the same one). Returns short
- * `kind:name` findings; an empty list means clean.
- */
-async function integrityFindings() {
-  const rows = await sql`
-    WITH owner AS (
-      SELECT oid FROM pg_catalog.pg_roles WHERE rolname = ${MAINTENANCE_ROLE}
-    ),
-    rel AS (
-      SELECT ${PARENT}::pg_catalog.regclass::pg_catalog.oid AS oid
-      UNION
-      SELECT inhrelid FROM pg_catalog.pg_inherits WHERE inhparent = ${PARENT}::pg_catalog.regclass
-    )
-    SELECT 'trigger:' || t.tgname AS finding
-      FROM pg_catalog.pg_trigger t
-     WHERE NOT t.tgisinternal AND t.tgrelid IN (SELECT oid FROM rel)
-    UNION
-    SELECT 'rule:' || r.rulename
-      FROM pg_catalog.pg_rewrite r
-     WHERE r.ev_class IN (SELECT oid FROM rel) AND r.rulename <> '_RETURN'
-    UNION
-    SELECT CASE p.prokind WHEN 'p' THEN 'procedure:' WHEN 'a' THEN 'aggregate:' ELSE 'function:' END
-           || n.nspname || '.' || p.proname
-      FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-     WHERE p.proowner IN (SELECT oid FROM owner)
-    UNION
-    SELECT 'operator:' || n.nspname || '.' || o.oprname
-      FROM pg_catalog.pg_operator o JOIN pg_catalog.pg_namespace n ON n.oid = o.oprnamespace
-     WHERE o.oprowner IN (SELECT oid FROM owner)
-    UNION
-    SELECT 'type:' || n.nspname || '.' || t.typname
-      FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
-     WHERE t.typowner IN (SELECT oid FROM owner)
-       -- the row type of a relation the role owns
-       AND NOT (t.typrelid <> 0 AND EXISTS (
-             SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid = t.typrelid AND c.relowner = t.typowner))
-       -- and that row type's array type
-       AND NOT EXISTS (
-             SELECT 1 FROM pg_catalog.pg_type e JOIN pg_catalog.pg_class c ON c.oid = e.typrelid
-              WHERE e.typarray = t.oid AND c.relowner = t.typowner)
-    UNION
-    SELECT 'default:' || a.attname || '->' || pn.nspname || '.' || p.proname
-      FROM pg_catalog.pg_attrdef ad
-      JOIN pg_catalog.pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum
-      JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
-                                 AND d.objid = ad.oid
-                                 AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
-      JOIN pg_catalog.pg_proc p ON p.oid = d.refobjid
-      JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
-     WHERE ad.adrelid = ${PARENT}::pg_catalog.regclass AND pn.nspname <> 'pg_catalog'
-    ORDER BY 1
-  `;
-  return rows.map((r) => r.finding);
+/** The integrity verdict (review round 2, R1): the shared allow-list in test-events-integrity.mjs. */
+async function checkIntegrity() {
+  const [{ facts }] = await sql.unsafe(INTEGRITY_SQL, [MAINTENANCE_ROLE, PARENT]);
+  return evaluateIntegrity(facts);
 }
 
-/** Standalone test_events_YYYYMMDD tables the role owns in either schema: orphans (review C3). */
-async function readOrphans() {
-  return sql`
-    SELECT n.nspname AS schema, c.relname AS name
-    FROM pg_catalog.pg_class c
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind = 'r'
-      AND c.relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = ${MAINTENANCE_ROLE})
-      AND n.nspname IN ('public', ${PARTITION_SCHEMA})
-      AND c.relname ~ '^test_events_[0-9]{8}$'
-      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhrelid = c.oid)
-    ORDER BY n.nspname, c.relname
-  `;
+/** Every unattached table the role owns, in any schema, sorted by the shared rule (R3). */
+async function readOrphans(cutoffMs) {
+  const rows = await sql.unsafe(ORPHANS_SQL, [MAINTENANCE_ROLE, PARENT]);
+  return classifyOrphans(rows, cutoffMs);
 }
 
 /** Who holds the maintenance advisory lock (review C6). null when nobody does any more. */
@@ -504,11 +458,9 @@ function createPartition(p) {
  * computed by Postgres). null when the name is not a day name.
  */
 function dayNameMatchesBounds(p) {
-  const m = DAY_NAME.exec(p.name);
-  if (!m) return null;
-  const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  // Date.UTC normalises 20261340 to some other day, so the name must round-trip too.
-  return dayNameFor(start) === p.name && p.from === start && p.to === start + DAY_MS;
+  if (!/^test_events_\d{8}$/.test(p.name)) return null;
+  const start = dayStartFromName(p.name);
+  return start !== null && p.from === start && p.to === start + DAY_MS;
 }
 
 /** Oldest attached partition, and the oldest one holding any row, after the run. */
@@ -526,9 +478,39 @@ async function reportOldest() {
   }
 }
 
-/** The run record (review C4): COMMENT ON TABLE public.test_events, as the maintenance role. */
+/**
+ * When the previous valid run record says maintenance first ran (R5), or null. "Valid" means
+ * our writer tag and a firstRunAt that parses and is not in the future — a comment is writable
+ * by the table's owners, so it is read as untrusted input.
+ */
+async function previousFirstRunAt() {
+  const [{ c }] = await sql.unsafe(`SELECT pg_catalog.obj_description($1::pg_catalog.regclass, 'pg_class') AS c`, [PARENT]);
+  let record;
+  try {
+    record = JSON.parse(c ?? "");
+  } catch {
+    return null;
+  }
+  if (!record || typeof record !== "object" || record.writer !== "spec-622" || typeof record.firstRunAt !== "string") return null;
+  const ms = Date.parse(record.firstRunAt);
+  const nowMs = Date.parse(result.dbNow);
+  return Number.isFinite(ms) && ms <= nowMs ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * The run record (review C4, R5): COMMENT ON TABLE public.test_events, as the maintenance role.
+ * firstRunAt is carried forward from the previous valid record, so the canary knows how long
+ * maintenance has been running before it judges "dropped too early".
+ */
 async function writeRunRecord(status) {
-  const record = JSON.stringify({ writer: "spec-622", retentionDays: RETENTION_DAYS, lastRunAt: result.dbNow, status });
+  const firstRunAt = (await previousFirstRunAt()) ?? result.dbNow;
+  const record = JSON.stringify({
+    writer: "spec-622",
+    retentionDays: RETENTION_DAYS,
+    lastRunAt: result.dbNow,
+    firstRunAt,
+    status,
+  });
   const literal = `'${record.replace(/'/g, "''")}'`;
   const written = await withLockRetry("run record", async () => {
     await primeSession();
@@ -597,14 +579,27 @@ async function acquireLock() {
   return false;
 }
 
-/** Step 3: drop orphans an interrupted run left behind. */
-async function dropOrphans() {
-  for (const o of await readOrphans()) {
+/**
+ * Step 3: orphans (R3). Only a DROPPABLE one — a real day whose whole range is past the
+ * window — is dropped. One still inside the window (an operator may have detached it on
+ * purpose) or with any other name is reported, left in place, and fails the run.
+ */
+async function dropOrphans(cutoffMs) {
+  const { droppable, insideWindow, undatable } = await readOrphans(cutoffMs);
+  for (const o of insideWindow) {
+    result.skipped.push({ name: label(o), reason: "orphan_inside_window" });
+    log(`${label(o)} is a detached day table still inside the ${RETENTION_DAYS}d window — left in place; a person should look`);
+  }
+  for (const o of undatable) {
+    result.skipped.push({ name: label(o), reason: "orphan_undatable" });
+    log(`${label(o)} is an unattached table owned by ${MAINTENANCE_ROLE} with no day in its name — left in place; a person should look`);
+  }
+  for (const o of droppable) {
     const p = { schema: o.schema, name: o.name };
     const dropped = await dropTable(p);
     if (dropped.ok) {
       result.orphans_dropped.push(label(p));
-      log(`dropped orphan ${label(p)} (a standalone table an interrupted run left)`);
+      log(`dropped orphan ${label(p)} (a detached day table past the window)`);
     } else {
       result.skipped.push({ name: label(p), reason: "orphan_lock_timeout", attempts: dropped.attempts });
     }
@@ -712,9 +707,10 @@ async function run() {
   if (!canSet) log(`role ${MAINTENANCE_ROLE} is absent or not settable by this login — running as ${who}`);
 
   // ── 3. integrity, before any DDL (review C2) ──────────────────────────────────────────
-  const findings = await integrityFindings();
-  result.integrity = { clean: findings.length === 0, findings: findings.slice(0, MAX_FINDINGS) };
-  if (findings.length > 0) {
+  const verdict = await checkIntegrity();
+  result.integrity = { clean: verdict.clean, findings: verdict.findings.slice(0, MAX_FINDINGS) };
+  const findings = verdict.findings;
+  if (!verdict.clean) {
     result.status = "failed";
     result.reason = "integrity";
     log(`integrity check failed (${findings.join(", ")}) — no DDL issued`);
@@ -744,7 +740,7 @@ async function run() {
 
   // ── 5. orphans, then create ahead, then drop past the window ──────────────────────────
   // Orphans first: one could hold the very name a new day needs.
-  await dropOrphans();
+  await dropOrphans(cutoffMs);
   await createAhead(partitions, todayUtc);
   await dropPastWindow(partitions);
 

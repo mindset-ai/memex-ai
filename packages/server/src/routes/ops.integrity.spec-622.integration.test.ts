@@ -1,14 +1,17 @@
-// spec-622 review fixes — what GET /api/ops/test-events-partitions adds beyond partition
-// bounds, pinned against the shared review-fix contract (C2, C3, C4, code review 6, C1's
-// second schema):
+// spec-622 review fixes, rounds 1 and 2 — what GET /api/ops/test-events-partitions adds beyond
+// partition bounds:
 //
-//   integrity  { clean, findings[] }  — no user trigger or rule on the parent or a child, no
-//              function/operator/type owned by the maintenance role, no parent column default
-//              calling a function outside pg_catalog. Catalogue only.
-//   orphans    { count, bytes }       — day tables owned by the maintenance role that are NOT
-//              attached, in `public` or `test_events_partitions`.
-//   lastRun    { at, status, retentionDays } | null — the job's COMMENT ON TABLE run record,
-//              parsed defensively; when present it sets the top-level retentionDays.
+//   integrity  { clean, findings[] }  — round 2 R1: the shared allow-list in
+//              scripts/test-events-integrity.mjs (the maintenance script uses the same module).
+//              The real test_events in a freshly migrated database must read CLEAN; this
+//              file's private parents do not have test_events' shape, so for them only the
+//              named findings are asserted.
+//   orphans    { count, bytes, insideWindow, undatable } — R3: every unattached table the
+//              maintenance role owns, in ANY schema; insideWindow / undatable are the ones the
+//              job will not drop.
+//   lastRun    { at, status, retentionDays, firstRunAt } | null — the job's COMMENT ON TABLE run
+//              record, parsed defensively; a date more than 5 minutes ahead of the clock makes it
+//              null. The top-level retentionDays is ALWAYS the server's own (R5).
 //   daysAhead  skips a detach-pending child; `oldest` still counts it.
 //
 // FIXTURES ARE THIS FILE'S OWN. Every case builds a private partitioned parent, and the
@@ -17,6 +20,9 @@
 // the shared test_events or the real maintenance role, so it cannot disturb the maintenance
 // script's own tests, and it does not depend on how migration 0181 is written.
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -32,6 +38,8 @@ import { TEST_EVENTS_RETENTION_DAYS } from "../services/test-event-retention.js"
 import { createOpsRouter } from "./ops.js";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-13";
+const AC_INTEGRITY = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-5";
+const AC_ROLE = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-10";
 const AC_MISSED_RUN = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-2";
 const PATH = "/api/ops/test-events-partitions";
 const DAY = 86_400_000;
@@ -65,8 +73,8 @@ type State = {
   daysAhead: number;
   checkedAt: string;
   integrity: { clean: boolean; findings: string[] };
-  orphans: { count: number; bytes: number | null };
-  lastRun: { at: string; status: string; retentionDays: number } | null;
+  orphans: { count: number; bytes: number | null; insideWindow: number; undatable: number };
+  lastRun: { at: string; status: string; retentionDays: number; firstRunAt: string | null } | null;
 };
 
 async function makeParent(suffix: string, ownedByRole = true): Promise<string> {
@@ -91,10 +99,11 @@ async function addDays(parent: string, fromDay: number, toDay: number, schema = 
   }
 }
 
-async function getState(parent: string): Promise<State> {
+async function getState(parent?: string): Promise<State> {
   const local = new Hono();
   local.onError(errorHandler);
-  local.route("/api/ops", createOpsRouter({ partitionParent: `public.${parent}`, ownerRole: ROLE }));
+  // No parent: the real public.test_events and the real test_events_owner, as production reads.
+  local.route("/api/ops", createOpsRouter(parent ? { partitionParent: `public.${parent}`, ownerRole: ROLE } : {}));
   const res = await local.request(PATH, { headers: { Authorization: `Bearer ${token}` } });
   expect(res.status).toBe(200);
   return (await res.json()) as State;
@@ -171,15 +180,29 @@ afterAll(async () => {
   }
 });
 
-describe("spec-622 ac-13: integrity (contract C2)", () => {
-  it("is clean for a parent and children owned by the role, with no user objects", async () => {
+describe("spec-622 ac-13: integrity (round 2 R1, the shared allow-list)", () => {
+  // FIRST in the file on purpose: later cases leave fixtures in test_events_partitions until
+  // afterAll, and a non-day relation there is (rightly) a finding against the real table.
+  it("reads the real test_events of a freshly migrated database as CLEAN (pinning)", async () => {
     tagAc(AC);
-    const parent = await makeParent("clean");
-    await addDays(parent, -1, 3);
-    const body = await getState(parent);
-    // The role owns tables, so it owns their composite row types and array types: those
-    // are excluded by the contract and must not read as findings.
+    tagAc(AC_INTEGRITY);
+    tagAc(AC_ROLE);
+    const body = await getState();
     expect(body.integrity).toEqual({ clean: true, findings: [] });
+  });
+
+  it("reports a CHECK constraint added NOT VALID to the real test_events — the endpoint judges by the allow-list", async () => {
+    tagAc(AC);
+    tagAc(AC_INTEGRITY);
+    await run(`ALTER TABLE public.test_events ADD CONSTRAINT spec622_probe CHECK (status IS NOT NULL) NOT VALID`);
+    try {
+      const body = await getState();
+      expect(body.integrity.clean).toBe(false);
+      expect(body.integrity.findings).toContain("constraint:test_events.spec622_probe");
+    } finally {
+      await run(`ALTER TABLE public.test_events DROP CONSTRAINT IF EXISTS spec622_probe`);
+    }
+    expect((await getState()).integrity.clean).toBe(true);
   });
 
   it("names a user trigger, a rule, role-owned function/operator/type and a non-catalogue default", async () => {
@@ -216,12 +239,12 @@ describe("spec-622 ac-13: integrity (contract C2)", () => {
       expect(f).toContain(`function:${OBJ_SCHEMA}.owned_fn`);
       expect(f).toContain(`operator:${OBJ_SCHEMA}.###`);
       expect(f).toContain(`type:${OBJ_SCHEMA}.owned_enum`);
-      expect(f).toContain(`default:note->${OBJ_SCHEMA}.note_default`);
+      expect(f).toContain(`default:${parent}.note`);
       // The enum's own array type is a role-owned type too, and is reported, not hidden.
       expect(f).toContain(`type:${OBJ_SCHEMA}._owned_enum`);
       // Findings are `kind:name` strings — never SQL text.
       for (const x of f) {
-        expect(x).toMatch(/^(trigger|rule|function|operator|type|default):\S+$/);
+        expect(x).toMatch(/^[a-z_-]+(:[a-z_-]+)?:\S+$/);
         expect(x).not.toMatch(/BEGIN|SELECT|RETURN|EXECUTE/i);
       }
     } finally {
@@ -232,64 +255,108 @@ describe("spec-622 ac-13: integrity (contract C2)", () => {
   });
 });
 
-describe("spec-622 ac-13: orphans (contract C3)", () => {
-  it("counts and sizes unattached day tables owned by the role, in both schemas, and nothing else", async () => {
+describe("spec-622 ac-13: orphans (round 2 R3)", () => {
+  it("counts every unattached table the role owns, in any schema, and classifies the ones the job will not drop", async () => {
     tagAc(AC);
     tagAc(AC_MISSED_RUN);
     const parent = await makeParent("orphans");
     await addDays(parent, -1, 2);
 
     const before = await getState(parent);
-    expect(before.orphans).toEqual({ count: 0, bytes: 0 });
+    expect(before.orphans).toEqual({ count: 0, bytes: 0, insideWindow: 0, undatable: 0 });
 
+    // Droppable: real days long past the window, in public, the partition schema and elsewhere.
     await run(`CREATE TABLE public.${ORPHAN_PUBLIC} (id bigint, note text)`);
     await run(`INSERT INTO public.${ORPHAN_PUBLIC} SELECT g, repeat('x', 200) FROM generate_series(1, 500) g`);
     await run(`ALTER TABLE public.${ORPHAN_PUBLIC} OWNER TO ${ROLE}`);
     await run(`CREATE TABLE ${PARTITION_SCHEMA}.${ORPHAN_SECOND} (id bigint)`);
     await run(`ALTER TABLE ${PARTITION_SCHEMA}.${ORPHAN_SECOND} OWNER TO ${ROLE}`);
-    // Not orphans: a day-named table someone else owns, and a role-owned table whose name
-    // is not a bare day name, and a role-owned table in another schema.
-    await run(`CREATE TABLE public.${ORPHAN_NOT_OURS} (id bigint)`);
+    await run(`CREATE TABLE ${OBJ_SCHEMA}.test_events_19${WW}0104 (id bigint)`);
+    await run(`ALTER TABLE ${OBJ_SCHEMA}.test_events_19${WW}0104 OWNER TO ${ROLE}`);
+    // Inside the window: today's day, detached — never dropped, reported.
+    const today = `test_events_${ymd(todayUtc)}`;
+    await run(`CREATE TABLE ${OBJ_SCHEMA}.${today} (id bigint)`);
+    await run(`ALTER TABLE ${OBJ_SCHEMA}.${today} OWNER TO ${ROLE}`);
+    // Undatable: a role-owned table with no day in its name.
     await run(`CREATE TABLE public.${PREFIX}_test_events_misc (id bigint)`);
     createdTables.push(`public.${PREFIX}_test_events_misc`);
     await run(`ALTER TABLE public.${PREFIX}_test_events_misc OWNER TO ${ROLE}`);
-    await run(`CREATE TABLE ${OBJ_SCHEMA}.test_events_19${WW}0104 (id bigint)`);
-    await run(`ALTER TABLE ${OBJ_SCHEMA}.test_events_19${WW}0104 OWNER TO ${ROLE}`);
+    // Not an orphan: a day-named table someone else owns.
+    await run(`CREATE TABLE public.${ORPHAN_NOT_OURS} (id bigint)`);
 
     const body = await getState(parent);
-    expect(body.orphans.count).toBe(2);
+    expect(body.orphans.count).toBe(5);
+    expect(body.orphans.insideWindow).toBe(1);
+    expect(body.orphans.undatable).toBe(1);
     expect(body.orphans.bytes).toBeGreaterThan(0);
-    // An orphan is a day table owned by the role, so it must not leak into integrity as a
-    // role-owned row type.
-    expect(body.integrity.findings.filter((x) => x.includes(ORPHAN_PUBLIC))).toEqual([]);
 
     await run(`DROP TABLE public.${ORPHAN_PUBLIC}`);
     await run(`DROP TABLE ${PARTITION_SCHEMA}.${ORPHAN_SECOND}`);
+    await run(`DROP TABLE ${OBJ_SCHEMA}.test_events_19${WW}0104`);
+    await run(`DROP TABLE ${OBJ_SCHEMA}.${today}`);
+    await run(`DROP TABLE public.${PREFIX}_test_events_misc`);
     await run(`DROP TABLE public.${ORPHAN_NOT_OURS}`);
-    expect((await getState(parent)).orphans.count).toBe(0);
+    expect((await getState(parent)).orphans).toEqual({ count: 0, bytes: 0, insideWindow: 0, undatable: 0 });
   });
 });
 
-describe("spec-622 ac-13: lastRun from the job's table comment (contract C4)", () => {
+describe("spec-622 ac-13: lastRun from the job's table comment (C4, round 2 R5)", () => {
   const record = (o: Record<string, unknown>) =>
-    JSON.stringify({ writer: "spec-622", retentionDays: 5, lastRunAt: "2026-11-14T01:00:04.123Z", status: "ok", ...o });
+    JSON.stringify({
+      writer: "spec-622",
+      retentionDays: 5,
+      lastRunAt: "2026-11-14T01:00:04.123Z",
+      firstRunAt: "2026-11-01T01:00:00.000Z",
+      status: "ok",
+      ...o,
+    });
 
-  it("parses the run record and takes retentionDays from it", async () => {
+  it("parses the run record, firstRunAt included, and never takes the top-level retentionDays from it", async () => {
     tagAc(AC);
     const parent = await makeParent("lastrun");
     await addDays(parent, 0, 1);
     await run(`COMMENT ON TABLE public.${parent} IS '${record({})}'`);
     const body = await getState(parent);
-    expect(body.lastRun).toEqual({ at: "2026-11-14T01:00:04.123Z", status: "ok", retentionDays: 5 });
-    expect(body.retentionDays).toBe(5);
+    expect(body.lastRun).toEqual({
+      at: "2026-11-14T01:00:04.123Z",
+      status: "ok",
+      retentionDays: 5,
+      firstRunAt: "2026-11-01T01:00:00.000Z",
+    });
+    expect(body.retentionDays).toBe(TEST_EVENTS_RETENTION_DAYS);
 
     await run(`COMMENT ON TABLE public.${parent} IS '${record({ status: "failed", retentionDays: 2 })}'`);
     const failed = await getState(parent);
     expect(failed.lastRun?.status).toBe("failed");
-    expect(failed.retentionDays).toBe(2);
+    expect(failed.lastRun?.retentionDays).toBe(2);
+    expect(failed.retentionDays).toBe(TEST_EVENTS_RETENTION_DAYS);
+
+    // A record from before R5 has no firstRunAt: it still parses, with firstRunAt null.
+    const older = JSON.parse(record({})) as Record<string, unknown>;
+    delete older.firstRunAt;
+    await run(`COMMENT ON TABLE public.${parent} IS '${JSON.stringify(older)}'`);
+    expect((await getState(parent)).lastRun?.firstRunAt).toBeNull();
   });
 
-  it("gives null, and the server's own retention, for a missing, invalid or foreign comment", async () => {
+  it("does not believe a record dated more than 5 minutes after the database clock", async () => {
+    tagAc(AC);
+    const parent = await makeParent("future");
+    await addDays(parent, 0, 1);
+    const [{ now_ms }] = (await db.execute(
+      sql`SELECT (extract(epoch FROM now()) * 1000)::float8 AS now_ms`,
+    )) as unknown as Array<{ now_ms: number }>;
+    const later = (ms: number) => new Date(Number(now_ms) + ms).toISOString();
+
+    await run(`COMMENT ON TABLE public.${parent} IS '${record({ lastRunAt: later(60 * 60_000) })}'`);
+    expect((await getState(parent)).lastRun, "lastRunAt an hour ahead").toBeNull();
+    await run(`COMMENT ON TABLE public.${parent} IS '${record({ firstRunAt: later(60 * 60_000) })}'`);
+    expect((await getState(parent)).lastRun, "firstRunAt an hour ahead").toBeNull();
+    // Inside the 5-minute slack (clock skew between the job and the server): still believed.
+    await run(`COMMENT ON TABLE public.${parent} IS '${record({ lastRunAt: later(60_000) })}'`);
+    expect((await getState(parent)).lastRun).not.toBeNull();
+  });
+
+  it("gives null for a missing, invalid or foreign comment, and the server's own retention throughout", async () => {
     tagAc(AC);
     const parent = await makeParent("badcomment");
     await addDays(parent, 0, 1);
@@ -307,6 +374,8 @@ describe("spec-622 ac-13: lastRun from the job's table comment (contract C4)", (
       record({ retentionDays: "3" }),
       record({ retentionDays: 2.5 }),
       record({ lastRunAt: "yesterday" }),
+      record({ firstRunAt: "last week" }),
+      record({ firstRunAt: 12345 }),
       record({ status: "maybe" }),
       `${record({}).slice(0, -1)}`, // truncated JSON
     ]) {
@@ -356,7 +425,27 @@ describe("spec-622 ac-13: detach-pending children (code review 6) and the second
     expect(body.newest?.name).toBe(`${parent}_${ymd(todayUtc + 49 * DAY)}`);
     expect(body.newest?.to).toBe(iso(todayUtc + 50 * DAY));
     expect(body.daysAhead).toBe(50);
-    expect(body.integrity.clean).toBe(true);
     expect(body.orphans.count).toBe(0);
+  });
+});
+
+describe("spec-622 ac-13: the server image carries the shared integrity module (round 2 R1)", () => {
+  it("builds with its declaration and ships the .mjs where dist/services resolves ../../scripts", () => {
+    tagAc(AC);
+    const here = dirname(fileURLToPath(import.meta.url));
+    const dockerfile = readFileSync(resolve(here, "../../../../Dockerfile"), "utf8").replace(/\r\n/g, "\n");
+    const service = readFileSync(resolve(here, "../services/test-events-partition-state.ts"), "utf8");
+    // The import the compiled dist/services/test-events-partition-state.js keeps verbatim.
+    expect(service).toContain(`from "../../scripts/test-events-integrity.mjs"`);
+    const build = dockerfile.slice(dockerfile.indexOf("AS build"), dockerfile.indexOf("AS production"));
+    const production = dockerfile.slice(dockerfile.indexOf("AS production"));
+    // Build stage: both files present before tsc runs.
+    const copyAt = build.search(
+      /COPY [^\n]*packages\/server\/scripts\/test-events-integrity\.mjs[^\n]*test-events-integrity\.d\.mts[^\n]*\.\/packages\/server\/scripts\//,
+    );
+    expect(copyAt, "build stage must COPY the module and its declaration").toBeGreaterThanOrEqual(0);
+    expect(copyAt).toBeLessThan(build.indexOf("pnpm --filter @memex/server build"));
+    // Runtime stage: the module beside dist, at packages/server/scripts.
+    expect(production).toMatch(/COPY packages\/server\/scripts\/test-events-integrity\.mjs \.\/packages\/server\/scripts\//);
   });
 });

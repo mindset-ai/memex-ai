@@ -43,7 +43,21 @@ describe("spec-622 ac-13 — the restricted role reads partition state from the 
     expect(Array.isArray(state.integrity.findings)).toBe(true);
     expect(Number.isInteger(state.orphans.count)).toBe(true);
     expect(state.orphans.bytes).not.toBeNull();
+    expect(Number.isInteger(state.orphans.insideWindow)).toBe(true);
+    expect(Number.isInteger(state.orphans.undatable)).toBe(true);
     expect(state.lastRun === null || typeof state.lastRun.retentionDays === "number").toBe(true);
+  });
+
+  it("judges the real test_events CLEAN as memex_app — every catalogue the allow-list reads is readable to it (R1)", async () => {
+    tagAc(AC);
+    tagAc("mindset-prod/memex-building-itself/specs/spec-622/acs/ac-5");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-622/acs/ac-10");
+    // The shared module reads pg_policy, pg_auth_members, pg_attrdef, pg_index and the rest.
+    // A catalogue the request-path role could not read would surface here as an error, or —
+    // worse — as rows silently missing and a false CLEAN; the role graph's memex_app check in
+    // particular must see the real membership. A fresh migrated database is clean.
+    const state = await readTestEventsPartitionState();
+    expect(state.integrity).toEqual({ clean: true, findings: [] });
   });
 
   it("can size a relation it holds no privilege on (orphan bytes, contract C3)", async () => {
