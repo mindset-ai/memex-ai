@@ -324,7 +324,7 @@ export async function runJob({
 } = {}) {
   const maintEnv = env.MAINT_ENV === "prod" || env.MAINT_ENV === "int" ? env.MAINT_ENV : "unknown";
   const secrets = [];
-  let result = { code: 1, stdout: "", stderr: "" };
+  let result; // every path below assigns it: the spawn on success, the catch on any error
 
   try {
     if (maintEnv === "unknown") throw new ConfigError(`MAINT_ENV must be int or prod (got "${env.MAINT_ENV ?? ""}")`);
