@@ -72,6 +72,23 @@ const POLICY_CPU = {
   ],
   notificationChannels: [CH_OTHER],
 };
+// An 85% disk policy on a DIFFERENT instance whose id merely starts with ours. A
+// substring match on `memex-ai-prod:memex-prod` would wrongly reuse its channel.
+const CH_REPLICA = `projects/${PROJECT}/notificationChannels/7777`;
+const POLICY_85_REPLICA = {
+  name: `projects/${PROJECT}/alertPolicies/85pct-replica`,
+  displayName: "memex-prod-replica disk > 85%",
+  conditions: [
+    {
+      conditionThreshold: {
+        filter: `resource.type = "cloudsql_database" AND resource.labels.database_id = "${PROJECT}:memex-prod-replica" AND metric.type = "${DISK_METRIC}"`,
+        comparison: "COMPARISON_GT",
+        thresholdValue: 0.85,
+      },
+    },
+  ],
+  notificationChannels: [CH_REPLICA],
+};
 const POLICY_50 = {
   name: `projects/${PROJECT}/alertPolicies/50pct`,
   displayName: ALERT_NAME,
@@ -106,6 +123,8 @@ case "$*" in
   "sql users list"*)
     echo postgres; echo memex_app; exists && echo "${IAM_USER}"; exit 0 ;;
   "monitoring policies list"*) cat "$FAKE_DIR/\${FAKE_POLICIES:-policies}.json"; exit 0 ;;
+  "secrets versions list"*)
+    [ -n "\${FAKE_SECRET_VERSIONS-1}" ] && echo "projects/p/secrets/s/versions/1"; exit 0 ;;
 esac
 exit 0
 `;
@@ -198,7 +217,7 @@ beforeAll(() => {
   mkdirSync(BIN);
   writeFileSync(join(BIN, "gcloud"), FAKE_GCLOUD.replace(/\r\n/g, "\n"));
   chmodSync(join(BIN, "gcloud"), 0o755);
-  writeFileSync(join(FAKE_DIR, "policies.json"), JSON.stringify([POLICY_CPU, POLICY_85]));
+  writeFileSync(join(FAKE_DIR, "policies.json"), JSON.stringify([POLICY_CPU, POLICY_85_REPLICA, POLICY_85]));
   writeFileSync(join(FAKE_DIR, "policies-with-50.json"), JSON.stringify([POLICY_CPU, POLICY_85, POLICY_50]));
   writeFileSync(join(FAKE_DIR, "policies-no-85.json"), JSON.stringify([POLICY_CPU]));
   writeFileSync(join(FAKE_DIR, "secret-policy.json"), iamPolicy([["roles/secretmanager.secretAccessor", `serviceAccount:${SA}`]]));
@@ -255,6 +274,8 @@ describe("spec-622 ac-11: a fresh prod project is provisioned with the right sha
         "MAINT_ENV=prod",
         "MAX_RETRIES=2",
         "MAINT_DEADLINE_SECONDS=540",
+        // The job is the source of retention (contract C4): explicit, not the script default.
+        "TEST_EVENTS_RETENTION_DAYS=3",
         `DB_IAM_USER=${IAM_USER}`,
         `CLOUDSQL_CONNECTION_NAME=${PROJECT}:us-east4:memex-prod`,
       ]),
@@ -374,6 +395,13 @@ describe("spec-622 ac-17 / ac-6: the 50% disk alert reuses the 85% policy's chan
     expect(planDiskAlert([POLICY_CPU], opts)).toEqual({ existing: null, channels: [] });
     // An 85% disk policy on ANOTHER instance does not count.
     expect(planDiskAlert([POLICY_85], { ...opts, databaseId: `${PROJECT}:other` }).channels).toEqual([]);
+    // Nor one whose instance id merely STARTS with ours: the match is exact, closing quote included.
+    expect(planDiskAlert([POLICY_85_REPLICA], opts).channels).toEqual([]);
+    expect(planDiskAlert([POLICY_85_REPLICA, POLICY_85], opts).channels).toEqual([CH_A, CH_B]);
+    // …and the replica's own run would find only its own channel.
+    expect(planDiskAlert([POLICY_85_REPLICA, POLICY_85], { ...opts, databaseId: `${PROJECT}:memex-prod-replica` }).channels).toEqual([
+      CH_REPLICA,
+    ]);
   });
 });
 
@@ -441,6 +469,43 @@ describe("spec-622 ac-11: guards", () => {
       "partition-maint-db-url",
       "slack-webhook-prod",
     ]);
+    // The LOGIN role's password is set with psql's \password (a SCRAM verifier is sent),
+    // never typed into SQL in plaintext where it would land in history and logs.
+    expect(r.stdout).toContain("\\password partition_maint");
+    expect(r.stdout).toContain("CREATE ROLE partition_maint LOGIN;");
+    expect(r.stdout).not.toMatch(/PASSWORD\s+'/i);
+  });
+
+  it("stops before the job when the env's webhook secret has no enabled version", () => {
+    tagAc(AC11);
+    const r = runScript({ FIXTURE: "existing", FAKE_POLICIES: "policies-with-50", FAKE_SECRET_VERSIONS: "" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("slack-webhook-prod");
+    expect(r.stderr).toMatch(/no enabled version/);
+    expect(r.stderr).toContain("gcloud secrets versions add slack-webhook-prod");
+    const versionReads = find(r.calls, ["secrets", "versions", "list", "slack-webhook-prod"]);
+    expect(versionReads).toHaveLength(1);
+    expect(flag(versionReads[0], "--filter")).toBe("state=ENABLED");
+  });
+
+  it("a SKIP_SCHEDULER=1 first pass may create the empty secret, then stops with the seeding step before the job", () => {
+    tagAc(AC11);
+    const r = runScript({ FIXTURE: "fresh", SKIP_SCHEDULER: "1", FAKE_SECRET_VERSIONS: "" }, ["int"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(find(r.calls, ["secrets", "create", "slack-webhook-int"])).toHaveLength(1);
+    expect(r.stdout).toContain("gcloud secrets versions add slack-webhook-int --project memex-ai-int");
+    expect(find(r.calls, ["builds", "submit"])).toHaveLength(0);
+    expect(find(r.calls, ["run", "jobs", "create"])).toHaveLength(0);
+    expect(find(r.calls, ["scheduler", "jobs", "create"])).toHaveLength(0);
+  });
+
+  it("int's checklist says its webhook secret is new and used by nothing else (not the canary's)", () => {
+    tagAc(AC11);
+    const r = runScript({ FIXTURE: "fresh", FAKE_POLICIES: "policies-no-85" }, ["int"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/slack-webhook-int is new in memex-ai-int/);
+    expect(r.stdout).toMatch(/nothing else uses it/);
+    expect(r.stdout).not.toContain("canary uses the same webhook");
   });
 
   it("SKIP_SCHEDULER=1 leaves the schedule (and its invoker grant) uncreated", () => {
