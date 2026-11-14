@@ -36,6 +36,7 @@ import { upsertUserByEmail } from "../services/users.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 import { TEST_EVENTS_RETENTION_DAYS } from "../services/test-event-retention.js";
 import { createOpsRouter } from "./ops.js";
+import { INTEGRITY_SQL, ORPHANS_SQL } from "../../scripts/test-events-integrity.mjs";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-13";
 const AC_INTEGRITY = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-5";
@@ -448,4 +449,23 @@ describe("spec-622 ac-13: the server image carries the shared integrity module (
     // Runtime stage: the module beside dist, at packages/server/scripts.
     expect(production).toMatch(/COPY packages\/server\/scripts\/test-events-integrity\.mjs \.\/packages\/server\/scripts\//);
   });
+});
+
+describe("spec-622 ac-13: the shared queries bind safely in the endpoint", () => {
+  // test-events-partition-state.ts binds the module's queries by splitting on $<digits>. That is
+  // sound only while no `$<digits>` sits inside a dollar-quoted body ($$…$$ or $tag$…$tag$), where
+  // it would be mis-bound. Pin the exact placeholder set, and that no dollar quote opens at all —
+  // a future edit that needs dollar quoting must change bound() too. (A regex anchor such as
+  // '…{8}$' is not a dollar quote and binds correctly.)
+  for (const [label, text] of [
+    ["INTEGRITY_SQL", INTEGRITY_SQL],
+    ["ORPHANS_SQL", ORPHANS_SQL],
+  ] as const) {
+    it(`${label} uses exactly the placeholders $1 and $2, and no dollar quoting`, () => {
+      tagAc(AC);
+      const placeholders = [...new Set([...text.matchAll(/\$\d+/g)].map((m) => m[0]))].sort();
+      expect(placeholders).toEqual(["$1", "$2"]);
+      expect(text.match(/\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$/g)).toBeNull();
+    });
+  }
 });
